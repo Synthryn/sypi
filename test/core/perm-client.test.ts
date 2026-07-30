@@ -5,6 +5,7 @@ import {
   evaluate,
   globToRegExp,
   loadRuleset,
+  PermissionRulesetError,
   resetRulesetCache,
   ruleMatches,
   rulesetPath,
@@ -42,16 +43,14 @@ describe("core/perm-client", () => {
     expect(ruleMatches(rule, { tool: "bash", command: "git pull" })).toBe(false);
   });
 
-  it("loads JSONL rulesets, skipping malformed lines, and checks headless deny-by-default", () => {
+  it("loads valid JSONL rulesets and checks headless deny-by-default", () => {
     createHarness();
     // check() with no ruleset resolves to the profile fallback ruleset (`personal`).
     writeFileSync(
       rulesetPath("personal"),
       [
         JSON.stringify({ action: "allow", tool: "bash", command: "ls*" }),
-        "not json at all",
         JSON.stringify({ action: "deny", tool: "bash", command: "rm*" }),
-        JSON.stringify({ bogus: true }),
       ].join("\n"),
     );
     const rules = loadRuleset("personal");
@@ -61,6 +60,32 @@ describe("core/perm-client", () => {
     expect(check({ tool: "bash", command: "git status" })).toBe("ask");
     expect(check({ tool: "bash", command: "git status" }, { headless: true })).toBe("deny");
     expect(loadRuleset("missing")).toEqual([]);
+  });
+
+  it.each([
+    ["tool", { action: "allow", tool: 1 }],
+    ["command", { action: "allow", command: 1 }],
+    ["path", { action: "allow", path: 1 }],
+    ["unknown field", { action: "allow", glob: "*" }],
+  ])("fails closed when a rule has an invalid %s", (_label, invalid) => {
+    createHarness();
+    writeFileSync(
+      rulesetPath("personal"),
+      `${JSON.stringify({ action: "allow" })}\n${JSON.stringify(invalid)}\n`,
+    );
+
+    expect(() => loadRuleset("personal")).toThrow(PermissionRulesetError);
+    expect(() => check({ tool: "bash", command: "anything" })).toThrow(/line 2 is invalid/);
+  });
+
+  it("reports malformed JSON with its ruleset path and line", () => {
+    createHarness();
+    const path = rulesetPath("personal");
+    writeFileSync(path, `${JSON.stringify({ action: "deny" })}\n{bad\n`);
+
+    expect(() => loadRuleset("personal")).toThrow(
+      `permission ruleset "${path}" line 2 is invalid: expected valid JSON - fix or remove the line`,
+    );
   });
 });
 
@@ -96,13 +121,13 @@ describe("core/perm-client mtime-cache", () => {
     expect(loadRuleset("personal")[0]?.tool).toBe("bbb");
   });
 
-  it("missing/corrupt ruleset still yields [] (deny-by-default) and heals on edit", () => {
+  it("missing rulesets yield []; corrupt rulesets fail closed and heal on edit", () => {
     createHarness();
     resetRulesetCache();
     expect(loadRuleset("ghost")).toEqual([]); // missing → []
     const path = rulesetPath("broken");
     writeFileSync(path, "not json\n{bad");
-    expect(loadRuleset("broken")).toEqual([]); // all lines malformed → []
+    expect(() => loadRuleset("broken")).toThrow(PermissionRulesetError);
     const later = new Date(statSync(path).mtime.getTime() + 2000);
     writeFileSync(path, `${JSON.stringify({ action: "deny", tool: "x" })}\n`);
     utimesSync(path, later, later);

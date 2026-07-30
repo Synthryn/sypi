@@ -11,7 +11,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { clampPosture } from "../../core/authority.ts";
 import { globToRegExp } from "../../core/perm-client.ts";
 
@@ -74,8 +74,8 @@ function clamped(posture: PermissionPosture): PermissionPosture {
  * read/parse/shape failure yields the SAFE default — a broken or absent profile
  * never widens auto-approval, it only ever falls back to `suggest` with no globs.
  */
-export function readApprovalConfig(cwd: string): ApprovalConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readApprovalConfig(cwd: string, projectTrusted = false): ApprovalConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_APPROVAL;
   // Profile has no index signature; `approval` is an extension-owned extra key.
   const raw = (profile as unknown as { approval?: unknown }).approval;

@@ -89,6 +89,8 @@ export interface AuthorityRequest {
 	/** The arguments that will execute, after the whole `tool_call` chain. */
 	readonly args: Record<string, unknown>;
 	readonly cwd: string;
+	/** Honor project-scoped profile policy only after host trust resolution. */
+	readonly projectTrusted?: boolean;
 	/**
 	 * Ask the user to choose between `options`, resolving to the chosen one or `undefined` when they
 	 * dismiss it. Absent when no human can answer - a decider must then fail closed rather than

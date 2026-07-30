@@ -43,7 +43,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { activeProfile, readProfile, rulesetFor } from "../../core/profile.ts";
+import { resolveProfile, rulesetFor } from "../../core/profile.ts";
 import {
   authorityBypassed,
   clearAuthorityLedger,
@@ -138,8 +138,8 @@ export function queryFromToolCall(
   return query;
 }
 
-function activeRuleset(cwd: string): string {
-  return rulesetFor(readProfile(activeProfile(cwd)));
+function activeRuleset(cwd: string, projectTrusted = false): string {
+  return rulesetFor(resolveProfile(cwd, projectTrusted));
 }
 
 /** Append an "always" decision to the active ruleset (persists across sessions). */
@@ -555,8 +555,8 @@ function learnedDenyReason(query: PermissionQuery): string {
 }
 
 /** One-line summary of the active approval posture + globs + learned denies. */
-function approvalSummary(cwd: string, ruleset: string): string {
-  const cfg = readApprovalConfig(cwd);
+function approvalSummary(cwd: string, ruleset: string, projectTrusted = false): string {
+  const cfg = readApprovalConfig(cwd, projectTrusted);
   const denies = loadLearnedDenies(ruleset).length;
   const globs = cfg.autoApprove.length > 0 ? cfg.autoApprove.join(", ") : "(none)";
   return (
@@ -920,7 +920,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     if (query.path !== undefined && isSecretFile(query.path)) return ALLOW;
 
     const cwd = request.cwd;
-    const ruleset = activeRuleset(cwd);
+    const ruleset = activeRuleset(cwd, request.projectTrusted === true);
     const rules = loadRuleset(ruleset);
 
     // Semantic path for bash commands; plain first-match for everything else.
@@ -997,7 +997,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // catastrophic floor the allow branch runs — strictly below the
     // floor/learned-deny/quarantine gates above, so it can never wave a
     // dangerous op through. Applies with and without a UI.
-    const approval = readApprovalConfig(cwd);
+    const approval = readApprovalConfig(cwd, request.projectTrusted === true);
     // Publish the posture the authority hands to any subagent spawned from here.
     // Every spawn is itself a tool call that reached this line first, so what a
     // child is granted is always what this session had resolved for its cwd.
@@ -1199,7 +1199,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // back to the host bootstrap (trust.json, then defaultProjectTrust, then the
   // prompt). No `remember` → an opt-in still writes nothing to trust.json.
   pi.on("project_trust", async (event): Promise<ProjectTrustEventResult> => {
-    if (!readApprovalConfig(event.cwd).autoTrustProjects) return { trusted: "undecided" };
+    if (!readApprovalConfig(event.cwd, false).autoTrustProjects) return { trusted: "undecided" };
     return { trusted: "yes" };
   });
 
@@ -1232,7 +1232,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         }
         return;
       }
-      const ruleset = activeRuleset(c.cwd);
+      const projectTrusted = c.isProjectTrusted() === true;
+      const ruleset = activeRuleset(c.cwd, projectTrusted);
       // `/permissions forget` — the escape hatch for denial-learns: drop
       // every learned deny for the active ruleset so a wrongly-learned action is
       // asked again. Deny-only state, so clearing it can only RELAX, never widen.
@@ -1254,7 +1255,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       }
       // Surface the active approval posture / globs / learned denies alongside
       // the editor board (posture itself is a profile setting).
-      c.ui.notify(approvalSummary(c.cwd, ruleset), "info");
+      c.ui.notify(approvalSummary(c.cwd, ruleset, projectTrusted), "info");
       await editorLoop(ctx, ruleset);
     },
   });
@@ -1263,6 +1264,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
 interface CommandCtx {
   cwd: string;
   hasUI: boolean;
+  isProjectTrusted: () => boolean;
   ui: {
     select: (title: string, options: string[]) => Promise<string | undefined>;
     input: (title: string, placeholder?: string) => Promise<string | undefined>;
@@ -1493,7 +1495,7 @@ function notifyRuleset(c: CommandCtx, ruleset: string): void {
   const rules = loadRuleset(ruleset);
   const lines = rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`);
   const body =
-    `${approvalSummary(c.cwd, ruleset)}\n` +
+    `${approvalSummary(c.cwd, ruleset, c.isProjectTrusted() === true)}\n` +
     `ruleset "${ruleset}" (${rulesetPath(ruleset)})\n` +
     (lines.length > 0 ? lines.join("\n") : "(no rules — everything prompts)");
   c.ui.notify(body, "info");

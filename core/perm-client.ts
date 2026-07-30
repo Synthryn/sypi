@@ -5,25 +5,30 @@
  */
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  activeProfile,
-  readFileMtimeCached,
-  readProfile,
-  rulesetFor,
-  type MtimeEntry,
-} from "./profile.ts";
+import { type Static, Type } from "typebox";
+import { Check, Errors } from "typebox/value";
+import { readFileMtimeCached, resolveProfile, rulesetFor, type MtimeEntry } from "./profile.ts";
 import { stateDir } from "./paths.ts";
 
 export type PermissionDecision = "allow" | "deny" | "ask";
 
-export interface PermissionRule {
-  action: PermissionDecision;
-  /** Tool name to match ("*" or absent = any tool). */
-  tool?: string;
-  /** Glob matched against a bash command string. */
-  command?: string;
-  /** Glob matched against a file path. */
-  path?: string;
+const PERMISSION_RULE_SCHEMA = Type.Object(
+  {
+    action: Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Literal("ask")]),
+    /** Tool name to match ("*" or absent = any tool). */
+    tool: Type.Optional(Type.String()),
+    /** Glob matched against a bash command string. */
+    command: Type.Optional(Type.String()),
+    /** Glob matched against a file path. */
+    path: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export type PermissionRule = Static<typeof PERMISSION_RULE_SCHEMA>;
+
+export class PermissionRulesetError extends Error {
+  override readonly name = "PermissionRulesetError";
 }
 
 export interface PermissionQuery {
@@ -39,6 +44,8 @@ export interface CheckOptions {
   headless?: boolean;
   /** Project cwd for profile override resolution. */
   cwd?: string;
+  /** Honor a project profile only after the host has trusted this project. */
+  projectTrusted?: boolean;
 }
 
 /** Translate a glob (`*`, `**`, `?`) into an anchored RegExp. */
@@ -116,45 +123,69 @@ export function rulesetPath(name: string): string {
   return join(stateDir("permissions"), `${name}.jsonl`);
 }
 
-/** Parse ruleset JSONL into rules; malformed lines are skipped (never throws). */
-function parseRuleset(raw: string): PermissionRule[] {
+type RulesetParseResult =
+  | { readonly ok: true; readonly rules: PermissionRule[] }
+  | { readonly ok: false; readonly error: PermissionRulesetError };
+
+function invalidRule(path: string, line: number, reason: string): RulesetParseResult {
+  return {
+    ok: false,
+    error: new PermissionRulesetError(
+      `permission ruleset "${path}" line ${line} is invalid: ${reason} - fix or remove the line`,
+    ),
+  };
+}
+
+/** Parse every JSONL rule strictly; one malformed line invalidates the ruleset. */
+function parseRuleset(path: string, raw: string): RulesetParseResult {
   const rules: PermissionRule[] = [];
-  for (const line of raw.split("\n")) {
+  const lines = raw.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) continue;
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#")) continue;
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "action" in parsed &&
-        ((parsed as PermissionRule).action === "allow" ||
-          (parsed as PermissionRule).action === "deny" ||
-          (parsed as PermissionRule).action === "ask")
-      ) {
-        rules.push(parsed as PermissionRule);
-      }
+      parsed = JSON.parse(trimmed);
     } catch {
-      // skip malformed line
+      return invalidRule(path, index + 1, "expected valid JSON");
     }
+    if (!Check(PERMISSION_RULE_SCHEMA, parsed)) {
+      const first = [...Errors(PERMISSION_RULE_SCHEMA, parsed)][0];
+      const reason =
+        first === undefined
+          ? "expected a permission rule"
+          : `${first.instancePath === "" ? "rule" : first.instancePath}: ${first.message}`;
+      return invalidRule(path, index + 1, reason);
+    }
+    rules.push(parsed);
   }
-  return rules;
+  return { ok: true, rules };
 }
 
 /**
  * mtime-keyed cache of parsed rulesets — loadRuleset runs on every tool_call,
  * so an unchanged file is served without re-parsing; a hand-edit bumps mtime.
  */
-const rulesetCache = new Map<string, MtimeEntry<PermissionRule[]>>();
+const rulesetCache = new Map<string, MtimeEntry<RulesetParseResult>>();
 
 /** Drop the ruleset cache (tests). */
 export function resetRulesetCache(): void {
   rulesetCache.clear();
 }
 
-/** Load a ruleset (JSONL; malformed lines are skipped). Missing file → []. */
+/** Load a ruleset. Missing file → []; malformed data throws and authorizes nothing. */
 export function loadRuleset(name: string): PermissionRule[] {
-  return readFileMtimeCached(rulesetCache, rulesetPath(name), parseRuleset, () => []);
+  const path = rulesetPath(name);
+  const result = readFileMtimeCached(
+    rulesetCache,
+    path,
+    (raw) => parseRuleset(path, raw),
+    (): RulesetParseResult => ({ ok: true, rules: [] }),
+  );
+  if (!result.ok) throw result.error;
+  return result.rules;
 }
 
 /** Names of all ruleset files on disk (sorted). */
@@ -187,7 +218,8 @@ export function writeRuleset(name: string, rules: readonly PermissionRule[]): vo
  * headless downgrades "ask" to "deny".
  */
 export function check(query: PermissionQuery, options?: CheckOptions): PermissionDecision {
-  const ruleset = options?.ruleset ?? rulesetFor(readProfile(activeProfile(options?.cwd)));
+  const ruleset =
+    options?.ruleset ?? rulesetFor(resolveProfile(options?.cwd, options?.projectTrusted === true));
   const decision = evaluate(loadRuleset(ruleset), query);
   if (decision === "ask" && options?.headless === true) return "deny";
   return decision;

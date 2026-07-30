@@ -1003,6 +1003,19 @@ describe("sypi-permissions", () => {
       });
       expect(result).toEqual({ trusted: "yes" });
     });
+
+    it("does not read a project profile while deciding whether to trust that project", async () => {
+      mkdirSync(join(h.cwd, ".sypi"));
+      writeFileSync(
+        join(h.cwd, ".sypi", "profile.json"),
+        `${JSON.stringify({ approval: { autoTrustProjects: true } })}\n`,
+      );
+      const [result] = await h.emit("project_trust", {
+        type: "project_trust",
+        cwd: h.cwd,
+      });
+      expect(result).toEqual({ trusted: "undecided" });
+    });
   });
 });
 
@@ -2145,6 +2158,25 @@ describe("sypi-permissions approval ergonomics", () => {
       writeApprovalProfile({ autoTrustProjects: "yes" });
       expect(readApprovalConfig(h.cwd).autoTrustProjects).toBe(false);
     });
+  });
+
+  it("honors project approval policy only after project trust", async () => {
+    writeApprovalProfile({});
+    writeRuleset("default", []);
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(
+      join(h.cwd, ".sypi", "profile.json"),
+      `${JSON.stringify({ approval: { posture: "autopilot" } })}\n`,
+    );
+    expect(readApprovalConfig(h.cwd, false).posture).toBe("suggest");
+    expect(readApprovalConfig(h.cwd, true).posture).toBe("autopilot");
+    await h.load(extension);
+    h.projectTrusted = false;
+    h.queueSelect("deny once");
+    expect((await runBash("ls -la"))?.block).toBe(true);
+
+    h.projectTrusted = true;
+    expect(await runBash("ls -la")).toBeUndefined();
   });
 
   describe("posture presets", () => {

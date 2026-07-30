@@ -1,7 +1,7 @@
 /**
  * sypi test harness — a zero-token deterministic fake `pi` + `ctx` driver.
  * Extensions script events/tool calls against it and assert side effects; all
- * filesystem state goes to a temp `PI_CODING_AGENT_DIR`, never real `~/.pi`.
+ * filesystem state goes to a temporary owned state root, never real user state.
  */
 import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -95,7 +95,7 @@ export interface ModelInfo {
 }
 
 export class Harness {
-  /** Temp PI_CODING_AGENT_DIR for this harness instance. */
+  /** Temporary owned state root for this harness instance. */
   readonly home: string;
   cwd: string;
 
@@ -132,7 +132,7 @@ export class Harness {
   constructor(options?: { cwd?: string }) {
     this.home = mkdtempSync(join(tmpdir(), "sypi-test-"));
     this.cwd = options?.cwd ?? this.home;
-    process.env["PI_CODING_AGENT_DIR"] = this.home;
+    process.env["SYPI_CODING_AGENT_DIR"] = this.home;
     // The authority is process-global. Drop the previous harness's deciders,
     // ledger, and ceiling so no test inherits another's authorization state.
     resetToolAuthority();
@@ -225,6 +225,7 @@ export class Harness {
       toolCallId,
       args: input,
       cwd: this.cwd,
+      projectTrusted: this.projectTrusted,
       ...(this.hasUI ? { prompt } : {}),
       notify: (message, level) => {
         this.notifications.push({ message, level });

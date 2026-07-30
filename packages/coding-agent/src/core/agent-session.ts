@@ -502,6 +502,7 @@ export class AgentSession {
 				toolCallId: toolCall.id,
 				args: (args ?? {}) as Record<string, unknown>,
 				cwd: ctx.cwd,
+				projectTrusted: ctx.isProjectTrusted(),
 				...(interactive ? { prompt: async (title, options) => await ctx.ui.select(title, [...options]) } : {}),
 				notify: (message, level) => {
 					if (interactive) ctx.ui.notify(message, level);
