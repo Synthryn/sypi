@@ -1,8 +1,9 @@
 {
-  "$comment": "Pinned release assets for the two search binaries the find and grep tools drive. Version and digest are pinned per target, never resolved at build time: a floating 'latest' makes two builds of the same commit differ, and an unverified download is an unreviewed dependency. Refresh with scripts/fetch-vendor-binaries.ts --all after updating a version and its sha256, which the GitHub releases API reports per asset. Linux uses musl builds because they are statically linked and load on any distribution; fd 10.4.2 ships no x86_64-apple-darwin asset, so that one target stays on 10.3.0.",
+  "$comment": "Pinned release assets for the binaries shipped inside the product: the two search binaries the find and grep tools drive, and the structural matcher the ast_edit tool drives. Version and digest are pinned per target, never resolved at build time: a floating 'latest' makes two builds of the same commit differ, and an unverified download is an unreviewed dependency. Refresh with scripts/fetch-vendor-binaries.ts --all after updating a version and its sha256, which the GitHub releases API reports per asset. Linux uses musl builds because they are statically linked and load on any distribution; fd 10.4.2 ships no x86_64-apple-darwin asset, so that one target stays on 10.3.0. ast-grep publishes gnu-only Linux assets (no musl), tags its releases with no prefix, and packs two binaries per zip: ast-grep, the real standalone one taken here, and sg, a deprecated shim.",
   "tools": {
     "fd": { "repo": "sharkdp/fd", "binary": "fd", "tagPrefix": "v" },
-    "rg": { "repo": "BurntSushi/ripgrep", "binary": "rg", "tagPrefix": "" }
+    "rg": { "repo": "BurntSushi/ripgrep", "binary": "rg", "tagPrefix": "" },
+    "ast-grep": { "repo": "ast-grep/ast-grep", "binary": "ast-grep", "tagPrefix": "" }
   },
   "libraries": {
     "sqlite": {
@@ -27,6 +28,11 @@
         "version": "15.2.0",
         "asset": "ripgrep-15.2.0-aarch64-apple-darwin.tar.gz",
         "sha256": "3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4"
+      },
+      "ast-grep": {
+        "version": "0.45.0",
+        "asset": "app-aarch64-apple-darwin.zip",
+        "sha256": "ec2e3680f4f84c68b48420bcca01d21389787c7318b52083dde6f46ac12ad946"
       }
     },
     "darwin-x64": {
@@ -39,6 +45,11 @@
         "version": "15.2.0",
         "asset": "ripgrep-15.2.0-x86_64-apple-darwin.tar.gz",
         "sha256": "af7825fcc69a2afc7a7aea55fc9af90e26421d8f20fe59df32e233c0b8a231c1"
+      },
+      "ast-grep": {
+        "version": "0.45.0",
+        "asset": "app-x86_64-apple-darwin.zip",
+        "sha256": "78d0d9db2f4dfd964fd313e70e92571c6d4204243ad8f3d0abbb2ffc56e45fc6"
       }
     },
     "linux-x64": {
@@ -51,6 +62,11 @@
         "version": "15.2.0",
         "asset": "ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz",
         "sha256": "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c"
+      },
+      "ast-grep": {
+        "version": "0.45.0",
+        "asset": "app-x86_64-unknown-linux-gnu.zip",
+        "sha256": "78931ae35ebac33d9a72b3aecea3e3d62d6e5b0b718ac8bbedfbe69d68421e41"
       }
     },
     "linux-arm64": {
@@ -63,6 +79,11 @@
         "version": "15.2.0",
         "asset": "ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz",
         "sha256": "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915"
+      },
+      "ast-grep": {
+        "version": "0.45.0",
+        "asset": "app-aarch64-unknown-linux-gnu.zip",
+        "sha256": "62b60892dafacfa76d6de87157659f880bbf85ff38bdab52db12f1f14ec60f94"
       }
     },
     "win32-x64": {
@@ -75,6 +96,11 @@
         "version": "15.2.0",
         "asset": "ripgrep-15.2.0-x86_64-pc-windows-msvc.zip",
         "sha256": "71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5"
+      },
+      "ast-grep": {
+        "version": "0.45.0",
+        "asset": "app-x86_64-pc-windows-msvc.zip",
+        "sha256": "a1b5b7c06994992755d4cd0b9cf10c2f4a6e7b4a82d2810edee5985a59f67ac5"
       }
     }
   }

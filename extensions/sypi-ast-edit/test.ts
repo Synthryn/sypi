@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { platform, tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -6,9 +9,11 @@ import {
   buildAstEdit,
   buildSgArgs,
   parseSgMatches,
+  sgRunner,
   type SgRunner,
   type SgRunResult,
 } from "./index.ts";
+import { type EmbeddedBlob, resolveAstGrep } from "./resolve.ts";
 
 function fakeRunner(result: SgRunResult): { run: SgRunner; calls: string[][] } {
   const calls: string[][] = [];
@@ -176,20 +181,104 @@ describe("sypi-ast-edit tool", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("reports a clean install hint when sg is missing (code 127)", async () => {
+  it("reports a clean install hint when ast-grep is missing (code 127)", async () => {
     const { h } = await loadWith({ stdout: "", stderr: "sg: command not found", code: 127 });
     const result = await h.callTool("ast_edit", { op: "search", pattern: "x" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("ast-grep");
-    expect(result.content[0]?.text).toContain("not installed");
+    expect(result.content[0]?.text).toContain("ast-grep not found");
+    expect(result.content[0]?.text).toContain("install it");
   });
 
-  it("surfaces other sg failures with the exit code and stderr", async () => {
+  it("surfaces other ast-grep failures with the exit code and stderr", async () => {
     const { h } = await loadWith({ stdout: "", stderr: "invalid pattern", code: 2 });
     const result = await h.callTool("ast_edit", { op: "search", pattern: "((" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("sg exited 2");
+    expect(result.content[0]?.text).toContain("ast-grep exited 2");
     expect(result.content[0]?.text).toContain("invalid pattern");
+  });
+});
+
+const binaryName = platform() === "win32" ? "ast-grep.exe" : "ast-grep";
+
+function tempDir(): string {
+  return mkdtempSync(join(tmpdir(), "sypi-ast-resolve-"));
+}
+
+function fakeBlob(content: string): EmbeddedBlob {
+  return {
+    name: `ast-grep-${platform()}-${process.arch}-abc123`,
+    arrayBuffer: () => new Blob([content]).arrayBuffer(),
+  };
+}
+
+describe("resolveAstGrep", () => {
+  it("prefers a PATH install over the vendored and embedded copies", async () => {
+    const pathDir = tempDir();
+    const onPath = join(pathDir, binaryName);
+    writeFileSync(onPath, "path copy");
+    const resolved = await resolveAstGrep({
+      env: { PATH: pathDir, PATHEXT: ".EXE" },
+      vendorDir: tempDir(),
+      binDir: tempDir(),
+      embedded: [fakeBlob("embedded copy")],
+    });
+    expect(resolved).toBe(onPath);
+  });
+
+  it("prefers the vendored copy over the embedded one when PATH has nothing", async () => {
+    const vendorDir = tempDir();
+    const vendored = join(vendorDir, binaryName);
+    writeFileSync(vendored, "vendored copy");
+    const resolved = await resolveAstGrep({
+      env: { PATH: tempDir() },
+      vendorDir,
+      binDir: tempDir(),
+      embedded: [fakeBlob("embedded copy")],
+    });
+    expect(resolved).toBe(vendored);
+  });
+
+  it("unpacks the embedded copy when PATH and the vendor tree have nothing", async () => {
+    const binDir = tempDir();
+    const deps = {
+      env: { PATH: tempDir() },
+      vendorDir: tempDir(),
+      binDir,
+      embedded: [fakeBlob("embedded copy")],
+    };
+    const resolved = await resolveAstGrep(deps);
+    const unpacked = join(binDir, binaryName);
+    expect(resolved).toBe(unpacked);
+    expect(readFileSync(unpacked, "utf-8")).toBe("embedded copy");
+    const executable = (statSync(unpacked).mode & 0o111) !== 0;
+    expect(executable || platform() === "win32").toBe(true);
+    // A later run finds the unpacked copy without any blob to extract.
+    expect(await resolveAstGrep({ ...deps, embedded: [] })).toBe(unpacked);
+  });
+
+  it("resolves nothing when no layer has a binary", async () => {
+    const resolved = await resolveAstGrep({
+      env: { PATH: tempDir() },
+      vendorDir: tempDir(),
+      binDir: tempDir(),
+      embedded: [],
+    });
+    expect(resolved).toBeUndefined();
+  });
+
+  it("renders the remedy end to end when no layer has a binary", async () => {
+    const h = createHarness();
+    const empty = {
+      env: { PATH: tempDir() },
+      vendorDir: tempDir(),
+      binDir: tempDir(),
+      embedded: [] as EmbeddedBlob[],
+    };
+    await h.load((pi) => buildAstEdit({ run: sgRunner(pi, () => resolveAstGrep(empty)) })(pi));
+    const result = await h.callTool("ast_edit", { op: "search", pattern: "x" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("ast-grep not found");
+    expect(result.content[0]?.text).toContain("install it");
   });
 });
 

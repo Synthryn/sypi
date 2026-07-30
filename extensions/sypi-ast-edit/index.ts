@@ -1,24 +1,27 @@
 /**
- * One tool `ast_edit` (`op: search|preview|apply`) over the user's installed
- * ast-grep binary (`sg`); nothing bundled. Two-phase by design: search/preview
- * never touch disk, apply is the explicit write step. The process runner is a
- * DI seam (`buildAstEdit`) so tests drive canned `sg` output with no binary.
+ * One tool `ast_edit` (`op: search|preview|apply`) over an ast-grep binary.
+ * A structural matcher is not worth recreating, so compiled builds embed a
+ * vendored copy; a user's own PATH install wins when present (resolve.ts).
+ * Two-phase by design: search/preview never touch disk, apply is the explicit
+ * write step. The process runner is a DI seam (`buildAstEdit`) so tests drive
+ * canned output with no binary.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { readAstEditConfig } from "./config.ts";
+import { resolveAstGrep } from "./resolve.ts";
 
 export type AstEditOp = "search" | "preview" | "apply";
 
-/** Result of one `sg` invocation, normalized away from Pi's ExecResult shape. */
+/** Result of one ast-grep invocation, normalized away from Pi's ExecResult shape. */
 export interface SgRunResult {
   stdout: string;
   stderr: string;
   code: number;
 }
 
-/** Injected process runner: runs `sg` with the given args. The one test seam. */
+/** Injected process runner: runs ast-grep with the given args. The one test seam. */
 export type SgRunner = (
   args: readonly string[],
   signal: AbortSignal | undefined,
@@ -174,11 +177,14 @@ function renderPreview(stdout: string): ToolText {
 
 function renderApply(matches: readonly SgMatch[]): ToolText {
   if (matches.length === 0) {
-    return ok("sg applied with no reported rewrites — nothing changed. Verify with op:search.", {
-      op: "apply",
-      files: 0,
-      matches: 0,
-    });
+    return ok(
+      "ast-grep applied with no reported rewrites — nothing changed. Verify with op:search.",
+      {
+        op: "apply",
+        files: 0,
+        matches: 0,
+      },
+    );
   }
   const files = [...new Set(matches.map((m) => m.file))];
   const listing = files.map((file) => `  ${file}`).join("\n");
@@ -226,9 +232,9 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
       name: "ast_edit",
       label: "AST Edit",
       description:
-        "Structural search & rewrite via ast-grep (`sg`). op:search lists matches for a pattern; " +
+        "Structural search & rewrite via ast-grep. op:search lists matches for a pattern; " +
         "op:preview shows the dry-run diff a rewrite would make (nothing written); op:apply writes " +
-        "that rewrite to disk. Two-phase by design — preview, then apply. Requires ast-grep installed.",
+        "that rewrite to disk. Two-phase by design — preview, then apply.",
       parameters,
       async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
         if ((params.op === "preview" || params.op === "apply") && params.rewrite === undefined) {
@@ -237,12 +243,12 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
         const result = await run(buildSgArgs(params.op, params), signal);
         if (isMissingBinary(result)) {
           return fail(
-            "ast-grep (`sg`) is not installed or not on PATH. Install it " +
-              "(`brew install ast-grep` or `npm i -g @ast-grep/cli`), then retry.",
+            "ast-grep not found - this build embeds none and PATH has none; " +
+              "install it (brew install ast-grep or npm i -g @ast-grep/cli) and retry",
           );
         }
         if (result.code !== 0) {
-          return fail(`sg exited ${result.code}: ${result.stderr.trim() || "(no stderr)"}`);
+          return fail(`ast-grep exited ${result.code}: ${result.stderr.trim() || "(no stderr)"}`);
         }
         if (params.op === "search") return renderSearch(parseSgMatches(result.stdout));
         if (params.op === "preview") return renderPreview(result.stdout);
@@ -252,14 +258,28 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
   };
 }
 
-export default function sypiAstEdit(pi: ExtensionAPI): void {
-  const run: SgRunner = async (args, signal) => {
+/**
+ * The production runner: resolve the binary once per session, then drive
+ * `pi.exec` with the path found. Exported so a test can wire it to a resolver
+ * whose every layer is empty and assert the missing-binary remedy end to end.
+ */
+export function sgRunner(
+  pi: ExtensionAPI,
+  resolve: () => Promise<string | undefined> = () => resolveAstGrep(),
+): SgRunner {
+  let resolved: Promise<string | undefined> | undefined;
+  return async (args, signal) => {
+    resolved ??= resolve();
+    const binary = await resolved;
+    if (binary === undefined) {
+      return { stdout: "", stderr: "no ast-grep binary found", code: 127 };
+    }
     const options: { signal?: AbortSignal; timeout?: number } = {
       timeout: readAstEditConfig().sgTimeoutMs,
     };
     if (signal !== undefined) options.signal = signal;
     try {
-      const result = await pi.exec("sg", [...args], options);
+      const result = await pi.exec(binary, [...args], options);
       return { stdout: result.stdout, stderr: result.stderr, code: result.code };
     } catch (error) {
       // pi.exec rejects when the binary can't be spawned (ENOENT); surface it
@@ -271,5 +291,8 @@ export default function sypiAstEdit(pi: ExtensionAPI): void {
       };
     }
   };
-  buildAstEdit({ run })(pi);
+}
+
+export default function sypiAstEdit(pi: ExtensionAPI): void {
+  buildAstEdit({ run: sgRunner(pi) })(pi);
 }

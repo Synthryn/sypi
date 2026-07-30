@@ -23,8 +23,8 @@ const EMBED_DIR = join(PACKAGE, "dist", "embedded");
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
 
-/** Search binaries embedded per target, matched at runtime by this name prefix. */
-const EMBEDDED_TOOLS = ["fd", "rg"] as const;
+/** Vendored binaries embedded per target, matched at runtime by this name prefix. */
+const EMBEDDED_TOOLS = ["fd", "rg", "ast-grep"] as const;
 
 /**
  * Loadable libraries embedded per target. `libsqlite3` is only consulted on
@@ -59,7 +59,7 @@ function outfile(target: Target): string {
 }
 
 /**
- * Copy this target's search binaries into the staging directory under the name
+ * Copy this target's vendored binaries into the staging directory under the name
  * the runtime asks Bun for, and return them as extra compile inputs. Bun embeds
  * every non-JS input and exposes it on `Bun.embeddedFiles` under
  * `<basename>-<hash>`, which is why the basename carries the target.
