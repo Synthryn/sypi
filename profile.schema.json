@@ -956,6 +956,16 @@
       },
       "description": "per-command visibility and naming"
     },
+    "sessions": {
+      "type": "object",
+      "properties": {
+        "nameMax": {
+          "type": "number",
+          "description": "longest auto-set session name (default 60)"
+        }
+      },
+      "description": "session auto-naming (sypi-sessions)"
+    },
     "toolresult": {
       "type": "object",
       "properties": {

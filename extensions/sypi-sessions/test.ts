@@ -9,6 +9,7 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
+import { writeProfile } from "../../core/profile.ts";
 import type { Harness } from "../../test/harness.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
@@ -442,6 +443,14 @@ describe("sypi-sessions auto-name", () => {
   it("sanitizeSessionName strips quotes/newlines and caps length", () => {
     expect(sanitizeSessionName('  "Fix Login Bug"\n')).toBe("Fix Login Bug");
     expect(sanitizeSessionName("Refactor\nthe   parser")).toBe("Refactor the parser");
+    expect(sanitizeSessionName("x".repeat(80)).length).toBe(60);
+  });
+
+  it("honors sessions.nameMax from the profile and rejects a bad value", () => {
+    createHarness();
+    writeProfile({ name: "personal", sessions: { nameMax: 10 } });
+    expect(sanitizeSessionName("x".repeat(80)).length).toBe(10);
+    writeProfile({ name: "personal", sessions: { nameMax: -1 } });
     expect(sanitizeSessionName("x".repeat(80)).length).toBe(60);
   });
 

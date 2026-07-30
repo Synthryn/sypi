@@ -33,6 +33,7 @@ import { clampLines } from "../../core/width.ts";
 import { hostCommand } from "../../core/paths.ts";
 import { isStaleContextError } from "../../core/stale.ts";
 import { mountBoard } from "../../core/tui/board.ts";
+import { readSessionsConfig } from "./config.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {
@@ -288,24 +289,23 @@ const NAME_SYSTEM_PROMPT =
   "with ONLY a 3-6 word title for the session — no punctuation, no quotes, no " +
   "preamble, just the title.";
 
-/** Longest name we set. Pi normalizes further, but pre-capping avoids its warning. */
-const NAME_MAX = 60;
-/** How much of the first user prompt to feed the namer. */
-const PROMPT_MAX = 500;
-
 /**
  * Pre-sanitize a model-proposed title: collapse whitespace/newlines, strip
  * wrapping quotes, and cap the length. Pi normalizes names internally too, but
  * clean input avoids its truncation warning path.
  */
 export function sanitizeSessionName(raw: string): string {
+  const nameMax = readSessionsConfig().nameMax;
   const collapsed = raw.replace(/\s+/g, " ").trim();
   const dequoted = collapsed
     .replace(/^["'`]+/, "")
     .replace(/["'`]+$/, "")
     .trim();
-  return dequoted.length > NAME_MAX ? dequoted.slice(0, NAME_MAX).trim() : dequoted;
+  return dequoted.length > nameMax ? dequoted.slice(0, nameMax).trim() : dequoted;
 }
+
+/** How much of the first user prompt to feed the namer. */
+const PROMPT_MAX = 500;
 
 /** First user prompt from the session branch, single-lined and truncated. */
 function firstUserText(entries: readonly unknown[]): string | undefined {

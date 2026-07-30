@@ -560,6 +560,12 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  sessions: Type.Optional(
+    Type.Object(
+      { nameMax: optNum("longest auto-set session name (default 60)") },
+      { description: "session auto-naming (sypi-sessions)" },
+    ),
+  ),
   toolresult: Type.Optional(
     Type.Object(
       {
