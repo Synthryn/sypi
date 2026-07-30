@@ -1,0 +1,237 @@
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { canonicalizeMutationPath, withFileMutationQueues } from "./file-mutation-queue.ts";
+
+export interface PatchModel {
+	provider?: string;
+	id?: string;
+}
+
+export interface ModelToolPolicy {
+	toolName: string;
+	isAllowed(model: PatchModel | undefined): boolean;
+}
+
+export interface ModelToolPolicyInput {
+	activeTools: readonly string[];
+	installedTools: readonly string[] | undefined;
+	model: PatchModel | undefined;
+	policy: ModelToolPolicy;
+}
+
+function sameToolSet(left: readonly string[], right: readonly string[]): boolean {
+	if (left.length !== right.length) return false;
+	const names = new Set(left);
+	return right.every((name) => names.has(name));
+}
+
+/** Return a safe active-tool update without widening an authority set owned elsewhere. */
+export function reconcileModelToolPolicy(input: ModelToolPolicyInput): string[] | undefined {
+	const { activeTools, installedTools, model, policy } = input;
+	const allowed = policy.isAllowed(model);
+	const active = activeTools.includes(policy.toolName);
+	if (allowed === active) return undefined;
+	if (!allowed) return activeTools.filter((name) => name !== policy.toolName);
+	if (installedTools === undefined || !sameToolSet(activeTools, installedTools)) return undefined;
+	return [...activeTools, policy.toolName];
+}
+
+export interface PatchTransactionFs {
+	exists(path: string): Promise<boolean>;
+	read(path: string): Promise<string>;
+	write(path: string, content: string): Promise<void>;
+	remove(path: string): Promise<void>;
+}
+
+const nodeFs: PatchTransactionFs = {
+	async exists(path) {
+		try {
+			await stat(path);
+			return true;
+		} catch (error) {
+			if (isMissingPathError(error)) return false;
+			throw error;
+		}
+	},
+	read: (path) => readFile(path, "utf8"),
+	async write(path, content) {
+		await mkdir(dirname(path), { recursive: true });
+		const temporaryPath = join(dirname(path), `.${randomUUID()}.sypi-patch`);
+		let mode: number | undefined;
+		try {
+			mode = (await stat(path)).mode;
+		} catch (error) {
+			if (!isMissingPathError(error)) throw error;
+		}
+		try {
+			await writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode });
+			await rename(temporaryPath, path);
+		} finally {
+			await rm(temporaryPath, { force: true });
+		}
+	},
+	remove: (path) => rm(path),
+};
+
+function isMissingPathError(error: unknown): boolean {
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		(error.code === "ENOENT" || error.code === "ENOTDIR")
+	);
+}
+
+export interface AddPatchMutation {
+	type: "add";
+	path: string;
+	content: string;
+}
+
+export interface UpdatePatchMutation {
+	type: "update";
+	path: string;
+	update(original: string): string;
+}
+
+export interface DeletePatchMutation {
+	type: "delete";
+	path: string;
+	validate?(original: string): void;
+}
+
+export type PatchMutation = AddPatchMutation | UpdatePatchMutation | DeletePatchMutation;
+
+export interface PatchTransactionOptions {
+	cwd: string;
+	fs?: PatchTransactionFs;
+	signal?: AbortSignal;
+}
+
+export interface PatchTransactionChange {
+	type: PatchMutation["type"];
+	path: string;
+}
+
+interface Snapshot {
+	exists: boolean;
+	content: string | undefined;
+}
+
+interface PreparedMutation {
+	mutation: PatchMutation;
+	absolutePath: string;
+	snapshot: Snapshot;
+	nextContent: string | undefined;
+}
+
+export class PatchTransactionError extends Error {
+	readonly rollbackErrors: readonly unknown[];
+
+	constructor(message: string, options?: { cause?: unknown; rollbackErrors?: readonly unknown[] }) {
+		super(message, options?.cause === undefined ? undefined : { cause: options.cause });
+		this.name = "PatchTransactionError";
+		this.rollbackErrors = options?.rollbackErrors ?? [];
+	}
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+	if (signal?.aborted) throw new PatchTransactionError("Patch transaction aborted");
+}
+
+function transactionPath(path: string, cwd: string): string {
+	if (path.trim() === "") throw new PatchTransactionError("Patch mutation path cannot be empty");
+	return resolve(isAbsolute(path) ? path : join(cwd, path));
+}
+
+async function prepareMutation(
+	mutation: PatchMutation,
+	absolutePath: string,
+	fs: PatchTransactionFs,
+): Promise<PreparedMutation> {
+	const exists = await fs.exists(absolutePath);
+	const content = exists ? await fs.read(absolutePath) : undefined;
+	const snapshot = { exists, content };
+	if (mutation.type === "add") {
+		if (exists) throw new PatchTransactionError(`Add File ${mutation.path}: already exists`);
+		return { mutation, absolutePath, snapshot, nextContent: mutation.content };
+	}
+	if (!exists || content === undefined) {
+		const operation = mutation.type === "update" ? "Update" : "Delete";
+		throw new PatchTransactionError(`${operation} File ${mutation.path}: does not exist`);
+	}
+	if (mutation.type === "update") {
+		const nextContent: unknown = mutation.update(content);
+		if (typeof nextContent !== "string") {
+			throw new PatchTransactionError(`Update File ${mutation.path}: update must return text`);
+		}
+		return { mutation, absolutePath, snapshot, nextContent };
+	}
+	mutation.validate?.(content);
+	return { mutation, absolutePath, snapshot, nextContent: undefined };
+}
+
+async function restoreMutation(prepared: PreparedMutation, fs: PatchTransactionFs): Promise<void> {
+	if (prepared.snapshot.exists) {
+		await fs.write(prepared.absolutePath, prepared.snapshot.content ?? "");
+		return;
+	}
+	if (await fs.exists(prepared.absolutePath)) await fs.remove(prepared.absolutePath);
+}
+
+/**
+ * Validate and prepare every file before mutation, then apply the set while all
+ * target queues are held. A failed write, delete, or abort restores every
+ * attempted target before the queues are released.
+ */
+export async function applyPatchTransaction(
+	mutations: readonly PatchMutation[],
+	options: PatchTransactionOptions,
+): Promise<PatchTransactionChange[]> {
+	if (mutations.length === 0) throw new PatchTransactionError("Patch transaction contains no mutations");
+	const targets = mutations.map((mutation) => transactionPath(mutation.path, options.cwd));
+	const canonicalTargets = await Promise.all(targets.map(canonicalizeMutationPath));
+	if (new Set(canonicalTargets).size !== canonicalTargets.length) {
+		throw new PatchTransactionError("Patch transaction contains duplicate target paths");
+	}
+	const fs = options.fs ?? nodeFs;
+
+	return withFileMutationQueues(targets, async () => {
+		throwIfAborted(options.signal);
+		const prepared: PreparedMutation[] = [];
+		for (let index = 0; index < mutations.length; index += 1) {
+			const mutation = mutations[index];
+			const target = targets[index];
+			if (mutation === undefined || target === undefined) continue;
+			prepared.push(await prepareMutation(mutation, target, fs));
+			throwIfAborted(options.signal);
+		}
+
+		const attempted: PreparedMutation[] = [];
+		try {
+			for (const item of prepared) {
+				throwIfAborted(options.signal);
+				attempted.push(item);
+				if (item.mutation.type === "delete") await fs.remove(item.absolutePath);
+				else await fs.write(item.absolutePath, item.nextContent ?? "");
+				throwIfAborted(options.signal);
+			}
+		} catch (error) {
+			const rollbackErrors: unknown[] = [];
+			for (const item of attempted.reverse()) {
+				try {
+					await restoreMutation(item, fs);
+				} catch (rollbackError) {
+					rollbackErrors.push(rollbackError);
+				}
+			}
+			const message = error instanceof Error ? error.message : String(error);
+			const rollbackSuffix =
+				rollbackErrors.length === 0 ? "" : `; rollback failed for ${rollbackErrors.length} target(s)`;
+			throw new PatchTransactionError(`${message}${rollbackSuffix}`, { cause: error, rollbackErrors });
+		}
+
+		return prepared.map(({ mutation }) => ({ type: mutation.type, path: mutation.path }));
+	});
+}

@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 const fileMutationQueues = new Map<string, Promise<void>>();
 let registrationQueue = Promise.resolve();
@@ -13,15 +13,20 @@ function isMissingPathError(error: unknown): boolean {
 	);
 }
 
-async function getMutationQueueKey(filePath: string): Promise<string> {
+export async function canonicalizeMutationPath(filePath: string): Promise<string> {
 	const resolvedPath = resolve(filePath);
-	try {
-		return await realpath(resolvedPath);
-	} catch (error) {
-		if (isMissingPathError(error)) {
-			return resolvedPath;
+	const missingSegments: string[] = [];
+	let candidate = resolvedPath;
+	for (;;) {
+		try {
+			return resolve(await realpath(candidate), ...missingSegments.reverse());
+		} catch (error) {
+			if (!isMissingPathError(error)) throw error;
+			const parent = dirname(candidate);
+			if (parent === candidate) return resolvedPath;
+			missingSegments.push(basename(candidate));
+			candidate = parent;
 		}
-		throw error;
 	}
 }
 
@@ -30,32 +35,47 @@ async function getMutationQueueKey(filePath: string): Promise<string> {
  * Operations for different files still run in parallel.
  */
 export async function withFileMutationQueue<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
+	return withFileMutationQueues([filePath], fn);
+}
+
+/**
+ * Serialize a mutation spanning multiple files against every overlapping
+ * single-file or multi-file mutation. All queue positions are reserved in one
+ * registration step, so transactions cannot deadlock while acquiring paths.
+ */
+export async function withFileMutationQueues<T>(filePaths: readonly string[], fn: () => Promise<T>): Promise<T> {
 	const registration = registrationQueue.then(async () => {
-		const key = await getMutationQueueKey(filePath);
-		const currentQueue = fileMutationQueues.get(key) ?? Promise.resolve();
+		const keys = [...new Set(await Promise.all(filePaths.map(canonicalizeMutationPath)))].sort();
+		const currentQueues = keys.map((key) => fileMutationQueues.get(key) ?? Promise.resolve());
 
 		let releaseNext!: () => void;
 		const nextQueue = new Promise<void>((resolveQueue) => {
 			releaseNext = resolveQueue;
 		});
-		const chainedQueue = currentQueue.then(() => nextQueue);
-		fileMutationQueues.set(key, chainedQueue);
+		const chainedQueues = keys.map((key, index) => {
+			const chainedQueue = (currentQueues[index] ?? Promise.resolve()).then(() => nextQueue);
+			fileMutationQueues.set(key, chainedQueue);
+			return chainedQueue;
+		});
 
-		return { key, currentQueue, chainedQueue, releaseNext };
+		return { keys, currentQueues, chainedQueues, releaseNext };
 	});
 	registrationQueue = registration.then(
 		() => undefined,
 		() => undefined,
 	);
 
-	const { key, currentQueue, chainedQueue, releaseNext } = await registration;
-	await currentQueue;
+	const { keys, currentQueues, chainedQueues, releaseNext } = await registration;
+	await Promise.all(currentQueues);
 	try {
 		return await fn();
 	} finally {
 		releaseNext();
-		if (fileMutationQueues.get(key) === chainedQueue) {
-			fileMutationQueues.delete(key);
+		for (let index = 0; index < keys.length; index += 1) {
+			const key = keys[index];
+			if (key !== undefined && fileMutationQueues.get(key) === chainedQueues[index]) {
+				fileMutationQueues.delete(key);
+			}
 		}
 	}
 }

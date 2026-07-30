@@ -17,7 +17,26 @@ export {
 	type EditToolInput,
 	type EditToolOptions,
 } from "./edit.ts";
-export { withFileMutationQueue } from "./file-mutation-queue.ts";
+export {
+	canonicalizeMutationPath,
+	withFileMutationQueue,
+	withFileMutationQueues,
+} from "./file-mutation-queue.ts";
+export {
+	applyPatchTransaction,
+	type AddPatchMutation,
+	type DeletePatchMutation,
+	type ModelToolPolicy,
+	type ModelToolPolicyInput,
+	type PatchModel,
+	type PatchMutation,
+	PatchTransactionError,
+	type PatchTransactionChange,
+	type PatchTransactionFs,
+	type PatchTransactionOptions,
+	reconcileModelToolPolicy,
+	type UpdatePatchMutation,
+} from "./patch-transaction.ts";
 export {
 	createFindTool,
 	createFindToolDefinition,
