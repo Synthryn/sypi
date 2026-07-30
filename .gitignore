@@ -40,7 +40,12 @@ CLAUDE.md
 
 # Benchmarks and performance measurement are internal-only: they name competing
 # harnesses in order to run them, and their results are not a shipped artifact.
-test/bench/
+# Globbed rather than excluding the directory outright, because git never
+# descends into an excluded directory and the harness negation below would
+# never be read. The harness itself is infrastructure a contributor needs to
+# run the tracked binary smoke test, and names no competitor.
+test/bench/*
+!test/bench/harness/
 vitest.bench.config.ts
 Dockerfile.bench
 test/no-benchmarks-in-ci.test.ts
