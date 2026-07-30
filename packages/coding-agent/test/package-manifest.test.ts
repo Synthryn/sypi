@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import {
+  parseSypiPackageManifest,
+  requireSypiProductPackageMetadata,
+} from "../src/core/package-manifest.ts";
+
+function parse(value: unknown): ReturnType<typeof parseSypiPackageManifest> {
+  return parseSypiPackageManifest(JSON.stringify(value));
+}
+
+describe("sypi package manifest", () => {
+  it("parses product metadata", () => {
+    const result = parse({ name: "host", sypi: { stateDir: ".sypi" } });
+
+    expect(result.status).toBe("valid");
+    if (result.status !== "valid") return;
+    expect(result.manifest).toEqual({ kind: "product", stateDir: ".sypi" });
+    expect(result.packageJson["name"]).toBe("host");
+  });
+
+  it("parses extension metadata with additional resources", () => {
+    const result = parse({
+      sypi: {
+        extensionApi: ">=0.1 <1.0",
+        extensions: ["index.ts"],
+        skills: ["skills/*"],
+        prompts: ["prompts/*.md"],
+        themes: ["themes/*.json"],
+      },
+    });
+
+    expect(result.status).toBe("valid");
+    if (result.status !== "valid") return;
+    expect(result.manifest.kind).toBe("extension");
+  });
+
+  it("accepts portable package-relative paths and patterns", () => {
+    const result = parse({
+      sypi: {
+        extensionApi: ">=0.1",
+        extensions: ["./index.ts", "~entry.ts", "~/entry.ts", "extensions/**/*.ts"],
+        skills: ["skills/*", "!**/skip"],
+      },
+    });
+
+    expect(result.status).toBe("valid");
+  });
+
+  it.each([{ skills: ["skills"] }, { prompts: ["prompts/*.md"] }, { themes: ["themes/*.json"] }])(
+    "parses resource-only metadata: $sypi",
+    (sypi) => {
+      const result = parse({ sypi });
+
+      expect(result.status).toBe("valid");
+      if (result.status !== "valid") return;
+      expect(result.manifest.kind).toBe("resources");
+    },
+  );
+
+  it("treats every other package namespace as absent", () => {
+    const result = parse({ name: "generic", notSypi: { extensions: ["index.ts"] } });
+
+    expect(result).toMatchObject({ status: "absent" });
+  });
+
+  it.each(["{", "null", "[]"])("refuses invalid package JSON: %s", (serialized) => {
+    const result = parseSypiPackageManifest(serialized);
+
+    expect(result.status).toBe("invalid");
+  });
+
+  it.each([
+    { sypi: null },
+    { sypi: [] },
+    { sypi: {} },
+    { sypi: { unknown: true } },
+    { sypi: { stateDir: "state" } },
+    { sypi: { stateDir: ".sypi", skills: ["skills"] } },
+    { sypi: { extensionApi: ">=0.1" } },
+    { sypi: { extensions: ["index.ts"] } },
+    { sypi: { extensionApi: "", extensions: ["index.ts"] } },
+    { sypi: { extensionApi: ">=0.1", extensions: [] } },
+    { sypi: { extensionApi: ">=0.1", extensions: [""] } },
+    { sypi: { extensionApi: ">=0.1", extensions: [1] } },
+    { sypi: { skills: [] } },
+  ])("refuses malformed owned metadata: $sypi", (value) => {
+    expect(parse(value).status).toBe("invalid");
+  });
+
+  it("classifies incomplete extension declarations", () => {
+    expect(parse({ sypi: { extensions: ["index.ts"] } })).toEqual({
+      status: "invalid",
+      issue: "missing-extension-api",
+    });
+    expect(parse({ sypi: { extensionApi: ">=0.1" } })).toEqual({
+      status: "invalid",
+      issue: "missing-extensions",
+    });
+  });
+
+  it.each([
+    "/tmp/entry.ts",
+    "../entry.ts",
+    "src/../../entry.ts",
+    "!../entry.ts",
+    "https://example.test/entry.ts",
+    "file:///tmp/entry.ts",
+    "C:/extensions/entry.ts",
+    "C:\\extensions\\entry.ts",
+    "\\\\server\\share\\entry.ts",
+    "src\\..\\entry.ts",
+  ])("refuses unsafe extension entry %j", (entry) => {
+    expect(parse({ sypi: { extensionApi: ">=0.1", extensions: [entry] } })).toEqual({
+      status: "invalid",
+      issue: "unsafe-entry",
+    });
+  });
+
+  it.each(["/tmp/skill", "../skill", "https://example.test/skill", "C:\\skills"])(
+    "refuses unsafe resource entry %j",
+    (entry) => {
+      expect(parse({ sypi: { skills: [entry] } })).toEqual({
+        status: "invalid",
+        issue: "unsafe-entry",
+      });
+    },
+  );
+});
+
+describe("product package metadata", () => {
+  it("returns only validated build metadata", () => {
+    expect(
+      requireSypiProductPackageMetadata(
+        JSON.stringify({ name: "@example/host", version: "1.2.3", sypi: { stateDir: ".sypi" } }),
+      ),
+    ).toEqual({
+      name: "@example/host",
+      version: "1.2.3",
+      sypi: { stateDir: ".sypi" },
+    });
+  });
+
+  it.each([
+    {},
+    { name: "host", sypi: { stateDir: ".sypi" } },
+    { version: "1.0.0", sypi: { stateDir: ".sypi" } },
+    { name: "", version: "1.0.0", sypi: { stateDir: ".sypi" } },
+    { name: "host", version: "", sypi: { stateDir: ".sypi" } },
+    { name: "host", version: "1.0.0", sypi: { stateDir: "state" } },
+    { name: "host", version: "1.0.0", sypi: { skills: ["skills"] } },
+  ])("refuses incomplete or non-product build metadata", (value) => {
+    expect(() => requireSypiProductPackageMetadata(JSON.stringify(value))).toThrow(
+      "invalid product package manifest",
+    );
+  });
+});
