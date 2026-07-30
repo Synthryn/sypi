@@ -2,17 +2,18 @@
  * sypi-core/catalog — resolving a model reference against more than one
  * catalog, in a declared order, so a miss can say where it looked.
  *
- * No source here reaches the network. The shipped snapshot is the offline
- * floor and is always consulted; the two published indexes are remote sources
- * a profile switches between, each read from whatever an explicit refresh last
- * wrote to disk; the user's own definitions always win. Later sources answer
- * over earlier ones.
+ * Every source is read from disk, so resolution never waits on the network.
+ * The shipped snapshot is the offline floor and is always consulted; the
+ * published index is a second source a profile turns on; the fallback index
+ * covers only for a published index that answered nothing at all, and its
+ * refresh is scheduled after the answer rather than before it; the user's own
+ * definitions always win. Later sources answer over earlier ones.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
-import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
+import { MODELS_DEV_LABEL, readModelsDevIndex, refreshModelsDevIndex } from "./models-dev.ts";
 import { agentDir } from "./paths.ts";
 import {
   readExtConfig,
@@ -37,11 +38,12 @@ export const CATALOG_SOURCES: readonly CatalogSourceInfo[] = [
   { id: "custom", label: "your own model definitions" },
 ];
 
-/**
- * Which remote index, if any, joins the resolution. The snapshot and the
- * user's own file are never off, and the two indexes are alternatives.
- */
-export type CatalogMode = "bundled" | "index" | "models-dev";
+/** The switchable remote index, and the fallback declared after it so its answer is known first. */
+const PRIMARY_SOURCE: CatalogSourceId = "index";
+const FALLBACK_SOURCE: CatalogSourceId = "models-dev";
+
+/** Which sources a profile turns on. The snapshot and the user's own file are never off. */
+export type CatalogMode = "bundled" | "index";
 
 /**
  * Offline by default: a session resolves models without a request leaving the
@@ -49,7 +51,7 @@ export type CatalogMode = "bundled" | "index" | "models-dev";
  */
 export const DEFAULT_CATALOG_MODE: CatalogMode = "bundled";
 
-const CATALOG_MODES: readonly CatalogMode[] = ["bundled", "index", "models-dev"];
+const CATALOG_MODES: readonly CatalogMode[] = ["bundled", "index"];
 
 /** Profile block name; also the warn scope, so a mistyped key names `catalog.…`. */
 export const CATALOG_SCOPE = "catalog";
@@ -87,10 +89,11 @@ export function catalogConfigBlock(cwd?: string): unknown {
   return (profile as unknown as Record<string, unknown>)[CATALOG_SCOPE];
 }
 
-/** The sources a mode consults, in the declared order. */
+/** The sources a mode consults, in order; the fallback is listed but read conditionally. */
 export function activeCatalogSources(mode: CatalogMode): readonly CatalogSourceId[] {
+  const remoteOn = mode === PRIMARY_SOURCE;
   return CATALOG_SOURCES.filter(
-    (source) => source.id === "bundled" || source.id === "custom" || source.id === mode,
+    (source) => remoteOn || (source.id !== PRIMARY_SOURCE && source.id !== FALLBACK_SOURCE),
   ).map((source) => source.id);
 }
 
@@ -133,6 +136,15 @@ function labelOf(id: CatalogSourceId): string {
 }
 
 /**
+ * Absent, unreadable, malformed, and empty are one silence. A primary holding
+ * any model has answered, stale or not, so a thin result never swaps catalogs.
+ */
+function primaryAnsweredNothing(consulted: readonly ConsultedSource[]): boolean {
+  const primary = consulted.find((entry) => entry.id === PRIMARY_SOURCE);
+  return primary !== undefined && (primary.error !== undefined || primary.count === 0);
+}
+
+/**
  * Resolve a `provider/model` reference across the active sources. Every source
  * is read even after one answers, because the report has to say what each held
  * and the last source in the order wins.
@@ -149,6 +161,7 @@ export async function resolveModelReference(
   let answer: CatalogSourceId | undefined;
 
   for (const source of sources) {
+    if (source === FALLBACK_SOURCE && !primaryAnsweredNothing(consulted)) continue;
     let entries: readonly CatalogEntry[] = [];
     let failure: string | undefined;
     try {
@@ -175,9 +188,6 @@ export async function resolveModelReference(
 
 /** One line naming every source consulted and what it held. */
 export function describeCatalogMiss(miss: CatalogMiss): string {
-  const remote = CATALOG_SOURCES.filter(
-    (source) => source.id === "index" || source.id === "models-dev",
-  );
   const looked = miss.consulted
     .map((entry) =>
       entry.error === undefined
@@ -185,9 +195,9 @@ export function describeCatalogMiss(miss: CatalogMiss): string {
         : `${entry.label} (unreadable: ${entry.error})`,
     )
     .join(", ");
-  const remedy = remote.some((source) => miss.consulted.some((entry) => entry.id === source.id))
+  const remedy = miss.consulted.some((entry) => entry.id === PRIMARY_SOURCE)
     ? "check the id, or refresh the model index"
-    : `set catalog.source to ${remote.map((s) => `"${s.id}"`).join(" or ")} in your profile to also consult ${remote.map((s) => s.label).join(" or ")}`;
+    : `set catalog.source to "${PRIMARY_SOURCE}" in your profile to also consult ${labelOf(PRIMARY_SOURCE)}`;
   return `catalog: "${miss.reference}" not found - looked in ${looked} - ${remedy}`;
 }
 
@@ -252,15 +262,71 @@ export const diskCatalogReader: CatalogReader = async (source) => {
   return source === "models-dev" ? readModelsDevIndex() : readCustom();
 };
 
+/** Restocks the fallback index. Injectable, so a test drives the trigger without a request. */
+export type FallbackRefresh = () => Promise<unknown>;
+
+const refreshFallbackOverHttp: FallbackRefresh = () => refreshModelsDevIndex();
+
+let fallbackAttempt: Promise<void> | undefined;
+let fallbackAttempted = false;
+
+/** The background refresh in flight, if any; awaiting it observes its outcome. */
+export function pendingFallbackRefresh(): Promise<void> | undefined {
+  return fallbackAttempt;
+}
+
+/** Forget that this process already tried, so no test inherits another's attempt. */
+export function resetFallbackRefresh(): void {
+  fallbackAttempt = undefined;
+  fallbackAttempted = false;
+}
+
+/**
+ * One attempt per process, never awaited: the fetch stocks the fallback for a
+ * later resolution rather than holding this one up. Success says nothing — a
+ * fallback nobody notices is working — but a failure is reported, or a fallback
+ * that never arrives stays invisible.
+ */
+function scheduleFallbackRefresh(
+  refresh: FallbackRefresh,
+  onDiagnostic: ((message: string) => void) | undefined,
+): void {
+  if (fallbackAttempted) return;
+  fallbackAttempted = true;
+  fallbackAttempt = (async () => {
+    try {
+      await refresh();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      onDiagnostic?.(
+        `catalog: background refresh of the fallback index failed (${reason}) - resolution stays on the catalogs already on disk`,
+      );
+    }
+  })();
+}
+
+export interface ResolveModelOptions {
+  readonly cwd?: string;
+  readonly read?: CatalogReader;
+  /** Replaces the fallback's background fetch, so nothing leaves the machine. */
+  readonly refresh?: FallbackRefresh;
+  /** Warn sink for a failed background refresh. Wire to `ctx.ui.notify(msg, "warning")`. */
+  readonly onDiagnostic?: (message: string) => void;
+}
+
 /** Resolve a reference under the active profile's catalog setting. */
 export async function resolveModel(
   reference: string,
-  options: { cwd?: string; read?: CatalogReader } = {},
+  options: ResolveModelOptions = {},
 ): Promise<CatalogResolution> {
   const mode = catalogMode({ block: catalogConfigBlock(options.cwd) });
-  return resolveModelReference(
+  const resolution = await resolveModelReference(
     reference,
     activeCatalogSources(mode),
     options.read ?? diskCatalogReader,
   );
+  if (resolution.consulted.some((entry) => entry.id === FALLBACK_SOURCE)) {
+    scheduleFallbackRefresh(options.refresh ?? refreshFallbackOverHttp, options.onDiagnostic);
+  }
+  return resolution;
 }
