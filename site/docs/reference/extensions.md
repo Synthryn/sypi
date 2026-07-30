@@ -425,8 +425,9 @@ ever weakening the catastrophic floor.
 
 **Does:** Adds a `/plan` flow — the agent drafts a numbered plan, the
 human edits it, and on approval the steps become the task list.
-**Settings/modes:** `plan` tool (`op:` draft/approve); `/plan`
-(edit/add/delete/approve/clear); profile key `plan.minSteps` (default 3).
+**Settings/modes:** `plan` tool (`op:` draft/show/clear — approval is the
+user's, never the model's); `/plan` (edit/add/delete/approve/clear); profile
+key `plan.minSteps` (default 3).
 **Why:** Pi has no `/plan`; this makes an approved, human-edited plan
 literally become the todo list in sypi-tasks' format.
 

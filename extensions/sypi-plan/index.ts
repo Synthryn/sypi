@@ -48,14 +48,13 @@ function isPlanEntry(entry: unknown): entry is { customType: string; data: PlanE
 }
 
 const parameters = Type.Object({
-  op: Type.Union(
-    [Type.Literal("draft"), Type.Literal("show"), Type.Literal("approve"), Type.Literal("clear")],
-    {
-      description:
-        "draft: propose a numbered plan for review (writes NOTHING) · show: show the current " +
-        "plan · approve: the user approved — materialize the steps as tasks · clear: discard it",
-    },
-  ),
+  // No approve op: approval is the user's, through /plan. The op union is the
+  // enforcement — a tool the model can use to lift its own gate is not a gate.
+  op: Type.Union([Type.Literal("draft"), Type.Literal("show"), Type.Literal("clear")], {
+    description:
+      "draft: propose a numbered plan for review (writes NOTHING) · show: show the current " +
+      "plan · clear: discard it",
+  }),
   steps: Type.Optional(
     Type.Array(Type.String(), { description: "ordered plan steps, one per item (op:draft)" }),
   ),
@@ -145,12 +144,11 @@ const DRAFT_HINT =
   "the user approves, the steps become the task list.";
 
 const TOOL_DESCRIPTION =
-  "Editable plan preview that becomes the task list. Prefer a plan for multi-step work " +
-  "(default: 3+ steps, tunable via profile plan.minSteps). plan op:draft proposes numbered " +
-  "steps and writes NOTHING — the user reviews/edits inline and approves, and only then " +
-  "(op:approve, or the user via /plan) are the steps materialized as tasks. op:show shows " +
-  "the plan, op:clear discards it. While a draft awaits approval, file-mutating tool calls " +
-  "are blocked.";
+  "editable plan preview that becomes the task list. prefer a plan for multi-step work " +
+  "(default: 3+ steps, tunable via profile plan.minSteps). op:draft proposes numbered steps " +
+  "and writes NOTHING, op:show shows the plan, op:clear discards it. only the user approves, " +
+  "inline through /plan — there is no approve op, so wait for them, and note that " +
+  "file-mutating tool calls stay blocked while a draft awaits approval";
 
 /** Standing per-session cost of having the mode: the tool description in the roster. */
 const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
@@ -224,36 +222,24 @@ export default function (pi: ExtensionAPI): void {
             details: { plan, modeTokens, descriptionTokens: DESCRIPTION_TOKENS },
           };
         }
-        if (params.op === "approve") {
-          if (plan === null) throw new Error("no plan to approve — draft one first");
-          if (plan.approved && plan.taskIds !== undefined) {
-            return {
-              content: [{ type: "text", text: `already approved: ${plan.taskIds.join(", ")}` }],
-              details: { taskIds: plan.taskIds },
-            };
-          }
-          const ids = approve(plan, ctx.cwd);
-          render(ctx);
-          const text =
-            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} created: ` +
-            `${ids.join(", ")}. Proceed with the implementation.\n${costLine()}`;
+        if (params.op === "clear") {
+          const had = plan !== null;
+          plan = null;
+          const text = had ? `plan cleared\n${costLine()}` : "no plan was active";
           charge(text);
+          persist();
+          render(ctx);
           return {
             content: [{ type: "text", text }],
-            details: { taskIds: ids, modeTokens },
+            details: { plan: null, modeTokens },
           };
         }
-        // op:clear
-        const had = plan !== null;
-        plan = null;
-        const text = had ? `plan cleared\n${costLine()}` : "no plan was active";
-        charge(text);
-        persist();
-        render(ctx);
-        return {
-          content: [{ type: "text", text }],
-          details: { plan: null, modeTokens },
-        };
+        // Unreachable through a validated call; a host that skipped validation
+        // must not have an unknown op fall through into one of the real ops.
+        throw new Error(
+          `unknown op ${String(params.op)} — use draft, show, or clear; only the user approves, ` +
+            `through /plan`,
+        );
       } catch (error) {
         const message = (error as Error).message;
         charge(message);

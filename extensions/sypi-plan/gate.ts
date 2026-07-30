@@ -16,8 +16,8 @@ export interface DraftBlock {
 const MUTATING_TOOLS = new Set(["edit", "write", "ast_edit", "apply_patch"]);
 
 const REMEDY =
-  "The plan is awaiting the user's review — ask them to approve it (/plan), call " +
-  "plan op:approve once they have, or plan op:clear to abandon planning.";
+  "The plan is awaiting the user's review — ask them to approve it (/plan), which only they " +
+  "can do, or plan op:clear to abandon planning.";
 
 /**
  * Decide one tool call while a draft plan is open: block a mutating tool or a

@@ -66,25 +66,38 @@ describe("sypi-plan", () => {
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("Plan: T\n1. a\n2. b");
   });
 
-  // ── approve (materializes into the task-file shape) ──────────────────────────
+  // ── the model cannot approve its own plan ────────────────────────────────────
 
-  it("op:approve materializes the draft and clears the footer", async () => {
-    await h.callTool("plan", { op: "draft", steps: ["build the parser", "wire the CLI"] });
-    const result = await h.callTool("plan", { op: "approve" });
-    expect(result.isError).not.toBe(true);
-    expect(result.content[0]?.text).toContain("2 tasks created");
-    expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
-
-    // Footer clears once approved; a second approve is idempotent.
-    expect(h.statuses.has("sypi-plan")).toBe(false);
-    const again = await h.callTool("plan", { op: "approve" });
-    expect(again.content[0]?.text).toContain("already approved");
-    expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
+  it("offers the model no approve op — the op union is draft/show/clear", () => {
+    const tool = h.tools.get("plan");
+    if (tool === undefined) throw new Error("plan tool not registered");
+    const schema = tool.parameters as {
+      properties: { op: { anyOf: { const: string }[]; description: string } };
+    };
+    expect(schema.properties.op.anyOf.map((member) => member.const)).toEqual([
+      "draft",
+      "show",
+      "clear",
+    ]);
+    expect(schema.properties.op.description).not.toContain("approve");
+    // The description must not advertise an op the schema would reject.
+    expect(tool.description).not.toContain("op:approve");
   });
 
-  it("op:approve with no plan is an error", async () => {
+  it("refuses an approve call instead of approving or falling through to clear", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
     const result = await h.callTool("plan", { op: "approve" });
     expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("only the user approves");
+    // Nothing materialized, and the draft is still open with its gate live.
+    expect(taskFiles(h.cwd)).toEqual([]);
+    expect(h.statuses.get("sypi-plan")).toBe("plan: 2 steps (draft)");
+    const blocked = await h.emitToolCall({
+      toolName: "edit",
+      toolCallId: "call-after-approve",
+      input: { path: "x.ts" },
+    });
+    expect(blocked?.block).toBe(true);
   });
 
   // ── review board (centered) ──────────────────────────────────────────────────
@@ -172,11 +185,25 @@ describe("sypi-plan", () => {
     expect(h.notifications.at(-1)?.message).toBe("plan not approved — nothing written");
   });
 
-  it("/plan approve seeds tasks from the current draft", async () => {
-    await h.callTool("plan", { op: "draft", steps: ["only"] });
+  it("/plan approve is the only approval path, and it still materializes the steps", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["build the parser", "wire the CLI"] });
     await h.runCommand("plan", "approve");
-    expect(taskFiles(h.cwd)).toEqual(["T-001.md"]);
+    expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
+    expect(readTaskFile(h.cwd, "T-001.md")).toContain("title: build the parser");
+    expect(readTaskFile(h.cwd, "T-002.md")).toContain("title: wire the CLI");
     expect(h.notifications.at(-1)?.message).toContain("T-001");
+    // Approved, so the footer clears and the draft gate stops blocking.
+    expect(h.statuses.has("sypi-plan")).toBe(false);
+    expect(
+      await h.emitToolCall({
+        toolName: "edit",
+        toolCallId: "call-approved",
+        input: { path: "x.ts" },
+      }),
+    ).toBeUndefined();
+    // A second /plan approve is idempotent, not a second set of tasks.
+    await h.runCommand("plan", "approve");
+    expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
   });
 
   it("/plan clear discards the draft with nothing written", async () => {
@@ -254,7 +281,9 @@ describe("sypi-plan", () => {
       const blocked = await emitCall(toolName, { path: "x.ts" });
       expect(blocked?.block).toBe(true);
       expect(blocked?.reason).toContain("plan gate");
-      expect(blocked?.reason).toContain("op:approve");
+      // The remedy points at the user's /plan, never at an approve op.
+      expect(blocked?.reason).toContain("/plan");
+      expect(blocked?.reason).not.toContain("op:approve");
     }
   });
 
@@ -275,7 +304,7 @@ describe("sypi-plan", () => {
   it("does not gate with no plan, after approval, or after clear", async () => {
     expect(await emitCall("edit", { path: "x.ts" })).toBeUndefined();
     await h.callTool("plan", { op: "draft", steps: ["a"] });
-    await h.callTool("plan", { op: "approve" });
+    await h.runCommand("plan", "approve");
     expect(await emitCall("edit", { path: "x.ts" })).toBeUndefined();
     await h.callTool("plan", { op: "draft", steps: ["b"] });
     await h.callTool("plan", { op: "clear" });
@@ -295,7 +324,7 @@ describe("sypi-plan", () => {
 
   // ── token cost of the mode ───────────────────────────────────────────────────
 
-  it("meters the mode's injected tokens and reports the cost on approve", async () => {
+  it("meters the mode's injected tokens and reports the cost on clear", async () => {
     const draft = await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
     const afterDraft = (draft.details as { modeTokens: number }).modeTokens;
     expect(afterDraft).toBeGreaterThan(0);
@@ -306,8 +335,8 @@ describe("sypi-plan", () => {
     expect(details.modeTokens).toBeGreaterThan(afterDraft);
     expect(details.descriptionTokens).toBeGreaterThan(0);
 
-    const approved = await h.callTool("plan", { op: "approve" });
-    expect(approved.content[0]?.text).toContain("plan mode cost");
+    const cleared = await h.callTool("plan", { op: "clear" });
+    expect(cleared.content[0]?.text).toContain("plan mode cost");
   });
 
   it("restores the meter across a resume", async () => {
