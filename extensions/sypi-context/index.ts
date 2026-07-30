@@ -13,7 +13,13 @@ import type {
   ExtensionContext,
   ToolInfo,
 } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  assistantUsageMessage,
+  getSelectListTheme,
+  sessionCost,
+  sessionTotals,
+  type SessionTotals,
+} from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
@@ -22,12 +28,6 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { execFileSync } from "node:child_process";
-import {
-  assistantUsageMessage,
-  sessionCost,
-  sessionTotals,
-  type SessionTotals,
-} from "../../core/session-usage.ts";
 import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines } from "../../core/width.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";

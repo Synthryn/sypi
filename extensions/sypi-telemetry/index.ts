@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { assistantUsageMessage } from "../../core/session-usage.ts";
+import { assistantUsageMessage } from "@synthryn/sypi-coding-agent";
 import { boundTheme } from "../../core/tui/span.ts";
 import { card } from "../../core/tui/card.ts";
 import {

@@ -6,7 +6,7 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readProfile, type Profile } from "../../core/profile.ts";
-import { sessionCost } from "../../core/session-usage.ts";
+import { sessionCost } from "@synthryn/sypi-coding-agent";
 import { DEFAULT_LOOPGUARD_CONFIG, readLoopguardConfig } from "./config.ts";
 
 /** FNV-1a 32-bit hash → 8-char hex. Deterministic, dependency-free. */

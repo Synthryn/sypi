@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionCost } from "../../core/session-usage.ts";
+import { sessionCost } from "@synthryn/sypi-coding-agent";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import { DEFAULT_LOOPGUARD_CONFIG, readLoopguardConfig, resetLoopguardWarnings } from "./config.ts";
