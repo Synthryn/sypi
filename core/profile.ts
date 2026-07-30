@@ -1008,6 +1008,16 @@ export interface SypiState {
 }
 
 export const DEFAULT_PROFILE = "personal";
+const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+function isProfileName(value: unknown): value is string {
+  return typeof value === "string" && PROFILE_NAME_PATTERN.test(value);
+}
+
+function requireProfileName(value: string): string {
+  if (!isProfileName(value)) throw new Error(`invalid profile name ${JSON.stringify(value)}`);
+  return value;
+}
 
 /**
  * Last-known-good state, kept in memory. A transient or mid-write read
@@ -1023,7 +1033,7 @@ let stateCache: MtimeEntry<SypiState> | undefined;
 /** mtime-keyed cache of profile reads, keyed by profile file path. */
 const profileCache = new Map<string, MtimeEntry<ProfileReport>>();
 
-/** mtime-keyed cache of project `.pi/sypi/profile` pins, keyed by pin file path. */
+/** mtime-keyed cache of project `.sypi/profile` pins, keyed by pin file path. */
 const pinCache = new Map<string, MtimeEntry<string>>();
 
 function syncStateCache(path: string): void {
@@ -1095,9 +1105,9 @@ export function writeState(patch: Partial<SypiState>): SypiState {
   return next;
 }
 
-/** Resolve the active profile name: project pin → state.json last-used → "personal". */
-export function activeProfile(cwd?: string): string {
-  if (cwd !== undefined) {
+/** Resolve the active profile name; trusted projects may supply a local pin. */
+export function activeProfile(cwd?: string, trusted = false): string {
+  if (trusted && cwd !== undefined) {
     const override = projectOverrideDir(cwd);
     if (override !== undefined) {
       const pin = join(override, "profile");
@@ -1108,14 +1118,16 @@ export function activeProfile(cwd?: string): string {
         (raw) => raw.trim(),
         () => "",
       );
-      if (name !== "") return name;
+      if (isProfileName(name)) return name;
     }
   }
-  return readState().activeProfile ?? DEFAULT_PROFILE;
+  const active = readState().activeProfile;
+  return isProfileName(active) ? active : DEFAULT_PROFILE;
 }
 
 export function profilePath(name: string): string {
-  return join(stateDir("profiles"), `${name}.json`);
+  const validName = requireProfileName(name);
+  return join(stateDir("profiles"), `${validName}.json`);
 }
 
 export function listProfiles(): string[] {
@@ -1124,6 +1136,7 @@ export function listProfiles(): string[] {
     return readdirSync(dir)
       .filter((f) => f.endsWith(".json"))
       .map((f) => f.slice(0, -5))
+      .filter(isProfileName)
       .toSorted();
   } catch {
     return [];
@@ -1153,6 +1166,7 @@ function parseProfile(name: string, raw: string): ProfileReport {
 
 /** The report for one profile: an absent file is empty rather than diagnosed. */
 export function readProfileReport(name: string): ProfileReport {
+  if (!isProfileName(name)) return { profile: undefined, diagnostics: [] };
   // mtime-cached, so a hand-edited file is re-diagnosed exactly once per edit.
   return readFileMtimeCached(
     profileCache,
@@ -1220,7 +1234,7 @@ function mergeLayer(
 }
 
 /**
- * Read a project's `.pi/sypi/profile.json`. Absent, unparseable, or failing the
+ * Read a project's `.sypi/profile.json`. Absent, unparseable, or failing the
  * same strict gate a profile file faces → undefined, and the global profile
  * stands alone rather than the session dying on a repo's typo.
  */
@@ -1255,9 +1269,9 @@ function readProjectOverride(cwd: string): OverrideRead {
  * Everything wrong with the layers {@link resolveProfile} just read, profile
  * file first. Empty means both layers are clean or absent.
  */
-export function resolvedProfileDiagnostics(cwd?: string): ProfileDiagnostic[] {
-  const own = readProfileReport(activeProfile(cwd)).diagnostics;
-  const project = cwd === undefined ? [] : readProjectOverride(cwd).diagnostics;
+export function resolvedProfileDiagnostics(cwd?: string, trusted = false): ProfileDiagnostic[] {
+  const own = readProfileReport(activeProfile(cwd, trusted)).diagnostics;
+  const project = !trusted || cwd === undefined ? [] : readProjectOverride(cwd).diagnostics;
   return [...own, ...project];
 }
 
@@ -1267,17 +1281,16 @@ export function resolvedProfileDiagnostics(cwd?: string): ProfileDiagnostic[] {
  * 1. bundled defaults — seeded into the global file on first run, never
  *    clobbering a user edit; anything still unset falls to a code default
  * 2. global state — `<state>/profiles/<name>.json`, the profile the user edits
- * 3. project override — `<cwd>/.pi/sypi/profile.json`, honored only when the
- *    user created that directory, merged block by block over layer 2
+ * 3. project override — `<cwd>/.sypi/profile.json`, honored only after the
+ *    caller confirms project trust, merged block by block over layer 2
  *
- * Which profile is active resolves the same way: a project's `.pi/sypi/profile`
- * pin beats `state.json`, which beats `personal`. A caller with no cwd resolves
- * layers 1-2 only, which is what `readProfile` alone has always done.
+ * A trusted project's `.sypi/profile` pin beats `state.json`, which beats
+ * `personal`. Calls are untrusted by default and resolve global layers only.
  */
-export function resolveProfile(cwd?: string): Profile | undefined {
-  const name = activeProfile(cwd);
+export function resolveProfile(cwd?: string, trusted = false): Profile | undefined {
+  const name = activeProfile(cwd, trusted);
   const global = readProfile(name);
-  const override = cwd === undefined ? undefined : readProjectOverride(cwd).body;
+  const override = !trusted || cwd === undefined ? undefined : readProjectOverride(cwd).body;
   if (override === undefined) return global;
   const merged = mergeLayer({ ...global }, override);
   delete merged["$schema"];
@@ -1314,9 +1327,9 @@ export function setGateEntry(
   return { ...gate, disabled: [...disabled].toSorted() };
 }
 
-/** Is an extension enabled under the active profile? Default: yes. */
-export function isEnabled(extension: string, cwd?: string): boolean {
-  return gateAllows(readProfile(activeProfile(cwd))?.extensions, extension);
+/** Is an extension enabled under the resolved profile? Default: yes. */
+export function isEnabled(extension: string, cwd?: string, trusted = false): boolean {
+  return gateAllows(resolveProfile(cwd, trusted)?.extensions, extension);
 }
 
 /** Permission ruleset name for a profile (the loose `personal` ruleset when unset). */

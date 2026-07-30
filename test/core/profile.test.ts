@@ -62,15 +62,30 @@ describe("core/profile", () => {
     expect(isEnabled("sypi-goal")).toBe(true);
   });
 
-  it("honors a project .pi/sypi/profile pin over global state", () => {
+  it("honors a project .sypi/profile pin over global state", () => {
     const h = createHarness();
     writeProfile({ name: "work" });
     setActiveProfile("work");
-    const overrideDir = join(h.cwd, ".pi", "sypi");
+    const overrideDir = join(h.cwd, ".sypi");
     mkdirSync(overrideDir, { recursive: true });
     writeFileSync(join(overrideDir, "profile"), "pinned\n");
-    expect(activeProfile(h.cwd)).toBe("pinned");
+    expect(activeProfile(h.cwd)).toBe("work");
+    expect(activeProfile(h.cwd, true)).toBe("pinned");
     expect(activeProfile()).toBe("work");
+  });
+
+  it("ignores trusted project pins that are not profile-name path segments", () => {
+    const h = createHarness();
+    writeProfile({ name: "work", theme: "maple" });
+    setActiveProfile("work");
+    const overrideDir = join(h.cwd, ".sypi");
+    mkdirSync(overrideDir, { recursive: true });
+
+    for (const pin of ["../outside", "nested/profile", "nested\\profile", "/outside"]) {
+      writeFileSync(join(overrideDir, "profile"), `${pin}\n`);
+      expect(activeProfile(h.cwd, true)).toBe("work");
+      expect(resolveProfile(h.cwd, true)?.theme).toBe("maple");
+    }
   });
 
   it("notifies in-process listeners on switch", () => {
@@ -86,9 +101,9 @@ describe("core/profile", () => {
   });
 });
 
-/** Write a project override layer into `<cwd>/.pi/sypi/profile.json`. */
+/** Write a project override layer into `<cwd>/.sypi/profile.json`. */
 function writeOverride(cwd: string, body: unknown): void {
-  const dir = join(cwd, ".pi", "sypi");
+  const dir = join(cwd, ".sypi");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "profile.json"), `${JSON.stringify(body, null, 2)}\n`);
 }
@@ -122,7 +137,8 @@ describe("core/profile resolution order", () => {
     const h = createHarness();
     writeProfile({ name: "personal", permissions: "loose", theme: "maple", model: "m" });
     writeOverride(h.cwd, { permissions: "strict" });
-    const resolved = resolveProfile(h.cwd);
+    expect(resolveProfile(h.cwd)?.permissions).toBe("loose");
+    const resolved = resolveProfile(h.cwd, true);
     expect(resolved?.permissions).toBe("strict"); // layer wins
     expect(resolved?.theme).toBe("maple"); // untouched keys survive
     expect(resolved?.model).toBe("m");
@@ -136,14 +152,17 @@ describe("core/profile resolution order", () => {
     const h = createHarness();
     writeProfile({ name: "personal", compaction: { autoCompact: false, threshold: 0.5 } });
     writeOverride(h.cwd, { compaction: { threshold: 0.9 } });
-    expect(resolveProfile(h.cwd)?.compaction).toEqual({ autoCompact: false, threshold: 0.9 });
+    expect(resolveProfile(h.cwd, true)?.compaction).toEqual({
+      autoCompact: false,
+      threshold: 0.9,
+    });
   });
 
   it("replaces a list outright — a half-merged gate would allow what neither layer says", () => {
     const h = createHarness();
     writeProfile({ name: "personal", extensions: { disabled: ["sypi-mcp"] } });
     writeOverride(h.cwd, { extensions: { disabled: ["sypi-web"] } });
-    expect(resolveProfile(h.cwd)?.extensions?.disabled).toEqual(["sypi-web"]);
+    expect(resolveProfile(h.cwd, true)?.extensions?.disabled).toEqual(["sypi-web"]);
   });
 
   it("applies over the pinned profile, not the globally active one", () => {
@@ -151,11 +170,11 @@ describe("core/profile resolution order", () => {
     writeProfile({ name: "personal", theme: "maple" });
     writeProfile({ name: "work", theme: "slate", permissions: "strict" });
     setActiveProfile("personal");
-    const dir = join(h.cwd, ".pi", "sypi");
+    const dir = join(h.cwd, ".sypi");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "profile"), "work\n");
     writeOverride(h.cwd, { theme: "ink" });
-    const resolved = resolveProfile(h.cwd);
+    const resolved = resolveProfile(h.cwd, true);
     expect(resolved?.name).toBe("work");
     expect(resolved?.theme).toBe("ink");
     expect(resolved?.permissions).toBe("strict");
@@ -165,17 +184,17 @@ describe("core/profile resolution order", () => {
     const h = createHarness();
     writeProfile({ name: "personal", theme: "maple" });
     writeOverride(h.cwd, { theme: 42 }); // wrong type — the whole layer is dropped
-    expect(resolveProfile(h.cwd)?.theme).toBe("maple");
+    expect(resolveProfile(h.cwd, true)?.theme).toBe("maple");
 
-    writeFileSync(join(h.cwd, ".pi", "sypi", "profile.json"), "{ not json");
-    expect(resolveProfile(h.cwd)?.theme).toBe("maple");
+    writeFileSync(join(h.cwd, ".sypi", "profile.json"), "{ not json");
+    expect(resolveProfile(h.cwd, true)?.theme).toBe("maple");
   });
 
   it("never lets a layer rename the active profile", () => {
     const h = createHarness();
     writeProfile({ name: "personal", theme: "maple" });
     writeOverride(h.cwd, { name: "somewhere-else", theme: "ink" });
-    const resolved = resolveProfile(h.cwd);
+    const resolved = resolveProfile(h.cwd, true);
     expect(resolved?.name).toBe("personal");
     expect(resolved?.theme).toBe("ink");
   });
@@ -183,7 +202,36 @@ describe("core/profile resolution order", () => {
   it("resolves a layer even when the global profile file is missing", () => {
     const h = createHarness();
     writeOverride(h.cwd, { permissions: "strict" });
-    expect(resolveProfile(h.cwd)).toEqual({ name: "personal", permissions: "strict" });
+    expect(resolveProfile(h.cwd, true)).toEqual({ name: "personal", permissions: "strict" });
+  });
+
+  it("uses a project extension gate only when the caller confirms trust", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", extensions: { enabled: ["sypi-mcp"] } });
+    writeOverride(h.cwd, { extensions: { enabled: ["sypi-goal"] } });
+
+    expect(isEnabled("sypi-mcp")).toBe(true);
+    expect(isEnabled("sypi-goal")).toBe(false);
+    expect(isEnabled("sypi-mcp", h.cwd)).toBe(true);
+    expect(isEnabled("sypi-goal", h.cwd)).toBe(false);
+    expect(isEnabled("sypi-mcp", h.cwd, true)).toBe(false);
+    expect(isEnabled("sypi-goal", h.cwd, true)).toBe(true);
+  });
+
+  it("leaves global profile state unchanged after trusted resolution", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", permissions: "loose" });
+    writeProfile({ name: "work", permissions: "strict" });
+    setActiveProfile("personal");
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "profile"), "work\n");
+    writeOverride(h.cwd, { permissions: "locked" });
+
+    expect(resolveProfile(h.cwd, true)?.permissions).toBe("locked");
+    expect(activeProfile()).toBe("personal");
+    expect(readState().activeProfile).toBe("personal");
+    expect(readProfile("personal")?.permissions).toBe("loose");
   });
 });
 
@@ -265,7 +313,8 @@ describe("core/profile diagnostics", () => {
     writeProfile({ name: "personal", permissions: "loose" });
     writeOverride(h.cwd, { effort: 7, nonsense: true });
 
-    const diagnostics = resolvedProfileDiagnostics(h.cwd);
+    expect(resolvedProfileDiagnostics(h.cwd)).toEqual([]);
+    const diagnostics = resolvedProfileDiagnostics(h.cwd, true);
     expect(diagnostics.map((one) => [one.layer, one.path, one.issue])).toEqual([
       ["project", "effort", "invalid"],
       ["project", "nonsense", "unknown"],
@@ -274,7 +323,7 @@ describe("core/profile diagnostics", () => {
       'project override "effort" must be string - correct the value',
     );
     // The rejected layer is skipped, not fatal: the global profile still stands.
-    expect(resolveProfile(h.cwd)?.permissions).toBe("loose");
+    expect(resolveProfile(h.cwd, true)?.permissions).toBe("loose");
   });
 });
 
