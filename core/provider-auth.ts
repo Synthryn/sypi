@@ -35,6 +35,9 @@ export interface ProviderLoginCallbacks {
   onAuth: (info: { url: string; instructions?: string }) => void;
   onPrompt?: (prompt: { message: string }) => Promise<string> | void;
   onProgress?: (message: string) => void;
+  /** Dedicated manual-paste input, raced against a callback capture. */
+  onManualCodeInput?: () => Promise<string>;
+  signal?: AbortSignal;
 }
 
 /**
@@ -94,6 +97,7 @@ export interface RefreshContext {
   readonly credentials: ProviderCredentials;
   readonly fetchImpl: typeof fetch;
   readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
 }
 
 /** RFC-8628 device authorization: the user approves a code on another screen. */
@@ -329,7 +333,7 @@ export function buildProviderOAuth(
           ? { ...next, extra: credentials.extra }
           : next;
       if (spec.refresh !== undefined) {
-        return keep(await spec.refresh({ spec, credentials, fetchImpl, now }));
+        return keep(await spec.refresh({ spec, credentials, fetchImpl, now, sleep }));
       }
       if (credentials.refresh === undefined) return credentials;
       const { grant } = spec;

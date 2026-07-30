@@ -17,12 +17,15 @@ import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
+  anthropicAuthSpec,
+  buildAnthropicOAuth,
   buildProviderConfig,
   CACHE_ATTRIBUTION_ENTRY,
   collectAnthropicModels,
   createAttributionSink,
   readIdentityRunState,
 } from "./index.ts";
+import { providerAuthSpec } from "../../core/provider-auth.ts";
 import {
   cacheDollars,
   CacheAttributionTracker,
@@ -434,6 +437,112 @@ describe("token refresh", () => {
     await expect(
       refreshAnthropicToken(expired, transport({ fetchImpl: failingFetch, persist: () => {} })),
     ).rejects.toThrow("offline");
+  });
+});
+
+describe("declared login compiled by core/provider-auth", () => {
+  const creds: AnthropicCredentials = { access: OAT, refresh: "rt-old", expires: 2_000_000 };
+
+  it("runs the browser login through the compiled trio with identical wire bytes", async () => {
+    const seen: RecordedFetch[] = [];
+    const saved: AnthropicCredentials[] = [];
+    const oauth = buildAnthropicOAuth({
+      ...transport({ persist: (value) => saved.push(value) }),
+      fetchImpl: scriptedFetch(
+        [{ status: 200, body: { access_token: OAT, refresh_token: "rt-1", expires_in: 3600 } }],
+        seen,
+      ),
+      openCallbackServer: fakeCallbackServer("authcode"),
+    });
+    const shown: string[] = [];
+    const result = await oauth.login({
+      onAuth: (info) => shown.push(info.url),
+      onPrompt: () => Promise.reject(new Error("prompt should not be needed")),
+    });
+
+    expect(result).toEqual({
+      access: OAT,
+      refresh: "rt-1",
+      expires: 1_000_000 + 3_600_000 - 300_000,
+    });
+    expect(saved).toEqual([result]);
+    expect(shown).toHaveLength(1);
+    expect(new URL(shown[0] ?? "").searchParams.get("client_id")).toBe(CLIENT_ID);
+    expect(seen[0]?.url).toBe(TOKEN_URL);
+    expect(bodyOf(seen[0] ?? { url: "", init: {} })).toEqual({
+      grant_type: "authorization_code",
+      client_id: CLIENT_ID,
+      code: "authcode",
+      state: EXPECTED_STATE,
+      redirect_uri: "http://localhost:53692/callback",
+      code_verifier: Buffer.alloc(32, 7).toString("base64url"),
+    });
+  });
+
+  it("refreshes through the compiled trio, keeping the grace window", async () => {
+    const oauth = buildAnthropicOAuth({
+      ...transport({ persist: () => {} }),
+      fetchImpl: failingFetch,
+    });
+    await expect(oauth.refreshToken(creds)).resolves.toEqual({
+      ...creds,
+      expires: 1_000_000 + 30_000,
+    });
+  });
+
+  it("carries the injected sleep into the refresh retry backoff", async () => {
+    const slept: number[] = [];
+    const responses = [
+      new Response("busy", { status: 429, headers: { "retry-after": "2" } }),
+      new Response(JSON.stringify({ access_token: "a2", refresh_token: "rt-new" }), {
+        status: 200,
+      }),
+    ];
+    const oauth = buildAnthropicOAuth({
+      ...transport({ persist: () => {} }),
+      sleep: (ms) => {
+        slept.push(ms);
+        return Promise.resolve();
+      },
+      fetchImpl: () => {
+        const next = responses.shift();
+        if (next === undefined) throw new Error("scripted fetch exhausted");
+        return Promise.resolve(next);
+      },
+    });
+    const next = await oauth.refreshToken(creds);
+    expect(next.access).toBe("a2");
+    expect(slept).toEqual([2000]);
+  });
+
+  it("short-circuits a credential with no refresh token without a request", async () => {
+    const seen: RecordedFetch[] = [];
+    const oauth = buildAnthropicOAuth({
+      ...transport({ persist: () => {} }),
+      fetchImpl: scriptedFetch([], seen),
+    });
+    await expect(oauth.refreshToken({ access: "only" })).resolves.toEqual({ access: "only" });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("declares the identity constants and derives the api key from access", () => {
+    const spec = anthropicAuthSpec();
+    expect(spec.provider).toBe("anthropic");
+    expect(spec.clientId).toBe(CLIENT_ID);
+    expect(spec.tokenUrl).toBe(TOKEN_URL);
+    expect(spec.grant.kind).toBe("custom");
+    expect(spec.identity).toBeUndefined();
+    const oauth = buildAnthropicOAuth();
+    expect(oauth.name).toBe("Claude Pro/Max (sypi)");
+    expect(oauth.getApiKey(creds)).toBe(OAT);
+  });
+
+  it("loads as an extension and records its spec in the central inventory", async () => {
+    const h = createHarness();
+    await expect(h.load(extension)).resolves.toBeUndefined();
+    const spec = providerAuthSpec("anthropic");
+    expect(spec?.clientId).toBe(CLIENT_ID);
+    expect(spec?.grant.kind).toBe("custom");
   });
 });
 
@@ -1264,10 +1373,11 @@ describe("provider registration", () => {
     const ids = (config.models ?? []).map((entry) => entry.id);
     expect(ids).toContain("claude-opus-4-8");
     expect(ids).toContain("claude-fable-5");
-    expect(config.oauth?.name).toContain("Claude Pro/Max");
+    const oauth = buildAnthropicOAuth();
+    expect(oauth.name).toContain("Claude Pro/Max");
     const creds: AnthropicCredentials = { access: OAT, refresh: "r", expires: 1 };
     // getApiKey is synchronous and pure; it must hand Pi the access token.
-    expect(config.oauth?.getApiKey(creds)).toBe(OAT);
+    expect(oauth.getApiKey(creds)).toBe(OAT);
   });
 
   it("collects host-catalog models and fills in the additions once", async () => {

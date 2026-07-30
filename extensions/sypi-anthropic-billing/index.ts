@@ -23,7 +23,25 @@ import {
   writeSeededAuth,
 } from "../../core/cc-seed.ts";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/profile.ts";
-import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
+import {
+  buildProviderOAuth,
+  installProviderAuth,
+  type GrantContext,
+  type ProviderAuthSpec,
+  type ProviderAuthTransport,
+  type ProviderCredentials,
+  type ProviderLoginCallbacks,
+  type ProviderOAuth,
+  type RefreshContext,
+} from "../../core/provider-auth.ts";
+import {
+  CLIENT_ID,
+  loginAnthropic,
+  refreshAnthropicToken,
+  TOKEN_URL,
+  type CallbackServer,
+  type LoginCallbacks,
+} from "./auth.ts";
 import {
   CacheAttributionTracker,
   CAUSE_LABEL,
@@ -189,27 +207,120 @@ export async function collectAnthropicModels(): Promise<ProviderModels> {
   return models;
 }
 
-/** Full provider config; the stream/auth transports stay injectable for tests. */
+/**
+ * The seams the compiled grant context does not carry: the loopback capture,
+ * the sypi-owned 0600 token store, and the home the first-party symlink shim
+ * writes under. Production uses the defaults inside `auth.ts`; suites inject.
+ */
+export interface AnthropicAuthSeams {
+  openCallbackServer?: (state: string) => Promise<CallbackServer>;
+  persist?: (credentials: AnthropicCredentials) => void;
+  home?: string;
+}
+
+export interface AnthropicOAuthDeps extends ProviderAuthTransport, AnthropicAuthSeams {}
+
+/**
+ * Widen the compiled callbacks to the shape `loginAnthropic` needs: the host
+ * always supplies `onPrompt`, so a missing one only means the caller has no
+ * input surface and the paste fallback cannot finish.
+ */
+function asLoginCallbacks(callbacks: ProviderLoginCallbacks): LoginCallbacks {
+  return {
+    onAuth: callbacks.onAuth,
+    onPrompt: async (prompt) => {
+      const answer = await callbacks.onPrompt?.(prompt);
+      if (typeof answer !== "string") {
+        throw new Error("anthropic login needs an input surface to paste the callback into");
+      }
+      return answer;
+    },
+    ...(callbacks.onManualCodeInput !== undefined
+      ? { onManualCodeInput: callbacks.onManualCodeInput }
+      : {}),
+    ...(callbacks.signal !== undefined ? { signal: callbacks.signal } : {}),
+  };
+}
+
+function seamTransport(seams: AnthropicAuthSeams): AnthropicAuthSeams {
+  return {
+    ...(seams.openCallbackServer !== undefined
+      ? { openCallbackServer: seams.openCallbackServer }
+      : {}),
+    ...(seams.persist !== undefined ? { persist: seams.persist } : {}),
+    ...(seams.home !== undefined ? { home: seams.home } : {}),
+  };
+}
+
+function anthropicLogin(
+  seams: AnthropicAuthSeams,
+): (ctx: GrantContext) => Promise<ProviderCredentials> {
+  return (ctx) =>
+    loginAnthropic(asLoginCallbacks(ctx.callbacks), {
+      fetchImpl: ctx.fetchImpl,
+      now: ctx.now,
+      random: ctx.random,
+      sleep: ctx.sleep,
+      ...seamTransport(seams),
+    });
+}
+
+function anthropicRefresh(
+  seams: AnthropicAuthSeams,
+): (input: RefreshContext) => Promise<ProviderCredentials> {
+  return (input) => {
+    const { credentials } = input;
+    // Unreachable through the host, which only refreshes stored logins (and a
+    // login always yields a refresh token) - but the hook runs before the
+    // compiler's own guard, so it owns this check.
+    if (credentials.refresh === undefined) return Promise.resolve(credentials);
+    return refreshAnthropicToken(
+      {
+        access: credentials.access,
+        refresh: credentials.refresh,
+        expires: credentials.expires ?? 0,
+      },
+      {
+        fetchImpl: input.fetchImpl,
+        now: input.now,
+        sleep: input.sleep,
+        ...seamTransport(seams),
+      },
+    );
+  };
+}
+
+/**
+ * The Claude Pro/Max subscription login, described rather than implemented.
+ * The exchange is JSON-bodied with `state` restated and a bespoke retry/grace
+ * policy, none of which is RFC 6749 as `core/oauth-code` speaks it, so the
+ * whole flow stays in `auth.ts` behind a `custom` grant and a refresh hook.
+ */
+export function anthropicAuthSpec(seams: AnthropicAuthSeams = {}): ProviderAuthSpec {
+  return {
+    provider: "anthropic",
+    name: "Claude Pro/Max (sypi)",
+    clientId: CLIENT_ID,
+    tokenUrl: TOKEN_URL,
+    grant: { kind: "custom", login: anthropicLogin(seams) },
+    refresh: anthropicRefresh(seams),
+  };
+}
+
+/** Build the provider OAuth config (login/refresh/getApiKey). Deps injectable. */
+export function buildAnthropicOAuth(deps: AnthropicOAuthDeps = {}): ProviderOAuth {
+  return buildProviderOAuth(anthropicAuthSpec(deps), deps);
+}
+
+/** Provider config minus oauth, which `installProviderAuth` compiles and attaches. */
 export function buildProviderConfig(
   deps: StreamDeps,
   models: ProviderModels = DEFAULT_MODELS,
-): ProviderConfig {
-  const oauth = {
-    name: "Claude Pro/Max (sypi)",
-    usesCallbackServer: true,
-    login: (callbacks: Parameters<NonNullable<ProviderConfig["oauth"]>["login"]>[0]) =>
-      loginAnthropic(callbacks),
-    refreshToken: (credentials: AnthropicCredentials) => refreshAnthropicToken(credentials),
-    getApiKey: (credentials: AnthropicCredentials) => credentials.access,
-  };
+): Omit<ProviderConfig, "oauth"> {
   return {
     baseUrl: ANTHROPIC_BASE_URL,
     api: "anthropic-messages",
     models,
-    // Double-cast: our credential shape is structurally compatible with Pi's
-    // OAuthCredentials, and `usesCallbackServer` (honored by the registry,
-    // which spreads this object) is missing from ProviderConfig's oauth type.
-    oauth: oauth as unknown as NonNullable<ProviderConfig["oauth"]>,
     streamSimple: buildAnthropicOAuthStream(deps),
   };
 }
@@ -254,10 +365,12 @@ export default function (pi: ExtensionAPI): void {
 
   // Two-phase: register instantly with DEFAULT_MODELS so the provider is
   // usable immediately, then re-register once the async catalog read lands.
-  pi.registerProvider("anthropic", buildProviderConfig(deps));
+  installProviderAuth(pi, anthropicAuthSpec(), { config: buildProviderConfig(deps) });
   void collectAnthropicModels()
     .then((models) => {
-      return pi.registerProvider("anthropic", buildProviderConfig(deps, models));
+      return installProviderAuth(pi, anthropicAuthSpec(), {
+        config: buildProviderConfig(deps, models),
+      });
     })
     .catch(() => {
       // Catalog unreadable; the phase-1 registration stays in effect.
