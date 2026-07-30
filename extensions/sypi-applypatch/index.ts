@@ -403,7 +403,10 @@ export function nextActiveTools(
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     ...toolCardRenderers(TOOL_NAME, genericToolCard({ target: patchTarget })),
-    name: TOOL_NAME,
+    // Spelled out rather than TOOL_NAME: the command gate reads registrations by
+    // literal, so a constant here reads as a computed name and the tool falls out
+    // of the roster entirely.
+    name: "apply_patch",
     label: "Apply Patch",
     description:
       "Edit files with an OpenAI/Codex apply_patch envelope (add/update/delete). " +

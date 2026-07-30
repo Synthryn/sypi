@@ -430,13 +430,6 @@
       "why": "The word users arriving from other harnesses already type, and the session-wide bypass folded in as `/permissions off` rather than keeping a second name."
     },
     {
-      "name": "fuckit",
-      "kind": "alias",
-      "aliasOf": "permissions",
-      "surface": "extensions/sypi-permissions",
-      "why": "Standing every check down is exactly the moment nobody wants to remember a subcommand; the alias inverts on|off so the word means what it says."
-    },
-    {
       "name": "plan",
       "kind": "command",
       "surface": "extensions/sypi-plan",
@@ -774,12 +767,6 @@
       "domain": "edit",
       "surface": "extensions/sypi-hashline",
       "why": "The one edit tool. Nothing a person does goes through it."
-    },
-    {
-      "name": "fff",
-      "domain": "find",
-      "surface": "extensions/sypi-fff",
-      "why": "Turns a loose filename guess into a path; a person has a file picker and does not need this."
     },
     {
       "name": "goal",
