@@ -2735,16 +2735,18 @@ describe("engine selection", () => {
 
   it("registers one driver per engine and refuses to default an unknown one", () => {
     expect(drivenEngines()).toContain(MYSQL.id);
+    expect(drivenEngines()).toContain("postgres");
     expect(runnerFor(undefined)).toBe(runnerFor(MYSQL.id));
-    expect(runnerFor("postgres")).toBeUndefined();
+    expect(runnerFor("postgres")).not.toBe(runnerFor(MYSQL.id));
+    expect(runnerFor("sqlite")).toBeUndefined();
   });
 
   it("dispatches to the connection's own driver, never a fallback", async () => {
-    const conn = { engine: "postgres", host: "h", port: 5432, user: "u" };
+    const conn = { engine: "sqlite", host: "h", port: 1, user: "u" };
     // Gating and connecting are separate capabilities; an engine with neither
     // must fail by name rather than be run by MySQL's driver.
     await expect(dispatchingRunner(conn, "pw", "SELECT 1", {})).rejects.toThrow(
-      "no driver for engine 'postgres'",
+      "no driver for engine 'sqlite'",
     );
   });
 

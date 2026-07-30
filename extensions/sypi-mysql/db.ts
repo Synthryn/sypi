@@ -1,8 +1,8 @@
 /**
- * sypi-mysql/db — the mysql2 execution path.
+ * sypi-mysql/db — the execution paths, one driver per engine.
  *
  * Two of the five read-only layers live here, and both are easy to erase by
- * accident:
+ * accident. On the mysql2 path:
  *
  *  - `multipleStatements: false` is set EXPLICITLY. It is already the mysql2
  *    default, but it is stated here because it is a security control, not a
@@ -21,8 +21,11 @@
  * session could carry mutated state (`SET sql_safe_updates=0`, temp tables)
  * from one call into the next.
  */
+import type { Duplex } from "node:stream";
+import type PgDefault from "pg";
+import type PgCursorClass from "pg-cursor";
 import type { Connection } from "./config.ts";
-import { DEFAULT_ENGINE, MYSQL } from "./dialect.ts";
+import { DEFAULT_ENGINE, MYSQL, POSTGRES } from "./dialect.ts";
 import type { Tunnel, TunnelAuth } from "./tunnel.ts";
 import { liveTunnel } from "./tunnel.ts";
 
@@ -147,6 +150,143 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
   }
 };
 
+type PgClient = InstanceType<PgDefault["Client"]>;
+type PgCursor = PgCursorClass;
+
+/** Both are CJS with a non-analyzable `module.exports`, so only `default` is
+ * reliably present however the file is loaded; see pg.d.ts for the types. */
+async function loadPg(): Promise<PgDefault> {
+  return (await import("pg")).default;
+}
+
+async function loadPgCursor(): Promise<typeof PgCursorClass> {
+  return (await import("pg-cursor")).default;
+}
+
+/** pg drives even a caller-supplied stream through net.Socket calls —
+ * `setNoDelay`, `connect(port, host)`, then waiting on the 'connect' event
+ * before it sends the startup packet. An SSH forwarded channel is a plain
+ * Duplex that is already open, so those calls become no-ops and 'connect' is
+ * emitted on the next tick. */
+function pgTunnelStream(stream: Duplex): Duplex {
+  const s = stream as Duplex & Record<"connect" | "setNoDelay" | "setKeepAlive", unknown>;
+  s.setNoDelay = (): Duplex => s;
+  s.setKeepAlive = (): Duplex => s;
+  s.connect = (): Duplex => {
+    setImmediate(() => s.emit("connect"));
+    return s;
+  };
+  return s;
+}
+
+/** One Execute against the cursor's portal, bounded to `limit` rows. The bound
+ * is applied by the SERVER (the portal suspends at `limit`), so a runaway
+ * result is never produced, not merely dropped client-side. */
+function readPortal(
+  cursor: PgCursor,
+  limit: number,
+): Promise<{ rows: unknown[]; fields: string[] }> {
+  return new Promise((resolve, reject) => {
+    cursor.read(limit, (error, rows, result) => {
+      if (error !== null && error !== undefined) reject(error);
+      else resolve({ rows: rows ?? [], fields: fieldNames(result?.fields) });
+    });
+  });
+}
+
+/**
+ * The Postgres driver. The transport layers are stated differently from MySQL:
+ *
+ *  - Stacked statements: pg's plain `query(text)` uses the SIMPLE protocol,
+ *    which executes `;`-stacked statements — and an empty values array does
+ *    NOT force the extended protocol (`requiresPreparation()` checks
+ *    `values.length > 0`). The user's SQL therefore runs through a pg-cursor,
+ *    which always submits Parse/Bind/Execute; the server then refuses a second
+ *    statement with 42601 "cannot insert multiple commands into a prepared
+ *    statement". Do not replace the cursor with `query(sql)`.
+ *
+ *  - Row cap: Postgres has no `sql_select_limit`, so the cap is the cursor's
+ *    Execute row bound — the portal suspends at the limit server-side. This
+ *    bounds what the server RETURNS, not what it computes: a sort or aggregate
+ *    still does its full work before the first row, which is what
+ *    `statement_timeout` is for. Per-row size is not bounded.
+ *
+ *  - Unlike MySQL, a READ ONLY transaction here refuses DDL as well as DML
+ *    (25006), including a data-modifying CTE that parses as a select. Without
+ *    it, autocommit would COMMIT each statement, so it is a hard requirement,
+ *    not belt-and-braces.
+ */
+export const livePostgresRunner: Runner = async (conn, password, sql, options, tunnel) => {
+  const pg = await loadPg();
+  const Cursor = await loadPgCursor();
+  const rowLimit = clampRowLimit(options.rowLimit);
+  const timeoutMs = clampTimeout(options.timeoutMs);
+  const signal = options.signal;
+  if (signal?.aborted) throw cancelledError();
+
+  let openTunnel: Tunnel | undefined;
+  if (tunnel !== undefined) {
+    openTunnel = await liveTunnel(
+      tunnel,
+      { host: conn.host, port: conn.port },
+      SSH_READY_TIMEOUT_MS,
+      signal,
+    );
+  }
+  if (signal?.aborted) {
+    openTunnel?.close();
+    throw cancelledError();
+  }
+
+  const client: PgClient = new pg.Client({
+    host: conn.host,
+    port: conn.port,
+    user: conn.user,
+    password,
+    // For Postgres the connection's `schema` is the database to open; omitted,
+    // pg falls back to a database named after the user.
+    ...(conn.schema !== undefined ? { database: conn.schema } : {}),
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    ...sslConfigFor(conn.ssl, false),
+    ...(openTunnel !== undefined ? { stream: pgTunnelStream(openTunnel.stream) } : {}),
+  });
+
+  try {
+    await client.connect();
+  } catch (error) {
+    openTunnel?.close();
+    throw signal?.aborted ? cancelledError() : error;
+  }
+
+  // Cancellation: with a query active, end() destroys the socket, so the
+  // in-flight read rejects immediately; the tunnel goes with it.
+  const onAbort = (): void => {
+    void client.end().catch(() => undefined);
+    openTunnel?.close();
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  const started = Date.now();
+  try {
+    // Server-side query budget; the row cap is the cursor read below.
+    await client.query(`SET statement_timeout = ${timeoutMs}`);
+    await client.query("BEGIN READ ONLY");
+    const cursor = client.query(new Cursor(sql));
+    const result = await readPortal(cursor, rowLimit);
+    await cursor.close();
+    return { rows: result.rows, fields: result.fields, ms: Date.now() - started };
+  } catch (error) {
+    throw signal?.aborted ? cancelledError() : error;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    // Always roll back: nothing this extension runs may ever commit. A dead
+    // socket makes both calls no-ops, so failures here are discarded.
+    await client.query("ROLLBACK").catch(() => undefined);
+    await client.end().catch(() => undefined);
+    openTunnel?.close();
+  }
+};
+
 /**
  * One driver per engine, mirroring the dialect registry.
  *
@@ -156,7 +296,10 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
  * not at all, for the same reason `dialect.ts` refuses to default an unknown
  * engine: the parts that matter are the parts that differ.
  */
-const RUNNERS: Readonly<Record<string, Runner>> = { [MYSQL.id]: liveRunner };
+const RUNNERS: Readonly<Record<string, Runner>> = {
+  [MYSQL.id]: liveRunner,
+  [POSTGRES.id]: livePostgresRunner,
+};
 
 /** The driver for `engine`, or undefined when none is registered (refuse). */
 export function runnerFor(engine: string | undefined): Runner | undefined {

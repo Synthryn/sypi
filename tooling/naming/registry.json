@@ -234,6 +234,8 @@
         "oxfmt",
         "oxlint",
         "oxlint-tsgolint",
+        "pg",
+        "pg-cursor",
         "scalar",
         "sdk",
         "sqlite-vec",

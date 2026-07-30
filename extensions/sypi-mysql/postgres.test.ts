@@ -58,9 +58,10 @@ describe("postgres dialect registration", () => {
     expect(POSTGRES.parserDialect).toBe("postgresql");
   });
 
-  it("has no driver yet, so a connection is refused before it opens a socket", () => {
-    expect(runnerFor("postgres")).toBeUndefined();
-    expect(drivenEngines()).not.toContain("postgres");
+  it("has its own driver, distinct from MySQL's", () => {
+    expect(runnerFor("postgres")).toBeDefined();
+    expect(runnerFor("postgres")).not.toBe(runnerFor("mysql"));
+    expect(drivenEngines()).toContain("postgres");
   });
 
   it("does not disturb the default engine", () => {
