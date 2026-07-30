@@ -136,7 +136,7 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
   }
   if (all.length === 0) {
     notify(
-      "ext lists no optional extensions - install one by source with /ext install <source>",
+      "ext lists no installable optional extensions - install one by source with /ext install <source>",
       "info",
     );
     return;
@@ -164,9 +164,17 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
 
   const row = all.find((candidate) => candidate.entry.name === chosen);
   if (row === undefined) return;
+  if (!row.installed && !(await confirmInstall(ctx, row.source))) return;
   const result = apply(row.source, !row.installed, ctx.cwd, row.entry);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
+}
+
+async function confirmInstall(ctx: ExtensionCommandContext, source: string): Promise<boolean> {
+  return ctx.ui.confirm(
+    "install optional extension",
+    `Add ${source} to your extension settings? Remote sources may download and run third-party code.`,
+  );
 }
 
 async function runArgument(
@@ -190,6 +198,10 @@ async function runArgument(
     return;
   }
   const resolved = resolveTarget(ctx.cwd, target);
+  if (verb === "install" && !(await confirmInstall(ctx, resolved.source))) {
+    notify("ext optional install cancelled", "info");
+    return;
+  }
   const result = apply(resolved.source, verb === "install", ctx.cwd, resolved.indexed);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();

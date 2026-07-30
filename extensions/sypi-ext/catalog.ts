@@ -60,11 +60,16 @@ export function productRoot(): string {
   return fileURLToPath(new URL("../..", import.meta.url));
 }
 
-function isUnshippedEntry(entry: IndexEntry): boolean {
+function isUnavailableEntry(entry: IndexEntry): boolean {
+  // A bundled source only works from this checkout. A released install has no
+  // such tree, so it must never become an offered or persisted optional.
+  if (entry.source.kind === "bundled") return true;
   if (UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension)) return true;
-  if (entry.source.kind !== "bundled") return false;
-  const source = resolve(productRoot(), entry.source.path);
-  return [...UNSHIPPED_PACKAGES].some((name) => source === join(productRoot(), "extensions", name));
+  return false;
+}
+
+function installableIndex(index: ExtensionIndex): ExtensionIndex {
+  return { ...index, extensions: index.extensions.filter((entry) => !isUnavailableEntry(entry)) };
 }
 
 function bundledIndexPath(): string {
@@ -90,7 +95,7 @@ export function seedIndex(): void {
   if (existsSync(target)) return;
   const bundled = readIndexFile(bundledIndexPath());
   if (bundled === undefined) return;
-  writeFileSync(target, `${JSON.stringify(bundled, null, 2)}\n`);
+  writeFileSync(target, `${JSON.stringify(installableIndex(bundled), null, 2)}\n`);
 }
 
 /** Load the index later-wins: bundled defaults, global state, project override. */
@@ -106,7 +111,7 @@ export function readIndex(cwd: string): ExtensionIndex {
     const loaded = readIndexFile(layer);
     if (loaded !== undefined) index = loaded;
   }
-  return { ...index, extensions: index.extensions.filter((entry) => !isUnshippedEntry(entry)) };
+  return installableIndex(index);
 }
 
 /** The package-layer source string an index entry installs as. */
@@ -348,10 +353,12 @@ export function gatedOffInstalls(cwd: string): { names: string[]; whitelist: boo
 }
 
 /** The name a profile gate uses for an entry module: its directory, or its stem. */
-function gateName(entryPath: string): string {
+function gateName(entryPath: string, source: string): string {
   const file = basename(entryPath);
   const stem = file.slice(0, file.length - extname(file).length);
-  return stem === "index" ? basename(dirname(entryPath)) : stem;
+  if (stem !== "index") return stem;
+  const parent = dirname(entryPath);
+  return parent === "." ? basename(source) : basename(parent);
 }
 
 /**
@@ -365,5 +372,11 @@ export function gateNamesFor(source: string, cwd: string): string[] {
   if (isRemoteSource(source) || !existsSync(source)) return [];
   const declared = readPiManifest(source)?.["extensions"];
   if (!Array.isArray(declared)) return [];
-  return [...new Set(declared.filter((p): p is string => typeof p === "string").map(gateName))];
+  return [
+    ...new Set(
+      declared
+        .filter((p): p is string => typeof p === "string")
+        .map((entryPath) => gateName(entryPath, source)),
+    ),
+  ];
 }

@@ -31,6 +31,7 @@ interface PackageCommandOptions {
 	missingOptionValue?: string;
 	conflictingOptions?: string;
 	selfUpdateRequested: boolean;
+	acceptRequirements: boolean;
 }
 
 function reportSettingsErrors(settingsManager: SettingsManager, context: string): void {
@@ -46,7 +47,7 @@ function reportSettingsErrors(settingsManager: SettingsManager, context: string)
 function getPackageCommandUsage(command: PackageCommand): string {
 	switch (command) {
 		case "install":
-			return `${APP_NAME} install <source> [-l] [--approve|--no-approve]`;
+			return `${APP_NAME} install <source> [-l] --accept-requirements [--approve|--no-approve]`;
 		case "remove":
 			return `${APP_NAME} remove <source> [-l] [--approve|--no-approve]`;
 		case "update":
@@ -83,6 +84,8 @@ Install a package and add it to settings.
 
 Options:
   -l, --local       Install project-locally (${CONFIG_DIR_NAME}/settings.json)
+  --accept-requirements
+                     Confirm this optional install may download and run third-party code
   -a, --approve     Trust project-local files for this command
   -na, --no-approve Ignore project-local files for this command
 
@@ -169,6 +172,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 	let conflictingOptions: string | undefined;
 	let source: string | undefined;
 	let selfFlag = false;
+	let acceptRequirements = false;
 	let extensionsFlag = false;
 	let modelsFlag = false;
 	let allFlag = false;
@@ -228,6 +232,15 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 
 		if (arg === "--approve" || arg === "-a") {
 			projectTrustOverride = true;
+			continue;
+		}
+
+		if (arg === "--accept-requirements") {
+			if (command === "install") {
+				acceptRequirements = true;
+			} else {
+				invalidOption = invalidOption ?? arg;
+			}
 			continue;
 		}
 
@@ -330,6 +343,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 		missingOptionValue,
 		conflictingOptions,
 		selfUpdateRequested,
+		acceptRequirements,
 	};
 }
 
@@ -555,6 +569,15 @@ export async function handlePackageCommand(
 	if ((options.command === "install" || options.command === "remove") && !source) {
 		console.error(chalk.red(`Missing ${options.command} source.`));
 		console.error(chalk.dim(`Usage: ${getPackageCommandUsage(options.command)}`));
+		process.exitCode = 1;
+		return true;
+	}
+	if (options.command === "install" && !options.acceptRequirements) {
+		console.error(
+			chalk.red(
+				"Optional install not confirmed. Review the source, then rerun with --accept-requirements.",
+			),
+		);
 		process.exitCode = 1;
 		return true;
 	}

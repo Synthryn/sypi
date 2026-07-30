@@ -4,12 +4,16 @@ import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProfile, type ToggleGate, writeProfile } from "../../core/profile.ts";
 import { resetStateCache } from "../../core/state.ts";
-import { settingsPath, sweepTranspileCache, transpileCacheDir } from "../../core/paths.ts";
+import {
+  settingsPath,
+  sypiHome,
+  sweepTranspileCache,
+  transpileCacheDir,
+} from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   declarationRefusal,
   editInstallList,
-  entrySource,
   gatedOffInstalls,
   gateNamesFor,
   isInstalled,
@@ -49,26 +53,42 @@ function installedSources(): string[] {
   return list === undefined ? [] : [...list.sources];
 }
 
+function writeRemoteIndex(): void {
+  const indexDir = join(sypiHome(), "ext");
+  mkdirSync(indexDir, { recursive: true });
+  writeFileSync(
+    join(indexDir, "index.json"),
+    JSON.stringify({
+      version: 1,
+      extensions: [
+        {
+          name: "extra",
+          extension: "sypi-extra",
+          summary: "a packaged optional extension",
+          extensionApi: ">=0.1",
+          source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
+        },
+      ],
+    }),
+  );
+}
+
 describe("sypi-ext index", () => {
   beforeEach(() => {
     resetStateCache();
   });
 
-  it("reads the bundled index and resolves a bundled entry to a real directory", () => {
+  it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions.length).toBeGreaterThan(0);
-    for (const entry of index.extensions) {
-      const source = entrySource(entry);
-      expect(source.startsWith(productRoot())).toBe(true);
-      expect(declarationRefusal(source)).toBeUndefined();
-    }
+    expect(index.extensions).toEqual([]);
   });
 
-  it("seeds the global copy once and leaves a user's edits alone", () => {
-    const h = createHarness();
-    const target = join(h.home, "sypi", "ext", "index.json");
+  it("seeds no checkout-relative entry and leaves a user's edits alone", () => {
+    createHarness();
+    const target = join(sypiHome(), "ext", "index.json");
     seedIndex();
+    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, extensions: [] });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, extensions: [] });
@@ -76,9 +96,9 @@ describe("sypi-ext index", () => {
 
   it("lets the global copy win over the bundle", () => {
     const h = createHarness();
-    mkdirSync(join(h.home, "sypi", "ext"), { recursive: true });
+    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
     writeFileSync(
-      join(h.home, "sypi", "ext", "index.json"),
+      join(sypiHome(), "ext", "index.json"),
       JSON.stringify({
         version: 1,
         extensions: [
@@ -95,9 +115,9 @@ describe("sypi-ext index", () => {
     expect(readIndex(h.cwd).extensions.map((e) => e.name)).toEqual(["local"]);
   });
 
-  it("filters unshipped legacy identities and bundled sources from stale indexes", () => {
+  it("filters checkout-relative and unshipped entries from stale indexes", () => {
     const h = createHarness();
-    const indexDir = join(h.home, "sypi", "ext");
+    const indexDir = join(sypiHome(), "ext");
     mkdirSync(indexDir, { recursive: true });
     writeFileSync(
       join(indexDir, "index.json"),
@@ -119,23 +139,30 @@ describe("sypi-ext index", () => {
             source: { kind: "bundled", path: "extensions/sypi-notify" },
           },
           {
-            name: "swagger",
-            extension: "sypi-swagger",
-            summary: "still shipped",
+            name: "extra",
+            extension: "sypi-extra",
+            summary: "checkout-relative",
             extensionApi: ">=0.1",
-            source: { kind: "bundled", path: "extensions/sypi-swagger" },
+            source: { kind: "bundled", path: "extensions/sypi-extra" },
+          },
+          {
+            name: "published",
+            extension: "sypi-published",
+            summary: "installable",
+            extensionApi: ">=0.1",
+            source: { kind: "remote", spec: "npm:sypi-published@0.2.0" },
           },
         ],
       }),
     );
-    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["swagger"]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["published"]);
   });
 
   it("ignores a malformed layer rather than failing the session", () => {
     const h = createHarness();
-    mkdirSync(join(h.home, "sypi", "ext"), { recursive: true });
-    writeFileSync(join(h.home, "sypi", "ext", "index.json"), "{ not json");
-    expect(readIndex(h.cwd).extensions.length).toBeGreaterThan(0);
+    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
+    writeFileSync(join(sypiHome(), "ext", "index.json"), "{ not json");
+    expect(readIndex(h.cwd).extensions).toEqual([]);
   });
 });
 
@@ -263,14 +290,27 @@ describe("sypi-ext command", () => {
     resetStateCache();
   });
 
-  it("installs a shipped index name and reloads so the host picks it up", async () => {
+  it("installs a published index name and reloads so the host picks it up", async () => {
     const h = createHarness();
+    writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "install swagger");
+    const { reloads } = await runExt(h, "install extra");
     expect(reloads).toBe(1);
-    expect(installedSources()).toEqual([join(productRoot(), "extensions/sypi-swagger")]);
+    expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
     expect(h.notifications.at(-1)?.level).toBe("info");
+  });
+
+  it("does not write or reload when optional install confirmation is declined", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    h.queueConfirm(false);
+    await h.load(registerExt);
+    const { reloads } = await runExt(h, "install extra");
+    expect(reloads).toBe(0);
+    expect(installedSources()).toEqual([]);
+    expect(h.notifications.at(-1)?.message).toBe("ext optional install cancelled");
   });
 
   it("refuses unshipped legacy names and package sources", async () => {
@@ -301,7 +341,7 @@ describe("sypi-ext command", () => {
 
   it("passes explicit remote sources through even when the index uses their string as a name", async () => {
     const h = createHarness();
-    const indexDir = join(h.home, "sypi", "ext");
+    const indexDir = join(sypiHome(), "ext");
     mkdirSync(indexDir, { recursive: true });
     const npmSource = "npm:@scope/direct@1.0.0";
     const urlSource = "https://example.invalid/direct";
@@ -342,7 +382,7 @@ describe("sypi-ext command", () => {
       join(source, "package.json"),
       JSON.stringify({ name: "local", pi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
     );
-    const indexDir = join(h.home, "sypi", "ext");
+    const indexDir = join(sypiHome(), "ext");
     mkdirSync(indexDir, { recursive: true });
     writeFileSync(
       join(indexDir, "index.json"),
@@ -367,7 +407,7 @@ describe("sypi-ext command", () => {
 
   it("refuses an indexed source outside this API range", async () => {
     const h = createHarness();
-    const indexDir = join(h.home, "sypi", "ext");
+    const indexDir = join(sypiHome(), "ext");
     mkdirSync(indexDir, { recursive: true });
     writeFileSync(
       join(indexDir, "index.json"),
@@ -394,10 +434,11 @@ describe("sypi-ext command", () => {
 
   it("removes what it installed", async () => {
     const h = createHarness();
+    writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    await runExt(h, "install swagger");
-    await runExt(h, "remove swagger");
+    await runExt(h, "install extra");
+    await runExt(h, "remove extra");
     expect(installedSources()).toEqual([]);
   });
 
@@ -421,11 +462,12 @@ describe("sypi-ext command", () => {
 
   it("toggles the row the board returns", async () => {
     const h = createHarness();
+    writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "", "swagger");
+    const { reloads } = await runExt(h, "", "extra");
     expect(reloads).toBe(1);
-    expect(installedSources()).toEqual([join(productRoot(), "extensions/sypi-swagger")]);
+    expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
   });
 
   it("does nothing when the board is dismissed", async () => {
@@ -435,6 +477,16 @@ describe("sypi-ext command", () => {
     const { reloads } = await runExt(h, "");
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual([]);
+  });
+
+  it("reports an empty catalog honestly when only checkout entries exist", async () => {
+    const h = createHarness();
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    await h.load(registerExt);
+    const { reloads } = await runExt(h, "");
+    expect(reloads).toBe(0);
+    expect(installedSources()).toEqual([]);
+    expect(h.notifications.at(-1)?.message).toContain("no installable optional extensions");
   });
 
   it("reports an unreadable install list rather than clobbering it", async () => {
@@ -514,19 +566,21 @@ describe("sypi-ext gate bookkeeping", () => {
 
   it("says so in the receipt when installing wrote to the gate", async () => {
     const h = createHarness();
+    writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
     withGate({ enabled: ["sypi-profile"] });
     await h.load(registerExt);
-    await runExt(h, "install swagger");
-    expect(h.notifications.at(-1)?.message).toContain("enabled sypi-swagger in this profile");
-    expect(gateNow()?.enabled).toContain("sypi-swagger");
+    await runExt(h, "install extra");
+    expect(h.notifications.at(-1)?.message).toContain("enabled sypi-extra in this profile");
+    expect(gateNow()?.enabled).toContain("sypi-extra");
   });
 
   it("keeps the receipt quiet when no gate edit was needed", async () => {
     const h = createHarness();
+    writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    await runExt(h, "install swagger");
+    await runExt(h, "install extra");
     expect(h.notifications.at(-1)?.message).not.toContain("enabled");
   });
 });
