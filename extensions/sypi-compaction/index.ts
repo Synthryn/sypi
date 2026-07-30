@@ -10,8 +10,8 @@
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
+  CORE_TOOL_RESULT_POLICY_ACTIVE,
   EMPTY_RULES,
   type ExtensionAPI,
   type ExtensionContext,
@@ -19,7 +19,7 @@ import {
   readCompactionRules,
 } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-import { activeProfile, isEnabled, readProfile } from "../../core/profile.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 import { agentDir, stateDir } from "../../core/paths.ts";
 import { contextFillPercent } from "../../core/context-fill.ts";
 import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
@@ -46,13 +46,10 @@ export const MAX_TOOL_RESULT_CHARS = 8000;
  * original. So our per-result fallback truncation defers entirely whenever
  * toolresult is live, and only fires as a safety net when it is not.
  *
- * Live means installed alongside us AND enabled by the active profile's
- * extension gate — a path-and-name check, never an import.
+ * The packaged session policy runs after extension hooks and owns the final
+ * hard bound, so the fallback defers when that policy is present.
  */
 export const TOOLRESULT_EXTENSION = "sypi-toolresult";
-const TOOLRESULT_INDEX = fileURLToPath(
-  new URL(`../${TOOLRESULT_EXTENSION}/index.ts`, import.meta.url),
-);
 
 /** Fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
 export const NUDGE_PERCENT = 85;
@@ -246,14 +243,10 @@ export default function (pi: ExtensionAPI): void {
 }
 
 /**
- * Is sypi-toolresult live? Installed next to us on disk and enabled by the
- * active profile's gate. Any read failure reads as "not live", so the fallback
- * truncation still runs.
+ * Does the packaged session provide final tool-result bounds? This deliberately
+ * avoids checkout-path or extension-gate inspection: extension order remains
+ * unchanged, while core enforces the terminal safety boundary.
  */
 export function toolresultActive(): boolean {
-  try {
-    return existsSync(TOOLRESULT_INDEX) && isEnabled(TOOLRESULT_EXTENSION);
-  } catch {
-    return false;
-  }
+  return CORE_TOOL_RESULT_POLICY_ACTIVE;
 }

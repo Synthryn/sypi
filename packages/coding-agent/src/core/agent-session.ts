@@ -102,7 +102,7 @@ import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.t
 import type { BranchSummaryEntry, CompactionEntry, SessionEntry, SessionManager } from "./session-manager.ts";
 import { CURRENT_SESSION_VERSION, getLatestCompactionEntry, type SessionHeader } from "./session-manager.ts";
 import type { SettingsManager } from "./settings-manager.ts";
-import type { SlashCommandInfo } from "./slash-commands.ts";
+import { findUnknownSlashCommand, type SlashCommandInfo } from "./slash-commands.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
 import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
@@ -110,6 +110,16 @@ import { createAllToolDefinitions } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
 import { authorizeToolCall as authorizeAgainstPolicy, resetAuthoritySession } from "./tool-authority.ts";
 import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
+import {
+	boundToolResultDetails,
+	boundToolResultText,
+	createToolResultSessionLedger,
+	estimateToolResultTokens,
+	readToolResultLimits,
+	ToolResultStateStore,
+	type ToolResultLedgerEntry,
+	type ToolResultSessionLedger,
+} from "./tool-results.ts";
 
 // ============================================================================
 // Skill Block Parsing
@@ -226,6 +236,8 @@ export interface AgentSessionConfig {
 	extensionRunnerRef?: { current?: ExtensionRunner };
 	/** Session start event metadata emitted when extensions bind to this runtime. */
 	sessionStartEvent?: SessionStartEvent;
+	/** Product state root used by core tool-result policy. */
+	agentDir?: string;
 }
 
 export interface ExtensionBindings {
@@ -363,6 +375,9 @@ export class AgentSession {
 	private _extensionErrorUnsubscriber?: () => void;
 
 	private _modelRuntime: ModelRuntime;
+	private _agentDir: string;
+	private _toolResultStateStore: ToolResultStateStore;
+	private _toolResultLedger: ToolResultSessionLedger = createToolResultSessionLedger();
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -384,6 +399,8 @@ export class AgentSession {
 		this._customTools = config.customTools ?? [];
 		this._cwd = config.cwd;
 		this._modelRuntime = config.modelRuntime;
+		this._agentDir = config.agentDir ?? getAgentDir();
+		this._toolResultStateStore = new ToolResultStateStore(this._agentDir);
 		this._extensionRunnerRef = config.extensionRunnerRef;
 		this._initialActiveToolNames = config.initialActiveToolNames;
 		this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
@@ -405,6 +422,11 @@ export class AgentSession {
 
 	get modelRuntime(): ModelRuntime {
 		return this._modelRuntime;
+	}
+
+	/** Per-session tool-result accounting. Payloads never leave the final result path. */
+	getToolResultLedger(): readonly ToolResultLedgerEntry[] {
+		return this._toolResultLedger.snapshot();
 	}
 
 	private async _getRequiredRequestAuth(model: Model<any>): Promise<{
@@ -512,11 +534,7 @@ export class AgentSession {
 
 		this.agent.afterToolCall = async ({ toolCall, args, result, isError }) => {
 			const runner = this._extensionRunner;
-			if (!runner.hasHandlers("tool_result")) {
-				return undefined;
-			}
-
-			const hookResult = await runner.emitToolResult({
+			const event = {
 				type: "tool_result",
 				toolName: toolCall.name,
 				toolCallId: toolCall.id,
@@ -525,18 +543,76 @@ export class AgentSession {
 				details: result.details,
 				isError,
 				usage: result.usage,
+			} as const;
+			const hookResult = runner.hasHandlers("tool_result") ? await runner.emitToolResult(event) : undefined;
+			const extensionResult = {
+				content: hookResult?.content ?? result.content,
+				details: hookResult?.details ?? result.details,
+				isError: hookResult?.isError ?? isError,
+				usage: hookResult?.usage ?? result.usage,
+			};
+			const finalResult = this._applyFinalToolResultPolicy({
+				toolName: toolCall.name,
+				content: extensionResult.content,
+				details: extensionResult.details,
+				originalContent: result.content,
 			});
 
-			if (!hookResult) {
-				return undefined;
-			}
+			if (!hookResult && !finalResult.changed) return undefined;
 
 			return {
-				content: hookResult.content,
-				details: hookResult.details,
-				isError: hookResult.isError ?? isError,
-				usage: hookResult.usage,
+				content: finalResult.content,
+				details: finalResult.details,
+				isError: extensionResult.isError ?? isError,
+				usage: extensionResult.usage,
 			};
+		};
+	}
+
+	private _applyFinalToolResultPolicy(input: {
+		toolName: string;
+		content: readonly (TextContent | ImageContent)[];
+		details: unknown;
+		originalContent: readonly (TextContent | ImageContent)[];
+	}): { content: (TextContent | ImageContent)[]; details: unknown; changed: boolean } {
+		const limits = readToolResultLimits({
+			cwd: this._cwd,
+			agentDir: this._agentDir,
+			projectTrusted: this.settingsManager.isProjectTrusted(),
+		});
+		let textBounded = false;
+		const content = input.content.map((item): TextContent | ImageContent => {
+			if (item.type !== "text") return item;
+			const original = item.text;
+			let spillPath: string | undefined;
+			const bounded = boundToolResultText(original, limits.hardResultBytes, (removedBytes) => {
+				spillPath ??= this._toolResultStateStore.write(original);
+				const recovery = spillPath === undefined ? "re-run with narrower output" : `full output: ${spillPath}`;
+				return `\n[sypi: ${removedBytes} bytes elided; ${recovery}]\n`;
+			});
+			if (!bounded.bounded) return item;
+			textBounded = true;
+			return { ...item, text: bounded.text };
+		});
+		const boundedDetails = boundToolResultDetails(input.details, limits.hardDetailsBytes);
+		const originalText = input.originalContent
+			.filter((item): item is TextContent => item.type === "text")
+			.map((item) => item.text)
+			.join("\n");
+		const finalText = content
+			.filter((item): item is TextContent => item.type === "text")
+			.map((item) => item.text)
+			.join("\n");
+		this._toolResultLedger.record({
+			toolName: input.toolName,
+			originalTokens: estimateToolResultTokens(originalText),
+			finalTokens: estimateToolResultTokens(finalText),
+			lossy: textBounded || boundedDetails.bounded || originalText !== finalText,
+		});
+		return {
+			content,
+			details: boundedDetails.details,
+			changed: textBounded || boundedDetails.bounded,
 		};
 	}
 
@@ -1146,6 +1222,24 @@ export class AgentSession {
 				const handled = await this._tryExecuteExtensionCommand(text);
 				if (handled) {
 					// Extension command executed, no prompt to send
+					preflightResult?.(true);
+					return;
+				}
+
+				const registeredCommandNames = [
+					...this._extensionRunner.getRegisteredCommands().map((command) => command.invocationName),
+					...this.promptTemplates.map((template) => template.name),
+				];
+				const unknownCommand = findUnknownSlashCommand(text, registeredCommandNames);
+				if (unknownCommand !== undefined) {
+					const hint =
+						unknownCommand.suggestion === undefined
+							? " - check the name, or drop the leading / to send it as a message"
+							: ` - did you mean /${unknownCommand.suggestion}?`;
+					this._extensionRunner.createContext().ui.notify(
+						`unknown command /${unknownCommand.name}${hint}`,
+						"warning",
+					);
 					preflightResult?.(true);
 					return;
 				}

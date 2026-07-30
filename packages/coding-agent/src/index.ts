@@ -107,6 +107,21 @@ export {
 export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
 export { sanitizeToolPairs } from "./core/tool-pairs.ts";
 export {
+	boundToolResultDetails,
+	boundToolResultText,
+	CORE_TOOL_RESULT_POLICY_ACTIVE,
+	createToolResultSessionLedger,
+	DEFAULT_TOOL_RESULT_LIMITS,
+	estimateToolResultTokens,
+	readToolResultLimits,
+	ToolResultStateStore,
+	type BoundedDetails,
+	type BoundedText,
+	type ToolResultLedgerEntry,
+	type ToolResultLimits,
+	type ToolResultSessionLedger,
+} from "./core/tool-results.ts";
+export {
 	activityMessage,
 	type ActivityDeclaration,
 	type ActivityListener,

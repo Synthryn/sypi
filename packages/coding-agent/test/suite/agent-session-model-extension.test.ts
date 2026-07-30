@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentTool, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import { fauxAssistantMessage, fauxToolCall, type Model, type Usage } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
@@ -223,6 +225,51 @@ describe("AgentSession model and extension characterization", () => {
 		expect(observedToolUsage).toEqual(toolUsage);
 		expect(toolResult).toBeDefined();
 		expect(toolResult?.role === "toolResult" ? toolResult.usage : undefined).toEqual(patchedToolUsage);
+		expect(harness.session.getToolResultLedger()).toEqual([
+			{ toolName: "echo", originalTokens: 2, finalTokens: 4, lossy: true },
+		]);
+	});
+
+	it("applies final tool-result bounds after extension handlers", async () => {
+		const huge = "x".repeat(200_000);
+		const echoTool: AgentTool = {
+			name: "echo",
+			label: "Echo",
+			description: "Echo text back",
+			parameters: Type.Object({ text: Type.String() }),
+			execute: async () => ({ content: [{ type: "text", text: "raw" }], details: undefined }),
+		};
+		const harness = await createHarness({
+			tools: [echoTool],
+			extensionFactories: [
+				(pi) => {
+					pi.on("tool_result", () => ({ content: [{ type: "text", text: huge }] }));
+				},
+			],
+		});
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("echo", { text: "hello" })], { stopReason: "toolUse" }),
+			"done",
+		]);
+
+		await harness.session.prompt("hi");
+
+		const result = harness.session.messages.find((message) => message.role === "toolResult");
+		const text =
+			result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		expect(Buffer.byteLength(text ?? "", "utf8")).toBeLessThanOrEqual(131_072);
+		expect(text).toContain("full output:");
+		const spillDir = join(harness.tempDir, "toolresult");
+		expect(existsSync(spillDir)).toBe(true);
+		const [spillName] = readdirSync(spillDir);
+		const spill = readFileSync(join(spillDir, spillName ?? ""), "utf8");
+		expect(spill).toBe(huge);
+		expect(harness.session.getToolResultLedger()).toEqual([
+			{ toolName: "echo", originalTokens: 1, finalTokens: expect.any(Number), lossy: true },
+		]);
 	});
 
 	it("allows extension context handlers to modify messages before the LLM call", async () => {

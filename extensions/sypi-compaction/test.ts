@@ -106,7 +106,7 @@ describe("sypi-compaction", () => {
     });
   });
 
-  it("truncates huge tool results via the tool_result hook", async () => {
+  it("defers huge tool results to packaged final policy", async () => {
     const custom = createHarness();
     writeProfile({ name: "personal", extensions: TOOLRESULT_OFF });
     await custom.load(extension);
@@ -118,8 +118,7 @@ describe("sypi-compaction", () => {
       content: [{ type: "text", text: huge }],
     });
     const text = result.content[0]?.text ?? "";
-    expect(text.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_CHARS + 64);
-    expect(text).toContain("chars truncated");
+    expect(text).toBe(huge);
   });
 
   it("passes short tool results through unchanged", async () => {
@@ -133,7 +132,7 @@ describe("sypi-compaction", () => {
   });
 
   describe("per-profile config overrides", () => {
-    it("uses a custom maxToolResultChars", async () => {
+    it("does not pretruncate when a custom maxToolResultChars is configured", async () => {
       const custom = createHarness();
       writeProfile({
         name: "personal",
@@ -148,8 +147,7 @@ describe("sypi-compaction", () => {
         content: [{ type: "text", text: "x".repeat(100) }],
       });
       const text = result.content[0]?.text ?? "";
-      expect(text.length).toBeLessThanOrEqual(20 + 64);
-      expect(text).toContain("chars truncated");
+      expect(text).toBe("x".repeat(100));
     });
 
     it("disables tool-result truncation when compaction.truncateToolResults is false", async () => {
@@ -444,11 +442,11 @@ describe("sypi-compaction", () => {
       expect(result.content[0]?.text).toBe(huge);
     });
 
-    it("still truncates as a fallback when the profile gates toolresult off", async () => {
+    it("defers fallback truncation to packaged policy when the profile gates toolresult off", async () => {
       const custom = createHarness();
       writeProfile({ name: "personal", extensions: TOOLRESULT_OFF });
       await custom.load(extension);
-      expect(toolresultActive()).toBe(false);
+      expect(toolresultActive()).toBe(true);
       const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
       const result = await custom.emitToolResult({
         toolName: "bash",
@@ -456,7 +454,7 @@ describe("sypi-compaction", () => {
         input: {},
         content: [{ type: "text", text: huge }],
       });
-      expect(result.content[0]?.text).toContain("chars truncated");
+      expect(result.content[0]?.text).toBe(huge);
     });
   });
 });

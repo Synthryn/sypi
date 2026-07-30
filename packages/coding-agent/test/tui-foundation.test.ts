@@ -67,9 +67,9 @@ describe("card", () => {
 describe("tuiComponent", () => {
 	it("caches by width and state key, clamps output, and forwards lifecycle methods", () => {
 		let state = "one";
-		const render = vi.fn(() => ["far too long"]);
-		const input = vi.fn();
-		const dispose = vi.fn();
+		const render = vi.fn<() => string[]>(() => ["far too long"]);
+		const input = vi.fn<(data: string) => void>();
+		const dispose = vi.fn<() => void>();
 		const component = tuiComponent({
 			render,
 			stateKey: () => state,

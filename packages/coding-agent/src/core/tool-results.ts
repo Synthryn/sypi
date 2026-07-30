@@ -25,6 +25,9 @@ export const DEFAULT_TOOL_RESULT_LIMITS: ToolResultLimits = {
 	hardDetailsBytes: 16_384,
 };
 
+/** AgentSession applies these bounds after every extension tool-result hook. */
+export const CORE_TOOL_RESULT_POLICY_ACTIVE = true;
+
 function positiveInteger(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
@@ -33,12 +36,18 @@ function positiveInteger(value: unknown): number | undefined {
 export function readToolResultLimits(options: EffectiveProfileOptions): ToolResultLimits {
 	const block = readProfileBlock(options, "toolresult");
 	if (block === undefined) return DEFAULT_TOOL_RESULT_LIMITS;
-	const resolved: Record<string, number> = { ...DEFAULT_TOOL_RESULT_LIMITS };
-	for (const key of Object.keys(DEFAULT_TOOL_RESULT_LIMITS) as Array<keyof ToolResultLimits>) {
-		const value = positiveInteger(block[key]);
-		if (value !== undefined) resolved[key] = value;
-	}
-	return resolved as ToolResultLimits;
+	const resolve = (key: keyof ToolResultLimits): number =>
+		positiveInteger(block[key]) ?? DEFAULT_TOOL_RESULT_LIMITS[key];
+	return {
+		condenserMinTokens: resolve("condenserMinTokens"),
+		searchMinTokens: resolve("searchMinTokens"),
+		webMinTokens: resolve("webMinTokens"),
+		mysqlKeepRows: resolve("mysqlKeepRows"),
+		mcpHeadLines: resolve("mcpHeadLines"),
+		mcpTailLines: resolve("mcpTailLines"),
+		hardResultBytes: resolve("hardResultBytes"),
+		hardDetailsBytes: resolve("hardDetailsBytes"),
+	};
 }
 
 /** Conservative text-only token estimate shared by preflight result guards. */
@@ -48,6 +57,12 @@ export function estimateToolResultTokens(text: string): number {
 
 export interface BoundedText {
 	readonly text: string;
+	readonly bounded: boolean;
+	readonly removedBytes: number;
+}
+
+export interface BoundedDetails {
+	readonly details: unknown;
 	readonly bounded: boolean;
 	readonly removedBytes: number;
 }
@@ -69,11 +84,15 @@ function utf8Suffix(text: string, bytes: number): string {
 }
 
 /** Bound UTF-8 text without splitting a code point. The marker is included in the byte budget. */
-export function boundToolResultText(text: string, maxBytes: number): BoundedText {
+export function boundToolResultText(
+	text: string,
+	maxBytes: number,
+	markerFor?: (removedBytes: number) => string,
+): BoundedText {
 	const bytes = Buffer.byteLength(text, "utf8");
 	if (bytes <= maxBytes) return { text, bounded: false, removedBytes: 0 };
 	const removedBytes = bytes - maxBytes;
-	const marker = `\n[sypi: ${removedBytes} bytes elided]\n`;
+	const marker = markerFor?.(removedBytes) ?? `\n[sypi: ${removedBytes} bytes elided]\n`;
 	const markerBytes = Buffer.byteLength(marker, "utf8");
 	if (maxBytes <= markerBytes) {
 		return { text: utf8Prefix(marker, maxBytes), bounded: true, removedBytes };
@@ -83,6 +102,26 @@ export function boundToolResultText(text: string, maxBytes: number): BoundedText
 	const tail = remaining - head;
 	return {
 		text: `${utf8Prefix(text, head)}${marker}${utf8Suffix(text, tail)}`,
+		bounded: true,
+		removedBytes,
+	};
+}
+
+/** Replace oversized structured details with a bounded diagnostic marker. */
+export function boundToolResultDetails(details: unknown, maxBytes: number): BoundedDetails {
+	if (details === undefined || details === null) return { details, bounded: false, removedBytes: 0 };
+	let serialized: string | undefined;
+	try {
+		serialized = JSON.stringify(details);
+	} catch {
+		return { details, bounded: false, removedBytes: 0 };
+	}
+	if (serialized === undefined) return { details, bounded: false, removedBytes: 0 };
+	const bytes = Buffer.byteLength(serialized, "utf8");
+	if (bytes <= maxBytes) return { details, bounded: false, removedBytes: 0 };
+	const removedBytes = bytes - maxBytes;
+	return {
+		details: `[sypi: structured details ${removedBytes} bytes over budget]`,
 		bounded: true,
 		removedBytes,
 	};

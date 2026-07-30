@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	boundToolResultText,
+	boundToolResultDetails,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
@@ -62,6 +63,12 @@ describe("tool-result bounds", () => {
 		expect(Buffer.byteLength(bounded.text, "utf8")).toBeLessThanOrEqual(39);
 		expect(bounded.text).not.toContain("\uFFFD");
 		expect(estimateToolResultTokens("12345")).toBe(2);
+	});
+
+	it("replaces oversized structured details", () => {
+		const bounded = boundToolResultDetails({ secret: "x".repeat(100) }, 16);
+		expect(bounded.bounded).toBe(true);
+		expect(bounded.details).toContain("structured details");
 	});
 });
 
