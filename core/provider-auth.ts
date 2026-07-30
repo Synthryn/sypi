@@ -257,6 +257,7 @@ async function runAuthCode(
     ...(grant.extraTokenParams !== undefined
       ? { extraTokenParams: { ...grant.extraTokenParams } }
       : {}),
+    ...(ctx.callbacks.onPrompt !== undefined ? { promptForCode: ctx.callbacks.onPrompt } : {}),
     fetchImpl: ctx.fetchImpl,
     now: ctx.now,
     random: ctx.random,

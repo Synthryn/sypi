@@ -10,6 +10,7 @@ import {
   type ProviderAuthSpec,
   type ProviderCredentials,
 } from "../../core/provider-auth.ts";
+import type { AuthCodePasteReader } from "../../core/oauth-code.ts";
 
 interface ScriptedResponse {
   status: number;
@@ -145,6 +146,70 @@ describe("core/provider-auth", () => {
     expect(authorizeUrl).toContain("code_challenge_method=S256");
     expect(seen[0]?.body).toContain("resource=https%3A%2F%2Fapi.example.test");
     expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+  });
+
+  it("hands the host's prompt to the login so a pasted code can finish it", async () => {
+    const spec: ProviderAuthSpec = {
+      provider: "paste-example",
+      name: "Paste Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+      },
+    };
+    const asked: string[] = [];
+    const onPrompt = async (info: { message: string }): Promise<string> => {
+      asked.push(info.message);
+      return "pasted-code";
+    };
+    let received: AuthCodePasteReader | undefined;
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      random: (size) => Buffer.alloc(size, 7),
+      authCodeLogin: async (config) => {
+        received = config.promptForCode;
+        return { access: "acc", refresh: "ref", expires: 1 };
+      },
+    });
+
+    await oauth.login({ onAuth: () => {}, onPrompt });
+
+    expect(received).toBe(onPrompt);
+    await expect(received?.({ message: "paste it" })).resolves.toBe("pasted-code");
+    expect(asked).toEqual(["paste it"]);
+  });
+
+  it("leaves the login without a prompt when the host offers none", async () => {
+    const spec: ProviderAuthSpec = {
+      provider: "silent-example",
+      name: "Silent Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+      },
+    };
+    let seenConfig: { promptForCode?: AuthCodePasteReader } | undefined;
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      random: (size) => Buffer.alloc(size, 7),
+      authCodeLogin: async (config) => {
+        seenConfig = config;
+        return { access: "acc", refresh: "ref", expires: 1 };
+      },
+    });
+
+    await oauth.login({ onAuth: () => {} });
+
+    expect(seenConfig).toBeDefined();
+    expect(seenConfig && "promptForCode" in seenConfig).toBe(false);
   });
 
   it("lets an adopted session short-circuit the grant", async () => {
