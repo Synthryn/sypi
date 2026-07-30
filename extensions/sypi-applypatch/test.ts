@@ -2,11 +2,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { createHarness, type Harness, type ModelInfo } from "../../test/harness.ts";
 import extension, {
   applyPatch,
   ApplyPatchError,
   isApplyPatchModel,
+  nextActiveTools,
   parseApplyPatch,
 } from "./index.ts";
 
@@ -181,5 +183,138 @@ describe("sypi-applypatch extension", () => {
     h.model = { provider: "anthropic", id: "claude-opus-4-8", name: "Opus" };
     await h.emit("model_select", { type: "model_select" });
     expect(h.notifications.at(-1)?.message).toContain("sypi-hashline");
+  });
+});
+
+const CODEX_MODEL: ModelInfo = { provider: "openai", id: "gpt-5-codex", name: "GPT-5 Codex" };
+const CLAUDE_MODEL: ModelInfo = { provider: "anthropic", id: "claude-opus-4-8", name: "Opus" };
+
+interface ActiveToolsFake {
+  api: ExtensionAPI;
+  active(): string[];
+  emit(event: string, ctx: ExtensionContext): Promise<void>;
+}
+
+/**
+ * A pi double that really tracks the active set: the shared harness stubs
+ * `setActiveTools` to a no-op, so it cannot observe this gating. `registerTool`
+ * appends the name because the host auto-activates a tool entering the registry.
+ */
+function activeToolsFake(others: readonly string[]): ActiveToolsFake {
+  type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
+  const handlers = new Map<string, Handler[]>();
+  let active: string[] = [...others];
+  // Same seam the harness uses: a partial surface cast once.
+  const api = {
+    registerTool: (definition: { name: string }): void => {
+      if (!active.includes(definition.name)) active.push(definition.name);
+    },
+    on: (event: string, handler: Handler): void => {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+    },
+    getActiveTools: (): string[] => [...active],
+    setActiveTools: (toolNames: readonly string[]): void => {
+      active = [...toolNames];
+    },
+  } as unknown as ExtensionAPI;
+  return {
+    api,
+    active: (): string[] => [...active],
+    emit: async (event, ctx): Promise<void> => {
+      for (const handler of handlers.get(event) ?? []) await handler({ type: event }, ctx);
+    },
+  };
+}
+
+describe("apply_patch active-set gating", () => {
+  let h: Harness;
+  let fake: ActiveToolsFake;
+
+  beforeEach(() => {
+    h = createHarness();
+    fake = activeToolsFake(["read", "edit"]);
+    extension(fake.api);
+  });
+
+  it("auto-activates on registration, matching the host", () => {
+    expect(fake.active()).toEqual(["read", "edit", "apply_patch"]);
+  });
+
+  it("drops apply_patch from the active set for a non-Codex model", async () => {
+    h.model = CLAUDE_MODEL;
+    await fake.emit("session_start", h.ctx);
+    expect(fake.active()).toEqual(["read", "edit"]);
+  });
+
+  it("keeps apply_patch active for a Codex model", async () => {
+    h.model = CODEX_MODEL;
+    await fake.emit("session_start", h.ctx);
+    expect(fake.active()).toContain("apply_patch");
+  });
+
+  it("moves apply_patch in and out on a mid-session model switch", async () => {
+    h.model = CLAUDE_MODEL;
+    await fake.emit("session_start", h.ctx);
+    expect(fake.active()).not.toContain("apply_patch");
+
+    h.model = CODEX_MODEL;
+    await fake.emit("model_select", h.ctx);
+    expect(fake.active()).toContain("apply_patch");
+
+    h.model = CLAUDE_MODEL;
+    await fake.emit("model_select", h.ctx);
+    expect(fake.active()).not.toContain("apply_patch");
+  });
+
+  it("reasserts the deactivation after a reload reactivates every tool", async () => {
+    h.model = CLAUDE_MODEL;
+    await fake.emit("session_start", h.ctx);
+    fake.api.setActiveTools([...fake.active(), "apply_patch"]);
+    await fake.emit("session_start", h.ctx);
+    expect(fake.active()).toEqual(["read", "edit"]);
+  });
+
+  it("never widens a tool set another extension replaced", async () => {
+    h.model = CLAUDE_MODEL;
+    await fake.emit("session_start", h.ctx);
+    fake.api.setActiveTools(["read", "grep"]);
+    h.model = CODEX_MODEL;
+    await fake.emit("model_select", h.ctx);
+    expect(fake.active()).toEqual(["read", "grep"]);
+  });
+
+  it("still narrows a replaced set that granted apply_patch off-model", async () => {
+    fake.api.setActiveTools(["read", "apply_patch"]);
+    h.model = CLAUDE_MODEL;
+    await fake.emit("model_select", h.ctx);
+    expect(fake.active()).toEqual(["read"]);
+  });
+});
+
+describe("nextActiveTools", () => {
+  it("leaves a set that already matches the model alone", () => {
+    expect(nextActiveTools(["read", "apply_patch"], true, undefined)).toBeUndefined();
+    expect(nextActiveTools(["read"], false, undefined)).toBeUndefined();
+  });
+
+  it("widens only the set it last installed", () => {
+    expect(nextActiveTools(["read"], true, ["read"])).toEqual(["read", "apply_patch"]);
+    expect(nextActiveTools(["read"], true, ["read", "grep"])).toBeUndefined();
+    expect(nextActiveTools(["read"], true, undefined)).toBeUndefined();
+  });
+
+  it("recognises its own set regardless of order", () => {
+    expect(nextActiveTools(["edit", "read"], true, ["read", "edit"])).toEqual([
+      "edit",
+      "read",
+      "apply_patch",
+    ]);
+  });
+
+  it("narrows any set, recognised or not", () => {
+    expect(nextActiveTools(["read", "apply_patch"], false, undefined)).toEqual(["read"]);
+    expect(nextActiveTools(["apply_patch"], false, ["x", "y"])).toEqual([]);
   });
 });

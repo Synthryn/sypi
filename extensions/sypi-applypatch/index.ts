@@ -6,11 +6,11 @@
  * `apply_patch` tool that parses a `*** Begin Patch` … `*** End Patch`
  * envelope (Add / Update / Delete File sections) and applies it to disk.
  *
- * It is NOT a third general edit tool: the tool only *applies* when the active
- * model is OpenAI/Codex. For any other model it returns a short, non-error
- * note pointing the agent at the default edit tool (sypi-hashline `edit`).
- * Gating lives entirely inside this tool; it never touches hashline or Pi's
- * active-tool set. A `model_select` hook just notifies which format is live.
+ * It is NOT a third general edit tool. Registration is unconditional — a name
+ * must be in the registry before it can be activated — but the tool is kept out
+ * of the *active* set unless the model is OpenAI/Codex, so other models stop
+ * paying for a schema that could only answer "inactive". Execute still refuses
+ * off-model, because the active set is advisory once a call is in flight.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
@@ -371,10 +371,39 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
+const TOOL_NAME = "apply_patch";
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const inA = new Set(a);
+  return b.every((name) => inA.has(name));
+}
+
+/**
+ * Decide the next active-tool set, or `undefined` to leave it alone.
+ *
+ * Narrowing is always safe, so an unwanted `apply_patch` is always dropped.
+ * Widening is not: `setActiveTools` replaces the whole set, and sypi-subagents
+ * replaces it with a persona's tool allowlist — re-adding `apply_patch` there
+ * would hand back authority that allowlist deliberately withheld. So a widen
+ * only happens on a set this extension still recognises as the one it installed.
+ */
+export function nextActiveTools(
+  active: readonly string[],
+  wantActive: boolean,
+  installed: readonly string[] | undefined,
+): string[] | undefined {
+  const has = active.includes(TOOL_NAME);
+  if (wantActive === has) return undefined;
+  if (!wantActive) return active.filter((name) => name !== TOOL_NAME);
+  if (installed === undefined || !sameSet(active, installed)) return undefined;
+  return [...active, TOOL_NAME];
+}
+
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
-    ...toolCardRenderers("apply_patch", genericToolCard({ target: patchTarget })),
-    name: "apply_patch",
+    ...toolCardRenderers(TOOL_NAME, genericToolCard({ target: patchTarget })),
+    name: TOOL_NAME,
     label: "Apply Patch",
     description:
       "Edit files with an OpenAI/Codex apply_patch envelope (add/update/delete). " +
@@ -400,7 +429,26 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
+  // The set this extension last installed, so `nextActiveTools` can tell it
+  // apart from one another extension replaced.
+  let installed: readonly string[] | undefined;
+
+  const syncActiveSet = (ctx: ExtensionContext): void => {
+    const next = nextActiveTools(pi.getActiveTools(), isApplyPatchModel(readModel(ctx)), installed);
+    if (next === undefined) return;
+    pi.setActiveTools(next);
+    installed = next;
+  };
+
+  // Registering a tool auto-activates it, and a reload reactivates every
+  // extension tool before this fires, so session_start is what makes the
+  // deactivation hold rather than depending on load order.
+  pi.on("session_start", (_event, ctx) => {
+    syncActiveSet(ctx);
+  });
+
   pi.on("model_select", (_event, ctx) => {
+    syncActiveSet(ctx);
     if (!ctx.hasUI) return;
     const message = isApplyPatchModel(readModel(ctx))
       ? "apply_patch edit format active (OpenAI/Codex model)"
