@@ -51,6 +51,7 @@ import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
+import { readBashTimeoutProfile } from "./profile.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
 	type CompactionResult,
@@ -2692,7 +2693,15 @@ export class AgentSession {
 				)
 			: createAllToolDefinitions(this._cwd, {
 					read: { autoResizeImages },
-					bash: { commandPrefix: shellCommandPrefix, shellPath },
+					bash: {
+						commandPrefix: shellCommandPrefix,
+						shellPath,
+						timeoutPolicy: readBashTimeoutProfile({
+							cwd: this._cwd,
+							agentDir: this._agentDir,
+							projectTrusted: this.settingsManager.isProjectTrusted(),
+						}),
+					},
 				});
 
 		this._baseToolDefinitions = new Map(

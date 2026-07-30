@@ -21,8 +21,13 @@ import { getTextOutput, invalidArgText, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, type TruncationResult } from "./truncate.ts";
 
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
+const PROCESS_MAX_TIMEOUT_MS = 2_147_483_647;
+const PROCESS_MAX_TIMEOUT_SECONDS = PROCESS_MAX_TIMEOUT_MS / 1000;
+
+export interface BashTimeoutPolicy {
+	readonly defaultMs: number;
+	readonly maxMs: number;
+}
 
 function resolveTimeoutMs(timeout: number | undefined): number | undefined {
 	if (timeout === undefined) return undefined;
@@ -31,15 +36,15 @@ function resolveTimeoutMs(timeout: number | undefined): number | undefined {
 	}
 
 	const timeoutMs = timeout * 1000;
-	if (timeoutMs > MAX_TIMEOUT_MS) {
-		throw new Error(`Invalid timeout: maximum is ${MAX_TIMEOUT_SECONDS} seconds`);
+	if (timeoutMs > PROCESS_MAX_TIMEOUT_MS) {
+		throw new Error(`Invalid timeout: maximum is ${PROCESS_MAX_TIMEOUT_SECONDS} seconds`);
 	}
 	return timeoutMs;
 }
 
 const bashSchema = Type.Object({
 	command: Type.String({ description: "Bash command to execute" }),
-	timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional, no default timeout)" })),
+	timeout: Type.Optional(Type.Number({ description: "Timeout in seconds (optional)" })),
 });
 
 export type BashToolInput = Static<typeof bashSchema>;
@@ -194,6 +199,26 @@ export interface BashToolOptions {
 	exposeSessionEnvironment?: boolean;
 	/** Hook to adjust command, cwd, or env before execution */
 	spawnHook?: BashSpawnHook;
+	/** Optional product policy applied before command execution. */
+	timeoutPolicy?: BashTimeoutPolicy;
+}
+
+function validTimeoutMs(value: number): boolean {
+	return Number.isFinite(value) && value > 0 && value <= PROCESS_MAX_TIMEOUT_MS;
+}
+
+/** Apply a product timeout policy while retaining unconfigured tool behavior. */
+export function applyBashTimeoutPolicy(
+	requestedSeconds: unknown,
+	policy: BashTimeoutPolicy | undefined,
+): number | undefined {
+	if (policy === undefined) return typeof requestedSeconds === "number" ? requestedSeconds : undefined;
+	const maxMs = validTimeoutMs(policy.maxMs) ? policy.maxMs : PROCESS_MAX_TIMEOUT_MS;
+	const defaultMs = validTimeoutMs(policy.defaultMs) ? Math.min(policy.defaultMs, maxMs) : maxMs;
+	if (typeof requestedSeconds !== "number" || !Number.isFinite(requestedSeconds) || requestedSeconds <= 0) {
+		return defaultMs / 1000;
+	}
+	return Math.min(requestedSeconds * 1000, maxMs) / 1000;
 }
 
 const BASH_PREVIEW_LINES = 5;
@@ -321,6 +346,7 @@ export function createBashToolDefinition(
 	const commandPrefix = options?.commandPrefix;
 	const exposeSessionEnvironment = options?.exposeSessionEnvironment ?? true;
 	const spawnHook = options?.spawnHook;
+	const timeoutPolicy = options?.timeoutPolicy;
 	return {
 		name: "bash",
 		label: "bash",
@@ -338,6 +364,7 @@ export function createBashToolDefinition(
 			ctx?,
 		) {
 			const resolvedCommand = commandPrefix ? `${commandPrefix}\n${command}` : command;
+			const effectiveTimeout = applyBashTimeoutPolicy(timeout, timeoutPolicy);
 			const spawnContext = resolveSpawnContext(resolvedCommand, cwd, spawnHook, exposeSessionEnvironment, ctx);
 			const output = new OutputAccumulator({ tempFilePrefix: "pi-bash" });
 			let acceptingOutput = true;
@@ -429,7 +456,7 @@ export function createBashToolDefinition(
 					const result = await ops.exec(spawnContext.command, spawnContext.cwd, {
 						onData: handleData,
 						signal,
-						timeout,
+						timeout: effectiveTimeout,
 						env: spawnContext.env,
 					});
 					exitCode = result.exitCode;
@@ -441,7 +468,12 @@ export function createBashToolDefinition(
 					}
 					if (err instanceof Error && err.message.startsWith("timeout:")) {
 						const timeoutSecs = err.message.split(":")[1];
-						throw new Error(appendStatus(text, `Command timed out after ${timeoutSecs} seconds`));
+						throw new Error(
+							appendStatus(
+								text,
+								`Command timed out after ${timeoutSecs} seconds\n\nkilled at ${timeoutSecs}s cap — re-run with a longer timeout (profile bashTimeout)`,
+							),
+						);
 					}
 					throw err;
 				}

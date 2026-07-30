@@ -4,7 +4,12 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeBashWithOperations } from "../src/core/bash-executor.ts";
-import { type BashOperations, createBashTool, createLocalBashOperations } from "../src/core/tools/bash.ts";
+import {
+	applyBashTimeoutPolicy,
+	type BashOperations,
+	createBashTool,
+	createLocalBashOperations,
+} from "../src/core/tools/bash.ts";
 import { computeEditsDiff } from "../src/core/tools/edit-diff.ts";
 import {
 	createEditTool,
@@ -472,6 +477,28 @@ describe("Coding Agent Tools", () => {
 	});
 
 	describe("bash tool", () => {
+		it("applies a timeout policy in seconds before executing bash", async () => {
+			const received: Array<number | undefined> = [];
+			const operations: BashOperations = {
+				exec: async (_command, _cwd, options) => {
+					received.push(options.timeout);
+					return { exitCode: 0 };
+				},
+			};
+			const bash = createBashTool(testDir, {
+				operations,
+				timeoutPolicy: { defaultMs: 1_000, maxMs: 5_000 },
+			});
+			await bash.execute("default", { command: "true" });
+			await bash.execute("capped", { command: "true", timeout: 9 });
+			await bash.execute("preserved", { command: "true", timeout: 2 });
+			expect(received).toEqual([1, 5, 2]);
+		});
+
+		it("keeps an unconfigured bash tool's timeout behavior", () => {
+			expect(applyBashTimeoutPolicy(undefined, undefined)).toBeUndefined();
+			expect(applyBashTimeoutPolicy(2, undefined)).toBe(2);
+		});
 		it("should execute simple commands", async () => {
 			const result = await bashTool.execute("test-call-8", { command: "echo 'test output'" });
 

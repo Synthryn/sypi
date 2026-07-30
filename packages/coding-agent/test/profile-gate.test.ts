@@ -6,6 +6,7 @@ import { DefaultPackageManager } from "../src/core/package-manager.ts";
 import {
 	extensionGateName,
 	readExtensionGate,
+	readBashTimeoutProfile,
 	readProfileBlock,
 	readProfileState,
 	resolveEffectiveProfile,
@@ -104,6 +105,24 @@ describe("effective profile state", () => {
 
 		expect(resolveProfileName(options(true))).toBe("personal");
 		expect(resolveEffectiveProfile(options(true)).body).toEqual({ marker: "safe" });
+	});
+});
+
+describe("bash timeout profile", () => {
+	it("uses safe defaults and clamps profile values to the product ceiling", () => {
+		expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 120_000, maxMs: 600_000 });
+		writeProfile("personal", { bashTimeout: { defaultMs: 900_000, maxMs: 1_000 } });
+		expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 1_000, maxMs: 1_000 });
+		writeProfile("personal", { bashTimeout: { defaultMs: -1, maxMs: Number.POSITIVE_INFINITY } });
+		expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 120_000, maxMs: 600_000 });
+	});
+
+	it("reads a project override only after trust is granted", () => {
+		writeProfile("personal", { bashTimeout: { defaultMs: 10_000, maxMs: 20_000 } });
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ bashTimeout: { defaultMs: 2_000 } }));
+		expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 10_000, maxMs: 20_000 });
+		expect(readBashTimeoutProfile(options(true))).toEqual({ defaultMs: 2_000, maxMs: 20_000 });
 	});
 });
 

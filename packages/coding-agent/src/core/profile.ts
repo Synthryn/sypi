@@ -22,6 +22,14 @@ export interface EffectiveProfile {
 	readonly body: Readonly<Record<string, unknown>>;
 }
 
+export interface BashTimeoutProfile {
+	readonly defaultMs: number;
+	readonly maxMs: number;
+}
+
+export const DEFAULT_BASH_TIMEOUT_MS = 120_000;
+export const MAX_BASH_TIMEOUT_MS = 600_000;
+
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -96,6 +104,22 @@ export function readProfileBlock(
 ): Record<string, unknown> | undefined {
 	const block = resolveEffectiveProfile(options).body[key];
 	return isObject(block) ? block : undefined;
+}
+
+function positiveFiniteNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/** Resolve bash limits from the trusted effective profile without creating state. */
+export function readBashTimeoutProfile(options: EffectiveProfileOptions): BashTimeoutProfile {
+	const bashTimeout = readProfileBlock(options, "bashTimeout");
+	const configuredMax = positiveFiniteNumber(bashTimeout?.["maxMs"]);
+	const maxMs = Math.min(configuredMax ?? MAX_BASH_TIMEOUT_MS, MAX_BASH_TIMEOUT_MS);
+	const configuredDefault = positiveFiniteNumber(bashTimeout?.["defaultMs"]);
+	return {
+		maxMs,
+		defaultMs: Math.min(configuredDefault ?? DEFAULT_BASH_TIMEOUT_MS, maxMs),
+	};
 }
 
 interface ToggleGate {
