@@ -55,6 +55,29 @@ export function estimateToolResultTokens(text: string): number {
 	return Math.ceil(text.length / 4);
 }
 
+const ESCAPE = String.fromCharCode(0x1b);
+const BELL = String.fromCharCode(0x07);
+const CARRIAGE_RETURN = String.fromCharCode(0x0d);
+const TERMINAL_CONTROL = new RegExp(
+	`${ESCAPE}\\][\\s\\S]*?(?:${BELL}|${ESCAPE}\\\\)|${ESCAPE}\\[[0-9;?=><!]*[ -/]*[@-~]`,
+	"g",
+);
+
+/** Remove terminal presentation bytes and make an empty result explicit. */
+export function normalizeToolResultText(text: string, isError: boolean): string {
+	const unixEol = text.split(`${CARRIAGE_RETURN}\n`).join("\n");
+	const rendered = unixEol
+		.split("\n")
+		.map((line) => {
+			const segments = line.split(CARRIAGE_RETURN);
+			return segments.at(-1) ?? "";
+		})
+		.join("\n")
+		.replace(TERMINAL_CONTROL, "");
+	if (rendered.trim() !== "") return rendered;
+	return isError ? "(no output - command failed)" : "(no output)";
+}
+
 export interface BoundedText {
 	readonly text: string;
 	readonly bounded: boolean;

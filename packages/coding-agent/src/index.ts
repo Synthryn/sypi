@@ -123,6 +123,7 @@ export {
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
+	normalizeToolResultText,
 	readToolResultLimits,
 	ToolResultStateStore,
 	type BoundedDetails,

@@ -272,6 +272,35 @@ describe("AgentSession model and extension characterization", () => {
 		]);
 	});
 
+	it("normalizes tool results without an installed extension", async () => {
+		const escape = String.fromCharCode(0x1b);
+		const echoTool: AgentTool = {
+			name: "echo",
+			label: "Echo",
+			description: "Echo text back",
+			parameters: Type.Object({ text: Type.String() }),
+			execute: async () => ({
+				content: [{ type: "text", text: `${escape}[32mstarting${escape}[0m\rfinished` }],
+				details: undefined,
+			}),
+		};
+		const harness = await createHarness({ tools: [echoTool] });
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("echo", { text: "hello" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("hi");
+
+		const result = harness.session.messages.find((message) => message.role === "toolResult");
+		const text =
+			result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		expect(text).toBe("finished");
+	});
+
 	it("allows extension context handlers to modify messages before the LLM call", async () => {
 		const harness = await createHarness({
 			extensionFactories: [

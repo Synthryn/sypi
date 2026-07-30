@@ -8,6 +8,7 @@ import {
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
+	normalizeToolResultText,
 	readToolResultLimits,
 	ToolResultStateStore,
 } from "../src/core/tool-results.ts";
@@ -57,6 +58,14 @@ describe("tool-result profile limits", () => {
 });
 
 describe("tool-result bounds", () => {
+	it("normalizes terminal output and preserves its final rendered line", () => {
+		const escape = String.fromCharCode(0x1b);
+		expect(normalizeToolResultText(`${escape}[31mred${escape}[0m`, false)).toBe("red");
+		expect(normalizeToolResultText("loading 10%\rloading 100%", false)).toBe("loading 100%");
+		expect(normalizeToolResultText(" \n", false)).toBe("(no output)");
+		expect(normalizeToolResultText("", true)).toBe("(no output - command failed)");
+	});
+
 	it("keeps UTF-8 valid and never exceeds byte budget", () => {
 		const bounded = boundToolResultText("first 🙂".repeat(20), 39);
 		expect(bounded.bounded).toBe(true);

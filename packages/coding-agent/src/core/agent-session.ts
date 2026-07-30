@@ -125,6 +125,7 @@ import {
 	boundToolResultText,
 	createToolResultSessionLedger,
 	estimateToolResultTokens,
+	normalizeToolResultText,
 	readToolResultLimits,
 	ToolResultStateStore,
 	type ToolResultLedgerEntry,
@@ -574,6 +575,7 @@ export class AgentSession {
 				toolName: toolCall.name,
 				content: extensionResult.content,
 				details: extensionResult.details,
+				isError: extensionResult.isError ?? isError,
 				originalContent,
 			});
 
@@ -592,6 +594,7 @@ export class AgentSession {
 		toolName: string;
 		content: readonly (TextContent | ImageContent)[];
 		details: unknown;
+		isError: boolean;
 		originalContent: readonly (TextContent | ImageContent)[];
 	}): { content: (TextContent | ImageContent)[]; details: unknown; changed: boolean } {
 		const limits = readToolResultLimits({
@@ -600,16 +603,19 @@ export class AgentSession {
 			projectTrusted: this.settingsManager.isProjectTrusted(),
 		});
 		let textBounded = false;
+		let textNormalized = false;
 		const content = input.content.map((item): TextContent | ImageContent => {
 			if (item.type !== "text") return item;
 			const original = item.text;
+			const normalized = normalizeToolResultText(original, input.isError);
+			if (normalized !== original) textNormalized = true;
 			let spillPath: string | undefined;
-			const bounded = boundToolResultText(original, limits.hardResultBytes, (removedBytes) => {
-				spillPath ??= this._toolResultStateStore.write(original);
+			const bounded = boundToolResultText(normalized, limits.hardResultBytes, (removedBytes) => {
+				spillPath ??= this._toolResultStateStore.write(normalized);
 				const recovery = spillPath === undefined ? "re-run with narrower output" : `full output: ${spillPath}`;
 				return `\n[sypi: ${removedBytes} bytes elided; ${recovery}]\n`;
 			});
-			if (!bounded.bounded) return item;
+			if (!bounded.bounded) return normalized === original ? item : { ...item, text: normalized };
 			textBounded = true;
 			return { ...item, text: bounded.text };
 		});
@@ -631,7 +637,7 @@ export class AgentSession {
 		return {
 			content,
 			details: boundedDetails.details,
-			changed: textBounded || boundedDetails.bounded,
+			changed: textNormalized || textBounded || boundedDetails.bounded,
 		};
 	}
 
