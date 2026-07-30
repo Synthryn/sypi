@@ -76,9 +76,9 @@ function getCellItalic(terminal: VirtualTerminal, row: number, col: number): num
 
 describe("TUI debug logging", () => {
 	it("writes redraw logs to the provided directory", async () => {
-		const logDir = mkdtempSync(join(tmpdir(), "pi-tui-log-"));
+		const logDir = mkdtempSync(join(tmpdir(), "sypi-tui-log-"));
 		try {
-			await withEnv({ PI_DEBUG_REDRAW: "1" }, async () => {
+			await withEnv({ SYPI_DEBUG_REDRAW: "1" }, async () => {
 				const terminal = new VirtualTerminal(40, 10);
 				const tui = new TUI(terminal, undefined, logDir);
 				const component = new TestComponent();
@@ -87,11 +87,34 @@ describe("TUI debug logging", () => {
 				tui.start();
 				await terminal.waitForRender();
 
-				assert.match(readFileSync(join(logDir, "pi-debug.log"), "utf-8"), /fullRender: first render/);
+				assert.match(readFileSync(join(logDir, "sypi-debug.log"), "utf-8"), /fullRender: first render/);
 				tui.stop();
 			});
 		} finally {
 			rmSync(logDir, { recursive: true, force: true });
+		}
+	});
+
+	it("uses the owned state directory override for debug logs", async () => {
+		const stateDir = mkdtempSync(join(tmpdir(), "sypi-tui-state-"));
+		try {
+			await withEnv(
+				{ SYPI_DEBUG_REDRAW: "1", SYPI_CODING_AGENT_DIR: stateDir },
+				async () => {
+					const terminal = new VirtualTerminal(40, 10);
+					const tui = new TUI(terminal);
+					const component = new TestComponent();
+					tui.addChild(component);
+					component.lines = ["test"];
+					tui.start();
+					await terminal.waitForRender();
+
+					assert.match(readFileSync(join(stateDir, "sypi-debug.log"), "utf-8"), /fullRender: first render/);
+					tui.stop();
+				},
+			);
+		} finally {
+			rmSync(stateDir, { recursive: true, force: true });
 		}
 	});
 });
