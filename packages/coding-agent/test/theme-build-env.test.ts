@@ -1,0 +1,62 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+type ThemeModule = typeof import("../src/modes/interactive/theme/theme.ts");
+
+function loadThemeModule(): Promise<ThemeModule> {
+	vi.resetModules();
+	return import("../src/modes/interactive/theme/theme.ts");
+}
+
+function readTheme(name: "dark" | "light"): string {
+	return readFileSync(new URL(`../src/modes/interactive/theme/${name}.json`, import.meta.url), "utf-8");
+}
+
+describe("build theme environment", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.resetModules();
+	});
+
+	it("falls back to bundled themes when embedded JSON is malformed", async () => {
+		vi.stubEnv("SYPI_BUILD_DARK_THEME", "not JSON");
+		vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
+
+		const { getThemeByName } = await loadThemeModule();
+
+		expect(getThemeByName("dark")?.name).toBe("dark");
+	});
+
+	it("falls back to bundled themes when an embedded theme is structurally invalid", async () => {
+		vi.stubEnv("SYPI_BUILD_DARK_THEME", JSON.stringify({ name: "dark", colors: {} }));
+		vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
+
+		const { getThemeByName } = await loadThemeModule();
+
+		expect(getThemeByName("dark")?.name).toBe("dark");
+	});
+
+	it("uses validated embedded themes for compiled binaries", async () => {
+		vi.stubEnv("SYPI_BUILD_DARK_THEME", readTheme("dark").replace('"name": "dark"', '"name": "embedded-dark"'));
+		vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light").replace('"name": "light"', '"name": "embedded-light"'));
+
+		const { getThemeByName } = await loadThemeModule();
+
+		expect(getThemeByName("dark")?.name).toBe("embedded-dark");
+		expect(getThemeByName("light")?.name).toBe("embedded-light");
+	});
+
+	it("does not expose nonexistent paths for embedded themes", async () => {
+		vi.stubEnv("SYPI_BUILD_DARK_THEME", readTheme("dark"));
+		vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
+
+		const { getAvailableThemesWithPaths } = await loadThemeModule();
+
+		expect(getAvailableThemesWithPaths()).toEqual(
+			expect.arrayContaining([
+				{ name: "dark", path: undefined },
+				{ name: "light", path: undefined },
+			]),
+		);
+	});
+});

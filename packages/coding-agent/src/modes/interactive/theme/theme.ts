@@ -436,18 +436,43 @@ export class Theme {
 // ============================================================================
 
 let BUILTIN_THEMES: Record<string, ThemeJson> | undefined;
+let BUILTIN_THEMES_ARE_EMBEDDED = false;
 
 function getBuiltinThemes(): Record<string, ThemeJson> {
 	if (!BUILTIN_THEMES) {
-		const themesDir = getThemesDir();
-		const darkPath = path.join(themesDir, "dark.json");
-		const lightPath = path.join(themesDir, "light.json");
-		BUILTIN_THEMES = {
-			dark: JSON.parse(fs.readFileSync(darkPath, "utf-8")) as ThemeJson,
-			light: JSON.parse(fs.readFileSync(lightPath, "utf-8")) as ThemeJson,
-		};
+		const embeddedDark = process.env.SYPI_BUILD_DARK_THEME;
+		const embeddedLight = process.env.SYPI_BUILD_LIGHT_THEME;
+		const embeddedThemes = getEmbeddedBuiltinThemes(embeddedDark, embeddedLight);
+		if (embeddedThemes) {
+			BUILTIN_THEMES = embeddedThemes;
+			BUILTIN_THEMES_ARE_EMBEDDED = true;
+		} else {
+			const themesDir = getThemesDir();
+			BUILTIN_THEMES = {
+				dark: JSON.parse(fs.readFileSync(path.join(themesDir, "dark.json"), "utf-8")) as ThemeJson,
+				light: JSON.parse(fs.readFileSync(path.join(themesDir, "light.json"), "utf-8")) as ThemeJson,
+			};
+		}
 	}
 	return BUILTIN_THEMES;
+}
+
+function getEmbeddedBuiltinThemes(
+	embeddedDark: string | undefined,
+	embeddedLight: string | undefined,
+): Record<string, ThemeJson> | undefined {
+	if (embeddedDark === undefined || embeddedLight === undefined) {
+		return undefined;
+	}
+
+	try {
+		return {
+			dark: parseThemeJsonContent("embedded dark theme", embeddedDark),
+			light: parseThemeJsonContent("embedded light theme", embeddedLight),
+		};
+	} catch {
+		return undefined;
+	}
 }
 
 export function getAvailableThemes(): string[] {
@@ -472,8 +497,9 @@ export function getAvailableThemesWithPaths(): ThemeInfo[] {
 	};
 
 	// Built-in themes
-	for (const name of Object.keys(getBuiltinThemes())) {
-		addTheme({ name, path: path.join(themesDir, `${name}.json`) });
+	const builtinThemes = getBuiltinThemes();
+	for (const name of Object.keys(builtinThemes)) {
+		addTheme({ name, path: BUILTIN_THEMES_ARE_EMBEDDED ? undefined : path.join(themesDir, `${name}.json`) });
 	}
 
 	// Custom themes
