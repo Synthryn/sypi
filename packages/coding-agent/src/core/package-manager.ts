@@ -33,7 +33,7 @@ import { spawnProcess, spawnProcessSync } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, markPathIgnoredByCloudSync, resolvePath } from "../utils/paths.ts";
 import { isStdoutTakenOver } from "./output-guard.ts";
-import { readExtensionGate } from "./profile-gate.ts";
+import { readExtensionGate } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 
 const NETWORK_TIMEOUT_MS = 10000;
@@ -2534,7 +2534,11 @@ export class DefaultPackageManager implements PackageManager {
 	private toResolvedPaths(accumulator: ResourceAccumulator): ResolvedPaths {
 		// One profile read for the whole resolve; extensions the active profile
 		// disables are filtered out here, before any module is imported.
-		const profileGate = readExtensionGate(this.cwd, this.agentDir);
+		const profileGate = readExtensionGate({
+			cwd: this.cwd,
+			agentDir: this.agentDir,
+			projectTrusted: this.settingsManager.isProjectTrusted(),
+		});
 
 		const mapToResolved = (
 			entries: Map<string, { metadata: PathMetadata; enabled: boolean }>,

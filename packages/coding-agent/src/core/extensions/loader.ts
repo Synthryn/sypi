@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as _bundledPiAgentCore from "@synthryn/sypi-agent-core";
 import type { Provider } from "@synthryn/sypi-ai";
+import * as _bundledPiAiGoogleShared from "@synthryn/sypi-ai/api/google-shared";
 import * as _bundledPiAiCompat from "@synthryn/sypi-ai/compat";
 import * as _bundledPiAiOauth from "@synthryn/sypi-ai/oauth";
 import * as _bundledPiAiProviders from "@synthryn/sypi-ai/providers/all";
@@ -25,6 +26,7 @@ import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 // NOTE: This import works because loader.ts exports are NOT re-exported from index.ts,
 // avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
 import * as _bundledPiCodingAgent from "../../index.ts";
+import * as _bundledExtensionApi from "../../extension-api.ts";
 import { resolvePath } from "../../utils/paths.ts";
 import {
 	auditExec,
@@ -39,7 +41,7 @@ import { createEventBus, type EventBus } from "../event-bus.ts";
 import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
 import { clearExtensionApiCache, extensionApiRefusal } from "../extension-api-gate.ts";
-import { extensionGateName } from "../profile-gate.ts";
+import { extensionGateName } from "../profile.ts";
 import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
 import type {
@@ -69,10 +71,12 @@ const VIRTUAL_MODULES: Record<string, unknown> = {
 	// superset of the core entrypoint): existing extensions using the old
 	// global API keep working at runtime until compat is removed.
 	"@synthryn/sypi-ai": _bundledPiAiCompat,
+	"@synthryn/sypi-ai/api/google-shared": _bundledPiAiGoogleShared,
 	"@synthryn/sypi-ai/compat": _bundledPiAiCompat,
 	"@synthryn/sypi-ai/oauth": _bundledPiAiOauth,
 	"@synthryn/sypi-ai/providers/all": _bundledPiAiProviders,
 	"@synthryn/sypi-coding-agent": _bundledPiCodingAgent,
+	"@synthryn/sypi-coding-agent/extension-api": _bundledExtensionApi,
 	// Legacy scopes this package was published under before @synthryn/sypi-*.
 	"@earendil-works/pi-agent-core": _bundledPiAgentCore,
 	"@earendil-works/pi-tui": _bundledPiTui,
@@ -103,6 +107,7 @@ function getAliases(): Record<string, string> {
 
 	const __dirname = path.dirname(fileURLToPath(import.meta.url));
 	const packageIndex = path.resolve(__dirname, "../..", "index.js");
+	const extensionApiEntry = path.resolve(__dirname, "../..", "extension-api.js");
 
 	const typeboxEntry = require.resolve("typebox");
 	const typeboxCompileEntry = require.resolve("typebox/compile");
@@ -124,6 +129,10 @@ function getAliases(): Record<string, string> {
 	// superset of the core entrypoint): existing extensions using the old
 	// global API keep working at runtime until compat is removed.
 	const piAiCompatEntry = resolveWorkspaceOrImport("ai/dist/compat.js", "@synthryn/sypi-ai/compat");
+	const piAiGoogleSharedEntry = resolveWorkspaceOrImport(
+		"ai/dist/api/google-shared.js",
+		"@synthryn/sypi-ai/api/google-shared",
+	);
 	const piAiOauthEntry = resolveWorkspaceOrImport("ai/dist/oauth.js", "@synthryn/sypi-ai/oauth");
 	const piAiProvidersEntry = resolveWorkspaceOrImport(
 		"ai/dist/providers/all.js",
@@ -132,8 +141,10 @@ function getAliases(): Record<string, string> {
 
 	_aliases = {
 		"@synthryn/sypi-coding-agent": piCodingAgentEntry,
+		"@synthryn/sypi-coding-agent/extension-api": extensionApiEntry,
 		"@synthryn/sypi-agent-core": piAgentCoreEntry,
 		"@synthryn/sypi-tui": piTuiEntry,
+		"@synthryn/sypi-ai/api/google-shared": piAiGoogleSharedEntry,
 		"@synthryn/sypi-ai/providers/all": piAiProvidersEntry,
 		"@synthryn/sypi-ai/compat": piAiCompatEntry,
 		"@synthryn/sypi-ai/oauth": piAiOauthEntry,

@@ -57,13 +57,19 @@ export {
 	setAuthorityBypass,
 	setSessionPosture,
 } from "./core/tool-authority.ts";
-export { readStoredCredential } from "./core/auth-storage.ts";
+export { readStoredCredential, writeStoredCredentialIfAbsent } from "./core/auth-storage.ts";
 export {
 	applyCommandRules,
 	type CommandRules,
+	type EffectiveProfile,
+	type EffectiveProfileOptions,
 	type NamedCommand,
 	readCommandRules,
-} from "./core/profile-gate.ts";
+	readProfileBlock,
+	readProfileState,
+	resolveEffectiveProfile,
+	resolveProfileName,
+} from "./core/profile.ts";
 // Compaction
 export {
 	type BranchPreparation,
@@ -99,6 +105,7 @@ export {
 	validateRulesFile,
 } from "./core/compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
+export { sanitizeToolPairs } from "./core/tool-pairs.ts";
 // Extension system
 export type {
 	AgentEndEvent,

@@ -27,6 +27,7 @@ describe("createAgentSession stream options", () => {
 		agentDir = join(tempDir, "agent");
 		mkdirSync(cwd, { recursive: true });
 		mkdirSync(agentDir, { recursive: true });
+		writeFileSync(join(agentDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
 	});
 
 	afterEach(() => {

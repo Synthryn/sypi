@@ -11,7 +11,7 @@ import type { ResourceDiagnostic } from "../diagnostics.ts";
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { ScopedModel } from "../model-resolver.ts";
-import { applyCommandRules, readCommandRules } from "../profile-gate.ts";
+import { applyCommandRules, readCommandRules } from "../profile.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import { sanitizeToolPairs } from "../tool-pairs.ts";
@@ -279,7 +279,7 @@ export class ExtensionRunner {
 	private getModel: () => Model<any> | undefined = () => undefined;
 	private getScopedModels: () => readonly ScopedModel[] = () => [];
 	private isIdleFn: () => boolean = () => true;
-	private isProjectTrustedFn: () => boolean = () => true;
+	private isProjectTrustedFn: () => boolean = () => false;
 	private getSignalFn: () => AbortSignal | undefined = () => undefined;
 	private waitForIdleFn: () => Promise<void> = async () => {};
 	private abortFn: () => void = () => {};
@@ -633,7 +633,11 @@ export class ExtensionRunner {
 			};
 		});
 
-		const rules = readCommandRules(this.cwd, getAgentDir());
+		const rules = readCommandRules({
+			cwd: this.cwd,
+			agentDir: getAgentDir(),
+			projectTrusted: this.isProjectTrustedFn(),
+		});
 		return rules === undefined ? resolved : applyCommandRules(resolved, rules);
 	}
 

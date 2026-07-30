@@ -46,6 +46,7 @@ describe("extension factory cache", () => {
 		const agentDir = join(root, "agent");
 		mkdirSync(cwd, { recursive: true });
 		mkdirSync(agentDir, { recursive: true });
+		writeFileSync(join(root, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
 		roots.push(root);
 		return { root, cwd, agentDir };
 	}

@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DefaultPackageManager } from "../src/core/package-manager.ts";
-import { extensionGateName, readExtensionGate } from "../src/core/profile-gate.ts";
+import {
+	extensionGateName,
+	readExtensionGate,
+	readProfileBlock,
+	readProfileState,
+	resolveEffectiveProfile,
+	resolveProfileName,
+} from "../src/core/profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 
 let agentDir: string;
@@ -22,21 +29,23 @@ afterEach(() => {
 });
 
 function writeProfile(name: string, body: unknown): void {
-	const dir = join(agentDir, "sypi", "profiles");
+	const dir = join(agentDir, "profiles");
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(join(dir, `${name}.json`), JSON.stringify(body));
 }
 
 function setActive(name: string): void {
-	const dir = join(agentDir, "sypi");
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "state.json"), JSON.stringify({ activeProfile: name }));
+	writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: name }));
 }
 
 function pin(name: string): void {
-	const dir = join(cwd, ".pi", "sypi");
+	const dir = join(cwd, ".sypi");
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(join(dir, "profile"), `${name}\n`);
+}
+
+function options(projectTrusted = false): { cwd: string; agentDir: string; projectTrusted: boolean } {
+	return { cwd, agentDir, projectTrusted };
 }
 
 function extPath(name: string): string {
@@ -52,30 +61,76 @@ describe("extensionGateName", () => {
 	});
 });
 
+describe("effective profile state", () => {
+	it("reads global state and profile blocks from the product state root", () => {
+		setActive("work");
+		writeProfile("work", { theme: { name: "night" }, future: true });
+
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+		expect(resolveProfileName(options())).toBe("work");
+		expect(readProfileBlock(options(), "theme")).toEqual({ name: "night" });
+		expect(resolveEffectiveProfile(options())).toEqual({
+			name: "work",
+			body: { theme: { name: "night" }, future: true },
+		});
+	});
+
+	it("reads project pins and layers only when the caller confirms trust", () => {
+		setActive("personal");
+		writeProfile("personal", { theme: { name: "day", contrast: "low" }, model: "global" });
+		writeProfile("work", { theme: { name: "work" }, model: "pinned" });
+		pin("work");
+		writeFileSync(
+			join(cwd, ".sypi", "profile.json"),
+			JSON.stringify({ theme: { contrast: "high" }, model: "project" }),
+		);
+
+		expect(resolveEffectiveProfile(options())).toEqual({
+			name: "personal",
+			body: { theme: { name: "day", contrast: "low" }, model: "global" },
+		});
+		expect(resolveEffectiveProfile(options(true))).toEqual({
+			name: "work",
+			body: { theme: { name: "work", contrast: "high" }, model: "project" },
+		});
+	});
+
+	it("rejects unsafe names and never consults legacy project state", () => {
+		setActive("../outside");
+		writeProfile("personal", { marker: "safe" });
+		const legacy = join(cwd, ".pi");
+		mkdirSync(legacy, { recursive: true });
+		writeFileSync(join(legacy, "profile"), "legacy\n");
+
+		expect(resolveProfileName(options(true))).toBe("personal");
+		expect(resolveEffectiveProfile(options(true)).body).toEqual({ marker: "safe" });
+	});
+});
+
 describe("readExtensionGate", () => {
 	it("defaults to enabled: no state, no profile, no gate", () => {
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 		writeProfile("personal", {});
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 		writeProfile("personal", { extensions: {} });
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 	});
 
 	it("honors a disabled blacklist and an enabled whitelist", () => {
 		writeProfile("personal", { extensions: { disabled: ["sypi-web"] } });
-		let gate = readExtensionGate(cwd, agentDir);
+		let gate = readExtensionGate(options());
 		expect(gate.allows(extPath("sypi-web"))).toBe(false);
 		expect(gate.allows(extPath("sypi-mcp"))).toBe(true);
 
 		writeProfile("personal", { extensions: { enabled: ["sypi-mcp"] } });
-		gate = readExtensionGate(cwd, agentDir);
+		gate = readExtensionGate(options());
 		expect(gate.allows(extPath("sypi-mcp"))).toBe(true);
 		expect(gate.allows(extPath("sypi-web"))).toBe(false);
 	});
 
 	it("gates a single-file extension by its stem", () => {
 		writeProfile("personal", { extensions: { disabled: ["solo"] } });
-		const gate = readExtensionGate(cwd, agentDir);
+		const gate = readExtensionGate(options());
 		expect(gate.allows(join(agentDir, "extensions", "solo.ts"))).toBe(false);
 		expect(gate.allows(join(agentDir, "extensions", "other.ts"))).toBe(true);
 	});
@@ -83,7 +138,7 @@ describe("readExtensionGate", () => {
 	it("reads the active profile from state.json", () => {
 		setActive("work");
 		writeProfile("work", { extensions: { disabled: ["sypi-web"] } });
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(false);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(false);
 	});
 
 	it("lets a project pin override state.json", () => {
@@ -91,28 +146,27 @@ describe("readExtensionGate", () => {
 		writeProfile("personal", {});
 		writeProfile("pinned", { extensions: { disabled: ["sypi-web"] } });
 		pin("pinned");
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(false);
+		expect(readExtensionGate(options(true)).allows(extPath("sypi-web"))).toBe(false);
 	});
 
 	it("fails open on malformed state, profile, or gate", () => {
-		mkdirSync(join(agentDir, "sypi"), { recursive: true });
-		writeFileSync(join(agentDir, "sypi", "state.json"), "{ truncated");
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		writeFileSync(join(agentDir, "state.json"), "{ truncated");
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 
 		setActive("personal");
-		mkdirSync(join(agentDir, "sypi", "profiles"), { recursive: true });
-		writeFileSync(join(agentDir, "sypi", "profiles", "personal.json"), "not json");
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		mkdirSync(join(agentDir, "profiles"), { recursive: true });
+		writeFileSync(join(agentDir, "profiles", "personal.json"), "not json");
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 
 		writeProfile("personal", { extensions: { disabled: "sypi-web" } });
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 		writeProfile("personal", { extensions: { disabled: [42] } });
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 	});
 
 	it("never gates the profile editor itself", () => {
 		writeProfile("personal", { extensions: { enabled: [] } });
-		const gate = readExtensionGate(cwd, agentDir);
+		const gate = readExtensionGate(options());
 		expect(gate.allows(extPath("sypi-profile"))).toBe(true);
 		expect(gate.allows(extPath("sypi-web"))).toBe(false);
 	});
@@ -121,7 +175,7 @@ describe("readExtensionGate", () => {
 		setActive("personal");
 		writeProfile("personal", {});
 		writeProfile("pinned", { extensions: { disabled: ["sypi-web"] } });
-		expect(readExtensionGate(cwd, agentDir).allows(extPath("sypi-web"))).toBe(true);
+		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 	});
 });
 
@@ -134,11 +188,11 @@ describe("resolve() applies the profile gate before import", () => {
 		return path;
 	}
 
-	async function resolveExtensions(): Promise<Map<string, boolean>> {
+	async function resolveExtensions(projectTrusted = true): Promise<Map<string, boolean>> {
 		const manager = new DefaultPackageManager({
 			cwd,
 			agentDir,
-			settingsManager: SettingsManager.create(cwd, agentDir),
+			settingsManager: SettingsManager.create(cwd, agentDir, { projectTrusted }),
 		});
 		const resolved = await manager.resolve();
 		return new Map(resolved.extensions.map((r) => [r.path, r.enabled]));
@@ -161,5 +215,15 @@ describe("resolve() applies the profile gate before import", () => {
 		const enabled = await resolveExtensions();
 
 		expect(enabled.get(web)).toBe(true);
+	});
+
+	it("does not apply a project pin before the package manager receives trust", async () => {
+		const web = installExtension("sypi-web");
+		writeProfile("personal", {});
+		writeProfile("work", { extensions: { disabled: ["sypi-web"] } });
+		pin("work");
+
+		expect((await resolveExtensions(false)).get(web)).toBe(true);
+		expect((await resolveExtensions(true)).get(web)).toBe(false);
 	});
 });

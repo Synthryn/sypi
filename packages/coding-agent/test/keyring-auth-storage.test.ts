@@ -51,7 +51,7 @@ describe("keyring-backed auth storage", () => {
 		mkdirSync(agentDir, { recursive: true });
 		authPath = join(agentDir, "auth.json");
 		entry = new FakeEntry();
-		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+		vi.stubEnv("SYPI_CODING_AGENT_DIR", agentDir);
 		// The runner pins every suite to the file backend so no test can reach the
 		// developer's real credential store. These cases drive an injected fake
 		// store instead, so they clear that pin and select the mode themselves.

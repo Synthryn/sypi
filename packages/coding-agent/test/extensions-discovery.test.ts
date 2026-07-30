@@ -15,6 +15,7 @@ describe("extensions discovery", () => {
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-ext-test-"));
 		extensionsDir = path.join(tempDir, "extensions");
 		fs.mkdirSync(extensionsDir);
+		fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
 	});
 
 	afterEach(() => {
@@ -146,6 +147,7 @@ describe("extensions discovery", () => {
 			JSON.stringify({
 				name: "my-package",
 				pi: {
+					extensionApi: "0.1",
 					extensions: ["./src/main.ts"],
 				},
 			}),
@@ -171,6 +173,7 @@ describe("extensions discovery", () => {
 			JSON.stringify({
 				name: "tilde-package",
 				pi: {
+					extensionApi: "0.1",
 					extensions: ["~entry.ts", "~/entry.ts"],
 				},
 			}),
@@ -194,6 +197,7 @@ describe("extensions discovery", () => {
 			JSON.stringify({
 				name: "my-package",
 				pi: {
+					extensionApi: "0.1",
 					extensions: ["./ext1.ts", "./ext2.ts"],
 				},
 			}),
@@ -215,6 +219,7 @@ describe("extensions discovery", () => {
 			JSON.stringify({
 				name: "my-package",
 				pi: {
+					extensionApi: "0.1",
 					extensions: ["./custom.ts"],
 				},
 			}),
@@ -230,7 +235,7 @@ describe("extensions discovery", () => {
 		expect(result.extensions[0].tools.has("from-index")).toBe(false);
 	});
 
-	it("ignores package.json without pi field, falls back to index.ts", async () => {
+	it("falls back to index.ts when the package declares no entries", async () => {
 		const subdir = path.join(extensionsDir, "my-package");
 		fs.mkdirSync(subdir);
 		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
@@ -239,6 +244,7 @@ describe("extensions discovery", () => {
 			JSON.stringify({
 				name: "my-package",
 				version: "1.0.0",
+				pi: { extensionApi: "0.1" },
 			}),
 		);
 
@@ -288,7 +294,10 @@ describe("extensions discovery", () => {
 		const subdir2 = path.join(extensionsDir, "with-manifest");
 		fs.mkdirSync(subdir2);
 		fs.writeFileSync(path.join(subdir2, "entry.ts"), extensionCode);
-		fs.writeFileSync(path.join(subdir2, "package.json"), JSON.stringify({ pi: { extensions: ["./entry.ts"] } }));
+		fs.writeFileSync(
+			path.join(subdir2, "package.json"),
+			JSON.stringify({ pi: { extensionApi: "0.1", extensions: ["./entry.ts"] } }),
+		);
 
 		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
@@ -304,6 +313,7 @@ describe("extensions discovery", () => {
 			path.join(subdir, "package.json"),
 			JSON.stringify({
 				pi: {
+					extensionApi: "0.1",
 					extensions: ["./exists.ts", "./missing.ts"],
 				},
 			}),

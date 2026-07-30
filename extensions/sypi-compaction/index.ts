@@ -119,7 +119,7 @@ export function truncateToolResult(text: string, max: number): string {
  * have compacted first anyway.
  */
 export function cutPercent(contextWindow: number, modelId: string, cwd: string): number {
-  const cut = readCompactionCut(cwd, agentDir()).cutTokens(contextWindow, modelId);
+  const cut = readCompactionCut(cwd, agentDir(), false).cutTokens(contextWindow, modelId);
   if (cut === undefined || contextWindow <= 0) return 100;
   return (cut / contextWindow) * 100;
 }

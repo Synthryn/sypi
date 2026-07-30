@@ -20,6 +20,7 @@ describe("extension audit log", () => {
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-audit-test-"));
 		extensionsDir = path.join(tempDir, "extensions");
 		fs.mkdirSync(extensionsDir);
+		fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
 		priorAgentDir = process.env[ENV_AGENT_DIR];
 		process.env[ENV_AGENT_DIR] = tempDir;
 	});

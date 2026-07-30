@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createModels, type Provider } from "@synthryn/sypi-ai";
 import lockfile from "proper-lockfile";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AuthStorage } from "../src/core/auth-storage.ts";
+import { AuthStorage, writeStoredCredentialIfAbsent } from "../src/core/auth-storage.ts";
 
 describe("AuthStorage", () => {
 	let tempDir: string;
@@ -104,6 +104,56 @@ describe("AuthStorage", () => {
 		expect(JSON.parse(readFileSync(authJsonPath, "utf8"))).toEqual({
 			anthropic: { type: "api_key", key: "anthropic-key" },
 			openai: { type: "api_key", key: "openai-key" },
+		});
+	});
+
+	test("write-if-absent uses the auth lock and preserves the first credential", async () => {
+		writeAuthJson({ openai: { type: "api_key", key: "keep" } });
+		const lockSpy = vi.spyOn(lockfile, "lock");
+		const first = { type: "oauth" as const, access: "first", refresh: "r1", expires: 1 };
+		const second = { type: "oauth" as const, access: "second", refresh: "r2", expires: 2 };
+
+		await expect(writeStoredCredentialIfAbsent("anthropic", first, authJsonPath)).resolves.toBe(true);
+		await expect(writeStoredCredentialIfAbsent("anthropic", second, authJsonPath)).resolves.toBe(false);
+
+		expect(lockSpy).toHaveBeenCalledWith(authJsonPath, expect.objectContaining({ stale: 30000 }));
+		expect(JSON.parse(readFileSync(authJsonPath, "utf8"))).toEqual({
+			openai: { type: "api_key", key: "keep" },
+			anthropic: first,
+		});
+	});
+
+	test("write-if-absent serializes behind an in-flight credential update", async () => {
+		writeAuthJson({});
+		const storage = AuthStorage.create(authJsonPath);
+		let releaseUpdate: (() => void) | undefined;
+		let markLocked: (() => void) | undefined;
+		const locked = new Promise<void>((resolve) => {
+			markLocked = resolve;
+		});
+		const hold = new Promise<void>((resolve) => {
+			releaseUpdate = resolve;
+		});
+		const update = storage.modify("openai", async () => {
+			markLocked?.();
+			await hold;
+			return { type: "api_key", key: "concurrent" };
+		});
+		await locked;
+		const seed = writeStoredCredentialIfAbsent(
+			"anthropic",
+			{ type: "oauth", access: "seed", refresh: "refresh", expires: 1 },
+			authJsonPath,
+		);
+
+		releaseUpdate?.();
+		await expect(Promise.all([update, seed])).resolves.toEqual([
+			{ type: "api_key", key: "concurrent" },
+			true,
+		]);
+		expect(JSON.parse(readFileSync(authJsonPath, "utf8"))).toEqual({
+			openai: { type: "api_key", key: "concurrent" },
+			anthropic: { type: "oauth", access: "seed", refresh: "refresh", expires: 1 },
 		});
 	});
 

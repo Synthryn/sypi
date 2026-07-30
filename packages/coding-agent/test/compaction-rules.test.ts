@@ -31,13 +31,11 @@ afterEach(() => {
 });
 
 function writeRules(body: string): void {
-	const dir = join(agentDir, "sypi");
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "compaction.json"), body);
+	writeFileSync(join(agentDir, "compaction.json"), body);
 }
 
 function writeProfile(body: unknown): void {
-	const dir = join(agentDir, "sypi", "profiles");
+	const dir = join(agentDir, "profiles");
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(join(dir, "personal.json"), JSON.stringify(body));
 }
@@ -115,28 +113,28 @@ describe("rules file", () => {
 
 describe("the resolved cut", () => {
 	it("defaults to the code fraction with no profile and no rules", () => {
-		const cut = readCompactionCut(cwd, agentDir);
+		const cut = readCompactionCut(cwd, agentDir, false);
 		expect(cut.enabled).toBe(true);
 		expect(cut.cutTokens(100_000, "any-model")).toBe(100_000 * DEFAULT_CUT_FRACTION);
 	});
 
 	it("honours the profile fraction, and ignores an out-of-range one", () => {
 		writeProfile({ compaction: { threshold: 0.5 } });
-		expect(readCompactionCut(cwd, agentDir).cutTokens(100_000, "m")).toBe(50_000);
+		expect(readCompactionCut(cwd, agentDir, false).cutTokens(100_000, "m")).toBe(50_000);
 		writeProfile({ compaction: { threshold: 4 } });
-		expect(readCompactionCut(cwd, agentDir).cutTokens(100_000, "m")).toBe(80_000);
+		expect(readCompactionCut(cwd, agentDir, false).cutTokens(100_000, "m")).toBe(80_000);
 	});
 
 	it("lets a matching rule win over the profile fraction", () => {
 		writeProfile({ compaction: { threshold: 0.9 } });
 		writeRules(JSON.stringify({ rules: [{ model: "claude-test", fraction: 0.5 }] }));
-		const cut = readCompactionCut(cwd, agentDir);
+		const cut = readCompactionCut(cwd, agentDir, false);
 		expect(cut.cutTokens(100_000, "claude-test")).toBe(50_000);
 		expect(cut.cutTokens(100_000, "other")).toBe(90_000);
 	});
 
 	it("reports the profile switching auto-compaction off", () => {
 		writeProfile({ compaction: { autoCompact: false } });
-		expect(readCompactionCut(cwd, agentDir).enabled).toBe(false);
+		expect(readCompactionCut(cwd, agentDir, false).enabled).toBe(false);
 	});
 });

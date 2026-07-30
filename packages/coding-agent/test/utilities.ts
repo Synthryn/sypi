@@ -43,7 +43,7 @@ export const API_KEY = process.env.ANTHROPIC_OAUTH_TOKEN || process.env.ANTHROPI
  * created here: a missing file reads as no credentials.
  */
 function agentDir(): string {
-	const override = process.env.PI_CODING_AGENT_DIR;
+	const override = process.env.SYPI_CODING_AGENT_DIR;
 	if (override !== undefined && override !== "") return override;
 	return join(tmpdir(), `sypi-live-auth-${process.pid}`);
 }

@@ -1,0 +1,206 @@
+import { readFileSync } from "node:fs";
+import { basename, dirname, extname, join } from "node:path";
+import { CONFIG_DIR_NAME } from "../config.ts";
+
+const DEFAULT_PROFILE = "personal";
+const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+const PROFILE_PIN_FILE = "profile";
+const PROJECT_PROFILE_FILE = "profile.json";
+
+export interface EffectiveProfileOptions {
+	readonly cwd: string;
+	readonly agentDir: string;
+	readonly projectTrusted: boolean;
+}
+
+export interface ProfileState {
+	readonly activeProfile?: string;
+}
+
+export interface EffectiveProfile {
+	readonly name: string;
+	readonly body: Readonly<Record<string, unknown>>;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readJsonObject(path: string): Record<string, unknown> | undefined {
+	try {
+		const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
+		return isObject(parsed) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function validProfileName(value: unknown): string | undefined {
+	return typeof value === "string" && PROFILE_NAME_PATTERN.test(value) ? value : undefined;
+}
+
+/** Read the global profile-selection state without creating product state. */
+export function readProfileState(agentDir: string): ProfileState {
+	const activeProfile = validProfileName(readJsonObject(join(agentDir, "state.json"))?.["activeProfile"]);
+	return activeProfile === undefined ? {} : { activeProfile };
+}
+
+function readProjectPin(options: EffectiveProfileOptions): string | undefined {
+	if (!options.projectTrusted) return undefined;
+	try {
+		return validProfileName(readFileSync(join(options.cwd, CONFIG_DIR_NAME, PROFILE_PIN_FILE), "utf-8").trim());
+	} catch {
+		return undefined;
+	}
+}
+
+/** Resolve the active name; project state is unreachable until trust is explicit. */
+export function resolveProfileName(options: EffectiveProfileOptions): string {
+	return readProjectPin(options) ?? readProfileState(options.agentDir).activeProfile ?? DEFAULT_PROFILE;
+}
+
+function profileBody(agentDir: string, name: string): Record<string, unknown> {
+	const body = readJsonObject(join(agentDir, "profiles", `${name}.json`)) ?? {};
+	const cleaned = { ...body };
+	delete cleaned["$schema"];
+	delete cleaned["name"];
+	return cleaned;
+}
+
+function mergeProfileBodies(
+	base: Readonly<Record<string, unknown>>,
+	override: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+	const merged: Record<string, unknown> = { ...base };
+	for (const [key, value] of Object.entries(override)) {
+		if (key === "$schema" || key === "name") continue;
+		const current = merged[key];
+		merged[key] = isObject(current) && isObject(value) ? { ...current, ...value } : value;
+	}
+	return merged;
+}
+
+/** Read the active global profile and its trusted project layer. */
+export function resolveEffectiveProfile(options: EffectiveProfileOptions): EffectiveProfile {
+	const name = resolveProfileName(options);
+	const global = profileBody(options.agentDir, name);
+	if (!options.projectTrusted) return { name, body: global };
+	const project = readJsonObject(join(options.cwd, CONFIG_DIR_NAME, PROJECT_PROFILE_FILE));
+	return { name, body: project === undefined ? global : mergeProfileBodies(global, project) };
+}
+
+/** Read one object-valued block from the trusted effective profile. */
+export function readProfileBlock(
+	options: EffectiveProfileOptions,
+	key: string,
+): Record<string, unknown> | undefined {
+	const block = resolveEffectiveProfile(options).body[key];
+	return isObject(block) ? block : undefined;
+}
+
+interface ToggleGate {
+	readonly enabled?: readonly string[];
+	readonly disabled?: readonly string[];
+}
+
+export interface ExtensionGate {
+	allows(path: string): boolean;
+}
+
+const OPEN_GATE: ExtensionGate = { allows: () => true };
+const UNGATEABLE = "sypi-profile";
+
+function stringArray(value: unknown): readonly string[] | undefined {
+	return Array.isArray(value) && value.every((entry) => typeof entry === "string") ? value : undefined;
+}
+
+function readToggleGate(options: EffectiveProfileOptions): ToggleGate | undefined {
+	const gate = readProfileBlock(options, "extensions");
+	if (gate === undefined) return undefined;
+	const enabled = stringArray(gate["enabled"]);
+	const disabled = stringArray(gate["disabled"]);
+	if (enabled === undefined && disabled === undefined) return undefined;
+	return { ...(enabled !== undefined ? { enabled } : {}), ...(disabled !== undefined ? { disabled } : {}) };
+}
+
+export function extensionGateName(path: string): string {
+	const file = basename(path);
+	const stem = file.slice(0, file.length - extname(file).length);
+	return stem === "index" ? basename(dirname(path)) : stem;
+}
+
+function stringRecord(value: unknown): Record<string, string> | undefined {
+	if (!isObject(value)) return undefined;
+	const entries = Object.entries(value).filter((entry): entry is [string, string] => {
+		const target = entry[1];
+		return typeof target === "string" && target !== "";
+	});
+	return entries.length === 0 ? undefined : Object.fromEntries(entries);
+}
+
+export interface CommandRules {
+	readonly hidden: ReadonlySet<string>;
+	readonly rename: ReadonlyMap<string, string>;
+	readonly alias: ReadonlyMap<string, string>;
+}
+
+export interface NamedCommand {
+	readonly name: string;
+	readonly invocationName: string;
+}
+
+export function readCommandRules(options: EffectiveProfileOptions): CommandRules | undefined {
+	const raw = readProfileBlock(options, "commands");
+	if (raw === undefined) return undefined;
+	const hidden = stringArray(raw["hidden"]);
+	const rename = stringRecord(raw["rename"]);
+	const alias = stringRecord(raw["alias"]);
+	if (hidden === undefined && rename === undefined && alias === undefined) return undefined;
+	return {
+		hidden: new Set(hidden ?? []),
+		rename: new Map(Object.entries(rename ?? {})),
+		alias: new Map(Object.entries(alias ?? {})),
+	};
+}
+
+export function applyCommandRules<T extends NamedCommand>(commands: readonly T[], rules: CommandRules): T[] {
+	const visible = commands.filter((command) => !rules.hidden.has(command.name));
+	const taken = new Set(visible.map((command) => command.invocationName));
+	const renamed = visible.map((command) => {
+		const to = rules.rename.get(command.name);
+		if (to === undefined || to === command.invocationName || taken.has(to)) return command;
+		taken.delete(command.invocationName);
+		taken.add(to);
+		return { ...command, invocationName: to };
+	});
+
+	const byInvocation = new Map(renamed.map((command) => [command.invocationName, command]));
+	const byName = new Map<string, T>();
+	for (const command of renamed) if (!byName.has(command.name)) byName.set(command.name, command);
+
+	const aliases: T[] = [];
+	for (const [alias, target] of rules.alias) {
+		if (taken.has(alias)) continue;
+		const found = byInvocation.get(target) ?? byName.get(target);
+		if (found === undefined) continue;
+		taken.add(alias);
+		aliases.push({ ...found, invocationName: alias });
+	}
+	return [...renamed, ...aliases];
+}
+
+export function readExtensionGate(options: EffectiveProfileOptions): ExtensionGate {
+	const gate = readToggleGate(options);
+	if (gate === undefined) return OPEN_GATE;
+	const enabled = gate.enabled === undefined ? undefined : new Set(gate.enabled);
+	const disabled = gate.disabled === undefined ? undefined : new Set(gate.disabled);
+	return {
+		allows(path: string): boolean {
+			const name = extensionGateName(path);
+			if (name === UNGATEABLE) return true;
+			if (enabled !== undefined) return enabled.has(name);
+			if (disabled !== undefined) return !disabled.has(name);
+			return true;
+		},
+	};
+}

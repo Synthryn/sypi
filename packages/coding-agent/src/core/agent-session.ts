@@ -2060,7 +2060,7 @@ export class AgentSession {
 		}
 		// The cut point comes from the active profile and its per-model rules; the
 		// reserve rule below is the fallback for a window we cannot size.
-		const cut = readCompactionCut(this._cwd, getAgentDir());
+		const cut = readCompactionCut(this._cwd, getAgentDir(), this.settingsManager.isProjectTrusted());
 		if (!cut.enabled) return false;
 		const cutTokens = cut.cutTokens(contextWindow, this.model?.id ?? "");
 		const reached =

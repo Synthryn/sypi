@@ -29,11 +29,11 @@ function createTempDir(): string {
 async function runCli(
 	args: string[],
 	createAgentDir = true,
-): Promise<{ stdout: string; stderr: string; code: number | null; agentDir: string }> {
+): Promise<{ stdout: string; stderr: string; code: number | null; agentDir: string; projectDir: string }> {
 	const tempRoot = createTempDir();
 	const agentDir = join(tempRoot, "agent");
 	const projectDir = join(tempRoot, "project");
-	const projectConfigDir = join(projectDir, ".pi");
+	const projectConfigDir = join(projectDir, ".sypi");
 	if (createAgentDir) mkdirSync(agentDir, { recursive: true });
 	mkdirSync(projectConfigDir, { recursive: true });
 
@@ -86,7 +86,7 @@ async function runCli(
 		});
 	});
 
-	return { ...result, agentDir };
+	return { ...result, agentDir, projectDir };
 }
 
 describe("stdout cleanliness in non-interactive modes", () => {
@@ -113,33 +113,33 @@ describe("stdout cleanliness in non-interactive modes", () => {
 		expect(existsSync(result.agentDir)).toBe(false);
 	});
 
-	it("keeps stdout empty for --mode json --help while routing trusted startup chatter to stderr", async () => {
+	it("prints --mode json help without startup work", async () => {
 		const result = await runCli(["--mode", "json", "--help", "--approve"]);
 
 		expect(result.code).toBe(0);
-		expect(result.stdout).toBe("");
-		expect(result.stderr).toContain("changed 1 package in 471ms");
-		expect(result.stderr).toContain("found 0 vulnerabilities");
-		expect(result.stderr).toContain("Usage:");
+		expect(result.stdout).toContain("Usage:");
+		expect(result.stderr).not.toContain("changed 1 package in 471ms");
+		expect(result.stderr).not.toContain("found 0 vulnerabilities");
+		expect(existsSync(join(result.projectDir, ".sypi", "npm"))).toBe(false);
 	});
 
-	it("keeps stdout empty for -p --help while routing trusted startup chatter to stderr", async () => {
+	it("prints -p help without startup work", async () => {
 		const result = await runCli(["-p", "--help", "--approve"]);
 
 		expect(result.code).toBe(0);
-		expect(result.stdout).toBe("");
-		expect(result.stderr).toContain("changed 1 package in 471ms");
-		expect(result.stderr).toContain("found 0 vulnerabilities");
-		expect(result.stderr).toContain("Usage:");
+		expect(result.stdout).toContain("Usage:");
+		expect(result.stderr).not.toContain("changed 1 package in 471ms");
+		expect(result.stderr).not.toContain("found 0 vulnerabilities");
+		expect(existsSync(join(result.projectDir, ".sypi", "npm"))).toBe(false);
 	});
 
-	it("ignores untrusted project package installs for help", async () => {
+	it("prints untrusted project help without package work", async () => {
 		const result = await runCli(["-p", "--help"]);
 
 		expect(result.code).toBe(0);
-		expect(result.stdout).toBe("");
+		expect(result.stdout).toContain("Usage:");
 		expect(result.stderr).not.toContain("changed 1 package in 471ms");
 		expect(result.stderr).not.toContain("found 0 vulnerabilities");
-		expect(result.stderr).toContain("Usage:");
+		expect(existsSync(join(result.projectDir, ".sypi", "npm"))).toBe(false);
 	});
 });

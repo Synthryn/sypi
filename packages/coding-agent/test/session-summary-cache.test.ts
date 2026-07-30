@@ -44,16 +44,16 @@ beforeEach(() => {
 	// Never the developer's real agent home: a listing writes this cache.
 	const root = mkdtempSync(join(tmpdir(), "session-summary-"));
 	roots.push(root);
-	previousAgentDir = process.env.PI_CODING_AGENT_DIR;
-	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+	previousAgentDir = process.env.SYPI_CODING_AGENT_DIR;
+	process.env.SYPI_CODING_AGENT_DIR = join(root, "agent");
 	store = join(root, "sessions");
 	mkdirSync(store, { recursive: true });
 	resetSessionSummaryCache();
 });
 
 afterEach(() => {
-	if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+	if (previousAgentDir === undefined) delete process.env.SYPI_CODING_AGENT_DIR;
+	else process.env.SYPI_CODING_AGENT_DIR = previousAgentDir;
 	resetSessionSummaryCache();
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -94,7 +94,7 @@ describe("session listing summary cache", () => {
 		await SessionManager.listAll(store);
 
 		expect(sessionSummaryCachePath()).toBe(
-			join(process.env.PI_CODING_AGENT_DIR ?? "", "sypi", "cache", "sessions.json"),
+			join(process.env.SYPI_CODING_AGENT_DIR ?? "", "sypi", "cache", "sessions.json"),
 		);
 		expect(existsSync(sessionSummaryCachePath())).toBe(true);
 	});
