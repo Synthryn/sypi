@@ -39,16 +39,11 @@
     "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "gen:themes": "tsx scripts/gen-themes.ts",
     "boundaries": "tsx scripts/check-boundaries.ts",
-    "commands": "tsx tooling/commands/scan.ts",
-    "task-ids": "tsx tooling/task-ids/cli.ts",
-    "tasks:check-ids": "tsx tooling/task-ids/check-ids.ts",
     "spec:check": "tsx scripts/check-spec.ts",
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
-    "upstream:review": "tsx tooling/upstream/cli.ts fetch",
-    "identity:check": "tsx tooling/identity/cli.ts check",
     "smoke": "vitest run extensions",
-    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run commands && npm run spec:check && npm run test && npm run test:packages"
+    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run spec:check && npm run test && npm run test:packages"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",

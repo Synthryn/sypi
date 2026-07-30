@@ -1,5 +1,5 @@
 /**
- * check-boundaries — static boundary linter for the gate. Enforces L10 imports,
+ * check-boundaries — static boundary linter for the gate. Enforces extension imports,
  * the UI layer ban on raw box-drawing/width-math, and the theme-binding
  * crash class, plus an oversize advisory. Pure line/regex scan, no TS compile.
  */
@@ -29,10 +29,9 @@ const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 // Climbing specifiers legitimately allowed from an extension file: any module
 // inside the shared core (extensions deep-import the owning module directly —
 // there is no core barrel, so no shared re-export surface pays a per-extension
-// transpile cost), plus the test harness and the upstream-watch wiring seam
-// the scheduler's session_start seeds from (active only in this checkout).
+// transpile cost), plus the test harness.
 const CORE_CLIMB_PREFIX = "../../core/";
-const ALLOWED_CLIMB = new Set(["../../test/harness.ts", "../../tooling/upstream/schedule.ts"]);
+const ALLOWED_CLIMB = new Set(["../../test/harness.ts"]);
 
 type Allowlist = {
   boxDrawing: Record<string, string>;
@@ -53,7 +52,7 @@ function loadAllowlist(): Allowlist {
 
 function ruleGroup(v: Violation): string {
   return v.message.startsWith("cross-extension")
-    ? "L10 imports"
+    ? "extension imports"
     : v.message.startsWith("crash-class")
       ? "theme-binding"
       : v.message.startsWith("raw box-drawing")
@@ -90,7 +89,7 @@ function extractSpecifier(line: string): string | undefined {
   return m?.[1];
 }
 
-function checkL1(file: string, lines: string[], out: Violation[]): void {
+function checkExtensionImports(file: string, lines: string[], out: Violation[]): void {
   const relPath = rel(file);
   lines.forEach((line, i) => {
     const spec = extractSpecifier(line);
@@ -102,7 +101,7 @@ function checkL1(file: string, lines: string[], out: Violation[]): void {
     ) {
       return;
     }
-    const kind = `cross-extension import — an extension may import only shared core modules (L10)`;
+    const kind = "cross-extension import — an extension may import only shared core modules";
     out.push({ file: relPath, line: i + 1, message: `${kind}: "${spec}"` });
   });
 }
@@ -167,7 +166,7 @@ function main(): void {
 
   for (const file of extFiles) {
     const lines = readFileSync(file, "utf8").split("\n");
-    checkL1(file, lines, failures);
+    checkExtensionImports(file, lines, failures);
     checkUi(file, lines, allow, failures);
     checkThemeBinding(file, lines, failures);
   }
