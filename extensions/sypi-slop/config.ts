@@ -4,11 +4,10 @@
  * the default and fires a one-shot warning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface SlopConfig {
@@ -35,7 +34,7 @@ const COERCERS: ConfigCoercers<SlopConfig> = {
   maxDirExpansionFiles: coercePositiveInt,
 };
 
-export function readSlopConfig(cwd: string): SlopConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readSlopConfig(cwd: string, projectTrusted = false): SlopConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.slop, COERCERS, DEFAULT_SLOP_CONFIG, { scope: "slop" });
 }
