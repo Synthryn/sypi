@@ -39,6 +39,39 @@ function seedShelfIndex(entries: unknown[]): void {
 }
 
 describe("sypi-onboarding first run", () => {
+  it("leaves the diagnostics fields it does not know about alone", async () => {
+    await setup();
+    // The consent write validates against a four-field view of a file the
+    // diagnostics domain owns ten fields of, so everything it does not name
+    // survives only because the schema admits unknown keys and the mutator
+    // spreads what it read. Tightening that schema would silently discard a
+    // user's install id and their persisted limiter state, which is why this
+    // asserts the untouched fields rather than only the written ones.
+    writeFileSync(
+      diagnosticsStatePath(),
+      JSON.stringify({
+        version: 1,
+        installId: "8f14e45f-ea8f-4a2b-9c1d-2b3c4d5e6f70",
+        tokens: 7,
+        tokensAt: 1000,
+        failures: 2,
+        cooloffUntil: 4242,
+      }),
+    );
+
+    recordTelemetryAnswer("granted", 5000);
+
+    const state = readJson(diagnosticsStatePath());
+    expect(state["consent"]).toBe("granted");
+    expect(state["consentSource"]).toBe("prompt");
+    expect(state["askedAt"]).toBe(5000);
+    expect(state["installId"]).toBe("8f14e45f-ea8f-4a2b-9c1d-2b3c4d5e6f70");
+    expect(state["tokens"]).toBe(7);
+    expect(state["tokensAt"]).toBe(1000);
+    expect(state["failures"]).toBe(2);
+    expect(state["cooloffUntil"]).toBe(4242);
+  });
+
   it("walks all four screens and writes every answer", async () => {
     const h = await setup();
     seedShelfIndex([
