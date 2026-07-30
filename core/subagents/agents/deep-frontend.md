@@ -1,7 +1,7 @@
 ---
 name: deep-frontend
 description: "Hard UI work where layout, design fidelity, or interaction really matters"
-tools: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, fff, apply_patch
+tools: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch
 effort: high
 model: kimi-coding/k3@xhigh
 fallback:

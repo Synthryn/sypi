@@ -1,7 +1,7 @@
 ---
 name: execution
 description: "Build or change code end-to-end — the default for most implementation work"
-tools: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, fff, apply_patch
+tools: read, grep, find, ls, edit, write, bash, code_intel, ast_edit, apply_patch
 effort: high
 model: xai/grok-4.5@high
 fallback:

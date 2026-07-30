@@ -1,7 +1,7 @@
 ---
 name: repo-analyst
 description: "Reason across the whole codebase — architecture and data-flow questions spanning files"
-tools: read, grep, find, ls, codegraph, fff, code_intel
+tools: read, grep, find, ls, codegraph, code_intel
 effort: high
 model: kimi-coding/k3@xhigh
 fallback:

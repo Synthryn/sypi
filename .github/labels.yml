@@ -78,9 +78,6 @@
 - name: effort
   color: "c5def5"
   description: extensions/sypi-effort
-- name: fff
-  color: "c5def5"
-  description: extensions/sypi-fff
 - name: goal
   color: "c5def5"
   description: extensions/sypi-goal

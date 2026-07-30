@@ -226,15 +226,6 @@ levels `off · minimal · low · medium · high · xhigh · max`; profile
 **Why:** Keeps your chosen reasoning level sticky per profile instead of
 resetting every session.
 
-## sypi-fff
-
-**Does:** `fff` tool turns a loose fuzzy filename into ranked repo-relative
-paths, best match first, walking the tree itself with no external tools.
-**Settings/modes:** `fff` tool params `query` (required), `root`
-(optional), `limit`; skips `.git`/`node_modules`/`dist`/`build`/`.pi`/dotdirs.
-**Why:** Fast native file find without shelling out to `fd`/`fzf`/`rg` or
-an MCP server.
-
 ## sypi-goal
 
 **Does:** Pins one persistent goal and re-engages the agent after each turn

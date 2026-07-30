@@ -783,13 +783,7 @@ describe("subagents roster", () => {
     });
     // least privilege: Git Glue shell+git only; Codebase Search read-only
     expect(preset.roles["git-glue"].tools).toEqual(["bash"]);
-    expect(preset.roles["codebase-search"].tools).toEqual([
-      "read",
-      "grep",
-      "find",
-      "fff",
-      "codegraph",
-    ]);
+    expect(preset.roles["codebase-search"].tools).toEqual(["read", "grep", "find", "codegraph"]);
     // reviewer never max
     expect(preset.roles.reviewer.model.effort).not.toBe("max");
   });
@@ -1144,7 +1138,6 @@ const PARITY: Record<string, AgentDef> = {
         "write",
         "web",
         "tasks",
-        "fff",
         "code_intel",
         "codegraph",
         "ast_edit",
@@ -1162,7 +1155,6 @@ const PARITY: Record<string, AgentDef> = {
         "write",
         "web",
         "tasks",
-        "fff",
         "code_intel",
         "codegraph",
         "ast_edit",
@@ -1241,7 +1233,7 @@ const PARITY: Record<string, AgentDef> = {
   planner: {
     name: "planner",
     description: "Break a hard or multi-step task into an ordered plan before building",
-    tools: ["read", "grep", "find", "ls", "codegraph", "fff"],
+    tools: ["read", "grep", "find", "ls", "codegraph"],
     model: "kimi-coding/k3",
     prompt:
       "Role: planner — decompose task into ordered steps. Read-only. Use before hard/multi-step work. Not for doing the work (→ execution).\n" +
@@ -1272,7 +1264,6 @@ const PARITY: Record<string, AgentDef> = {
       "bash",
       "code_intel",
       "ast_edit",
-      "fff",
       "apply_patch",
     ],
     model: "xai/grok-4.5",
@@ -1304,7 +1295,6 @@ const PARITY: Record<string, AgentDef> = {
       "bash",
       "code_intel",
       "ast_edit",
-      "fff",
       "apply_patch",
     ],
     model: "kimi-coding/k3",
@@ -1338,7 +1328,6 @@ const PARITY: Record<string, AgentDef> = {
         "bash",
         "code_intel",
         "ast_edit",
-        "fff",
         "apply_patch",
         "debug",
       ],
@@ -1352,7 +1341,6 @@ const PARITY: Record<string, AgentDef> = {
         "bash",
         "code_intel",
         "ast_edit",
-        "fff",
         "apply_patch",
         "debug",
         "mysql",
@@ -1425,18 +1413,7 @@ const PARITY: Record<string, AgentDef> = {
   bulk: {
     name: "bulk",
     description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames",
-    tools: [
-      "read",
-      "grep",
-      "find",
-      "ls",
-      "edit",
-      "write",
-      "bash",
-      "ast_edit",
-      "fff",
-      "apply_patch",
-    ],
+    tools: ["read", "grep", "find", "ls", "edit", "write", "bash", "ast_edit", "apply_patch"],
     model: "xai/grok-4.5",
     effort: "low",
     prompt:
@@ -1456,7 +1433,7 @@ const PARITY: Record<string, AgentDef> = {
   "codebase-search": {
     name: "codebase-search",
     description: "Find where something lives in the code — locate a symbol, file, or definition",
-    tools: ["read", "grep", "find", "fff", "codegraph"],
+    tools: ["read", "grep", "find", "codegraph"],
     model: "openai-codex/gpt-5.6-luna",
     prompt:
       "Role: codebase search — leaf lookups: where is X, what does Y do, symbol trace. Not for analysis or judgement (→ repo-analyst).\n" +
@@ -1477,7 +1454,7 @@ const PARITY: Record<string, AgentDef> = {
     name: "repo-analyst",
     description:
       "Reason across the whole codebase — architecture and data-flow questions spanning files",
-    tools: ["read", "grep", "find", "ls", "codegraph", "fff", "code_intel"],
+    tools: ["read", "grep", "find", "ls", "codegraph", "code_intel"],
     model: "kimi-coding/k3",
     prompt:
       "Role: repo analyst — whole-codebase reasoning, long-context. Read-only. Use for architecture / data-flow questions spanning many files. Not for leaf lookups (→ codebase-search).\n" +
@@ -2999,7 +2976,6 @@ describe("rewriteToolsFrontmatter", () => {
         "write",
         "web",
         "tasks",
-        "fff",
         "code_intel",
         "codegraph",
         "ast_edit",
@@ -3028,7 +3004,6 @@ describe("rewriteToolsFrontmatter", () => {
       "write",
       "web",
       "tasks",
-      "fff",
       "code_intel",
       "codegraph",
       "ast_edit",
@@ -3131,7 +3106,6 @@ describe("editRole tools row", () => {
       "write",
       "web",
       "tasks",
-      "fff",
       "code_intel",
       "codegraph",
       "ast_edit",
@@ -4569,7 +4543,6 @@ describe("delegate gate over the real roster", () => {
       "write",
       "web",
       "tasks",
-      "fff",
       "code_intel",
       "codegraph",
       "ast_edit",
@@ -4588,7 +4561,6 @@ describe("delegate gate over the real roster", () => {
       "write",
       "web",
       "tasks",
-      "fff",
       "code_intel",
       "codegraph",
       "ast_edit",

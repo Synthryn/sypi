@@ -1,7 +1,7 @@
 ---
 name: codebase-search
 description: "Find where something lives in the code — locate a symbol, file, or definition"
-tools: read, grep, find, fff, codegraph
+tools: read, grep, find, codegraph
 effort: low
 model: openai-codex/gpt-5.6-luna@low
 fallback:

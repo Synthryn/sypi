@@ -5,7 +5,7 @@
  * prefix — and a profile with no spawnable server registers nothing at all, so
  * MCP off costs zero prefix tokens. Servers come from the ACTIVE profile
  * (`profile.mcp`); absent, `enabled:false`, or profile-gated entries surface
- * nothing. Native rebuilds (codegraph, fff) do NOT go through MCP. A server
+ * nothing. Native rebuilds (codegraph) do NOT go through MCP. A server
  * that fails to start or handshake is notified and skipped, never crashing its
  * siblings; the transport is injected (`./client.ts`) so the flow tests headless.
  */

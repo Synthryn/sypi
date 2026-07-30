@@ -106,7 +106,6 @@
       "extensions/sypi-editor/index.ts",
       "extensions/sypi-effort/index.ts",
       "extensions/sypi-ext/index.ts",
-      "extensions/sypi-fff/index.ts",
       "extensions/sypi-goal/index.ts",
       "extensions/sypi-google-oauth/index.ts",
       "extensions/sypi-hashline/index.ts",

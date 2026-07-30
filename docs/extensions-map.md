@@ -5,7 +5,7 @@ list is the `pi.extensions` array in [`package.json`](../package.json); this fil
 maps each shipped extension to the shared-core modules it imports, its runtime npm
 dependencies, and what it does.
 
-Of the 74 extension directories, 58 are registered in the runtime manifest and
+Of the 73 extension directories, 57 are registered in the runtime manifest and
 ship by default, 14 more are opt-in installs listed in the `sypi-ext` catalog,
 and two are deliberately registered nowhere: diagnostics, whose client is inert
 until an endpoint exists, and the edit domain, whose registration its own design
@@ -42,7 +42,6 @@ the extension is dependency-free.
 | sypi-doctor            | gate, llm-child, paths, perm-client, profile                                          | -                                               | `/doctor` read-only health aggregator: provider auth, OAuth status, config validation, and more.                                                                                          |
 | sypi-drift             | llm-child, profile                                                                    | -                                               | Encodes the ask-before-assume house rule as two hook-only nudges, no model-facing tool.                                                                                                   |
 | sypi-effort            | board, paths, profile, state                                                          | -                                               | Thinking-level switcher across Pi's seven levels (off, minimal, low, medium, high, xhigh, max).                                                                                           |
-| sypi-fff               | -                                                                                     | -                                               | Fast fuzzy file find: one `fff` tool turning a loose filename query into ranked repo paths.                                                                                               |
 | sypi-goal              | -                                                                                     | -                                               | One persistent goal + continuation loop (`goal` write/read/clear), no todo list.                                                                                                          |
 | sypi-google-oauth      | oauth-code, profile, provider-auth                                                    | -                                               | Declares Gemini CLI and Antigravity subscription logins; provisional, never run against a live account.                                                                                   |
 | sypi-hashline          | -                                                                                     | -                                               | The one edit tool: content-hash-anchored edits, each line carrying a stable 8-hex anchor.                                                                                                 |
