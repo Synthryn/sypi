@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What would you like sypi to do? Note which extension this belongs to, or if it's a new one -- see AGENTS.md for the design laws a new extension must follow.
+      description: What would you like sypi to do? Note which extension this belongs to, or for a new extension, describe its user-facing behavior, dependencies, and tests.
     validations:
       required: true
   - type: textarea

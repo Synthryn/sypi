@@ -86,8 +86,7 @@ const style: AskStyle = {
   bold: (text) => text,
 };
 
-// ── a local scripted `ctx.ui.custom` (harness's is a stub; per CLAUDE.md the
-//    extra mock lives here, not in test/harness.ts) ──────────────────────────
+// ── Local scripted `ctx.ui.custom`; the shared harness intentionally stubs it.
 
 interface OverlayComponentLike {
   render(width: number): string[];
