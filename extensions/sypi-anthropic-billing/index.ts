@@ -19,7 +19,6 @@ import {
   findCcCredentials,
   hasAnthropicAuth,
   readAuthForSeed,
-  seedAnthropicAuth,
   writeSeededAuth,
 } from "../../core/cc-seed.ts";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/profile.ts";
@@ -125,18 +124,28 @@ export function createAttributionSink(
  * and every failure is a silent no-op.
  */
 async function seedFromClaudeCode(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+  if (!ctx.hasUI) return; // never probe credentials for a headless run
   const auth = readAuthForSeed();
   if (auth === undefined || hasAnthropicAuth(auth)) return;
-  const creds = await findCcCredentials(pi.exec);
+  let creds: Awaited<ReturnType<typeof findCcCredentials>>;
+  try {
+    creds = await findCcCredentials(pi.exec);
+  } catch {
+    return;
+  }
   if (creds === undefined) return;
-  if (!ctx.hasUI) return; // never seed silently
   const confirmed = await ctx.ui.confirm(
     "Seed Pi auth?",
     "Claude Code credentials were found on this machine. Copy them into Pi's auth.json so /login can be skipped?",
   );
   if (!confirmed) return;
-  writeSeededAuth(seedAnthropicAuth(auth, creds));
-  ctx.ui.notify("anthropic auth seeded from Claude Code", "info");
+  try {
+    if (await writeSeededAuth(creds)) {
+      ctx.ui.notify("anthropic auth seeded from Claude Code", "info");
+    }
+  } catch {
+    // Seeding is a convenience; an unavailable auth store must not block startup.
+  }
 }
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
@@ -208,14 +217,13 @@ export async function collectAnthropicModels(): Promise<ProviderModels> {
 }
 
 /**
- * The seams the compiled grant context does not carry: the loopback capture,
- * the sypi-owned 0600 token store, and the home the first-party symlink shim
- * writes under. Production uses the defaults inside `auth.ts`; suites inject.
+ * The seams the compiled grant context does not carry: the loopback capture
+ * and sypi-owned 0600 token store. Production uses `auth.ts` defaults; suites
+ * inject.
  */
 export interface AnthropicAuthSeams {
   openCallbackServer?: (state: string) => Promise<CallbackServer>;
   persist?: (credentials: AnthropicCredentials) => void;
-  home?: string;
 }
 
 export interface AnthropicOAuthDeps extends ProviderAuthTransport, AnthropicAuthSeams {}
@@ -248,7 +256,6 @@ function seamTransport(seams: AnthropicAuthSeams): AnthropicAuthSeams {
       ? { openCallbackServer: seams.openCallbackServer }
       : {}),
     ...(seams.persist !== undefined ? { persist: seams.persist } : {}),
-    ...(seams.home !== undefined ? { home: seams.home } : {}),
   };
 }
 

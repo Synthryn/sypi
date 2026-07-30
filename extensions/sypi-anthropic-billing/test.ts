@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
@@ -25,6 +25,7 @@ import extension, {
   createAttributionSink,
   readIdentityRunState,
 } from "./index.ts";
+import * as ccSeed from "../../core/cc-seed.ts";
 import { providerAuthSpec } from "../../core/provider-auth.ts";
 import {
   cacheDollars,
@@ -50,7 +51,6 @@ import {
   CLAUDE_CODE_VERSION_FALLBACK,
   CLIENT_ID,
   computeUserAgent,
-  ensureClaudeCodeSymlink,
   getUserAgent,
   isClaudeOAuthAccessToken,
   loginAnthropic,
@@ -147,7 +147,6 @@ function transport(overrides: AuthTransport): AuthTransport {
     now: () => 1_000_000,
     random: (size) => Buffer.alloc(size, 7),
     sleep: () => Promise.resolve(),
-    home: mkdtempSync(join(tmpdir(), "sypi-anthropic-home-")),
     ...overrides,
   };
 }
@@ -354,16 +353,6 @@ describe("login flow", () => {
     expect(parseAuthInput(" c2#s2 ")).toEqual({ code: "c2", state: "s2" });
     expect(parseAuthInput("code=c3&state=s3")).toEqual({ code: "c3", state: "s3" });
     expect(parseAuthInput("garbage")).toBeUndefined();
-  });
-
-  it("creates the first-party ~/.Claude Code symlink when ~/.pi exists", () => {
-    const home = mkdtempSync(join(tmpdir(), "sypi-anthropic-sym-"));
-    mkdirSync(join(home, ".pi"));
-    ensureClaudeCodeSymlink(home);
-    expect(lstatSync(join(home, ".Claude Code")).isSymbolicLink()).toBe(true);
-    const bare = mkdtempSync(join(tmpdir(), "sypi-anthropic-sym-"));
-    ensureClaudeCodeSymlink(bare);
-    expect(existsSync(join(bare, ".Claude Code"))).toBe(false);
   });
 
   it("builds authorize URLs that never mention sypi", () => {
@@ -1778,13 +1767,47 @@ describe("Claude Code credential seeding (session_start)", () => {
 
   it("never seeds without a UI", async () => {
     writeCcFixture();
+    const find = vi.spyOn(ccSeed, "findCcCredentials");
     const h = createHarness();
     h.hasUI = false;
-    await h.load(extension);
+    try {
+      await h.load(extension);
 
-    await h.emit("session_start", startEvent);
+      await h.emit("session_start", startEvent);
 
-    expect(readSeededAuth()).not.toHaveProperty("anthropic");
-    expect(h.notifications).toHaveLength(0);
+      expect(find).not.toHaveBeenCalled();
+      expect(readSeededAuth()).not.toHaveProperty("anthropic");
+      expect(h.notifications).toHaveLength(0);
+    } finally {
+      find.mockRestore();
+    }
+  });
+
+  it("continues startup when credential probing rejects", async () => {
+    setMissingCcFixture();
+    const find = vi.spyOn(ccSeed, "findCcCredentials").mockRejectedValue(new Error("probe failed"));
+    try {
+      const h = createHarness();
+      await h.load(extension);
+
+      await expect(h.emit("session_start", startEvent)).resolves.toEqual([undefined]);
+      expect(h.notifications).toHaveLength(0);
+    } finally {
+      find.mockRestore();
+    }
+  });
+
+  it("continues startup when writing seeded auth rejects", async () => {
+    writeCcFixture();
+    const write = vi.spyOn(ccSeed, "writeSeededAuth").mockRejectedValue(new Error("write failed"));
+    try {
+      const h = createHarness();
+      await h.load(extension);
+
+      await expect(h.emit("session_start", startEvent)).resolves.toEqual([undefined]);
+      expect(h.notifications).toHaveLength(0);
+    } finally {
+      write.mockRestore();
+    }
   });
 });
