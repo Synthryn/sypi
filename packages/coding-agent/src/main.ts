@@ -168,6 +168,10 @@ function isPlainRuntimeMetadataCommand(parsed: Args): boolean {
 	return !parsed.print && parsed.mode === undefined && (parsed.help === true || parsed.listModels !== undefined);
 }
 
+function isStandaloneMetadataCommand(parsed: Args): boolean {
+	return parsed.messages.length === 0 && (parsed.version === true || parsed.thirdPartyNotices === true || parsed.help === true);
+}
+
 async function runCredentialPrintCommand(args: string[]): Promise<boolean> {
 	if (isCredentialPrintHelp(args)) {
 		printCredentialPrintHelp();
@@ -561,26 +565,26 @@ export interface MainOptions {
 
 export async function main(args: string[], options?: MainOptions) {
 	resetTimings();
+	const parsed = parseArgs(args);
+
+	// Metadata is always safe to inspect. In particular, it must not trust or
+	// load project resources merely because the invocation also has --approve.
+	if (isStandaloneMetadataCommand(parsed)) {
+		if (parsed.version) {
+			console.log(VERSION);
+			return;
+		}
+		if (parsed.thirdPartyNotices) {
+			process.stdout.write(await readThirdPartyNotices());
+			return;
+		}
+		printHelp();
+		return;
+	}
+
 	const offlineMode = args.includes("--offline") || isTruthyEnvFlag(process.env.PI_OFFLINE);
 	if (offlineMode) {
 		process.env.PI_OFFLINE = "1";
-	}
-
-	// Standalone metadata must not initialize settings, extensions, or state.
-	if (args.length === 1) {
-		switch (args[0]) {
-			case "--version":
-			case "-v":
-				console.log(VERSION);
-				return;
-			case "--third-party-notices":
-				process.stdout.write(await readThirdPartyNotices());
-				return;
-			case "--help":
-			case "-h":
-				printHelp();
-				return;
-		}
 	}
 
 	const extensionFactories = [...builtInExtensions, ...(options?.extensionFactories ?? [])];
@@ -605,7 +609,6 @@ export async function main(args: string[], options?: MainOptions) {
 		return;
 	}
 
-	const parsed = parseArgs(args);
 	if (parsed.diagnostics.length > 0) {
 		for (const d of parsed.diagnostics) {
 			const color = d.type === "error" ? chalk.red : chalk.yellow;
