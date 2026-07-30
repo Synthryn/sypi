@@ -38,7 +38,9 @@ function options(notifications: string[]) {
 		cwd,
 		agentDir,
 		projectTrusted: false,
-		notify: (message: string): void => notifications.push(message),
+		notify: (message: string): void => {
+			notifications.push(message);
+		},
 		now: () => 123,
 	};
 }
