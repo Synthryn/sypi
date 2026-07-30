@@ -212,7 +212,8 @@ export function applyUpdatePatch(
 
 export interface ApplyPatchOptions {
 	readonly cwd: string;
-	readonly projectWrite: AuthorizeProjectWriteOptions;
+	/** Optional host boundary for callers that need project-contained writes. */
+	readonly projectWrite?: AuthorizeProjectWriteOptions;
 	readonly fs?: PatchTransactionFs;
 	readonly signal?: AbortSignal;
 }
@@ -274,7 +275,8 @@ export type ApplyPatchToolDetails =
 	| { readonly deferred: true };
 
 export interface ApplyPatchToolOptions {
-	readonly projectWrite: AuthorizeProjectWriteOptions;
+	/** Optional host boundary for callers that need project-contained writes. */
+	readonly projectWrite?: AuthorizeProjectWriteOptions;
 	readonly fs?: PatchTransactionFs;
 	readonly getModel?: () => PatchModel | undefined;
 }

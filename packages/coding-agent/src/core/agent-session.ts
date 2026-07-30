@@ -101,10 +101,6 @@ import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
-import type {
-	ProjectWriteAuthority,
-	ProjectWriteConsentProvider,
-} from "./project-write-authority.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
 import type { BranchSummaryEntry, CompactionEntry, SessionEntry, SessionManager } from "./session-manager.ts";
@@ -252,8 +248,6 @@ export interface AgentSessionConfig {
 	sessionStartEvent?: SessionStartEvent;
 	/** Product state root used by core tool-result policy. */
 	agentDir?: string;
-	/** Explicit host consent provider. Omit to keep the core apply_patch tool unavailable. */
-	projectWriteAuthority?: ProjectWriteConsentProvider;
 }
 
 export interface ExtensionBindings {
@@ -398,7 +392,6 @@ export class AgentSession {
 
 	private _modelRuntime: ModelRuntime;
 	private _agentDir: string;
-	private _projectWriteAuthority?: ProjectWriteAuthority;
 	private _applyPatchPolicyInitialized = false;
 	private _applyPatchInstalledToolNames?: readonly string[];
 	private _toolResultStateStore: ToolResultStateStore;
@@ -425,16 +418,6 @@ export class AgentSession {
 		this._cwd = config.cwd;
 		this._modelRuntime = config.modelRuntime;
 		this._agentDir = config.agentDir ?? getAgentDir();
-		const projectWriteConsent = config.projectWriteAuthority;
-		this._projectWriteAuthority = projectWriteConsent
-			? {
-					resolveTrust: () => ({
-						projectRoot: this._cwd,
-						projectTrusted: this.settingsManager.isProjectTrusted(),
-					}),
-					authorize: (request) => projectWriteConsent.authorize(request),
-				}
-			: undefined;
 		this._toolResultStateStore = new ToolResultStateStore(this._agentDir);
 		this._extensionRunnerRef = config.extensionRunnerRef;
 		this._initialActiveToolNames = config.initialActiveToolNames;
@@ -1081,7 +1064,7 @@ export class AgentSession {
 	}
 
 	private _syncApplyPatchToolPolicy(model: PatchModel | undefined): void {
-		if (!this._projectWriteAuthority || !this._toolRegistry.has("apply_patch")) return;
+		if (!this._toolRegistry.has("apply_patch")) return;
 		const next = reconcileModelToolPolicy({
 			activeTools: this.getActiveToolNames(),
 			installedTools: this._applyPatchInstalledToolNames,
@@ -2694,7 +2677,7 @@ export class AgentSession {
 		].filter(
 			(tool) =>
 				isAllowedTool(tool.definition.name) &&
-				!(this._projectWriteAuthority && tool.definition.name === "apply_patch"),
+				tool.definition.name !== "apply_patch",
 		);
 		const definitionRegistry = new Map<string, ToolDefinitionEntry>(
 			Array.from(this._baseToolDefinitions.entries())
@@ -2808,15 +2791,10 @@ export class AgentSession {
 		this._baseToolDefinitions = new Map(
 			Object.entries(baseToolDefinitions).map(([name, tool]) => [name, tool as ToolDefinition]),
 		);
-		if (this._projectWriteAuthority) {
-			this._baseToolDefinitions.set(
-				"apply_patch",
-				createApplyPatchToolDefinition(this._cwd, {
-					projectWrite: { authority: this._projectWriteAuthority },
-					getModel: () => this.model,
-				}) as ToolDefinition,
-			);
-		}
+		this._baseToolDefinitions.set(
+			"apply_patch",
+			createApplyPatchToolDefinition(this._cwd, { getModel: () => this.model }) as ToolDefinition,
+		);
 
 		const extensionsResult = this._resourceLoader.getExtensions();
 		if (options.flagValues) {
@@ -2846,13 +2824,11 @@ export class AgentSession {
 			activeToolNames: baseActiveToolNames,
 			includeAllExtensionTools: options.includeAllExtensionTools,
 		});
-		if (this._projectWriteAuthority) {
-			this._applyPatchPolicyInitialized = true;
-			this._applyPatchInstalledToolNames = policyOwnedActiveSet
-				? this.getActiveToolNames()
-				: undefined;
-			this._syncApplyPatchToolPolicy(this.model);
-		}
+		this._applyPatchPolicyInitialized = true;
+		this._applyPatchInstalledToolNames = policyOwnedActiveSet
+			? this.getActiveToolNames()
+			: undefined;
+		this._syncApplyPatchToolPolicy(this.model);
 	}
 
 	async reload(options?: { beforeSessionStart?: () => void | Promise<void> }): Promise<void> {

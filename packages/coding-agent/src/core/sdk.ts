@@ -10,7 +10,6 @@ import type { ExtensionRunner, LoadExtensionsResult, SessionStartEvent, ToolDefi
 import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
 import { ModelRuntime } from "./model-runtime.ts";
-import type { ProjectWriteConsentProvider } from "./project-write-authority.ts";
 import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
 import type { ResourceLoader } from "./resource-loader.ts";
 import { DefaultResourceLoader } from "./resource-loader.ts";
@@ -85,8 +84,6 @@ export interface CreateAgentSessionOptions {
 	settingsManager?: SettingsManager;
 	/** Session start event metadata for extension runtime startup. */
 	sessionStartEvent?: SessionStartEvent;
-	/** Explicit project-write consent provider. Core apply_patch remains unavailable when omitted. */
-	projectWriteAuthority?: ProjectWriteConsentProvider;
 }
 
 /** Result from createAgentSession */
@@ -393,7 +390,6 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		excludedToolNames,
 		extensionRunnerRef,
 		sessionStartEvent: options.sessionStartEvent,
-		projectWriteAuthority: options.projectWriteAuthority,
 	});
 	const extensionsResult = resourceLoader.getExtensions();
 

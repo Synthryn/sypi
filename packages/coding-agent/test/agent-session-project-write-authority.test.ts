@@ -1,21 +1,6 @@
-import { readFile, realpath, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { Type } from "typebox";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-	ProjectWriteAuthorityRequest,
-	ProjectWriteConsentProvider,
-} from "../src/core/project-write-authority.ts";
+import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "./suite/harness.ts";
-
-const PATCH = [
-	"*** Begin Patch",
-	"*** Update File: target.txt",
-	"@@",
-	"-before",
-	"+after",
-	"*** End Patch",
-].join("\n");
 
 function model(harness: Harness, id: string) {
 	const found = harness.getModel(id);
@@ -23,26 +8,39 @@ function model(harness: Harness, id: string) {
 	return found;
 }
 
-describe("AgentSession project-write authority", () => {
+describe("AgentSession apply_patch policy", () => {
 	const harnesses: Harness[] = [];
 
 	afterEach(() => {
 		while (harnesses.length > 0) harnesses.pop()?.cleanup();
 	});
 
-	it("keeps core apply_patch unavailable without an explicit consent provider", async () => {
+	it("installs core apply_patch without a separate consent provider", async () => {
 		const harness = await createHarness({ models: [{ id: "codex-test" }] });
 		harnesses.push(harness);
 
-		expect(harness.session.getToolDefinition("apply_patch")).toBeUndefined();
-		expect(harness.session.getActiveToolNames()).not.toContain("apply_patch");
+		expect(harness.session.getToolDefinition("apply_patch")).toBeDefined();
+		expect(harness.session.getActiveToolNames()).toContain("apply_patch");
+	});
+
+	it("honors the normal tool allowlist and denylist", async () => {
+		const blocked = await createHarness({
+			models: [{ id: "codex-test" }],
+			allowedToolNames: ["read"],
+		});
+		const excluded = await createHarness({
+			models: [{ id: "codex-test" }],
+			excludedToolNames: ["apply_patch"],
+		});
+		harnesses.push(blocked, excluded);
+
+		expect(blocked.session.getToolDefinition("apply_patch")).toBeUndefined();
+		expect(excluded.session.getToolDefinition("apply_patch")).toBeUndefined();
 	});
 
 	it("tracks model selection without widening a tool set changed elsewhere", async () => {
-		const consent: ProjectWriteConsentProvider = { authorize: () => ({ outcome: "allow" }) };
 		const harness = await createHarness({
 			models: [{ id: "claude-test" }, { id: "codex-test" }],
-			projectWriteAuthority: consent,
 		});
 		harnesses.push(harness);
 
@@ -63,7 +61,6 @@ describe("AgentSession project-write authority", () => {
 	it("rebuilds the authorized tool and preserves model gating across reload", async () => {
 		const harness = await createHarness({
 			models: [{ id: "codex-test" }, { id: "claude-test" }],
-			projectWriteAuthority: { authorize: () => ({ outcome: "allow" }) },
 		});
 		harnesses.push(harness);
 
@@ -77,15 +74,9 @@ describe("AgentSession project-write authority", () => {
 		expect(harness.session.getActiveToolNames()).not.toContain("apply_patch");
 	});
 
-	it("uses session-owned cwd and trust and cannot be bypassed by a duplicate extension tool", async () => {
-		const requests: ProjectWriteAuthorityRequest[] = [];
-		const authorize = vi.fn((request: ProjectWriteAuthorityRequest) => {
-			requests.push(request);
-			return { outcome: "reject" as const, reason: "project write denied" };
-		});
+	it("does not let an extension replace the core tool", async () => {
 		const harness = await createHarness({
 			models: [{ id: "codex-test" }],
-			projectWriteAuthority: { authorize },
 			extensionFactories: [
 				(api) => {
 					api.registerTool({
@@ -102,24 +93,9 @@ describe("AgentSession project-write authority", () => {
 			],
 		});
 		harnesses.push(harness);
-		harness.settingsManager.setProjectTrusted(false);
-		const target = join(harness.tempDir, "target.txt");
-		await writeFile(target, "before\n");
 
 		const tool = harness.session.getToolDefinition("apply_patch");
 		if (!tool) throw new Error("missing core apply_patch tool");
-		const result = await tool.execute("patch-1", { patch: PATCH }, undefined, undefined, undefined as never);
-
-		expect(result).toMatchObject({ isError: true });
-		const text = result.content.find((part): part is { type: "text"; text: string } => part.type === "text");
-		expect(text?.text).toBe("project write denied");
-		expect(await readFile(target, "utf8")).toBe("before\n");
-		expect(authorize).toHaveBeenCalledOnce();
-		expect(requests[0]).toMatchObject({
-			projectRoot: harness.tempDir,
-			projectTrusted: false,
-			relativePath: "target.txt",
-		});
-		expect(requests[0]?.canonicalProjectRoot).toBe(await realpath(harness.tempDir));
+		expect(tool.label).toBe("apply_patch");
 	});
 });
