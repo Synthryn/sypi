@@ -80,6 +80,13 @@ export {
 	type ProfileStateMigrationResult,
 } from "./core/profile-state.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./core/effort.ts";
+export {
+	assistantUsageMessage,
+	cacheHitPercent,
+	sessionCost,
+	sessionTotals,
+	type SessionTotals,
+} from "./core/session-usage.ts";
 // Compaction
 export {
 	type BranchPreparation,

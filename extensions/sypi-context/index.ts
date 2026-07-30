@@ -15,6 +15,8 @@ import type {
 } from "@synthryn/sypi-coding-agent";
 import {
   assistantUsageMessage,
+  bindTheme,
+  clampLines,
   getSelectListTheme,
   sessionCost,
   sessionTotals,
@@ -28,8 +30,6 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { execFileSync } from "node:child_process";
-import { boundTheme } from "../../core/tui/span.ts";
-import { clampLines } from "../../core/width.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import {
@@ -1148,7 +1148,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
           view,
           report,
           getSelectListTheme(),
-          boundTheme(ctx.ui.theme).fg,
+          bindTheme(ctx.ui.theme).fg,
           () => done(),
           hint,
         ),
