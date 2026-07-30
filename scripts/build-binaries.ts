@@ -72,12 +72,11 @@ const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] 
 const EMBEDDED_TOOLS = ["fd", "rg"] as const;
 
 /**
- * Loadable libraries embedded per target. `libsqlite3` is only consulted on
- * macOS, whose stock library refuses extensions; `vec0` is embedded everywhere
- * because the package that ships it resolves through a `node_modules` path that
- * a downloaded binary does not have.
+ * Optional extension libraries are embedded only when present. Core SQLite
+ * storage uses the system library; `libsqlite3` and `vec0` only enable optional
+ * SQLite extensions and vector search.
  */
-const EMBEDDED_LIBRARIES = ["libsqlite3", "vec0"] as const;
+const OPTIONAL_EMBEDDED_LIBRARIES = ["libsqlite3", "vec0"] as const;
 
 interface Target {
   /** `<platform>-<arch>` in Node's vocabulary; the released binary's suffix. */
@@ -174,20 +173,19 @@ function signDarwinBinary(target: Target, output: string): void {
 }
 
 /**
- * Stage this target's loadable libraries. Same contract as the search binaries:
- * every manifest-required library must be present. Without `libsqlite3` a
- * macOS binary cannot load any extension; without `vec0` vector search falls
- * back to an in-memory scan.
+ * Stage optional extension libraries when present. Their absence never blocks
+ * a core release.
  */
 function libraryInputs(target: Target): string[] {
   const source = join(VENDOR_LIB, target.name);
   const suffix = librarySuffix(target);
   const inputs: string[] = [];
-  for (const library of EMBEDDED_LIBRARIES) {
+  for (const library of OPTIONAL_EMBEDDED_LIBRARIES) {
     if (library === "libsqlite3" && !target.name.startsWith("darwin-")) continue;
     const from = join(source, library + suffix);
     if (!existsSync(from)) {
-      throw new Error(`missing required vendored ${library} for ${target.name}: ${from}`);
+      console.log(`binaries: ${target.name} has no optional vendored ${library}`);
+      continue;
     }
     const name = `${library}-${target.name}${suffix}`;
     copyFileSync(from, join(EMBED_DIR, name));
