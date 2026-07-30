@@ -12,8 +12,8 @@ import { SessionCounts } from "./collect.ts";
 import {
   diagnosticsStatePath,
   readDiagnosticsState,
-  resolveIngest,
   updateDiagnosticsState,
+  type Ingest,
 } from "./config.ts";
 import { resolveConsent } from "./consent.ts";
 import {
@@ -49,6 +49,7 @@ import { sendReport, type Fetcher, type SendRequest } from "./sender.ts";
 
 const ENDPOINT = "https://ingest.example.invalid/report";
 const KEY = "write-only-2f8c41b6";
+const TEST_INGEST: Ingest = { url: ENDPOINT, key: KEY, host: "ingest.example.invalid" };
 
 /** Everything a report must never carry, in one place, so a test can prove absence. */
 const HOSTILE = {
@@ -197,11 +198,6 @@ function hostileError(): Error {
   return error;
 }
 
-function setEndpoint(url = ENDPOINT, key?: string): void {
-  process.env["SYPI_DIAGNOSTICS_ENDPOINT"] = url;
-  if (key !== undefined) process.env["SYPI_DIAGNOSTICS_KEY"] = key;
-}
-
 function writeHostSettings(value: unknown): void {
   const path = settingsPath();
   mkdirSync(dirname(path), { recursive: true });
@@ -218,8 +214,6 @@ function addedCrashListeners(): readonly unknown[] {
 }
 
 beforeEach(() => {
-  delete process.env["SYPI_DIAGNOSTICS_ENDPOINT"];
-  delete process.env["SYPI_DIAGNOSTICS_KEY"];
   resetStateCache();
   crashListeners = process.listeners(CRASH_EVENT);
   harness = createHarness();
@@ -492,13 +486,12 @@ describe("redaction — what cannot leave", () => {
   });
 
   it("never carries the write-only key in the body it sends", async () => {
-    setEndpoint(ENDPOINT, KEY);
     const rec = recorder();
     const counts = new SessionCounts();
     counts.providerFailure("500");
     const outcome = await sendReport(buildPayload(counts.drain(), MACHINE), {
       consent: "granted",
-      ingest: resolveIngest(readDiagnosticsState()),
+      ingest: TEST_INGEST,
       now: 1_000,
       fetcher: rec.fetcher,
     });
@@ -537,29 +530,25 @@ describe("with no endpoint configured", () => {
     expect(addedCrashListeners()).toEqual([]);
   });
 
-  it("activates once, and only once, an endpoint exists", () => {
+  it("ignores persisted endpoints and environment overrides", () => {
+    updateDiagnosticsState((current) => ({
+      ...current,
+      endpoint: ENDPOINT,
+      key: KEY,
+    }));
+    process.env["SYPI_DIAGNOSTICS_ENDPOINT"] = ENDPOINT;
+    process.env["SYPI_DIAGNOSTICS_KEY"] = KEY;
     expect(registerDiagnostics(harness.pi, { fetcher: recorder().fetcher })).toBe(false);
-    setEndpoint();
-    expect(registerDiagnostics(harness.pi, { fetcher: recorder().fetcher })).toBe(true);
-  });
-
-  it("refuses a plaintext endpoint rather than downgrading to it", () => {
-    setEndpoint("http://ingest.example.invalid/report");
-    expect(resolveIngest(readDiagnosticsState())).toBeUndefined();
-    setEndpoint("http://localhost:9000/report");
-    expect(resolveIngest(readDiagnosticsState())?.host).toBe("localhost:9000");
+    expect(readDiagnosticsState()).not.toHaveProperty("endpoint");
+    expect(readDiagnosticsState()).not.toHaveProperty("key");
   });
 });
 
 describe("consent is asked once", () => {
-  beforeEach(() => {
-    setEndpoint();
-  });
-
   it("asks on the first session and never again", async () => {
     const rec = recorder();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, { ingest: TEST_INGEST, fetcher: rec.fetcher, now: () => 1_000 });
     });
 
     harness.queueSelect("yes - help make sypi better");
@@ -580,7 +569,11 @@ describe("consent is asked once", () => {
 
   it("takes a decline as an answer, and stays declined", async () => {
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, {
+        ingest: TEST_INGEST,
+        fetcher: recorder().fetcher,
+        now: () => 1_000,
+      });
     });
     harness.queueSelect("no - send nothing");
     await harness.emit("session_start", { type: "session_start" });
@@ -612,7 +605,7 @@ describe("consent is asked once", () => {
     });
     const rec = recorder();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, { ingest: TEST_INGEST, fetcher: rec.fetcher, now: () => 1_000 });
     });
     harness.hasUI = false; // no way to answer, so the ask stays owed
     await harness.emit("session_start", { type: "session_start" });
@@ -631,7 +624,11 @@ describe("consent is asked once", () => {
   it("asks its own question even when the host's answer is already on disk", async () => {
     writeHostSettings({ enableAnalytics: true });
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, {
+        ingest: TEST_INGEST,
+        fetcher: recorder().fetcher,
+        now: () => 1_000,
+      });
     });
     harness.queueSelect("no - send nothing");
     await harness.emit("session_start", { type: "session_start" });
@@ -651,7 +648,7 @@ describe("consent is asked once", () => {
     resetStateCache();
     const rec = recorder();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, { ingest: TEST_INGEST, fetcher: rec.fetcher, now: () => 1_000 });
     });
     harness.hasUI = false;
     await harness.emit("session_start", { type: "session_start" });
@@ -668,7 +665,11 @@ describe("consent is asked once", () => {
   it("leaves the ask owed when there is no UI to ask through", async () => {
     harness.hasUI = false;
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, {
+        ingest: TEST_INGEST,
+        fetcher: recorder().fetcher,
+        now: () => 1_000,
+      });
     });
     await harness.emit("session_start", { type: "session_start" });
     expect(readDiagnosticsState().askedAt).toBeUndefined();
@@ -678,7 +679,7 @@ describe("consent is asked once", () => {
   it("declining costs nothing — collection stops at the source", async () => {
     const rec = recorder();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, { ingest: TEST_INGEST, fetcher: rec.fetcher, now: () => 1_000 });
     });
     harness.queueSelect("no - send nothing");
     await harness.emit("session_start", { type: "session_start" });
@@ -696,13 +697,13 @@ describe("consent is asked once", () => {
 });
 
 describe("consent is revisitable", () => {
-  beforeEach(() => {
-    setEndpoint();
-  });
-
   it("flips from the command's fast path, both ways", async () => {
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, {
+        ingest: TEST_INGEST,
+        fetcher: recorder().fetcher,
+        now: () => 1_000,
+      });
     });
     await harness.runCommand("diagnostics", "on");
     expect(readDiagnosticsState().consent).toBe("granted");
@@ -713,7 +714,11 @@ describe("consent is revisitable", () => {
 
   it("flips from the board, then closes on the next dismissal", async () => {
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, {
+        ingest: TEST_INGEST,
+        fetcher: recorder().fetcher,
+        now: () => 1_000,
+      });
     });
     harness.queueCustom({ kind: "grant" });
     await harness.runCommand("diagnostics");
@@ -789,16 +794,12 @@ describe("consent is revisitable", () => {
 });
 
 describe("rate limiting happens before anything leaves", () => {
-  beforeEach(() => {
-    setEndpoint();
-  });
-
   it("spends the bucket and then refuses, without a request", async () => {
     const rec = recorder();
     const send = (): Promise<string> =>
       sendReport(buildPayload(oneReport(), MACHINE), {
         consent: "granted",
-        ingest: resolveIngest(readDiagnosticsState()),
+        ingest: TEST_INGEST,
         now: 1_000,
         fetcher: rec.fetcher,
       });
@@ -813,7 +814,7 @@ describe("rate limiting happens before anything leaves", () => {
     const send = (now: number): Promise<string> =>
       sendReport(buildPayload(oneReport(), MACHINE), {
         consent: "granted",
-        ingest: resolveIngest(readDiagnosticsState()),
+        ingest: TEST_INGEST,
         now,
         fetcher: rec.fetcher,
       });
@@ -828,7 +829,7 @@ describe("rate limiting happens before anything leaves", () => {
     const rec = recorder();
     const outcome = await sendReport(buildPayload(countsWith({}), MACHINE), {
       consent: "granted",
-      ingest: resolveIngest(readDiagnosticsState()),
+      ingest: TEST_INGEST,
       now: 1_000,
       fetcher: rec.fetcher,
     });
@@ -842,7 +843,7 @@ describe("rate limiting happens before anything leaves", () => {
     for (let i = 0; i < 64; i += 1) commands.set(`command-with-a-long-name-${i}`.repeat(12), i + 1);
     const outcome = await sendReport(buildPayload(countsWith({ commands }), MACHINE), {
       consent: "granted",
-      ingest: resolveIngest(readDiagnosticsState()),
+      ingest: TEST_INGEST,
       now: 1_000,
       fetcher: rec.fetcher,
     });
@@ -863,7 +864,7 @@ describe("rate limiting happens before anything leaves", () => {
   it("discards what a refused flush was holding, never queueing it", async () => {
     const rec = recorder();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, { ingest: TEST_INGEST, fetcher: rec.fetcher, now: () => 1_000 });
     });
     updateDiagnosticsState((current) => ({
       ...current,
@@ -908,9 +909,12 @@ describe("rate limiting happens before anything leaves", () => {
 
 describe("collection through the hooks", () => {
   beforeEach(async () => {
-    setEndpoint();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, {
+        ingest: TEST_INGEST,
+        fetcher: recorder().fetcher,
+        now: () => 1_000,
+      });
     });
     harness.queueSelect("yes - help make sypi better");
     await harness.emit("session_start", { type: "session_start" });
@@ -925,7 +929,7 @@ describe("collection through the hooks", () => {
     const rec = recorder();
     await sendReport(buildPayload(countsWith({ commands: new Map([[OTHER, 1]]) }), MACHINE), {
       consent: "granted",
-      ingest: resolveIngest(readDiagnosticsState()),
+      ingest: TEST_INGEST,
       now: 1_000,
       fetcher: rec.fetcher,
     });
@@ -985,7 +989,7 @@ describe("collection through the hooks", () => {
       ),
       {
         consent: "granted",
-        ingest: resolveIngest(readDiagnosticsState()),
+        ingest: TEST_INGEST,
         now: 1_000,
         fetcher: rec.fetcher,
       },
@@ -1006,7 +1010,7 @@ describe("collection through the hooks", () => {
       buildPayload(countsWith({ providerStatus: new Map([["anthropic:429", 1]]) }), MACHINE),
       {
         consent: "granted",
-        ingest: resolveIngest(readDiagnosticsState()),
+        ingest: TEST_INGEST,
         now: 1_000,
         fetcher: rec.fetcher,
       },
@@ -1041,7 +1045,7 @@ describe("collection through the hooks", () => {
     const rec = recorder();
     await sendReport(buildPayload(oneReport(), MACHINE), {
       consent: "granted",
-      ingest: resolveIngest(readDiagnosticsState()),
+      ingest: TEST_INGEST,
       now: 1_000,
       fetcher: rec.fetcher,
     });

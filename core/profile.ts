@@ -318,27 +318,6 @@ const PROFILE_FIELDS = {
       { description: "playbook injection (sypi-playbook)" },
     ),
   ),
-  notify: Type.Optional(
-    Type.Object(
-      {
-        enabled: optBool("notify at turn end (default on)"),
-        minSeconds: optNum("turn length below which nothing is sent"),
-        ntfy: Type.Optional(
-          Type.Object(
-            {
-              enabled: optBool("also push through ntfy (default off)"),
-              server: optStr("ntfy server URL"),
-              topic: optStr("ntfy topic"),
-              token: optStr("ntfy access token"),
-              priority: optNum("ntfy priority"),
-            },
-            { description: "ntfy push target" },
-          ),
-        ),
-      },
-      { description: "turn-end notification (sypi-notify)" },
-    ),
-  ),
   plan: Type.Optional(
     Type.Object(
       { minSteps: optNum("minimum recommended steps in a draft plan (default 3)") },
@@ -470,15 +449,6 @@ const PROFILE_FIELDS = {
     Type.Object(
       { pins: Type.Optional(Type.Record(Type.String(), Type.String())) },
       { description: "upstream pins, model -> provider slug (sypi-openrouter)" },
-    ),
-  ),
-  mysql: Type.Optional(
-    Type.Object(
-      {
-        costBudgetRows: optNum("row budget one query may scan"),
-        connections: optStrArr("connection names this profile may open"),
-      },
-      { description: "MySQL budget and allowlist (sypi-mysql); passwords stay in the keyring" },
     ),
   ),
   subagents: Type.Optional(

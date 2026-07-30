@@ -22,6 +22,7 @@ import { SelectList } from "@synthryn/sypi-tui";
 import { activeProfile, readProfile } from "../../core/profile.ts";
 import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
 import { sweepTranspileCache } from "../../core/paths.ts";
+import { EXTENSION_API_VERSION, satisfiesRange } from "../../core/spec.ts";
 import {
   declarationRefusal,
   editInstallList,
@@ -36,6 +37,7 @@ import {
   readInstallList,
   recordChoice,
   seedIndex,
+  unshippedSourceRefusal,
 } from "./catalog.ts";
 
 type Notify = (message: string, level: "info" | "warning" | "error") => void;
@@ -70,11 +72,31 @@ function items(all: readonly Row[]): SelectItem[] {
  * Apply one install or removal. Returns the receipt to show; a refusal comes
  * back as a warning so the remedy reaches the user rather than the log.
  */
-function apply(source: string, install: boolean, cwd: string): { message: string; ok: boolean } {
+function apply(
+  source: string,
+  install: boolean,
+  cwd: string,
+  indexed?: IndexEntry,
+): { message: string; ok: boolean } {
+  const unshipped = install ? unshippedSourceRefusal(source) : undefined;
+  if (unshipped !== undefined) return { message: `ext ${unshipped}`, ok: false };
   if (install && !looksLikeSource(source)) {
     return { message: `ext cannot install ${source} - not a known name or source`, ok: false };
   }
-  const refusal = install && !isRemoteSource(source) ? declarationRefusal(source) : undefined;
+  if (
+    install &&
+    indexed !== undefined &&
+    !satisfiesRange(EXTENSION_API_VERSION, indexed.extensionApi)
+  ) {
+    return {
+      message: `ext ${indexed.name} needs extension api ${indexed.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
+      ok: false,
+    };
+  }
+  const refusal =
+    install && !isRemoteSource(source)
+      ? declarationRefusal(source, indexed?.extensionApi)
+      : undefined;
   if (refusal !== undefined) return { message: `ext ${refusal}`, ok: false };
 
   const edit = editInstallList(source, install);
@@ -94,10 +116,16 @@ function apply(source: string, install: boolean, cwd: string): { message: string
   return { message: `ext ${edit} ${source}${enabled}`, ok: true };
 }
 
-/** Resolve a command argument to a source: an index name first, else itself. */
-function toSource(cwd: string, argument: string): string {
+/** Resolve names through the index while passing explicit sources through unchanged. */
+function resolveTarget(
+  cwd: string,
+  argument: string,
+): { source: string; indexed: IndexEntry | undefined } {
+  if (looksLikeSource(argument)) return { source: argument, indexed: undefined };
   const entry = readIndex(cwd).extensions.find((candidate) => candidate.name === argument);
-  return entry === undefined ? argument : entrySource(entry);
+  return entry === undefined
+    ? { source: argument, indexed: undefined }
+    : { source: entrySource(entry), indexed: entry };
 }
 
 async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<void> {
@@ -136,7 +164,7 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
 
   const row = all.find((candidate) => candidate.entry.name === chosen);
   if (row === undefined) return;
-  const result = apply(row.source, !row.installed, ctx.cwd);
+  const result = apply(row.source, !row.installed, ctx.cwd, row.entry);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
 }
@@ -146,7 +174,10 @@ async function runArgument(
   notify: Notify,
   args: string,
 ): Promise<void> {
-  const [verb = "", target = ""] = args.trim().split(/\s+/u, 2);
+  const trimmed = args.trim();
+  const separator = trimmed.search(/\s/u);
+  const verb = separator < 0 ? trimmed : trimmed.slice(0, separator);
+  const target = separator < 0 ? "" : trimmed.slice(separator).trim();
   if (verb !== "install" && verb !== "remove") {
     notify(
       `ext does not know ${verb} - use /ext install <name|source> or /ext remove <name>`,
@@ -158,7 +189,8 @@ async function runArgument(
     notify(`ext needs something to ${verb} - name an extension or a source`, "warning");
     return;
   }
-  const result = apply(toSource(ctx.cwd, target), verb === "install", ctx.cwd);
+  const resolved = resolveTarget(ctx.cwd, target);
+  const result = apply(resolved.source, verb === "install", ctx.cwd, resolved.indexed);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
 }

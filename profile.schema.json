@@ -507,46 +507,6 @@
       },
       "description": "playbook injection (sypi-playbook)"
     },
-    "notify": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "notify at turn end (default on)"
-        },
-        "minSeconds": {
-          "type": "number",
-          "description": "turn length below which nothing is sent"
-        },
-        "ntfy": {
-          "type": "object",
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "description": "also push through ntfy (default off)"
-            },
-            "server": {
-              "type": "string",
-              "description": "ntfy server URL"
-            },
-            "topic": {
-              "type": "string",
-              "description": "ntfy topic"
-            },
-            "token": {
-              "type": "string",
-              "description": "ntfy access token"
-            },
-            "priority": {
-              "type": "number",
-              "description": "ntfy priority"
-            }
-          },
-          "description": "ntfy push target"
-        }
-      },
-      "description": "turn-end notification (sypi-notify)"
-    },
     "plan": {
       "type": "object",
       "properties": {
@@ -800,23 +760,6 @@
         }
       },
       "description": "upstream pins, model -> provider slug (sypi-openrouter)"
-    },
-    "mysql": {
-      "type": "object",
-      "properties": {
-        "costBudgetRows": {
-          "type": "number",
-          "description": "row budget one query may scan"
-        },
-        "connections": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "connection names this profile may open"
-        }
-      },
-      "description": "MySQL budget and allowlist (sypi-mysql); passwords stay in the keyring"
     },
     "subagents": {
       "type": "object",

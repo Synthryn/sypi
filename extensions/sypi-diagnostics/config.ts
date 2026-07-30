@@ -1,8 +1,7 @@
 /**
- * sypi-diagnostics/config — the domain's one state file, plus the endpoint
- * resolution that decides whether the domain runs at all. An unconfigured
- * endpoint is the normal state, not an error: it resolves to `undefined` and
- * the extension then registers nothing.
+ * sypi-diagnostics/config — the domain's one state file and the dormant,
+ * product-owned transport seam. No user setting or environment variable can
+ * make diagnostics send.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -25,8 +24,6 @@ const STATE_SCHEMA = Type.Object({
   consentSource: Type.Optional(Type.Literal("prompt")),
   /** Random, never derived. Minted on first grant; see {@link ensureInstallId}. */
   installId: Type.Optional(Type.String()),
-  endpoint: Type.Optional(Type.String()),
-  key: Type.Optional(Type.String()),
   /** Token-bucket and breaker state, persisted so a crash loop cannot reset its own budget. */
   tokens: Type.Optional(Type.Number({ minimum: 0 })),
   tokensAt: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -40,18 +37,6 @@ export const STATE_VERSION = 1;
 
 const DEFAULT_STATE: DiagnosticsState = { version: STATE_VERSION };
 
-/**
- * The endpoint and write-only key this build ships with. Both are empty: the
- * ingest path is not decided yet, and the domain stays dormant until it is.
- * A key that ships in a distributed binary is public the moment it ships, so
- * it may only ever grant write.
- */
-const BUILTIN_ENDPOINT = "";
-const BUILTIN_KEY = "";
-
-const ENV_ENDPOINT = "SYPI_DIAGNOSTICS_ENDPOINT";
-const ENV_KEY = "SYPI_DIAGNOSTICS_KEY";
-
 export function diagnosticsStatePath(): string {
   return join(sypiHome(), "diagnostics.json");
 }
@@ -63,10 +48,25 @@ export function readDiagnosticsState(): DiagnosticsState {
 export function updateDiagnosticsState(
   mutate: (current: DiagnosticsState) => DiagnosticsState,
 ): DiagnosticsState {
-  return updateJsonState(diagnosticsStatePath(), STATE_SCHEMA, DEFAULT_STATE, (current) => ({
-    ...mutate(current),
-    version: STATE_VERSION,
-  }));
+  return updateJsonState(diagnosticsStatePath(), STATE_SCHEMA, DEFAULT_STATE, (current) => {
+    const {
+      endpoint: _endpoint,
+      key: _key,
+      ...persisted
+    } = current as DiagnosticsState & {
+      endpoint?: unknown;
+      key?: unknown;
+    };
+    const {
+      endpoint: _nextEndpoint,
+      key: _nextKey,
+      ...next
+    } = mutate(persisted) as DiagnosticsState & {
+      endpoint?: unknown;
+      key?: unknown;
+    };
+    return { ...next, version: STATE_VERSION };
+  });
 }
 
 export interface Ingest {
@@ -77,39 +77,19 @@ export interface Ingest {
   readonly host: string;
 }
 
-function firstNonEmpty(...values: ReadonlyArray<string | undefined>): string | undefined {
-  for (const value of values) {
-    if (value !== undefined && value.trim() !== "") return value.trim();
-  }
-  return undefined;
-}
-
-function isLoopback(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
-}
+/**
+ * The future relay must be an immutable product-owned HTTPS destination with
+ * a write-only credential baked into the build. Until that service exists,
+ * no configuration can activate this domain.
+ */
+const PRODUCT_OWNED_INGEST: Ingest | undefined = undefined;
 
 /**
- * Where reports go, or `undefined` when nowhere. Anything unparseable or
- * plaintext resolves to `undefined` rather than being downgraded and sent:
- * a report leaves over TLS or it does not leave.
+ * Where reports go. This remains a seam for the future product-owned relay;
+ * persisted state and process environment are deliberately not inputs.
  */
-export function resolveIngest(state: DiagnosticsState): Ingest | undefined {
-  const raw = firstNonEmpty(process.env[ENV_ENDPOINT], state.endpoint, BUILTIN_ENDPOINT);
-  if (raw === undefined) return undefined;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url.hostname))) {
-    return undefined;
-  }
-  return {
-    url: url.toString(),
-    key: firstNonEmpty(process.env[ENV_KEY], state.key, BUILTIN_KEY) ?? "",
-    host: url.host,
-  };
+export function resolveIngest(_state: DiagnosticsState): Ingest | undefined {
+  return PRODUCT_OWNED_INGEST;
 }
 
 /**

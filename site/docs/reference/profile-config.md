@@ -181,20 +181,6 @@ blocking).
 | `approval`       | `never` \| `on-request` \| `untrusted` | `never`                       | When to prompt for an out-of-boundary write.                             |
 | `trustedFolders` | string[]                               | `[]`                          | Extra paths treated as inside the boundary.                              |
 
-### notify
-
-Desktop banner (and optional phone push) when a long turn finishes. The
-push token is a secret and lives in the keyring, not here.
-
-| Key             | Type    | Default                | What it does                                    |
-| --------------- | ------- | ---------------------- | ----------------------------------------------- |
-| `enabled`       | boolean | `true`                 | Fire a desktop banner at turn end.              |
-| `minSeconds`    | number  | `30`                   | Only notify for turns at least this long.       |
-| `ntfy.enabled`  | boolean | `false`                | Also send a phone push via ntfy.                |
-| `ntfy.server`   | string  | `https://ntfy.sh`      | Base URL of the ntfy server.                    |
-| `ntfy.topic`    | string  | `""` (empty)           | ntfy topic to post to; empty disables the push. |
-| `ntfy.priority` | number  | unset (server default) | ntfy message priority (1-5).                    |
-
 ## Display
 
 Themed HUD and terminal polish. All optional, most off by default.
@@ -253,16 +239,6 @@ Selection and targeting only — the `github` backend authenticates through
 | `backend`  | string  | `github`           | Which issue-tracker backend answers (`github`: the `gh` CLI). |
 | `repo`     | string  | unset (cwd's repo) | Repository the backend targets, `owner/name`.                 |
 | `readOnly` | boolean | `true`             | Restrict to the read ops (`search`, `get_issue`).             |
-
-### mysql
-
-Passwords stay in the keyring; only non-secret budget and allowlist live
-here.
-
-| Key              | Type                 | Default     | What it does                                                     |
-| ---------------- | -------------------- | ----------- | ---------------------------------------------------------------- |
-| `costBudgetRows` | non-negative integer | unset (off) | Block a query whose worst-case row estimate exceeds this budget. |
-| `connections`    | string[]             | unset       | Allowlist of connection names permitted under this profile.      |
 
 ## Provider & tooling config
 

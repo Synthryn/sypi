@@ -20,6 +20,11 @@ import {
   writeProfile,
 } from "../../core/profile.ts";
 import { projectOverrideDir, settingsPath, stateDir } from "../../core/paths.ts";
+import {
+  EXTENSION_API_VERSION,
+  isValidExtensionApiRange,
+  satisfiesRange,
+} from "../../core/spec.ts";
 
 const SourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal("bundled"), path: Type.String() }),
@@ -47,10 +52,19 @@ const SOURCE_SCHEME = /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/u;
 
 const INDEX_FILE = "index.json";
 const DOMAIN = "ext";
+const UNSHIPPED_NAMES = new Set(["mysql", "notify", "sypi-mysql", "sypi-notify"]);
+const UNSHIPPED_PACKAGES = new Set(["sypi-mysql", "sypi-notify"]);
 
 /** This repository's root — the anchor a bundled index entry resolves against. */
 export function productRoot(): string {
   return fileURLToPath(new URL("../..", import.meta.url));
+}
+
+function isUnshippedEntry(entry: IndexEntry): boolean {
+  if (UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension)) return true;
+  if (entry.source.kind !== "bundled") return false;
+  const source = resolve(productRoot(), entry.source.path);
+  return [...UNSHIPPED_PACKAGES].some((name) => source === join(productRoot(), "extensions", name));
 }
 
 function bundledIndexPath(): string {
@@ -92,7 +106,7 @@ export function readIndex(cwd: string): ExtensionIndex {
     const loaded = readIndexFile(layer);
     if (loaded !== undefined) index = loaded;
   }
-  return index;
+  return { ...index, extensions: index.extensions.filter((entry) => !isUnshippedEntry(entry)) };
 }
 
 /** The package-layer source string an index entry installs as. */
@@ -220,20 +234,63 @@ function readPiManifest(dir: string): Record<string, unknown> | undefined {
   }
 }
 
+function localPackageName(source: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const name = (parsed as Record<string, unknown>)["name"];
+    return typeof name === "string" ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Refuse package identities removed from the product while their source remains under test. */
+export function unshippedSourceRefusal(source: string): string | undefined {
+  let name: string | undefined;
+  if (UNSHIPPED_NAMES.has(source)) name = source;
+  else if (source.startsWith("npm:")) name = source.slice(4).split("@", 1)[0];
+  else if (!isRemoteSource(source)) name = localPackageName(resolve(source));
+  return name !== undefined && UNSHIPPED_NAMES.has(name)
+    ? `${name} is not shipped because it requires a user-supplied third-party credential`
+    : undefined;
+}
+
 /**
  * Why a directory cannot be installed as a sypi extension, or undefined when
  * it can. A package that declares no range is refused here rather than at load:
  * this is the one moment the author can still be told what to add.
  */
-export function declarationRefusal(dir: string): string | undefined {
+export function declarationRefusal(dir: string, indexedRange?: string): string | undefined {
+  const unshipped = unshippedSourceRefusal(dir);
+  if (unshipped !== undefined) return unshipped;
   if (!existsSync(join(dir, "package.json"))) {
     return `${dir} has no package.json - an installable extension carries one declaring "pi": { "extensionApi": "<range>" }`;
   }
   const pi = readPiManifest(dir);
   if (pi === undefined) return `${dir} has an unreadable package.json - fix it before installing`;
   const declared = pi["extensionApi"];
-  if (typeof declared === "string" && declared.trim() !== "") return undefined;
-  return `${dir} declares no extension-api range - add "extensionApi": "<range>" to its pi manifest`;
+  if (typeof declared !== "string" || declared.trim() === "") {
+    return `${dir} declares no extension-api range - add "extensionApi": "<range>" to its pi manifest`;
+  }
+  if (!isValidExtensionApiRange(declared)) {
+    return `${dir} has an invalid extension-api range ${declared} - use major.minor comparators`;
+  }
+  if (!satisfiesRange(EXTENSION_API_VERSION, declared)) {
+    return `${dir} needs extension api ${declared} but this build is ${EXTENSION_API_VERSION} - update the extension, or run a build in its range`;
+  }
+  if (indexedRange !== undefined && declared !== indexedRange) {
+    return `${dir} declares extension api ${declared} but the index says ${indexedRange} - update the index or package so they agree`;
+  }
+  const entries = pi["extensions"];
+  if (
+    !Array.isArray(entries) ||
+    entries.length === 0 ||
+    !entries.every((entry) => typeof entry === "string" && entry.trim() !== "")
+  ) {
+    return `${dir} declares no usable pi.extensions entries - add at least one extension module`;
+  }
+  return undefined;
 }
 
 function mentions(gate: ToggleGate, name: string): boolean {

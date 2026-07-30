@@ -95,6 +95,42 @@ describe("sypi-ext index", () => {
     expect(readIndex(h.cwd).extensions.map((e) => e.name)).toEqual(["local"]);
   });
 
+  it("filters unshipped legacy identities and bundled sources from stale indexes", () => {
+    const h = createHarness();
+    const indexDir = join(h.home, "sypi", "ext");
+    mkdirSync(indexDir, { recursive: true });
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 1,
+        extensions: [
+          {
+            name: "mysql",
+            extension: "sypi-mysql",
+            summary: "legacy identity",
+            extensionApi: ">=0.1",
+            source: { kind: "bundled", path: "extensions/sypi-mysql" },
+          },
+          {
+            name: "renamed",
+            extension: "sypi-renamed",
+            summary: "legacy source",
+            extensionApi: ">=0.1",
+            source: { kind: "bundled", path: "extensions/sypi-notify" },
+          },
+          {
+            name: "swagger",
+            extension: "sypi-swagger",
+            summary: "still shipped",
+            extensionApi: ">=0.1",
+            source: { kind: "bundled", path: "extensions/sypi-swagger" },
+          },
+        ],
+      }),
+    );
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["swagger"]);
+  });
+
   it("ignores a malformed layer rather than failing the session", () => {
     const h = createHarness();
     mkdirSync(join(h.home, "sypi", "ext"), { recursive: true });
@@ -182,6 +218,44 @@ describe("sypi-ext declaration", () => {
     );
     expect(declarationRefusal(dir)).toBeUndefined();
   });
+
+  it("refuses malformed and incompatible ranges", () => {
+    const h = createHarness();
+    const dir = join(h.home, "incompatible");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", pi: { extensionApi: "roughly 0.1", extensions: [] } }),
+    );
+    expect(declarationRefusal(dir)).toContain("invalid extension-api range roughly 0.1");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", pi: { extensionApi: ">=99.0", extensions: [] } }),
+    );
+    expect(declarationRefusal(dir)).toContain("but this build is 0.1");
+  });
+
+  it("refuses disagreement between the index and local package", () => {
+    const h = createHarness();
+    const dir = join(h.home, "mismatch");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", pi: { extensionApi: "0.1", extensions: [] } }),
+    );
+    expect(declarationRefusal(dir, ">=0.1")).toContain("the index says >=0.1");
+  });
+
+  it("refuses a package that declares no usable extension module", () => {
+    const h = createHarness();
+    const dir = join(h.home, "inert");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", pi: { extensionApi: "0.1", extensions: [] } }),
+    );
+    expect(declarationRefusal(dir)).toContain("no usable pi.extensions entries");
+  });
 });
 
 describe("sypi-ext command", () => {
@@ -189,14 +263,32 @@ describe("sypi-ext command", () => {
     resetStateCache();
   });
 
-  it("installs by index name and reloads so the host picks it up", async () => {
+  it("installs a shipped index name and reloads so the host picks it up", async () => {
     const h = createHarness();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "install mysql");
+    const { reloads } = await runExt(h, "install swagger");
     expect(reloads).toBe(1);
-    expect(installedSources()).toEqual([join(productRoot(), "extensions/sypi-mysql")]);
+    expect(installedSources()).toEqual([join(productRoot(), "extensions/sypi-swagger")]);
     expect(h.notifications.at(-1)?.level).toBe("info");
+  });
+
+  it("refuses unshipped legacy names and package sources", async () => {
+    const h = createHarness();
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    await h.load(registerExt);
+    const targets = [
+      "mysql",
+      "notify",
+      "npm:sypi-mysql@0.1.0",
+      join(productRoot(), "extensions/sypi-notify"),
+    ];
+    for (const target of targets) {
+      const { reloads } = await runExt(h, `install ${target}`);
+      expect(reloads).toBe(0);
+      expect(h.notifications.at(-1)?.message).toContain("is not shipped");
+    }
+    expect(installedSources()).toEqual([]);
   });
 
   it("installs by plain source, with no index entry involved", async () => {
@@ -207,12 +299,105 @@ describe("sypi-ext command", () => {
     expect(installedSources()).toEqual(["git:github.com/user/repo@v1"]);
   });
 
+  it("passes explicit remote sources through even when the index uses their string as a name", async () => {
+    const h = createHarness();
+    const indexDir = join(h.home, "sypi", "ext");
+    mkdirSync(indexDir, { recursive: true });
+    const npmSource = "npm:@scope/direct@1.0.0";
+    const urlSource = "https://example.invalid/direct";
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 1,
+        extensions: [
+          {
+            name: npmSource,
+            extension: "sypi-future-npm",
+            summary: "must not intercept a direct source",
+            extensionApi: ">=99.0",
+            source: { kind: "remote", spec: "git:example.invalid/future-npm" },
+          },
+          {
+            name: urlSource,
+            extension: "sypi-future-url",
+            summary: "must not intercept a direct source",
+            extensionApi: ">=99.0",
+            source: { kind: "remote", spec: "git:example.invalid/future-url" },
+          },
+        ],
+      }),
+    );
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    await h.load(registerExt);
+    await runExt(h, `install ${npmSource}`);
+    await runExt(h, `install ${urlSource}`);
+    expect(installedSources()).toEqual([npmSource, urlSource]);
+  });
+
+  it("keeps a spaced local source intact and does not resolve it as an index name", async () => {
+    const h = createHarness();
+    const source = join(h.home, "local extension");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(
+      join(source, "package.json"),
+      JSON.stringify({ name: "local", pi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+    );
+    const indexDir = join(h.home, "sypi", "ext");
+    mkdirSync(indexDir, { recursive: true });
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 1,
+        extensions: [
+          {
+            name: source,
+            extension: "sypi-future-local",
+            summary: "must not intercept a direct source",
+            extensionApi: ">=99.0",
+            source: { kind: "remote", spec: "git:example.invalid/future-local" },
+          },
+        ],
+      }),
+    );
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    await h.load(registerExt);
+    await runExt(h, `install ${source}`);
+    expect(installedSources()).toEqual([source]);
+  });
+
+  it("refuses an indexed source outside this API range", async () => {
+    const h = createHarness();
+    const indexDir = join(h.home, "sypi", "ext");
+    mkdirSync(indexDir, { recursive: true });
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 1,
+        extensions: [
+          {
+            name: "future",
+            extension: "sypi-future",
+            summary: "requires a future API",
+            extensionApi: ">=99.0",
+            source: { kind: "remote", spec: "git:example.invalid/future" },
+          },
+        ],
+      }),
+    );
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    await h.load(registerExt);
+    const { reloads } = await runExt(h, "install future");
+    expect(reloads).toBe(0);
+    expect(installedSources()).toEqual([]);
+    expect(h.notifications.at(-1)?.message).toContain("needs extension api >=99.0");
+  });
+
   it("removes what it installed", async () => {
     const h = createHarness();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    await runExt(h, "install mysql");
-    await runExt(h, "remove mysql");
+    await runExt(h, "install swagger");
+    await runExt(h, "remove swagger");
     expect(installedSources()).toEqual([]);
   });
 
@@ -278,8 +463,8 @@ describe("sypi-ext gate bookkeeping", () => {
 
   it("names the gate entries a source contributes", () => {
     createHarness();
-    expect(gateNamesFor(join(productRoot(), "extensions/sypi-mysql"), process.cwd())).toEqual([
-      "sypi-mysql",
+    expect(gateNamesFor(join(productRoot(), "extensions/sypi-swagger"), process.cwd())).toEqual([
+      "sypi-swagger",
     ]);
     expect(gateNamesFor("git:github.com/user/repo", process.cwd())).toEqual([]);
   });
@@ -287,44 +472,44 @@ describe("sypi-ext gate bookkeeping", () => {
   it("adds an installed extension to a whitelist that predates it", () => {
     const h = createHarness();
     withGate({ enabled: ["sypi-profile"] });
-    expect(recordChoice("sypi-mysql", true, h.cwd)).toBe("enabled");
-    expect(gateNow()?.enabled).toEqual(["sypi-mysql", "sypi-profile"]);
+    expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("enabled");
+    expect(gateNow()?.enabled).toEqual(["sypi-profile", "sypi-swagger"]);
   });
 
   it("clears a stale blacklist entry on install", () => {
     const h = createHarness();
-    withGate({ disabled: ["sypi-mysql"] });
-    expect(recordChoice("sypi-mysql", true, h.cwd)).toBe("enabled");
+    withGate({ disabled: ["sypi-swagger"] });
+    expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("enabled");
     expect(gateNow()?.disabled).toEqual([]);
   });
 
   it("leaves a gate that already allows the extension alone", () => {
     const h = createHarness();
     withGate({ disabled: ["sypi-web"] });
-    expect(recordChoice("sypi-mysql", true, h.cwd)).toBe("untouched");
+    expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("untouched");
     expect(gateNow()?.disabled).toEqual(["sypi-web"]);
   });
 
   it("invents no gate for a profile that has none", () => {
     const h = createHarness();
     writeProfile({ name: "personal" });
-    expect(recordChoice("sypi-mysql", true, h.cwd)).toBe("untouched");
+    expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("untouched");
     expect(gateNow()).toBeUndefined();
   });
 
   it("forgets the name on removal rather than disabling it", () => {
     const h = createHarness();
-    withGate({ enabled: ["sypi-mysql", "sypi-profile"] });
-    expect(recordChoice("sypi-mysql", false, h.cwd)).toBe("forgotten");
+    withGate({ enabled: ["sypi-profile", "sypi-swagger"] });
+    expect(recordChoice("sypi-swagger", false, h.cwd)).toBe("forgotten");
     expect(gateNow()?.enabled).toEqual(["sypi-profile"]);
   });
 
   it("leaves no blacklist residue that would bite on reinstall", () => {
     const h = createHarness();
     withGate({ disabled: [] });
-    recordChoice("sypi-mysql", false, h.cwd);
+    recordChoice("sypi-swagger", false, h.cwd);
     expect(gateNow()?.disabled).toEqual([]);
-    expect(recordChoice("sypi-mysql", true, h.cwd)).toBe("untouched");
+    expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("untouched");
   });
 
   it("says so in the receipt when installing wrote to the gate", async () => {
@@ -332,16 +517,16 @@ describe("sypi-ext gate bookkeeping", () => {
     writeFileSync(settingsPath(), JSON.stringify({}));
     withGate({ enabled: ["sypi-profile"] });
     await h.load(registerExt);
-    await runExt(h, "install mysql");
-    expect(h.notifications.at(-1)?.message).toContain("enabled sypi-mysql in this profile");
-    expect(gateNow()?.enabled).toContain("sypi-mysql");
+    await runExt(h, "install swagger");
+    expect(h.notifications.at(-1)?.message).toContain("enabled sypi-swagger in this profile");
+    expect(gateNow()?.enabled).toContain("sypi-swagger");
   });
 
   it("keeps the receipt quiet when no gate edit was needed", async () => {
     const h = createHarness();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    await runExt(h, "install mysql");
+    await runExt(h, "install swagger");
     expect(h.notifications.at(-1)?.message).not.toContain("enabled");
   });
 });
@@ -355,12 +540,12 @@ describe("sypi-ext startup warning", () => {
     const h = createHarness();
     writeFileSync(
       settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-mysql")] }),
+      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
     );
     withGate({ enabled: ["sypi-profile"] });
-    expect(gatedOffInstalls(h.cwd).names).toEqual(["sypi-mysql"]);
+    expect(gatedOffInstalls(h.cwd).names).toEqual(["sypi-swagger"]);
     const warning = gateWarning(h.cwd);
-    expect(warning).toContain("sypi-mysql");
+    expect(warning).toContain("sypi-swagger");
     expect(warning).toContain("whitelist");
   });
 
@@ -368,9 +553,9 @@ describe("sypi-ext startup warning", () => {
     const h = createHarness();
     writeFileSync(
       settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-mysql")] }),
+      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
     );
-    withGate({ disabled: ["sypi-mysql"] });
+    withGate({ disabled: ["sypi-swagger"] });
     expect(gateWarning(h.cwd)).toContain("this profile disables them");
   });
 
@@ -378,9 +563,9 @@ describe("sypi-ext startup warning", () => {
     const h = createHarness();
     writeFileSync(
       settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-mysql")] }),
+      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
     );
-    withGate({ enabled: ["sypi-mysql"] });
+    withGate({ enabled: ["sypi-swagger"] });
     expect(gateWarning(h.cwd)).toBeUndefined();
   });
 

@@ -30,20 +30,6 @@
       "source": { "kind": "bundled", "path": "extensions/sypi-memory" }
     },
     {
-      "name": "mysql",
-      "extension": "sypi-mysql",
-      "summary": "read-only mysql, production behind a human unlock",
-      "extensionApi": ">=0.1",
-      "source": { "kind": "bundled", "path": "extensions/sypi-mysql" }
-    },
-    {
-      "name": "notify",
-      "extension": "sypi-notify",
-      "summary": "desktop banner and phone push when a long turn ends",
-      "extensionApi": ">=0.1",
-      "source": { "kind": "bundled", "path": "extensions/sypi-notify" }
-    },
-    {
       "name": "scratch",
       "extension": "sypi-scratch",
       "summary": "a per-session throwaway workspace outside any repo",

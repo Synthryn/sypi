@@ -6,19 +6,18 @@ answer a test can prove.
 
 ## The unconfigured state is the shipped state
 
-No endpoint is configured. `registerDiagnostics` resolves the endpoint first and
+No product-owned relay is configured. `registerDiagnostics` resolves the ingest
+destination first and
 returns `false` when there is none: **no hooks, no `/diagnostics` command, no
 consent prompt, no state file, no network**. That is not a guard sprinkled
 through the code, it is the first line of the domain, and a test asserts each
-of those absences. A build with no endpoint behaves exactly as it did before
+of those absences. A build with no relay behaves exactly as it did before
 this directory existed.
 
-The endpoint resolves from `SYPI_DIAGNOSTICS_ENDPOINT`, then `endpoint` in
-`~/.pi/agent/sypi/diagnostics.json`, then the shipped constant in `config.ts`
-(empty). It must be `https`, or `http` on a loopback host for a local relay;
-anything else resolves to nothing rather than being downgraded and sent. The key
-resolves the same way and is write-only: it ships in a distributed binary, so it
-is public the moment it ships and may grant nothing but write.
+Only an immutable product-owned relay compiled into a future build can activate
+the domain. No environment variable, state field, or user-supplied key can
+choose a destination or credential. Any write-only relay credential is baked
+into that build and grants nothing beyond report ingestion.
 
 The domain is deliberately **not** registered in the `pi.extensions` manifest.
 Whether reports ship to users at all is a decision about exposing a private host

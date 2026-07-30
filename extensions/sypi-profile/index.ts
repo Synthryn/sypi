@@ -1455,7 +1455,6 @@ const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
     verify: { diagnosticsOnEdit: true },
     drift: { detourThreshold: 8 },
     atlassian: { readOnly: true },
-    mysql: { costBudgetRows: 100_000 },
     statusline: { contextMeter: true, egress: true },
   },
   // A top-tier model: it plans well and holds a long context, so give it room

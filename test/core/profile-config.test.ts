@@ -143,7 +143,6 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "drift",
       "scope",
       "playbook",
-      "notify",
       "plan",
       "cacheaudit",
       "approval",
@@ -158,7 +157,6 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "anthropic",
       "providers",
       "openrouter",
-      "mysql",
       "subagents",
     ];
     for (const block of blocks) expect(props).toHaveProperty(block);

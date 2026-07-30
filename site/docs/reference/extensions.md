@@ -334,18 +334,6 @@ survives compaction and grows/curates itself.
 **Why:** Pi's native minimax provider is API-key only and leaks
 `reasoning_content` into visible output.
 
-## sypi-mysql
-
-**Does:** Read-only MySQL access for the agent over an explicit,
-environment-prefixed connection registry.
-**Settings/modes:** `mysql` tool (`op:`
-connections/schema/query/explain/explainAnalyze); `/mysql
-<add|list|remove|test|status|unlock|lock|tables>`; config
-`~/.pi/agent/sypi/mysql.json` (`costBudgetRows`, `prod.tables`,
-`schemas`).
-**Why:** Safe agent DB access with a five-layer client-side read-only
-gate, since a SELECT-only DB user isn't obtainable.
-
 ## sypi-netpeek
 
 **Does:** Lets the agent read the browser's Network tab directly instead
@@ -355,16 +343,6 @@ requires the browser launched with `--remote-debugging-port=9222` (HAR
 import is the no-connection fallback); no command.
 **Why:** Removes copy-paste of network traffic while scrubbing every
 request/response of secrets before it enters model context.
-
-## sypi-notify
-
-**Does:** Fires a native desktop banner (and optional phone push) when a
-long turn finishes.
-**Settings/modes:** `notify` profile key — `enabled` (default on),
-`minSeconds` (default 30), `ntfy.{enabled,server,topic,token,priority}`
-(push default off); no command, no tool.
-**Why:** Pings you after you tab away during a build, test sweep, or night
-batch.
 
 ## sypi-openrouter
 
@@ -694,7 +672,7 @@ context that providers reject.
 
 **Does:** Runs deterministic condensers over every tool result (ANSI
 scrub, empty->sentinel, grep counts, oversized head+tail, file-skeleton,
-read-cache, MCP/mysql/OpenAPI/web trims) to cut context cost
+read-cache, MCP/OpenAPI/web trims) to cut context cost
 losslessly-recoverably.
 **Settings/modes:** One `unfold` tool (`op:"retrieve"`) to reverse any
 lossy condensation; originals stashed under

@@ -31,10 +31,9 @@ project — the only in-repo path it ever _reads_ is an explicit
 
 ## Secrets
 
-Secrets never live in a profile or any other plain config file. API keys,
-OAuth tokens, database passwords, and the ntfy push token sit in the OS
-keyring, or in a `0600` file written atomically (write-then-rename) when a
-keyring isn't available.
+Secrets never live in a profile or any other plain config file. Provider API
+keys and OAuth tokens sit in the OS keyring, or in a `0600` file written
+atomically (write-then-rename) when a keyring isn't available.
 
 ## Config tiers
 

@@ -73,9 +73,8 @@ must be number - correct the value`. A key it does not recognize is a
 - **Editor autocomplete.** The seeded `$schema` pointer at the top of each
   profile drives autocomplete and value-type hints in your editor. It's
   permissive: unknown keys are allowed and never rejected.
-- **Secrets never live here.** API keys, OAuth tokens, database passwords, and
-  the ntfy push token live in the OS keyring / `auth.json`. A profile only
-  ever holds non-secret config (a client ID, a host name, a connection name).
+- **Secrets never live here.** Provider API keys and OAuth tokens live in the
+  OS keyring / `auth.json`. A profile only holds non-secret provider config.
 - **State and content are referenced, not inlined.** Rulesets, subagent
   rosters, themes, and playbooks are files on disk; the profile points at them
   _by name_ (`permissions`, `subagentPreset`, `theme`) rather than embedding

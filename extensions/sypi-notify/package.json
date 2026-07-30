@@ -12,11 +12,5 @@
   },
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "*"
-  },
-  "pi": {
-    "extensionApi": ">=0.1",
-    "extensions": [
-      "index.ts"
-    ]
   }
 }

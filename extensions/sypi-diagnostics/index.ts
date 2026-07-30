@@ -22,7 +22,13 @@ import {
   type DiagnosticsBoardAction,
 } from "./board.ts";
 import { SessionCounts } from "./collect.ts";
-import { ensureInstallId, readDiagnosticsState, resolveIngest, type Consent } from "./config.ts";
+import {
+  ensureInstallId,
+  readDiagnosticsState,
+  resolveIngest,
+  type Consent,
+  type Ingest,
+} from "./config.ts";
 import { resolveConsent, setConsent } from "./consent.ts";
 import { budgetOf, refill } from "./limiter.ts";
 import {
@@ -39,6 +45,8 @@ import { platformFetcher, sendReport, type Fetcher, type SendOutcome } from "./s
 export interface DiagnosticsOptions {
   /** Transport seam; tests pass a fake so no suite can reach a network. */
   readonly fetcher?: Fetcher;
+  /** Product wiring seam; production uses only the immutable built-in relay. */
+  readonly ingest?: Ingest;
   readonly now?: () => number;
 }
 
@@ -76,7 +84,7 @@ async function knownProviders(): Promise<ReadonlySet<string>> {
  * answer today and means nothing at all was registered.
  */
 export function registerDiagnostics(pi: ExtensionAPI, options: DiagnosticsOptions = {}): boolean {
-  const ingest = resolveIngest(readDiagnosticsState());
+  const ingest = options.ingest ?? resolveIngest(readDiagnosticsState());
   if (ingest === undefined) return false;
 
   const now = options.now ?? ((): number => Date.now());
