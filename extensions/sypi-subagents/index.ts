@@ -579,12 +579,13 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
+function managerKey(ctx: ExtensionContext): string {
+  return `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
+}
+
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
-
-  const managerKey = (ctx: ExtensionContext): string =>
-    `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
   // the child-side ask channel — injected in tests, else auto-detected
   // from the channel env markers. Present ⇒ this process is a subagent that
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
