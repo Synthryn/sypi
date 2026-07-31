@@ -184,7 +184,7 @@ describe("commands gate", () => {
         ["b", "extensions/x"],
       ]),
     };
-    expect(reconcile(registry, found).failures.join("\n")).toContain("L9 allows one");
+    expect(reconcile(registry, found).failures.join("\n")).toContain("only one is allowed");
   });
 
   it("rejects a registry that is missing its budget log", () => {

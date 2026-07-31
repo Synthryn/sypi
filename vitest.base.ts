@@ -17,6 +17,20 @@ export const workspaceSourcePaths = {
   tuiIndex: fileURLToPath(new URL("./packages/tui/src/index.ts", import.meta.url)),
 } as const;
 
+export function workspaceSourceAliases(): Array<{ find: RegExp; replacement: string }> {
+  return [
+    { find: /^@synthryn\/sypi-ai$/, replacement: workspaceSourcePaths.aiIndex },
+    { find: /^@synthryn\/sypi-ai\/compat$/, replacement: workspaceSourcePaths.aiCompat },
+    { find: /^@synthryn\/sypi-ai\/oauth$/, replacement: workspaceSourcePaths.aiOAuth },
+    {
+      find: /^@synthryn\/sypi-ai\/providers\/(.+)$/,
+      replacement: `${workspaceSourcePaths.aiProviders}/$1.ts`,
+    },
+    { find: /^@synthryn\/sypi-agent-core$/, replacement: workspaceSourcePaths.agentIndex },
+    { find: /^@synthryn\/sypi-tui$/, replacement: workspaceSourcePaths.tuiIndex },
+  ];
+}
+
 export default defineConfig({
   test: {
     globals: true,
@@ -31,16 +45,6 @@ export default defineConfig({
     silent: "passed-only",
   },
   resolve: {
-    alias: [
-      { find: /^@synthryn\/sypi-ai$/, replacement: workspaceSourcePaths.aiIndex },
-      { find: /^@synthryn\/sypi-ai\/compat$/, replacement: workspaceSourcePaths.aiCompat },
-      { find: /^@synthryn\/sypi-ai\/oauth$/, replacement: workspaceSourcePaths.aiOAuth },
-      {
-        find: /^@synthryn\/sypi-ai\/providers\/(.+)$/,
-        replacement: `${workspaceSourcePaths.aiProviders}/$1.ts`,
-      },
-      { find: /^@synthryn\/sypi-agent-core$/, replacement: workspaceSourcePaths.agentIndex },
-      { find: /^@synthryn\/sypi-tui$/, replacement: workspaceSourcePaths.tuiIndex },
-    ],
+    alias: workspaceSourceAliases(),
   },
 });

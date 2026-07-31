@@ -14,7 +14,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const INHERITED = "packages/";
-const SOURCE_EXTENSIONS = [".ts", ".js", ".cjs", ".mjs"];
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".cjs", ".mjs"];
+const VM_IMPORT_PATTERN = /(?:from\s+|require\s*\(\s*)["'](?:node:)?vm["']/;
 
 function isTestFile(file: string): boolean {
   return file.endsWith(".test.ts") || /(^|\/)extensions\/[^/]+\/test\.ts$/.test(file);
@@ -50,6 +51,12 @@ function offenders(files: readonly string[], pattern: RegExp): string[] {
 }
 
 describe("security hygiene", () => {
+  it("scans TSX and JSX and catches spaced vm require calls", () => {
+    expect(SOURCE_EXTENSIONS).toContain(".tsx");
+    expect(SOURCE_EXTENSIONS).toContain(".jsx");
+    expect(VM_IMPORT_PATTERN.test('require ( "node:vm" )')).toBe(true);
+  });
+
   it("no eval() outside test files", () => {
     const bad = offenders(sourceFiles(), /\beval\(/);
     expect(bad, `eval() runs a string as code — find another way.\n\n${bad.join("\n")}`).toEqual(
@@ -66,7 +73,7 @@ describe("security hygiene", () => {
   });
 
   it("no node:vm outside test files", () => {
-    const bad = offenders(sourceFiles(), /(?:from\s+|require\()\s*["'](?:node:)?vm["']/);
+    const bad = offenders(sourceFiles(), VM_IMPORT_PATTERN);
     expect(
       bad,
       `node:vm executes untrusted code in-process — sandbox out-of-process instead (see sypi-sandbox).\n\n${bad.join("\n")}`,
