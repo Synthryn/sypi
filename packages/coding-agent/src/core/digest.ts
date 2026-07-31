@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { basename, join, resolve } from "node:path";
+import { join } from "node:path";
 import { readAtomicStateObject, updateAtomicStateObject } from "./atomic-state.ts";
 import { readProfileBlock, type EffectiveProfileOptions } from "./profile.ts";
+import { projectStateKey } from "./state-paths.ts";
 
 const DEFAULT_GIT_TIMEOUT_MS = 2_000;
 const DEFAULT_MAX_SHOWN = 10;
@@ -53,15 +53,8 @@ export function readDigestConfig(options: EffectiveProfileOptions): DigestConfig
 	};
 }
 
-function projectKey(cwd: string): string {
-	const path = resolve(cwd);
-	const name = basename(path) || "project";
-	const hash = createHash("sha256").update(path).digest("hex").slice(0, 8);
-	return `${name}-${hash}`;
-}
-
 export function digestStatePath(agentDir: string, cwd: string): string {
-	return join(agentDir, "digest", projectKey(cwd), "state.json");
+	return join(agentDir, "digest", projectStateKey(cwd), "state.json");
 }
 
 function decodeState(value: Record<string, unknown> | undefined): DigestState | undefined {

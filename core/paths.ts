@@ -3,10 +3,10 @@
  * state lives under `~/.sypi/`; the only in-repo path ever read
  * is the explicit `.sypi/` override.
  */
-import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, join, resolve } from "node:path";
+import { basename, delimiter, join } from "node:path";
+import { projectStateKey } from "../packages/coding-agent/src/core/state-paths.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -60,10 +60,7 @@ export function sypiHome(): string {
 }
 
 export function projectSlug(cwd: string): string {
-  const abs = resolve(cwd);
-  const hash = createHash("sha256").update(abs).digest("hex").slice(0, 8);
-  const name = basename(abs).replace(/[^a-zA-Z0-9._-]/g, "_");
-  return `${name}-${hash}`;
+  return projectStateKey(cwd);
 }
 
 /** Global state subdir, created on demand: `<home>/<sub>`. */
