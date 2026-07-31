@@ -4,7 +4,18 @@
  * subset of `npm run check` so a passing hook never contradicts CI.
  */
 import { execFileSync } from "node:child_process";
-import { accessSync, constants, readFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -19,6 +30,17 @@ const scripts =
   (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest).scripts ?? {};
 
 const hookSource = (name: string): string => readFileSync(join(ROOT, HOOKS_PATH, name), "utf8");
+
+function git(cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv): void {
+  execFileSync("git", ["-C", cwd, ...args], { env, stdio: "ignore" });
+}
+
+function writeHookBinary(root: string, name: string): void {
+  const path = join(root, "node_modules", ".bin", name);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, '#!/usr/bin/env sh\nprintf \'%s\\n\' "$PWD" >> "$HOOK_CWD"\n');
+  chmodSync(path, 0o755);
+}
 
 describe("git hooks", () => {
   it("installs itself on dependency install", () => {
@@ -56,6 +78,41 @@ describe("git hooks", () => {
         () => execFileSync("sh", ["-n", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" }),
         hook,
       ).not.toThrow();
+    }
+  });
+
+  it("runs the shared hook from the committing worktree", () => {
+    const sandbox = mkdtempSync(join(tmpdir(), "sypi-hook-worktree-"));
+    const primary = join(sandbox, "primary");
+    const worker = join(sandbox, "worker");
+    const hooks = join(sandbox, "hooks");
+    const captured = join(sandbox, "cwd.log");
+    try {
+      mkdirSync(primary);
+      git(primary, ["init"]);
+      git(primary, ["config", "user.email", "test@example.invalid"]);
+      git(primary, ["config", "user.name", "hook test"]);
+      writeFileSync(join(primary, "tracked.txt"), "base\n");
+      git(primary, ["add", "tracked.txt"]);
+      git(primary, ["commit", "-m", "base"]);
+
+      mkdirSync(hooks);
+      writeFileSync(join(hooks, "pre-commit"), hookSource("pre-commit"));
+      chmodSync(join(hooks, "pre-commit"), 0o755);
+      git(primary, ["config", "core.hooksPath", hooks]);
+      git(primary, ["worktree", "add", "-b", "worker", worker]);
+      writeHookBinary(worker, "oxlint");
+      writeHookBinary(worker, "oxfmt");
+      writeFileSync(join(worker, "worker.txt"), "worker\n");
+      git(worker, ["add", "worker.txt"]);
+      git(worker, ["commit", "-m", "worker"], { ...process.env, HOOK_CWD: captured });
+
+      expect(readFileSync(captured, "utf8").trim().split("\n")).toEqual([
+        realpathSync(worker),
+        realpathSync(worker),
+      ]);
+    } finally {
+      rmSync(sandbox, { recursive: true, force: true });
     }
   });
 });
