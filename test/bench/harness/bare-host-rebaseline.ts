@@ -63,7 +63,7 @@ function attempt(value: unknown, name: string): BareHostAttempt {
   const correct = parsed["correct"];
   const tokens = parsed["tokens"];
   if (typeof correct !== "boolean") fail(`${name}.correct must be boolean`);
-  if (!Number.isSafeInteger(tokens) || tokens < 0)
+  if (typeof tokens !== "number" || !Number.isSafeInteger(tokens) || tokens < 0)
     fail(`${name}.tokens must be non-negative integer`);
   return {
     correct,
@@ -75,9 +75,9 @@ function attempt(value: unknown, name: string): BareHostAttempt {
 /** Parse one owner-produced receipt without reading raw outputs or making network requests. */
 export function parseBareHostRebaselineReceipt(value: unknown): BareHostRebaselineReceipt {
   const parsed = record(value, "receipt");
-  const keys = Object.keys(parsed).toSorted();
+  const keys = Object.keys(parsed);
   const expected = ["model", "rawRunsSha256", "runId", "schema", "target", "tasks", "version"];
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
+  if (keys.length !== expected.length || expected.some((key) => !keys.includes(key))) {
     fail("must contain only required fields");
   }
   if (parsed["schema"] !== 1) fail("schema must be 1");
@@ -147,7 +147,9 @@ function main(arguments_: readonly string[]): number {
     );
     return 2;
   }
-  const receipt = parseBareHostRebaselineReceipt(JSON.parse(readFileSync(arguments_[0], "utf8")));
+  const receiptPath = arguments_[0];
+  if (receiptPath === undefined) return 2;
+  const receipt = parseBareHostRebaselineReceipt(JSON.parse(readFileSync(receiptPath, "utf8")));
   process.stdout.write(`${JSON.stringify(summarizeBareHostRebaseline(receipt))}\n`);
   return 0;
 }
