@@ -1,4 +1,4 @@
-import { symlink } from "node:fs/promises";
+import { realpath, symlink } from "node:fs/promises";
 import { applyPatch } from "diff";
 import { describe, expect, it } from "vitest";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";
@@ -60,6 +60,19 @@ class BlockingWriteExecutionEnv extends NodeExecutionEnv {
 		} else if (content === "second\n") {
 			this.secondWriteStarted = true;
 		}
+		return super.writeFile(path, content, abortSignal);
+	}
+}
+
+class RecordingWriteExecutionEnv extends NodeExecutionEnv {
+	readonly writePaths: string[] = [];
+
+	override async writeFile(
+		path: string,
+		content: string | Uint8Array,
+		abortSignal?: AbortSignal,
+	): Promise<Result<void, FileError>> {
+		this.writePaths.push(path);
 		return super.writeFile(path, content, abortSignal);
 	}
 }
@@ -252,6 +265,24 @@ describe("AgentHarness tools", () => {
 			expect(getOrThrow(await context.env.readTextFile("nested/dir/file.txt"))).toBe("hello");
 		});
 
+		it("writes through the canonical parent for a missing symlink target", async () => {
+			const env = new RecordingWriteExecutionEnv({ cwd: createTempDir() });
+			const context = { env };
+			getOrThrow(await env.createDir("actual"));
+			await symlink("actual", `${env.cwd}/link`);
+
+			await createWriteTool().execute(
+				"write-symlink",
+				{ path: "link/new.txt", content: "hello" },
+				undefined,
+				undefined,
+				context,
+			);
+
+			expect(env.writePaths.at(-1)).toBe(await realpath(`${env.cwd}/actual/new.txt`));
+			expect(getOrThrow(await env.readTextFile("actual/new.txt"))).toBe("hello");
+		});
+
 		it("keeps the mutation queue locked until an aborted write settles", async () => {
 			const env = new BlockingWriteExecutionEnv({ cwd: createTempDir() });
 			const tool = createWriteTool();
@@ -416,7 +447,8 @@ describe("AgentHarness tools", () => {
 		});
 
 		it("edits regular files through symlinks", async () => {
-			const context = createContext();
+			const env = new RecordingWriteExecutionEnv({ cwd: createTempDir() });
+			const context = { env };
 			getOrThrow(await context.env.writeFile("target.txt", "before\n"));
 			await symlink("target.txt", `${context.env.cwd}/link.txt`);
 
@@ -429,6 +461,7 @@ describe("AgentHarness tools", () => {
 			);
 
 			expect(getOrThrow(await context.env.readTextFile("target.txt"))).toBe("after\n");
+			expect(env.writePaths.at(-1)).toBe(await realpath(`${env.cwd}/target.txt`));
 		});
 
 		it("preserves BOM and CRLF line endings", async () => {

@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -126,6 +126,33 @@ describe("built-in edit and write tools", () => {
 
 		const content = await readFile(filePath, "utf8");
 		expect(content).toBe("ALPHA\nBETA\ngamma\n");
+	});
+
+	it("writes through the canonical target for a symlink alias", async () => {
+		const dir = await createTempDir();
+		const targetPath = join(dir, "target.txt");
+		const symlinkPath = join(dir, "alias.txt");
+		await writeFile(targetPath, "before\n", "utf8");
+		await symlink(targetPath, symlinkPath);
+		let writtenPath = "";
+		const editTool = createEditTool(dir, {
+			operations: {
+				access,
+				readFile: (path) => readFile(path),
+				writeFile: async (path, content) => {
+					writtenPath = path;
+					await writeFile(path, content, "utf8");
+				},
+			},
+		});
+
+		await editTool.execute("edit-symlink", {
+			path: symlinkPath,
+			edits: [{ oldText: "before", newText: "after" }],
+		});
+
+		expect(writtenPath).toBe(await realpath(targetPath));
+		expect(await readFile(targetPath, "utf8")).toBe("after\n");
 	});
 
 	it("shares the queue between edit and write", async () => {

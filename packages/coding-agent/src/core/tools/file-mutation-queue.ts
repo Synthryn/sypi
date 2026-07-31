@@ -34,8 +34,15 @@ export async function canonicalizeMutationPath(filePath: string): Promise<string
  * Serialize file mutation operations targeting the same file.
  * Operations for different files still run in parallel.
  */
-export async function withFileMutationQueue<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
-	return withFileMutationQueues([filePath], fn);
+export async function withFileMutationQueue<T>(
+	filePath: string,
+	fn: (canonicalPath: string) => Promise<T>,
+): Promise<T> {
+	return withFileMutationQueues([filePath], (canonicalPaths) => {
+		const canonicalPath = canonicalPaths[0];
+		if (canonicalPath === undefined) throw new Error("Mutation queue path is missing");
+		return fn(canonicalPath);
+	});
 }
 
 /**

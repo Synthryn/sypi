@@ -1,3 +1,4 @@
+import { basename, dirname, resolve } from "node:path";
 import type { ExecutionEnv } from "../types.ts";
 import { getOrThrow } from "../types.ts";
 
@@ -19,14 +20,26 @@ function getState(env: ExecutionEnv): MutationQueueState {
 
 async function getMutationQueueKey(env: ExecutionEnv, path: string): Promise<string> {
 	const absolutePath = getOrThrow(await env.absolutePath(path));
-	const canonicalPath = await env.canonicalPath(absolutePath);
-	if (canonicalPath.ok) return canonicalPath.value;
-	if (canonicalPath.error.code === "not_found" || canonicalPath.error.code === "not_supported") return absolutePath;
-	throw canonicalPath.error;
+	const missingSegments: string[] = [];
+	let candidate = absolutePath;
+	for (;;) {
+		const canonicalPath = await env.canonicalPath(candidate);
+		if (canonicalPath.ok) return resolve(canonicalPath.value, ...missingSegments.reverse());
+		if (canonicalPath.error.code === "not_supported") return absolutePath;
+		if (canonicalPath.error.code !== "not_found") throw canonicalPath.error;
+		const parent = dirname(candidate);
+		if (parent === candidate) return absolutePath;
+		missingSegments.push(basename(candidate));
+		candidate = parent;
+	}
 }
 
 /** Serialize file mutations targeting the same environment and canonical path. */
-export async function withFileMutationQueue<T>(env: ExecutionEnv, path: string, fn: () => Promise<T>): Promise<T> {
+export async function withFileMutationQueue<T>(
+	env: ExecutionEnv,
+	path: string,
+	fn: (canonicalPath: string) => Promise<T>,
+): Promise<T> {
 	const state = getState(env);
 	const registration = state.registration.then(async () => {
 		const key = await getMutationQueueKey(env, path);
@@ -48,7 +61,7 @@ export async function withFileMutationQueue<T>(env: ExecutionEnv, path: string, 
 	const { key, currentQueue, chainedQueue, releaseNext } = await registration;
 	await currentQueue;
 	try {
-		return await fn();
+		return await fn(key);
 	} finally {
 		releaseNext();
 		if (state.queues.get(key) === chainedQueue) state.queues.delete(key);

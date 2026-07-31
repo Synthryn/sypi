@@ -241,8 +241,8 @@ export function createWriteToolDefinition(
 			_ctx?,
 		) {
 			const absolutePath = resolveToCwd(path, cwd);
-			const dir = dirname(absolutePath);
-			return withFileMutationQueue(absolutePath, async () => {
+			return withFileMutationQueue(absolutePath, async (canonicalPath) => {
+				const dir = dirname(canonicalPath);
 				// Do not reject from an abort event listener here: that would release the
 				// mutation queue while an in-flight filesystem operation may still finish.
 				// Checking signal.aborted after each await observes the same aborts while
@@ -257,7 +257,7 @@ export function createWriteToolDefinition(
 				throwIfAborted();
 
 				// Write the file contents.
-				await ops.writeFile(absolutePath, content);
+				await ops.writeFile(canonicalPath, content);
 				throwIfAborted();
 
 				return {

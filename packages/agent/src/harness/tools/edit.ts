@@ -89,15 +89,15 @@ export function createEditTool<TContext extends ExecutionToolContext = Execution
 		async execute(_toolCallId, input, signal, _onUpdate, { env }) {
 			const { path, edits } = validateEditInput(input);
 			const absolutePath = await resolveToolPath(env, path, signal);
-			return withFileMutationQueue(env, absolutePath, async () => {
+			return withFileMutationQueue(env, absolutePath, async (canonicalPath) => {
 				if (signal?.aborted) throw new Error("Operation aborted");
-				const info = await env.fileInfo(absolutePath, signal);
+				const info = await env.fileInfo(canonicalPath, signal);
 				if (!info.ok) throw editAccessError(path, info.error);
 				if (info.value.kind !== "file" && info.value.kind !== "symlink") {
 					throw new Error(`Could not edit file: ${path}. Path is not a file.`);
 				}
 
-				const readResult = await env.readTextFile(absolutePath, signal);
+				const readResult = await env.readTextFile(canonicalPath, signal);
 				if (!readResult.ok) throw editAccessError(path, readResult.error);
 				if (signal?.aborted) throw new Error("Operation aborted");
 
@@ -108,7 +108,7 @@ export function createEditTool<TContext extends ExecutionToolContext = Execution
 				if (signal?.aborted) throw new Error("Operation aborted");
 
 				const finalContent = bom + restoreLineEndings(newContent, originalEnding);
-				const writeResult = await env.writeFile(absolutePath, finalContent, signal);
+				const writeResult = await env.writeFile(canonicalPath, finalContent, signal);
 				if (!writeResult.ok) throw editAccessError(path, writeResult.error);
 				if (signal?.aborted) throw new Error("Operation aborted");
 

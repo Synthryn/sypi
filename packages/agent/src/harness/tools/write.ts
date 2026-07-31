@@ -25,9 +25,9 @@ export function createWriteTool<TContext extends ExecutionToolContext = Executio
 		parameters: writeSchema,
 		async execute(_toolCallId, { path, content }, signal, _onUpdate, { env }) {
 			const absolutePath = await resolveToolPath(env, path, signal);
-			return withFileMutationQueue(env, absolutePath, async () => {
+			return withFileMutationQueue(env, absolutePath, async (canonicalPath) => {
 				if (signal?.aborted) throw new Error("Operation aborted");
-				getOrThrow(await env.writeFile(absolutePath, content, signal));
+				getOrThrow(await env.writeFile(canonicalPath, content, signal));
 				if (signal?.aborted) throw new Error("Operation aborted");
 				return {
 					content: [{ type: "text", text: `Successfully wrote ${content.length} bytes to ${path}` }],

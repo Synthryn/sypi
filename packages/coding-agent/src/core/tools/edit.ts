@@ -309,7 +309,7 @@ export function createEditToolDefinition(
 			const { path, edits } = validateEditInput(input);
 			const absolutePath = resolveToCwd(path, cwd);
 
-			return withFileMutationQueue(absolutePath, async () => {
+			return withFileMutationQueue(absolutePath, async (canonicalPath) => {
 				// Do not reject from an abort event listener here: that would release the
 				// mutation queue while an in-flight filesystem operation may still finish.
 				// Checking signal.aborted after each await observes the same aborts while
@@ -322,7 +322,7 @@ export function createEditToolDefinition(
 
 				// Check if file exists.
 				try {
-					await ops.access(absolutePath);
+					await ops.access(canonicalPath);
 				} catch (error: unknown) {
 					throwIfAborted();
 					const errorMessage =
@@ -332,7 +332,7 @@ export function createEditToolDefinition(
 				throwIfAborted();
 
 				// Read the file.
-				const buffer = await ops.readFile(absolutePath);
+				const buffer = await ops.readFile(canonicalPath);
 				const rawContent = buffer.toString("utf-8");
 				throwIfAborted();
 
@@ -344,7 +344,7 @@ export function createEditToolDefinition(
 				throwIfAborted();
 
 				const finalContent = bom + restoreLineEndings(newContent, originalEnding);
-				await ops.writeFile(absolutePath, finalContent);
+				await ops.writeFile(canonicalPath, finalContent);
 				throwIfAborted();
 
 				const diffResult = generateDiffString(baseContent, newContent);
