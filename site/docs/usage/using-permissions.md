@@ -1,29 +1,16 @@
-# Using Permissions
+# Using permissions
 
-For the engine itself — the ruleset model and the catastrophic floor — see
-[Permissions](../concepts/permissions.md).
+Run `/permissions` to inspect and change rules for the active profile. Rules
+can allow, deny, or ask before a model action runs. The interactive surface lets
+you review a rule before saving it; without an interactive UI, use the
+read-only status information to understand the active policy.
 
-## `/permissions`
+Choose a cautious posture when a repository is unfamiliar. A saved allowance
+should be as narrow as practical and reviewed when the task changes.
 
-An interactive view/edit surface for the active ruleset — no hand-editing
-needed. It lists the numbered rules and lets you add a rule (allow/deny ×
-command-glob / path-glob / tool-only), toggle a rule allow↔deny, remove a
-rule, or switch to another ruleset file. Every edit is a full-file rewrite
-(not an append), so rules can be removed or replaced. Without an interactive
-UI it falls back to a read-only numbered listing plus the file path.
+The temporary bypass command is for deliberate recovery only. It affects the
+current session and should be turned off as soon as the exceptional task is
+complete. It does not make extensions or untrusted project code safe.
 
-Secret files are deliberately **not** blocked here — masking is the redaction
-extension's domain; permissions passes them through rather than adding
-override friction.
-
-## `/fuckit`
-
-The deliberate escape hatch. While on, the **entire** gate — ruleset,
-semantic guard, and catastrophic floor — allows everything, no asks or
-denies. `/fuckit on` fires a plain-text warning notification; the state is
-strictly session-scoped (off by default every new session, never persisted)
-and shown as a warning indicator on the statusline.
-
-- `/fuckit` — show current state
-- `/fuckit on` — bypass everything (this session only)
-- `/fuckit off` — restore gating instantly
+See [Permissions](../concepts/permissions.md) for the approval model and safety
+limits.

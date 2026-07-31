@@ -1,21 +1,16 @@
-# MCP Servers
+# MCP servers
 
-Pi has no native MCP support; `sypi-mcp` is sypi's generic client. It
-connects to the servers listed under `profile.mcp` in the active profile and
-surfaces them through one `mcp` tool: `op:list` names every connected
-server's tools, `op:schema` fetches one tool's input schema on demand, and
-`op:call` invokes it. Tool schemas never sit in the request prefix, and with
-no server configured nothing registers at all — MCP off costs zero prefix
-tokens. Selection is profile-gated: a server absent from the active profile,
-`enabled: false`, or restricted by a `profiles: [...]` allowlist surfaces
-nothing.
+MCP servers add tools from local programs or remote services. Configure the
+servers you trust in the active profile, then use `/mcp` to see connection
+status and available tools.
 
-```text
-/mcp   # reports active connections (with tool counts), inactive servers (with why:
-       # disabled / gated to other profiles / malformed config), failed-to-start servers
-       # with their error, or - if nothing is configured - the profile.mcp shape to add one
-```
+With no configured server, MCP adds no tools. A profile can disable a server or
+limit it to selected profiles, so changing profiles changes which integrations
+are available.
 
-Servers connect on session start; switching profiles triggers a clean
-reload. Both local (stdio) and remote (streamable-http) transports are
-supported.
+Use `/mcp` to inspect connected, disabled, and failed servers. Read a server's
+requirements before enabling it: an MCP server is separate executable code and
+may access credentials, files, or network services available to your account.
+
+Keep connection details and secrets out of repositories. Use profile
+configuration and the configured credential storage instead.
