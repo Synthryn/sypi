@@ -126,6 +126,7 @@ import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 import {
 	boundToolResultDetails,
 	boundToolResultText,
+	condenseOversizedToolResult,
 	condenseToolResult,
 	createToolResultSessionLedger,
 	estimateToolResultTokens,
@@ -634,7 +635,8 @@ export class AgentSession {
 		const condensation =
 			condensationText === undefined
 				? undefined
-				: condenseToolResult(input.toolName, condensationText, input.isError, limits);
+				: condenseToolResult(input.toolName, condensationText, input.isError, limits) ??
+					condenseOversizedToolResult(input.toolName, condensationText);
 		let condensationChanged = false;
 		const policyContent: readonly (TextContent | ImageContent)[] = (() => {
 			if (condensation === undefined || condensationText === undefined) return input.content;

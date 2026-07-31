@@ -172,6 +172,55 @@ export function condenseToolResult(
 	};
 }
 
+const OVERSIZED_TOOL_RESULT_TOKENS = 1500;
+const OVERSIZED_TOOL_RESULT_CHARS = OVERSIZED_TOOL_RESULT_TOKENS * 4;
+const OVERSIZED_HEAD_LINES = 40;
+const OVERSIZED_TAIL_LINES = 20;
+const OVERSIZED_ERROR_LINES = 20;
+const ERROR_LINE = /\b(error|errors|failed|failure|exception|panic|fatal|warning)\b/i;
+
+function middleOutToolResult(text: string, maxChars: number): string {
+	if (text.length <= maxChars) return text;
+	const head = Math.ceil(maxChars / 2);
+	const tail = maxChars - head;
+	return `${text.slice(0, head)}\n… ${text.length - maxChars} chars elided …\n${text.slice(text.length - tail)}`;
+}
+
+/**
+ * Condense an oversized non-read result to its head, signal-bearing middle
+ * lines, and tail. This is the final generic fallback after specialised rules.
+ */
+export function condenseOversizedToolResult(
+	toolName: string,
+	text: string,
+): ToolResultCondensation | undefined {
+	if (toolName === "read" || estimateToolResultTokens(text) <= OVERSIZED_TOOL_RESULT_TOKENS) {
+		return undefined;
+	}
+	const lines = text.split("\n");
+	if (lines.length > OVERSIZED_HEAD_LINES + OVERSIZED_TAIL_LINES + 5) {
+		const head = lines.slice(0, OVERSIZED_HEAD_LINES);
+		const tail = lines.slice(lines.length - OVERSIZED_TAIL_LINES);
+		const middle = lines.slice(OVERSIZED_HEAD_LINES, lines.length - OVERSIZED_TAIL_LINES);
+		const errors = middle.filter((line) => ERROR_LINE.test(line)).slice(0, OVERSIZED_ERROR_LINES);
+		const elided = middle.length - errors.length;
+		const parts = [head.join("\n")];
+		if (errors.length > 0) {
+			parts.push(`… error/warning lines from the elided region …\n${errors.join("\n")}`);
+		}
+		parts.push(`… ${elided} lines elided …`);
+		parts.push(tail.join("\n"));
+		return {
+			text: parts.join("\n"),
+			lossy: true,
+			notes: [`${elided} of ${lines.length} lines elided`],
+		};
+	}
+	const condensed = middleOutToolResult(text, OVERSIZED_TOOL_RESULT_CHARS);
+	if (condensed === text) return undefined;
+	return { text: condensed, lossy: true, notes: ["oversized output truncated"] };
+}
+
 const ESCAPE = String.fromCharCode(0x1b);
 const BELL = String.fromCharCode(0x07);
 const CARRIAGE_RETURN = String.fromCharCode(0x0d);

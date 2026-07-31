@@ -90,12 +90,12 @@ Options:
   -na, --no-approve Ignore project-local files for this command
 
 Examples:
-  ${APP_NAME} install npm:@foo/bar
-  ${APP_NAME} install git:github.com/user/repo
-  ${APP_NAME} install git:git@github.com:user/repo
-  ${APP_NAME} install https://github.com/user/repo
-  ${APP_NAME} install ssh://git@github.com/user/repo
-  ${APP_NAME} install ./local/path
+  ${APP_NAME} install npm:@foo/bar --accept-requirements
+  ${APP_NAME} install git:github.com/user/repo --accept-requirements
+  ${APP_NAME} install git:git@github.com:user/repo --accept-requirements
+  ${APP_NAME} install https://github.com/user/repo --accept-requirements
+  ${APP_NAME} install ssh://git@github.com/user/repo --accept-requirements
+  ${APP_NAME} install ./local/path --accept-requirements
 `);
 			return;
 
@@ -571,6 +571,13 @@ export async function handlePackageCommand(
 		console.error(chalk.dim(`Usage: ${getPackageCommandUsage(options.command)}`));
 		process.exitCode = 1;
 		return true;
+	}
+	if (options.command === "install") {
+		console.error(
+			chalk.yellow(
+				`No catalog metadata is available for ${source}, so its external requirements are unknown. It will run with your user privileges.`,
+			),
+		);
 	}
 	if (options.command === "install" && !options.acceptRequirements) {
 		console.error(

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
-import type { ResolvedPaths } from "../src/core/package-manager.ts";
+import { DefaultPackageManager, type ResolvedPaths } from "../src/core/package-manager.ts";
 import { InMemorySettingsStorage, SettingsManager } from "../src/core/settings-manager.ts";
 import { ProjectTrustStore } from "../src/core/trust-manager.ts";
 import { main } from "../src/main.ts";
@@ -328,18 +328,40 @@ describe("package commands", () => {
 
 	it("requires independent acceptance before an optional install writes state", async () => {
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const installSpy = vi.spyOn(DefaultPackageManager.prototype, "installAndPersist");
 
 		try {
 			await expect(main(["install", "--approve", packageDir])).resolves.toBeUndefined();
 
-			expect(errorSpy).toHaveBeenCalledWith(
-				expect.stringContaining("--accept-requirements"),
-			);
+			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+			expect(stderr).toContain("external requirements are unknown");
+			expect(stderr).toContain("run with your user privileges");
+			expect(stderr).toContain("--accept-requirements");
+			expect(installSpy).not.toHaveBeenCalled();
 			expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
 			expect(process.exitCode).toBe(1);
 		} finally {
 			errorSpy.mockRestore();
 		}
+	});
+
+	it("discloses direct-source requirements before an accepted installer call", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const installSpy = vi
+			.spyOn(DefaultPackageManager.prototype, "installAndPersist")
+			.mockResolvedValue(undefined);
+
+		await expect(main(["install", "--accept-requirements", packageDir])).resolves.toBeUndefined();
+
+		const disclosureCall = errorSpy.mock.calls.findIndex(([message]) =>
+			String(message).includes("external requirements are unknown"),
+		);
+		expect(disclosureCall).toBeGreaterThanOrEqual(0);
+		expect(errorSpy.mock.invocationCallOrder[disclosureCall]).toBeLessThan(
+			installSpy.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+		);
+		expect(errorSpy.mock.calls[disclosureCall]?.[0]).toEqual(expect.stringContaining("user privileges"));
+		expect(installSpy).toHaveBeenCalledOnce();
 	});
 
 	it("allows local package install to initialize fresh project settings", async () => {

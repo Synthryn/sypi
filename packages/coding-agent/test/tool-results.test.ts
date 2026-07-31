@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	boundToolResultText,
 	boundToolResultDetails,
+	condenseOversizedToolResult,
 	condenseToolResult,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
@@ -125,6 +126,19 @@ describe("tool-result condensation", () => {
 		const note = toolResultTruncationNote("a\nb\nc", "a", ["2 lines elided"], "/tmp/result.txt");
 		expect(note).toContain("kept 1 of 3 lines");
 		expect(note).toContain("full output: /tmp/result.txt");
+	});
+
+	it("keeps head, tail, and failure signals for oversized non-read output", () => {
+		const text = Array.from({ length: 800 }, (_unused, index) =>
+			index === 400 ? "fatal: useful signal" : `line ${index} ${"x".repeat(16)}`,
+		).join("\n");
+		const result = condenseOversizedToolResult("bash", text);
+		expect(result).toMatchObject({ lossy: true });
+		expect(result?.text).toContain("line 0");
+		expect(result?.text).toContain("fatal: useful signal");
+		expect(result?.text).toContain("line 799");
+		expect(result?.notes).toEqual(["739 of 800 lines elided"]);
+		expect(condenseOversizedToolResult("read", text)).toBeUndefined();
 	});
 });
 
