@@ -22,8 +22,10 @@ import {
 	GATE_CLASS_CONTRACT,
 	registerAuthorityDecider,
 	resetToolAuthority,
+	runWithToolAuthority,
 	setAuthorityBypass,
 	setSessionPosture,
+	ToolAuthority,
 } from "../src/core/tool-authority.ts";
 
 describe("tool-call authority", () => {
@@ -100,6 +102,39 @@ describe("tool-call authority", () => {
 	it("authorizes with no decider registered, and still records the decision", async () => {
 		expect(await authorizeToolCall(request("bash", { command: "ls" }))).toEqual({ authorized: true });
 		expect(gateRecords().map((r) => [r.tool, r.verdict, r.detail])).toEqual([["bash", "allow", "ls"]]);
+	});
+
+	it("isolates parallel session deciders and rejection ledgers", async () => {
+		const rejecting = new ToolAuthority();
+		const allowing = new ToolAuthority();
+		let rejectingCalls = 0;
+
+		await Promise.all([
+			runWithToolAuthority(rejecting, async () => {
+				registerAuthorityDecider({
+					name: "session-policy",
+					decide: async () => {
+						rejectingCalls += 1;
+						return { outcome: "reject", gate: "security", reason: "blocked here" };
+					},
+				});
+				expect(await authorizeToolCall(request("bash", { command: "pwd" }))).toEqual({
+					authorized: false,
+					reason: "blocked here",
+				});
+			}),
+			runWithToolAuthority(allowing, async () => {
+				expect(await authorizeToolCall(request("bash", { command: "pwd" }))).toEqual({ authorized: true });
+			}),
+		]);
+
+		await runWithToolAuthority(rejecting, async () => {
+			expect(await authorizeToolCall(request("bash", { command: "pwd" }))).toEqual({
+				authorized: false,
+				reason: "blocked here",
+			});
+		});
+		expect(rejectingCalls).toBe(1);
 	});
 
 	it("declares each class contract in code rather than leaving it to a decider", () => {

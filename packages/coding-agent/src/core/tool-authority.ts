@@ -18,6 +18,7 @@
  *   the model asking again gets the same answer rather than another chance at a prompt.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
 
 /**
@@ -139,37 +140,6 @@ interface LedgerEntry {
 	readonly reason: string;
 }
 
-const deciders: AuthorityDecider[] = [];
-/** Rejections seen this session, keyed by tool plus arguments. Cleared on session start. */
-const ledger = new Map<string, LedgerEntry>();
-let bypass = false;
-let ceiling: AuthorityCeiling | undefined;
-
-/**
- * Register a policy source. Order is registration order and the first rejection wins; the ceiling
- * check runs before all of them, so nothing registered here can precede it. Registering a name
- * twice replaces the first, so an extension reload re-registers rather than stacking.
- */
-export function registerAuthorityDecider(decider: AuthorityDecider): void {
-	const existing = deciders.findIndex((d) => d.name === decider.name);
-	if (existing === -1) deciders.push(decider);
-	else deciders[existing] = decider;
-}
-
-/** Drop all registered deciders and session state. Extension reload and tests. */
-export function resetToolAuthority(): void {
-	deciders.length = 0;
-	ledger.clear();
-	bypass = false;
-	ceiling = undefined;
-}
-
-/** Clear session-scoped state without dropping deciders. Called on session start. */
-export function resetAuthoritySession(): void {
-	ledger.clear();
-	bypass = false;
-}
-
 function parseCeiling(raw: string): AuthorityCeiling | undefined {
 	let parsed: unknown;
 	try {
@@ -188,79 +158,174 @@ function parseCeiling(raw: string): AuthorityCeiling | undefined {
 	};
 }
 
-/**
- * The ceiling in force. A malformed or absent grant in a subagent resolves to the least authority,
- * never to the parent's.
- */
-export function authorityCeiling(): AuthorityCeiling {
-	if (ceiling !== undefined) return ceiling;
-	const raw = process.env[AUTHORITY_CEILING_ENV];
-	const declared = raw === undefined || raw === "" ? undefined : parseCeiling(raw);
-	if (declared !== undefined) {
-		ceiling = declared;
-	} else {
-		ceiling = process.env[SUBAGENT_ENV] === "1" ? UNDECLARED_CHILD_CEILING : OWNER_CEILING;
+interface AuthorityState {
+	readonly deciders: AuthorityDecider[];
+	readonly ledger: Map<string, LedgerEntry>;
+	bypass: boolean;
+	ceiling: AuthorityCeiling | undefined;
+	sessionPosture: string;
+}
+
+const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
+
+function stateOf(authority: ToolAuthority): AuthorityState {
+	const state = authorityStates.get(authority);
+	if (state === undefined) throw new Error("tool authority is not initialized");
+	return state;
+}
+
+/** Session-owned tool authority. Deciders and mutable decisions never cross instances. */
+export class ToolAuthority {
+	constructor() {
+		authorityStates.set(this, {
+			deciders: [],
+			ledger: new Map(),
+			bypass: false,
+			ceiling: undefined,
+			sessionPosture: "suggest",
+		});
 	}
-	return ceiling;
+
+	registerDecider(decider: AuthorityDecider): void {
+		const deciders = stateOf(this).deciders;
+		const existing = deciders.findIndex((candidate) => candidate.name === decider.name);
+		if (existing === -1) deciders.push(decider);
+		else deciders[existing] = decider;
+	}
+
+	reset(): void {
+		const state = stateOf(this);
+		state.deciders.length = 0;
+		state.ledger.clear();
+		state.bypass = false;
+		state.ceiling = undefined;
+		state.sessionPosture = "suggest";
+	}
+
+	resetSession(): void {
+		const state = stateOf(this);
+		state.ledger.clear();
+		state.bypass = false;
+		state.sessionPosture = "suggest";
+	}
+
+	ceiling(): AuthorityCeiling {
+		const state = stateOf(this);
+		if (state.ceiling !== undefined) return state.ceiling;
+		const raw = process.env[AUTHORITY_CEILING_ENV];
+		const declared = raw === undefined || raw === "" ? undefined : parseCeiling(raw);
+		state.ceiling = declared ?? (process.env[SUBAGENT_ENV] === "1" ? UNDECLARED_CHILD_CEILING : OWNER_CEILING);
+		return state.ceiling;
+	}
+
+	clampPosture(local: string): string {
+		const limit = POSTURE_ORDER.indexOf(this.ceiling().posture);
+		const wanted = POSTURE_ORDER.indexOf(local);
+		if (limit === -1 || wanted === -1) return local;
+		return wanted <= limit ? local : POSTURE_ORDER[limit]!;
+	}
+
+	setSessionPosture(posture: string): void {
+		if (POSTURE_ORDER.includes(posture)) stateOf(this).sessionPosture = posture;
+	}
+
+	currentSessionPosture(): string {
+		return stateOf(this).sessionPosture;
+	}
+
+	childCeiling(tools?: readonly string[]): string {
+		const current = this.ceiling();
+		const granted: AuthorityCeiling = {
+			bypassAllowed: false,
+			posture: this.clampPosture(this.currentSessionPosture()),
+			...(tools === undefined
+				? current.tools === undefined
+					? {}
+					: { tools: current.tools }
+				: { tools: current.tools === undefined ? tools : tools.filter((tool) => current.tools?.includes(tool)) }),
+		};
+		return JSON.stringify(granted);
+	}
+
+	setBypass(on: boolean): boolean {
+		if (on && !this.ceiling().bypassAllowed) return false;
+		const state = stateOf(this);
+		const from = state.bypass;
+		state.bypass = on;
+		if (from !== state.bypass) auditPostureChange("bypass", String(from), String(state.bypass));
+		return true;
+	}
+
+	isBypassed(): boolean {
+		return stateOf(this).bypass;
+	}
+
+	clearLedger(reason: string): void {
+		const ledger = stateOf(this).ledger;
+		if (ledger.size === 0) return;
+		const cleared = ledger.size;
+		ledger.clear();
+		auditPostureChange("ledger", `${cleared} recorded`, `cleared: ${reason}`);
+	}
+
+	authorize(request: AuthorityRequest): Promise<AuthorityDecision> {
+		return authorizeWith(this, request);
+	}
 }
 
-/** Clamp a locally-configured posture to the ceiling. Never raises. */
+const authorityContext = new AsyncLocalStorage<ToolAuthority>();
+const fallbackAuthority = new ToolAuthority();
+
+/** Bind compatibility facade calls to one session without a process-global current pointer. */
+export function runWithToolAuthority<T>(authority: ToolAuthority, operation: () => T): T {
+	return authorityContext.run(authority, operation);
+}
+
+function activeAuthority(): ToolAuthority {
+	return authorityContext.getStore() ?? fallbackAuthority;
+}
+
+/** Register a policy source on the authority of the loading or running session. */
+export function registerAuthorityDecider(decider: AuthorityDecider): void {
+	activeAuthority().registerDecider(decider);
+}
+
+/** Drop registered deciders and state from the active authority. Tests and runtime replacement. */
+export function resetToolAuthority(): void {
+	activeAuthority().reset();
+}
+
+/** Clear session-scoped decisions without dropping deciders. */
+export function resetAuthoritySession(): void {
+	activeAuthority().resetSession();
+}
+
+export function authorityCeiling(): AuthorityCeiling {
+	return activeAuthority().ceiling();
+}
+
 export function clampPosture(local: string): string {
-	const limit = POSTURE_ORDER.indexOf(authorityCeiling().posture);
-	const wanted = POSTURE_ORDER.indexOf(local);
-	if (limit === -1 || wanted === -1) return local;
-	return wanted <= limit ? local : POSTURE_ORDER[limit]!;
+	return activeAuthority().clampPosture(local);
 }
-
-/**
- * The posture the policy source resolved for this session. Published rather than read, because the
- * profile that carries it is the policy layer's to interpret and core does not parse it.
- */
-let sessionPosture = "suggest";
 
 export function setSessionPosture(posture: string): void {
-	if (POSTURE_ORDER.includes(posture)) sessionPosture = posture;
+	activeAuthority().setSessionPosture(posture);
 }
 
 export function currentSessionPosture(): string {
-	return sessionPosture;
+	return activeAuthority().currentSessionPosture();
 }
 
-/**
- * Serialize the ceiling a child may hold, in JSON for {@link AUTHORITY_CEILING_ENV}. Every field is
- * this process's own and already clamped, and the bypass is never passed down, so a subagent cannot
- * end up holding authority the session that spawned it does not have.
- */
 export function childCeiling(tools?: readonly string[]): string {
-	const current = authorityCeiling();
-	const granted: AuthorityCeiling = {
-		bypassAllowed: false,
-		posture: clampPosture(sessionPosture),
-		// Intersect rather than replace: a parent already under a tool ceiling cannot widen it for a
-		// child by naming tools it does not itself hold.
-		...(tools === undefined
-			? current.tools === undefined
-				? {}
-				: { tools: current.tools }
-			: { tools: current.tools === undefined ? tools : tools.filter((t) => current.tools?.includes(t)) }),
-	};
-	return JSON.stringify(granted);
+	return activeAuthority().childCeiling(tools);
 }
 
-/**
- * Stand the deciders down for this session, if the ceiling allows it. The ceiling check and the
- * audit record are not part of what stands down.
- */
 export function setAuthorityBypass(on: boolean): boolean {
-	if (on && !authorityCeiling().bypassAllowed) return false;
-	const from = bypass;
-	bypass = on;
-	if (from !== bypass) auditPostureChange("bypass", String(from), String(bypass));
-	return true;
+	return activeAuthority().setBypass(on);
 }
 
 export function authorityBypassed(): boolean {
-	return bypass;
+	return activeAuthority().isBypassed();
 }
 
 /** Record a policy-layer posture change so the log shows what authority was in force and when. */
@@ -268,15 +333,8 @@ export function recordPostureChange(change: string, from: string, to: string): v
 	auditPostureChange(change, from, to);
 }
 
-/**
- * Forget recorded rejections. Only a deliberate human act calls this - the user changing their own
- * policy. The model has no path to it, which is what keeps a rejection stable under retry.
- */
 export function clearAuthorityLedger(reason: string): void {
-	if (ledger.size === 0) return;
-	const cleared = ledger.size;
-	ledger.clear();
-	auditPostureChange("ledger", `${cleared} recorded`, `cleared: ${reason}`);
+	activeAuthority().clearLedger(reason);
 }
 
 function stableStringify(value: unknown): string {
@@ -309,8 +367,8 @@ function rejectionText(reason: string, remedy: string | undefined): string {
  * Deny with the ceiling's own voice. A subagent asking for a tool its parent did not grant is not a
  * policy question, so no decider is consulted and no prompt can widen it.
  */
-function ceilingRejection(request: AuthorityRequest): AuthorityVerdict | undefined {
-	const tools = authorityCeiling().tools;
+function ceilingRejection(authority: ToolAuthority, request: AuthorityRequest): AuthorityVerdict | undefined {
+	const tools = authority.ceiling().tools;
 	if (tools === undefined || tools.includes(request.tool)) return undefined;
 	return {
 		outcome: "reject",
@@ -324,36 +382,37 @@ function ceilingRejection(request: AuthorityRequest): AuthorityVerdict | undefin
  * Authorize one tool call. Called by the agent loop after the `tool_call` chain, on the arguments
  * that will execute.
  */
-export async function authorizeToolCall(request: AuthorityRequest): Promise<AuthorityDecision> {
+async function authorizeWith(authority: ToolAuthority, request: AuthorityRequest): Promise<AuthorityDecision> {
+	const state = stateOf(authority);
 	const detail = auditDetail(request.args);
 
-	const ceilingVerdict = ceilingRejection(request);
+	const ceilingVerdict = ceilingRejection(authority, request);
 	if (ceilingVerdict !== undefined && ceilingVerdict.outcome === "reject") {
 		const text = rejectionText(ceilingVerdict.reason, ceilingVerdict.remedy);
 		auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "security", decider: "ceiling", detail, reason: text });
 		return { authorized: false, reason: text };
 	}
 
-	if (bypass) {
+	if (state.bypass) {
 		auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "bypass", decider: "session", detail });
 		return { authorized: true };
 	}
 
 	const key = ledgerKey(request);
-	const recorded = ledger.get(key);
+	const recorded = state.ledger.get(key);
 	if (recorded !== undefined) {
 		if (GATE_CLASS_CONTRACT[recorded.gate].retryStable) {
 			auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "replay", gate: recorded.gate, decider: recorded.decider, detail, reason: recorded.reason });
 			return { authorized: false, reason: recorded.reason };
 		}
 		if (GATE_CLASS_CONTRACT[recorded.gate].advisoryAfterRejection) {
-			ledger.delete(key);
+			state.ledger.delete(key);
 			auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "override", gate: recorded.gate, decider: recorded.decider, detail, reason: recorded.reason });
 			return { authorized: true };
 		}
 	}
 
-	for (const decider of deciders) {
+	for (const decider of state.deciders) {
 		let verdict: AuthorityVerdict;
 		try {
 			verdict = await decider.decide(request);
@@ -362,14 +421,14 @@ export async function authorizeToolCall(request: AuthorityRequest): Promise<Auth
 			// policy source is visible rather than silently permissive.
 			const message = error instanceof Error ? error.message : String(error);
 			const text = `sypi authority: the "${decider.name}" policy source failed - ${message}. Tell the user; the call was not run.`;
-			ledger.set(key, { gate: "correctness", decider: decider.name, reason: text });
+			state.ledger.set(key, { gate: "correctness", decider: decider.name, reason: text });
 			auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "correctness", decider: decider.name, detail, reason: text });
 			return { authorized: false, reason: text };
 		}
 		if (verdict.outcome === "allow") continue;
 		const text = rejectionText(verdict.reason, verdict.remedy);
 		if (verdict.gate !== "security" || verdict.transient !== true) {
-			ledger.set(key, { gate: verdict.gate, decider: decider.name, reason: text });
+			state.ledger.set(key, { gate: verdict.gate, decider: decider.name, reason: text });
 		}
 		auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: verdict.gate, decider: decider.name, detail, reason: text });
 		return { authorized: false, reason: text };
@@ -377,4 +436,8 @@ export async function authorizeToolCall(request: AuthorityRequest): Promise<Auth
 
 	auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "allow", detail });
 	return { authorized: true };
+}
+
+export function authorizeToolCall(request: AuthorityRequest): Promise<AuthorityDecision> {
+	return activeAuthority().authorize(request);
 }
