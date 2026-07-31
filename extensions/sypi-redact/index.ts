@@ -5,13 +5,8 @@
  *  1. tool_result — mask secret-shaped values in Read/cat output with core's
  *     deterministic shape-preserving fakes. The model sees structure
  *     (which keys exist) but never a real literal (one-way).
- *  2. A session-only fake→real map is accumulated. It is NEVER
- *     persisted and NEVER placed in model context — no reveal tool exists.
- *  3. tool_call on bash — (a) load real KEY=VALUE pairs from the project's
- *     .env into the command's env so `$GOOGLE_API_KEY` resolves to the REAL
- *     key at exec time; (b) swap any pasted fake literal back to its
- *     real value at exec time only (the guardrail), so a curl works whether
- *     the model used `$VAR` or accidentally pasted the fake.
+ *  2. The built-in bash tool loads trusted dotenv values and maps matching
+ *     markers to environment references only after authorization.
  *
  * Permissions passes secret files through to us; we own the masking.
  */
@@ -20,33 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { sypiHome } from "../../core/paths.ts";
-import { entropy, isSecretFile, maskContent, maskValue, parseDotenv } from "../../core/secrets.ts";
-
-/** The session-only fake→real map. Never persisted, never shown to the model. */
-export class SecretVault {
-  private readonly fakeToReal = new Map<string, string>();
-
-  ingest(map: Map<string, string>): void {
-    for (const [fake, real] of map) this.fakeToReal.set(fake, real);
-  }
-
-  get size(): number {
-    return this.fakeToReal.size;
-  }
-
-  /** Swap any known fake literal back to its real value. Longest-first so a
-   *  fake that is a substring of another cannot mask the longer swap. */
-  deswap(text: string): string {
-    let out = text;
-    const fakes = [...this.fakeToReal.keys()].toSorted((a, b) => b.length - a.length);
-    for (const fake of fakes) {
-      if (out.includes(fake)) {
-        out = out.split(fake).join(this.fakeToReal.get(fake) ?? fake);
-      }
-    }
-    return out;
-  }
-}
+import { entropy, isSecretFile, maskContent, maskValue } from "../../core/secrets.ts";
 
 function pathFromInput(input: unknown): string | undefined {
   if (typeof input !== "object" || input === null) return undefined;
@@ -311,39 +280,13 @@ function redactBlocks(content: unknown, memory: SecretMemory, allow: Allowlist):
   return { content: out, map, hadText };
 }
 
-export function loadProjectEnv(cwd: string): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const name of [".env", ".env.local"]) {
-    const path = join(cwd, name);
-    if (existsSync(path)) {
-      try {
-        Object.assign(env, parseDotenv(readFileSync(path, "utf8")));
-      } catch {
-        // unreadable dotenv — skip
-      }
-    }
-  }
-  return env;
-}
-
 interface ToolResultEvent {
   toolName: string;
   input: unknown;
   content: unknown;
 }
 
-interface BashCallEvent {
-  toolName: string;
-  input: Record<string, unknown>;
-}
-
-interface RedactContext {
-  readonly cwd: string;
-  isProjectTrusted(): boolean;
-}
-
 export default function (pi: ExtensionAPI): void {
-  const vault = new SecretVault();
   const memory = new SecretMemory();
   // Allowlist is read once, lazily, so a config file written after load (or at
   // session start) is still picked up on the first tool_result.
@@ -361,40 +304,10 @@ export default function (pi: ExtensionAPI): void {
     // appears in the content (layered detection).
     const isSecretPath = path !== undefined && isSecretFile(path);
     if (map.size === 0 && !isSecretPath) return undefined;
-    vault.ingest(map);
     return { content };
   });
 
   // Note: manual `!cat .env` output goes to the user's own terminal, not the
   // model's context, and the user explicitly asked to see it — so it is left
   // unmasked on purpose. Only model-visible tool_result output is masked.
-
-  // 2. At bash exec time: inject real env + de-swap fake literals to real.
-  pi.on("tool_call", async (event, ctx) => {
-    const typed = event as unknown as BashCallEvent;
-    if (typed.toolName !== "bash") return undefined;
-    const command = typed.input["command"];
-    if (typeof command !== "string") return undefined;
-
-    const context = ctx as RedactContext;
-
-    // (a) real .env → command env so `$VAR` resolves to the real key.
-    const realEnv = context.isProjectTrusted() ? loadProjectEnv(context.cwd) : {};
-    if (Object.keys(realEnv).length > 0) {
-      const existing = typed.input["env"];
-      typed.input["env"] = {
-        ...(typeof existing === "object" && existing !== null
-          ? (existing as Record<string, string>)
-          : {}),
-        ...realEnv,
-      };
-    }
-
-    // (b) guardrail: swap any pasted fake literal back to the real value.
-    if (vault.size > 0) {
-      const swapped = vault.deswap(command);
-      if (swapped !== command) typed.input["command"] = swapped;
-    }
-    return undefined;
-  });
 }

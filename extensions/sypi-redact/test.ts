@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { Allowlist, loadProjectEnv, SecretMemory, SecretVault } from "./index.ts";
+import extension, { Allowlist, SecretMemory } from "./index.ts";
 
 const ENV_FIXTURE = [
   "# secrets",
@@ -39,7 +39,7 @@ describe("sypi-redact", () => {
     expect(text).toMatch(/DB_PASSWORD=\[redacted:[^\]]+\]/);
   });
 
-  it("wraps masked values in a [redacted:…] marker and de-swaps the marker at exec time", async () => {
+  it("wraps masked values in a [redacted:…] marker", async () => {
     const masked = await h.emitToolResult({
       toolName: "read",
       toolCallId: "t1",
@@ -50,12 +50,6 @@ describe("sypi-redact", () => {
     // The visible value is a synthetic marker, not the bare fake or the real key.
     expect(marker).toMatch(/^\[redacted:[^\]]+\]$/);
     expect(marker).not.toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
-
-    // The model can only paste the marker; the exec-time swap restores the real.
-    const input: Record<string, unknown> = { command: `curl -H "Bearer ${marker}" x` };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input });
-    expect(input["command"]).toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
-    expect(input["command"]).not.toContain(marker);
   });
 
   it("same real value masks to the same fake (deterministic)", async () => {
@@ -76,42 +70,7 @@ describe("sypi-redact", () => {
     expect(fake1).toBe(fake2);
   });
 
-  it("injects the REAL .env into the bash exec env so $VAR resolves real", async () => {
-    const input: Record<string, unknown> = { command: 'curl -H "Bearer $GOOGLE_API_KEY" x' };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
-    const env = input["env"] as Record<string, string>;
-    expect(env["GOOGLE_API_KEY"]).toBe("AIzaSyA1234567890abcdefghijklmnopqrstu");
-    expect(env["DB_PASSWORD"]).toBe("hunter2hunter2secret");
-    // the model-visible command is untouched (still references $VAR)
-    expect(input["command"]).toContain("$GOOGLE_API_KEY");
-  });
-
-  it("does not inject dotenv values from an untrusted project", async () => {
-    h.projectTrusted = false;
-    const input: Record<string, unknown> = { command: 'curl -H "Bearer $GOOGLE_API_KEY" x' };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
-    expect(input["env"]).toBeUndefined();
-  });
-
-  it("swaps a pasted fake literal back to the real value at exec time only", async () => {
-    // First the model 'sees' the masked value...
-    const masked = await h.emitToolResult({
-      toolName: "read",
-      toolCallId: "t1",
-      input: { path: join(h.cwd, ".env") },
-      content: [{ type: "text", text: "GOOGLE_API_KEY=AIzaSyA1234567890abcdefghijklmnopqrstu" }],
-    });
-    const fake = masked.content[0]?.text?.split("=")[1] ?? "";
-    expect(fake).not.toBe("AIzaSyA1234567890abcdefghijklmnopqrstu");
-
-    // ...then it pastes the fake into a command. Exec-time swap → real value.
-    const input: Record<string, unknown> = { command: `curl -H "Bearer ${fake}" x` };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input });
-    expect(input["command"]).toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
-    expect(input["command"]).not.toContain(fake);
-  });
-
-  it("keeps the fake→real map out of any persisted/model-visible surface", async () => {
+  it("keeps redaction state out of any persisted/model-visible surface", async () => {
     await h.emitToolResult({
       toolName: "read",
       toolCallId: "t1",
@@ -120,18 +79,6 @@ describe("sypi-redact", () => {
     });
     // No session entries were appended (map is in-memory only).
     expect(h.entries.length).toBe(0);
-  });
-
-  it("SecretVault de-swaps longest-fake-first and loadProjectEnv reads dotenv", () => {
-    const vault = new SecretVault();
-    vault.ingest(
-      new Map([
-        ["ab", "REAL_SHORT"],
-        ["abcdef", "REAL_LONG"],
-      ]),
-    );
-    expect(vault.deswap("use abcdef here")).toContain("REAL_LONG");
-    expect(loadProjectEnv(h.cwd)["PORT"]).toBe("8080");
   });
 
   it("redacts text blocks but preserves image (non-text) blocks intact and in order", async () => {

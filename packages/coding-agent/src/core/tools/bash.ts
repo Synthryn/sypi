@@ -8,6 +8,7 @@ import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts"
 import { truncateToVisualLines } from "../../modes/interactive/components/visual-truncate.ts";
 import { theme } from "../../modes/interactive/theme/theme.ts";
 import { waitForChildProcess } from "../../utils/child-process.ts";
+import { prepareBashSecrets } from "../bash-secrets.ts";
 import {
 	getShellConfig,
 	getShellEnv,
@@ -163,11 +164,12 @@ export type BashSpawnHook = (context: BashSpawnContext) => BashSpawnContext;
 function resolveSpawnContext(
 	command: string,
 	cwd: string,
+	executionEnvironment: Readonly<NodeJS.ProcessEnv>,
 	spawnHook: BashSpawnHook | undefined,
 	exposeSessionEnvironment: boolean,
 	ctx: ExtensionContext | undefined,
 ): BashSpawnContext {
-	const env = { ...getShellEnv() };
+	const env = { ...getShellEnv(), ...executionEnvironment };
 	delete env.PI_SESSION_ID;
 	delete env.PI_SESSION_FILE;
 	delete env.PI_PROVIDER;
@@ -347,6 +349,7 @@ export function createBashToolDefinition(
 	const exposeSessionEnvironment = options?.exposeSessionEnvironment ?? true;
 	const spawnHook = options?.spawnHook;
 	const timeoutPolicy = options?.timeoutPolicy;
+	const executionEnvironments = new WeakMap<object, Readonly<NodeJS.ProcessEnv>>();
 	return {
 		name: "bash",
 		label: "bash",
@@ -356,16 +359,31 @@ export function createBashToolDefinition(
 			? ["Inspect PI_* environment variables for current model and session details."]
 			: undefined,
 		parameters: bashSchema,
+		prepareExecutionArguments(args, _signal, ctx) {
+			const projectTrusted = ctx?.isProjectTrusted() ?? false;
+			const prepared = prepareBashSecrets(cwd, args.command, projectTrusted);
+			const executionArgs: BashToolInput = { ...args, command: prepared.command };
+			executionEnvironments.set(executionArgs, prepared.environment);
+			return executionArgs;
+		},
 		async execute(
 			_toolCallId,
-			{ command, timeout }: { command: string; timeout?: number },
+			params: { command: string; timeout?: number },
 			signal?: AbortSignal,
 			onUpdate?,
 			ctx?,
 		) {
+			const { command, timeout } = params;
 			const resolvedCommand = commandPrefix ? `${commandPrefix}\n${command}` : command;
 			const effectiveTimeout = applyBashTimeoutPolicy(timeout, timeoutPolicy);
-			const spawnContext = resolveSpawnContext(resolvedCommand, cwd, spawnHook, exposeSessionEnvironment, ctx);
+			const spawnContext = resolveSpawnContext(
+				resolvedCommand,
+				cwd,
+				executionEnvironments.get(params) ?? {},
+				spawnHook,
+				exposeSessionEnvironment,
+				ctx,
+			);
 			const output = new OutputAccumulator({ tempFilePrefix: "pi-bash" });
 			let acceptingOutput = true;
 			let updateTimer: NodeJS.Timeout | undefined;
