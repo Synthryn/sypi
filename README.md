@@ -1,8 +1,12 @@
 # sypi
 
-sypi is a terminal coding agent. It keeps profiles, permissions, credentials,
-sessions, and optional-package selections in product state rather than in your
-repository.
+sypi is a standalone terminal coding agent. Its core includes profiles and
+permissions, and keeps credentials, sessions, and optional-package selections
+in product state rather than in your repository.
+
+Release artifacts contain the standalone core only. Optional packages are
+installed separately through the extension management surface; they are not
+bundled into the binary, npm package, Homebrew formula, or installers.
 
 ## Build from source
 
