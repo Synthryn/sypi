@@ -7,10 +7,10 @@
   },
   "libraries": {
     "sqlite": {
-      "$comment": "Source for the vanilla libsqlite3 that macOS binaries load extensions through: Apple's system library is built without extension support, and nothing else on a user's machine may be assumed. Built from the published amalgamation by scripts/vendor-sqlite-library.ts, for darwin targets only - every other platform links a build that already loads extensions. sha256 is empty because the download has never been performed here; the script refuses to run until it is recorded, so an unverified archive can never be compiled into a release.",
+      "$comment": "Source for the vanilla libsqlite3 that macOS binaries load extensions through: Apple's system library is built without extension support, and nothing else on a user's machine may be assumed. Built from the published amalgamation by scripts/vendor-sqlite-library.ts, for darwin targets only - every other platform links a build that already loads extensions. The archive digest is pinned from the exact HTTPS bytes before compilation.",
       "version": "3.51.0",
       "url": "https://sqlite.org/2025/sqlite-amalgamation-3510000.zip",
-      "sha256": "",
+      "sha256": "1caf7116f2910600d04473ad69d37ec538fa62fa36adccd37b5e0e43647c98be",
       "targets": {
         "darwin-arm64": "arm64",
         "darwin-x64": "x86_64"
