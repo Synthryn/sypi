@@ -13,8 +13,11 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -69,6 +72,8 @@ interface SessionOptions {
   readonly path?: string;
   /** Tool allowlist; the default session enables neither find nor grep. */
   readonly tools?: string;
+  /** Use HOME's default product state root instead of an explicit override. */
+  readonly home?: string;
 }
 
 function session(
@@ -79,15 +84,21 @@ function session(
 ): Promise<Run> {
   const args = ["-p", "--model", "mock/mock-model", "--no-session"];
   if (options.tools !== undefined) args.push("--tools", options.tools);
+  const childEnv: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") childEnv[key] = value;
+  }
+  if (options.path !== undefined) childEnv["PATH"] = options.path;
+  if (options.home === undefined) childEnv["SYPI_CODING_AGENT_DIR"] = env.agentDir;
+  else {
+    childEnv["HOME"] = options.home;
+    delete childEnv["SYPI_CODING_AGENT_DIR"];
+  }
+  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
+  childEnv["PI_OFFLINE"] = "1";
   const child = spawn(binary, [...args, prompt], {
     cwd: env.projectDir,
-    env: {
-      ...process.env,
-      ...(options.path === undefined ? {} : { PATH: options.path }),
-      SYPI_CODING_AGENT_DIR: env.agentDir,
-      PI_SKIP_VERSION_CHECK: "1",
-      PI_OFFLINE: "1",
-    },
+    env: childEnv,
   });
   let stdout = "";
   let stderr = "";
@@ -198,6 +209,44 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       expect(run.code).toBe(0);
       expect(run.stdout).toContain("smoke-ok");
     } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(BINARIES)("%s ignores a legacy state tree under a clean HOME", async (binary) => {
+    const seeded = seedAgentDir({
+      extensions: [],
+      models: mockModels(mock.url),
+      profile: { name: "personal", model: "mock/mock-model" },
+    });
+    const home = mkdtempSync(join(tmpdir(), "sypi-clean-home-"));
+    const agentDir = join(home, ".sypi");
+    renameSync(seeded.agentDir, agentDir);
+    const defaultEnv: AgentEnv = {
+      agentDir,
+      projectDir: seeded.projectDir,
+      cleanup: seeded.cleanup,
+    };
+    const legacyDir = join(home, ".pi");
+    const sentinel = join(legacyDir, "sentinel.txt");
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-clean-home-install-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    try {
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(sentinel, "legacy state must remain untouched", "utf8");
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+
+      const run = await session(installed, defaultEnv, "say something", { home });
+
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain("smoke-ok");
+      expect(readFileSync(sentinel, "utf8")).toBe("legacy state must remain untouched");
+      expect(readdirSync(legacyDir)).toEqual(["sentinel.txt"]);
+      expect(existsSync(join(agentDir, "models.json"))).toBe(true);
+    } finally {
+      seeded.cleanup();
+      rmSync(home, { recursive: true, force: true });
       rmSync(installDir, { recursive: true, force: true });
     }
   });
