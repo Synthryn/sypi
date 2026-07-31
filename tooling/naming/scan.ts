@@ -191,6 +191,9 @@ export interface PermittedEntry {
 export interface Registry {
   readonly withheld: readonly WithheldEntry[];
   readonly permitted: readonly PermittedEntry[];
+  readonly advisoryDebt: {
+    readonly deadPermits: readonly string[];
+  };
 }
 
 export interface Finding {
@@ -215,6 +218,13 @@ function requireString(value: unknown, where: string): string {
 function requireStrings(value: unknown, where: string): string[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new RegistryError(`${REGISTRY}: ${where} must be a non-empty array`);
+  }
+  return value.map((v, i) => requireString(v, `${where}[${i}]`));
+}
+
+function requireStringArray(value: unknown, where: string): string[] {
+  if (!Array.isArray(value)) {
+    throw new RegistryError(`${REGISTRY}: ${where} must be an array`);
   }
   return value.map((v, i) => requireString(v, `${where}[${i}]`));
 }
@@ -308,7 +318,14 @@ export function parseRegistry(raw: string): Registry {
       ? base
       : { ...base, generated: requireString(generated, `permitted[${i}].generated`) };
   });
-  return { withheld, permitted };
+  const advisoryDebtRaw = asRecord(root["advisoryDebt"], "advisoryDebt");
+  return {
+    withheld,
+    permitted,
+    advisoryDebt: {
+      deadPermits: requireStringArray(advisoryDebtRaw["deadPermits"], "advisoryDebt.deadPermits"),
+    },
+  };
 }
 
 function escapeRegExp(literal: string): string {
@@ -444,6 +461,14 @@ export function deadPermits(registry: Registry, used: Set<string>): string[] {
   return dead;
 }
 
+/** Existing dead permits may be removed, but new ones must never be normalized. */
+export function advisoryDebtFailures(registry: Registry, dead: readonly string[]): string[] {
+  const known = new Set(registry.advisoryDebt.deadPermits);
+  return dead
+    .filter((entry) => !known.has(entry))
+    .map((entry) => `new naming advisory debt: ${entry}`);
+}
+
 export function trackedFiles(root: string): string[] {
   return execFileSync("git", ["ls-files", "-z"], {
     encoding: "utf8",
@@ -495,6 +520,7 @@ function main(): void {
   const registry = loadRegistry(ROOT);
   const { findings, used } = scanTree(ROOT, registry);
   const dead = deadPermits(registry, used);
+  const advisoryFailures = advisoryDebtFailures(registry, dead);
   if (dead.length > 0) {
     console.error(`naming: ${dead.length} advisory warning(s) (non-fatal)`);
     for (const d of dead) console.error(`    WARN ${d}`);
@@ -509,6 +535,12 @@ function main(): void {
       `\n  Remove the name, or add a permitted entry to ${REGISTRY} with a category` +
         `\n  from docs/naming-carveouts.md and a stated reason. Fits no category - it is an edit.\n`,
     );
+    process.exit(1);
+  }
+  if (advisoryFailures.length > 0) {
+    console.error(`\nnaming: ${advisoryFailures.length} advisory debt violation(s)\n`);
+    for (const failure of advisoryFailures) console.error(`    ${failure}`);
+    console.error("");
     process.exit(1);
   }
   console.log("naming: ok");

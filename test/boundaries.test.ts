@@ -90,6 +90,29 @@ describe("check-boundaries extension core-import ratchet", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("must equal current allowlist count");
   });
+
+  it("fails new or increased oversize advisory debt", () => {
+    const root = boundaryTree();
+    writeFileSync(join(root, "core/too-big.ts"), "\n".repeat(601));
+
+    const newDebt = check(root);
+    expect(newDebt.status).toBe(1);
+    expect(newDebt.stderr).toContain("new oversize advisory debt");
+
+    writeFileSync(
+      join(root, "scripts/check-boundaries-allowlist.json"),
+      JSON.stringify({
+        boxDrawing: {},
+        widthMath: {},
+        extensionCoreImportCeiling: 1,
+        extensionCoreImports: { "extensions/allowed.ts::../../core/allowed.ts": 1 },
+        oversizeLineCeilings: { "core/too-big.ts": 601 },
+      }),
+    );
+    const increasedDebt = check(root);
+    expect(increasedDebt.status).toBe(1);
+    expect(increasedDebt.stderr).toContain("oversize advisory debt grew");
+  });
 });
 
 describe("check-boundaries optional credential ownership", () => {

@@ -29,7 +29,7 @@ function passing(name: string): CommandEntry {
 }
 
 const MINIMAL = `{
-  "budget": { "max": 1, "raises": [{ "date": "2026-07-29", "max": 1, "reason": "opening" }] },
+  "budget": { "max": 1, "maxUnused": 1, "raises": [{ "date": "2026-07-29", "max": 1, "reason": "opening" }] },
   "commands": [],
   "tools": []
 }`;
@@ -164,7 +164,11 @@ describe("commands gate", () => {
   it("fails a budget whose last raise disagrees with max", () => {
     const registry: Registry = {
       ...base,
-      budget: { max: 9, raises: [{ date: "2026-07-29", max: 1, reason: "opening" }] },
+      budget: {
+        max: 9,
+        maxUnused: 1,
+        raises: [{ date: "2026-07-29", max: 1, reason: "opening" }],
+      },
     };
     expect(reconcile(registry, empty).failures.join("\n")).toContain("the last raise recorded");
   });
@@ -189,7 +193,22 @@ describe("commands gate", () => {
 
   it("rejects a registry that is missing its budget log", () => {
     expect(() =>
-      parseRegistry(`{ "budget": { "max": 1, "raises": [] }, "commands": [], "tools": [] }`),
+      parseRegistry(
+        `{ "budget": { "max": 1, "maxUnused": 1, "raises": [] }, "commands": [], "tools": [] }`,
+      ),
     ).toThrow(RegistryError);
+  });
+
+  it("fails when unused command capacity grows past the advisory-debt ceiling", () => {
+    const registry: Registry = {
+      ...base,
+      budget: {
+        max: 2,
+        maxUnused: 1,
+        raises: [{ date: "2026-07-29", max: 2, reason: "opening" }],
+      },
+    };
+
+    expect(reconcile(registry, empty).failures.join("\n")).toContain("command advisory debt grew");
   });
 });

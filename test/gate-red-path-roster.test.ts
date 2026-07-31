@@ -116,6 +116,22 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
   },
 };
 
+/** Quality gates that can accumulate advisory debt need the same red evidence. */
+const ADVISORY_DEBT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
+  "boundaries.advisory-debt": {
+    test: "test/boundaries.test.ts",
+    title: "fails new or increased oversize advisory debt",
+  },
+  "commands.advisory-debt": {
+    test: "test/commands.test.ts",
+    title: "fails when unused command capacity grows past the advisory-debt ceiling",
+  },
+  "naming.advisory-debt": {
+    test: "test/naming.test.ts",
+    title: "fails a new dead permit advisory debt",
+  },
+};
+
 const CHECK_STAGES = [
   "build:packages",
   "typecheck",
@@ -158,6 +174,15 @@ describe("gate red-path meta-roster", () => {
       expect(
         testText(proof.test),
         `${gate.id} proof points at missing or renamed red-path test: ${proof.test}`,
+      ).toContain(`it("${proof.title}"`);
+    }
+  });
+
+  it("keeps one named adversarial test for every advisory-debt ratchet", () => {
+    for (const [id, proof] of Object.entries(ADVISORY_DEBT_RED_PATHS)) {
+      expect(
+        testText(proof.test),
+        `${id} proof points at missing or renamed red-path test: ${proof.test}`,
       ).toContain(`it("${proof.title}"`);
     }
   });

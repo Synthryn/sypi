@@ -43,6 +43,7 @@ type Allowlist = {
   widthMath: Record<string, string>;
   extensionCoreImports: Record<string, number>;
   extensionCoreImportCeiling: number;
+  oversizeLineCeilings: Record<string, number>;
 };
 
 type Violation = { file: string; line: number; message: string };
@@ -55,6 +56,22 @@ function asNonNegativeInteger(v: unknown): number | undefined {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
 }
 
+function asOversizeLineCeilings(v: unknown): Record<string, number> {
+  if (v === undefined) return {};
+  if (v === null || typeof v !== "object" || Array.isArray(v)) {
+    throw new Error("invalid oversizeLineCeilings");
+  }
+  const ceilings: Record<string, number> = {};
+  for (const [file, count] of Object.entries(v)) {
+    const integer = asNonNegativeInteger(count);
+    if (integer === undefined || integer <= OVERSIZE_LINES) {
+      throw new Error(`invalid oversizeLineCeilings entry: ${file}`);
+    }
+    ceilings[file] = integer;
+  }
+  return ceilings;
+}
+
 function loadAllowlist(): Allowlist {
   const raw = readFileSync(join(ROOT, "scripts/check-boundaries-allowlist.json"), "utf8");
   const parsed = JSON.parse(raw) as {
@@ -62,6 +79,7 @@ function loadAllowlist(): Allowlist {
     widthMath?: unknown;
     extensionCoreImports?: unknown;
     extensionCoreImportCeiling?: unknown;
+    oversizeLineCeilings?: unknown;
   };
   const ceiling = asNonNegativeInteger(parsed.extensionCoreImportCeiling);
   if (ceiling === undefined) throw new Error("invalid extensionCoreImportCeiling");
@@ -84,6 +102,7 @@ function loadAllowlist(): Allowlist {
     widthMath: asStringMap(parsed.widthMath),
     extensionCoreImports,
     extensionCoreImportCeiling: ceiling,
+    oversizeLineCeilings: asOversizeLineCeilings(parsed.oversizeLineCeilings),
   };
 }
 
@@ -307,6 +326,7 @@ function main(): void {
   const warnings: Violation[] = [];
   const optionalFiles = optionalPackageFiles(failures);
   const foundCoreImports = new Map<string, number>();
+  const foundOversize = new Set<string>();
 
   for (const file of extFiles) {
     const lines = readFileSync(file, "utf8").split("\n");
@@ -332,20 +352,48 @@ function main(): void {
     checkThemeBinding(file, readFileSync(file, "utf8").split("\n"), failures);
   }
 
-  // Oversize advisory (extensions + core), WARN only.
+  // Oversize files remain advisory, but their recorded debt can only shrink.
   for (const file of [...extFiles, ...coreFiles, ...optionalFiles]) {
     const count = readFileSync(file, "utf8").split("\n").length;
     if (count > OVERSIZE_LINES) {
+      const path = rel(file);
+      foundOversize.add(path);
+      const ceiling = allow.oversizeLineCeilings[path];
+      if (ceiling === undefined) {
+        failures.push({
+          file: path,
+          line: count,
+          message: `new oversize advisory debt: ${count} lines (> ${OVERSIZE_LINES}) — split it; do not add a ceiling`,
+        });
+        continue;
+      }
+      if (count > ceiling) {
+        failures.push({
+          file: path,
+          line: count,
+          message: `oversize advisory debt grew from ${ceiling} to ${count} lines — split it instead`,
+        });
+        continue;
+      }
       warnings.push({
-        file: rel(file),
+        file: path,
         line: count,
         message: `oversize: ${count} lines (> ${OVERSIZE_LINES})`,
       });
     }
   }
 
-  // Stale-allowlist advisory: an entry whose file no longer has a matching site
-  // should be pruned (the extension has migrated). WARN only — never fails.
+  for (const path of Object.keys(allow.oversizeLineCeilings)) {
+    if (foundOversize.has(path)) continue;
+    failures.push({
+      file: path,
+      line: 0,
+      message: "stale oversize advisory debt entry — remove it after the file is below the limit",
+    });
+  }
+
+  // A stale UI exception is new debt: it makes a future raw UI violation easy
+  // to hide without covering a current compatibility site.
   for (const [scope, map] of [
     ["boxDrawing", allow.boxDrawing],
     ["widthMath", allow.widthMath],
@@ -364,10 +412,10 @@ function main(): void {
         live = false;
       }
       if (!live) {
-        warnings.push({
+        failures.push({
           file: relPath,
           line: 0,
-          message: `stale allowlist entry (${scope}) — no matching site; remove it`,
+          message: `stale UI allowlist entry (${scope}) — remove it`,
         });
       }
     }

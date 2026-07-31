@@ -68,6 +68,8 @@ export interface ToolEntry {
 
 export interface Budget {
   readonly max: number;
+  /** Unused command capacity grandfathered while scheduled cuts land. */
+  readonly maxUnused: number;
   readonly raises: ReadonlyArray<{
     readonly date: string;
     readonly max: number;
@@ -131,6 +133,10 @@ export function parseRegistry(raw: string): Registry {
   if (typeof max !== "number" || !Number.isInteger(max) || max < 0) {
     throw new RegistryError(`${REGISTRY}: budget.max must be a non-negative integer`);
   }
+  const maxUnused = budgetRaw["maxUnused"];
+  if (typeof maxUnused !== "number" || !Number.isInteger(maxUnused) || maxUnused < 0) {
+    throw new RegistryError(`${REGISTRY}: budget.maxUnused must be a non-negative integer`);
+  }
   const raisesRaw = budgetRaw["raises"];
   if (!Array.isArray(raisesRaw) || raisesRaw.length === 0) {
     throw new RegistryError(`${REGISTRY}: budget.raises must record at least the opening balance`);
@@ -184,7 +190,7 @@ export function parseRegistry(raw: string): Registry {
     };
   });
 
-  return { budget: { max, raises }, commands, tools };
+  return { budget: { max, maxUnused, raises }, commands, tools };
 }
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -382,9 +388,16 @@ export function reconcile(registry: Registry, found: Discovered): ScanResult {
         ` - the log is how growth stays visible, so it has to match`,
     );
   }
-  if (counted < registry.budget.max) {
+  const unused = registry.budget.max - counted;
+  if (unused > registry.budget.maxUnused) {
+    failures.push(
+      `command advisory debt grew to ${unused} unused slot(s), above the recorded ${registry.budget.maxUnused}` +
+        " - lower the command budget or fill an existing slot",
+    );
+  }
+  if (unused > 0) {
     warnings.push(
-      `budget has ${registry.budget.max - counted} unused slot(s) - a ceiling above the real count is a ceiling nobody feels`,
+      `budget has ${unused} unused slot(s) - a ceiling above the real count is a ceiling nobody feels`,
     );
   }
 

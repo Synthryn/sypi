@@ -16,6 +16,20 @@
     "                       hand-edited there is overwritten on the next run",
     "A name that fits no category is not a carve-out. It is an edit."
   ],
+  "advisoryDebt": {
+    "deadPermits": [
+      "host-state-path: \".pi\" on \"core/**\" covers nothing",
+      "host-platform-advisories: \"pi-coding-agent\" on \"site/docs/reference/security.md\" covers nothing",
+      "host-platform-advisories: \"earendil-works\" on \"site/docs/reference/security.md\" covers nothing",
+      "host-platform-schema: \"earendil-works\" on \"extensions/sypi-theme/themes/*.json\" covers nothing",
+      "kimi-first-party-identity: \"kimi-code\" on \"site/docs/reference/extensions.md\" covers nothing",
+      "kimi-first-party-identity: \"kimi-code\" on \"site/docs/reference/profile-config.md\" covers nothing",
+      "google-first-party-identity: \"gemini-cli\" on \"site/docs/reference/extensions.md\" covers nothing",
+      "credential-reuse-source: \"claude code\" on \"site/docs/reference/extensions.md\" covers nothing",
+      "openai-model-family: \"codex\" on \"core/prompt.ts\" covers nothing",
+      "openai-model-family: \"codex\" on \"site/docs/reference/extensions.md\" covers nothing"
+    ]
+  },
   "withheld": [
     {
       "name": "fork-source",

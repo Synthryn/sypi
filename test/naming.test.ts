@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  advisoryDebtFailures,
   authoredFiles,
   deadPermits,
   inScope,
@@ -41,6 +42,7 @@ const FIXTURE = parseRegistry(
         surfaces: ["extensions/sypi-example/**"],
       },
     ],
+    advisoryDebt: { deadPermits: [] },
   }),
 );
 
@@ -211,6 +213,13 @@ describe("naming scan", () => {
     const { used } = scanText(FIXTURE, "core/example.ts", "nowhere-tool");
     expect(deadPermits(FIXTURE, used)).toEqual([
       `example-carveout: "nowhere-tool" on "extensions/sypi-example/**" covers nothing`,
+    ]);
+  });
+
+  it("fails a new dead permit advisory debt", () => {
+    const dead = deadPermits(FIXTURE, new Set());
+    expect(advisoryDebtFailures(FIXTURE, dead)).toEqual([
+      'new naming advisory debt: example-carveout: "nowhere-tool" on "extensions/sypi-example/**" covers nothing',
     ]);
   });
 

@@ -1,6 +1,7 @@
 {
   "_doc": "Known layer gaps exempted from check-boundaries UI rules. Each key is a repo-relative path; the value is the reason. Entries are a RATCHET: as an extension migrates onto the core tui layer (core card()/rule/frame primitives), delete its entry here so the ban re-tightens. Adding a NEW box-drawing/width-math site to a non-listed extension must FAIL — never add an entry to silence new code, only to record a pre-existing, tracked gap.",
   "_extensionCoreImportsDoc": "Frozen direct extension-to-core import debt. Keys are <repo-relative extension path>::<core specifier>; values are live import counts. Remove or lower entries only after replacing them with @synthryn/sypi-coding-agent/extension-api public SDK. Ceiling must equal total so each shrink is explicit.",
+  "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "boxDrawing": {},
   "widthMath": {},
   "extensionCoreImportCeiling": 378,
@@ -366,5 +367,30 @@
     "extensions/sypi-web/sitemap.ts::../../core/ssrf.ts": 1,
     "extensions/sypi-web/tiered.ts::../../core/paths.ts": 1,
     "extensions/sypi-web/tiered.ts::../../core/ssrf.ts": 1
+  },
+  "oversizeLineCeilings": {
+    "core/markdown.ts": 751,
+    "core/natives.ts": 667,
+    "core/profile.ts": 1522,
+    "core/subagents/roster.ts": 746,
+    "extensions/sypi-ask/index.ts": 977,
+    "extensions/sypi-atlassian/api.ts": 1144,
+    "extensions/sypi-code-intel/index.ts": 880,
+    "extensions/sypi-context/index.ts": 1293,
+    "extensions/sypi-debug/index.ts": 828,
+    "extensions/sypi-doctor/probes.ts": 758,
+    "extensions/sypi-google-oauth/index.ts": 670,
+    "extensions/sypi-mcp/client.ts": 673,
+    "extensions/sypi-mcp/index.ts": 961,
+    "extensions/sypi-memory/index.ts": 828,
+    "extensions/sypi-mysql/index.ts": 1567,
+    "extensions/sypi-permissions/index.ts": 1622,
+    "extensions/sypi-profile/index.ts": 1696,
+    "extensions/sypi-skills/index.ts": 760,
+    "extensions/sypi-statusline/index.ts": 1861,
+    "extensions/sypi-subagents/index.ts": 1259,
+    "extensions/sypi-tasks/index.ts": 753,
+    "extensions/sypi-verify/index.ts": 776,
+    "extensions/sypi-web/index.ts": 601
   }
 }

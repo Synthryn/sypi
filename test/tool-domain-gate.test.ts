@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { type Discovered, reconcile, type Registry } from "../tooling/commands/scan.ts";
 
-const budget = { max: 0, raises: [{ date: "2026-07-31", max: 0, reason: "test" }] } as const;
+const budget = {
+  max: 0,
+  maxUnused: 0,
+  raises: [{ date: "2026-07-31", max: 0, reason: "test" }],
+} as const;
 
 function registry(surface: string): Registry {
   return {
