@@ -1,0 +1,89 @@
+import { Text, visibleWidth } from "@synthryn/sypi-tui";
+import { beforeEach, describe, expect, it } from "vitest";
+import { TranscriptComponent } from "../../../src/modes/interactive/components/transcript.ts";
+import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
+
+function text(value: string): Text {
+	return new Text(value, 0, 0);
+}
+
+function expectWidthBound(lines: readonly string[], width: number): void {
+	for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+}
+
+describe("responsive transcript", () => {
+	beforeEach(() => {
+		initTheme("dark");
+	});
+
+	it("keeps a declared stable prefix separate from a repaintable live tail", () => {
+		const transcript = new TranscriptComponent();
+		const history = text("settled history");
+		const streaming = text("streaming result");
+		const late = text("late result");
+		const failedTool = text("tool failed");
+
+		transcript.appendSettled(history);
+		transcript.beginLive(streaming);
+		transcript.appendLateResult(late);
+		expect(transcript.snapshot().map((row) => row.state)).toEqual(["settled", "late-result", "live"]);
+		expect(transcript.stablePrefixLength()).toBe(2);
+
+		transcript.finalize(streaming);
+		transcript.appendLive(failedTool);
+		transcript.completeLateResult(failedTool, "failed");
+		expect(transcript.snapshot().map((row) => ({ state: row.state, outcome: row.outcome }))).toEqual([
+			{ state: "settled", outcome: "complete" },
+			{ state: "late-result", outcome: "complete" },
+			{ state: "final", outcome: "complete" },
+			{ state: "late-result", outcome: "failed" },
+		]);
+		expect(transcript.stablePrefixLength()).toBe(4);
+	});
+
+	it("reflows ANSI and wide-glyph live content at 20, 40, and 80 columns", () => {
+		const transcript = new TranscriptComponent();
+		const live = text(
+			"\x1b[35m界界 output stays readable while streaming across a narrow terminal viewport\x1b[0m",
+		);
+		transcript.beginLive(live);
+
+		const linesAt20 = transcript.render(20);
+		const linesAt40 = transcript.render(40);
+		const linesAt80 = transcript.render(80);
+		expectWidthBound(linesAt20, 20);
+		expectWidthBound(linesAt40, 40);
+		expectWidthBound(linesAt80, 80);
+		expect(linesAt20.length).toBeGreaterThan(linesAt80.length);
+
+		transcript.finalize(live, "interrupted");
+		expect(transcript.snapshot().at(-1)).toMatchObject({ state: "final", outcome: "interrupted" });
+		expectWidthBound(transcript.render(20), 20);
+	});
+
+	it("uses scrollbar columns only when a viewport overflows and follows selected content", () => {
+		const transcript = new TranscriptComponent();
+		for (let index = 0; index < 8; index += 1) {
+			transcript.appendSettled(text(`row ${index}`));
+		}
+
+		const short = transcript.renderViewport({ columns: 20, rows: 12 }, 7);
+		expect(short.hasOverflow).toBe(false);
+		expect(short.contentColumns).toBe(20);
+
+		const narrow = transcript.renderViewport({ columns: 20, rows: 3 }, 7);
+		expect(narrow.hasOverflow).toBe(true);
+		expect(narrow.contentColumns).toBe(18);
+		expect(narrow.lines.join("\n")).toContain("row 7");
+		expectWidthBound(narrow.lines, 20);
+	});
+
+	it("renders useful empty guidance without taking input focus", () => {
+		const transcript = new TranscriptComponent();
+		const lines = transcript.render(20);
+		expect(lines.join("\n")).toContain("no messages yet");
+		expect(transcript.legend()).toEqual(["enter send", "esc cancel"]);
+		expect("inputLayer" in transcript).toBe(false);
+		expectWidthBound(lines, 20);
+	});
+});

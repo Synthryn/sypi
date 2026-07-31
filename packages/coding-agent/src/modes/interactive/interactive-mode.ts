@@ -139,6 +139,7 @@ import {
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
 import { TreeSelectorComponent } from "./components/tree-selector.ts";
 import { TrustSelectorComponent } from "./components/trust-selector.ts";
+import { TranscriptComponent, type TranscriptOutcome } from "./components/transcript.ts";
 import { UserMessageComponent } from "./components/user-message.ts";
 import { UserMessageSelectorComponent } from "./components/user-message-selector.ts";
 import { editInExternalEditor } from "./external-editor.ts";
@@ -165,6 +166,53 @@ interface Expandable {
 
 function isExpandable(obj: unknown): obj is Expandable {
 	return typeof obj === "object" && obj !== null && "setExpanded" in obj && typeof obj.setExpanded === "function";
+}
+
+function beginTranscriptLive(container: Container, component: Component): void {
+	if (container instanceof TranscriptComponent) {
+		container.beginLive(component);
+		return;
+	}
+	container.addChild(component);
+}
+
+function appendTranscriptLive(container: Container, component: Component): void {
+	if (container instanceof TranscriptComponent) {
+		container.appendLive(component);
+		return;
+	}
+	container.addChild(component);
+}
+
+function finalizeTranscript(container: Container, component: Component, outcome: TranscriptOutcome): void {
+	if (container instanceof TranscriptComponent) container.finalize(component, outcome);
+}
+
+function completeTranscriptLateResult(container: Container, component: Component, outcome: TranscriptOutcome): void {
+	if (container instanceof TranscriptComponent) container.completeLateResult(component, outcome);
+}
+
+function interruptTranscriptLive(container: Container): void {
+	if (container instanceof TranscriptComponent) container.interruptLive();
+}
+
+function appendTranscriptLateResult(
+	container: Container,
+	streaming: Component | undefined,
+	component: Component,
+): void {
+	if (container instanceof TranscriptComponent) {
+		container.appendLateResult(component);
+		return;
+	}
+	if (streaming) {
+		const streamingIndex = container.children.indexOf(streaming);
+		if (streamingIndex >= 0) {
+			container.children.splice(streamingIndex, 0, component);
+			return;
+		}
+	}
+	container.addChild(component);
 }
 
 class ExpandableText extends Text implements Expandable {
@@ -519,7 +567,7 @@ export class InteractiveMode {
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		this.headerContainer = new Container();
 		this.loadedResourcesContainer = new Container();
-		this.chatContainer = new Container();
+		this.chatContainer = new TranscriptComponent();
 		this.pendingMessagesContainer = new Container();
 		this.statusContainer = new Container();
 		this.widgetContainerAbove = new Container();
@@ -3004,7 +3052,7 @@ export class InteractiveMode {
 						this.outputPad,
 					);
 					this.streamingMessage = event.message;
-					this.chatContainer.addChild(this.streamingComponent);
+					beginTranscriptLive(this.chatContainer, this.streamingComponent);
 					this.streamingComponent.updateContent(this.streamingMessage);
 					this.ui.requestRender();
 				}
@@ -3031,7 +3079,7 @@ export class InteractiveMode {
 									this.sessionManager.getCwd(),
 								);
 								component.setExpanded(this.toolOutputExpanded);
-								this.chatContainer.addChild(component);
+								appendTranscriptLive(this.chatContainer, component);
 								this.pendingTools.set(content.id, component);
 							} else {
 								const component = this.pendingTools.get(content.id);
@@ -3059,6 +3107,13 @@ export class InteractiveMode {
 						this.streamingMessage.errorMessage = errorMessage;
 					}
 					this.streamingComponent.updateContent(this.streamingMessage);
+					const outcome: TranscriptOutcome =
+						this.streamingMessage.stopReason === "aborted"
+							? "interrupted"
+							: this.streamingMessage.stopReason === "error"
+								? "failed"
+								: "complete";
+					finalizeTranscript(this.chatContainer, this.streamingComponent, outcome);
 
 					if (this.streamingMessage.stopReason === "aborted" || this.streamingMessage.stopReason === "error") {
 						if (!errorMessage) {
@@ -3105,7 +3160,7 @@ export class InteractiveMode {
 						this.sessionManager.getCwd(),
 					);
 					component.setExpanded(this.toolOutputExpanded);
-					this.chatContainer.addChild(component);
+					appendTranscriptLive(this.chatContainer, component);
 					this.pendingTools.set(event.toolCallId, component);
 				}
 				component.markExecutionStarted();
@@ -3126,6 +3181,7 @@ export class InteractiveMode {
 				const component = this.pendingTools.get(event.toolCallId);
 				if (component) {
 					component.updateResult({ ...event.result, isError: event.isError });
+					completeTranscriptLateResult(this.chatContainer, component, event.isError ? "failed" : "complete");
 					this.pendingTools.delete(event.toolCallId);
 					this.ui.requestRender();
 				}
@@ -3142,6 +3198,7 @@ export class InteractiveMode {
 					this.streamingComponent = undefined;
 					this.streamingMessage = undefined;
 				}
+				interruptTranscriptLive(this.chatContainer);
 				this.pendingTools.clear();
 
 				this.ui.requestRender();
@@ -3307,15 +3364,7 @@ export class InteractiveMode {
 			return;
 		}
 
-		if (this.streamingComponent) {
-			const streamingIndex = this.chatContainer.children.indexOf(this.streamingComponent);
-			if (streamingIndex >= 0) {
-				this.chatContainer.children.splice(streamingIndex, 0, component);
-				return;
-			}
-		}
-
-		this.chatContainer.addChild(component);
+		appendTranscriptLateResult(this.chatContainer, this.streamingComponent, component);
 	}
 
 	private addMessageToChat(message: AgentMessage, options?: { populateHistory?: boolean }): void {
