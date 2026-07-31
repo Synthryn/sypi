@@ -24,6 +24,7 @@ import { type ScopeConfig, readScopeConfig } from "./config.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 
 const SCOPE_FLAG_TYPE = "sypi.scope.flag";
+const SCOPE_GATE_TYPE = "sypi.scope.gate";
 
 /** Injection seams so the guard is driven deterministically in tests. */
 export interface ScopeDeps {
@@ -68,6 +69,20 @@ function list(items: readonly string[]): string {
   return items.join(", ");
 }
 
+function renderFingerprint(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
+  if (Array.isArray(value)) return `[${value.map(renderFingerprint).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>).toSorted(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return `{${entries.map(([key, member]) => `${JSON.stringify(key)}:${renderFingerprint(member)}`).join(",")}}`;
+}
+
+/** Stable identity for a retry: same tool and complete call payload. */
+function callFingerprint(toolName: string, input: Record<string, unknown>): string {
+  return `${toolName}\u0000${renderFingerprint(input)}`;
+}
+
 export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
   const readConfig = deps.readConfig ?? readScopeConfig;
   const allowedPaths = deps.allowedPaths ?? readAllowedPaths;
@@ -79,8 +94,8 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
   // Files read IN FULL this session (no offset/limit) — a blast-radius block on
   // one of these leads with repeat-to-proceed instead of smaller-edits.
   const fullyRead = new Set<string>();
-  // Blast fingerprints already previewed — a repeat is let through.
-  const acknowledged = new Set<string>();
+  // Exact oversized calls already previewed — a repeat is advisory, not silent.
+  const acknowledged = new Map<string, string>();
   // Recovery carve-out: files left dirty by an incremental edit this session;
   // a whole-file write to one of these is not gated.
   const dirty = new Set<string>();
@@ -152,9 +167,9 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
       const blast = computeBlast(toolName, input, cwd, cwd);
       const isRecovery = toolName === "write" && abs.every((a) => dirty.has(a));
       if (overBudget(blast, config.maxFiles, config.maxLines) && !isRecovery) {
-        const fingerprint = blastFingerprint(blast);
-        if (!acknowledged.has(fingerprint)) {
-          acknowledged.add(fingerprint);
+        const fingerprint = `${blastFingerprint(blast)}\u0000${callFingerprint(toolName, input)}`;
+        const priorReason = acknowledged.get(fingerprint);
+        if (priorReason === undefined) {
           // Every touched file already fully read this session (a brand-new
           // file never qualifies) leads with repeat-to-proceed instead of
           // "break it up" — the agent has what it needs to resend as-is.
@@ -169,8 +184,15 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
               `verifiable edits (the surgical-changes rule), or repeat this exact change to ` +
               `proceed deliberately. Recovery carve-out: a whole-file write to a path you ` +
               `already edited this session passes automatically, no repeat needed.`;
+          acknowledged.set(fingerprint, reason);
           return { block: true, reason } satisfies BlockResult;
         }
+        pi.sendMessage({
+          customType: SCOPE_GATE_TYPE,
+          content: `scope gate: advisory override after one identical rejection — proceeding deliberately. ${priorReason}`,
+          display: true,
+          details: undefined,
+        });
       }
     }
 

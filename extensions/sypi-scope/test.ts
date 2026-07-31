@@ -154,6 +154,22 @@ describe("blast-radius gate", () => {
     expect(first?.reason).toContain("touches auth"); // sensitive area surfaced
     // A deliberate repeat of the exact same batch is acknowledged and proceeds.
     expect(await applyPatch(h, patch)).toBeUndefined();
+    expect(h.sentMessages).toContainEqual(
+      expect.objectContaining({
+        customType: "sypi.scope.gate",
+        content: expect.stringContaining("advisory override after one identical rejection"),
+        display: true,
+      }),
+    );
+  });
+
+  it("re-blocks a changed batch instead of treating its file set as a repeat", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 1 }) });
+    const first = Array.from({ length: 2 }, (_, i) => `first ${i}`).join("\n");
+    const changed = Array.from({ length: 2 }, (_, i) => `changed ${i}`).join("\n");
+    expect((await write(h, "config/settings.ts", first))?.block).toBe(true);
+    expect((await write(h, "config/settings.ts", changed))?.block).toBe(true);
+    expect(h.sentMessages).toHaveLength(0);
   });
 
   it("gates a single large diff on the line budget", async () => {
