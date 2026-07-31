@@ -28,6 +28,8 @@ const REGISTER_TOOL = /registerTool\s*(?:<[^(]*>)?\s*\(/gu;
 /** `name:` inside a tool literal, or the name `toolCardRenderers` is keyed on. */
 const TOOL_NAME = /name\s*:\s*(["'`])([^"'`]+)\1/u;
 const TOOL_CARD_NAME = /toolCardRenderers\(\s*(["'`])([^"'`]+)\1/u;
+/** Hashline's package factory keeps the stable `edit` name out of the extension body. */
+const HASHLINE_TOOL_FACTORY = /registerTool\s*\(\s*createHashlineToolDefinition\s*\(/u;
 /** How far past `registerTool(` a name may sit before the match is unresolved. */
 const TOOL_NAME_WINDOW = 400;
 
@@ -236,8 +238,9 @@ export function discover(root: string): Discovered {
     for (const match of text.matchAll(REGISTER_TOOL)) {
       const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
       const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
-      if (name?.[2] === undefined) dynamicTools.push(owner);
-      else tools.set(name[2], owner);
+      if (name?.[2] !== undefined) tools.set(name[2], owner);
+      else if (HASHLINE_TOOL_FACTORY.test(window)) tools.set("edit", owner);
+      else dynamicTools.push(owner);
     }
   }
   return { commands, tools, dynamicTools };
@@ -331,7 +334,7 @@ export function reconcile(registry: Registry, found: Discovered): ScanResult {
   for (const [domain, names] of domains) {
     if (names.length > 1) {
       failures.push(
-        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")}) - L9 allows one`,
+        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")}) - only one is allowed`,
       );
     }
   }
