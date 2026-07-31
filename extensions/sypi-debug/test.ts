@@ -128,13 +128,25 @@ describe("debug DapClient", () => {
     expect(seen).toEqual([{ reason: "breakpoint", threadId: 1 }]);
   });
 
-  it("answers the adapter's reverse requests so it never stalls", () => {
+  it("rejects unsupported adapter reverse requests", () => {
     const p = pipe();
     // The client wires itself to the transport in its constructor; no further ref needed.
     void new DapClient(p.transport);
     p.deliver({ type: "request", seq: 99, command: "runInTerminal", arguments: { args: [] } });
-    const answer = p.sent.find((m) => m.type === "response" && m.request_seq === 99);
-    expect(answer?.success).toBe(true);
+    p.deliver({ type: "request", seq: 100, command: "startDebugging", arguments: {} });
+    const answers = p.sent.filter((m) => m.type === "response");
+    expect(answers).toEqual([
+      expect.objectContaining({
+        request_seq: 99,
+        success: false,
+        message: "debug: adapter reverse request runInTerminal is unsupported",
+      }),
+      expect.objectContaining({
+        request_seq: 100,
+        success: false,
+        message: "debug: adapter reverse request startDebugging is unsupported",
+      }),
+    ]);
   });
 
   it("rejects in-flight and future requests after a fatal transport error", async () => {

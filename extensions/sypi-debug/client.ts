@@ -1,8 +1,9 @@
 /**
  * sypi-debug/client — a minimal DAP client over an injectable transport.
  *
- * Answers the adapter's reverse requests (`runInTerminal`, `startDebugging`)
- * minimally so it never stalls. The transport is injected (real = a spawned
+ * Rejects the adapter's unsupported reverse requests (`runInTerminal`,
+ * `startDebugging`) so it never mistakes a missing capability for success. The
+ * transport is injected (real = a spawned
  * adapter's stdio; test = an in-memory scripted adapter), so the whole client
  * is exercised without a real debugger.
  */
@@ -142,23 +143,22 @@ export class DapClient {
       for (const handler of this.listeners.get(message.event) ?? []) handler(message.body);
       return;
     }
-    // A reverse request from the adapter — answer minimally so it proceeds.
+    // Reverse requests need a response, but this single-session client cannot
+    // launch terminals or attach child sessions on the adapter's behalf.
     if (message.type === "request" && message.command !== undefined && message.seq !== undefined) {
       this.respond(message.seq, message.command);
     }
   }
 
   private respond(requestSeq: number, command: string): void {
-    // runInTerminal expects a body; other reverse requests accept an empty ack.
-    const body: unknown = command === "runInTerminal" ? {} : {};
     this.transport.send(
       encodeMessage({
         seq: this.seq++,
         type: "response",
         request_seq: requestSeq,
-        success: true,
+        success: false,
         command,
-        body,
+        message: `debug: adapter reverse request ${command} is unsupported`,
       }),
     );
   }
