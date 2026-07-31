@@ -161,7 +161,7 @@ describe("sypi-profile", () => {
     const reloads = await runProfile(h, "work");
 
     expect(activeProfile()).toBe("work");
-    const state = readFileSync(join(h.home, "sypi", "state.json"), "utf8");
+    const state = readFileSync(join(h.home, "state.json"), "utf8");
     expect(state).toContain("work");
     expect(h.notifications.at(-1)).toEqual({ message: "profile: work", level: "info" });
     // Extension set + MCP servers cannot hot-apply — a switch always reloads.
@@ -221,10 +221,10 @@ describe("sypi-profile seeding (session_start)", () => {
     await flushDeferred();
 
     for (const name of SHIPPED_PROFILES) {
-      expect(existsSync(join(h.home, "sypi", "profiles", `${name}.json`))).toBe(true);
+      expect(existsSync(join(h.home, "profiles", `${name}.json`))).toBe(true);
     }
     const personal = JSON.parse(
-      readFileSync(join(h.home, "sypi", "profiles", "personal.json"), "utf8"),
+      readFileSync(join(h.home, "profiles", "personal.json"), "utf8"),
     ) as Record<string, unknown>;
     expect(personal["$schema"]).toBeDefined(); // editor annotation, not profile content
     expect(personal["permissions"]).toBe("personal");
@@ -261,7 +261,7 @@ describe("sypi-profile seeding (session_start)", () => {
     await h.emit("session_start", {});
     await flushDeferred();
 
-    const personal = join(h.home, "sypi", "profiles", "personal.json");
+    const personal = join(h.home, "profiles", "personal.json");
     const kept = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
     delete kept["$schema"]; // editor annotation, not profile content
     expect(kept).toEqual({ theme: "custom", permissions: "readonly" });
@@ -271,13 +271,13 @@ describe("sypi-profile seeding (session_start)", () => {
     const h = createHarness();
     // A torn/corrupt state.json must NOT be silently replaced with the default
     // profile — that was the silent work→default switch.
-    mkdirSync(join(h.home, "sypi"), { recursive: true });
-    writeFileSync(join(h.home, "sypi", "state.json"), "{ not json");
+    mkdirSync(h.home, { recursive: true });
+    writeFileSync(join(h.home, "state.json"), "{ not json");
     await h.load(profileExtension);
     await h.emit("session_start", {});
     await flushDeferred();
 
-    expect(readFileSync(join(h.home, "sypi", "state.json"), "utf8")).toBe("{ not json");
+    expect(readFileSync(join(h.home, "state.json"), "utf8")).toBe("{ not json");
     expect(h.notifications.some((n) => n.message.includes("state.json unreadable"))).toBe(true);
   });
 });
@@ -482,7 +482,7 @@ describe("reset to defaults", () => {
 
   it("backs up the subagent roster and points at /reload (no reload of its own)", async () => {
     const h = await setup();
-    const rosterDir = join(h.home, "sypi", "subagents", "roster");
+    const rosterDir = join(h.home, "subagents", "roster");
     mkdirSync(rosterDir, { recursive: true });
     writeFileSync(join(rosterDir, "atlas.md"), "seed");
 
@@ -490,7 +490,7 @@ describe("reset to defaults", () => {
     const reloads = await runProfile(h, "", ["work", "reset", "roster", undefined]);
 
     expect(existsSync(rosterDir)).toBe(false);
-    const parent = join(h.home, "sypi", "subagents");
+    const parent = join(h.home, "subagents");
     const [backup] = backups(parent, "roster");
     if (backup === undefined) throw new Error("no roster backup directory was created");
     expect(readFileSync(join(parent, backup, "atlas.md"), "utf8")).toBe("seed");
@@ -501,14 +501,14 @@ describe("reset to defaults", () => {
 
   it("backs up the permission rulesets dir", async () => {
     const h = await setup();
-    const rulesetsDir = join(h.home, "sypi", "permissions");
+    const rulesetsDir = join(h.home, "permissions");
     mkdirSync(rulesetsDir, { recursive: true });
     writeFileSync(join(rulesetsDir, "work.jsonl"), "rule");
 
     await runProfile(h, "", ["work", "reset", "rulesets", undefined]);
 
     expect(existsSync(rulesetsDir)).toBe(false);
-    expect(backups(join(h.home, "sypi"), "permissions")).toHaveLength(1);
+    expect(backups(h.home, "permissions")).toHaveLength(1);
   });
 
   it("resets this profile and re-seeds the bundled default immediately", async () => {
@@ -519,7 +519,7 @@ describe("reset to defaults", () => {
 
     await runProfile(h, "", ["work", "reset", "profile", undefined]);
 
-    const profilesDir = join(h.home, "sypi", "profiles");
+    const profilesDir = join(h.home, "profiles");
     expect(backups(profilesDir, "work.json")).toHaveLength(1);
     expect(readProfile("work")).toEqual({ name: "work", ...bundledProfileBody("work") });
   });
@@ -532,15 +532,15 @@ describe("reset to defaults", () => {
     await runProfile(h, "", ["work", "reset", "profile", undefined]);
 
     expect(readProfile("work")).toEqual(before);
-    expect(
-      readdirSync(join(h.home, "sypi", "profiles")).filter((e) => e.includes(".bak-")),
-    ).toHaveLength(0);
+    expect(readdirSync(join(h.home, "profiles")).filter((e) => e.includes(".bak-"))).toHaveLength(
+      0,
+    );
   });
 
   it("'everything above' backs up roster, rulesets, and the profile; reloads for the active one", async () => {
     const h = await setup();
-    const rosterDir = join(h.home, "sypi", "subagents", "roster");
-    const rulesetsDir = join(h.home, "sypi", "permissions");
+    const rosterDir = join(h.home, "subagents", "roster");
+    const rulesetsDir = join(h.home, "permissions");
     mkdirSync(rosterDir, { recursive: true });
     mkdirSync(rulesetsDir, { recursive: true });
     writeFileSync(join(rosterDir, "atlas.md"), "seed");
@@ -753,7 +753,7 @@ describe("delete", () => {
     const reloads = await runProfile(h, "", ["work", "delete"]);
 
     expect(listProfiles()).toEqual(["personal"]);
-    expect(backups(join(h.home, "sypi", "profiles"), "work.json")).toHaveLength(1);
+    expect(backups(join(h.home, "profiles"), "work.json")).toHaveLength(1);
     expect(reloads).toBe(0);
     expect(activeProfile()).toBe("personal");
   });
@@ -791,7 +791,7 @@ describe("delete", () => {
     await runProfile(h, "", ["work", "delete", undefined]);
 
     expect(listProfiles()).toEqual(["personal", "work"]);
-    expect(backups(join(h.home, "sypi", "profiles"), "work.json")).toHaveLength(0);
+    expect(backups(join(h.home, "profiles"), "work.json")).toHaveLength(0);
   });
 });
 
