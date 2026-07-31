@@ -41,7 +41,6 @@ import { isRoleId, ROLE_IDS, rosterAgentDefs } from "./roster.ts";
 export const SEED_EDITED = "edited";
 
 const LOCK_WAIT_MS = 2_000;
-const LOCK_STALE_MS = 30_000;
 const LOCK_RETRY_MS = 15;
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 const PLATFORM_NOFOLLOW = (constants as Partial<Record<"O_NOFOLLOW", number>>).O_NOFOLLOW;
@@ -68,6 +67,8 @@ interface SeedHashState {
 export interface SeedRosterOptions {
   /** Deterministic race seam. Production callers leave this absent. */
   readonly beforeRosterUpdate?: (path: string) => void;
+  /** Deterministic lock-contention seam. Production callers leave this absent. */
+  readonly lockWaitMs?: number;
   /** `null` exercises platforms where Node exposes no `O_NOFOLLOW`. */
   readonly noFollow?: number | null;
 }
@@ -140,9 +141,10 @@ function rosterPaths(): { readonly parent: string; readonly roster: string } | u
 function withRosterLock<T>(
   parent: string,
   body: () => T,
+  waitMs = LOCK_WAIT_MS,
 ): { readonly held: true; readonly value: T } | { readonly held: false } {
   const lock = join(parent, ".roster-seed.lock");
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = Date.now() + waitMs;
   let held = false;
   for (;;) {
     try {
@@ -154,10 +156,6 @@ function withRosterLock<T>(
       try {
         const stat = lstatSync(lock);
         if (!stat.isDirectory() || stat.isSymbolicLink()) return { held: false };
-        if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
-          rmdirSync(lock);
-          continue;
-        }
       } catch (statError) {
         if (isErrorCode(statError, "ENOENT")) continue;
         return { held: false };
@@ -173,7 +171,7 @@ function withRosterLock<T>(
       try {
         rmdirSync(lock);
       } catch {
-        // A stale-lock reclaimer may have removed it after a process crash.
+        // An external cleanup may have removed a crashed process's lock.
       }
     }
   }
@@ -445,8 +443,10 @@ export function seedRoster(options: SeedRosterOptions = {}): string[] {
   const policy: FilePolicy = {
     noFollow: options.noFollow === null ? undefined : (options.noFollow ?? PLATFORM_NOFOLLOW),
   };
-  const result = withRosterLock(paths.parent, () =>
-    seedRosterLocked(paths.roster, policy, options),
+  const result = withRosterLock(
+    paths.parent,
+    () => seedRosterLocked(paths.roster, policy, options),
+    options.lockWaitMs,
   );
   return result.held ? result.value : ["subagents: roster seed lock unavailable — skipped seed"];
 }

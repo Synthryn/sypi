@@ -11,6 +11,7 @@ import {
   rmSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2048,6 +2049,37 @@ describe("subagents seed reconcile", () => {
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(readFileSync(target, "utf8")).toBe(sentinel);
     expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("does not steal an old lock from a live seed writer", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+    let contenderNotices: readonly string[] = [];
+    const moduleUrl = new URL("../../core/subagents/seed.ts", import.meta.url).href;
+
+    seedRoster({
+      beforeRosterUpdate: () => {
+        const lock = join(sypiHome(), "subagents", ".roster-seed.lock");
+        const oldTime = new Date(Date.now() - 60_000);
+        utimesSync(lock, oldTime, oldTime);
+        const source = `import { seedRoster } from ${JSON.stringify(moduleUrl)}; process.stdout.write(JSON.stringify(seedRoster({ lockWaitMs: 0 })));`;
+        contenderNotices = JSON.parse(
+          execFileSync(process.execPath, ["--import", "tsx", "--eval", source], {
+            cwd: process.cwd(),
+            encoding: "utf8",
+            env: { SYPI_CODING_AGENT_DIR: sypiHome() },
+          }),
+        ) as readonly string[];
+      },
+    });
+
+    expect(contenderNotices).toEqual(["subagents: roster seed lock unavailable — skipped seed"]);
   });
 
   it("serializes concurrent seed-hash edits without losing either update", async () => {
