@@ -1,10 +1,105 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import type { AgentSession } from "../../../core/agent-session.ts";
 import { areExperimentalFeaturesEnabled } from "../../../core/experimental.ts";
 import type { ReadonlyFooterDataProvider } from "../../../core/footer-data-provider.ts";
 import { addUsageToTotals, createUsageTotals } from "../../../core/usage-totals.ts";
-import { theme } from "../theme/theme.ts";
+import { keyText } from "./keybinding-hints.ts";
+import { theme, type ThemeColor } from "../theme/theme.ts";
+
+const RESPONSIVE_FOOTER_MAX_COLUMNS = 80;
+const FOOTER_SEPARATOR = " · ";
+
+export type FooterSegmentId = "activity" | "control" | "model" | "profile" | "path" | "usage" | "detail";
+
+/** One status-footer fact, ordered by its survival priority. */
+export interface FooterSegment {
+	readonly id: FooterSegmentId;
+	readonly text: string;
+	readonly role: ThemeColor;
+	readonly priority: number;
+	readonly sticky?: boolean;
+	readonly elastic?: boolean;
+	readonly minimumWidth?: number;
+}
+
+function normalizeFooterWidth(width: number): number {
+	return Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+}
+
+function segmentLineWidth(segments: readonly FooterSegment[]): number {
+	return (
+		segments.reduce((total, segment) => total + visibleWidth(segment.text), 0) +
+		Math.max(0, segments.length - 1) * visibleWidth(FOOTER_SEPARATOR)
+	);
+}
+
+function lowerPriorityIndex(segments: readonly FooterSegment[], predicate: (segment: FooterSegment) => boolean): number {
+	let index = -1;
+	for (let current = 0; current < segments.length; current += 1) {
+		const segment = segments[current];
+		if (segment === undefined || !predicate(segment)) continue;
+		const selected = index < 0 ? undefined : segments[index];
+		if (selected === undefined || segment.priority <= selected.priority) index = current;
+	}
+	return index;
+}
+
+/**
+ * Fits footer segments by shrinking elastic text before removing a lower-priority
+ * peer. Segment text stays raw until final paint so truncation remains ANSI- and
+ * wide-cell-aware.
+ */
+export function fitFooterSegments(width: number, source: readonly FooterSegment[]): readonly FooterSegment[] {
+	const available = normalizeFooterWidth(width);
+	const segments = source.map((segment) => ({ ...segment }));
+
+	while (segments.length > 0 && segmentLineWidth(segments) > available) {
+		const elastic = lowerPriorityIndex(
+			segments,
+			(segment) =>
+				segment.sticky !== true &&
+				segment.elastic === true &&
+				visibleWidth(segment.text) > Math.max(1, segment.minimumWidth ?? 1),
+		);
+		if (elastic >= 0) {
+			const segment = segments[elastic];
+			if (segment === undefined) break;
+			const currentWidth = visibleWidth(segment.text);
+			const overflow = segmentLineWidth(segments) - available;
+			const minimum = Math.max(1, segment.minimumWidth ?? 1);
+			const target = Math.max(minimum, currentWidth - overflow);
+			segments[elastic] = { ...segment, text: truncateToWidth(segment.text, target, "…") };
+			continue;
+		}
+
+		const removable = lowerPriorityIndex(segments, (segment) => segment.sticky !== true);
+		if (removable < 0) break;
+		segments.splice(removable, 1);
+	}
+
+	return segments;
+}
+
+function compactKeyLabel(key: string): string {
+	return key.replace(/escape/giu, "esc");
+}
+
+function latestAssistantFailed(session: AgentSession): boolean {
+	const entries = session.sessionManager.getEntries();
+	for (let index = entries.length - 1; index >= 0; index -= 1) {
+		const entry = entries[index];
+		if (entry?.type !== "message" || entry.message.role !== "assistant") continue;
+		return entry.message.stopReason === "error";
+	}
+	return false;
+}
+
+function footerWorkspaceLabel(cwd: string): string | undefined {
+	const resolved = resolve(cwd);
+	const name = basename(resolved);
+	return name === "" ? undefined : sanitizeStatusText(name);
+}
 
 /**
  * Sanitize text for display in a single-line status.
@@ -82,6 +177,9 @@ export class FooterComponent implements Component {
 	}
 
 	render(width: number): string[] {
+		const columns = normalizeFooterWidth(width);
+		if (columns <= RESPONSIVE_FOOTER_MAX_COLUMNS) return this.renderResponsive(columns);
+
 		const state = this.session.state;
 
 		// Calculate cumulative usage from ALL session entries (not just post-compaction messages)
@@ -89,7 +187,7 @@ export class FooterComponent implements Component {
 		let latestCacheHitRate: number | undefined;
 
 		for (const entry of this.session.sessionManager.getEntries()) {
-			if (entry.type === "message" && entry.message.role === "assistant") {
+			if (entry.type === "message" && entry.message.role === "assistant" && entry.message.usage) {
 				addUsageToTotals(usageTotals, entry.message.usage);
 
 				const latestPromptTokens =
@@ -244,4 +342,100 @@ export class FooterComponent implements Component {
 
 		return lines;
 	}
+
+	private renderResponsive(width: number): string[] {
+		const state = this.session.state;
+		const usageTotals = createUsageTotals();
+		for (const entry of this.session.sessionManager.getEntries()) {
+			if (entry.type === "message" && entry.message.role === "assistant" && entry.message.usage) {
+				addUsageToTotals(usageTotals, entry.message.usage);
+			} else if (entry.type === "message" && entry.message.role === "toolResult" && entry.message.usage) {
+				addUsageToTotals(usageTotals, entry.message.usage);
+			} else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage) {
+				addUsageToTotals(usageTotals, entry.usage);
+			}
+		}
+
+		const running = this.session.isStreaming || this.session.isBashRunning || this.session.isCompacting;
+		const failed = !running && latestAssistantFailed(this.session);
+		const activity: FooterSegment = running
+			? { id: "activity", text: "working", role: "accent", priority: 100, sticky: true, minimumWidth: 4 }
+			: failed
+				? { id: "activity", text: "error", role: "error", priority: 100, sticky: true, minimumWidth: 3 }
+				: { id: "activity", text: "ready", role: "success", priority: 100, sticky: true, minimumWidth: 3 };
+		const controlKey = compactKeyLabel(keyText(running ? "app.interrupt" : "app.exit"));
+		const control: FooterSegment = {
+			id: "control",
+			text: `${controlKey || (running ? "esc" : "ctrl+d")} ${running ? "cancel" : "exit"}`,
+			role: "muted",
+			priority: 100,
+			sticky: true,
+			minimumWidth: 4,
+		};
+
+		const segments: FooterSegment[] = [activity, control];
+		if (state.model) {
+			segments.push({ id: "model", text: state.model.id, role: "text", priority: 80 });
+			segments.push({ id: "profile", text: `t:${state.thinkingLevel || "off"}`, role: "muted", priority: 70 });
+		}
+
+		const workspace = footerWorkspaceLabel(this.session.sessionManager.getCwd());
+		const branch = this.footerData.getGitBranch();
+		const path = [workspace, branch === null ? undefined : branch].filter(
+			(value): value is string => value !== undefined && value !== "",
+		);
+		if (path.length > 0) {
+			segments.push({
+				id: "path",
+				text: path.join("@"),
+				role: "dim",
+				priority: 50,
+				elastic: true,
+				minimumWidth: 4,
+			});
+		}
+
+		const contextUsage = this.session.getContextUsage();
+		const usage = responsiveUsageText(usageTotals, contextUsage?.percent);
+		if (usage) {
+			const contextPercent = contextUsage?.percent ?? 0;
+			segments.push({
+				id: "usage",
+				text: usage,
+				role: contextPercent > 90 ? "error" : contextPercent > 70 ? "warning" : "dim",
+				priority: 40,
+				elastic: true,
+				minimumWidth: 4,
+			});
+		}
+
+		const statusCount = (this.footerData.getCoreStatuses?.().size ?? 0) + this.footerData.getExtensionStatuses().size;
+		if (statusCount > 0) {
+			segments.push({
+				id: "detail",
+				text: `${statusCount} ${statusCount === 1 ? "notice" : "notices"}`,
+				role: "muted",
+				priority: 30,
+				elastic: true,
+				minimumWidth: 3,
+			});
+		}
+
+		const fitted = fitFooterSegments(width, segments);
+		const line = fitted
+			.map((segment) => theme.fg(segment.role, segment.text))
+			.join(theme.fg("dim", FOOTER_SEPARATOR));
+		return [visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…")];
+	}
+}
+
+function responsiveUsageText(
+	usage: ReturnType<typeof createUsageTotals>,
+	contextPercent: number | null | undefined,
+): string | undefined {
+	const parts: string[] = [];
+	if (usage.input > 0) parts.push(`↑${formatTokens(usage.input)}`);
+	if (usage.output > 0) parts.push(`↓${formatTokens(usage.output)}`);
+	if (contextPercent !== null && contextPercent !== undefined) parts.push(`ctx ${contextPercent.toFixed(0)}%`);
+	return parts.length === 0 ? undefined : parts.join(" ");
 }
