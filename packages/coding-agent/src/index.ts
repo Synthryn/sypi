@@ -79,7 +79,12 @@ export {
 	type ProfileScopedStateOptions,
 	type ProfileStateMigrationResult,
 } from "./core/profile-state.ts";
-export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./core/effort.ts";
+export {
+	EffortPreferences,
+	isThinkingLevel,
+	THINKING_LEVELS,
+	type EffortTarget,
+} from "./core/effort.ts";
 export {
 	BUILTIN_PATTERN_IDS,
 	canonicalCommandText,
@@ -362,7 +367,11 @@ export type {
 	ResolvedResource,
 } from "./core/package-manager.ts";
 export { DefaultPackageManager } from "./core/package-manager.ts";
-export type { ResourceCollision, ResourceDiagnostic, ResourceLoader } from "./core/resource-loader.ts";
+export type {
+	ResourceCollision,
+	ResourceDiagnostic,
+	ResourceLoader,
+} from "./core/resource-loader.ts";
 export { DefaultResourceLoader, loadProjectContextFiles } from "./core/resource-loader.ts";
 // SDK for programmatic usage
 export {
@@ -438,7 +447,11 @@ export {
 	type SkillFrontmatter,
 } from "./core/skills.ts";
 export { createSyntheticSourceInfo } from "./core/source-info.ts";
-export { type EditDiffResult, generateDiffString, generateUnifiedPatch } from "./core/tools/edit-diff.ts";
+export {
+	type EditDiffResult,
+	generateDiffString,
+	generateUnifiedPatch,
+} from "./core/tools/edit-diff.ts";
 // Tools
 export {
 	type BashOperations,
@@ -595,6 +608,10 @@ export {
 	SettingsSelectorComponent,
 	ShowImagesSelectorComponent,
 	SkillInvocationMessageComponent,
+	ThemeGalleryComponent,
+	type ThemeGalleryCatalog,
+	type ThemeGalleryEntry,
+	type ThemeGalleryOptions,
 	ThemeSelectorComponent,
 	ThinkingSelectorComponent,
 	ToolExecutionComponent,
