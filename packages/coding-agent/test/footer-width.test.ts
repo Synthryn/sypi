@@ -230,6 +230,19 @@ describe("FooterComponent width handling", () => {
 		expect(stripAnsi(footer.render(120)[1])).toContain("$1.234 (sub)");
 	});
 
+	it("renders settled native fallback in the zero-extension interactive footer", () => {
+		const session = createSession({ sessionName: "" });
+		const footer = new FooterComponent(
+			session,
+			createFooterData(1, {
+				core: new Map([["native", "sqlite-vec: fallback pure-js"]]),
+			}),
+		);
+
+		const statusLine = stripAnsi(footer.render(120)[2] ?? "");
+		expect(statusLine).toContain("sqlite-vec: fallback pure-js");
+	});
+
 	it("renders settled core native status beside extension status", () => {
 		const session = createSession({ sessionName: "" });
 		const footer = new FooterComponent(

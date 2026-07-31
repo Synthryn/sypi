@@ -1,0 +1,112 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthStorage } from "../src/core/auth-storage.ts";
+import type { ContextAppendAdmission } from "../src/core/context-append.ts";
+import { createAgentSession } from "../src/core/sdk.ts";
+import { SessionManager } from "../src/core/session-manager.ts";
+import { SettingsManager } from "../src/core/settings-manager.ts";
+import {
+	createTelemetryProjector,
+	type TelemetryProjection,
+} from "../src/core/telemetry-projection.ts";
+import { createInMemoryModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import { createTestExtensionsResult, createTestResourceLoader } from "./utilities.ts";
+
+describe("SDK runtime policy", () => {
+	let root: string;
+	let cwd: string;
+	let agentDir: string;
+
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), "sypi-sdk-runtime-policy-"));
+		cwd = join(root, "project");
+		agentDir = join(root, "state");
+		mkdirSync(cwd, { recursive: true });
+		mkdirSync(agentDir, { recursive: true });
+	});
+
+	afterEach(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("binds append admission and live telemetry consent", async () => {
+		const extensionsResult = await createTestExtensionsResult(
+			[
+				(pi) => {
+					pi.on("context", () => ({
+						contextAppends: [
+							{
+								id: "memory:runtime",
+								source: "memory",
+								kind: "memory",
+								content: { role: "user", content: "admitted", timestamp: 1 },
+								required: false,
+								value: 3,
+								worstCaseTokens: 5,
+							},
+						],
+					}));
+				},
+			],
+			cwd,
+		);
+		const reserve = vi.fn<ContextAppendAdmission["reserve"]>(() => ({ reserved: true }));
+		const commit = vi.fn<ContextAppendAdmission["commit"]>();
+		const capture = vi.fn<(projection: TelemetryProjection) => void>();
+		const settingsManager = SettingsManager.inMemory({ enableAnalytics: false });
+		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager,
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult }),
+			contextAppendAdmission: { reserve, commit },
+			telemetry: {
+				projector: createTelemetryProjector({
+					errors: ["extension.context"],
+					features: [],
+					tools: [],
+					commands: [],
+				}),
+				capture,
+			},
+		});
+
+		try {
+			const transformContext = session.agent.transformContext;
+			if (transformContext === undefined) throw new Error("context transform was not configured");
+			await expect(
+				transformContext([{ role: "user", content: "original", timestamp: 2 }]),
+			).resolves.toMatchObject([
+				{ role: "user", content: "admitted" },
+				{ role: "user", content: "original" },
+			]);
+			expect(reserve).toHaveBeenCalledOnce();
+			expect(commit).toHaveBeenCalledOnce();
+
+			const error = {
+				extensionPath: "/private/project/extension.ts",
+				event: "context",
+				error: "private prompt",
+				stack: "Error: private prompt",
+			};
+			session.extensionRunner.emitError(error);
+			expect(capture).not.toHaveBeenCalled();
+
+			settingsManager.setEnableAnalytics(true);
+			session.extensionRunner.emitError(error);
+			expect(capture).toHaveBeenCalledWith({
+				event: "sypi.error",
+				properties: { code: "extension.context", stack: [] },
+			});
+			expect(JSON.stringify(capture.mock.calls)).not.toContain("private prompt");
+			expect(JSON.stringify(capture.mock.calls)).not.toContain("/private/project");
+		} finally {
+			session.dispose();
+		}
+	});
+});

@@ -5,8 +5,10 @@ import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { AgentSession } from "./agent-session.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
+import type { ContextAppendAdmission } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import type { ExtensionRunner, LoadExtensionsResult, SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
+import type { ProviderAuthHost } from "./extensions/types.ts";
 import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
 import { ModelRuntime } from "./model-runtime.ts";
@@ -15,6 +17,11 @@ import type { ResourceLoader } from "./resource-loader.ts";
 import { DefaultResourceLoader } from "./resource-loader.ts";
 import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
 import { SettingsManager } from "./settings-manager.ts";
+import {
+	createTelemetryRecorder,
+	type TelemetryProjection,
+	type TelemetryProjector,
+} from "./telemetry-projection.ts";
 import { time } from "./timings.ts";
 import { sanitizeToolPairs } from "./tool-pairs.ts";
 import {
@@ -45,6 +52,8 @@ export interface CreateAgentSessionOptions {
 
 	/** Canonical model/auth runtime. Defaults to a runtime using agentDir/auth.json and models.json. */
 	modelRuntime?: ModelRuntime;
+	/** Host-owned provider authentication exposed to optional packages without credentials. */
+	providerAuth?: ProviderAuthHost;
 
 	/** Model to use. Default: from settings, else first available */
 	model?: Model<any>;
@@ -84,6 +93,13 @@ export interface CreateAgentSessionOptions {
 	settingsManager?: SettingsManager;
 	/** Session start event metadata for extension runtime startup. */
 	sessionStartEvent?: SessionStartEvent;
+	/** Optional host admission policy for metadata-bearing context additions. */
+	contextAppendAdmission?: ContextAppendAdmission;
+	/** Optional transport-neutral telemetry capture, gated by the live analytics consent setting. */
+	telemetry?: {
+		readonly projector: TelemetryProjector;
+		readonly capture: (projection: TelemetryProjection) => void;
+	};
 }
 
 /** Result from createAgentSession */
@@ -99,6 +115,12 @@ export interface CreateAgentSessionResult {
 // Re-exports
 
 export * from "./agent-session-runtime.ts";
+export type {
+	ContextAppendAdmission,
+	ContextAppendCandidate,
+	ContextAppendKind,
+	ContextAppendReserveResult,
+} from "./context-append.ts";
 export type {
 	ExtensionAPI,
 	ExtensionCommandContext,
@@ -386,12 +408,24 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		resourceLoader,
 		customTools: options.customTools,
 		modelRuntime,
+		providerAuth: options.providerAuth,
+		contextAppendAdmission: options.contextAppendAdmission,
 		initialActiveToolNames,
 		allowedToolNames,
 		excludedToolNames,
 		extensionRunnerRef,
 		sessionStartEvent: options.sessionStartEvent,
 	});
+	session.extensionRunner.bindContextAppendAdmission(options.contextAppendAdmission);
+	if (options.telemetry) {
+		session.extensionRunner.bindTelemetryRecorder(
+			createTelemetryRecorder({
+				consent: () => settingsManager.getEnableAnalytics(),
+				projector: options.telemetry.projector,
+				capture: options.telemetry.capture,
+			}),
+		);
+	}
 	const extensionsResult = resourceLoader.getExtensions();
 
 	return {

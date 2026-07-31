@@ -8,13 +8,19 @@ import {
 	type Model,
 	type SimpleStreamOptions,
 } from "@synthryn/sypi-ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
+import type { ContextAppendAdmission } from "../src/core/context-append.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
+import type { ProviderAuthHost } from "../src/extension-api.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { type Settings, SettingsManager } from "../src/core/settings-manager.ts";
 
-import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
+import {
+	createInMemoryModelRegistry,
+	createModelRegistry,
+	getModelRuntime,
+} from "./model-runtime-test-utils.ts";
 
 describe("createAgentSession stream options", () => {
 	let tempDir: string;
@@ -198,4 +204,54 @@ describe("createAgentSession stream options", () => {
 		});
 		expect(options).not.toHaveProperty("transformHeaders");
 	});
+
+	it("keeps provider auth and context admission bound across extension reload", async () => {
+		const extensionsDir = join(agentDir, "extensions");
+		mkdirSync(extensionsDir, { recursive: true });
+		writeFileSync(
+			join(extensionsDir, "lifecycle.ts"),
+			`export default function (pi) {
+	pi.registerCommand("host-auth", {
+		handler: async (_args, ctx) => { await ctx.providerAuth({ op: "catalog" }); },
+	});
+	pi.on("context", () => ({ contextAppends: [{
+		id: "extension-context", source: "extension", kind: "memory", required: false,
+		value: 1, worstCaseTokens: 1,
+		content: { role: "custom", customType: "extension-context", content: "added", display: false, timestamp: 2 },
+	}] }));
+}`,
+		);
+
+		const providerAuth = vi.fn<ProviderAuthHost>(async () => ({ op: "catalog", providers: [] }));
+		const reserve = vi.fn<ContextAppendAdmission["reserve"]>(() => ({ reserved: true }));
+		const commit = vi.fn<ContextAppendAdmission["commit"]>();
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(await createInMemoryModelRegistry(AuthStorage.inMemory())),
+			providerAuth,
+			contextAppendAdmission: { reserve, commit },
+		});
+
+		try {
+			await session.prompt("/host-auth");
+			const transformed = await session.agent.transformContext?.([
+				{ role: "user", content: "original", timestamp: 1 },
+			]);
+			expect(transformed?.map((message) => message.role)).toEqual(["custom", "user"]);
+			expect(reserve).toHaveBeenCalledTimes(1);
+			expect(commit).toHaveBeenCalledTimes(1);
+			expect(commit.mock.calls[0]?.[0].content.role).toBe("custom");
+
+			await session.reload();
+			await session.prompt("/host-auth");
+			await session.agent.transformContext?.([{ role: "user", content: "again", timestamp: 3 }]);
+			expect(providerAuth).toHaveBeenCalledTimes(2);
+			expect(reserve).toHaveBeenCalledTimes(2);
+			expect(commit).toHaveBeenCalledTimes(2);
+		} finally {
+			session.dispose();
+		}
+	});
+
 });
