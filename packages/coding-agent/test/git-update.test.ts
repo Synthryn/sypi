@@ -10,10 +10,29 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DefaultPackageManager } from "../src/core/package-manager.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	DefaultPackageManager,
+	type MaterializationDecision,
+	type MaterializationRequest,
+	type MaterializationRequirements,
+} from "../src/core/package-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { allowNetwork } from "./test-network-env.ts";
+
+function acceptMaterialization(
+	request: MaterializationRequest,
+	requirements: MaterializationRequirements = { kind: "unknown" },
+): MaterializationDecision {
+	return {
+		action: "install",
+		evidence: {
+			request,
+			requirements,
+			acceptance: { type: "accepted", request, requirements },
+		},
+	};
+}
 
 // Helper to run git commands in a directory
 function git(args: string[], cwd: string): string {
@@ -63,6 +82,13 @@ type GitSourceForTest = {
 interface PackageManagerPathInternals {
 	parseSource(source: string): GitSourceForTest;
 	getGitInstallPath(source: GitSourceForTest, scope: "temporary"): string;
+	runCommand(command: string, args: string[], options?: { cwd?: string }): Promise<void>;
+	runCommandCapture(
+		command: string,
+		args: string[],
+		options?: { cwd?: string; timeoutMs?: number; env?: Record<string, string> },
+	): Promise<string>;
+	updateGit(source: GitSourceForTest, scope: "temporary"): Promise<void>;
 }
 
 describe("DefaultPackageManager git update", () => {
@@ -390,7 +416,7 @@ describe("DefaultPackageManager git update", () => {
 	});
 
 	describe("temporary git sources", () => {
-		it("should refresh cached temporary git sources when resolving", async () => {
+		it("should use cached unpinned git sources without a materialization handler", async () => {
 			const managerWithPaths = packageManager as unknown as PackageManagerPathInternals;
 			const cachedDir = managerWithPaths.getGitInstallPath(managerWithPaths.parseSource(gitSource), "temporary");
 			const extensionFile = join(cachedDir, "pi-extensions", "session-breakdown.ts");
@@ -399,40 +425,53 @@ describe("DefaultPackageManager git update", () => {
 			mkdirSync(join(cachedDir, "pi-extensions"), { recursive: true });
 			writeFileSync(
 				join(cachedDir, "package.json"),
-				JSON.stringify({ pi: { extensions: ["./pi-extensions"] } }, null, 2),
+				JSON.stringify(
+					{ sypi: { extensionApi: ">=0.1 <0.2", extensions: ["./pi-extensions"] } },
+					null,
+					2,
+				),
 			);
 			writeFileSync(extensionFile, "// stale");
 
-			const executedCommands: string[] = [];
-			const managerWithInternals = packageManager as unknown as {
-				runCommand: (command: string, args: string[], options?: { cwd?: string }) => Promise<void>;
-				runCommandCapture: (command: string, args: string[], options?: { cwd?: string }) => Promise<string>;
-			};
-			managerWithInternals.runCommand = async (command, args) => {
-				executedCommands.push(`${command} ${args.join(" ")}`);
-				if (command === "git" && args[0] === "reset") {
-					writeFileSync(extensionFile, "// fresh");
-				}
-			};
-			managerWithInternals.runCommandCapture = async (_command, args) => {
-				if (args[0] === "rev-parse" && args[1] === "HEAD") {
-					return "local-head";
-				}
-				if (args[0] === "rev-parse" && args[1] === "@{upstream}") {
-					return "remote-head";
-				}
-				if (args[0] === "rev-parse" && args[1] === "--abbrev-ref") {
-					return "origin/main";
-				}
-				return "";
-			};
+			const runCommandSpy = vi.spyOn(managerWithPaths, "runCommand");
+			const runCommandCaptureSpy = vi.spyOn(managerWithPaths, "runCommandCapture");
 
-			await packageManager.resolveExtensionSources([gitSource], { temporary: true });
+			const result = await packageManager.resolveExtensionSources([gitSource], { temporary: true });
 
-			expect(executedCommands).toContain(
-				"git fetch --prune --no-tags origin +refs/heads/main:refs/remotes/origin/main",
+			expect(result.extensions.some((resource) => resource.path === extensionFile)).toBe(true);
+			expect(runCommandSpy).not.toHaveBeenCalled();
+			expect(runCommandCaptureSpy).not.toHaveBeenCalled();
+			expect(getFileContent(cachedDir, "pi-extensions/session-breakdown.ts")).toBe("// stale");
+		});
+
+		it("should refresh cached unpinned git sources after exact acceptance", async () => {
+			const managerWithPaths = packageManager as unknown as PackageManagerPathInternals;
+			const parsed = managerWithPaths.parseSource(gitSource);
+			const cachedDir = managerWithPaths.getGitInstallPath(parsed, "temporary");
+			mkdirSync(join(cachedDir, "pi-extensions"), { recursive: true });
+			writeFileSync(
+				join(cachedDir, "package.json"),
+				JSON.stringify(
+					{ sypi: { extensionApi: ">=0.1 <0.2", extensions: ["./pi-extensions"] } },
+					null,
+					2,
+				),
 			);
-			expect(getFileContent(cachedDir, "pi-extensions/session-breakdown.ts")).toBe("// fresh");
+			writeFileSync(join(cachedDir, "pi-extensions", "session-breakdown.ts"), "// cached");
+
+			const requirements: MaterializationRequirements = [{ kind: "system-tool", name: "git" }];
+			const authorize = vi.fn(async (request: MaterializationRequest) =>
+				acceptMaterialization(request, requirements),
+			);
+			const updateGitSpy = vi.spyOn(managerWithPaths, "updateGit").mockResolvedValue();
+
+			await packageManager.resolveExtensionSources([gitSource], {
+				temporary: true,
+				onMissing: authorize,
+			});
+
+			expect(authorize).toHaveBeenCalledWith({ source: gitSource, reason: "refresh" });
+			expect(updateGitSpy).toHaveBeenCalledWith(parsed, "temporary");
 		});
 
 		it("should not refresh pinned temporary git sources", async () => {

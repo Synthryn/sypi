@@ -91,27 +91,45 @@ export interface ResolvedPaths {
 	themes: ResolvedResource[];
 }
 
-export type ExternalRequirementKind = "external-account" | "api-key" | "token" | "password" | "system-tool";
+export interface MaterializationRequest {
+	readonly source: string;
+	readonly reason: "missing" | "version-mismatch" | "refresh";
+}
 
-export interface ExternalRequirement {
-	readonly kind: ExternalRequirementKind;
+export type MaterializationRequirementKind =
+	| "external-account"
+	| "api-key"
+	| "token"
+	| "password"
+	| "system-tool";
+
+export interface MaterializationRequirement {
+	readonly kind: MaterializationRequirementKind;
 	readonly name: string;
 }
 
-export type RequirementDisclosure =
-	| { readonly status: "declared"; readonly requirements: readonly ExternalRequirement[] }
-	| { readonly status: "unknown" };
+export type MaterializationRequirements =
+	| readonly MaterializationRequirement[]
+	| { readonly kind: "unknown" };
 
-export interface RequirementAcceptanceReceipt {
-	readonly source: string;
-	readonly accepted: true;
-	readonly disclosure: RequirementDisclosure;
+export interface MaterializationAcceptance {
+	readonly type: "accepted";
+	readonly request: MaterializationRequest;
+	readonly requirements: MaterializationRequirements;
 }
 
-export type MissingSourceAction =
-	| "skip"
-	| "error"
-	| { readonly action: "install"; readonly receipt: RequirementAcceptanceReceipt };
+export interface RequirementDisclosure {
+	readonly request: MaterializationRequest;
+	readonly requirements: MaterializationRequirements;
+	readonly acceptance: MaterializationAcceptance;
+}
+
+export type MaterializationDecision =
+	| { readonly action: "install"; readonly evidence: RequirementDisclosure }
+	| { readonly action: "skip" }
+	| { readonly action: "error"; readonly message?: string };
+
+export type MaterializationHandler = (request: MaterializationRequest) => Promise<MaterializationDecision>;
 
 export interface ProgressEvent {
 	type: "start" | "progress" | "complete" | "error";
@@ -137,7 +155,7 @@ export interface ConfiguredPackage {
 }
 
 export interface PackageManager {
-	resolve(onMissing?: (source: string) => Promise<MissingSourceAction>): Promise<ResolvedPaths>;
+	resolve(onMaterialization?: MaterializationHandler): Promise<ResolvedPaths>;
 	install(source: string, options?: { local?: boolean }): Promise<void>;
 	installAndPersist(source: string, options?: { local?: boolean }): Promise<void>;
 	remove(source: string, options?: { local?: boolean }): Promise<void>;
@@ -149,7 +167,7 @@ export interface PackageManager {
 		options?: {
 			local?: boolean;
 			temporary?: boolean;
-			onMissing?: (source: string) => Promise<MissingSourceAction>;
+			onMissing?: MaterializationHandler;
 		},
 	): Promise<ResolvedPaths>;
 	addSourceToSettings(source: string, options?: { local?: boolean }): boolean;
@@ -165,6 +183,91 @@ interface PackageManagerOptions {
 }
 
 type SourceScope = "user" | "project" | "temporary";
+
+type LegacySkipHandler = () => Promise<"skip">;
+type InternalMaterializationHandler = (
+	request: MaterializationRequest,
+) => Promise<MaterializationDecision | "skip">;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+	const actualKeys = Reflect.ownKeys(value);
+	return actualKeys.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function isMaterializationRequirementKind(value: unknown): value is MaterializationRequirementKind {
+	switch (value) {
+		case "external-account":
+		case "api-key":
+		case "token":
+		case "password":
+		case "system-tool":
+			return true;
+		default:
+			return false;
+	}
+}
+
+function isMaterializationRequirement(value: unknown): value is MaterializationRequirement {
+	if (!isRecord(value) || !hasExactKeys(value, ["kind", "name"])) return false;
+	return isMaterializationRequirementKind(value.kind) && typeof value.name === "string" && value.name.trim() !== "";
+}
+
+function isMaterializationRequirements(value: unknown): value is MaterializationRequirements {
+	if (Array.isArray(value)) {
+		const entryKeys = Reflect.ownKeys(value).filter((key) => key !== "length");
+		return entryKeys.length === value.length && value.every(isMaterializationRequirement);
+	}
+	return isRecord(value) && hasExactKeys(value, ["kind"]) && value.kind === "unknown";
+}
+
+function isMaterializationRequirementEntries(
+	value: MaterializationRequirements,
+): value is readonly MaterializationRequirement[] {
+	return Array.isArray(value);
+}
+
+function materializationRequirementsMatch(left: MaterializationRequirements, right: MaterializationRequirements): boolean {
+	const leftIsEntries = isMaterializationRequirementEntries(left);
+	const rightIsEntries = isMaterializationRequirementEntries(right);
+	if (!leftIsEntries && !rightIsEntries) return left.kind === right.kind;
+	if (!leftIsEntries || !rightIsEntries || left.length !== right.length) return false;
+	return left.every(
+		(requirement, index) => requirement.kind === right[index]?.kind && requirement.name === right[index]?.name,
+	);
+}
+
+function isMaterializationRequest(value: unknown): value is MaterializationRequest {
+	if (!isRecord(value) || !hasExactKeys(value, ["source", "reason"])) return false;
+	return (
+		typeof value.source === "string" &&
+		value.source.trim() !== "" &&
+		(value.reason === "missing" || value.reason === "version-mismatch" || value.reason === "refresh")
+	);
+}
+
+function materializationRequestsMatch(left: MaterializationRequest, right: MaterializationRequest): boolean {
+	return left.source === right.source && left.reason === right.reason;
+}
+
+function isRequirementDisclosure(value: unknown, request: MaterializationRequest): value is RequirementDisclosure {
+	if (!isRecord(value) || !hasExactKeys(value, ["request", "requirements", "acceptance"])) return false;
+	if (!isMaterializationRequest(value.request) || !materializationRequestsMatch(value.request, request)) return false;
+	if (!isMaterializationRequirements(value.requirements)) return false;
+
+	const acceptance = value.acceptance;
+	if (!isRecord(acceptance) || !hasExactKeys(acceptance, ["type", "request", "requirements"])) return false;
+	return (
+		acceptance.type === "accepted" &&
+		isMaterializationRequest(acceptance.request) &&
+		materializationRequestsMatch(acceptance.request, request) &&
+		isMaterializationRequirements(acceptance.requirements) &&
+		materializationRequirementsMatch(acceptance.requirements, value.requirements)
+	);
+}
 
 type NpmSource = {
 	type: "npm";
@@ -1010,7 +1113,9 @@ export class DefaultPackageManager implements PackageManager {
 		}
 	}
 
-	async resolve(onMissing?: (source: string) => Promise<MissingSourceAction>): Promise<ResolvedPaths> {
+	resolve(onMaterialization: LegacySkipHandler): Promise<ResolvedPaths>;
+	resolve(onMaterialization?: MaterializationHandler): Promise<ResolvedPaths>;
+	async resolve(onMaterialization?: InternalMaterializationHandler): Promise<ResolvedPaths> {
 		const accumulator = this.createAccumulator();
 		const globalSettings = this.settingsManager.getGlobalSettings();
 		const projectSettings = this.settingsManager.getProjectSettings();
@@ -1026,7 +1131,7 @@ export class DefaultPackageManager implements PackageManager {
 
 		// Dedupe: project scope wins over global for same package identity
 		const packageSources = this.dedupePackages(allPackages);
-		await this.resolvePackageSources(packageSources, accumulator, onMissing);
+		await this.resolvePackageSources(packageSources, accumulator, onMaterialization);
 
 		const globalBaseDir = this.agentDir;
 		const projectBaseDir = join(this.cwd, CONFIG_DIR_NAME);
@@ -1069,7 +1174,7 @@ export class DefaultPackageManager implements PackageManager {
 		options?: {
 			local?: boolean;
 			temporary?: boolean;
-			onMissing?: (source: string) => Promise<MissingSourceAction>;
+			onMissing?: MaterializationHandler;
 		},
 	): Promise<ResolvedPaths> {
 		const accumulator = this.createAccumulator();
@@ -1415,7 +1520,7 @@ export class DefaultPackageManager implements PackageManager {
 	private async resolvePackageSources(
 		sources: Array<{ pkg: PackageSource; scope: SourceScope }>,
 		accumulator: ResourceAccumulator,
-		onMissing?: (source: string) => Promise<MissingSourceAction>,
+		onMaterialization?: InternalMaterializationHandler,
 	): Promise<void> {
 		for (const { pkg, scope } of sources) {
 			const sourceStr = typeof pkg === "string" ? pkg : pkg.source;
@@ -1432,14 +1537,9 @@ export class DefaultPackageManager implements PackageManager {
 				continue;
 			}
 
-			const installMissing = async (): Promise<boolean> => {
-				if (isOfflineModeEnabled() || onMissing === undefined) return false;
-				const action: unknown = await onMissing(resolvedSource);
-				if (action === "skip") return false;
-				if (action === "error") throw new Error(`Missing source: ${resolvedSource}`);
-				if (!this.isRequirementAcceptance(action, resolvedSource)) {
-					throw new Error(`Missing valid requirement acceptance for source: ${resolvedSource}`);
-				}
+			const installMissing = async (reason: MaterializationRequest["reason"]): Promise<boolean> => {
+				const request: MaterializationRequest = { source: resolvedSource, reason };
+				if (!(await this.authorizeMaterialization(request, onMaterialization))) return false;
 				await this.installParsedSource(parsed, resolvedScope);
 				return true;
 			};
@@ -1449,7 +1549,7 @@ export class DefaultPackageManager implements PackageManager {
 				const needsInstall =
 					!existsSync(installedPath) || !(await this.installedNpmMatchesConfiguredVersion(parsed, installedPath));
 				if (needsInstall) {
-					const installed = await installMissing();
+					const installed = await installMissing(existsSync(installedPath) ? "version-mismatch" : "missing");
 					if (!installed) continue;
 					installedPath = this.getNpmInstallPath(parsed, resolvedScope);
 				}
@@ -1461,10 +1561,10 @@ export class DefaultPackageManager implements PackageManager {
 			if (parsed.type === "git") {
 				const installedPath = this.getGitInstallPath(parsed, resolvedScope);
 				if (!existsSync(installedPath)) {
-					const installed = await installMissing();
+					const installed = await installMissing("missing");
 					if (!installed) continue;
-				} else if (resolvedScope === "temporary" && !parsed.pinned && !isOfflineModeEnabled()) {
-					await this.refreshTemporaryGitSource(parsed, resolvedSource);
+				} else if (resolvedScope === "temporary" && !parsed.pinned && !isOfflineModeEnabled() && onMaterialization) {
+					await this.refreshTemporaryGitSource(parsed, resolvedSource, onMaterialization);
 				}
 				metadata.baseDir = installedPath;
 				this.collectPackageResources(installedPath, accumulator, filter, metadata);
@@ -1472,35 +1572,30 @@ export class DefaultPackageManager implements PackageManager {
 		}
 	}
 
-	private isRequirementAcceptance(action: unknown, source: string): boolean {
-		if (typeof action !== "object" || action === null) return false;
-		const candidate = action as { readonly action?: unknown; readonly receipt?: unknown };
-		if (candidate.action !== "install" || typeof candidate.receipt !== "object" || candidate.receipt === null) {
+	private async authorizeMaterialization(
+		request: MaterializationRequest,
+		onMaterialization: InternalMaterializationHandler | undefined,
+	): Promise<boolean> {
+		if (isOfflineModeEnabled() || onMaterialization === undefined) return false;
+
+		const decision = await onMaterialization(request);
+		if (decision === "skip") return false;
+		if (!isRecord(decision) || typeof decision.action !== "string") return false;
+
+		if (decision.action === "skip") {
+			if (!hasExactKeys(decision, ["action"])) return false;
 			return false;
 		}
-		const receipt = candidate.receipt as {
-			readonly source?: unknown;
-			readonly accepted?: unknown;
-			readonly disclosure?: unknown;
-		};
-		if (receipt.source !== source || receipt.accepted !== true) return false;
-		if (typeof receipt.disclosure !== "object" || receipt.disclosure === null) return false;
-		const disclosure = receipt.disclosure as { readonly status?: unknown; readonly requirements?: unknown };
-		if (disclosure.status === "unknown") return true;
-		if (disclosure.status !== "declared" || !Array.isArray(disclosure.requirements)) return false;
-		return disclosure.requirements.every((requirement: unknown) => {
-			if (typeof requirement !== "object" || requirement === null) return false;
-			const entry = requirement as { readonly kind?: unknown; readonly name?: unknown };
-			return (
-				(entry.kind === "external-account" ||
-					entry.kind === "api-key" ||
-					entry.kind === "token" ||
-					entry.kind === "password" ||
-					entry.kind === "system-tool") &&
-				typeof entry.name === "string" &&
-				entry.name.trim().length > 0
-			);
-		});
+		if (decision.action === "error") {
+			if (!Object.hasOwn(decision, "message")) {
+				if (!hasExactKeys(decision, ["action"])) return false;
+				throw new Error(`Missing source: ${request.source}`);
+			}
+			if (!hasExactKeys(decision, ["action", "message"]) || typeof decision.message !== "string") return false;
+			throw new Error(decision.message);
+		}
+		if (decision.action !== "install" || !hasExactKeys(decision, ["action", "evidence"])) return false;
+		return isRequirementDisclosure(decision.evidence, request);
 	}
 
 	private findAutoloadDeltaBase(
@@ -2111,10 +2206,13 @@ export class DefaultPackageManager implements PackageManager {
 		assertManagedPath(targetDir, join(targetDir, "node_modules"));
 	}
 
-	private async refreshTemporaryGitSource(source: GitSource, sourceStr: string): Promise<void> {
-		if (isOfflineModeEnabled()) {
-			return;
-		}
+	private async refreshTemporaryGitSource(
+		source: GitSource,
+		sourceStr: string,
+		onMaterialization: InternalMaterializationHandler,
+	): Promise<void> {
+		const request: MaterializationRequest = { source: sourceStr, reason: "refresh" };
+		if (!(await this.authorizeMaterialization(request, onMaterialization))) return;
 		try {
 			await this.withProgress("pull", sourceStr, `Refreshing ${sourceStr}...`, async () => {
 				await this.updateGit(source, "temporary");

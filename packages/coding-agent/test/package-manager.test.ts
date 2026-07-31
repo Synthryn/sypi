@@ -6,12 +6,28 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	DefaultPackageManager,
-	type MissingSourceAction,
+	type MaterializationDecision,
+	type MaterializationHandler,
+	type MaterializationRequest,
+	type MaterializationRequirements,
 	type ProgressEvent,
-	type RequirementDisclosure,
 	type ResolvedResource,
 } from "../src/core/package-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+
+function acceptMaterialization(
+	request: MaterializationRequest,
+	requirements: MaterializationRequirements = { kind: "unknown" },
+): MaterializationDecision {
+	return {
+		action: "install",
+		evidence: {
+			request,
+			requirements,
+			acceptance: { type: "accepted", request, requirements },
+		},
+	};
+}
 
 function normalizeForMatch(value: string): string {
 	return value.replace(/\\/g, "/");
@@ -39,6 +55,10 @@ interface PackageManagerInternals {
 		options?: { cwd?: string; timeoutMs?: number; env?: Record<string, string> },
 	): Promise<string>;
 	getLocalGitUpdateTarget(installedPath: string): Promise<{ ref: string; head: string; fetchArgs: string[] }>;
+	updateGit(
+		source: { type: "git"; repo: string; host: string; path: string; pinned: boolean; ref?: string },
+		scope: "temporary",
+	): Promise<void>;
 	parseSource(
 		source: string,
 	):
@@ -57,10 +77,6 @@ interface PackageManagerInternals {
 		source: ReturnType<PackageManagerInternals["parseSource"]>,
 		scope: "user" | "project" | "temporary",
 	): Promise<void>;
-}
-
-function acceptRequirements(source: string, disclosure: RequirementDisclosure): MissingSourceAction {
-	return { action: "install", receipt: { source, accepted: true, disclosure } };
 }
 
 // Helper to check if a resource is enabled
@@ -586,79 +602,215 @@ Content`,
 			expect(installParsedSourceSpy).not.toHaveBeenCalled();
 		});
 
-		it.each(["npm:remote-extension", "git:github.com/example/remote-extension"])(
-			"should materialize missing remote source %s after source-bound requirement acceptance",
-			async (source) => {
-				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
-				const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
-				const authorize = vi.fn<(requestedSource: string) => Promise<MissingSourceAction>>(async (requestedSource) =>
-					acceptRequirements(requestedSource, { status: "unknown" }),
-				);
-
-				await packageManager.resolveExtensionSources([source], {
-					temporary: true,
-					onMissing: authorize,
-				});
-
-				expect(authorize).toHaveBeenCalledWith(source);
-				expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
-			},
-		);
-
-		it.each([
-			["raw install action", async () => "install"],
-			[
-				"receipt without explicit acceptance",
-				async (source: string) => ({
-					action: "install",
-					receipt: { source, accepted: false, disclosure: { status: "unknown" } },
-				}),
-			],
-			[
-				"receipt for another source",
-				async () => acceptRequirements("npm:another-extension", { status: "unknown" }),
-			],
-			[
-				"malformed declared requirements",
-				async (source: string) =>
-					acceptRequirements(source, {
-						status: "declared",
-						requirements: [{ kind: "system-tool", name: " " }],
-					}),
-			],
-		])("should refuse %s before remote materialization", async (_name, authorize) => {
+		it("should materialize missing remote sources after exact authorization", async () => {
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
 			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
-			const onMissing = authorize as (source: string) => Promise<MissingSourceAction>;
+			const authorize = vi.fn(async (request: MaterializationRequest) =>
+				acceptMaterialization(request, [{ kind: "system-tool", name: "npm" }]),
+			);
+
+			await packageManager.resolveExtensionSources(["npm:remote-extension"], {
+				temporary: true,
+				onMissing: authorize,
+			});
+
+			expect(authorize).toHaveBeenCalledWith({ source: "npm:remote-extension", reason: "missing" });
+			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+		});
+
+		it("should preserve structured skip and error decisions", async () => {
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+
+			const skipped = await packageManager.resolveExtensionSources(["npm:remote-extension"], {
+				temporary: true,
+				onMissing: async () => ({ action: "skip" }),
+			});
+			expect(skipped.extensions).toEqual([]);
 
 			await expect(
 				packageManager.resolveExtensionSources(["npm:remote-extension"], {
 					temporary: true,
-					onMissing,
+					onMissing: async () => ({ action: "error" }),
 				}),
-			).rejects.toThrow("Missing valid requirement acceptance for source: npm:remote-extension");
+			).rejects.toThrow("Missing source: npm:remote-extension");
 			expect(installParsedSourceSpy).not.toHaveBeenCalled();
 		});
 
-		it("should require source-bound acceptance for configured npm and git materialization", async () => {
-			settingsManager.setPackages(["npm:remote-extension", "git:github.com/example/remote-extension"]);
+		it("should keep a cached unpinned git source inert without a handler", async () => {
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
-			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
-			const authorize = vi.fn<(source: string) => Promise<MissingSourceAction>>(async (source) =>
-				acceptRequirements(source, {
-					status: "declared",
-					requirements: [{ kind: "system-tool", name: "git" }],
-				}),
-			);
+			const source = "git:github.com/example/repo";
+			const parsed = managerWithInternals.parseSource(source);
+			if (parsed.type !== "git") throw new Error("Expected git source");
+			const cachedDir = managerWithInternals.getGitInstallPath(parsed, "temporary");
+			mkdirSync(join(cachedDir, "extensions"), { recursive: true });
+			writeFileSync(join(cachedDir, "extensions", "cached.ts"), "export default function() {};");
 
-			await packageManager.resolve(authorize);
+			const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand");
+			const runCommandCaptureSpy = vi.spyOn(managerWithInternals, "runCommandCapture");
 
-			expect(authorize.mock.calls).toEqual([
-				["npm:remote-extension"],
-				["git:github.com/example/remote-extension"],
-			]);
-			expect(installParsedSourceSpy).toHaveBeenCalledTimes(2);
+			const result = await packageManager.resolveExtensionSources([source], { temporary: true });
+
+			expect(result.extensions.some((resource) => resource.path.endsWith("extensions/cached.ts"))).toBe(true);
+			expect(runCommandSpy).not.toHaveBeenCalled();
+			expect(runCommandCaptureSpy).not.toHaveBeenCalled();
 		});
+
+		it("should gate cached unpinned git refresh on explicit decline", async () => {
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const source = "git:github.com/example/repo";
+			const parsed = managerWithInternals.parseSource(source);
+			if (parsed.type !== "git") throw new Error("Expected git source");
+			const cachedDir = managerWithInternals.getGitInstallPath(parsed, "temporary");
+			mkdirSync(join(cachedDir, "extensions"), { recursive: true });
+			writeFileSync(join(cachedDir, "extensions", "cached.ts"), "export default function() {};");
+
+			const authorize = vi.fn(async (): Promise<MaterializationDecision> => ({
+				action: "skip",
+			}));
+			const updateGitSpy = vi.spyOn(managerWithInternals, "updateGit").mockResolvedValue();
+			const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand");
+
+			const result = await packageManager.resolveExtensionSources([source], {
+				temporary: true,
+				onMissing: authorize,
+			});
+
+			expect(authorize).toHaveBeenCalledWith({ source, reason: "refresh" });
+			expect(result.extensions.some((resource) => resource.path.endsWith("extensions/cached.ts"))).toBe(true);
+			expect(updateGitSpy).not.toHaveBeenCalled();
+			expect(runCommandSpy).not.toHaveBeenCalled();
+		});
+
+		it("should refresh a cached unpinned git source after explicit acceptance", async () => {
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const source = "git:github.com/example/repo";
+			const parsed = managerWithInternals.parseSource(source);
+			if (parsed.type !== "git") throw new Error("Expected git source");
+			const cachedDir = managerWithInternals.getGitInstallPath(parsed, "temporary");
+			mkdirSync(join(cachedDir, "extensions"), { recursive: true });
+			writeFileSync(join(cachedDir, "extensions", "cached.ts"), "export default function() {};");
+
+			const authorize = vi.fn(async (request: MaterializationRequest) => acceptMaterialization(request));
+			const updateGitSpy = vi.spyOn(managerWithInternals, "updateGit").mockResolvedValue();
+
+			await packageManager.resolveExtensionSources([source], {
+				temporary: true,
+				onMissing: authorize,
+			});
+
+			expect(authorize).toHaveBeenCalledWith({ source, reason: "refresh" });
+			expect(updateGitSpy).toHaveBeenCalledWith(parsed, "temporary");
+		});
+
+		const refusedDecisions: Array<[string, (request: MaterializationRequest) => unknown]> = [
+			["raw install", () => "install"],
+			["missing evidence", () => ({ action: "install" })],
+			[
+				"malformed requirements",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request,
+						requirements: { kind: "unknown", extra: true },
+						acceptance: { type: "accepted", request },
+					},
+				}),
+			],
+			[
+				"malformed nested requirement",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request,
+						requirements: [{ kind: "api-key", name: 7 }],
+						acceptance: { type: "accepted", request },
+					},
+				}),
+			],
+			[
+				"source-mismatched evidence",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request: { ...request, source: `${request.source}-other` },
+						requirements: { kind: "unknown" },
+						acceptance: { type: "accepted", request: { ...request, source: `${request.source}-other` } },
+					},
+				}),
+			],
+			[
+				"reason-mismatched evidence",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request: { ...request, reason: "version-mismatch" },
+						requirements: { kind: "unknown" },
+						acceptance: { type: "accepted", request: { ...request, reason: "version-mismatch" } },
+					},
+				}),
+			],
+			[
+				"acceptance-mismatched source",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request,
+						requirements: { kind: "unknown" },
+						acceptance: {
+							type: "accepted",
+							request: { ...request, source: `${request.source}-other` },
+						},
+					},
+				}),
+			],
+			[
+				"acceptance-mismatched reason",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request,
+						requirements: { kind: "unknown" },
+						acceptance: {
+							type: "accepted",
+							request: { ...request, reason: "refresh" },
+						},
+					},
+				}),
+			],
+			[
+				"acceptance-mismatched requirements",
+				(request) => ({
+					action: "install",
+					evidence: {
+						request,
+						requirements: { kind: "unknown" },
+						acceptance: {
+							type: "accepted",
+							request,
+							requirements: [{ kind: "system-tool", name: "npm" }],
+						},
+					},
+				}),
+			],
+		];
+
+		for (const [name, makeDecision] of refusedDecisions) {
+			it(`should refuse ${name} before materialization`, async () => {
+				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+				const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+				const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue();
+
+				const result = await packageManager.resolveExtensionSources(["npm:remote-extension"], {
+					temporary: true,
+					onMissing: async (request) => makeDecision(request) as MaterializationDecision,
+				});
+
+				expect(result.extensions).toEqual([]);
+				expect(installParsedSourceSpy).not.toHaveBeenCalled();
+				expect(runCommandSpy).not.toHaveBeenCalled();
+			});
+		}
 
 		it("should resolve local paths", async () => {
 			const extPath = join(tempDir, "ext.ts");
@@ -1162,9 +1314,7 @@ Content`,
 					writeFileSync(join(packagePath, "extensions", "index.ts"), "export default function() {};");
 				});
 
-			const first = await packageManager.resolve(async (source) =>
-				acceptRequirements(source, { status: "unknown" }),
-			);
+			const first = await packageManager.resolve(async (request: MaterializationRequest) => acceptMaterialization(request));
 			const second = await packageManager.resolve();
 
 			expect(first.extensions.some((r) => r.path === join(packagePath, "extensions", "index.ts") && r.enabled)).toBe(
@@ -1479,7 +1629,7 @@ Content`,
 				await expect(
 					packageManager.resolveExtensionSources(["npm:left-pad"], {
 						temporary: true,
-						onMissing: async (source) => acceptRequirements(source, { status: "unknown" }),
+						onMissing: async (request) => acceptMaterialization(request),
 					}),
 				).rejects.toThrow("outside package install root");
 				expect(runCommandSpy).not.toHaveBeenCalled();
@@ -2713,10 +2863,12 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 			settingsManager.setProjectPackages(["npm:missing-package", "git:github.com/example/missing-repo"]);
 
 			const installParsedSourceSpy = vi.spyOn(packageManager as any, "installParsedSource");
+			const onMissing: MaterializationHandler = vi.fn(async (request) => acceptMaterialization(request));
 
-			const result = await packageManager.resolve();
+			const result = await packageManager.resolve(onMissing);
 			const allResources = [...result.extensions, ...result.skills, ...result.prompts, ...result.themes];
 			expect(allResources.some((r) => r.metadata.origin === "package")).toBe(false);
+			expect(onMissing).not.toHaveBeenCalled();
 			expect(installParsedSourceSpy).not.toHaveBeenCalled();
 		});
 
@@ -2764,6 +2916,21 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 			expect(installParsedSourceSpy).not.toHaveBeenCalled();
 		});
 
+		it("should authorize missing git sources in resolve before materialization", async () => {
+			const source = "git:github.com/example/missing-repo";
+			settingsManager.setPackages([source]);
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+			const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand");
+			const authorize = vi.fn(async (request: MaterializationRequest) => acceptMaterialization(request));
+
+			await packageManager.resolve(authorize);
+
+			expect(authorize).toHaveBeenCalledWith({ source, reason: "missing" });
+			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+			expect(runCommandSpy).not.toHaveBeenCalled();
+		});
+
 		it("should reinstall mismatched npm packages after explicit authorization", async () => {
 			const installedPath = join(tempDir, ".sypi", "npm", "node_modules", "example");
 			mkdirSync(installedPath, { recursive: true });
@@ -2772,8 +2939,10 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
 			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+			const authorize = vi.fn(async (request: MaterializationRequest) => acceptMaterialization(request));
 
-			await packageManager.resolve(async (source) => acceptRequirements(source, { status: "unknown" }));
+			await packageManager.resolve(authorize);
+			expect(authorize).toHaveBeenCalledWith({ source: "npm:example@2.0.0", reason: "version-mismatch" });
 			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
 		});
 

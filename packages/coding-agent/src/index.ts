@@ -359,12 +359,20 @@ export {
 	type ModelRuntimeAuthOverrides,
 } from "./core/model-runtime.ts";
 export type {
+	MaterializationAcceptance,
+	MaterializationDecision,
+	MaterializationHandler,
+	MaterializationRequest,
+	MaterializationRequirement,
+	MaterializationRequirementKind,
+	MaterializationRequirements,
 	PackageManager,
 	PathMetadata,
 	ProgressCallback,
 	ProgressEvent,
 	ResolvedPaths,
 	ResolvedResource,
+	RequirementDisclosure,
 } from "./core/package-manager.ts";
 export { DefaultPackageManager } from "./core/package-manager.ts";
 export type {
