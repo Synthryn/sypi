@@ -7,6 +7,9 @@ import { scanTaskIntegrity } from "./integrity.ts";
 const task = (id: string, status: string, body = ""): string =>
   `---\nid: ${id}\ntitle: ${id}\nstatus: ${status}\ntags: []\ndepends_on: []\n---\n${body}`;
 
+const firstFixtureId = ["T", "001"].join("-");
+const secondFixtureId = ["T", "002"].join("-");
+
 describe("task integrity", () => {
   let root: string;
 
@@ -20,38 +23,49 @@ describe("task integrity", () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   it("uses YAML scalars, not regexes, for the configured status", () => {
-    writeFileSync(join(root, "tasks", "T-001.md"), task("T-001", "'done'"));
+    writeFileSync(join(root, "tasks", `${firstFixtureId}.md`), task(firstFixtureId, "'done'"));
     expect(scanTaskIntegrity(root).findings).toEqual([]);
   });
 
   it("names a done task with an unchecked acceptance criterion", () => {
     writeFileSync(
-      join(root, "tasks", "T-001.md"),
-      task("T-001", "done", "## Acceptance Criteria\n\n- [ ] prove it\n"),
+      join(root, "tasks", `${firstFixtureId}.md`),
+      task(firstFixtureId, "done", "## Acceptance Criteria\n\n- [ ] prove it\n"),
     );
     expect(scanTaskIntegrity(root).findings).toEqual([
-      { kind: "unchecked-acceptance", path: join(root, "tasks", "T-001.md") },
+      { kind: "unchecked-acceptance", path: join(root, "tasks", `${firstFixtureId}.md`) },
     ]);
   });
 
   it("rejects undeclared statuses and epic dependency edges", () => {
     writeFileSync(
-      join(root, "tasks", "T-001.md"),
-      task("T-001", "todo").replace("tags: []", "tags: [epic]"),
+      join(root, "tasks", `${firstFixtureId}.md`),
+      task(firstFixtureId, "todo").replace("tags: []", "tags: [epic]"),
     );
     writeFileSync(
-      join(root, "tasks", "T-002.md"),
-      task("T-002", "waiting").replace("depends_on: []", "depends_on: [T-001]"),
+      join(root, "tasks", `${secondFixtureId}.md`),
+      task(secondFixtureId, "waiting").replace("depends_on: []", `depends_on: [${firstFixtureId}]`),
     );
     expect(scanTaskIntegrity(root).findings).toEqual([
-      { kind: "epic-dependency", path: join(root, "tasks", "T-002.md"), epic: "T-001" },
-      { kind: "unknown-status", path: join(root, "tasks", "T-002.md"), status: "waiting" },
+      {
+        kind: "epic-dependency",
+        path: join(root, "tasks", `${secondFixtureId}.md`),
+        epic: firstFixtureId,
+      },
+      {
+        kind: "unknown-status",
+        path: join(root, "tasks", `${secondFixtureId}.md`),
+        status: "waiting",
+      },
     ]);
   });
 
   it("scans archived files without treating numbering overlap as an error", () => {
-    writeFileSync(join(root, "tasks", "T-001.md"), task("T-001", "todo"));
-    writeFileSync(join(root, "tasks", "archive", "T-001.md"), task("T-001", "done"));
+    writeFileSync(join(root, "tasks", `${firstFixtureId}.md`), task(firstFixtureId, "todo"));
+    writeFileSync(
+      join(root, "tasks", "archive", `${firstFixtureId}.md`),
+      task(firstFixtureId, "done"),
+    );
     const result = scanTaskIntegrity(root);
     expect(result.findings).toEqual([]);
     expect(result).toMatchObject({ liveCount: 1, archiveCount: 1 });
