@@ -684,13 +684,16 @@ export async function main(args: string[], options?: MainOptions) {
 	const startupSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
 	reportDiagnostics(collectSettingsDiagnostics(startupSettingsManager, "startup session lookup"));
 
-	// Experimental first-time setup: theme choice and analytics opt-in.
-	// Runs before any runtime services are created so the chosen settings apply everywhere.
+	// First-time setup runs before runtime services so accepted settings apply everywhere.
+	const onboardingLaunch =
+		parsed.resume || parsed.continue || parsed.session !== undefined || parsed.fork !== undefined
+			? "resume"
+			: "fresh";
 	if (
 		appMode === "interactive" &&
 		!parsed.help &&
 		parsed.listModels === undefined &&
-		shouldRunFirstTimeSetup(startupSettingsManager)
+		shouldRunFirstTimeSetup(startupSettingsManager, onboardingLaunch)
 	) {
 		await showFirstTimeSetup(startupSettingsManager);
 		time("firstTimeSetup");

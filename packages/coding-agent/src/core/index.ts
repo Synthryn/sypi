@@ -30,6 +30,19 @@ export type { CompactionResult } from "./compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./event-bus.ts";
 export { areExperimentalFeaturesEnabled } from "./experimental.ts";
 export {
+	Intro,
+	motionFrame,
+	motionPeriod,
+	ONBOARDING_MOTION,
+	parseMotionLevel,
+	resolveMotionLevel,
+	type IntroOptions,
+	type MotionIntensity,
+	type MotionLevel,
+	type MotionSpec,
+	type MotionSurface,
+} from "./tui/index.ts";
+export {
 	ProfileScopedState,
 	type ProfileScopedStateOptions,
 	type ProfileStateMigrationResult,

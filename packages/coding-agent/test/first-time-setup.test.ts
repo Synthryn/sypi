@@ -1,4 +1,4 @@
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -14,6 +14,21 @@ import {
 } from "../src/modes/interactive/components/first-time-setup.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
+function runSetup(keys: readonly string[]): FirstTimeSetupResult | undefined {
+	let submitted: FirstTimeSetupResult | undefined;
+	const component = new FirstTimeSetupComponent({
+		detectedTheme: "dark",
+		motionLevel: "none",
+		onThemePreview: () => undefined,
+		onSubmit: (result) => {
+			submitted = result;
+		},
+		onCancel: () => undefined,
+	});
+	for (const key of keys) component.handleInput(key);
+	return submitted;
+}
+
 describe("shouldRunFirstTimeSetup", () => {
 	const originalSypiExperimental = process.env.SYPI_EXPERIMENTAL;
 	const originalAgentDir = process.env[ENV_AGENT_DIR];
@@ -26,7 +41,7 @@ describe("shouldRunFirstTimeSetup", () => {
 		settingsPath = join(tempDir, "settings.json");
 		projectDir = join(tempDir, "project");
 		mkdirSync(projectDir, { recursive: true });
-		process.env.SYPI_EXPERIMENTAL = "1";
+		delete process.env.SYPI_EXPERIMENTAL;
 		delete process.env[ENV_AGENT_DIR];
 	});
 
@@ -48,20 +63,14 @@ describe("shouldRunFirstTimeSetup", () => {
 		return SettingsManager.create(projectDir, tempDir);
 	}
 
-	it("returns true when experimental, default agent dir, and first-run settings are pending", () => {
+	it("runs for an official first run without an experimental flag", () => {
 		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
 	});
 
-	it("returns false when experimental features are disabled", () => {
-		delete process.env.SYPI_EXPERIMENTAL;
-
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
-	});
-
-	it("returns false when a custom agent dir is set", () => {
+	it("honors a custom product state root", () => {
 		process.env[ENV_AGENT_DIR] = tempDir;
 
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
 	});
 
 	it("runs when settings exist but first-run settings remain pending", () => {
@@ -74,6 +83,17 @@ describe("shouldRunFirstTimeSetup", () => {
 		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 123 } }), "utf-8");
 
 		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
+	});
+
+	it("defers a resumed session and permits explicit replay", () => {
+		expect(shouldRunFirstTimeSetup(settingsManager(), "resume")).toBe(false);
+		writeFileSync(
+			settingsPath,
+			JSON.stringify({ firstRun: { completedAt: 123, revision: 1, outcome: "completed" } }),
+			"utf-8",
+		);
+
+		expect(shouldRunFirstTimeSetup(settingsManager(), "replay")).toBe(true);
 	});
 
 	it("defers malformed first-run state to repair", () => {
@@ -121,6 +141,16 @@ describe("analytics settings", () => {
 	});
 });
 
+describe("first-run motion setting", () => {
+	it("resolves configured, environment, and no-motion precedence", () => {
+		const manager = SettingsManager.inMemory({ ui: { motion: "reduced" } });
+
+		expect(manager.getMotionLevel({})).toBe("reduced");
+		expect(manager.getMotionLevel({ SYPI_MOTION: "full" })).toBe("full");
+		expect(manager.getMotionLevel({ NO_MOTION: "1", SYPI_MOTION: "full" })).toBe("none");
+	});
+});
+
 describe("first-run completion settings", () => {
 	let tempDir: string;
 	let agentDir: string;
@@ -143,16 +173,20 @@ describe("first-run completion settings", () => {
 		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
 		const manager = SettingsManager.create(projectDir, agentDir);
 
-		persistFirstTimeSetup(manager, { theme: "dark", shareAnalytics: false }, () => 123);
+		persistFirstTimeSetup(manager, { kind: "completed", theme: "dark", shareAnalytics: false }, () => 123);
 		await manager.flush();
 
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
 			defaultModel: "mock/model",
 			theme: "dark",
 			enableAnalytics: false,
-			firstRun: { completedAt: 123 },
+			firstRun: { completedAt: 123, revision: 1, outcome: "completed" },
 		});
-		expect(manager.getFirstRunCompletion()).toEqual({ completedAt: 123 });
+		expect(manager.getFirstRunCompletion()).toEqual({
+			completedAt: 123,
+			revision: 1,
+			outcome: "completed",
+		});
 	});
 
 	it("starts pending with scoped profile defaults and no settings artifact", () => {
@@ -187,6 +221,20 @@ describe("first-run completion settings", () => {
 		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
 	});
 
+	it("records a confirmed skip without changing other defaults", async () => {
+		const settingsPath = join(agentDir, "settings.json");
+		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
+		const manager = SettingsManager.create(projectDir, agentDir);
+
+		persistFirstTimeSetup(manager, { kind: "skipped" }, () => 321);
+		await manager.flush();
+
+		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+			defaultModel: "mock/model",
+			firstRun: { completedAt: 321, revision: 1, outcome: "skipped" },
+		});
+	});
+
 	it("repairs an invalid persisted completion without dropping valid settings", async () => {
 		const settingsPath = join(agentDir, "settings.json");
 		writeFileSync(
@@ -211,7 +259,7 @@ describe("first-run completion settings", () => {
 			defaultModel: "mock/model",
 			theme: "dark",
 			enableAnalytics: false,
-			firstRun: { completedAt: 123 },
+			firstRun: { completedAt: 123, revision: 1, outcome: "completed" },
 		});
 	});
 
@@ -231,13 +279,13 @@ describe("first-run completion settings", () => {
 		await manager.repairFirstRun({ defaultModel: "mock/model" }, "dark", false, 123);
 		expect(manager.getFirstRunState()).toEqual({
 			status: "complete",
-			completion: { completedAt: 123 },
+			completion: { completedAt: 123, revision: 1, outcome: "completed" },
 		});
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
 			defaultModel: "mock/model",
 			theme: "dark",
 			enableAnalytics: false,
-			firstRun: { completedAt: 123 },
+			firstRun: { completedAt: 123, revision: 1, outcome: "completed" },
 		});
 	});
 
@@ -287,31 +335,120 @@ describe("first-time setup analytics default", () => {
 		setKeybindings(new KeybindingsManager());
 	});
 
-	function runSetup(keys: string[]): FirstTimeSetupResult | undefined {
+	it("does not enable analytics when the user confirms through every step", () => {
+		const result = runSetup([CONFIRM, CONFIRM, CONFIRM]);
+
+		expect(result).toMatchObject({ kind: "completed", shareAnalytics: false });
+	});
+
+	it("enables analytics only after the user moves off the default option", () => {
+		const result = runSetup([CONFIRM, CONFIRM, DOWN, CONFIRM]);
+
+		expect(result).toMatchObject({ kind: "completed", shareAnalytics: true });
+	});
+
+	it("requires confirmation before skip and can leave setup pending", () => {
+		let canceled = false;
 		let submitted: FirstTimeSetupResult | undefined;
 		const component = new FirstTimeSetupComponent({
 			detectedTheme: "dark",
+			motionLevel: "none",
 			onThemePreview: () => undefined,
 			onSubmit: (result) => {
 				submitted = result;
 			},
-			onCancel: () => undefined,
+			onCancel: () => {
+				canceled = true;
+			},
 		});
-		for (const key of keys) {
-			component.handleInput(key);
-		}
-		return submitted;
-	}
 
-	it("does not enable analytics when the user confirms through every step", () => {
-		const result = runSetup([CONFIRM, CONFIRM]);
+		component.handleInput("\x1b");
+		component.handleInput(DOWN);
+		component.handleInput(CONFIRM);
+		expect(submitted).toEqual({ kind: "skipped" });
+		expect(canceled).toBe(false);
 
-		expect(result?.shareAnalytics).toBe(false);
+		const leave = new FirstTimeSetupComponent({
+			detectedTheme: "dark",
+			motionLevel: "none",
+			onThemePreview: () => undefined,
+			onSubmit: () => undefined,
+			onCancel: () => {
+				canceled = true;
+			},
+		});
+		leave.handleInput("\x1b");
+		leave.handleInput(DOWN);
+		leave.handleInput(DOWN);
+		leave.handleInput(CONFIRM);
+		expect(canceled).toBe(true);
 	});
 
-	it("enables analytics only after the user moves off the default option", () => {
-		const result = runSetup([CONFIRM, DOWN, CONFIRM]);
+	it("renders every first-run scene within twenty columns", () => {
+		const component = new FirstTimeSetupComponent({
+			detectedTheme: "dark",
+			motionLevel: "none",
+			onThemePreview: () => undefined,
+			onSubmit: () => undefined,
+			onCancel: () => undefined,
+		});
+		const assertNarrow = () => {
+			for (const line of component.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+		};
 
-		expect(result?.shareAnalytics).toBe(true);
+		assertNarrow();
+		component.handleInput(CONFIRM);
+		assertNarrow();
+		component.handleInput(CONFIRM);
+		assertNarrow();
+		component.handleInput("\x1b");
+		assertNarrow();
+	});
+
+	it("settles signature motion immediately for reduced and none", () => {
+		for (const motionLevel of ["reduced", "none"] as const) {
+			let scheduled = 0;
+			const component = new FirstTimeSetupComponent({
+				detectedTheme: "dark",
+				motionLevel,
+				schedule: () => {
+					scheduled += 1;
+					return () => undefined;
+				},
+				onThemePreview: () => undefined,
+				onSubmit: () => undefined,
+				onCancel: () => undefined,
+			});
+			expect(component.render(20).join("\n")).toContain("sypi");
+			expect(scheduled).toBe(0);
+		}
+	});
+
+	it("stops full signature motion on input and after disposal", () => {
+		let stopped = 0;
+		let renderRequests = 0;
+		const clock = { now: 0 };
+		const component = new FirstTimeSetupComponent({
+			detectedTheme: "dark",
+			motionLevel: "full",
+			now: () => clock.now,
+			schedule: (_periodMs, _callback) => () => {
+				stopped += 1;
+			},
+			onThemePreview: () => undefined,
+			onRequestRender: () => {
+				renderRequests += 1;
+			},
+			onSubmit: () => undefined,
+			onCancel: () => undefined,
+		});
+
+		expect(component.render(20)[1]).not.toContain("sypi");
+		component.handleInput("x");
+		expect(component.render(20)[1]).toContain("sypi");
+		expect(stopped).toBe(1);
+		expect(renderRequests).toBe(1);
+		component.dispose();
+		expect(stopped).toBe(1);
 	});
 });

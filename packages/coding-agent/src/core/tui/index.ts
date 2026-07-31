@@ -48,4 +48,16 @@ export {
 	type StyledText,
 	styledWidth,
 } from "./span.ts";
+export { Intro, type IntroOptions } from "./intro.ts";
+export {
+	motionFrame,
+	motionPeriod,
+	ONBOARDING_MOTION,
+	parseMotionLevel,
+	resolveMotionLevel,
+	type MotionIntensity,
+	type MotionLevel,
+	type MotionSpec,
+	type MotionSurface,
+} from "./motion.ts";
 export { clampLines, truncateToWidth, visibleWidth } from "./width.ts";

@@ -1,6 +1,5 @@
 import { ProcessTerminal, setKeybindings, TUI } from "@synthryn/sypi-tui";
-import { APP_NAME, CONFIG_DIR_NAME, ENV_AGENT_DIR, getAgentDir, PACKAGE_NAME } from "../config.ts";
-import { areExperimentalFeaturesEnabled } from "../core/experimental.ts";
+import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
@@ -105,16 +104,15 @@ async function clearStartupTui(ui: TUI): Promise<void> {
 }
 
 /**
- * First-time setup runs when all of these hold:
- * - this is the official product distribution
- * - experimental features are enabled (`SYPI_EXPERIMENTAL=1`)
- * - the default agent directory is used (no custom agent dir override)
- * - first-run settings are pending
- *
- * A malformed first-run receipt must enter the explicit repair path, not
- * reopen setup or silently suppress it.
+ * Resume defers pending setup; replay reopens a completed or skipped flow.
+ * Malformed receipts remain owned by the explicit repair path.
  */
-export function shouldRunFirstTimeSetup(settingsManager: SettingsManager): boolean {
+export type FirstTimeSetupLaunch = "fresh" | "resume" | "replay";
+
+export function shouldRunFirstTimeSetup(
+	settingsManager: SettingsManager,
+	launch: FirstTimeSetupLaunch = "fresh",
+): boolean {
 	if (
 		!isOfficialDistribution({
 			packageName: PACKAGE_NAME,
@@ -124,13 +122,9 @@ export function shouldRunFirstTimeSetup(settingsManager: SettingsManager): boole
 	) {
 		return false;
 	}
-	if (!areExperimentalFeaturesEnabled()) {
-		return false;
-	}
-	if (process.env[ENV_AGENT_DIR]) {
-		return false;
-	}
-	return settingsManager.getFirstRunState().status === "pending";
+	const state = settingsManager.getFirstRunState();
+	if (state.status === "repair" || launch === "resume") return false;
+	return launch === "replay" || state.status === "pending";
 }
 
 export async function showStartupSelector<T>(
@@ -169,6 +163,7 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 	const ui = await createStartupTui(settingsManager);
 	return new Promise((resolve) => {
 		let settled = false;
+		let component: FirstTimeSetupComponent | undefined;
 		const finish = async (result: FirstTimeSetupResult | undefined) => {
 			if (settled) {
 				return;
@@ -178,6 +173,7 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 				persistFirstTimeSetup(settingsManager, result);
 				await settingsManager.flush();
 			}
+			component?.dispose();
 			await clearStartupTui(ui);
 			ui.stop();
 			resolve();
@@ -187,12 +183,14 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 			ui.start();
 			const detectedTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
 			setTheme(detectedTheme);
-			const component = new FirstTimeSetupComponent({
+			component = new FirstTimeSetupComponent({
 				detectedTheme,
+				motionLevel: settingsManager.getMotionLevel(),
 				onThemePreview: (themeName) => {
 					setTheme(themeName);
 					ui.requestRender();
 				},
+				onRequestRender: () => ui.requestRender(),
 				onSubmit: (result) => void finish(result),
 				onCancel: () => void finish(undefined),
 			});
@@ -210,6 +208,10 @@ export function persistFirstTimeSetup(
 	result: FirstTimeSetupResult,
 	now: () => number = Date.now,
 ): void {
+	if (result.kind === "skipped") {
+		settingsManager.skipFirstRun(now());
+		return;
+	}
 	settingsManager.completeFirstRun(result.theme, result.shareAnalytics, now());
 }
 

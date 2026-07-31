@@ -9,6 +9,7 @@ import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import type { CredentialStoreMode } from "./keyring-auth-storage.ts";
 import type { ScopedSettingsReader } from "./profile.ts";
+import { resolveMotionLevel, type MotionLevel } from "./tui/motion.ts";
 
 export interface CompactionSettings {
 	enabled?: boolean; // default: true
@@ -61,6 +62,10 @@ export interface WarningSettings {
 	anthropicExtraUsage?: boolean; // default: true
 }
 
+export interface InterfaceSettings {
+	motion?: MotionLevel;
+}
+
 export type DefaultProjectTrust = "ask" | "always" | "never";
 
 export type TransportSetting = Transport;
@@ -82,9 +87,13 @@ export type PackageSource =
 			themes?: string[];
 	  };
 
-/** The durable result of accepting the core first-run setup. */
+export type FirstRunOutcome = "completed" | "skipped";
+
+/** The durable receipt from the core first-run setup. */
 export interface FirstRunCompletion {
 	readonly completedAt: number;
+	readonly revision?: 1;
+	readonly outcome?: FirstRunOutcome;
 }
 
 export interface FirstRunDefaults {
@@ -98,14 +107,12 @@ export type FirstRunState =
 	| { readonly status: "repair"; readonly error: Error };
 
 function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		"completedAt" in value &&
-		typeof value.completedAt === "number" &&
-		Number.isSafeInteger(value.completedAt) &&
-		value.completedAt >= 0
-	);
+	if (typeof value !== "object" || value === null || !("completedAt" in value)) return false;
+	if (typeof value.completedAt !== "number" || !Number.isSafeInteger(value.completedAt) || value.completedAt < 0) {
+		return false;
+	}
+	if ("revision" in value && value.revision !== 1) return false;
+	return !("outcome" in value) || value.outcome === "completed" || value.outcome === "skipped";
 }
 
 export interface Settings {
@@ -152,6 +159,7 @@ export interface Settings {
 	showHardwareCursor?: boolean; // Show terminal cursor while still positioning it for IME
 	markdown?: MarkdownSettings;
 	warnings?: WarningSettings;
+	ui?: InterfaceSettings;
 	sessionDir?: string; // Custom session storage directory (same format as --session-dir CLI flag)
 	httpProxy?: string; // Proxy URL applied as HTTP_PROXY and HTTPS_PROXY for Pi-managed HTTP clients
 	httpIdleTimeoutMs?: number; // HTTP header/body idle timeout in milliseconds; 0 disables it
@@ -772,6 +780,10 @@ export class SettingsManager {
 		return theme?.includes("/") ? undefined : theme;
 	}
 
+	getMotionLevel(environment: Readonly<Record<string, string | undefined>> = process.env): MotionLevel {
+		return resolveMotionLevel(this.settings.ui?.motion, environment);
+	}
+
 	setTheme(theme: string): void {
 		this.globalSettings.theme = theme;
 		this.markModified("theme");
@@ -996,7 +1008,7 @@ export class SettingsManager {
 		if (this.firstRunRepairError()) return undefined;
 		const completion = this.globalSettings.firstRun;
 		if (!isFirstRunCompletion(completion)) return undefined;
-		return { completedAt: completion.completedAt };
+		return { ...completion };
 	}
 
 	getFirstRunState(): FirstRunState {
@@ -1050,7 +1062,18 @@ export class SettingsManager {
 			this.globalSettings.trackingId = randomUUID();
 			this.markModified("trackingId");
 		}
-		this.globalSettings.firstRun = { completedAt };
+		this.globalSettings.firstRun = { completedAt, revision: 1, outcome: "completed" };
+		this.markModified("firstRun");
+		this.save();
+	}
+
+	skipFirstRun(completedAt: number): void {
+		const repairError = this.firstRunRepairError();
+		if (repairError) throw repairError;
+		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
+			throw new Error("First-run completion timestamp must be a non-negative safe integer");
+		}
+		this.globalSettings.firstRun = { completedAt, revision: 1, outcome: "skipped" };
 		this.markModified("firstRun");
 		this.save();
 	}
@@ -1090,7 +1113,7 @@ export class SettingsManager {
 			if (shareAnalytics && !repaired.trackingId) {
 				repaired.trackingId = randomUUID();
 			}
-			repaired.firstRun = { completedAt };
+			repaired.firstRun = { completedAt, revision: 1, outcome: "completed" };
 			return JSON.stringify(repaired, null, 2);
 		});
 		if (!repaired) throw new Error("settings: repair did not produce global settings");
