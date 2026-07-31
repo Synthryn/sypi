@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveTaskTarget } from "../../core/taskstore.ts";
@@ -25,5 +25,20 @@ describe("core taskstore config", () => {
     writeOrdnaConfig(h.cwd, '"null"');
 
     expect(resolveTaskTarget(h.cwd).dir).toBe(join(h.cwd, "null"));
+  });
+
+  it("rejects a task directory symlinked outside the project", () => {
+    const h = createHarness();
+    const outside = `${h.cwd}-outside`;
+    mkdirSync(outside);
+    try {
+      symlinkSync(outside, join(h.cwd, "linked-tasks"), "dir");
+      writeOrdnaConfig(h.cwd, "linked-tasks");
+
+      expect(() => resolveTaskTarget(h.cwd)).toThrow(/tasksDir must be a nonempty relative path/);
+    } finally {
+      rmSync(join(h.cwd, "linked-tasks"), { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

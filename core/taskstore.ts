@@ -5,8 +5,16 @@
  * format exactly, so a task written here round-trips through the ordna reader
  * unchanged.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { projectDir } from "./paths.ts";
 
 /** The subset of ordna config a plan needs to write a task. */
@@ -88,6 +96,21 @@ function resolveTasksDir(root: string, tasksDir: string): string {
     isAbsolute(relativePath)
   ) {
     throw new Error(`ordna tasksDir must be a nonempty relative path below the project root`);
+  }
+  const realRoot = realpathSync(root);
+  let current = root;
+  for (const segment of relativePath.split(sep)) {
+    current = join(current, segment);
+    if (!existsSync(current)) break;
+    if (!lstatSync(current).isSymbolicLink()) continue;
+    const targetRelative = relative(realRoot, realpathSync(current));
+    if (
+      targetRelative === ".." ||
+      targetRelative.startsWith(`..${sep}`) ||
+      isAbsolute(targetRelative)
+    ) {
+      throw new Error(`ordna tasksDir must be a nonempty relative path below the project root`);
+    }
   }
   return resolved;
 }

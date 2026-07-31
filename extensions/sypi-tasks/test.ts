@@ -6,7 +6,15 @@
  * dirs only; never the repo's real tasks/ or a real ~/.pi.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -282,6 +290,21 @@ describe("config", () => {
 
     writeFileSync(join(root, ".ordna", "config.yaml"), `tasksDir: ${outside}\n`);
     expect(() => readConfig(root)).toThrow(/tasksDir must be a nonempty relative path/);
+  });
+
+  it("rejects a task directory symlinked outside the project", () => {
+    const root = makeProject();
+    const outside = `${root}-outside`;
+    mkdirSync(outside);
+    try {
+      symlinkSync(outside, join(root, "linked-tasks"), "dir");
+      writeFileSync(join(root, ".ordna", "config.yaml"), "tasksDir: linked-tasks\n");
+
+      expect(() => openStore(root)).toThrow(/tasksDir must be a nonempty relative path/);
+    } finally {
+      rmSync(join(root, "linked-tasks"), { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 
