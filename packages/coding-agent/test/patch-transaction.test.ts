@@ -244,7 +244,7 @@ describe("applyPatchTransaction", () => {
 		expect((await stat(deletedPath)).mode & 0o777).toBe(0o755);
 	});
 
-	it("rolls back a completed mutation when the signal aborts", async () => {
+	it("keeps a completed mutation durable and reports abort when the signal aborts", async () => {
 		const cwd = await tempDir();
 		const path = join(await realpath(cwd), "a.txt");
 		const files = new Map([[path, "a0"]]);
@@ -272,6 +272,78 @@ describe("applyPatchTransaction", () => {
 				signal: controller.signal,
 			}),
 		).rejects.toThrow("aborted");
+		expect(files.get(path)).toBe("a1");
+	});
+
+	it("stops before the next mutation on abort without rolling back completed ones", async () => {
+		const cwd = await tempDir();
+		const canonicalCwd = await realpath(cwd);
+		const firstPath = join(canonicalCwd, "a.txt");
+		const secondPath = join(canonicalCwd, "b.txt");
+		const files = new Map<string, string>([
+			[firstPath, "a0"],
+			[secondPath, "b0"],
+		]);
+		const controller = new AbortController();
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (target) => files.has(target),
+			read: async (target) => files.get(target) ?? "",
+			write: async (target, content) => {
+				writes.push(target);
+				files.set(target, content);
+				if (target === firstPath) controller.abort();
+			},
+			remove: async (target) => {
+				files.delete(target);
+			},
+		};
+
+		await expect(
+			applyPatchTransaction(
+				[
+					{ type: "update", path: "a.txt", update: () => "a1" },
+					{ type: "update", path: "b.txt", update: () => "b1" },
+				],
+				{ cwd, fs, signal: controller.signal },
+			),
+		).rejects.toThrow("aborted");
+		expect(writes).toEqual([firstPath]);
+		expect(files).toEqual(
+			new Map([
+				[firstPath, "a1"],
+				[secondPath, "b0"],
+			]),
+		);
+	});
+
+	it("mutates nothing when the signal is already aborted", async () => {
+		const cwd = await tempDir();
+		const path = join(await realpath(cwd), "a.txt");
+		const files = new Map([[path, "a0"]]);
+		const controller = new AbortController();
+		controller.abort();
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (target) => files.has(target),
+			read: async (target) => files.get(target) ?? "",
+			write: async (target, content) => {
+				writes.push(target);
+				files.set(target, content);
+			},
+			remove: async (target) => {
+				files.delete(target);
+			},
+		};
+
+		await expect(
+			applyPatchTransaction([{ type: "update", path: "a.txt", update: () => "a1" }], {
+				cwd,
+				fs,
+				signal: controller.signal,
+			}),
+		).rejects.toThrow("aborted");
+		expect(writes).toEqual([]);
 		expect(files.get(path)).toBe("a0");
 	});
 

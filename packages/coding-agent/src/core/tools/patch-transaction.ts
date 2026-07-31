@@ -211,8 +211,10 @@ async function verifySnapshots(prepared: readonly PreparedMutation[], fs: PatchT
 
 /**
  * Validate and prepare every file before mutation, then apply the set while all
- * target queues are held. A failed write, delete, or abort restores every
- * attempted target before the queues are released.
+ * target queues are held. A failed write or delete restores every attempted
+ * target before the queues are released. Cancellation is completion-wins: abort
+ * is observed only between filesystem operations, mutations that already
+ * reached disk stay durable, and the abort error still rejects the call.
  */
 export async function applyPatchTransaction(
 	mutations: readonly PatchMutation[],
@@ -243,27 +245,31 @@ export async function applyPatchTransaction(
 		throwIfAborted(options.signal);
 
 		const attempted: PreparedMutation[] = [];
-		try {
-			for (const item of prepared) {
-				throwIfAborted(options.signal);
-				attempted.push(item);
+		for (const item of prepared) {
+			// Abort checks stay outside the catch: completed mutations are durable
+			// on cancellation and are never compensated, matching edit/write.
+			throwIfAborted(options.signal);
+			attempted.push(item);
+			try {
 				if (item.mutation.type === "delete") await fs.remove(item.absolutePath);
 				else await fs.write(item.absolutePath, item.nextContent ?? "");
-				throwIfAborted(options.signal);
-			}
-		} catch (error) {
-			const rollbackErrors: unknown[] = [];
-			for (const item of attempted.reverse()) {
-				try {
-					await restoreMutation(item, fs);
-				} catch (rollbackError) {
-					rollbackErrors.push(rollbackError);
+			} catch (error) {
+				const rollbackErrors: unknown[] = [];
+				for (let rollbackIndex = attempted.length - 1; rollbackIndex >= 0; rollbackIndex -= 1) {
+					const target = attempted[rollbackIndex];
+					if (target === undefined) continue;
+					try {
+						await restoreMutation(target, fs);
+					} catch (rollbackError) {
+						rollbackErrors.push(rollbackError);
+					}
 				}
+				const message = error instanceof Error ? error.message : String(error);
+				const rollbackSuffix =
+					rollbackErrors.length === 0 ? "" : `; rollback failed for ${rollbackErrors.length} target(s)`;
+				throw new PatchTransactionError(`${message}${rollbackSuffix}`, { cause: error, rollbackErrors });
 			}
-			const message = error instanceof Error ? error.message : String(error);
-			const rollbackSuffix =
-				rollbackErrors.length === 0 ? "" : `; rollback failed for ${rollbackErrors.length} target(s)`;
-			throw new PatchTransactionError(`${message}${rollbackSuffix}`, { cause: error, rollbackErrors });
+			throwIfAborted(options.signal);
 		}
 
 		return prepared.map(({ mutation }) => ({ type: mutation.type, path: mutation.path }));

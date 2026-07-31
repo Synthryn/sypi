@@ -110,7 +110,7 @@ describe("hashline engine", () => {
 		expect(await readFile(path, "utf8")).toBe("alpha\n");
 	});
 
-	it("rolls back when the signal aborts after writing", async () => {
+	it("keeps the completed write durable and rejects when the signal aborts after writing", async () => {
 		const cwd = await tempDir();
 		const path = join(await realpath(cwd), "fixture.ts");
 		const files = new Map([[path, "alpha\n"]]);
@@ -137,7 +137,7 @@ describe("hashline engine", () => {
 				{ cwd, fs, signal: controller.signal },
 			),
 		).rejects.toThrow("aborted");
-		expect(files.get(path)).toBe("alpha\n");
+		expect(files.get(path)).toBe("changed\n");
 	});
 
 	it("rolls back when the transaction write fails", async () => {
