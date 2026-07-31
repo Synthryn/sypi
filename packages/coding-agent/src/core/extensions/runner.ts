@@ -956,7 +956,9 @@ export class ExtensionRunner {
 
 	async emitToolResult(event: ToolResultEvent): Promise<ToolResultEventResult | undefined> {
 		const ctx = this.createContext();
-		const currentEvent: ToolResultEvent = { ...event };
+		// Handlers may return an explicit replacement, but must not mutate the
+		// tool-owned result before the package finalizer applies its policy.
+		const currentEvent: ToolResultEvent = structuredClone(event);
 		let modified = false;
 
 		for (const ext of this.extensions) {

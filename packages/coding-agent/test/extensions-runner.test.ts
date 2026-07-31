@@ -837,6 +837,34 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("tool_result chaining", () => {
+		it("does not let an unreturned handler mutation alter the tool-owned result", async () => {
+			const extCode = `
+				export default function(pi) {
+					pi.on("tool_result", (event) => {
+						event.content[0].text = "leaked";
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "tool-result-mutation.ts"), extCode);
+
+			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+			const runner = new ExtensionRunner(result.extensions, result.runtime, tempDir, sessionManager, modelRegistry);
+			const content = [{ type: "text" as const, text: "base" }];
+
+			const chained = await runner.emitToolResult({
+				type: "tool_result",
+				toolName: "my_tool",
+				toolCallId: "call-mutation",
+				input: {},
+				content,
+				details: undefined,
+				isError: false,
+			});
+
+			expect(chained).toBeUndefined();
+			expect(content).toEqual([{ type: "text", text: "base" }]);
+		});
+
 		it("chains content modifications across handlers", async () => {
 			const extCode1 = `
 				export default function(pi) {
