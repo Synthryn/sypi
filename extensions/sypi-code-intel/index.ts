@@ -423,7 +423,10 @@ export class SpawnBackend implements CodeIntelBackend {
     if (existing !== undefined) return existing;
     let created: LspClient | undefined;
     const initializing = (async (): Promise<LspClient> => {
-      const client = new LspClient(this.connect(server, this.root));
+      const client = new LspClient(
+        this.connect(server, this.root),
+        (edit) => applyWorkspaceEdit(edit, this.root, this.io).length > 0,
+      );
       created = client;
       await client.initialize(pathToUri(this.root));
       this.live.set(server.key, client);

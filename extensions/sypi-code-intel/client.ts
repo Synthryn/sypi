@@ -63,6 +63,8 @@ interface Pending {
   reject: (error: Error) => void;
 }
 
+export type ApplyWorkspaceEditHandler = (edit: unknown) => boolean | Promise<boolean>;
+
 const SEVERITY_LABEL: Record<number, string> = { 1: "error", 2: "warning", 3: "info", 4: "hint" };
 
 export function formatDiagnostic(uri: string, diagnostic: Diagnostic): string {
@@ -99,7 +101,10 @@ export class LspClient {
   private readonly failureHandlers = new Set<(error: Error) => void>();
   private serverCapabilities: Record<string, unknown> = {};
 
-  constructor(private readonly transport: Transport) {
+  constructor(
+    private readonly transport: Transport,
+    private readonly applyWorkspaceEdit?: ApplyWorkspaceEditHandler,
+  ) {
     this.transport.onData((chunk) => {
       for (const message of this.buffer.append(chunk)) this.dispatch(message);
     });
@@ -150,10 +155,52 @@ export class LspClient {
       for (const waiter of waiters) waiter(params.diagnostics);
       return;
     }
-    // A server→client request: answer minimally so the server proceeds.
+    // A server→client request must receive a response, but applyEdit can only
+    // succeed after the host's edit path reports a real application.
     if (message.id !== undefined && message.method !== undefined) {
-      const result = message.method === "workspace/applyEdit" ? { applied: true } : null;
-      this.transport.send(encodeMessage({ id: message.id, result }));
+      if (message.method === "workspace/applyEdit") {
+        void this.respondApplyEdit(message.id, message.params);
+      } else {
+        this.transport.send(encodeMessage({ id: message.id, result: null }));
+      }
+    }
+  }
+
+  private async respondApplyEdit(id: JsonRpcMessage["id"], params: unknown): Promise<void> {
+    if (
+      this.applyWorkspaceEdit === undefined ||
+      typeof params !== "object" ||
+      params === null ||
+      !("edit" in params)
+    ) {
+      this.transport.send(
+        encodeMessage({
+          id,
+          result: { applied: false, failureReason: "workspace edit is unsupported or malformed" },
+        }),
+      );
+      return;
+    }
+    try {
+      const applied = await this.applyWorkspaceEdit(params.edit);
+      this.transport.send(
+        encodeMessage({
+          id,
+          result: applied
+            ? { applied: true }
+            : { applied: false, failureReason: "workspace edit was refused" },
+        }),
+      );
+    } catch (error) {
+      this.transport.send(
+        encodeMessage({
+          id,
+          result: {
+            applied: false,
+            failureReason: error instanceof Error ? error.message : String(error),
+          },
+        }),
+      );
     }
   }
 

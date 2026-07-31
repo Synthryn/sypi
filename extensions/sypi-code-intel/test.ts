@@ -311,7 +311,7 @@ describe("code-intel LspClient", () => {
 
     finish?.(true);
     await vi.waitFor(() => {
-      expect(sent).toContainEqual({ id: 91, result: { applied: true } });
+      expect(sent).toContainEqual(expect.objectContaining({ id: 91, result: { applied: true } }));
     });
 
     const refused: JsonRpcMessage[] = [];
@@ -322,13 +322,15 @@ describe("code-intel LspClient", () => {
     void new LspClient(withoutHandler.transport);
     withoutHandler.push({ id: 92, method: "workspace/applyEdit", params: { edit: {} } });
     await vi.waitFor(() => {
-      expect(refused).toContainEqual({
-        id: 92,
-        result: {
-          applied: false,
-          failureReason: "workspace edit is unsupported or malformed",
-        },
-      });
+      expect(refused).toContainEqual(
+        expect.objectContaining({
+          id: 92,
+          result: {
+            applied: false,
+            failureReason: "workspace edit is unsupported or malformed",
+          },
+        }),
+      );
     });
     client.dispose();
   });
