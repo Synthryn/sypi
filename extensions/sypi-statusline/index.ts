@@ -6,11 +6,10 @@
  * all colors come from theme roles, so the HUD follows whatever theme
  * sypi-theme has applied.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
-import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import type {
   ExtensionAPI,
@@ -678,8 +677,8 @@ const START_PAGE_RESERVE_ROWS = 3;
 
 /** What's-loaded snapshot for the start page, built from sypi's own manifest/registry. */
 export interface LoadedSummary {
-  /** Extensions in sypi's `pi.extensions` manifest. */
-  extensions: number;
+  /** Extensions loaded by the host, when the host provides the count. */
+  extensions?: number;
   /** Installed skills under sypi's own skills root. */
   skills: number;
   /** Active sypi profile name. */
@@ -709,10 +708,14 @@ function fitDotted(theme: Theme, parts: readonly string[], width: number): strin
 
 /** One-line what's-loaded summary in the wordmark's visual language (dot-separated, accent counts). */
 function renderSummaryLine(theme: Theme, s: LoadedSummary, width: number): string {
+  const extensionSummary =
+    s.extensions === undefined
+      ? []
+      : [`${theme.fg("accent", String(s.extensions))} ${theme.fg("muted", "extensions")}`];
   return fitDotted(
     theme,
     [
-      `${theme.fg("accent", String(s.extensions))} ${theme.fg("muted", "extensions")}`,
+      ...extensionSummary,
       `${theme.fg("accent", String(s.skills))} ${theme.fg("muted", "skills")}`,
       `${theme.fg("muted", "profile ")}${theme.fg("text", s.profile)}`,
       `${theme.fg("muted", "model ")}${theme.fg("text", s.model)}`,
@@ -786,45 +789,7 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
   return clampLines([...lines, ""], width);
 }
 
-const sypiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
-
-/** sypi's own version from the root `package.json`. Runs at module load,
- *  so any failure falls back to "0.0.0" rather than throwing at import time. */
-function readSypiVersion(): string {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(sypiPackagePath, "utf8"));
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      typeof (parsed as { version?: unknown }).version === "string"
-    ) {
-      return (parsed as { version: string }).version;
-    }
-  } catch {
-    // fall through to the safe default
-  }
-  return "0.0.0";
-}
-
-const SYPI_VERSION = readSypiVersion();
-
-/** Count sypi's own extensions from `pi.extensions` in the root
- *  `package.json`. Guarded: a missing/malformed file yields 0, never throws. */
-function readManifestExtensionCount(): number {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(sypiPackagePath, "utf8"));
-    if (typeof parsed === "object" && parsed !== null) {
-      const pi = (parsed as { pi?: unknown }).pi;
-      if (typeof pi === "object" && pi !== null) {
-        const exts = (pi as { extensions?: unknown }).extensions;
-        if (Array.isArray(exts)) return exts.length;
-      }
-    }
-  } catch {
-    // fall through to 0
-  }
-  return 0;
-}
+const SYPI_VERSION = VERSION;
 
 /** Count installed sypi skills — subdirs holding a `SKILL.md` under the
  *  user skills root. Guarded: a missing dir or read error yields 0. */
@@ -1640,11 +1605,10 @@ export default function (pi: ExtensionAPI): void {
       intervalMs: WORKING_INTERVAL_MS,
     });
     effort = readThinkingLevel(ctx.sessionManager.getEntries()) ?? effort;
-    // Startup snapshot of what's loaded, from sypi's OWN sources (manifest,
-    // skills root, active profile, model) — never scraping Pi internals. The
+    // Startup snapshot of host-provided state and sypi's own sources (skills
+    // root, active profile, model). The
     // start page is a one-shot banner that scrolls away, so a snapshot is right.
     const loadedSummary: LoadedSummary = {
-      extensions: readManifestExtensionCount(),
       skills: countInstalledSkills(),
       profile: activeProfile(ctx.cwd, projectTrusted),
       model: typeof ctx.model?.name === "string" ? ctx.model.name : "model",

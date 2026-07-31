@@ -1,11 +1,15 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, ExtensionUIContext, Theme } from "@synthryn/sypi-coding-agent";
+import {
+  VERSION,
+  type ExtensionContext,
+  type ExtensionUIContext,
+  type Theme,
+} from "@synthryn/sypi-coding-agent";
 import { boardWithSeparator, resetOpenBoards } from "../../core/tui/board.ts";
-import { cacheHitPercent, type SessionTotals } from "../../core/session-usage.ts";
+import { cacheHitPercent, type SessionTotals } from "@synthryn/sypi-coding-agent";
 import { clampLines, visibleWidth } from "../../core/width.ts";
 import { contextFillLevel, contextFillPercent } from "../../core/context-fill.ts";
 import { declaredActivities, liveActivities } from "../../core/tui/activity.ts";
@@ -903,16 +907,6 @@ describe("startup logo", () => {
   const CODES: Record<string, number> = { text: 31, accent: 32, muted: 33, dim: 34 };
   const paintToken = (color: string, t: string): string => `[${CODES[color] ?? 39}m${t}`;
   const theme = { fg: paintToken } as unknown as Theme;
-  const sypiPackage: unknown = JSON.parse(
-    readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"),
-  );
-  const sypiVersion =
-    typeof sypiPackage === "object" &&
-    sypiPackage !== null &&
-    typeof (sypiPackage as { version?: unknown }).version === "string"
-      ? (sypiPackage as { version: string }).version
-      : "0.0.0";
-
   it("renders the two-tone SYPI wordmark at full width", () => {
     const lines = renderLogo(theme, 80);
     const art = lines.filter((l) => l.includes("█"));
@@ -923,7 +917,7 @@ describe("startup logo", () => {
     // subtitle present
     expect(lines.join("\n")).toContain(paintToken("muted", "personal pi coding-agent"));
     // sypi's own version alongside the host Pi version
-    expect(lines.join("\n")).toContain(`sypi v${sypiVersion}`);
+    expect(lines.join("\n")).toContain(`sypi v${VERSION}`);
     expect(lines.join("\n")).toContain("pi v");
   });
 
@@ -932,7 +926,7 @@ describe("startup logo", () => {
     expect(lines.some((l) => l.includes("█"))).toBe(false);
     expect(lines.join("")).toContain(paintToken("text", "Jardo"));
     expect(lines.join("")).toContain(paintToken("accent", "Pi"));
-    expect(lines.join("")).toContain(`sypi v${sypiVersion}`);
+    expect(lines.join("")).toContain(`sypi v${VERSION}`);
   });
 
   it("keeps every line within the terminal width on a phone-narrow terminal", () => {
@@ -947,7 +941,7 @@ describe("startup logo", () => {
     const summary = { extensions: 69, skills: 0, profile: "work", model: "Claude Opus 4.8" };
     const narrow = renderLogo(theme, 49, { rows: 40, summary }).join("\n");
     expect(narrow).not.toContain("personal pi coding-agent");
-    expect(narrow).toContain(`sypi v${sypiVersion}`);
+    expect(narrow).toContain(`sypi v${VERSION}`);
     expect(narrow).toContain(`${paintToken("accent", "69")} ${paintToken("muted", "extensions")}`);
     expect(narrow).toContain(`${paintToken("muted", "profile ")}${paintToken("text", "work")}`);
     expect(narrow).not.toContain(paintToken("muted", "model "));
