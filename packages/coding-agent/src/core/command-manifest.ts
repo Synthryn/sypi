@@ -29,7 +29,7 @@ export interface CommandDefinition {
 export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	{
 		id: "run",
-		description: "Run a non-interactive coding session",
+		description: "Run a coding task",
 		cli: {
 			path: ["run"],
 			usage:
@@ -40,7 +40,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "setup",
-		description: "Run or replay interactive setup",
+		description: `Set up ${APP_NAME}`,
 		cli: {
 			path: ["setup"],
 			usage: "setup",
@@ -50,7 +50,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "models",
-		description: "List available models",
+		description: "Find a model",
 		cli: {
 			path: ["models"],
 			usage: "models [search] [--provider <provider>] [--mode text|json]",
@@ -60,7 +60,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "models.list",
-		description: "List available models",
+		description: "List models",
 		cli: {
 			path: ["models", "list"],
 			usage: "models list [search] [--provider <provider>] [--mode text|json]",
@@ -70,17 +70,17 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "models.select",
-		description: "Select model",
+		description: "Choose a model",
 		slash: { name: "model", argumentHint: "<provider/model>" },
 	},
 	{
 		id: "models.scope",
-		description: "Enable or disable models for model cycling",
+		description: "Choose cycling models",
 		slash: { name: "scoped-models" },
 	},
 	{
 		id: "auth",
-		description: "Inspect or update provider authentication",
+		description: "Manage sign-ins",
 		cli: {
 			path: ["auth"],
 			usage: "auth <command>",
@@ -90,7 +90,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "auth.print-api-key",
-		description: "Print a configured provider API key",
+		description: "Show API key",
 		cli: {
 			path: ["auth", "print-api-key"],
 			usage: "auth print-api-key --model <model> [--provider <provider>]",
@@ -100,7 +100,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "auth.print-bearer-token",
-		description: "Print a configured OAuth bearer token",
+		description: "Show sign-in token",
 		cli: {
 			path: ["auth", "print-bearer-token"],
 			usage:
@@ -111,7 +111,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "auth.login",
-		description: "Configure provider authentication",
+		description: "Sign in",
 		cli: {
 			path: ["auth", "login"],
 			usage: "auth login <provider> --api-key <key> [--mode text|json]",
@@ -122,7 +122,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "auth.list",
-		description: "List stored provider authentication",
+		description: "List sign-ins",
 		cli: {
 			path: ["auth", "list"],
 			usage: "auth list [--mode text|json]",
@@ -132,7 +132,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "auth.logout",
-		description: "Remove provider authentication",
+		description: "Sign out",
 		cli: {
 			path: ["auth", "logout"],
 			usage: "auth logout <provider> [--mode text|json]",
@@ -143,7 +143,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session",
-		description: "Inspect the current session",
+		description: "Manage sessions",
 		cli: {
 			path: ["session"],
 			usage: "session <command>",
@@ -153,7 +153,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.continue",
-		description: "Continue the previous session",
+		description: "Continue last session",
 		cli: {
 			path: ["session", "continue"],
 			usage: "session continue [messages...]",
@@ -163,7 +163,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.resume",
-		description: "Resume a different session",
+		description: "Open another session",
 		cli: {
 			path: ["session", "resume"],
 			usage: "session resume [messages...]",
@@ -174,7 +174,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.export",
-		description: "Export a session",
+		description: "Save a session file",
 		cli: {
 			path: ["session", "export"],
 			usage: "session export <session> [output.html] [--mode text|json]",
@@ -185,7 +185,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.import",
-		description: "Import and resume a session from a JSONL file",
+		description: "Open a session file",
 		cli: {
 			path: ["session", "import"],
 			usage: "session import <session.jsonl> [--session-dir <path>] [--mode text|json]",
@@ -196,7 +196,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.list",
-		description: "List saved sessions",
+		description: "List sessions",
 		cli: {
 			path: ["session", "list"],
 			usage: "session list [--all] [--session-dir <path>] [--mode text|json]",
@@ -206,7 +206,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.show",
-		description: "Show saved session details",
+		description: "Show session details",
 		cli: {
 			path: ["session", "show"],
 			usage: "session show <session> [--session-dir <path>] [--mode text|json]",
@@ -216,7 +216,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.delete",
-		description: "Delete a saved session",
+		description: "Delete a session",
 		cli: {
 			path: ["session", "delete"],
 			usage: "session delete <session> [--yes] [--session-dir <path>] [--mode text|json]",
@@ -226,22 +226,22 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "session.name",
-		description: "Set session display name",
+		description: "Name this session",
 		slash: { name: "name", argumentHint: "<name>" },
 	},
 	{
 		id: "session.fork",
-		description: "Create a new fork from a previous user message",
+		description: "Start from an earlier message",
 		slash: { name: "fork" },
 	},
 	{
 		id: "session.clone",
-		description: "Duplicate the current session at the current position",
+		description: "Copy this session",
 		slash: { name: "clone" },
 	},
 	{
 		id: "session.tree",
-		description: "Navigate the session tree",
+		description: "Browse session branches",
 		slash: { name: "tree" },
 	},
 	{
@@ -251,7 +251,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "config",
-		description: "Configure optional resources and session settings",
+		description: "Change settings",
 		cli: {
 			path: ["config"],
 			usage: "config [-l] [--approve|--no-approve]",
@@ -262,7 +262,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource",
-		description: "Manage optional resource packages",
+		description: "Manage add-ons",
 		cli: {
 			path: ["resource"],
 			usage: "resource <command>",
@@ -271,7 +271,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource.install",
-		description: "Install an optional resource package",
+		description: "Add an add-on",
 		cli: {
 			path: ["resource", "install"],
 			usage: "resource install <source> [-l] --accept-requirements [--approve|--no-approve]",
@@ -281,7 +281,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource.remove",
-		description: "Remove an optional resource package",
+		description: "Remove an add-on",
 		cli: {
 			path: ["resource", "remove"],
 			usage: "resource remove <source> [-l] [--approve|--no-approve]",
@@ -291,7 +291,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource.uninstall",
-		description: "Alias for resource remove",
+		description: "Remove an add-on",
 		cli: {
 			path: ["resource", "uninstall"],
 			usage: "resource uninstall <source> [-l] [--approve|--no-approve]",
@@ -301,7 +301,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource.update",
-		description: "Update optional resources or model catalogs",
+		description: "Update add-ons",
 		cli: {
 			path: ["resource", "update"],
 			usage: "resource update [source] [--models] [--approve|--no-approve]",
@@ -311,7 +311,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource.list",
-		description: "List configured optional resource packages",
+		description: "List add-ons",
 		cli: {
 			path: ["resource", "list"],
 			usage: "resource list [-l] [--approve|--no-approve]",
@@ -321,7 +321,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "resource.config",
-		description: "Configure optional resource packages",
+		description: "Change add-on settings",
 		cli: {
 			path: ["resource", "config"],
 			usage: "resource config [-l] [--approve|--no-approve]",
@@ -331,7 +331,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "server",
-		description: "Manage optional background coding sessions",
+		description: "Manage background sessions",
 		cli: {
 			path: ["server"],
 			usage: "server <command>",
@@ -340,7 +340,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "server.start",
-		description: "Start a background coding session",
+		description: "Start background session",
 		cli: {
 			path: ["server", "start"],
 			usage: "server start [--cwd <path>] [--label <label>]",
@@ -350,7 +350,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "server.attach",
-		description: "Attach an RPC stream to a background session",
+		description: "Connect to background session",
 		cli: {
 			path: ["server", "attach"],
 			usage: "server attach <instance-id>",
@@ -360,7 +360,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "server.status",
-		description: "Show background session status",
+		description: "Show background session",
 		cli: {
 			path: ["server", "status"],
 			usage: "server status <instance-id>",
@@ -370,7 +370,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	},
 	{
 		id: "server.stop",
-		description: "Stop a background coding session",
+		description: "Stop background session",
 		cli: {
 			path: ["server", "stop"],
 			usage: "server stop <instance-id>",
@@ -378,13 +378,13 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			dispatch: { kind: "delegate", handler: "server", prefix: ["stop"] },
 		},
 	},
-	{ id: "interactive.copy", description: "Copy last agent message to clipboard", slash: { name: "copy" } },
-	{ id: "interactive.hotkeys", description: "Show all keyboard shortcuts", slash: { name: "hotkeys" } },
-	{ id: "interactive.trust", description: "Save project trust decision", slash: { name: "trust" } },
-	{ id: "interactive.compact", description: "Compact the session context", slash: { name: "compact" } },
+	{ id: "interactive.copy", description: "Copy last reply", slash: { name: "copy" } },
+	{ id: "interactive.hotkeys", description: "Show keyboard shortcuts", slash: { name: "hotkeys" } },
+	{ id: "interactive.trust", description: "Choose project trust", slash: { name: "trust" } },
+	{ id: "interactive.compact", description: "Shorten this chat", slash: { name: "compact" } },
 	{
 		id: "interactive.reload",
-		description: "Reload keybindings, extensions, skills, prompts, themes, and context files",
+		description: "Reload app additions",
 		slash: { name: "reload" },
 	},
 	{ id: "interactive.quit", description: `Quit ${APP_NAME}`, slash: { name: "quit" } },

@@ -9,33 +9,33 @@ import {
 describe("command manifest", () => {
 	it("generates contextual text help", () => {
 		expect(formatCommandHelp(["session"])).toMatchInlineSnapshot(`
-			"sypi session - Inspect the current session
+			"sypi session - Manage sessions
 
 			Usage:
 			  sypi session <command>
 
 			Commands:
-			  continue     Continue the previous session
-			  resume       Resume a different session
-			  export       Export a session
-			  import       Import and resume a session from a JSONL file
-			  list         List saved sessions
-			  show         Show saved session details
-			  delete       Delete a saved session
+			  continue     Continue last session
+			  resume       Open another session
+			  export       Save a session file
+			  import       Open a session file
+			  list         List sessions
+			  show         Show session details
+			  delete       Delete a session
 
 			Output: interactive, text, json"
 		`);
 		expect(formatCommandHelp(["server"])).toMatchInlineSnapshot(`
-			"sypi server - Manage optional background coding sessions
+			"sypi server - Manage background sessions
 
 			Usage:
 			  sypi server <command>
 
 			Commands:
-			  start        Start a background coding session
-			  attach       Attach an RPC stream to a background session
-			  status       Show background session status
-			  stop         Stop a background coding session
+			  start        Start background session
+			  attach       Connect to background session
+			  status       Show background session
+			  stop         Stop background session
 
 			Output: json, rpc"
 		`);
@@ -47,7 +47,7 @@ describe("command manifest", () => {
 			  "schemaVersion": 1,
 			  "command": {
 			    "path": "models",
-			    "description": "List available models",
+			    "description": "Find a model",
 			    "usage": "sypi models [search] [--provider <provider>] [--mode text|json]",
 			    "outputModes": [
 			      "text",
@@ -56,7 +56,7 @@ describe("command manifest", () => {
 			    "subcommands": [
 			      {
 			        "name": "list",
-			        "description": "List available models",
+			        "description": "List models",
 			        "outputModes": [
 			          "text",
 			          "json"
@@ -319,9 +319,9 @@ describe("command manifest", () => {
 		const slashCommands = getBuiltinSlashCommands();
 		expect(slashCommands).toEqual(
 			expect.arrayContaining([
-				{ name: "settings", description: "Configure optional resources and session settings" },
-				{ name: "model", description: "Select model", argumentHint: "<provider/model>" },
-				{ name: "resume", description: "Resume a different session" },
+				{ name: "settings", description: "Change settings" },
+				{ name: "model", description: "Choose a model", argumentHint: "<provider/model>" },
+				{ name: "resume", description: "Open another session" },
 			]),
 		);
 		expect(slashCommands.map((command) => command.name)).toEqual([
@@ -346,5 +346,25 @@ describe("command manifest", () => {
 			"reload",
 			"quit",
 		]);
+	});
+
+	it("keeps picker and help descriptions short, plain, and distinct", () => {
+		const descriptions = Object.fromEntries(COMMAND_MANIFEST.map((command) => [command.id, command.description]));
+		expect(descriptions).toMatchObject({
+			"session.import": "Open a session file",
+			"session.export": "Save a session file",
+			"server.attach": "Connect to background session",
+			"server.stop": "Stop background session",
+			"interactive.reload": "Reload app additions",
+		});
+		expect(descriptions["session.import"]).not.toBe(descriptions["session.export"]);
+		expect(descriptions["server.attach"]).not.toBe(descriptions["server.stop"]);
+		for (const description of Object.values(descriptions)) {
+			expect(description.split(/\s+/).length).toBeLessThanOrEqual(5);
+			expect(description).not.toContain(",");
+			expect(description).not.toMatch(
+				/\b(authentication|catalogs|clipboard|configured|extensions|interactive|keybindings|optional|packages|provider|resources|RPC|skills|themes)\b/i,
+			);
+		}
 	});
 });
