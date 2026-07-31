@@ -181,6 +181,7 @@ describe("sypi-mcp McpClient", () => {
   it("rejects an unsupported protocol version before initialized notification", async () => {
     const decoder = new MessageDecoder();
     let onData: ((chunk: string) => void) | undefined;
+    let closed = false;
     const methods: string[] = [];
     const transport: McpTransport = {
       send(frame: string): void {
@@ -200,13 +201,16 @@ describe("sypi-mcp McpClient", () => {
         onData = listener;
       },
       onClose(): void {},
-      close(): void {},
+      close(): void {
+        closed = true;
+      },
     };
     const client = new McpClient(transport, { timeoutMs: 1000 });
     await expect(client.initialize()).rejects.toThrow(
       `unsupported protocol version "2099-01-01" (client supports "${PROTOCOL_VERSION}")`,
     );
     expect(methods).toEqual(["initialize"]);
+    expect(closed).toBe(true);
   });
 });
 

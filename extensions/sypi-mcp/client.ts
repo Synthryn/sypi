@@ -160,6 +160,7 @@ export class McpClient {
     const version = isRecord(result) ? result["protocolVersion"] : undefined;
     if (version !== PROTOCOL_VERSION) {
       const selected = typeof version === "string" ? `"${version}"` : "missing";
+      this.close();
       throw new Error(
         `MCP server selected unsupported protocol version ${selected} (client supports "${PROTOCOL_VERSION}")`,
       );
