@@ -146,7 +146,9 @@ describe("green gate", () => {
     expect(workflow).toMatch(
       /\n  gate:\n    name: green gate\n    needs: check\n    if: always\(\)/u,
     );
-    expect(workflow).toMatch(/- if: needs\.check\.result != 'success'\n        run: exit 1/u);
+    expect(workflow).toContain("- name: require successful check receipt");
+    expect(workflow).toContain("CHECK_RESULT: ${{ needs.check.result }}");
+    expect(workflow).toContain('run: test "$CHECK_RESULT" = success');
   });
 
   it("keeps credentialless three-OS checks cost-gated and isolated", () => {

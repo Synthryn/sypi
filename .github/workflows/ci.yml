@@ -121,6 +121,8 @@ jobs:
     steps:
       # Single stable name for branch protection: it survives the matrix growing,
       # and `needs` alone would let a skipped or cancelled leg report success.
-      # `result` is the matrix aggregate, 'success' only when every leg was.
-      - if: needs.check.result != 'success'
-        run: exit 1
+      # `result` is the matrix receipt, 'success' only when every leg was.
+      - name: require successful check receipt
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: test "$CHECK_RESULT" = success
