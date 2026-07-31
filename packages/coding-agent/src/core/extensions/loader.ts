@@ -48,6 +48,7 @@ import {
 import { extensionGateName } from "../profile.ts";
 import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
+import { runWithToolAuthority, ToolAuthority } from "../tool-authority.ts";
 import type {
 	EntryRenderer,
 	Extension,
@@ -223,6 +224,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 	};
 
 	const runtime: ExtensionRuntime = {
+		toolAuthority: new ToolAuthority(),
 		sendMessage: notInitialized,
 		sendUserMessage: notInitialized,
 		appendEntry: notInitialized,
@@ -566,23 +568,25 @@ async function loadExtension(
 		return { extension: null, error: refusal };
 	}
 
-	try {
-		const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
-		time(`${extensionPath} module import`, "extensions");
-		if (!factory) {
-			return { extension: null, error: `Extension does not export a valid factory function: ${extensionPath}` };
+	return runWithToolAuthority(runtime.toolAuthority, async () => {
+		try {
+			const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
+			time(`${extensionPath} module import`, "extensions");
+			if (!factory) {
+				return { extension: null, error: `Extension does not export a valid factory function: ${extensionPath}` };
+			}
+
+			const extension = createExtension(extensionPath, resolvedPath);
+			const api = createExtensionAPI(extension, runtime, cwd, eventBus);
+			await factory(api);
+			time(`${extensionPath} factory`, "extensions");
+
+			return { extension, error: null };
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			return { extension: null, error: `Failed to load extension: ${message}` };
 		}
-
-		const extension = createExtension(extensionPath, resolvedPath);
-		const api = createExtensionAPI(extension, runtime, cwd, eventBus);
-		await factory(api);
-		time(`${extensionPath} factory`, "extensions");
-
-		return { extension, error: null };
-	} catch (err) {
-		const message = err instanceof Error ? err.message : String(err);
-		return { extension: null, error: `Failed to load extension: ${message}` };
-	}
+	});
 }
 
 /**
@@ -595,12 +599,14 @@ export async function loadExtensionFromFactory(
 	runtime: ExtensionRuntime,
 	extensionPath = "<inline>",
 ): Promise<Extension> {
-	const extension = createExtension(extensionPath, extensionPath);
-	const resolvedCwd = resolvePath(cwd);
-	const api = createExtensionAPI(extension, runtime, resolvedCwd, eventBus);
-	await factory(api);
-	time(`${extensionPath} factory`, "extensions");
-	return extension;
+	return runWithToolAuthority(runtime.toolAuthority, async () => {
+		const extension = createExtension(extensionPath, extensionPath);
+		const resolvedCwd = resolvePath(cwd);
+		const api = createExtensionAPI(extension, runtime, resolvedCwd, eventBus);
+		await factory(api);
+		time(`${extensionPath} factory`, "extensions");
+		return extension;
+	});
 }
 
 /**
