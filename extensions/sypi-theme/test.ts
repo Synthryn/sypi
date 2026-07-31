@@ -77,6 +77,13 @@ describe("shipped library", () => {
     }
   });
 
+  it("keeps every bundled theme on the local published schema", () => {
+    for (const spec of specs()) {
+      const raw = JSON.parse(readFileSync(bundledPath(spec), "utf8")) as { $schema?: unknown };
+      expect(raw.$schema, `${spec.name} uses an external schema`).toBe("../theme.schema.json");
+    }
+  });
+
   it("every theme passes contrast, separation and depth against its own declaration", () => {
     const findings = specs().flatMap((spec) => auditTheme(readTheme(bundledPath(spec)), spec));
     expect(describeFindings(findings)).toBe("");
