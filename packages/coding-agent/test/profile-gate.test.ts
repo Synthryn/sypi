@@ -12,6 +12,7 @@ import {
 	readOutputCleanerEnabled,
 	readProfileBlock,
 	readProfileState,
+	readProfileStateWithWarning,
 	resolveEffectiveProfile,
 	resolveProfileName,
 } from "../src/core/profile.ts";
@@ -139,6 +140,47 @@ describe("effective profile state", () => {
 
 		expect(resolveProfileName(options(true))).toBe("personal");
 		expect(resolveEffectiveProfile(options(true)).body).toEqual({ marker: "safe" });
+	});
+
+	it("keeps a last valid selection when state becomes malformed, then accepts repair", () => {
+		setActive("work");
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+		const statePath = join(agentDir, "state.json");
+		writeFileSync(statePath, "{ truncated", "utf8");
+
+		const unreadable = readProfileStateWithWarning(agentDir);
+		expect(unreadable.state).toEqual({ activeProfile: "work" });
+		expect(unreadable.warning).toMatchObject({ kind: "malformed", path: statePath });
+		expect(unreadable.warning?.message).toContain('keeping last active profile "work", not resetting to default');
+		expect(unreadable.warning?.message).toContain(`recovery: repair ${statePath}`);
+		expect(readFileSync(statePath, "utf8")).toBe("{ truncated");
+
+		writeFileSync(statePath, JSON.stringify({ activeProfile: "personal" }), "utf8");
+		expect(readProfileStateWithWarning(agentDir)).toEqual({ state: { activeProfile: "personal" } });
+	});
+
+	it("classifies state permission, path, shape, and generic read failures", () => {
+		setActive("work");
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+		const statePath = join(agentDir, "state.json");
+		const failingReader = (code: string): ((path: string) => string) => () => {
+			throw Object.assign(new Error(code), { code });
+		};
+
+		for (const [code, kind] of [
+			["EACCES", "permission"],
+			["EISDIR", "path"],
+			["EIO", "unreadable"],
+		] as const) {
+			const result = readProfileStateWithWarning(agentDir, failingReader(code));
+			expect(result.state).toEqual({ activeProfile: "work" });
+			expect(result.warning).toMatchObject({ kind, path: statePath });
+		}
+
+		writeFileSync(statePath, JSON.stringify({ activeProfile: 42 }), "utf8");
+		const incompatible = readProfileStateWithWarning(agentDir);
+		expect(incompatible.state).toEqual({ activeProfile: "work" });
+		expect(incompatible.warning).toMatchObject({ kind: "shape", path: statePath });
 	});
 });
 

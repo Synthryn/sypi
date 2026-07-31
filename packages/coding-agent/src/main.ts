@@ -765,8 +765,12 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	const { migratedAuthProviders: migratedProviders, deprecationWarnings } = runMigrations(cwd);
 	time("runMigrations");
 
+	const startupBootstrap = appMode === "interactive" ? bootstrapStartupSettings(cwd, agentDir) : undefined;
 	const startupSettingsManager =
-		appMode === "interactive" ? bootstrapStartupSettings(cwd, agentDir).settingsManager : SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+		startupBootstrap?.settingsManager ?? SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+	if (startupBootstrap?.profileStateWarning !== undefined) {
+		process.stderr.write(`${startupBootstrap.profileStateWarning.message}\n`);
+	}
 	reportDiagnostics(collectSettingsDiagnostics(startupSettingsManager, "startup session lookup"));
 
 	// First-time setup runs before runtime services so accepted settings apply everywhere.

@@ -21,6 +21,19 @@ export interface ProfileState {
 	readonly activeProfile?: string;
 }
 
+export type ProfileStateFailureKind = "malformed" | "path" | "permission" | "shape" | "unreadable";
+
+export interface ProfileStateWarning {
+	readonly kind: ProfileStateFailureKind;
+	readonly path: string;
+	readonly message: string;
+}
+
+export interface ProfileStateRead {
+	readonly state: ProfileState;
+	readonly warning?: ProfileStateWarning;
+}
+
 export interface EffectiveProfile {
 	readonly name: string;
 	readonly body: Readonly<Record<string, unknown>>;
@@ -39,6 +52,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 const readTextFile: ProfileTextReader = (path) => readFileSync(path, "utf-8");
+const lastActiveProfiles = new Map<string, string>();
 
 function readJsonObject(
 	path: string,
@@ -54,6 +68,43 @@ function readJsonObject(
 
 function validProfileName(value: unknown): string | undefined {
 	return typeof value === "string" && PROFILE_NAME_PATTERN.test(value) ? value : undefined;
+}
+
+function errorCode(error: unknown): string | undefined {
+	return typeof error === "object" && error !== null && "code" in error
+		? String((error as { readonly code?: unknown }).code)
+		: undefined;
+}
+
+function warningKind(error: unknown): ProfileStateFailureKind {
+	const code = errorCode(error);
+	if (code === "EACCES" || code === "EPERM") return "permission";
+	if (code === "EISDIR" || code === "ENOTDIR") return "path";
+	return "unreadable";
+}
+
+function recoveryMessage(kind: ProfileStateFailureKind, path: string, activeProfile: string | undefined): string {
+	const retained =
+		activeProfile === undefined
+			? "no active profile could be retained"
+			: `keeping last active profile ${JSON.stringify(activeProfile)}, not resetting to default`;
+	const recovery =
+		kind === "permission"
+			? `restore read permission for ${path}`
+			: kind === "path"
+				? `replace ${path} with a regular JSON file`
+				: activeProfile === undefined
+					? `repair ${path} as a JSON object with an activeProfile string`
+					: `repair ${path} or replace it with {\"activeProfile\":${JSON.stringify(activeProfile)}}`;
+	return `profile: state.json ${kind} at ${path}; ${retained}; recovery: ${recovery}`;
+}
+
+function recoveredState(agentDir: string, kind: ProfileStateFailureKind, path: string): ProfileStateRead {
+	const activeProfile = lastActiveProfiles.get(agentDir);
+	return {
+		state: activeProfile === undefined ? {} : { activeProfile },
+		warning: { kind, path, message: recoveryMessage(kind, path, activeProfile) },
+	};
 }
 
 export type ProfileChangeListener = (name: string) => void;
@@ -82,15 +133,39 @@ function notifyProfileChanges(agentDir: string): void {
 	if (errors.length > 0) throw new AggregateError(errors, "profile change listener failed");
 }
 
+/** Read global profile selection without creating state, retaining a valid in-process selection on failure. */
+export function readProfileStateWithWarning(
+	agentDir: string,
+	readText: ProfileTextReader = readTextFile,
+): ProfileStateRead {
+	const path = join(agentDir, "state.json");
+	let text: string;
+	try {
+		text = readText(path);
+	} catch (error) {
+		if (errorCode(error) === "ENOENT" && !lastActiveProfiles.has(agentDir)) return { state: {} };
+		return recoveredState(agentDir, warningKind(error), path);
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		return recoveredState(agentDir, "malformed", path);
+	}
+	if (!isObject(parsed)) return recoveredState(agentDir, "shape", path);
+	if (parsed["activeProfile"] === undefined) return { state: {} };
+	const activeProfile = validProfileName(parsed["activeProfile"]);
+	if (activeProfile === undefined) return recoveredState(agentDir, "shape", path);
+	lastActiveProfiles.set(agentDir, activeProfile);
+	return { state: { activeProfile } };
+}
+
 /** Read the global profile-selection state without creating product state. */
 export function readProfileState(
 	agentDir: string,
 	readText: ProfileTextReader = readTextFile,
 ): ProfileState {
-	const activeProfile = validProfileName(
-		readJsonObject(join(agentDir, "state.json"), readText)?.["activeProfile"],
-	);
-	return activeProfile === undefined ? {} : { activeProfile };
+	return readProfileStateWithWarning(agentDir, readText).state;
 }
 
 function readProjectPin(options: EffectiveProfileOptions): string | undefined {
@@ -144,6 +219,7 @@ export function setActiveProfile(agentDir: string, name: string): void {
 		...(state ?? {}),
 		activeProfile: validName,
 	}));
+	lastActiveProfiles.set(agentDir, validName);
 	notifyProfileChanges(agentDir);
 }
 

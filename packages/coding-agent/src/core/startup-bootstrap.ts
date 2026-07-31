@@ -1,7 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { updateAtomicStateObject } from "./atomic-state.ts";
-import { createScopedSettingsReader, resolveProfileName } from "./profile.ts";
+import {
+	createScopedSettingsReader,
+	readProfileStateWithWarning,
+	type ProfileStateWarning,
+} from "./profile.ts";
 import { SettingsManager } from "./settings-manager.ts";
 
 const DEFAULT_PROFILE = "personal";
@@ -10,6 +14,7 @@ const DEFAULT_PROFILE_SOURCE = '{"settings":{"theme":"dark"}}\n';
 export interface StartupBootstrap {
 	readonly profileName: string;
 	readonly settingsManager: SettingsManager;
+	readonly profileStateWarning?: ProfileStateWarning;
 }
 
 function isAlreadyPresent(error: unknown): boolean {
@@ -17,7 +22,7 @@ function isAlreadyPresent(error: unknown): boolean {
 }
 
 /** Seed the one safe profile default before first-run surfaces read settings. */
-function seedDefaultProfile(agentDir: string): void {
+function seedDefaultProfile(agentDir: string, writeState: boolean): void {
 	const profileDirectory = join(agentDir, "profiles");
 	mkdirSync(profileDirectory, { recursive: true });
 	try {
@@ -29,10 +34,12 @@ function seedDefaultProfile(agentDir: string): void {
 	} catch (error) {
 		if (!isAlreadyPresent(error)) throw error;
 	}
-	updateAtomicStateObject(join(agentDir, "state.json"), (state) => ({
-		...(state ?? {}),
-		activeProfile: typeof state?.["activeProfile"] === "string" ? state["activeProfile"] : DEFAULT_PROFILE,
-	}));
+	if (writeState) {
+		updateAtomicStateObject(join(agentDir, "state.json"), (state) => ({
+			...(state ?? {}),
+			activeProfile: typeof state?.["activeProfile"] === "string" ? state["activeProfile"] : DEFAULT_PROFILE,
+		}));
+	}
 }
 
 /**
@@ -40,11 +47,13 @@ function seedDefaultProfile(agentDir: string): void {
  * TUI starts. Existing profile files and selected pointers are never replaced.
  */
 export function bootstrapStartupSettings(cwd: string, agentDir: string): StartupBootstrap {
-	const profileName = resolveProfileName({ cwd, agentDir, projectTrusted: false });
-	if (profileName === DEFAULT_PROFILE) seedDefaultProfile(agentDir);
+	const profileState = readProfileStateWithWarning(agentDir);
+	const profileName = profileState.state.activeProfile ?? DEFAULT_PROFILE;
+	if (profileName === DEFAULT_PROFILE) seedDefaultProfile(agentDir, profileState.warning === undefined);
 	const scopedSettingsReader = createScopedSettingsReader({ cwd, agentDir, projectTrusted: false });
 	return {
 		profileName,
 		settingsManager: SettingsManager.create(cwd, agentDir, { projectTrusted: false, scopedSettingsReader }),
+		...(profileState.warning === undefined ? {} : { profileStateWarning: profileState.warning }),
 	};
 }

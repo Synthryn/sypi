@@ -410,6 +410,22 @@ describe("first-run startup bootstrap", () => {
 		expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
 		expect(existsSync(join(agentDir, "profiles", "personal.json"))).toBe(false);
 	});
+
+	it("does not overwrite unreadable profile selection during startup", () => {
+		mkdirSync(join(agentDir, "profiles"), { recursive: true });
+		writeFileSync(join(agentDir, "profiles", "work.json"), JSON.stringify({ settings: { theme: "light" } }), "utf8");
+		const statePath = join(agentDir, "state.json");
+		writeFileSync(statePath, JSON.stringify({ activeProfile: "work" }), "utf8");
+		expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("work");
+		writeFileSync(statePath, "{ truncated", "utf8");
+
+		const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
+
+		expect(bootstrap.profileName).toBe("work");
+		expect(bootstrap.profileStateWarning).toMatchObject({ kind: "malformed", path: statePath });
+		expect(bootstrap.profileStateWarning?.message).toContain(`recovery: repair ${statePath}`);
+		expect(readFileSync(statePath, "utf8")).toBe("{ truncated");
+	});
 });
 
 describe("first-time setup analytics default", () => {
