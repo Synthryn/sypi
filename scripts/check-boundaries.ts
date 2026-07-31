@@ -7,7 +7,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = process.env["SYPI_BOUNDARIES_ROOT"]
+  ? resolve(process.env["SYPI_BOUNDARIES_ROOT"])
+  : join(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT_DIR = join(ROOT, "extensions");
 const CORE_DIR = join(ROOT, "core");
 const OPTIONAL_DIR = join(ROOT, "packages/extensions");
@@ -27,16 +29,16 @@ const IMPORT_FROM = /(?:^|\s)from\s*["']([^"']+)["']/u;
 const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 
-// Climbing specifiers legitimately allowed from an extension file: any module
-// inside the shared core (extensions deep-import the owning module directly —
-// there is no core barrel, so no shared re-export surface pays a per-extension
-// transpile cost), plus the test harness.
+// The compatibility debt starts frozen: every direct core import needs a
+// committed site/count entry and the list must only shrink as SDK surface lands.
 const CORE_CLIMB_PREFIX = "../../core/";
 const ALLOWED_CLIMB = new Set(["../../test/harness.ts"]);
 
 type Allowlist = {
   boxDrawing: Record<string, string>;
   widthMath: Record<string, string>;
+  extensionCoreImports: Record<string, number>;
+  extensionCoreImportCeiling: number;
 };
 
 type Violation = { file: string; line: number; message: string };
@@ -45,10 +47,40 @@ function asStringMap(v: unknown): Record<string, string> {
   return v && typeof v === "object" ? (v as Record<string, string>) : {};
 }
 
+function asNonNegativeInteger(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+}
+
 function loadAllowlist(): Allowlist {
   const raw = readFileSync(join(ROOT, "scripts/check-boundaries-allowlist.json"), "utf8");
-  const parsed = JSON.parse(raw) as { boxDrawing?: unknown; widthMath?: unknown };
-  return { boxDrawing: asStringMap(parsed.boxDrawing), widthMath: asStringMap(parsed.widthMath) };
+  const parsed = JSON.parse(raw) as {
+    boxDrawing?: unknown;
+    widthMath?: unknown;
+    extensionCoreImports?: unknown;
+    extensionCoreImportCeiling?: unknown;
+  };
+  const ceiling = asNonNegativeInteger(parsed.extensionCoreImportCeiling);
+  if (ceiling === undefined) throw new Error("invalid extensionCoreImportCeiling");
+  const extensionCoreImports: Record<string, number> = {};
+  for (const [site, count] of Object.entries(asStringMap(parsed.extensionCoreImports))) {
+    const integer = asNonNegativeInteger(count);
+    if (integer === undefined || integer === 0) {
+      throw new Error(`invalid extensionCoreImports entry: ${site}`);
+    }
+    extensionCoreImports[site] = integer;
+  }
+  const total = Object.values(extensionCoreImports).reduce((sum, count) => sum + count, 0);
+  if (total !== ceiling) {
+    throw new Error(
+      `extensionCoreImportCeiling (${ceiling}) must equal current allowlist count (${total})`,
+    );
+  }
+  return {
+    boxDrawing: asStringMap(parsed.boxDrawing),
+    widthMath: asStringMap(parsed.widthMath),
+    extensionCoreImports,
+    extensionCoreImportCeiling: ceiling,
+  };
 }
 
 function ruleGroup(v: Violation): string {
@@ -144,16 +176,35 @@ function extractSpecifier(line: string): string | undefined {
   return m?.[1];
 }
 
-function checkExtensionImports(file: string, lines: string[], out: Violation[]): void {
+function coreImportSite(file: string, specifier: string): string {
+  return `${rel(file)}::${specifier}`;
+}
+
+function checkExtensionImports(
+  file: string,
+  lines: string[],
+  allow: Allowlist,
+  foundCoreImports: Map<string, number>,
+  out: Violation[],
+): void {
   const relPath = rel(file);
   lines.forEach((line, i) => {
     const spec = extractSpecifier(line);
-    if (
-      spec === undefined ||
-      !spec.startsWith("..") ||
-      spec.startsWith(CORE_CLIMB_PREFIX) ||
-      ALLOWED_CLIMB.has(spec)
-    ) {
+    if (spec === undefined || !spec.startsWith("..") || ALLOWED_CLIMB.has(spec)) {
+      return;
+    }
+    if (spec.startsWith(CORE_CLIMB_PREFIX)) {
+      const site = coreImportSite(file, spec);
+      const found = (foundCoreImports.get(site) ?? 0) + 1;
+      foundCoreImports.set(site, found);
+      const allowed = allow.extensionCoreImports[site] ?? 0;
+      if (found > allowed) {
+        out.push({
+          file: relPath,
+          line: i + 1,
+          message: `extension deep-imports product core: "${spec}" — use @synthryn/sypi-coding-agent/extension-api public SDK instead`,
+        });
+      }
       return;
     }
     const kind = "cross-extension import — an extension may import only shared core modules";
@@ -219,12 +270,24 @@ function main(): void {
   const failures: Violation[] = [];
   const warnings: Violation[] = [];
   const optionalFiles = optionalPackageFiles(failures);
+  const foundCoreImports = new Map<string, number>();
 
   for (const file of extFiles) {
     const lines = readFileSync(file, "utf8").split("\n");
-    checkExtensionImports(file, lines, failures);
+    checkExtensionImports(file, lines, allow, foundCoreImports, failures);
     checkUi(file, lines, allow, failures);
     checkThemeBinding(file, lines, failures);
+  }
+
+  for (const [site, expected] of Object.entries(allow.extensionCoreImports)) {
+    const found = foundCoreImports.get(site) ?? 0;
+    if (found === expected) continue;
+    const [file] = site.split("::", 1);
+    failures.push({
+      file: file ?? "scripts/check-boundaries-allowlist.json",
+      line: 0,
+      message: `stale extension core-import allowlist entry (${site} expects ${expected}, found ${found}) — remove or shrink it`,
+    });
   }
 
   // Theme binding also applies inside core — a core caller can pass a
