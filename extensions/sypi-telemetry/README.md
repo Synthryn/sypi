@@ -6,7 +6,7 @@ displays. Four passive hooks (`agent_start`/`agent_settled` for runs, `turn_star
 `assistantUsageMessage`, `tool_execution_start`/`tool_execution_end` for tool
 calls, and `before_provider_request`/`after_provider_response` for provider
 requests) write cost and latency into a SQLite database at
-`~/.pi/agent/sypi/telemetry/telemetry.db` via `core/sqlite`'s runtime-neutral
+`~/.sypi/telemetry/telemetry.db` via `core/sqlite`'s runtime-neutral
 handle (the same zero-dependency approach `sypi-memory` uses, so no runtime
 dependency is added and compiled binaries work too). Every insert fails open:
 if no SQLite driver is available the hooks still fire and simply write
@@ -23,7 +23,7 @@ There is no query tool. The database plus these recipes are the read path.
 Open it directly with the `sqlite3` CLI (or any SQLite client):
 
 ```bash
-sqlite3 ~/.pi/agent/sypi/telemetry/telemetry.db
+sqlite3 ~/.sypi/telemetry/telemetry.db
 ```
 
 ```sql
@@ -49,6 +49,6 @@ from provider_requests group by provider, model;
 To export a table to CSV for a spreadsheet:
 
 ```bash
-sqlite3 -header -csv ~/.pi/agent/sypi/telemetry/telemetry.db \
+sqlite3 -header -csv ~/.sypi/telemetry/telemetry.db \
   "select * from runs order by started_at desc" > runs.csv
 ```

@@ -1,7 +1,7 @@
 /**
  * Suggest a formatter pass in the receipt, but only when sypi-survey
  * detected one for the touched repo and it has not already run this session.
- * sypi-survey's artifact is read as a documented `~/.pi` file contract
+ * sypi-survey's artifact is read as a documented `~/.sypi` file contract
  * through an injectable provider. Every failure mode (not installed, no
  * survey yet, malformed JSON, no match) reads as "say nothing".
  */
@@ -37,7 +37,7 @@ const SURVEY_TOOLCHAIN_SCHEMA = Type.Object({
   ),
 });
 
-/** sypi-survey's artifact path: `~/.pi/agent/sypi/survey/<slug>/survey.json`. */
+/** sypi-survey's artifact path: `~/.sypi/survey/<slug>/survey.json`. */
 function surveyPath(cwd: string): string {
   return join(projectDir("survey", cwd), "survey.json");
 }

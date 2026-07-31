@@ -5,7 +5,7 @@
  * guidance, including `engine:'agent'` model-judgment rules; report-only, the
  * agent fixes via its normal tools. Command `/slop` boards the flagged items,
  * or prints a text readout without a UI. The ruleset is seeded, hand-editable
- * JSON under `~/.pi/agent/sypi/slop/` — tuning a trope is a file edit,
+ * JSON under `~/.sypi/slop/` — tuning a trope is a file edit,
  * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";

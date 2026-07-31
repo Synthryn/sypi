@@ -76,7 +76,7 @@ export function bundledRulesDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "rules");
 }
 
-/** User-global rule dir — `~/.pi/agent/sypi/slop/` (seeded on first run). */
+/** User-global rule dir — `~/.sypi/slop/` (seeded on first run). */
 export function userRulesDir(): string {
   return stateDir("slop");
 }

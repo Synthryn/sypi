@@ -16,5 +16,5 @@ keeps output compact and makes circular schemas safe (a link is never followed).
 fetch is hardened against SSRF/LFI: http(s) only, host-pinned across redirects,
 size-capped, and external/`file:` `$ref`s are refused unless you pass
 `allowExternalRefs`. The normalized doc is cached at
-`~/.pi/agent/sypi/swagger/` (never in a repo), keyed by source and etag with a
+`~/.sypi/swagger/` (never in a repo), keyed by source and etag with a
 TTL and a `refresh` op.

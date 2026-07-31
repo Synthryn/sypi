@@ -17,7 +17,7 @@
 
 ## Design
 
-- imports only `sypi-core`. registers no model-facing tool -- a human command adds nothing to the model's surface. reads `~/.pi` and the cwd's config; writes nowhere.
+- imports only `sypi-core`. registers no model-facing tool -- a human command adds nothing to the model's surface. reads `~/.sypi` and the cwd's config; writes nowhere.
 - Pure aggregation (`probes.ts`, `buildReport`) is driven through injected `DoctorSeams`; the impure filesystem readers live in `collect.ts` (`realSeams`). This is the seam tests use to drive the report deterministically.
 
 Manifest entry: `extensions/sypi-doctor/index.ts`.
