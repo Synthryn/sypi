@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmdirSync,
   rmSync,
   symlinkSync,
@@ -30,12 +31,17 @@ const V_SCHEMA = Type.Object({ v: Type.Number() });
 const RECORD_SCHEMA = Type.Record(Type.String(), Type.Number());
 
 let home: string;
+let previousStateHome: string | undefined;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "sypi-state-"));
+  previousStateHome = process.env["SYPI_CODING_AGENT_DIR"];
+  process.env["SYPI_CODING_AGENT_DIR"] = home;
   resetStateCache();
 });
 afterEach(() => {
   resetStateCache();
+  if (previousStateHome === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+  else process.env["SYPI_CODING_AGENT_DIR"] = previousStateHome;
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -143,6 +149,30 @@ describe("core/state writeJsonState / updateJsonState", () => {
     expect(leftovers).toEqual([]);
   });
 
+  it("creates a missing same-owner state root", () => {
+    const state = join(home, "missing-state");
+    process.env["SYPI_CODING_AGENT_DIR"] = state;
+    const path = join(state, "s.json");
+
+    writeJsonState(path, { v: 1 });
+
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ v: 1 });
+  });
+
+  it("refuses a linked state root without touching its target", () => {
+    const external = join(home, "external");
+    const linkedRoot = join(home, "linked-state");
+    mkdirSync(external);
+    symlinkSync(external, linkedRoot);
+    process.env["SYPI_CODING_AGENT_DIR"] = linkedRoot;
+
+    expect(() => writeJsonState(join(linkedRoot, "s.json"), { v: 1 })).toThrow(
+      "state parent is not a same-owner directory",
+    );
+
+    expect(readdirSync(external)).toEqual([]);
+  });
+
   it("read-modify-write preserves sibling keys (no lost update)", () => {
     const path = join(home, "map.json");
     updateJsonState(path, RECORD_SCHEMA, {}, (cur) => ({ ...cur, a: 1 }));
@@ -217,6 +247,26 @@ describe("core/state writeJsonState / updateJsonState", () => {
     });
 
     expect(existsSync(lock)).toBe(true);
+  });
+
+  it("refuses a state-parent swap before staging without touching external state", () => {
+    const state = join(home, "state");
+    const external = join(home, "external");
+    const displaced = join(home, "displaced-state");
+    mkdirSync(state);
+    mkdirSync(external);
+    process.env["SYPI_CODING_AGENT_DIR"] = state;
+    const path = join(state, "s.json");
+
+    expect(() =>
+      updateJsonState(path, V_SCHEMA, { v: 0 }, () => {
+        renameSync(state, displaced);
+        symlinkSync(external, state);
+        return { v: 1 };
+      }),
+    ).toThrow("state parent changed during write");
+
+    expect(readdirSync(external)).toEqual([]);
   });
 });
 

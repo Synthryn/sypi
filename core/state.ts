@@ -15,9 +15,10 @@ import {
   writeFileSync,
   type Stats,
 } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
+import { sypiHome } from "./paths.ts";
 
 export interface ReadJsonStateOptions {
   /**
@@ -133,20 +134,90 @@ function sameLock(a: Stats, b: Stats): boolean {
   );
 }
 
+function sameDirectory(a: Stats, b: Stats): boolean {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+interface TrustedParents {
+  readonly directories: readonly { readonly path: string; readonly stat: Stats }[];
+}
+
+function stateWriteError(message: string): Error {
+  return new Error(`state write refused: ${message}`);
+}
+
+function ownerUid(): number {
+  if (typeof process.getuid !== "function") {
+    throw stateWriteError("same-owner state writes are unsupported on this platform");
+  }
+  return process.getuid();
+}
+
+function boundStateParents(path: string): TrustedParents {
+  const root = resolve(sypiHome());
+  const target = resolve(path);
+  const inside = relative(root, target);
+  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    throw stateWriteError(`path is outside sypi state: ${path}`);
+  }
+
+  const owner = ownerUid();
+  const parent = dirname(target);
+  const directories: { path: string; stat: Stats }[] = [];
+  let current = root;
+  const segments = relative(root, parent);
+  const parts = segments === "" ? [] : segments.split(sep);
+  for (const segment of ["", ...parts]) {
+    if (segment !== "") current = `${current}${sep}${segment}`;
+    let stat: Stats;
+    try {
+      mkdirSync(current, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw stateWriteError(`state parent is unavailable: ${current} (${String(error)})`);
+      }
+    }
+    try {
+      stat = lstatSync(current);
+    } catch (error) {
+      throw stateWriteError(`state parent is unavailable: ${current} (${String(error)})`);
+    }
+    if (!stat.isDirectory() || stat.uid !== owner) {
+      throw stateWriteError(`state parent is not a same-owner directory: ${current}`);
+    }
+    directories.push({ path: current, stat });
+  }
+  return { directories };
+}
+
+function verifyBoundParents(bound: TrustedParents): void {
+  for (const directory of bound.directories) {
+    try {
+      if (!sameDirectory(directory.stat, lstatSync(directory.path))) {
+        throw stateWriteError(`state parent changed during write: ${directory.path}`);
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("state write refused:")) throw error;
+      throw stateWriteError(`state parent changed during write: ${directory.path}`);
+    }
+  }
+}
+
 /**
  * Run `body` while holding a `mkdir`-based lock on `path` (atomic
  * create-or-fail across processes). Contention fails closed: age cannot
  * distinguish a crashed process from a paused live writer.
  */
-function withLock<T>(path: string, body: () => T): T {
+function withLock<T>(path: string, body: (parents: TrustedParents) => T): T {
   const lock = `${path}.lock`;
-  mkdirSync(dirname(lock), { recursive: true });
+  const parents = boundStateParents(path);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   let held = false;
   let heldLock: Stats | undefined;
   for (;;) {
     try {
       mkdirSync(lock);
+      verifyBoundParents(parents);
       heldLock = lstatSync(lock);
       held = true;
       break;
@@ -159,7 +230,7 @@ function withLock<T>(path: string, body: () => T): T {
     }
   }
   try {
-    return body();
+    return body(parents);
   } finally {
     if (held && heldLock !== undefined) {
       try {
@@ -176,19 +247,21 @@ function withLock<T>(path: string, body: () => T): T {
 /** Owner-only: state files hold ids, selections and tokens, and are single-user by design. */
 const STATE_MODE = 0o600;
 
-function writeAtomic(path: string, value: unknown): void {
+function writeAtomic(path: string, value: unknown, parents: TrustedParents): void {
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
   let fd: number | undefined;
   let created = false;
   try {
     // A fresh exclusive leaf refuses a linked staging path; an older crash-left
     // leaf is never opened, reused, or allowed to block a later write.
+    verifyBoundParents(parents);
     fd = openSync(tmp, "wx", STATE_MODE);
     created = true;
     const serialized = JSON.stringify(value, null, 2);
     writeFileSync(fd, `${serialized}\n`);
     closeSync(fd);
     fd = undefined;
+    verifyBoundParents(parents);
     renameSync(tmp, path);
     lastGood.set(path, serialized === undefined ? undefined : JSON.parse(serialized));
     notifiedCorrupt.delete(path);
@@ -203,8 +276,8 @@ function writeAtomic(path: string, value: unknown): void {
  * caller already holds the full next value; `updateJsonState` derives it.
  */
 export function writeJsonState(path: string, value: unknown): void {
-  withLock(path, () => {
-    writeAtomic(path, value);
+  withLock(path, (parents) => {
+    writeAtomic(path, value, parents);
   });
 }
 
@@ -219,9 +292,9 @@ export function updateJsonState<S extends TSchema>(
   mutate: (current: Static<S>) => Static<S>,
   options?: ReadJsonStateOptions,
 ): Static<S> {
-  return withLock(path, () => {
+  return withLock(path, (parents) => {
     const next = mutate(readJsonState(path, schema, fallback, options));
-    writeAtomic(path, next);
+    writeAtomic(path, next, parents);
     return next;
   });
 }
