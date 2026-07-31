@@ -1955,6 +1955,7 @@ export class DefaultPackageManager implements PackageManager {
 	private async uninstallNpm(source: NpmSource, scope: SourceScope): Promise<void> {
 		const installRoot = this.getNpmInstallRoot(scope, false);
 		this.assertManagedInstallPath(installRoot, scope);
+		this.assertManagedNpmDependencyPaths(installRoot);
 		if (!existsSync(installRoot)) {
 			return;
 		}
@@ -2100,10 +2101,8 @@ export class DefaultPackageManager implements PackageManager {
 	}
 
 	private ensureNpmProject(installRoot: string): void {
+		this.assertManagedNpmDependencyPaths(installRoot);
 		const packageJsonPath = join(installRoot, "package.json");
-		const nodeModulesPath = join(installRoot, "node_modules");
-		assertManagedPath(installRoot, packageJsonPath);
-		assertManagedPath(installRoot, nodeModulesPath);
 		if (!existsSync(installRoot)) {
 			mkdirSync(installRoot, { recursive: true });
 		}
@@ -2113,6 +2112,11 @@ export class DefaultPackageManager implements PackageManager {
 			const pkgJson = { name: "pi-extensions", private: true };
 			writeFileSync(packageJsonPath, JSON.stringify(pkgJson, null, 2), "utf-8");
 		}
+	}
+
+	private assertManagedNpmDependencyPaths(installRoot: string): void {
+		assertManagedPath(installRoot, join(installRoot, "package.json"));
+		assertManagedPath(installRoot, join(installRoot, "node_modules"));
 	}
 
 	private ensureGitIgnore(dir: string): void {
