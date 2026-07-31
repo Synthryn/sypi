@@ -141,6 +141,7 @@ describe("optional example manifests", () => {
 describe("the extension index", () => {
   it("points every bundled entry at a directory that declares its own range", () => {
     for (const entry of index.extensions) {
+      if (entry.source.kind !== "bundled") continue;
       expect(entry.source.kind).toBe("bundled");
       const path = entry.source.path;
       expect(path).toBeDefined();
@@ -154,8 +155,18 @@ describe("the extension index", () => {
 
   it("names each entry's own directory", () => {
     for (const entry of index.extensions) {
+      if (entry.source.kind !== "bundled") continue;
       expect(basename(entry.source.path ?? "")).toBe(entry.extension);
     }
+  });
+
+  it("keeps remote entries out of checkout loading", () => {
+    const ember = index.extensions.find((entry) => entry.name === "ember");
+    expect(ember).toBeDefined();
+    if (ember === undefined) return;
+    expect(ember.source.kind).toBe("remote");
+    expect(ember.source.path).toBeUndefined();
+    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.2.0");
   });
 });
 
@@ -294,16 +305,15 @@ describe("the two range implementations", () => {
 });
 
 describe("an optional extension installed by path", () => {
-  it.each(index.extensions.map((entry) => entry.name))(
-    "loads %s from where it lives, with no entry in the product manifest",
-    async (name) => {
-      const entry = index.extensions.find((candidate) => candidate.name === name);
-      const dir = join(ROOT, entry?.source.path ?? "");
-      const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
-      expect(result.errors).toEqual([]);
-      expect(result.extensions).toHaveLength(1);
-    },
-  );
+  it.each(
+    index.extensions.filter((entry) => entry.source.kind === "bundled").map((entry) => entry.name),
+  )("loads %s from where it lives, with no entry in the product manifest", async (name) => {
+    const entry = index.extensions.find((candidate) => candidate.name === name);
+    const dir = join(ROOT, entry?.source.path ?? "");
+    const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
+    expect(result.errors).toEqual([]);
+    expect(result.extensions).toHaveLength(1);
+  });
 });
 
 const EXPECTED_COMMAND_COUNT = 25;
