@@ -213,6 +213,20 @@ async function clearStartupTui(ui: TUI): Promise<void> {
 
 export type FirstTimeSetupLaunch = "fresh" | "resume" | "replay";
 
+export interface FirstTimeSetupLaunchOptions {
+	readonly replaySetup?: boolean;
+	readonly resume?: boolean;
+}
+
+/** Explicit setup wins over session resume so users can revise global choices on demand. */
+export function resolveFirstTimeSetupLaunch({
+	replaySetup = false,
+	resume = false,
+}: FirstTimeSetupLaunchOptions): FirstTimeSetupLaunch {
+	if (replaySetup) return "replay";
+	return resume ? "resume" : "fresh";
+}
+
 export type FirstRunStartupAction =
 	| { readonly kind: "defer" }
 	| { readonly kind: "setup" }

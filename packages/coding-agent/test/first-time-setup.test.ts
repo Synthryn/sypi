@@ -4,7 +4,9 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+	firstRunStartupAction,
 	persistFirstTimeSetup,
+	resolveFirstTimeSetupLaunch,
 	resolveStartupChoiceTheme,
 	resolveStartupTheme,
 	shouldRunFirstTimeSetup,
@@ -100,6 +102,16 @@ describe("shouldRunFirstTimeSetup", () => {
 		);
 
 		expect(shouldRunFirstTimeSetup(settingsManager(), "replay")).toBe(true);
+	});
+
+	it("makes explicit setup replay a confirmed action, even with a resumed session", () => {
+		const manager = SettingsManager.inMemory({
+			firstRun: { completedAt: 123, sceneRevision: 1, outcome: "completed" },
+		});
+
+		const launch = resolveFirstTimeSetupLaunch({ replaySetup: true, resume: true });
+		expect(launch).toBe("replay");
+		expect(firstRunStartupAction(manager, launch)).toMatchObject({ kind: "confirm-replay" });
 	});
 
 	it("routes malformed first-run state to repair", () => {

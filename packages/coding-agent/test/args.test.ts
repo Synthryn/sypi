@@ -91,6 +91,13 @@ describe("parseArgs", () => {
 		});
 	});
 
+	describe("--setup flag", () => {
+		test("parses explicit setup replay", () => {
+			const result = parseArgs(["--setup"]);
+			expect(result.setup).toBe(true);
+		});
+	});
+
 	describe("flags with values", () => {
 		test("parses --provider", () => {
 			const result = parseArgs(["--provider", "openai"]);

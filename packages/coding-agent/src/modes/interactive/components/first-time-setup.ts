@@ -63,8 +63,8 @@ export interface FirstTimeSetupOptions {
 }
 
 const THEME_OPTIONS: ReadonlyArray<{ value: TerminalTheme; label: string }> = [
-	{ value: "dark", label: "dark interface" },
-	{ value: "light", label: "light interface" },
+	{ value: "dark", label: "dark terminal palette" },
+	{ value: "light", label: "light terminal palette" },
 ];
 
 const ANALYTICS_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
@@ -73,8 +73,8 @@ const ANALYTICS_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
 ];
 
 const PROVIDER_OPTIONS = [
-	"use available provider",
-	"authorize a provider",
+	"use configured provider",
+	"connect a provider",
 	"choose a known model",
 	"continue offline",
 ] as const;
@@ -271,16 +271,16 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "intro") {
 			return [
 				...this.intro.render(width).map((text) => ({ text })),
-				{ text: width >= 28 ? theme.fg("muted", "quiet defaults, explicit choices") : "" },
+				{ text: width >= 28 ? theme.fg("muted", "your code stays yours; choices stay reversible") : "" },
 				{ text: "" },
 				{ text: theme.fg("text", `welcome to ${APP_NAME}`) },
-				{ text: theme.fg("muted", "enter continue  esc setup options") },
+				{ text: theme.fg("muted", "enter begin  esc setup options") },
 			];
 		}
 		if (this.scene === "theme") {
 			return this.choiceBody(
-				"interface",
-				`terminal appears ${this.options.detectedTheme}`,
+				"appearance",
+				`start with ${this.options.detectedTheme}; change it later in settings`,
 				THEME_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
 			);
@@ -288,7 +288,7 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "analytics") {
 			return this.choiceBody(
 				"diagnostics",
-				"sharing is optional and off by default",
+				"optional and off by default; change it later in settings",
 				ANALYTICS_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
 			);
@@ -296,18 +296,18 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "provider") {
 			return this.choiceBody(
 				"model access",
-				this.notice ?? "choose how to begin; account and network are optional",
+				this.notice ?? "choose a provider, a known model, or an offline start",
 				PROVIDER_OPTIONS,
 				"up/down move  enter choose  r retry catalog  o offline  esc setup options",
 			);
 		}
 		if (this.scene === "providers") {
 			const title =
-				this.providerListKind === "available" ? "available providers" : "connect a provider";
+				this.providerListKind === "available" ? "configured providers" : "connect a provider";
 			const detail =
 				this.providerListKind === "available"
-					? "select a provider with existing access"
-					: "authorization only writes through the provider credential store";
+					? "select access already configured for this machine"
+					: "credentials use the provider's configured credential store";
 			return this.choiceBody(
 				title,
 				detail,
@@ -318,7 +318,7 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "models") {
 			return this.choiceBody(
 				"known models",
-				this.notice ?? "select a model to persist it as your default",
+				this.notice ?? "select a model to save as the default for new sessions",
 				this.modelCandidates.map((model) => `${model.provider}/${model.model}`),
 				"up/down move  enter choose  esc back",
 			);
@@ -326,7 +326,7 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "auth") return this.authBody();
 		return this.choiceBody(
 			"setup options",
-			"skipping writes one receipt; leaving keeps setup pending",
+			"skip records this choice; leave asks again on the next start",
 			EXIT_OPTIONS,
 			"up/down move  enter choose  esc back",
 		);

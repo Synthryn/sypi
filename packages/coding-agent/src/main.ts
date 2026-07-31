@@ -26,7 +26,12 @@ import { listModels } from "./cli/list-models.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { selectSession } from "./cli/session-picker.ts";
-import { shouldRunFirstTimeSetup, showFirstTimeSetup, showStartupSelector } from "./cli/startup-ui.ts";
+import {
+	resolveFirstTimeSetupLaunch,
+	shouldRunFirstTimeSetup,
+	showFirstTimeSetup,
+	showStartupSelector,
+} from "./cli/startup-ui.ts";
 import { APP_NAME, ENV_SESSION_DIR, expandTildePath, getAgentDir, getPackageDir, VERSION } from "./config.ts";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "./core/agent-session-runtime.ts";
 import {
@@ -687,10 +692,11 @@ export async function main(args: string[], options?: MainOptions) {
 	reportDiagnostics(collectSettingsDiagnostics(startupSettingsManager, "startup session lookup"));
 
 	// First-time setup runs before runtime services so accepted settings apply everywhere.
-	const onboardingLaunch =
-		parsed.resume || parsed.continue || parsed.session !== undefined || parsed.fork !== undefined
-			? "resume"
-			: "fresh";
+	const onboardingLaunch = resolveFirstTimeSetupLaunch({
+		replaySetup: parsed.setup,
+		resume:
+			parsed.resume || parsed.continue || parsed.session !== undefined || parsed.fork !== undefined,
+	});
 	if (
 		appMode === "interactive" &&
 		!parsed.help &&

@@ -291,4 +291,47 @@ describe("first-run provider route", () => {
 		});
 		expect(result).toEqual({ kind: "completed", theme: "dark", shareAnalytics: false });
 	});
+
+	it("keeps product copy and every provider route within twenty columns", async () => {
+		const assertNarrow = (setup: FirstTimeSetupComponent) => {
+			for (const line of setup.render(20)) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+		};
+		const setup = component(route(), () => undefined);
+
+		expect(plain(setup.render(80).join("\n"))).toContain("welcome to sypi");
+		setup.handleInput(CONFIRM);
+		assertNarrow(setup);
+		setup.handleInput(CONFIRM);
+		assertNarrow(setup);
+		setup.handleInput(CONFIRM);
+		await settle();
+		assertNarrow(setup);
+		expect(plain(setup.render(80).join("\n"))).toContain("known model, or an offline start");
+
+		setup.handleInput(CONFIRM);
+		assertNarrow(setup);
+		setup.handleInput(CONFIRM);
+		assertNarrow(setup);
+
+		const authorization = component(
+			route(async (_provider, interaction) => {
+				interaction.notify({ type: "auth_url", url: "https://login.example.test/authorize" });
+				await new Promise<void>((_resolve, reject) => {
+					interaction.signal?.addEventListener(
+						"abort",
+						() => reject(new Error("authorization cancelled")),
+						{ once: true },
+					);
+				});
+			}),
+			() => undefined,
+		);
+		await enterProvider(authorization);
+		authorization.handleInput(DOWN);
+		authorization.handleInput(CONFIRM);
+		authorization.handleInput(CONFIRM);
+		await settle();
+		assertNarrow(authorization);
+		authorization.dispose();
+	});
 });
