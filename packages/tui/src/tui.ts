@@ -89,15 +89,60 @@ export interface Component {
 	 * Called when theme changes or when component needs to re-render from scratch.
 	 */
 	invalidate(): void;
+
+	/** Permanently release timers, subscriptions, and other owned resources. */
+	dispose?(): void;
 }
 
 type InputListenerResult = { consume?: boolean; data?: string } | undefined;
 type InputListener = (data: string) => InputListenerResult;
 type PendingOsc11BackgroundQuery = {
-	settled: boolean;
-	resolve: ((rgb: RgbColor | undefined) => void) | undefined;
 	timer: NodeJS.Timeout | undefined;
+	settle(rgb: RgbColor | undefined): void;
 };
+
+type TuiLifecycle = "paused" | "running" | "disposed";
+
+/** Raised when a permanently disposed TUI is started again. */
+export class TuiDisposedError extends Error {
+	constructor() {
+		super("cannot start a disposed TUI; create a new TUI instance");
+		this.name = "TuiDisposedError";
+	}
+}
+
+function collectFailure(failures: unknown[], error: unknown): void {
+	if (error instanceof AggregateError) {
+		for (const nested of error.errors) collectFailure(failures, nested);
+		return;
+	}
+	failures.push(error);
+}
+
+function disposeComponent(component: Component): void {
+	component.dispose?.();
+}
+
+function disposeComponents(components: readonly Component[], disposed: Set<Component>, failures: unknown[]): void {
+	for (const component of components) {
+		if (disposed.has(component)) continue;
+		disposed.add(component);
+		if (component instanceof Container) {
+			const children = component.children;
+			component.children = [];
+			disposeComponents(children, disposed, failures);
+		}
+		try {
+			disposeComponent(component);
+		} catch (error: unknown) {
+			collectFailure(failures, error);
+		}
+	}
+}
+
+function reportLifecycleFailures(failures: unknown[], message: string): void {
+	if (failures.length > 0) throw new AggregateError(failures, message);
+}
 
 /**
  * Interface for components that can receive focus and display a hardware cursor.
@@ -275,6 +320,15 @@ export class Container implements Component {
 		this.children = [];
 	}
 
+	/** Permanently dispose every mounted child. Use clear() for reusable detach. */
+	disposeChildren(): void {
+		const children = this.children;
+		this.children = [];
+		const failures: unknown[] = [];
+		disposeComponents(children, new Set<Component>(), failures);
+		reportLifecycleFailures(failures, "one or more TUI children failed to dispose");
+	}
+
 	invalidate(): void {
 		for (const child of this.children) {
 			child.invalidate?.();
@@ -318,9 +372,10 @@ export class TUI extends Container {
 	private maxLinesRendered = 0; // Track terminal's working area (max lines ever rendered)
 	private previousViewportTop = 0; // Track previous viewport top for resize-aware cursor moves
 	private fullRedrawCount = 0;
-	private stopped = false;
+	private lifecycle: TuiLifecycle = "paused";
 	private pendingOsc11BackgroundReplies = 0;
 	private pendingOsc11BackgroundQueries: PendingOsc11BackgroundQuery[] = [];
+	private pendingTerminalQueryCancels = new Set<() => void>();
 	private terminalColorSchemeListeners = new Set<(scheme: TerminalColorScheme) => void>();
 	private terminalColorSchemeNotificationsEnabled = false;
 	private readonly logDirectory: string;
@@ -350,7 +405,7 @@ export class TUI extends Container {
 	setShowHardwareCursor(enabled: boolean): void {
 		if (this.showHardwareCursor === enabled) return;
 		this.showHardwareCursor = enabled;
-		if (!enabled) {
+		if (!enabled && this.lifecycle === "running") {
 			this.terminal.hideCursor();
 		}
 		this.requestRender();
@@ -509,7 +564,7 @@ export class TUI extends Container {
 		if (!options?.nonCapturing && this.isOverlayVisible(entry)) {
 			this.setFocus(component);
 		}
-		this.terminal.hideCursor();
+		if (this.lifecycle === "running") this.terminal.hideCursor();
 		this.requestRender();
 
 		// Return handle for controlling this overlay
@@ -525,7 +580,7 @@ export class TUI extends Container {
 						const topVisible = this.getTopmostVisibleOverlay();
 						this.setFocus(topVisible?.component ?? entry.preFocus);
 					}
-					if (this.overlayStack.length === 0) this.terminal.hideCursor();
+					if (this.overlayStack.length === 0 && this.lifecycle === "running") this.terminal.hideCursor();
 					this.requestRender();
 				}
 			},
@@ -603,7 +658,7 @@ export class TUI extends Container {
 			const topVisible = this.getTopmostVisibleOverlay();
 			this.setFocus(topVisible?.component ?? overlay.preFocus);
 		}
-		if (this.overlayStack.length === 0) this.terminal.hideCursor();
+		if (this.overlayStack.length === 0 && this.lifecycle === "running") this.terminal.hideCursor();
 		this.requestRender();
 	}
 
@@ -639,11 +694,13 @@ export class TUI extends Container {
 	}
 
 	start(): void {
-		this.stopped = false;
+		if (this.lifecycle === "disposed") throw new TuiDisposedError();
+		if (this.lifecycle === "running") return;
 		this.terminal.start(
 			(data) => this.handleInput(data),
 			() => this.requestRender(),
 		);
+		this.lifecycle = "running";
 		this.terminal.hideCursor();
 		if (this.terminalColorSchemeNotificationsEnabled) {
 			this.terminal.write("\x1b[?2031h");
@@ -675,12 +732,13 @@ export class TUI extends Container {
 			return;
 		}
 		this.terminalColorSchemeNotificationsEnabled = enabled;
-		if (!this.stopped) {
+		if (this.lifecycle === "running") {
 			this.terminal.write(enabled ? "\x1b[?2031h" : "\x1b[?2031l");
 		}
 	}
 
 	private queryCellSize(): void {
+		if (this.lifecycle !== "running") return;
 		// Only query if terminal supports images (cell size is only used for image rendering)
 		if (!getCapabilities().images) {
 			return;
@@ -691,33 +749,124 @@ export class TUI extends Container {
 	}
 
 	stop(): void {
-		this.stopped = true;
+		if (this.lifecycle !== "running") return;
+		this.lifecycle = "paused";
+		const failures: unknown[] = [];
+		this.cancelScheduledRender();
+		this.cancelPendingTerminalQueries(failures);
+		this.restoreTerminal(failures);
+		this.resetRenderState();
+		reportLifecycleFailures(failures, "one or more TUI pause operations failed");
+	}
+
+	/** Permanently stop terminal ownership and dispose every mounted resource. */
+	dispose(): void {
+		if (this.lifecycle === "disposed") return;
+		const restoreTerminal = this.lifecycle === "running";
+		this.lifecycle = "disposed";
+		const failures: unknown[] = [];
+		this.cancelScheduledRender();
+		this.cancelPendingTerminalQueries(failures);
+
+		const focused = this.inputAuthority.owner;
+		if (isFocusable(focused)) focused.focused = false;
+		this.inputAuthority.setOwner(null);
+		this.clearOverlayFocusRestore();
+
+		const mounted = [...this.children, ...this.overlayStack.map((entry) => entry.component)];
+		this.children = [];
+		this.overlayStack = [];
+		disposeComponents(mounted, new Set<Component>(), failures);
+
+		this.inputListeners.clear();
+		this.terminalColorSchemeListeners.clear();
+		this.onDebug = undefined;
+		if (restoreTerminal) this.restoreTerminal(failures);
+		this.resetRenderState();
+		reportLifecycleFailures(failures, "one or more TUI teardown operations failed");
+	}
+
+	private cancelScheduledRender(): void {
+		this.renderRequested = false;
 		if (this.renderTimer) {
 			clearTimeout(this.renderTimer);
 			this.renderTimer = undefined;
 		}
+	}
+
+	private cancelPendingTerminalQueries(failures: unknown[]): void {
+		const cancels = [...this.pendingTerminalQueryCancels];
+		this.pendingTerminalQueryCancels.clear();
+		for (const cancel of cancels) {
+			try {
+				cancel();
+			} catch (error: unknown) {
+				collectFailure(failures, error);
+			}
+		}
+		this.pendingOsc11BackgroundQueries = [];
+		this.pendingOsc11BackgroundReplies = 0;
+	}
+
+	private restoreTerminal(failures: unknown[]): void {
 		if (this.terminalColorSchemeNotificationsEnabled) {
-			this.terminal.write("\x1b[?2031l");
+			try {
+				this.terminal.write("\x1b[?2031l");
+			} catch (error: unknown) {
+				collectFailure(failures, error);
+			}
 		}
 		// Move cursor to the end of the content to prevent overwriting/artifacts on exit
 		if (this.previousLines.length > 0) {
 			// Overwrite the inverted cursor with a normal space to clear the artifact
-			this.terminal.write(" ");
+			try {
+				this.terminal.write(" ");
+			} catch (error: unknown) {
+				collectFailure(failures, error);
+			}
 			const targetRow = this.previousLines.length; // Line after the last content
 			const lineDiff = targetRow - this.hardwareCursorRow;
-			if (lineDiff > 0) {
-				this.terminal.write(`\x1b[${lineDiff}B`);
-			} else if (lineDiff < 0) {
-				this.terminal.write(`\x1b[${-lineDiff}A`);
+			try {
+				if (lineDiff > 0) {
+					this.terminal.write(`\x1b[${lineDiff}B`);
+				} else if (lineDiff < 0) {
+					this.terminal.write(`\x1b[${-lineDiff}A`);
+				}
+			} catch (error: unknown) {
+				collectFailure(failures, error);
 			}
-			this.terminal.write("\r\n");
+			try {
+				this.terminal.write("\r\n");
+			} catch (error: unknown) {
+				collectFailure(failures, error);
+			}
 		}
 
-		this.terminal.showCursor();
-		this.terminal.stop();
+		try {
+			this.terminal.showCursor();
+		} catch (error: unknown) {
+			collectFailure(failures, error);
+		}
+		try {
+			this.terminal.stop();
+		} catch (error: unknown) {
+			collectFailure(failures, error);
+		}
+	}
+
+	private resetRenderState(): void {
+		this.previousLines = [];
+		this.previousKittyImageIds.clear();
+		this.previousWidth = 0;
+		this.previousHeight = 0;
+		this.cursorRow = 0;
+		this.hardwareCursorRow = 0;
+		this.maxLinesRendered = 0;
+		this.previousViewportTop = 0;
 	}
 
 	requestRender(force = false): void {
+		if (this.lifecycle !== "running") return;
 		if (force) {
 			this.previousLines = [];
 			this.previousWidth = -1; // -1 triggers widthChanged, forcing a full clear
@@ -732,7 +881,7 @@ export class TUI extends Container {
 			}
 			this.renderRequested = true;
 			process.nextTick(() => {
-				if (this.stopped || !this.renderRequested) {
+				if (this.lifecycle !== "running" || !this.renderRequested) {
 					return;
 				}
 				this.renderRequested = false;
@@ -747,14 +896,14 @@ export class TUI extends Container {
 	}
 
 	private scheduleRender(): void {
-		if (this.stopped || this.renderTimer || !this.renderRequested) {
+		if (this.lifecycle !== "running" || this.renderTimer || !this.renderRequested) {
 			return;
 		}
 		const elapsed = performance.now() - this.lastRenderAt;
 		const delay = Math.max(0, TUI.MIN_RENDER_INTERVAL_MS - elapsed);
 		this.renderTimer = setTimeout(() => {
 			this.renderTimer = undefined;
-			if (this.stopped || !this.renderRequested) {
+			if (this.lifecycle !== "running" || !this.renderRequested) {
 				return;
 			}
 			this.renderRequested = false;
@@ -767,6 +916,7 @@ export class TUI extends Container {
 	}
 
 	private handleInput(data: string): void {
+		if (this.lifecycle !== "running") return;
 		if (this.consumeOsc11BackgroundResponse(data)) {
 			return;
 		}
@@ -846,17 +996,9 @@ export class TUI extends Container {
 		}
 
 		const rgb = parseOsc11BackgroundColor(data);
-		this.pendingOsc11BackgroundReplies -= 1;
 		const query = this.pendingOsc11BackgroundQueries.shift();
-		if (query && !query.settled) {
-			query.settled = true;
-			if (query.timer) {
-				clearTimeout(query.timer);
-				query.timer = undefined;
-			}
-			query.resolve?.(rgb);
-			query.resolve = undefined;
-		}
+		this.pendingOsc11BackgroundReplies = this.pendingOsc11BackgroundQueries.length;
+		query?.settle(rgb);
 		return true;
 	}
 
@@ -1254,7 +1396,7 @@ export class TUI extends Container {
 	}
 
 	private doRender(): void {
-		if (this.stopped) return;
+		if (this.lifecycle !== "running") return;
 		const width = this.terminal.columns;
 		const height = this.terminal.rows;
 		const widthChanged = this.previousWidth !== 0 && this.previousWidth !== width;
@@ -1666,24 +1808,31 @@ export class TUI extends Container {
 	 * @returns Promise containing the parsed RGB color, or undefined if it times out or fails to parse.
 	 */
 	queryTerminalBackgroundColor({ timeoutMs }: { timeoutMs: number }): Promise<RgbColor | undefined> {
+		if (this.lifecycle !== "running") return Promise.resolve(undefined);
 		return new Promise((resolve) => {
+			let settled = false;
 			const query: PendingOsc11BackgroundQuery = {
-				settled: false,
-				resolve,
 				timer: undefined,
+				settle: (rgb) => {
+					if (settled) return;
+					settled = true;
+					if (query.timer) clearTimeout(query.timer);
+					query.timer = undefined;
+					this.pendingTerminalQueryCancels.delete(cancel);
+					resolve(rgb);
+				},
+			};
+			const cancel = (): void => {
+				query.settle(undefined);
+				const index = this.pendingOsc11BackgroundQueries.indexOf(query);
+				if (index !== -1) this.pendingOsc11BackgroundQueries.splice(index, 1);
+				this.pendingOsc11BackgroundReplies = this.pendingOsc11BackgroundQueries.length;
 			};
 
-			query.timer = setTimeout(() => {
-				if (query.settled) {
-					return;
-				}
-				query.settled = true;
-				query.timer = undefined;
-				query.resolve?.(undefined);
-				query.resolve = undefined;
-			}, timeoutMs);
+			query.timer = setTimeout(() => query.settle(undefined), timeoutMs);
 			this.pendingOsc11BackgroundQueries.push(query);
-			this.pendingOsc11BackgroundReplies += 1;
+			this.pendingOsc11BackgroundReplies = this.pendingOsc11BackgroundQueries.length;
+			this.pendingTerminalQueryCancels.add(cancel);
 			this.terminal.write("\x1b]11;?\x07");
 		});
 	}
@@ -1694,10 +1843,12 @@ export class TUI extends Container {
 	 * `CSI ? 997 ; 1 n` for dark or `CSI ? 997 ; 2 n` for light.
 	 */
 	queryTerminalColorScheme({ timeoutMs }: { timeoutMs: number }): Promise<TerminalColorScheme | undefined> {
+		if (this.lifecycle !== "running") return Promise.resolve(undefined);
 		return new Promise((resolve) => {
 			let settled = false;
 			let timer: NodeJS.Timeout | undefined;
 			let unsubscribe: () => void = () => {};
+			const cancel = (): void => settle(undefined);
 			const settle = (scheme: TerminalColorScheme | undefined) => {
 				if (settled) return;
 				settled = true;
@@ -1706,11 +1857,13 @@ export class TUI extends Container {
 					timer = undefined;
 				}
 				unsubscribe();
+				this.pendingTerminalQueryCancels.delete(cancel);
 				resolve(scheme);
 			};
 
 			unsubscribe = this.onTerminalColorSchemeChange(settle);
-			timer = setTimeout(() => settle(undefined), timeoutMs);
+			timer = setTimeout(cancel, timeoutMs);
+			this.pendingTerminalQueryCancels.add(cancel);
 			this.terminal.write("\x1b[?996n");
 		});
 	}
