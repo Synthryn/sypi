@@ -28,7 +28,7 @@ the product version and is the number the spec set is checked against.
 | ------------------------------------ | ---------------------------------------------------------------- | ------------- |
 | `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
 | `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai`     |
-| `@synthryn/sypi-coding-agent`        | `.`, `./rpc-entry`                                               | `sypi`        |
+| `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
 | `@synthryn/sypi-tui`                 | package root                                                     | -             |
@@ -41,6 +41,12 @@ binaries collides with nothing.
 The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal
 file layout is not a contract and may move in a patch.
+
+`./extension-api` is the narrow stable SDK for optional packages. It exports
+the running extension-API version and extension factory/context types. New
+runtime capabilities become available to optionals only through a documented
+exported subpath; repository-root or package-internal paths are never part of
+that contract.
 
 Removing a package from this table, removing a subpath from an export map,
 or removing a binary is breaking. Adding any of them is compatible.
