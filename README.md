@@ -14,9 +14,12 @@ bundled into the binary, npm package, Homebrew formula, or installers.
 git clone https://github.com/jardo5/sypi.git
 cd sypi
 npm ci
-npm run build:packages
-node packages/coding-agent/dist/cli.js
+npm start
 ```
+
+`npm start` builds the packages and launches the source checkout with its
+shipped extensions loaded. Pass CLI arguments after `--`, for example
+`npm start -- --model provider/model`.
 
 Use `/profile` to select a working setup and `/permissions` to review the
 authority posture before starting work.

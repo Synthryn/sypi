@@ -21,15 +21,17 @@ provides its canonical artifact and package URLs.
 git clone https://github.com/jardo5/sypi.git
 cd sypi
 npm ci
-npm run build:packages
-node packages/coding-agent/dist/cli.js --version
+npm start -- --version
 ```
 
 Start a session from the project you want to work on:
 
 ```bash
-node /path/to/sypi/packages/coding-agent/dist/cli.js
+npm start
 ```
+
+From a source checkout, `npm start` builds the packages and loads the shipped
+extensions package. Pass CLI arguments after `--` when needed.
 
 The source checkout is a development installation. Rebuild after changing the
 checkout before starting a new session.
