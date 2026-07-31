@@ -400,12 +400,6 @@ export const DECLARED_NON_GATES: readonly NonGate[] = [
     reason:
       "the host's declaration of what an input handler may return - the shape's definition, not a use of it",
   },
-  {
-    source: "extensions/sypi-tool-pair-guard/index.ts",
-    shapes: [],
-    reason:
-      "named a guard but refuses nothing - it repairs a message list providers would reject, and a repair has no verdict to classify",
-  },
 ];
 
 /**
