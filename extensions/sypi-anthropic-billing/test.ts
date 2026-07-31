@@ -1715,6 +1715,13 @@ describe("Claude Code credential seeding (session_start)", () => {
         expires: 1_752_000_000_000,
       },
     });
+    expect(h.confirmations).toEqual([
+      {
+        title: "Seed SyPi credentials?",
+        message:
+          "Claude Code credentials were found on this machine. Copy them into SyPi so /login can be skipped?",
+      },
+    ]);
     expect(h.notifications[0]?.message).toBe("anthropic auth seeded from Claude Code");
   });
 

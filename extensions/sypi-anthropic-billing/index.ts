@@ -135,8 +135,8 @@ async function seedFromClaudeCode(pi: ExtensionAPI, ctx: ExtensionContext): Prom
   }
   if (creds === undefined) return;
   const confirmed = await ctx.ui.confirm(
-    "Seed Pi auth?",
-    "Claude Code credentials were found on this machine. Copy them into Pi's auth.json so /login can be skipped?",
+    "Seed SyPi credentials?",
+    "Claude Code credentials were found on this machine. Copy them into SyPi so /login can be skipped?",
   );
   if (!confirmed) return;
   try {

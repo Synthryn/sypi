@@ -56,6 +56,11 @@ export interface RecordedNotification {
   level: string | undefined;
 }
 
+export interface RecordedConfirmation {
+  title: string;
+  message: string;
+}
+
 export interface RecordedMessage {
   customType?: string;
   content: unknown;
@@ -114,6 +119,7 @@ export class Harness {
   readonly statuses = new Map<string, string>();
   readonly widgets = new Map<string, string[]>();
   readonly notifications: RecordedNotification[] = [];
+  readonly confirmations: RecordedConfirmation[] = [];
   readonly sentMessages: RecordedMessage[] = [];
   readonly compactCalls: unknown[] = [];
   /** Theme names passed to `ctx.ui.setTheme`, in order. */
@@ -444,8 +450,10 @@ export class Harness {
           return { success: true };
         },
         setEditorText: (): void => {},
-        confirm: (_title: string, _message: string): Promise<boolean> =>
-          Promise.resolve(this.confirmQueue.shift() ?? true),
+        confirm: (title: string, message: string): Promise<boolean> => {
+          this.confirmations.push({ title, message });
+          return Promise.resolve(this.confirmQueue.shift() ?? true);
+        },
         select: (_title: string, options: readonly string[]): Promise<string | undefined> =>
           Promise.resolve(this.selectQueue.shift() ?? options[0]),
         input: (_title: string, _placeholder?: string): Promise<string | undefined> =>
