@@ -13,9 +13,11 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -139,9 +141,18 @@ export function installSkill(skill: DiscoveredSkill, skillsRoot: string): Instal
   const safe = sanitizeSkillName(skill.name);
   if (safe === undefined) throw new Error(`unsafe skill name "${skill.name}"`);
   const target = join(skillsRoot, safe);
-  rmSync(target, { recursive: true, force: true });
-  const files = copySkillDir(skill.dir, target);
-  return { name: safe, target, files };
+  mkdirSync(skillsRoot, { recursive: true });
+  // Stage beside target so a failed copy cannot destroy an existing install.
+  const stage = mkdtempSync(join(resolve(skillsRoot), `.sypi-${safe}-`));
+  try {
+    const files = copySkillDir(skill.dir, stage);
+    rmSync(target, { recursive: true, force: true });
+    renameSync(stage, target);
+    return { name: safe, target, files };
+  } catch (error) {
+    rmSync(stage, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /**

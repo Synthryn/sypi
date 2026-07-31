@@ -879,6 +879,22 @@ describe("sypi-skills importer", () => {
     expect(existsSync(join(root, "demo", "ref.txt"))).toBe(false);
   });
 
+  it("preserves the previous install when replacement copy fails", () => {
+    const h = createHarness();
+    const root = join(h.home, "root");
+    const existing = join(h.home, "existing", "demo");
+    writeSkill(existing, DEMO_SKILL);
+    installSkill({ name: "demo", description: "d", dir: existing }, root);
+
+    const oversized = join(h.home, "oversized", "demo");
+    writeSkill(oversized, DEMO_SKILL);
+    writeFileSync(join(oversized, "too-large.txt"), "x".repeat(5 * 1024 * 1024 + 1));
+    expect(() => installSkill({ name: "demo", description: "d", dir: oversized }, root)).toThrow(
+      "skill exceeds the size limit",
+    );
+    expect(readFileSync(join(root, "demo", "SKILL.md"), "utf8")).toBe(DEMO_SKILL);
+  });
+
   it("installPreview names each skill, its target, and that nothing runs", () => {
     const preview = installPreview(
       [{ name: "demo", description: "a demo", dir: "/x" }],
