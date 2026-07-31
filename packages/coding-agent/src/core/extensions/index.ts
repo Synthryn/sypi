@@ -156,6 +156,7 @@ export type {
 	ToolExecutionUpdateEvent,
 	ToolInfo,
 	ToolRenderResultOptions,
+	ToolRenderer,
 	ToolResultEvent,
 	ToolResultEventResult,
 	TreePreparation,

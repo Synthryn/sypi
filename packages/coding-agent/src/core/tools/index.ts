@@ -100,6 +100,7 @@ export {
 export {
 	createReadTool,
 	createReadToolDefinition,
+	createReadToolRenderer,
 	type ReadOperations,
 	type ReadToolDetails,
 	type ReadToolInput,

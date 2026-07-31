@@ -6,7 +6,7 @@ import { getReadmePath } from "../src/config.ts";
 import type { ToolDefinition } from "../src/core/extensions/types.ts";
 import { toolActivity } from "../src/core/tui/activity.ts";
 import { type BashOperations, createBashToolDefinition } from "../src/core/tools/bash.ts";
-import { createReadTool, createReadToolDefinition } from "../src/core/tools/read.ts";
+import { createReadTool, createReadToolDefinition, createReadToolRenderer } from "../src/core/tools/read.ts";
 import { createWriteToolDefinition } from "../src/core/tools/write.ts";
 import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
@@ -174,6 +174,33 @@ describe("ToolExecutionComponent parity", () => {
 		const rendered = stripAnsi(component.render(120).join("\n"));
 		expect(rendered).toContain("read");
 		expect(rendered).toContain("README.md");
+	});
+
+	test("reuses the read renderer without changing its rendered output", () => {
+		const args = { path: "README.md" };
+		const result = { content: [{ type: "text" as const, text: "one\ntwo" }], isError: false };
+		const builtIn = new ToolExecutionComponent(
+			"read",
+			"read-built-in",
+			args,
+			{},
+			createReadToolDefinition(process.cwd()),
+			createFakeTui(),
+			process.cwd(),
+		);
+		const transferred = new ToolExecutionComponent(
+			"read",
+			"read-transferred",
+			args,
+			{},
+			{ ...createBaseToolDefinition("read"), ...createReadToolRenderer() },
+			createFakeTui(),
+			process.cwd(),
+		);
+
+		builtIn.updateResult(result);
+		transferred.updateResult(result);
+		expect(renderText(transferred, 120)).toBe(renderText(builtIn, 120));
 	});
 
 	test("bash execute emits an initial empty partial update before output arrives", async () => {
