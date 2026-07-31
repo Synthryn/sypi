@@ -60,6 +60,37 @@
       }
     },
     {
+      "id": "multi-file-registration",
+      "operationKind": "anchor",
+      "prompt": "Add the audit service, export it, and register it with the application.",
+      "input": {
+        "src/app.ts": "import { routes } from \"./routes.ts\";\n\nexport const app = { routes };\n",
+        "src/index.ts": "export * from \"./routes.ts\";\n",
+        "src/routes.ts": "export const routes = [\"health\"];\n"
+      },
+      "expected": {
+        "src/app.ts": "import { auditService } from \"./audit.ts\";\nimport { routes } from \"./routes.ts\";\n\nexport const app = { routes, auditService };\n",
+        "src/audit.ts": "export const auditService = {\n  record(event: string): string {\n    return `audit:${event}`;\n  },\n};\n",
+        "src/index.ts": "export * from \"./audit.ts\";\nexport * from \"./routes.ts\";\n",
+        "src/routes.ts": "export const routes = [\"health\"];\n"
+      }
+    },
+    {
+      "id": "multi-file-config-rollout",
+      "operationKind": "anchor",
+      "prompt": "Enable compact output in defaults, docs, and runtime settings.",
+      "input": {
+        "docs/config.md": "# Configuration\n\nOutput defaults to verbose mode.\n",
+        "src/defaults.ts": "export const defaults = { verbose: true };\n",
+        "src/runtime.ts": "import { defaults } from \"./defaults.ts\";\n\nexport const runtime = { ...defaults };\n"
+      },
+      "expected": {
+        "docs/config.md": "# Configuration\n\nOutput defaults to compact mode.\n",
+        "src/defaults.ts": "export const defaults = { verbose: false };\n",
+        "src/runtime.ts": "import { defaults } from \"./defaults.ts\";\n\nexport const runtime = { ...defaults, compact: true };\n"
+      }
+    },
+    {
       "id": "module-format-conversion",
       "operationKind": "rewrite",
       "prompt": "Convert this module from a default export to named exports.",

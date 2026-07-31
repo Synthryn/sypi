@@ -74,6 +74,8 @@ describe("edit baseline fixtures", () => {
       "new-file-module",
       "new-method-peek",
       "multi-file-version",
+      "multi-file-registration",
+      "multi-file-config-rollout",
       "module-format-conversion",
       "guard-optional-callback",
     ]);
@@ -104,6 +106,27 @@ describe("edit baseline fixtures", () => {
       ]);
       for (const path of fixturePaths) expect(paths.has(path)).toBe(false);
       fixturePaths.forEach((path) => paths.add(path));
+    }
+  });
+
+  it("keeps multi-file batches deterministic and distinct", () => {
+    const corpus = readCorpus();
+    const batches = corpus.cases.filter((fixture) => fixture.id.startsWith("multi-file-"));
+
+    expect(batches.map((fixture) => fixture.id)).toEqual([
+      "multi-file-version",
+      "multi-file-registration",
+      "multi-file-config-rollout",
+    ]);
+    expect(batches.map((fixture) => Object.keys(fixture.expected).length)).toEqual([3, 4, 3]);
+
+    const paths = new Set<string>();
+    for (const batch of batches) {
+      const batchPaths = new Set([...Object.keys(batch.input), ...Object.keys(batch.expected)]);
+      for (const path of batchPaths) {
+        expect(paths.has(path)).toBe(false);
+        paths.add(path);
+      }
     }
   });
 });
