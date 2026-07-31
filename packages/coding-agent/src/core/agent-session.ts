@@ -636,17 +636,28 @@ export class AgentSession {
 			textParts.length === 1 || textParts.length === input.content.length
 				? textParts.map((item) => item.text).join("\n")
 				: undefined;
-		const condensation =
-			condensationText === undefined
-				? undefined
-				: condenseToolResult(input.toolName, condensationText, input.isError, limits) ??
-					(input.toolName === "mcp" && input.toolInput["op"] === "call"
-						? condenseMcpToolResult(input.toolName, condensationText, limits)
-						: undefined) ??
-					condenseMysqlToolResult(input.toolName, condensationText, limits) ??
-					condenseSwaggerToolResult(input.toolName, condensationText, limits) ??
-					condenseWebToolResult(input.toolName, condensationText, limits) ??
-					condenseOversizedToolResult(input.toolName, condensationText);
+		const condensation = (() => {
+			if (condensationText === undefined) return undefined;
+			const specialized =
+				condenseToolResult(input.toolName, condensationText, input.isError, limits) ??
+				(input.toolName === "mcp" && input.toolInput["op"] === "call"
+					? condenseMcpToolResult(input.toolName, condensationText, limits)
+					: undefined) ??
+				condenseMysqlToolResult(input.toolName, condensationText, limits) ??
+				condenseSwaggerToolResult(input.toolName, condensationText, limits) ??
+				condenseWebToolResult(input.toolName, condensationText, limits);
+			const generic = condenseOversizedToolResult(
+				input.toolName,
+				specialized?.text ?? condensationText,
+			);
+			if (specialized === undefined) return generic;
+			if (generic === undefined) return specialized;
+			return {
+				text: generic.text,
+				lossy: specialized.lossy || generic.lossy,
+				notes: [...specialized.notes, ...generic.notes],
+			};
+		})();
 		let condensationChanged = false;
 		let condensationSpillPath: string | undefined;
 		const policyContent: readonly (TextContent | ImageContent)[] = (() => {

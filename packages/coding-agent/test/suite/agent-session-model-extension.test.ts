@@ -601,6 +601,39 @@ describe("AgentSession model and extension characterization", () => {
 		]);
 	});
 
+	it("runs the generic condenser after lossless web normalization", async () => {
+		const original = Array.from(
+			{ length: 1_000 },
+			(_unused, index) => `line ${index} ${"payload ".repeat(30)}  `,
+		).join("\n");
+		const webTool: AgentTool = {
+			name: "web",
+			label: "Web",
+			description: "Fetch web text",
+			parameters: Type.Object({}),
+			execute: async () => ({ content: [{ type: "text", text: original }], details: undefined }),
+		};
+		const harness = await createHarness({ tools: [webTool] });
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("web", {})], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("fetch");
+
+		const result = harness.session.messages.find((message) => message.role === "toolResult");
+		const text =
+			result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		expect(text).toContain("lines elided");
+		expect(text).toContain("full output:");
+		expect(text).not.toContain("  \n");
+		const [spillName] = readdirSync(join(harness.tempDir, "toolresult"));
+		expect(readFileSync(join(harness.tempDir, "toolresult", spillName ?? ""), "utf8")).toBe(original);
+	});
+
 	it("allows extension context handlers to modify messages before the LLM call", async () => {
 		const harness = await createHarness({
 			extensionFactories: [
