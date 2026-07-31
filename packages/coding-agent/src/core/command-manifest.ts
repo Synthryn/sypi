@@ -5,7 +5,7 @@ export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 type CommandDispatch =
 	| { kind: "passthrough" }
 	| { kind: "legacy"; prefix: readonly string[] }
-	| { kind: "delegate"; handler: "server"; prefix: readonly string[] };
+	| { kind: "delegate"; handler: "server" | "session"; prefix: readonly string[] };
 
 interface CliCommandMetadata {
 	path: readonly [string, ...string[]];
@@ -177,16 +177,52 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		description: "Export a session",
 		cli: {
 			path: ["session", "export"],
-			usage: "session export <session> [output.html]",
-			outputModes: ["text"],
-			dispatch: { kind: "legacy", prefix: ["--export"] },
+			usage: "session export <session> [output.html] [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "delegate", handler: "session", prefix: ["session", "export"] },
 		},
 		slash: { name: "export", argumentHint: "[path]" },
 	},
 	{
 		id: "session.import",
 		description: "Import and resume a session from a JSONL file",
+		cli: {
+			path: ["session", "import"],
+			usage: "session import <session.jsonl> [--session-dir <path>] [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "delegate", handler: "session", prefix: ["session", "import"] },
+		},
 		slash: { name: "import", argumentHint: "<path>" },
+	},
+	{
+		id: "session.list",
+		description: "List saved sessions",
+		cli: {
+			path: ["session", "list"],
+			usage: "session list [--all] [--session-dir <path>] [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "delegate", handler: "session", prefix: ["session", "list"] },
+		},
+	},
+	{
+		id: "session.show",
+		description: "Show saved session details",
+		cli: {
+			path: ["session", "show"],
+			usage: "session show <session> [--session-dir <path>] [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "delegate", handler: "session", prefix: ["session", "show"] },
+		},
+	},
+	{
+		id: "session.delete",
+		description: "Delete a saved session",
+		cli: {
+			path: ["session", "delete"],
+			usage: "session delete <session> [--yes] [--session-dir <path>] [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "delegate", handler: "session", prefix: ["session", "delete"] },
+		},
 	},
 	{
 		id: "session.name",
@@ -476,7 +512,7 @@ export function formatCommandHelp(path: readonly string[], format: "text" | "jso
 
 export type CommandInvocation =
 	| { kind: "passthrough"; args: string[] }
-	| { kind: "delegate"; handler: "server"; args: string[] }
+	| { kind: "delegate"; handler: "server" | "session"; args: string[] }
 	| { kind: "help"; path: readonly string[]; format: "text" | "json" }
 	| { kind: "error"; message: string };
 

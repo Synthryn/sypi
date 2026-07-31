@@ -28,6 +28,7 @@ import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/pi
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { resolveRunCommand } from "./cli/run-command.ts";
 import { runServerCommand, type SpawnServerCommand } from "./cli/server-command.ts";
+import { runSessionCommand } from "./cli/session-commands.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import {
 	resolveFirstTimeSetupLaunch,
@@ -625,6 +626,11 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		return;
 	}
 	if (invocation.kind === "delegate") {
+		if (invocation.handler === "session") {
+			const result = await runSessionCommand(invocation.args, { cwd: process.cwd() });
+			process.exitCode = result.exitCode ?? 0;
+			return;
+		}
 		try {
 			const exitCode = await runServerCommand(invocation.args, options?.spawnServerCommand);
 			process.exitCode = exitCode ?? 2;

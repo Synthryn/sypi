@@ -18,6 +18,10 @@ describe("command manifest", () => {
 			  continue     Continue the previous session
 			  resume       Resume a different session
 			  export       Export a session
+			  import       Import and resume a session from a JSONL file
+			  list         List saved sessions
+			  show         Show saved session details
+			  delete       Delete a saved session
 
 			Output: interactive, text, json"
 		`);
@@ -165,6 +169,35 @@ describe("command manifest", () => {
 			    "session export",
 			    [
 			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "session import",
+			    [
+			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "session list",
+			    [
+			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "session show",
+			    [
+			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "session delete",
+			    [
+			      "text",
+			      "json",
 			    ],
 			  ],
 			  [
@@ -270,6 +303,11 @@ describe("command manifest", () => {
 			kind: "delegate",
 			handler: "server",
 			args: ["attach", "instance-1"],
+		});
+		expect(resolveCommandInvocation(["session", "delete", "daily", "--yes", "--mode=json"])).toEqual({
+			kind: "delegate",
+			handler: "session",
+			args: ["session", "delete", "daily", "--yes", "--mode=json"],
 		});
 		expect(resolveCommandInvocation(["session", "unknown"])).toEqual({
 			kind: "error",
