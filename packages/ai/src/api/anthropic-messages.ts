@@ -392,6 +392,7 @@ async function* iterateSseMessages(
 	const decoder = new TextDecoder();
 	const state: SseDecoderState = { event: null, data: [], raw: [] };
 	let buffer = "";
+	let reachedEnd = false;
 
 	try {
 		while (true) {
@@ -401,6 +402,7 @@ async function* iterateSseMessages(
 
 			const { value, done } = await reader.read();
 			if (done) {
+				reachedEnd = true;
 				break;
 			}
 
@@ -439,6 +441,9 @@ async function* iterateSseMessages(
 			yield trailingEvent;
 		}
 	} finally {
+		if (!reachedEnd) {
+			await reader.cancel().catch(() => undefined);
+		}
 		reader.releaseLock();
 	}
 }
