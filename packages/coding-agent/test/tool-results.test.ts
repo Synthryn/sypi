@@ -1,4 +1,15 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,6 +30,7 @@ import {
 	toolResultTruncationNote,
 	ToolResultReadCache,
 	ToolResultStateStore,
+	TOOL_RESULT_SPILL_TTL_MS,
 } from "../src/core/tool-results.ts";
 
 const roots: string[] = [];
@@ -258,6 +270,64 @@ describe("tool-result private state", () => {
 		expect(readFileSync(path ?? "", "utf8")).toBe("secret payload");
 		expect(statSync(path ?? "").mode & 0o777).toBe(0o600);
 		expect(statSync(store.directory).mode & 0o777).toBe(0o700);
+	});
+
+	it("prunes only expired regular spill files at injected time", () => {
+		const root = tempRoot();
+		const store = new ToolResultStateStore(join(root, "state"));
+		mkdirSync(join(store.directory, "directory.txt"), { recursive: true });
+		const stale = join(store.directory, "stale.txt");
+		const fresh = join(store.directory, "fresh.txt");
+		const unrelated = join(store.directory, "stale.log");
+		writeFileSync(stale, "stale");
+		writeFileSync(fresh, "fresh");
+		writeFileSync(unrelated, "unrelated");
+		const now = 2_000_000_000_000;
+		const expired = new Date(now - TOOL_RESULT_SPILL_TTL_MS - 1);
+		utimesSync(stale, expired, expired);
+		utimesSync(fresh, new Date(now), new Date(now));
+		utimesSync(unrelated, expired, expired);
+		utimesSync(join(store.directory, "directory.txt"), expired, expired);
+
+		store.prune(now);
+
+		expect(existsSync(stale)).toBe(false);
+		expect(readFileSync(fresh, "utf8")).toBe("fresh");
+		expect(readFileSync(unrelated, "utf8")).toBe("unrelated");
+		expect(lstatSync(join(store.directory, "directory.txt")).isDirectory()).toBe(true);
+	});
+
+	it("does not unlink expired spill symlinks or symlinked directories", () => {
+		const root = tempRoot();
+		const store = new ToolResultStateStore(join(root, "state"));
+		mkdirSync(store.directory, { recursive: true });
+		const outside = join(root, "outside");
+		const outsideFile = join(outside, "stale.txt");
+		mkdirSync(outside);
+		writeFileSync(outsideFile, "outside");
+		const linkedFile = join(store.directory, "linked.txt");
+		symlinkSync(outsideFile, linkedFile);
+		const now = 2_000_000_000_000;
+		const expired = new Date(now - TOOL_RESULT_SPILL_TTL_MS - 1);
+		utimesSync(outsideFile, expired, expired);
+
+		store.prune(now);
+
+		expect(lstatSync(linkedFile).isSymbolicLink()).toBe(true);
+		expect(readFileSync(outsideFile, "utf8")).toBe("outside");
+
+		const linkedDirectory = join(root, "linked-directory");
+		const nestedStale = join(linkedDirectory, "stale.txt");
+		mkdirSync(linkedDirectory);
+		writeFileSync(nestedStale, "outside directory");
+		utimesSync(nestedStale, expired, expired);
+		rmSync(store.directory, { recursive: true, force: true });
+		symlinkSync(linkedDirectory, store.directory);
+
+		const replacement = new ToolResultStateStore(join(root, "state"));
+		replacement.prune(now);
+
+		expect(readFileSync(nestedStale, "utf8")).toBe("outside directory");
 	});
 
 });

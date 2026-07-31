@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	chmodSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	realpathSync,
+	renameSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { readProfileBlock, type EffectiveProfileOptions } from "./profile.ts";
 
 export interface ToolResultLimits {
@@ -511,16 +520,59 @@ export function boundToolResultDetails(details: unknown, maxBytes: number): Boun
 	};
 }
 
+/** Raw spill payloads may contain secrets; retain them for one day only. */
+export const TOOL_RESULT_SPILL_TTL_MS = 24 * 60 * 60 * 1000;
+const TOOL_RESULT_SPILL_PRUNE_THROTTLE_MS = 5 * 60 * 1000;
+
 /** Product-state spill seam. Callers choose retention; this class only writes private, atomic payloads. */
 export class ToolResultStateStore {
 	readonly directory: string;
+	private lastPruneMs: number | undefined;
 
 	constructor(agentDir: string) {
 		this.directory = join(agentDir, "toolresult");
 	}
 
+	/** Remove expired regular spill files without following path links. */
+	prune(nowMs: number = Date.now()): void {
+		if (!Number.isFinite(nowMs)) return;
+		if (
+			this.lastPruneMs !== undefined &&
+			nowMs >= this.lastPruneMs &&
+			nowMs - this.lastPruneMs < TOOL_RESULT_SPILL_PRUNE_THROTTLE_MS
+		) {
+			return;
+		}
+		let directory: string;
+		let names: string[];
+		try {
+			if (!lstatSync(this.directory).isDirectory()) return;
+			directory = realpathSync(this.directory);
+			if (!lstatSync(directory).isDirectory()) return;
+			names = readdirSync(directory);
+		} catch {
+			return;
+		}
+		this.lastPruneMs = nowMs;
+		const cutoff = nowMs - TOOL_RESULT_SPILL_TTL_MS;
+		for (const name of names) {
+			if (!name.endsWith(".txt")) continue;
+			const path = join(directory, name);
+			try {
+				const stat = lstatSync(path);
+				if (!stat.isFile()) continue;
+				const realPath = realpathSync(path);
+				if (dirname(realPath) !== directory) continue;
+				if (stat.mtimeMs < cutoff) unlinkSync(realPath);
+			} catch {
+				// Entry vanished or became unreadable; leave it for a later sweep.
+			}
+		}
+	}
+
 	write(original: string): string | undefined {
 		try {
+			this.prune();
 			mkdirSync(this.directory, { recursive: true, mode: 0o700 });
 			chmodSync(this.directory, 0o700);
 			const id = createHash("sha256").update(original).digest("hex").slice(0, 12);
