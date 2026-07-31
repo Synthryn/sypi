@@ -7,7 +7,12 @@
  * canned output with no binary.
  */
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ProjectWriteAuthority,
+  withAuthorizedProjectWrites,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { readAstEditConfig } from "./config.ts";
 import { resolveAstGrep } from "./resolve.ts";
@@ -25,6 +30,7 @@ export interface SgRunResult {
 export type SgRunner = (
   args: readonly string[],
   signal: AbortSignal | undefined,
+  context: ExtensionContext,
 ) => Promise<SgRunResult>;
 
 export interface SgArgsParams {
@@ -153,6 +159,22 @@ function ok(text: string, details: AstEditDetails): ToolText {
   return { content: [{ type: "text", text }], details };
 }
 
+function projectWriteAuthority(context: ExtensionContext): ProjectWriteAuthority {
+  return {
+    resolveTrust: () => ({
+      projectRoot: context.cwd,
+      projectTrusted: context.isProjectTrusted(),
+    }),
+    authorize: (request) =>
+      request.projectTrusted
+        ? { outcome: "allow" }
+        : {
+            outcome: "reject",
+            reason: "ast_edit apply requires a trusted project - trust it, then retry",
+          },
+  };
+}
+
 function renderSearch(matches: readonly SgMatch[]): ToolText {
   if (matches.length === 0) return ok("no matches", { op: "search", matches: 0 });
   const listing = matches.map((m) => `${m.file}:${m.line}:${m.column}  ${m.text}`).join("\n");
@@ -236,11 +258,34 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
         "op:preview shows the dry-run diff a rewrite would make (nothing written); op:apply writes " +
         "that rewrite to disk. Two-phase by design — preview, then apply.",
       parameters,
-      async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
+      async execute(_toolCallId, params, signal, _onUpdate, context) {
         if ((params.op === "preview" || params.op === "apply") && params.rewrite === undefined) {
           return fail(`op:${params.op} requires a rewrite`);
         }
-        const result = await run(buildSgArgs(params.op, params), signal);
+        let result: SgRunResult;
+        try {
+          if (params.op === "apply") {
+            const paths =
+              params.paths === undefined || params.paths.length === 0 ? ["."] : params.paths;
+            result = await withAuthorizedProjectWrites(
+              paths,
+              { authority: projectWriteAuthority(context) },
+              async (requests) =>
+                await run(
+                  buildSgArgs(params.op, {
+                    ...params,
+                    paths: requests.map((request) => request.canonicalPath),
+                  }),
+                  signal,
+                  context,
+                ),
+            );
+          } else {
+            result = await run(buildSgArgs(params.op, params), signal, context);
+          }
+        } catch (error) {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
         if (isMissingBinary(result)) {
           return fail(
             "ast-grep not found - this build embeds none and PATH has none; " +
@@ -268,14 +313,14 @@ export function sgRunner(
   resolve: () => Promise<string | undefined> = () => resolveAstGrep(),
 ): SgRunner {
   let resolved: Promise<string | undefined> | undefined;
-  return async (args, signal) => {
+  return async (args, signal, context) => {
     resolved ??= resolve();
     const binary = await resolved;
     if (binary === undefined) {
       return { stdout: "", stderr: "no ast-grep binary found", code: 127 };
     }
     const options: { signal?: AbortSignal; timeout?: number } = {
-      timeout: readAstEditConfig().sgTimeoutMs,
+      timeout: readAstEditConfig(context.cwd, context.isProjectTrusted()).sgTimeoutMs,
     };
     if (signal !== undefined) options.signal = signal;
     try {

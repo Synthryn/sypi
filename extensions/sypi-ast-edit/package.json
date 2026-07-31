@@ -1,0 +1,20 @@
+{
+  "name": "sypi-ast-edit",
+  "version": "0.0.0",
+  "private": true,
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "sypi": {
+    "extensionApi": ">=0.1",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

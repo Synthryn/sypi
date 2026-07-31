@@ -4,11 +4,10 @@
  * takes the default and fires a one-shot warning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface AstEditConfig {
@@ -23,7 +22,7 @@ const coercePositiveInt: ConfigCoercer<number> = (raw) =>
 
 const COERCERS: ConfigCoercers<AstEditConfig> = { sgTimeoutMs: coercePositiveInt };
 
-export function readAstEditConfig(cwd?: string): AstEditConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readAstEditConfig(cwd?: string, projectTrusted = false): AstEditConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.astEdit, COERCERS, DEFAULT_AST_EDIT_CONFIG, { scope: "astEdit" });
 }

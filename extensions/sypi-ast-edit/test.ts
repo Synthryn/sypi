@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -167,9 +174,44 @@ describe("sypi-ast-edit tool", () => {
     });
     expect(result.isError).not.toBe(true);
     expect(calls[0]).toContain("--update-all");
+    expect(calls[0]).toContain(realpathSync(h.cwd));
     expect(result.content[0]?.text).toContain("applied 3 rewrite(s) across 2 file(s)");
     expect(result.content[0]?.text).toContain("src/a.ts");
     expect(result.content[0]?.text).toContain("src/b.ts");
+  });
+
+  it("op:apply refuses an untrusted project before spawning ast-grep", async () => {
+    const { h, calls } = await loadWith({ stdout: APPLY_JSON, stderr: "", code: 0 });
+    h.projectTrusted = false;
+    const result = await h.callTool("ast_edit", {
+      op: "apply",
+      pattern: "console.log($A)",
+      rewrite: "log($A)",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("requires a trusted project");
+    expect(calls).toEqual([]);
+  });
+
+  it("op:apply refuses paths outside the trusted project before spawning ast-grep", async () => {
+    const { h, calls } = await loadWith({ stdout: APPLY_JSON, stderr: "", code: 0 });
+    const result = await h.callTool("ast_edit", {
+      op: "apply",
+      pattern: "console.log($A)",
+      rewrite: "log($A)",
+      paths: ["../outside.ts"],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("outside the project");
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps search read-only in an untrusted project", async () => {
+    const { h, calls } = await loadWith({ stdout: SEARCH_JSON, stderr: "", code: 0 });
+    h.projectTrusted = false;
+    const result = await h.callTool("ast_edit", { op: "search", pattern: "console.log($A)" });
+    expect(result.isError).not.toBe(true);
+    expect(calls).toHaveLength(1);
   });
 
   it("preview/apply without a rewrite fail cleanly, before running sg", async () => {
@@ -291,5 +333,18 @@ describe("sypi-ast-edit config", () => {
     expect(readAstEditConfig().sgTimeoutMs).toBe(DEFAULT_AST_EDIT_CONFIG.sgTimeoutMs);
     writeProfile({ name: "personal" });
     expect(readAstEditConfig().sgTimeoutMs).toBe(DEFAULT_AST_EDIT_CONFIG.sgTimeoutMs);
+  });
+
+  it("reads project timeout overrides only after project trust", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", astEdit: { sgTimeoutMs: 5_000 } });
+    const projectState = join(h.cwd, ".sypi");
+    mkdirSync(projectState);
+    writeFileSync(
+      join(projectState, "profile.json"),
+      JSON.stringify({ astEdit: { sgTimeoutMs: 7_000 } }),
+    );
+    expect(readAstEditConfig(h.cwd, false).sgTimeoutMs).toBe(5_000);
+    expect(readAstEditConfig(h.cwd, true).sgTimeoutMs).toBe(7_000);
   });
 });

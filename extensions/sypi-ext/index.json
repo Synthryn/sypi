@@ -2,6 +2,14 @@
   "version": 1,
   "extensions": [
     {
+      "name": "ast-edit",
+      "extension": "sypi-ast-edit",
+      "summary": "structural search and project-authorized rewrites with ast-grep",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-ast-edit" },
+      "requirements": []
+    },
+    {
       "name": "atlassian",
       "extension": "sypi-atlassian",
       "summary": "jira and confluence as one tool, zero-config oauth",
