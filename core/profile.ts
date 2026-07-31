@@ -105,6 +105,26 @@ const THRESHOLD_PAIR_SCHEMA = Type.Object({
   critical: optNum("fraction that turns the meter red"),
 });
 
+const userHookSchema = () =>
+  Type.Object(
+    {
+      command: Type.String({ minLength: 1, description: "direct executable name or path" }),
+      args: Type.Optional(
+        Type.Array(Type.String({ minLength: 1 }), {
+          description: "literal arguments passed without a shell",
+        }),
+      ),
+      gate: Type.Optional(
+        Type.Union([Type.Literal("blocking"), Type.Literal("advisory")], {
+          description: "failure policy (default advisory)",
+        }),
+      ),
+    },
+    { description: "one credential-free lifecycle command" },
+  );
+
+const userHookList = () => Type.Optional(Type.Array(userHookSchema()));
+
 /**
  * Every field a profile file may set, keyed by name — the one source of truth
  * both profile schemas and the {@link Profile} type derive from. A field
@@ -243,6 +263,21 @@ const PROFILE_FIELDS = {
       },
     ),
   ),
+  hooks: Type.Optional(
+    Type.Object(
+      {
+        tool_execution_start: userHookList(),
+        tool_execution_end: userHookList(),
+        input: userHookList(),
+        session_start: userHookList(),
+        session_shutdown: userHookList(),
+        agent_end: userHookList(),
+        session_before_compact: userHookList(),
+        session_compact: userHookList(),
+      },
+      { description: "direct lifecycle commands (sypi user hooks)" },
+    ),
+  ),
   verify: Type.Optional(
     Type.Object(
       {
@@ -267,6 +302,21 @@ const PROFILE_FIELDS = {
     Type.Object(
       { ttlDays: optNum("days a session's scratch dir survives (default 7)") },
       { description: "scratch workspace (sypi-scratch)" },
+    ),
+  ),
+  notepad: Type.Optional(
+    Type.Object(
+      {
+        enabled: optBool("persist a session-local work note near the usage threshold (default on)"),
+        threshold: Type.Optional(
+          Type.Number({
+            minimum: 0,
+            maximum: 1,
+            description: "remaining-token fraction that triggers the work note (default 0.1)",
+          }),
+        ),
+      },
+      { description: "low-usage session work note (sypi core)" },
     ),
   ),
   ext: Type.Optional(
