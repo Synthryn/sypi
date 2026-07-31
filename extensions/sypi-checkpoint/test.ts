@@ -97,13 +97,15 @@ describe("sypi-checkpoint", () => {
     expect(existsSync(join(project, ".git"))).toBe(false);
   });
 
-  it("restore mode:conversation reports the mapped session entry without crashing", async () => {
+  it("restore mode:conversation reports its mapping without rewinding conversation state", async () => {
     const first = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
     h.entries.push({
       type: "custom",
       customType: "sypi.checkpoint",
       data: { commit: first, trigger: "manual", entryId: "entry-42" },
     });
+    h.entries.push({ type: "message", role: "user", content: "later conversation" });
+    const beforeRestore = structuredClone(h.entries);
     const result = await h.callTool("checkpoint", {
       op: "restore",
       mode: "conversation",
@@ -111,6 +113,8 @@ describe("sypi-checkpoint", () => {
     });
     expect(result.isError).not.toBe(true);
     expect(result.content[0]?.text).toContain("entry-42");
+    expect(result.content[0]?.text).toContain("does not rewind the session");
+    expect(h.entries).toEqual(beforeRestore);
   });
 
   it("restore mode:both restores files and reports the conversation mapping", async () => {
