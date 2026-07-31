@@ -5,24 +5,14 @@
  * lossy (the earlier read is still in context, the file still on disk). The
  * ONE deliberately-stateful transform; the ledger is in-memory only.
  */
-import { createHash } from "node:crypto";
+import { ToolResultReadCache } from "../../packages/coding-agent/src/core/tool-results.ts";
 import type { Transform, TransformResult, TransformState } from "./registry.ts";
 
-const ledger = new Map<string, string>();
+const ledger = new ToolResultReadCache();
 
 /** Clear the ledger. For tests: each case starts from a known-empty session. */
 export function resetReadLedger(): void {
   ledger.clear();
-}
-
-function contentHash(text: string): string {
-  return createHash("sha256").update(text).digest("hex").slice(0, 16);
-}
-
-/** The read `path` argument, tolerating the `file_path` alias. */
-function readPath(input: Readonly<Record<string, unknown>>): string | undefined {
-  const path = input["path"] ?? input["file_path"];
-  return typeof path === "string" && path !== "" ? path : undefined;
 }
 
 /**
@@ -32,23 +22,9 @@ function readPath(input: Readonly<Record<string, unknown>>): string | undefined 
  */
 export const readCache: Transform = {
   name: "read-cache",
-  match: (state: TransformState): boolean =>
-    state.toolName === "read" && !state.isError && readPath(state.input) !== undefined,
+  match: (state: TransformState): boolean => ledger.matches(state),
   run: (state): TransformResult | undefined => {
-    const path = readPath(state.input);
-    if (path === undefined) return undefined;
-    const hash = contentHash(state.text);
-    const seen = ledger.get(path);
-    if (seen === hash) {
-      return {
-        text:
-          `(read: ${path} unchanged since an earlier read this session - ` +
-          `reuse that content, or read a line range for a fresh copy)`,
-        lossy: false,
-      };
-    }
-    // First sighting or changed content: remember it, let the full read through.
-    ledger.set(path, hash);
-    return undefined;
+    const text = ledger.apply(state);
+    return text === undefined ? undefined : { text, lossy: false };
   },
 };

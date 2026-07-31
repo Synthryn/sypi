@@ -55,6 +55,48 @@ export function estimateToolResultTokens(text: string): number {
 	return Math.ceil(text.length / 4);
 }
 
+export interface ToolResultReadCacheInput {
+	readonly toolName: string;
+	readonly isError: boolean;
+	readonly text: string;
+	readonly input: Readonly<Record<string, unknown>>;
+}
+
+/** The read path accepted by the built-in tool and its compatibility alias. */
+export function toolResultReadPath(input: Readonly<Record<string, unknown>>): string | undefined {
+	const path = input["path"] ?? input["file_path"];
+	return typeof path === "string" && path !== "" ? path : undefined;
+}
+
+/** Session-owned unchanged-read detector. It retains hashes, never result text. */
+export class ToolResultReadCache {
+	private readonly ledger = new Map<string, string>();
+
+	matches(input: ToolResultReadCacheInput): boolean {
+		return input.toolName === "read" && !input.isError && toolResultReadPath(input.input) !== undefined;
+	}
+
+	/** Return the unchanged-read stub, or leave a first/changed read untouched. */
+	apply(input: ToolResultReadCacheInput): string | undefined {
+		const path = toolResultReadPath(input.input);
+		if (input.toolName !== "read" || input.isError || path === undefined) return undefined;
+		const hash = createHash("sha256").update(input.text).digest("hex").slice(0, 16);
+		const seen = this.ledger.get(path);
+		if (seen === hash) {
+			return (
+				`(read: ${path} unchanged since an earlier read this session - ` +
+				`reuse that content, or read a line range for a fresh copy)`
+			);
+		}
+		this.ledger.set(path, hash);
+		return undefined;
+	}
+
+	clear(): void {
+		this.ledger.clear();
+	}
+}
+
 export interface ToolResultCondensation {
 	readonly text: string;
 	readonly lossy: boolean;

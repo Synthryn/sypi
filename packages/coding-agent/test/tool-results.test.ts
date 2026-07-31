@@ -12,6 +12,7 @@ import {
 	normalizeToolResultText,
 	readToolResultLimits,
 	toolResultTruncationNote,
+	ToolResultReadCache,
 	ToolResultStateStore,
 } from "../src/core/tool-results.ts";
 
@@ -124,6 +125,38 @@ describe("tool-result condensation", () => {
 		const note = toolResultTruncationNote("a\nb\nc", "a", ["2 lines elided"], "/tmp/result.txt");
 		expect(note).toContain("kept 1 of 3 lines");
 		expect(note).toContain("full output: /tmp/result.txt");
+	});
+});
+
+describe("tool-result read cache", () => {
+	it("stubs only unchanged reads of the same path", () => {
+		const cache = new ToolResultReadCache();
+		const read = (path: string, text: string): string | undefined =>
+			cache.apply({ toolName: "read", isError: false, text, input: { path } });
+
+		expect(read("a.ts", "one\ntwo\n")).toBeUndefined();
+		expect(read("b.ts", "one\ntwo\n")).toBeUndefined();
+		expect(read("a.ts", "one\ntwo\n")).toBe(
+			"(read: a.ts unchanged since an earlier read this session - reuse that content, or read a line range for a fresh copy)",
+		);
+		expect(read("a.ts", "one\ntwo\nthree\n")).toBeUndefined();
+		expect(read("a.ts", "one\ntwo\nthree\n")).toContain("unchanged since an earlier read");
+	});
+
+	it("accepts file_path, ignores failures, and clears with its session", () => {
+		const cache = new ToolResultReadCache();
+		const aliased = { toolName: "read", isError: false, text: "body", input: { file_path: "a.ts" } };
+		expect(cache.matches(aliased)).toBe(true);
+		expect(cache.apply(aliased)).toBeUndefined();
+		expect(cache.apply(aliased)).toContain("unchanged since an earlier read");
+
+		const failed = { ...aliased, isError: true, input: { path: "failed.ts" } };
+		expect(cache.matches(failed)).toBe(false);
+		expect(cache.apply(failed)).toBeUndefined();
+		expect(cache.apply({ ...failed, isError: false })).toBeUndefined();
+
+		cache.clear();
+		expect(cache.apply(aliased)).toBeUndefined();
 	});
 });
 
