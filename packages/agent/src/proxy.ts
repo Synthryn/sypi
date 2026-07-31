@@ -14,7 +14,6 @@ import {
 	parseStreamingJson,
 	type SimpleStreamOptions,
 	type StopReason,
-	type ToolCall,
 } from "@synthryn/sypi-ai";
 import { type Static, Type } from "typebox";
 import { Check } from "typebox/value";
@@ -34,6 +33,7 @@ class ProxyMessageEventStream extends EventStream<AssistantMessageEvent, Assista
 }
 
 const ContentIndexSchema = Type.Integer({ minimum: 0 });
+const ToolArgumentsSchema = Type.Record(Type.String(), Type.Unknown());
 const UsageSchema = Type.Object(
 	{
 		input: Type.Number(),
@@ -295,7 +295,7 @@ export function streamProxy(model: Model<Api>, context: Context, options: ProxyS
 				throw new Error("Request aborted by user");
 			}
 
-			stream.end();
+			throw new Error("Proxy stream ended before terminal event");
 		} catch (error) {
 			if (partial.stopReason !== "pending") return;
 			const errorMessage = error instanceof Error ? error.message : String(error);
@@ -335,6 +335,19 @@ function assertAppendIndex(contentIndex: number, partial: AssistantMessage): voi
 	if (contentIndex !== partial.content.length) {
 		throw new Error("Invalid proxy content index");
 	}
+}
+
+function parseToolArguments(data: string): Record<string, unknown> {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(data);
+	} catch {
+		throw new Error("Invalid proxy tool arguments");
+	}
+	if (!Check(ToolArgumentsSchema, parsed)) {
+		throw new Error("Invalid proxy tool arguments");
+	}
+	return parsed;
 }
 
 /**
@@ -431,7 +444,7 @@ function processProxyEvent(
 			if (content?.type === "toolCall") {
 				const json = `${toolJson.get(proxyEvent.contentIndex) ?? ""}${proxyEvent.delta}`;
 				toolJson.set(proxyEvent.contentIndex, json);
-				content.arguments = parseStreamingJson<ToolCall["arguments"]>(json) || {};
+				content.arguments = parseStreamingJson<Record<string, unknown>>(json) || {};
 				partial.content[proxyEvent.contentIndex] = { ...content }; // Trigger reactivity
 				return {
 					type: "toolcall_delta",
@@ -446,6 +459,11 @@ function processProxyEvent(
 		case "toolcall_end": {
 			const content = partial.content[proxyEvent.contentIndex];
 			if (content?.type === "toolCall") {
+				const json = toolJson.get(proxyEvent.contentIndex);
+				if (json === undefined) {
+					throw new Error("Invalid proxy tool arguments");
+				}
+				content.arguments = parseToolArguments(json);
 				toolJson.delete(proxyEvent.contentIndex);
 				return {
 					type: "toolcall_end",

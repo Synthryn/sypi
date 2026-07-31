@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   agentDir,
@@ -87,13 +87,6 @@ describe("core/paths", () => {
   });
 });
 
-/** A PATH entry holding exactly the given executables, and nothing else. */
-function pathWith(...names: readonly string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "sypi-path-"));
-  for (const name of names) writeFileSync(join(dir, name), "", { mode: 0o755 });
-  return dir;
-}
-
 describe("core/paths host command", () => {
   const originalPath = process.env["PATH"];
 
@@ -101,21 +94,8 @@ describe("core/paths host command", () => {
     process.env["PATH"] = originalPath;
   });
 
-  it("prefers this project's own binary", () => {
-    // The coexistence case: both installed, ours wins for our own children.
-    process.env["PATH"] = pathWith("sypi", "pi");
-    expect(hostCommand()).toBe("sypi");
-  });
-
-  it("falls back to the host it is installed into", () => {
-    process.env["PATH"] = pathWith("pi");
-    expect(hostCommand()).toBe("pi");
-  });
-
-  it("names the shipped binary when neither is installed", () => {
-    // Nothing to probe: a spawn should fail naming the command we ship, not
-    // the one we fall back to.
-    process.env["PATH"] = [pathWith(), pathWith()].join(delimiter);
+  it("uses the shipped binary regardless of PATH", () => {
+    process.env["PATH"] = "/untrusted/bin";
     expect(hostCommand()).toBe("sypi");
   });
 });

@@ -432,8 +432,8 @@ function formatSiteMap(map: SiteMap): string {
 
 /**
  * Wire the `web` tool onto Pi with an injected network surface plus the
- * optional Crawl4AI tier: a lazily-spawned crawler that self-provisions
- * inline on its first use, reaped by a `session_shutdown` hook.
+ * optional Crawl4AI tier: a lazily-spawned crawler that asks before it
+ * provisions inline on first use, reaped by a `session_shutdown` hook.
  */
 export function registerWeb(
   pi: ExtensionAPI,
@@ -468,9 +468,9 @@ export function registerWeb(
       "addresses are always refused (SSRF guard).",
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      // Crawl4AI-tier calls self-provision (venv + browser) inline on first use;
-      // single-flight lives in the crawler, so concurrent calls wait on one
-      // install. No leg of the default chain ever triggers this.
+      // Crawl4AI-tier calls ask before provisioning (venv + browser) inline;
+      // single-flight lives in the crawler, so concurrent calls share one
+      // decision and install. No default-chain leg triggers this.
       const provisionIfCrawl4ai = async (backendName: string): Promise<void> => {
         if (backendName !== "crawl4ai") return;
         await crawler.ensureProvisioned(
@@ -478,6 +478,14 @@ export function registerWeb(
           (message) => {
             ctx.ui.notify(message, "info");
           },
+          () =>
+            ctx.ui.confirm(
+              "install crawl4ai?",
+              "Crawl4AI is optional. This downloads the Python crawl4ai package and " +
+                "Playwright Chromium (about 2-3 minutes), storing both under " +
+                "~/.sypi/web/crawl4ai. It needs Python 3 and internet access, but no " +
+                "account or API key. Continue?",
+            ),
         );
       };
       const config = webConfig(ctx.cwd);

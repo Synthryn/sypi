@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import * as paths from "../core/paths.ts";
 
 interface PathExport {
@@ -207,71 +207,16 @@ describe("coexistence state layout", () => {
   });
 });
 
-/** A PATH entry holding exactly the given executables, and nothing else. */
-function pathWith(...names: readonly string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "sypi-coexist-path-"));
-  for (const name of names) writeFileSync(join(dir, name), "", { mode: 0o755 });
-  return dir;
-}
-
-function stubPlatform(platform: NodeJS.Platform): void {
-  Object.defineProperty(process, "platform", { value: platform, configurable: true });
-}
-
-/**
- * The single platform branch in core/paths is the executable-suffix probe, so
- * these cover the three platforms sypi ships for. The state layout above has no
- * platform branch at all - it composes from `agentDir` through `join`, which
- * supplies the separator - so asserting it once covers every platform.
- */
 describe("coexistence host binary probing", () => {
-  const originalPlatform = process.platform;
   const originalPath = process.env["PATH"];
-  const originalPathExt = process.env["PATHEXT"];
-
-  beforeEach(() => {
-    process.env["PATHEXT"] = ".EXE;.CMD;.BAT";
-  });
 
   afterEach(() => {
-    Object.defineProperty(process, "platform", { value: originalPlatform, configurable: true });
     if (originalPath === undefined) delete process.env["PATH"];
     else process.env["PATH"] = originalPath;
-    if (originalPathExt === undefined) delete process.env["PATHEXT"];
-    else process.env["PATHEXT"] = originalPathExt;
   });
 
-  it("prefers our own binary over the host's on every platform", () => {
-    const cases = [
-      { platform: "darwin", names: ["sypi", "pi"] },
-      { platform: "linux", names: ["sypi", "pi"] },
-      { platform: "win32", names: ["sypi.EXE", "pi.EXE"] },
-    ] as const;
-    for (const { platform, names } of cases) {
-      stubPlatform(platform);
-      process.env["PATH"] = pathWith(...names);
-      expect(paths.hostCommand(), platform).toBe("sypi");
-    }
-  });
-
-  it("falls back to a host install present under any platform's suffix", () => {
-    const cases = [
-      { platform: "darwin", name: "pi" },
-      { platform: "linux", name: "pi" },
-      { platform: "win32", name: "pi.EXE" },
-    ] as const;
-    for (const { platform, name } of cases) {
-      stubPlatform(platform);
-      process.env["PATH"] = pathWith(name);
-      expect(paths.hostCommand(), platform).toBe("pi");
-    }
-  });
-
-  it("does not mistake a windows executable for a host install elsewhere", () => {
-    for (const platform of ["darwin", "linux"] as const) {
-      stubPlatform(platform);
-      process.env["PATH"] = pathWith("pi.EXE");
-      expect(paths.hostCommand(), platform).toBe("sypi");
-    }
+  it("does not delegate child launch selection to PATH", () => {
+    process.env["PATH"] = "/untrusted/bin";
+    expect(paths.hostCommand()).toBe("sypi");
   });
 });

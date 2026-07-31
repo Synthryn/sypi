@@ -1156,6 +1156,37 @@ describe("sypi-web crawl4ai", () => {
     crawler.shutdown();
   });
 
+  it("requires human approval before downloading Crawl4AI or Chromium", async () => {
+    const h = createHarness();
+    h.queueConfirm(false);
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    let provisionCalls = 0;
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({
+      spawner,
+      isInstalled: () => false,
+      provision: async () => {
+        provisionCalls += 1;
+      },
+    });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+
+    const result = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("installation cancelled");
+    expect(provisionCalls).toBe(0);
+    expect(procs).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+    expect(h.confirmations).toEqual([
+      {
+        title: "install crawl4ai?",
+        message: expect.stringContaining("Playwright Chromium"),
+      },
+    ]);
+    expect(h.confirmations[0]?.message).toContain("no account or API key");
+  });
+
   it("single-flights concurrent provisioning: installs once for simultaneous calls", async () => {
     const h = createHarness();
     crawlProfile({ fetchBackend: "crawl4ai", searchBackend: "crawl4ai" });
@@ -1187,6 +1218,7 @@ describe("sypi-web crawl4ai", () => {
     expect(fetched.isError).toBeFalsy();
     expect(searched.isError).toBeFalsy();
     expect(provisionCalls).toBe(1); // both waited on ONE install
+    expect(h.confirmations).toHaveLength(1); // concurrent calls share one approval
     crawler.shutdown();
   });
 

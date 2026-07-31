@@ -1,7 +1,7 @@
 /**
  * The optional, key-free power backend. Lifecycle: the Python venv + headless
- * Chromium under `<state>/web/crawl4ai` provision automatically on the first
- * Crawl4AI-tier call (single-flight, disk only, nothing runs). The crawler
+ * Chromium under `<state>/web/crawl4ai` provision after first-use human
+ * approval (single-flight, disk only, nothing runs). The crawler
  * process then spawns lazily on that same call, reaped after an idle TTL and
  * on `session_shutdown`, never a daemon. The default fetch/search tier never
  * touches any of this.
@@ -49,7 +49,7 @@ export function crawl4aiInstalled(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Auto-provisioner (venv + browser, run inline on first use, NO keys)
+// Human-approved provisioner (venv + browser, run inline on first use, NO keys)
 // ---------------------------------------------------------------------------
 
 /** Exec seam: `pi.exec` in production, a recording fake in tests. */
@@ -65,6 +65,9 @@ export type Provisioner = (
   paths: Crawl4aiPaths,
   notify: (message: string) => void,
 ) => Promise<void>;
+
+/** Human confirmation before downloading the optional Python package and browser. */
+export type ProvisionApproval = () => Promise<boolean>;
 
 function tail(text: string): string {
   const trimmed = text.trim();
@@ -303,16 +306,27 @@ export class Crawl4aiManager {
   }
 
   /**
-   * Ensure the venv + headless browser exist, provisioning INLINE on the first
-   * Crawl4AI-tier call. Single-flight: concurrent callers await one shared
-   * provisioning promise, cleared on failure so the next call retries.
+   * Ensure the venv + headless browser exist after a human approves the
+   * download. Concurrent callers share both the approval and provisioning
+   * promise; a refusal or failure clears it so a later explicit attempt can retry.
    */
-  async ensureProvisioned(exec: ExecLike, notify: (message: string) => void): Promise<void> {
+  async ensureProvisioned(
+    exec: ExecLike,
+    notify: (message: string) => void,
+    approve: ProvisionApproval,
+  ): Promise<void> {
     if (this.isInstalled()) return;
     if (this.provisioning === undefined) {
       const paths = crawl4aiPaths();
-      notify("provisioning crawl4ai (one-time, ~2-3 min)…");
-      this.provisioning = this.provision(exec, paths, notify)
+      this.provisioning = (async (): Promise<void> => {
+        if (!(await approve())) {
+          throw new Error(
+            "crawl4ai installation cancelled - the built-in plain web backend remains available",
+          );
+        }
+        notify("provisioning crawl4ai (one-time, ~2-3 min)…");
+        await this.provision(exec, paths, notify);
+      })()
         .catch((error: unknown) => {
           const detail = error instanceof Error ? error.message : String(error);
           throw new Error(

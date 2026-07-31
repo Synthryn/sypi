@@ -161,6 +161,35 @@ describe("streamProxy relay protocol", () => {
 		expect(failure.error.errorMessage).not.toContain("relay-token");
 	});
 
+	it("resolves a premature EOF as a terminal error", async () => {
+		mockProxyBody("");
+		const result = await streamProxy(model, context, {
+			authToken: "relay-token",
+			proxyUrl: "https://relay.example",
+		}).result();
+
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toBe("Proxy stream ended before terminal event");
+	});
+
+	it.each([
+		["malformed", '{"query":'],
+		["array", "[]"],
+		["null", "null"],
+		["primitive", '"query"'],
+	])("rejects %s tool arguments at finalization", async (_name, toolArguments) => {
+		const events = await collectEvents([
+			{ type: "toolcall_start", contentIndex: 0, id: "call-1", toolName: "lookup" },
+			{ type: "toolcall_delta", contentIndex: 0, delta: toolArguments },
+			{ type: "toolcall_end", contentIndex: 0 },
+		]);
+
+		const failure = events.at(-1);
+		expect(failure?.type).toBe("error");
+		if (failure?.type !== "error") throw new Error("Expected error event");
+		expect(failure.error.errorMessage).toBe("Invalid proxy tool arguments");
+	});
+
 	it("stops and cancels the response reader after done", async () => {
 		const result = await collectOpenEvents([
 			{ type: "text_start", contentIndex: 0 },
