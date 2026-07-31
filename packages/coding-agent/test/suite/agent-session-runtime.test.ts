@@ -257,6 +257,49 @@ describe("AgentSessionRuntime characterization", () => {
 		]);
 	});
 
+	it("starts a fresh unchanged-read cache after a session replacement", async () => {
+		const content = "alpha\nbeta\ngamma\n";
+		const { runtime, faux } = await createRuntimeForTest((pi: ExtensionAPI) => {
+			pi.registerTool({
+				name: "read",
+				label: "Read",
+				description: "Read one file",
+				parameters: Type.Object({ path: Type.String() }),
+				execute: async () => ({ content: [{ type: "text", text: content }], details: undefined }),
+			});
+		});
+		const resultTexts = (): string[] =>
+			runtime.session.messages
+				.filter((message) => message.role === "toolResult")
+				.map((message) =>
+					message.content
+						.filter((part): part is { type: "text"; text: string } => part.type === "text")
+						.map((part) => part.text)
+						.join("\n"),
+				);
+
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		await runtime.session.prompt("read twice");
+		expect(resultTexts()).toEqual([
+			content,
+			"(read: notes.txt unchanged since an earlier read this session - reuse that content, or read a line range for a fresh copy)",
+		]);
+
+		await runtime.newSession();
+		await runtime.session.bindExtensions({});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		await runtime.session.prompt("read once");
+
+		expect(resultTexts()).toEqual([content]);
+	});
+
 	it("honors session_before_switch cancellation for new and resume", async () => {
 		const events: RecordedSessionEvent[] = [];
 		let cancelReason: "new" | "resume" | undefined;
