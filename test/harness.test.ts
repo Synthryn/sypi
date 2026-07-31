@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import { registerAuthorityDecider, type ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "./harness.ts";
 
 function demoExtension(pi: ExtensionAPI): void {
@@ -86,6 +86,23 @@ describe("harness", () => {
     b.cleanup();
     expect(process.env["SYPI_CODING_AGENT_DIR"]).toBe(original);
     expect(existsSync(b.home)).toBe(false);
+  });
+
+  it("clears process-global authority state when a harness is cleaned", async () => {
+    const first = createHarness();
+    registerAuthorityDecider({
+      name: "harness-test-rejection",
+      decide: async () => ({ outcome: "reject", gate: "security", reason: "first harness only" }),
+    });
+    expect(await first.authorize("read", { path: "first.txt" })).toEqual({
+      block: true,
+      reason: "first harness only",
+    });
+    first.cleanup();
+
+    const second = createHarness();
+    expect(await second.authorize("read", { path: "second.txt" })).toBeUndefined();
+    second.cleanup();
   });
 });
 
