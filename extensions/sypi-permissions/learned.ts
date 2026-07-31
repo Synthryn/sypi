@@ -39,8 +39,24 @@ const RULE_SCHEMA = Type.Object({
 
 const STORE_SCHEMA = Type.Object({
   denies: Type.Array(RULE_SCHEMA),
-  counts: Type.Record(Type.String(), Type.Number()),
+  counts: Type.Record(Type.String(), Type.Integer({ minimum: 0 })),
 });
+
+export type LearnedStoreFailure = "invalid" | "unreadable";
+
+/** A learned-deny registry failure must reject the call, never erase its floor. */
+export class LearnedStoreError extends Error {
+  override readonly name = "LearnedStoreError";
+
+  constructor(
+    readonly kind: LearnedStoreFailure,
+    readonly ruleset: string,
+    readonly path: string,
+    detail: string,
+  ) {
+    super(`learned deny store for ruleset "${ruleset}" is ${kind}: ${detail}`);
+  }
+}
 
 /** Learned-deny store file for a ruleset: `sypi/permissions/<ruleset>.learned.json`. */
 export function learnedStorePath(ruleset: string): string {
@@ -53,17 +69,35 @@ function emptyStore(): LearnedStore {
   return { denies: [], counts: {} };
 }
 
-/** Read the learned-deny store; missing/malformed ⇒ empty (never throws). */
+/** Read learned denies; missing is empty, but corrupt or unreadable state fails closed. */
 export function loadLearnedStore(ruleset: string): LearnedStore {
+  const path = learnedStorePath(ruleset);
+  let raw: string;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(learnedStorePath(ruleset), "utf8"));
-    if (Check(STORE_SCHEMA, parsed)) {
-      return { denies: [...parsed.denies], counts: { ...parsed.counts } };
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return emptyStore();
     }
-  } catch {
-    // missing or corrupt store — treat as no learned denies
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new LearnedStoreError("unreadable", ruleset, path, detail);
   }
-  return emptyStore();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new LearnedStoreError("invalid", ruleset, path, detail);
+  }
+  if (!Check(STORE_SCHEMA, parsed)) {
+    throw new LearnedStoreError(
+      "invalid",
+      ruleset,
+      path,
+      "expected deny rules and non-negative counts",
+    );
+  }
+  return { denies: [...parsed.denies], counts: { ...parsed.counts } };
 }
 
 /** The standing learned deny rules for a ruleset (deny-only, fail-safe). */
@@ -116,7 +150,15 @@ export function recordDenial(
 /** Clear every learned deny + pending tally for a ruleset; returns how many
  *  standing denies were removed (the escape hatch for a wrongly-learned rule). */
 export function clearLearned(ruleset: string): number {
-  const store = loadLearnedStore(ruleset);
+  let store: LearnedStore;
+  try {
+    store = loadLearnedStore(ruleset);
+  } catch (error) {
+    if (!(error instanceof LearnedStoreError)) throw error;
+    // An explicit user reset is the recovery path for corrupt learned state.
+    saveLearnedStore(ruleset, emptyStore());
+    return 0;
+  }
   const removed = store.denies.length;
   if (removed > 0 || Object.keys(store.counts).length > 0) {
     saveLearnedStore(ruleset, emptyStore());

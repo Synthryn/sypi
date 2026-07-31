@@ -41,7 +41,7 @@ import {
 import { profilePath, writeProfile } from "../../core/profile.ts";
 import { stateDir } from "../../core/paths.ts";
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
-import { learnedStorePath, loadLearnedDenies } from "./learned.ts";
+import { LearnedStoreError, learnedStorePath, loadLearnedDenies } from "./learned.ts";
 import extension, {
   ADD_ROW,
   buildPermissionsRows,
@@ -2414,6 +2414,26 @@ describe("sypi-permissions approval ergonomics", () => {
       await h.runCommand("permissions", "forget");
       expect(loadLearnedDenies("default")).toEqual([]);
       expect(h.notifications.at(-1)?.message).toContain("cleared");
+    });
+
+    it("fails closed on malformed learned state until /permissions forget repairs it", async () => {
+      await loadWith({}, []);
+      writeFileSync(learnedStorePath("default"), "{not-json");
+
+      expect(() => loadLearnedDenies("default")).toThrow(LearnedStoreError);
+      const rejected = await flaky();
+      expect(rejected?.block).toBe(true);
+      expect(rejected?.reason).toContain("learned deny store");
+
+      await h.runCommand("permissions", "forget");
+      expect(loadLearnedDenies("default")).toEqual([]);
+      h.queueSelect("allow once");
+      expect(await flaky()).toBeUndefined();
+    });
+
+    it("rejects unreadable learned state instead of treating it as empty", () => {
+      mkdirSync(learnedStorePath("default"));
+      expect(() => loadLearnedDenies("default")).toThrow(LearnedStoreError);
     });
   });
 });
