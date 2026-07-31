@@ -6,6 +6,7 @@ import {
 	activitySubject,
 	backgroundSpan,
 	card,
+	formatDuration,
 	renderStyledText,
 	span,
 	styledWidth,
@@ -146,5 +147,13 @@ describe("activityMessage", () => {
 		expect(activityMessage(phrase, 18, 12_000)).toBe("reading manager.ts");
 		expect(activityMessage(phrase, 8, 12_000)).toBe("reading");
 		expect(stripAnsi(activityMessage(phrase, 4, 12_000))).toBe("rea…");
+	});
+});
+
+describe("formatDuration", () => {
+	it("formats compact tool-card elapsed time", () => {
+		expect(formatDuration(300)).toBe("0.3s");
+		expect(formatDuration(64_000)).toBe("1m04s");
+		expect(formatDuration(-1)).toBe("0.0s");
 	});
 });

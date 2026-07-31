@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { formatDuration } from "@synthryn/sypi-coding-agent";
 import { ActivityRegistry, ActivityTracker } from "../../core/tui/activity.ts";
 import type { Fg } from "../../core/card.ts";
 import { visibleWidth } from "../../core/width.ts";
 import {
   type CardInput,
-  formatDuration,
   genericToolCard,
   readDurationMs,
   renderCallLine,

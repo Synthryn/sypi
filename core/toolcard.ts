@@ -5,6 +5,7 @@
  * A tool contributes only a `ToolCardSpec`; chrome, collapse rule, duration,
  * and the ctrl+o hint are fixed here so no tool can drift.
  */
+import { formatDuration } from "@synthryn/sypi-coding-agent";
 import type {
   AgentToolResult,
   Theme,
@@ -37,14 +38,6 @@ const FAIL = "";
 export const HINT = EXPAND_HINT;
 
 // ── duration (stamped on Pi's shared per-row renderer state) ──────────────────
-
-/** `0.3s` under a minute; `1m04s` beyond. */
-export function formatDuration(ms: number): string {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const mins = Math.floor(ms / 60_000);
-  const secs = Math.floor((ms % 60_000) / 1000);
-  return `${mins}m${String(secs).padStart(2, "0")}s`;
-}
 
 /** The slots this renderer stamps on Pi's shared per-row `ctx.state`. */
 interface DurationState {

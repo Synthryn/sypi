@@ -7,6 +7,7 @@ export {
 	activitySubject,
 	ACTIVITY_SUBJECT_MAX_COLUMNS,
 	DEFAULT_ACTIVITY,
+	formatDuration,
 	type LiveActivity,
 	toolActivity,
 } from "./activity.ts";

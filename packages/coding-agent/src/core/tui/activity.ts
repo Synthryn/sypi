@@ -3,6 +3,15 @@ import { truncateToWidth, visibleWidth } from "./width.ts";
 export const DEFAULT_ACTIVITY = "working";
 export const ACTIVITY_SUBJECT_MAX_COLUMNS = 24;
 
+/** Format an elapsed tool call for a compact card header. */
+export function formatDuration(milliseconds: number): string {
+	const elapsed = Math.max(0, milliseconds);
+	if (elapsed < 60_000) return `${(elapsed / 1_000).toFixed(1)}s`;
+	const minutes = Math.floor(elapsed / 60_000);
+	const seconds = Math.floor((elapsed % 60_000) / 1_000);
+	return `${minutes}m${String(seconds).padStart(2, "0")}s`;
+}
+
 export interface ActivityDeclaration {
 	readonly verb: string;
 	readonly subject?: (args: unknown) => string;
