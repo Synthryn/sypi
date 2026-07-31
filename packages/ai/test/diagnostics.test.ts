@@ -37,6 +37,46 @@ describe("provider diagnostic contract", () => {
 		});
 	});
 
+	it("projects only approved scalar metadata without reading content fields", () => {
+		const diagnostic = createProviderDiagnostic(
+			"response",
+			Object.defineProperties(
+				{ status: 429, bytes: 12, workUnits: 3 },
+				{
+					content: { get: () => { throw new Error("content read"); } },
+					path: { get: () => { throw new Error("path read"); } },
+					project: { get: () => { throw new Error("project read"); } },
+					prompt: { get: () => { throw new Error("prompt read"); } },
+				},
+			),
+		);
+
+		expect(diagnostic).toEqual({
+			code: "provider.response_failed",
+			message: "provider: response failed",
+			status: 429,
+			bytes: 12,
+			workUnits: 3,
+		});
+		expect(Object.keys(diagnostic).sort()).toEqual(["bytes", "code", "message", "status", "workUnits"]);
+	});
+
+	it("drops malformed and out-of-policy metadata", () => {
+		const diagnostic = createProviderDiagnostic("protocol", {
+			status: 99,
+			bytes: -1,
+			workUnits: 1.5,
+			body: { content: "private content", path: "/private/path" },
+			request: { prompt: "private prompt", project: "private project" },
+		});
+
+		expect(diagnostic).toEqual({
+			code: "provider.protocol_failed",
+			message: "provider: protocol failed",
+		});
+		expect(JSON.stringify(diagnostic)).not.toContain("private");
+	});
+
 	it("caps byte and work metadata deterministically", () => {
 		expect(
 			createProviderDiagnostic("protocol", {
