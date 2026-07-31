@@ -24,8 +24,10 @@ export {
 	type BashToolDetails,
 	type BashToolInput,
 	type BashToolOptions,
+	type BashRenderState,
 	createBashTool,
 	createBashToolDefinition,
+	createBashToolRenderer,
 	createLocalBashOperations,
 } from "./bash.ts";
 export {
