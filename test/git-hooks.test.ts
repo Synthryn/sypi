@@ -73,6 +73,14 @@ describe("green gate", () => {
 
   it("is the command CI runs, so local and CI verdicts cannot diverge", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
-    expect(workflow).toContain("npm run check");
+    expect(workflow).toMatch(/^      - run: npm run check$/mu);
+  });
+
+  it("fails closed when the required check job is skipped or cancelled", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(workflow).toMatch(
+      /\n  gate:\n    name: green gate\n    needs: check\n    if: always\(\)/u,
+    );
+    expect(workflow).toMatch(/- if: needs\.check\.result != 'success'\n        run: exit 1/u);
   });
 });
