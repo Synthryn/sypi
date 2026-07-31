@@ -9,6 +9,8 @@ import type { EditorDraftSnapshot } from "../editor-component.ts";
 import { getKeybindings } from "../keybindings.ts";
 import { decodePrintableKey, matchesKey } from "../keys.ts";
 import { KillRing } from "../kill-ring.ts";
+import type { TuiInputEvent, TuiInputLayer } from "../input-authority.ts";
+import type { RenderContext } from "../pointer-regions.ts";
 import { type Component, CURSOR_MARKER, type Focusable, type TUI } from "../tui.ts";
 import { UndoStack } from "../undo-stack.ts";
 import {
@@ -354,6 +356,7 @@ export class Editor implements Component, Focusable {
 	public onSubmit?: (text: string) => void;
 	public onChange?: (text: string) => void;
 	public disableSubmit: boolean = false;
+	readonly inputLayer: TuiInputLayer;
 
 	constructor(tui: TUI, theme: EditorTheme, options: EditorOptions = {}) {
 		this.tui = tui;
@@ -363,6 +366,13 @@ export class Editor implements Component, Focusable {
 		this.paddingX = Number.isFinite(paddingX) ? Math.max(0, Math.floor(paddingX)) : 0;
 		const maxVisible = options.autocompleteMaxVisible ?? 5;
 		this.autocompleteMaxVisible = Number.isFinite(maxVisible) ? Math.max(3, Math.min(20, Math.floor(maxVisible))) : 5;
+		const editor = this;
+		this.inputLayer = {
+			get pointerPolicy() {
+				return editor.autocompleteState === null ? "none" : "full";
+			},
+			handleInput: (event) => this.handleTypedInput(event),
+		};
 	}
 
 	/** Set of currently valid paste IDs, for marker-aware segmentation. */
@@ -493,7 +503,7 @@ export class Editor implements Component, Focusable {
 		// No cached state to invalidate currently
 	}
 
-	render(width: number): string[] {
+	render(width: number, context?: RenderContext): string[] {
 		if (this.isDisposed) return [];
 		const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
 		const paddingX = Math.min(this.paddingX, maxPadding);
@@ -604,7 +614,8 @@ export class Editor implements Component, Focusable {
 
 		// Add autocomplete list if active
 		if (this.autocompleteState && this.autocompleteList) {
-			const autocompleteResult = this.autocompleteList.render(contentWidth);
+			const autocompleteContext = context?.offset(result.length, paddingX);
+			const autocompleteResult = this.autocompleteList.render(contentWidth, autocompleteContext);
 			for (const line of autocompleteResult) {
 				const lineWidth = visibleWidth(line);
 				const linePadding = " ".repeat(Math.max(0, contentWidth - lineWidth));
@@ -700,58 +711,13 @@ export class Editor implements Component, Focusable {
 			}
 
 			if (kb.matches(data, "tui.input.tab")) {
-				const selected = this.autocompleteList.getSelectedItem() as AutocompleteItem | undefined;
-				if (selected && isAutocompleteItemDisabled(selected)) return;
-				if (selected && this.autocompleteProvider && !isAutocompleteItemDisabled(selected)) {
-					this.pushUndoSnapshot();
-					this.lastAction = null;
-					const result = this.autocompleteProvider.applyCompletion(
-						this.state.lines,
-						this.state.cursorLine,
-						this.state.cursorCol,
-						selected,
-						this.autocompletePrefix,
-					);
-					this.state.lines = result.lines;
-					this.state.cursorLine = result.cursorLine;
-					this.setCursorCol(result.cursorCol);
-					this.cancelAutocomplete();
-					if (this.onChange) this.onChange(this.getText());
-				}
+				this.acceptAutocomplete("tab");
 				return;
 			}
 
 			if (kb.matches(data, "tui.select.confirm")) {
-				const selected = this.autocompleteList.getSelectedItem() as AutocompleteItem | undefined;
-				if (selected && isAutocompleteItemDisabled(selected)) return;
-				if (selected && this.autocompleteProvider && !isAutocompleteItemDisabled(selected)) {
-					this.pushUndoSnapshot();
-					this.lastAction = null;
-					const result = this.autocompleteProvider.applyCompletion(
-						this.state.lines,
-						this.state.cursorLine,
-						this.state.cursorCol,
-						selected,
-						this.autocompletePrefix,
-					);
-					this.state.lines = result.lines;
-					this.state.cursorLine = result.cursorLine;
-					this.setCursorCol(result.cursorCol);
-
-					const acceptedCommand =
-						selected.candidate?.kind === "command" || selected.candidate?.kind === "extension"
-							? `/${selected.candidate.invocationText}`
-							: undefined;
-					if (acceptedCommand !== undefined) {
-						this.cancelAutocomplete();
-						this.submitAcceptedCommand(acceptedCommand);
-						return;
-					} else {
-						this.cancelAutocomplete();
-						if (this.onChange) this.onChange(this.getText());
-						return;
-					}
-				}
+				this.acceptAutocomplete("confirm");
+				return;
 			}
 		}
 
@@ -921,6 +887,42 @@ export class Editor implements Component, Focusable {
 		if (data.charCodeAt(0) >= 32) {
 			this.insertCharacter(data);
 		}
+	}
+
+	private handleTypedInput(event: TuiInputEvent): void {
+		if (event.type === "key") this.handleInput(event.data);
+	}
+
+	private acceptAutocomplete(mode: "tab" | "confirm"): void {
+		const selected = this.autocompleteList?.getSelectedItem() as AutocompleteItem | undefined;
+		if (selected === undefined || this.autocompleteProvider === undefined || isAutocompleteItemDisabled(selected)) return;
+		this.pushUndoSnapshot();
+		this.lastAction = null;
+		const result = this.autocompleteProvider.applyCompletion(
+			this.state.lines,
+			this.state.cursorLine,
+			this.state.cursorCol,
+			selected,
+			this.autocompletePrefix,
+		);
+		this.state.lines = result.lines;
+		this.state.cursorLine = result.cursorLine;
+		this.setCursorCol(result.cursorCol);
+
+		if (mode === "confirm") {
+			const acceptedCommand =
+				selected.candidate?.kind === "command" || selected.candidate?.kind === "extension"
+					? `/${selected.candidate.invocationText}`
+					: undefined;
+			if (acceptedCommand !== undefined) {
+				this.cancelAutocomplete();
+				this.submitAcceptedCommand(acceptedCommand);
+				return;
+			}
+		}
+
+		this.cancelAutocomplete();
+		this.onChange?.(this.getText());
 	}
 
 	private layoutText(contentWidth: number): LayoutLine[] {
@@ -2390,6 +2392,8 @@ export class Editor implements Component, Focusable {
 	private applyAutocompleteSuggestions(suggestions: AutocompleteSuggestions, state: "regular" | "force"): void {
 		this.autocompletePrefix = suggestions.prefix;
 		this.autocompleteList = this.createAutocompleteList(suggestions.prefix, suggestions.items);
+		this.autocompleteList.onSelect = () => this.acceptAutocomplete("confirm");
+		this.autocompleteList.onCancel = () => this.cancelAutocomplete();
 
 		const bestMatchIndex = this.getBestAutocompleteMatchIndex(suggestions.items, suggestions.prefix);
 		if (bestMatchIndex >= 0) {

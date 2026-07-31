@@ -37,6 +37,7 @@ export type { EditorComponent, EditorDraftSnapshot, EditorPasteReference } from 
 // Focused input authority
 export {
 	decodePointerInput,
+	acceptsPointer,
 	InputAuthority,
 	type InputDispatchResult,
 	type PointerPolicy,
@@ -46,6 +47,7 @@ export {
 	type TuiKeyInputEvent,
 	type TuiPointerInputEvent,
 } from "./input-authority.ts";
+export { type PointerIntent, type RenderContext, type RenderedRegion } from "./pointer-regions.ts";
 // Fuzzy matching
 export { type FuzzyMatch, fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
 // Keybindings

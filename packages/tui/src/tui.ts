@@ -6,8 +6,17 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
-import { InputAuthority, type TuiInputLayer } from "./input-authority.ts";
+import {
+	acceptsPointer,
+	decodePointerInput,
+	InputAuthority,
+	type InputDispatchResult,
+	type PointerPolicy,
+	type TuiInputLayer,
+	type TuiPointerInputEvent,
+} from "./input-authority.ts";
 import { matchesKey } from "./keys.ts";
+import type { PointerIntent, RenderContext, RenderedRegion } from "./pointer-regions.ts";
 import type { Terminal } from "./terminal.ts";
 import {
 	isOsc11BackgroundColorResponse,
@@ -68,7 +77,7 @@ export interface Component {
 	 * @param width - Current viewport width
 	 * @returns Array of strings, each representing a line
 	 */
-	render(width: number): string[];
+	render(width: number, context?: RenderContext): string[];
 
 	/**
 	 * Optional handler for keyboard input when component has focus
@@ -77,6 +86,9 @@ export interface Component {
 
 	/** Typed keyboard and pointer adapter used when this component owns focus. */
 	readonly inputLayer?: TuiInputLayer;
+
+	/** Pointer mode needed while this component owns focus without an input layer. */
+	readonly pointerPolicy?: PointerPolicy;
 
 	/**
 	 * If true, component receives key release events (Kitty protocol).
@@ -102,6 +114,84 @@ type PendingOsc11BackgroundQuery = {
 };
 
 type TuiLifecycle = "paused" | "running" | "disposed";
+
+interface PublishedPointerRegion {
+	readonly owner: Component;
+	readonly id: string;
+	readonly column: number;
+	readonly row: number;
+	readonly width: number;
+	readonly height: number;
+	readonly handlePointer: (intent: PointerIntent) => void;
+}
+
+interface PointerCoverage {
+	readonly owner: Component;
+	readonly column: number;
+	readonly row: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+/** Collects one frame's regions while components render, before screen placement. */
+class RegionCollector {
+	private readonly regions: PublishedPointerRegion[] = [];
+
+	context(owner: Component, row = 0, column = 0): RenderContext {
+		return {
+			publish: (region) => this.publish(owner, row, column, region),
+			offset: (rows, columns = 0) => this.context(owner, row + rows, column + columns),
+		};
+	}
+
+	append(other: readonly PublishedPointerRegion[], rowOffset = 0, columnOffset = 0): void {
+		if (!Number.isSafeInteger(rowOffset) || !Number.isSafeInteger(columnOffset)) return;
+		for (const region of other) {
+			const row = region.row + rowOffset;
+			const column = region.column + columnOffset;
+			if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column)) continue;
+			this.regions.push({
+				...region,
+				row,
+				column,
+			});
+		}
+	}
+
+	snapshot(): readonly PublishedPointerRegion[] {
+		return this.regions;
+	}
+
+	private publish(owner: Component, rowOffset: number, columnOffset: number, region: RenderedRegion): void {
+		if (
+			!Number.isSafeInteger(rowOffset) ||
+			!Number.isSafeInteger(columnOffset) ||
+			!Number.isSafeInteger(region.row) ||
+			!Number.isSafeInteger(region.column) ||
+			!Number.isSafeInteger(region.width) ||
+			!Number.isSafeInteger(region.height) ||
+			region.row < 0 ||
+			region.column < 0 ||
+			region.width <= 0 ||
+			region.height <= 0
+		) {
+			return;
+		}
+		this.regions.push({
+			owner,
+			id: region.id,
+			row: rowOffset + region.row,
+			column: columnOffset + region.column,
+			width: region.width,
+			height: region.height,
+			handlePointer: region.handlePointer,
+		});
+	}
+}
+
+const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
+const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
+const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
 
 /** Raised when a permanently disposed TUI is started again. */
 export class TuiDisposedError extends Error {
@@ -253,6 +343,8 @@ export interface OverlayOptions {
 	visible?: (termWidth: number, termHeight: number) => boolean;
 	/** If true, don't capture keyboard focus when shown */
 	nonCapturing?: boolean;
+	/** Terminal pointer mode for this overlay; centered overlays default to click-only. */
+	pointerPolicy?: PointerPolicy;
 }
 
 /** Options for {@link OverlayHandle.unfocus}. */
@@ -335,10 +427,10 @@ export class Container implements Component {
 		}
 	}
 
-	render(width: number): string[] {
+	render(width: number, context?: RenderContext): string[] {
 		const lines: string[] = [];
 		for (const child of this.children) {
-			const childLines = child.render(width);
+			const childLines = child.render(width, context?.offset(lines.length));
 			for (const line of childLines) {
 				lines.push(line);
 			}
@@ -357,6 +449,11 @@ export class TUI extends Container {
 	private previousWidth = 0;
 	private previousHeight = 0;
 	private readonly inputAuthority = new InputAuthority<Component>();
+	private pointerRegions: readonly PublishedPointerRegion[] = [];
+	private pointerCoverage: readonly PointerCoverage[] = [];
+	private pointerRegionsWidth = 0;
+	private pointerRegionsHeight = 0;
+	private pointerTrackingPolicy: PointerPolicy = "none";
 	private inputListeners = new Set<InputListener>();
 
 	/** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
@@ -491,6 +588,7 @@ export class TUI extends Container {
 		if (focusedOverlay) {
 			this.overlayFocusRestore = { status: "eligible", overlay: focusedOverlay };
 		}
+		this.syncPointerTracking();
 	}
 
 	private clearOverlayFocusRestore(): void {
@@ -560,6 +658,7 @@ export class TUI extends Container {
 			focusOrder: ++this.focusOrderCounter,
 		};
 		this.overlayStack.push(entry);
+		this.clearPointerRegions();
 		// Only focus if overlay is actually visible
 		if (!options?.nonCapturing && this.isOverlayVisible(entry)) {
 			this.setFocus(component);
@@ -572,6 +671,7 @@ export class TUI extends Container {
 			hide: () => {
 				const index = this.overlayStack.indexOf(entry);
 				if (index !== -1) {
+					this.clearPointerRegions();
 					this.clearOverlayFocusRestoreFor(entry);
 					this.retargetOverlayPreFocus(entry);
 					this.overlayStack.splice(index, 1);
@@ -586,6 +686,7 @@ export class TUI extends Container {
 			},
 			setHidden: (hidden: boolean) => {
 				if (entry.hidden === hidden) return;
+				this.clearPointerRegions();
 				entry.hidden = hidden;
 				// Update focus when hiding/showing
 				if (hidden) {
@@ -650,6 +751,7 @@ export class TUI extends Container {
 	hideOverlay(): void {
 		const overlay = this.overlayStack[this.overlayStack.length - 1];
 		if (!overlay) return;
+		this.clearPointerRegions();
 		this.clearOverlayFocusRestoreFor(overlay);
 		this.retargetOverlayPreFocus(overlay);
 		this.overlayStack.pop();
@@ -688,6 +790,138 @@ export class TUI extends Container {
 		return topmost;
 	}
 
+	/** Render root children with each direct child as its own input-region owner. */
+	private renderFrame(width: number, collector: RegionCollector): string[] {
+		const lines: string[] = [];
+		for (const child of this.children) {
+			const childLines = child.render(width, collector.context(child, lines.length));
+			lines.push(...childLines);
+		}
+		return lines;
+	}
+
+	private publishPointerRegions(
+		regions: readonly PublishedPointerRegion[],
+		coverage: readonly PointerCoverage[],
+		viewportTop: number,
+	): void {
+		this.pointerRegions = regions
+			.map((region) => ({ ...region, row: region.row - viewportTop }))
+			.filter((region) => region.row + region.height > 0 && region.row < this.terminal.rows);
+		this.pointerRegionsWidth = this.terminal.columns;
+		this.pointerRegionsHeight = this.terminal.rows;
+		this.pointerCoverage = coverage
+			.map((region) => ({ ...region, row: region.row - viewportTop }))
+			.filter((region) => region.row + region.height > 0 && region.row < this.terminal.rows);
+	}
+
+	private clearPointerRegions(): void {
+		this.pointerRegions = [];
+		this.pointerCoverage = [];
+		this.pointerRegionsWidth = 0;
+		this.pointerRegionsHeight = 0;
+	}
+
+	private getPointerPolicy(owner: Component | null): PointerPolicy {
+		if (owner === null) return "none";
+		const visibleOverlay = this.overlayStack.find((entry) => entry.component === owner && this.isOverlayVisible(entry));
+		if (visibleOverlay !== undefined) return visibleOverlay.options?.pointerPolicy ?? "click-only";
+		if (owner.inputLayer !== undefined) return owner.inputLayer.pointerPolicy;
+		return owner.pointerPolicy ?? "none";
+	}
+
+	private syncPointerTracking(): void {
+		if (this.lifecycle !== "running") return;
+		const next = this.getPointerPolicy(this.inputAuthority.owner);
+		if (next === this.pointerTrackingPolicy) return;
+		const sequence =
+			next === "none"
+				? POINTER_TRACKING_OFF
+				: next === "click-only"
+					? POINTER_TRACKING_CLICK
+					: POINTER_TRACKING_FULL;
+		this.terminal.write(sequence);
+		this.pointerTrackingPolicy = next;
+	}
+
+	private restorePointerTracking(failures: unknown[]): void {
+		if (this.pointerTrackingPolicy === "none") return;
+		try {
+			this.terminal.write(POINTER_TRACKING_OFF);
+			this.pointerTrackingPolicy = "none";
+		} catch (error: unknown) {
+			collectFailure(failures, error);
+		}
+	}
+
+	private routePointer(event: TuiPointerInputEvent): InputDispatchResult {
+		const owner = this.inputAuthority.owner;
+		if (owner === null) return "unhandled";
+		if (!acceptsPointer(this.getPointerPolicy(owner), event)) return "filtered";
+		if (this.pointerRegionsWidth !== this.terminal.columns || this.pointerRegionsHeight !== this.terminal.rows) {
+			if (owner.inputLayer?.directPointer === true) return this.inputAuthority.dispatchPointer(event);
+			return "filtered";
+		}
+
+		const region = this.findPointerRegion(owner, event.column, event.row);
+		if (region === undefined) {
+			if (owner.inputLayer?.directPointer === true) return this.inputAuthority.dispatchPointer(event);
+			return "filtered";
+		}
+		const intent = this.toPointerIntent(event, region);
+		if (intent === undefined) return "filtered";
+		region.handlePointer(intent);
+		return "delivered";
+	}
+
+	private findPointerRegion(owner: Component, column: number, row: number): PublishedPointerRegion | undefined {
+		for (let index = this.pointerRegions.length - 1; index >= 0; index -= 1) {
+			const region = this.pointerRegions[index];
+			if (
+				region === undefined ||
+				region.owner !== owner ||
+				column < region.column ||
+				row < region.row ||
+				column >= region.column + region.width ||
+				row >= region.row + region.height
+			) {
+				continue;
+			}
+			if (this.isPointerCovered(region.owner, column, row)) return undefined;
+			return region;
+		}
+		return undefined;
+	}
+
+	private isPointerCovered(owner: Component, column: number, row: number): boolean {
+		for (let index = this.pointerCoverage.length - 1; index >= 0; index -= 1) {
+			const coverage = this.pointerCoverage[index];
+			if (
+				coverage === undefined ||
+				coverage.owner === owner ||
+				column < coverage.column ||
+				row < coverage.row ||
+				column >= coverage.column + coverage.width ||
+				row >= coverage.row + coverage.height
+			) {
+				continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	private toPointerIntent(event: TuiPointerInputEvent, region: PublishedPointerRegion): PointerIntent | undefined {
+		const column = event.column - region.column;
+		const row = event.row - region.row;
+		if (event.action === "wheel") return { kind: "scroll", column, row, delta: event.delta };
+		if (event.action === "move") return { kind: "hover", column, row };
+		if (event.action !== "press") return undefined;
+		if (event.button === 0) return { kind: "activate", column, row };
+		if (event.button === 2) return { kind: "dismiss", column, row };
+		return undefined;
+	}
+
 	override invalidate(): void {
 		super.invalidate();
 		for (const overlay of this.overlayStack) overlay.component.invalidate?.();
@@ -696,17 +930,30 @@ export class TUI extends Container {
 	start(): void {
 		if (this.lifecycle === "disposed") throw new TuiDisposedError();
 		if (this.lifecycle === "running") return;
-		this.terminal.start(
-			(data) => this.handleInput(data),
-			() => this.requestRender(),
-		);
-		this.lifecycle = "running";
-		this.terminal.hideCursor();
-		if (this.terminalColorSchemeNotificationsEnabled) {
-			this.terminal.write("\x1b[?2031h");
+		try {
+			this.terminal.start(
+				(data) => this.handleInput(data),
+				() => this.requestRender(),
+			);
+			this.lifecycle = "running";
+			this.terminal.hideCursor();
+			this.syncPointerTracking();
+			if (this.terminalColorSchemeNotificationsEnabled) {
+				this.terminal.write("\x1b[?2031h");
+			}
+			this.queryCellSize();
+			this.requestRender();
+		} catch (error: unknown) {
+			this.lifecycle = "paused";
+			const failures: unknown[] = [error];
+			this.restorePointerTracking(failures);
+			try {
+				this.terminal.stop();
+			} catch (stopError: unknown) {
+				collectFailure(failures, stopError);
+			}
+			reportLifecycleFailures(failures, "one or more TUI start operations failed");
 		}
-		this.queryCellSize();
-		this.requestRender();
 	}
 
 	addInputListener(listener: InputListener): () => void {
@@ -753,6 +1000,7 @@ export class TUI extends Container {
 		this.lifecycle = "paused";
 		const failures: unknown[] = [];
 		this.cancelScheduledRender();
+		this.clearPointerRegions();
 		this.cancelPendingTerminalQueries(failures);
 		this.restoreTerminal(failures);
 		this.resetRenderState();
@@ -771,6 +1019,7 @@ export class TUI extends Container {
 		const focused = this.inputAuthority.owner;
 		if (isFocusable(focused)) focused.focused = false;
 		this.inputAuthority.setOwner(null);
+		this.clearPointerRegions();
 		this.clearOverlayFocusRestore();
 
 		const mounted = [...this.children, ...this.overlayStack.map((entry) => entry.component)];
@@ -809,6 +1058,7 @@ export class TUI extends Container {
 	}
 
 	private restoreTerminal(failures: unknown[]): void {
+		this.restorePointerTracking(failures);
 		if (this.terminalColorSchemeNotificationsEnabled) {
 			try {
 				this.terminal.write("\x1b[?2031l");
@@ -863,6 +1113,7 @@ export class TUI extends Container {
 		this.hardwareCursorRow = 0;
 		this.maxLinesRendered = 0;
 		this.previousViewportTop = 0;
+		this.clearPointerRegions();
 	}
 
 	requestRender(force = false): void {
@@ -980,8 +1231,20 @@ export class TUI extends Container {
 			}
 		}
 
-		// The authority decodes once and delivers to exactly one focused owner.
-		if (this.inputAuthority.dispatch(data) === "delivered") {
+		if (data.startsWith("\x1b[<")) {
+			const pointer = decodePointerInput(data);
+			if (pointer === undefined) return;
+			if (this.routePointer(pointer) === "delivered") {
+				this.syncPointerTracking();
+				this.requestRender();
+			}
+			return;
+		}
+
+		// Keyboard input stays with the one focused authority; pointer reports
+		// have already been validated and resolved through rendered regions.
+		if (this.inputAuthority.dispatchKey(data) === "delivered") {
+			this.syncPointerTracking();
 			this.requestRender();
 		}
 	}
@@ -1173,12 +1436,25 @@ export class TUI extends Container {
 	}
 
 	/** Composite all overlays into content lines (sorted by focusOrder, higher = on top). */
-	private compositeOverlays(lines: string[], termWidth: number, termHeight: number): string[] {
-		if (this.overlayStack.length === 0) return lines;
+	private compositeOverlays(
+		lines: string[],
+		termWidth: number,
+		termHeight: number,
+		collector: RegionCollector,
+	): { lines: string[]; coverage: readonly PointerCoverage[] } {
+		if (this.overlayStack.length === 0) return { lines, coverage: [] };
 		const result = [...lines];
 
 		// Pre-render all visible overlays and calculate positions
-		const rendered: { overlayLines: string[]; row: number; col: number; w: number }[] = [];
+		const rendered: {
+			overlayLines: string[];
+			row: number;
+			col: number;
+			w: number;
+			owner: Component;
+			nonCapturing: boolean;
+			regions: readonly PublishedPointerRegion[];
+		}[] = [];
 		let minLinesNeeded = result.length;
 
 		const visibleEntries = this.overlayStack.filter((e) => this.isOverlayVisible(e));
@@ -1191,7 +1467,8 @@ export class TUI extends Container {
 			const { width, maxHeight } = this.resolveOverlayLayout(options, 0, termWidth, termHeight);
 
 			// Render component at calculated width
-			let overlayLines = component.render(width);
+			const overlayCollector = new RegionCollector();
+			let overlayLines = component.render(width, overlayCollector.context(component));
 
 			// Apply maxHeight if specified
 			if (maxHeight !== undefined && overlayLines.length > maxHeight) {
@@ -1201,7 +1478,15 @@ export class TUI extends Container {
 			// Get final row/col with actual overlay height
 			const { row, col } = this.resolveOverlayLayout(options, overlayLines.length, termWidth, termHeight);
 
-			rendered.push({ overlayLines, row, col, w: width });
+			rendered.push({
+				overlayLines,
+				row,
+				col,
+				w: width,
+				owner: component,
+				nonCapturing: options?.nonCapturing ?? false,
+				regions: overlayCollector.snapshot(),
+			});
 			minLinesNeeded = Math.max(minLinesNeeded, row + overlayLines.length);
 		}
 
@@ -1218,7 +1503,16 @@ export class TUI extends Container {
 		const viewportStart = Math.max(0, workingHeight - termHeight);
 
 		// Composite each overlay
-		for (const { overlayLines, row, col, w } of rendered) {
+		const coverage: PointerCoverage[] = [];
+		for (const { overlayLines, row, col, w, owner, nonCapturing, regions } of rendered) {
+			if (nonCapturing) {
+				coverage.push({ owner, column: col, row: viewportStart + row, width: w, height: overlayLines.length });
+			}
+			collector.append(
+				regions.filter((region) => region.row < overlayLines.length && region.column < w),
+				viewportStart + row,
+				col,
+			);
 			for (let i = 0; i < overlayLines.length; i++) {
 				const idx = viewportStart + row + i;
 				if (idx >= 0 && idx < result.length) {
@@ -1231,7 +1525,7 @@ export class TUI extends Container {
 			}
 		}
 
-		return result;
+		return { lines: result, coverage };
 	}
 
 	private static readonly SEGMENT_RESET = "\x1b[0m\x1b]8;;\x07";
@@ -1411,13 +1705,20 @@ export class TUI extends Container {
 			return targetScreenRow - currentScreenRow;
 		};
 
-		// Render all components to get new lines
-		let newLines = this.render(width);
+		// Regions and pixels are produced by one frame traversal. Pointer routing
+		// never guesses a component's layout after this point.
+		const regionCollector = new RegionCollector();
+		let newLines = this.renderFrame(width, regionCollector);
+		let pointerCoverage: readonly PointerCoverage[] = [];
 
 		// Composite overlays into the rendered lines (before differential compare)
 		if (this.overlayStack.length > 0) {
-			newLines = this.compositeOverlays(newLines, width, height);
+			const composite = this.compositeOverlays(newLines, width, height, regionCollector);
+			newLines = composite.lines;
+			pointerCoverage = composite.coverage;
 		}
+		this.publishPointerRegions(regionCollector.snapshot(), pointerCoverage, Math.max(0, newLines.length - height));
+		this.syncPointerTracking();
 
 		// Extract cursor position before applying line resets (marker must be found first)
 		const cursorPos = this.extractCursorPosition(newLines, height);

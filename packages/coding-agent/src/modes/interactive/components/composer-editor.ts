@@ -1,4 +1,11 @@
-import { truncateToWidth, visibleWidth, type EditorOptions, type EditorTheme, type TUI } from "@synthryn/sypi-tui";
+import {
+	truncateToWidth,
+	visibleWidth,
+	type EditorOptions,
+	type EditorTheme,
+	type RenderContext,
+	type TUI,
+} from "@synthryn/sypi-tui";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { CustomEditor } from "./custom-editor.ts";
 
@@ -42,8 +49,8 @@ export class ComposerEditor extends CustomEditor {
 		};
 	}
 
-	override render(width: number): string[] {
-		const lines = super.render(width);
+	override render(width: number, context?: RenderContext): string[] {
+		const lines = super.render(width, context);
 		const bottomRule = this.findBottomRule(lines);
 		if (bottomRule === -1) return lines;
 

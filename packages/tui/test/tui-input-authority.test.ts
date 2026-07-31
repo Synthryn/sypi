@@ -27,6 +27,7 @@ class EventComponent implements Component, Focusable {
 	constructor(pointerPolicy: PointerPolicy) {
 		this.inputLayer = {
 			pointerPolicy,
+			directPointer: true,
 			handleInput: (event) => this.events.push(event),
 		};
 	}
@@ -70,6 +71,7 @@ class SelectListAdapter implements Component, Focusable {
 		this.list.onSelect = (item) => this.selected.push(item.value);
 		this.inputLayer = {
 			pointerPolicy: "full",
+			directPointer: true,
 			handleInput: (event) => this.handleEvent(event),
 		};
 	}

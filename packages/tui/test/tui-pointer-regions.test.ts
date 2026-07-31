@@ -1,0 +1,213 @@
+import assert from "node:assert";
+import { describe, it } from "node:test";
+import type { AutocompleteProvider } from "../src/autocomplete.ts";
+import { Editor } from "../src/components/editor.ts";
+import { SelectList, type SelectItem } from "../src/components/select-list.ts";
+import { Text } from "../src/components/text.ts";
+import type { Terminal } from "../src/terminal.ts";
+import { Container, TUI } from "../src/tui.ts";
+import { defaultEditorTheme, defaultSelectListTheme } from "./test-themes.ts";
+
+const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
+const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
+const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
+
+class RecordingTerminal implements Terminal {
+	columns: number;
+	rows: number;
+	readonly kittyProtocolActive = false;
+	readonly writes: string[] = [];
+	private input: ((data: string) => void) | undefined;
+	private resizeHandler: (() => void) | undefined;
+
+	constructor(columns = 20, rows = 12) {
+		this.columns = columns;
+		this.rows = rows;
+	}
+
+	start(input: (data: string) => void, onResize: () => void): void {
+		this.input = input;
+		this.resizeHandler = onResize;
+	}
+
+	stop(): void {
+		this.input = undefined;
+		this.resizeHandler = undefined;
+	}
+
+	async drainInput(): Promise<void> {}
+
+	write(data: string): void {
+		this.writes.push(data);
+	}
+
+	moveBy(_lines: number): void {}
+	hideCursor(): void {}
+	showCursor(): void {}
+	clearLine(): void {}
+	clearFromCursor(): void {}
+	clearScreen(): void {}
+	setTitle(_title: string): void {}
+	setProgress(_active: boolean): void {}
+
+	sendInput(data: string): void {
+		this.input?.(data);
+	}
+
+	resize(columns: number, rows: number): void {
+		this.columns = columns;
+		this.rows = rows;
+		this.resizeHandler?.();
+	}
+}
+
+class CenteredPicker extends Container {
+	readonly list: SelectList;
+
+	constructor(items: SelectItem[]) {
+		super();
+		this.list = new SelectList(items, 5, defaultSelectListTheme);
+		this.addChild(this.list);
+	}
+
+	handleInput(data: string): void {
+		this.list.handleInput(data);
+	}
+}
+
+async function settleFrame(): Promise<void> {
+	await new Promise<void>((resolve) => process.nextTick(resolve));
+	await new Promise<void>((resolve) => setTimeout(resolve, 20));
+}
+
+function createList(onSelect: (value: string) => void): SelectList {
+	const list = new SelectList(
+		[
+			{ value: "first", label: "first" },
+			{ value: "second", label: "second" },
+			{ value: "disabled", label: "disabled", disabled: true },
+		],
+		3,
+		defaultSelectListTheme,
+	);
+	list.onSelect = (item) => onSelect(item.value);
+	return list;
+}
+
+describe("TUI rendered pointer regions", () => {
+	it("uses list keyboard, hover, wheel, activate, dismiss, and disabled paths identically at 20 columns", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const selected: string[] = [];
+		let cancels = 0;
+		const list = createList((value) => selected.push(value));
+		list.onCancel = () => {
+			cancels += 1;
+		};
+		tui.addChild(list);
+		tui.setFocus(list);
+		tui.start();
+		await settleFrame();
+
+		terminal.sendInput("\x1b[B");
+		terminal.sendInput("\r");
+		terminal.sendInput("\x1b[<32;1;3M");
+		terminal.sendInput("\x1b[<64;1;3M");
+		terminal.sendInput("\x1b[<0;1;2M");
+		terminal.sendInput("\x1b[<0;1;3M");
+		terminal.sendInput("\x1b[<2;1;1M");
+
+		assert.deepStrictEqual(selected, ["second", "second"]);
+		assert.strictEqual(cancels, 1);
+		tui.stop();
+	});
+
+	it("keeps pre-resize and covered frame regions inert until the next frame republishes them", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const selected: string[] = [];
+		const list = createList((value) => selected.push(value));
+		tui.addChild(list);
+		tui.setFocus(list);
+		tui.start();
+		await settleFrame();
+
+		terminal.resize(21, 12);
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(selected, []);
+		await settleFrame();
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(selected, ["first"]);
+
+		const cover = tui.showOverlay(new Text("cover", 0, 0), { col: 0, row: 0, width: 20, nonCapturing: true });
+		await settleFrame();
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(selected, ["first"]);
+		cover.hide();
+		await settleFrame();
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(selected, ["first", "first"]);
+		tui.stop();
+	});
+
+	it("uses click-only tracking for centered pickers and restores terminal tracking exactly once", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const selected: string[] = [];
+		const picker = new CenteredPicker([{ value: "first", label: "first" }]);
+		picker.list.onSelect = (item) => selected.push(item.value);
+		tui.showOverlay(picker);
+		tui.start();
+		await settleFrame();
+
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+		terminal.sendInput("\x1b[<64;1;6M");
+		terminal.sendInput("\x1b[<0;1;6M");
+		assert.deepStrictEqual(selected, ["first"]);
+		tui.stop();
+		tui.stop();
+		assert.strictEqual(terminal.writes.filter((write) => write === POINTER_TRACKING_OFF).length, 1);
+	});
+
+	it("routes slash-palette activation through published editor regions", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const editor = new Editor(tui, defaultEditorTheme);
+		const submitted: string[] = [];
+		const provider: AutocompleteProvider = {
+			getSuggestions: async () => ({
+				items: [
+					{
+						value: "help",
+						label: "help",
+						candidate: {
+							kind: "command",
+							id: "test:help",
+							displayLabel: "help",
+							invocationText: "help",
+							source: "test",
+						},
+					},
+				],
+				prefix: "/",
+			}),
+			applyCompletion: (lines, line, column, item) => {
+				const next = [...lines];
+				next[line] = item.value;
+				return { lines: next, cursorLine: line, cursorCol: column };
+			},
+		};
+		editor.onSubmit = (value) => submitted.push(value);
+		editor.setAutocompleteProvider(provider);
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		terminal.sendInput("/");
+		await settleFrame();
+
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
+		terminal.sendInput("\x1b[<0;1;4M");
+		assert.deepStrictEqual(submitted, ["/help"]);
+		tui.stop();
+	});
+});

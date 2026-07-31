@@ -34,6 +34,12 @@ export type TuiInputEvent = TuiKeyInputEvent | TuiPointerInputEvent;
 export interface TuiInputLayer {
 	readonly pointerPolicy: PointerPolicy;
 	readonly wantsKeyRelease?: boolean;
+	/**
+	 * Transitional opt-in for a component that predates rendered regions. TUI
+	 * surfaces should publish regions instead; raw pointer events stay isolated
+	 * from ordinary keyboard handlers either way.
+	 */
+	readonly directPointer?: boolean;
 	handleInput(event: TuiInputEvent): void;
 }
 
@@ -88,7 +94,7 @@ export function decodePointerInput(data: string): TuiPointerInputEvent | undefin
 	return { ...base, action: "press", button };
 }
 
-function acceptsPointer(policy: PointerPolicy, event: TuiPointerInputEvent): boolean {
+export function acceptsPointer(policy: PointerPolicy, event: TuiPointerInputEvent): boolean {
 	if (policy === "none") return false;
 	return policy === "full" || event.action === "press" || event.action === "release";
 }
@@ -105,18 +111,20 @@ export class InputAuthority<Owner extends TuiInputOwner> {
 		this.currentOwner = owner;
 	}
 
-	dispatch(data: string): InputDispatchResult {
+	/** Dispatch a previously decoded pointer report without parsing it again. */
+	dispatchPointer(event: TuiPointerInputEvent): InputDispatchResult {
 		const owner = this.currentOwner;
 		if (owner === null) return "unhandled";
+		const layer = owner.inputLayer;
+		if (layer === undefined || !acceptsPointer(layer.pointerPolicy, event)) return "filtered";
+		layer.handleInput(event);
+		return "delivered";
+	}
 
-		if (data.startsWith(SGR_POINTER_PREFIX)) {
-			const event = decodePointerInput(data);
-			if (event === undefined) return "filtered";
-			const layer = owner.inputLayer;
-			if (layer === undefined || !acceptsPointer(layer.pointerPolicy, event)) return "filtered";
-			layer.handleInput(event);
-			return "delivered";
-		}
+	/** Dispatch ordinary keyboard data. Pointer reports are never accepted here. */
+	dispatchKey(data: string): InputDispatchResult {
+		const owner = this.currentOwner;
+		if (owner === null) return "unhandled";
 
 		const layer = owner.inputLayer;
 		const wantsKeyRelease = layer?.wantsKeyRelease ?? owner.wantsKeyRelease ?? false;
@@ -130,5 +138,14 @@ export class InputAuthority<Owner extends TuiInputOwner> {
 			return "delivered";
 		}
 		return "unhandled";
+	}
+
+	dispatch(data: string): InputDispatchResult {
+		if (data.startsWith(SGR_POINTER_PREFIX)) {
+			const event = decodePointerInput(data);
+			if (event === undefined) return "filtered";
+			return this.dispatchPointer(event);
+		}
+		return this.dispatchKey(data);
 	}
 }

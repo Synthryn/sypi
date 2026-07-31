@@ -1,0 +1,47 @@
+/** Semantic pointer event delivered to one region from the rendered frame. */
+export type PointerIntent =
+	| {
+			readonly kind: "hover";
+			readonly column: number;
+			readonly row: number;
+		}
+	| {
+			readonly kind: "activate";
+			readonly column: number;
+			readonly row: number;
+		}
+	| {
+			readonly kind: "dismiss";
+			readonly column: number;
+			readonly row: number;
+		}
+	| {
+			readonly kind: "scroll";
+			readonly column: number;
+			readonly row: number;
+			readonly delta: -1 | 1;
+		};
+
+/** A hit-testable rectangle relative to its component's rendered output. */
+export interface RenderedRegion {
+	/** Stable within one component render. Used only for diagnostics. */
+	readonly id: string;
+	/** Zero-based component-local column. */
+	readonly column: number;
+	/** Zero-based component-local row. */
+	readonly row: number;
+	/** Number of terminal columns covered by this region. */
+	readonly width: number;
+	/** Number of terminal rows covered by this region. */
+	readonly height: number;
+	/** Receives a semantic intent after frame hit testing. */
+	handlePointer(intent: PointerIntent): void;
+}
+
+/** Render-time publisher. Context offsets are structural, never hand-counted input offsets. */
+export interface RenderContext {
+	/** Publish a region relative to this context's origin. */
+	publish(region: RenderedRegion): void;
+	/** Translate a child context by rendered rows and columns. */
+	offset(rows: number, columns?: number): RenderContext;
+}

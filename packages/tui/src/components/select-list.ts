@@ -1,4 +1,6 @@
 import { getKeybindings } from "../keybindings.ts";
+import type { TuiInputEvent, TuiInputLayer } from "../input-authority.ts";
+import type { PointerIntent, RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
 import { truncateToWidth, visibleWidth } from "../utils.ts";
 
@@ -13,6 +15,8 @@ export interface SelectItem {
 	value: string;
 	label: string;
 	description?: string;
+	/** A disabled item remains readable but never invokes selection. */
+	disabled?: boolean;
 }
 
 export interface SelectListTheme {
@@ -48,6 +52,7 @@ export class SelectList implements Component {
 	public onSelect?: (item: SelectItem) => void;
 	public onCancel?: () => void;
 	public onSelectionChange?: (item: SelectItem) => void;
+	readonly inputLayer: TuiInputLayer;
 
 	constructor(items: SelectItem[], maxVisible: number, theme: SelectListTheme, layout: SelectListLayoutOptions = {}) {
 		this.items = items;
@@ -55,6 +60,10 @@ export class SelectList implements Component {
 		this.maxVisible = maxVisible;
 		this.theme = theme;
 		this.layout = layout;
+		this.inputLayer = {
+			pointerPolicy: "full",
+			handleInput: (event) => this.handleTypedInput(event),
+		};
 	}
 
 	setFilter(filter: string): void {
@@ -71,7 +80,7 @@ export class SelectList implements Component {
 		// No cached state to invalidate currently
 	}
 
-	render(width: number): string[] {
+	render(width: number, context?: RenderContext): string[] {
 		const lines: string[] = [];
 
 		// If no items match filter, show message
@@ -97,6 +106,7 @@ export class SelectList implements Component {
 			const isSelected = i === this.selectedIndex;
 			const descriptionSingleLine = item.description ? normalizeToSingleLine(item.description) : undefined;
 			lines.push(this.renderItem(item, isSelected, width, descriptionSingleLine, primaryColumnWidth));
+			this.publishItemRegion(context, lines.length - 1, i, width);
 		}
 
 		// Add scroll indicators if needed
@@ -113,20 +123,15 @@ export class SelectList implements Component {
 		const kb = getKeybindings();
 		// Up arrow - wrap to bottom when at top
 		if (kb.matches(keyData, "tui.select.up")) {
-			this.selectedIndex = this.selectedIndex === 0 ? this.filteredItems.length - 1 : this.selectedIndex - 1;
-			this.notifySelectionChange();
+			this.moveSelection(-1);
 		}
 		// Down arrow - wrap to top when at bottom
 		else if (kb.matches(keyData, "tui.select.down")) {
-			this.selectedIndex = this.selectedIndex === this.filteredItems.length - 1 ? 0 : this.selectedIndex + 1;
-			this.notifySelectionChange();
+			this.moveSelection(1);
 		}
 		// Enter
 		else if (kb.matches(keyData, "tui.select.confirm")) {
-			const selectedItem = this.filteredItems[this.selectedIndex];
-			if (selectedItem && this.onSelect) {
-				this.onSelect(selectedItem);
-			}
+			this.activateSelection();
 		}
 		// Escape or Ctrl+C
 		else if (kb.matches(keyData, "tui.select.cancel")) {
@@ -134,6 +139,59 @@ export class SelectList implements Component {
 				this.onCancel();
 			}
 		}
+	}
+
+	private handleTypedInput(event: TuiInputEvent): void {
+		if (event.type === "key") this.handleInput(event.data);
+	}
+
+	private publishItemRegion(context: RenderContext | undefined, row: number, index: number, width: number): void {
+		if (context === undefined) return;
+		context.publish({
+			id: `select-item-${index}`,
+			column: 0,
+			row,
+			width: Math.max(1, width),
+			height: 1,
+			handlePointer: (intent) => this.handlePointerIntent(index, intent),
+		});
+	}
+
+	private handlePointerIntent(index: number, intent: PointerIntent): void {
+		switch (intent.kind) {
+			case "hover":
+				this.selectIndex(index);
+				return;
+			case "activate":
+				this.selectIndex(index);
+				this.activateSelection();
+				return;
+			case "dismiss":
+				this.onCancel?.();
+				return;
+			case "scroll":
+				this.moveSelection(intent.delta);
+				return;
+		}
+	}
+
+	private moveSelection(delta: -1 | 1): void {
+		if (this.filteredItems.length === 0) return;
+		const lastIndex = this.filteredItems.length - 1;
+		const next = this.selectedIndex + delta;
+		this.selectIndex(next < 0 ? lastIndex : next > lastIndex ? 0 : next);
+	}
+
+	private selectIndex(index: number): void {
+		const next = Math.max(0, Math.min(index, this.filteredItems.length - 1));
+		if (next === this.selectedIndex) return;
+		this.selectedIndex = next;
+		this.notifySelectionChange();
+	}
+
+	private activateSelection(): void {
+		const selectedItem = this.filteredItems[this.selectedIndex];
+		if (selectedItem && !selectedItem.disabled) this.onSelect?.(selectedItem);
 	}
 
 	private renderItem(
