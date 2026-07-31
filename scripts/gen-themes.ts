@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildLibrary } from "../extensions/sypi-theme/recipes.ts";
+import { themeGalleryCatalog } from "../extensions/sypi-theme/library.ts";
 import { themeSchema } from "../extensions/sypi-theme/schema.ts";
 
 const DOMAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "sypi-theme");
@@ -17,5 +18,7 @@ for (const theme of buildLibrary()) {
   writeFileSync(join(THEMES_DIR, `${theme.name}.json`), `${JSON.stringify(theme, null, 2)}\n`);
   console.log(`themes: wrote ${theme.name}`);
 }
+writeFileSync(join(DOMAIN, "gallery.json"), `${JSON.stringify(themeGalleryCatalog(), null, 2)}\n`);
+console.log("themes: wrote gallery.json");
 writeFileSync(join(DOMAIN, "theme.schema.json"), `${JSON.stringify(themeSchema(), null, 2)}\n`);
 console.log("themes: wrote theme.schema.json");

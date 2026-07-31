@@ -8,23 +8,135 @@
  * that only ever reproduces somewhere else.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stateDir } from "../../core/paths.ts";
-import type { ThemeDepth, ThemeFamily, ThemeSpec } from "./audit.ts";
+import type { ThemeAccessibility, ThemeDepth, ThemeFamily, ThemeSpec } from "./audit.ts";
 import libraryData from "./library.json" with { type: "json" };
+import { generatedThemeAccessibility, generatedThemeSpecs } from "./recipes.ts";
 import { type ThemeDocument, ThemeError, readTheme } from "./theme-file.ts";
 
 /** Where the bundled library lives inside this domain. */
 const BUNDLE = fileURLToPath(new URL(".", import.meta.url));
+const GALLERY_FILE = "gallery.json";
 
 /** The collection every theme - bundled, user-authored, or mirrored - lives in. */
 export const THEME_STATE_SUBDIR = "themes";
 
 export const DEFAULT_THEME: string = libraryData.default;
 
+const bundledThemes = libraryData.themes as unknown as ThemeSpec[];
+
+function familyBackgrounds(family: ThemeFamily): readonly [string, string] {
+  const base = bundledThemes.find(
+    (spec) => spec.name === (family === "dark" ? DEFAULT_THEME : `${DEFAULT_THEME}-light`),
+  );
+  if (base === undefined) throw new Error(`missing ${family} theme backgrounds`);
+  return base.backgrounds;
+}
+
+function generatedThemes(): ThemeSpec[] {
+  const accessibility = generatedThemeAccessibility();
+  return generatedThemeSpecs().map((spec) => ({
+    name: spec.name,
+    file: `themes/${spec.name}.json`,
+    family: spec.family,
+    depth: "truecolor",
+    backgrounds: familyBackgrounds(spec.family),
+    label: spec.label,
+    summary: spec.summary,
+    accessibility,
+  }));
+}
+
 export function libraryThemes(): ThemeSpec[] {
-  return libraryData.themes as unknown as ThemeSpec[];
+  return [...bundledThemes, ...generatedThemes()];
+}
+
+export interface ThemeGalleryCatalog {
+  readonly schemaVersion: 1;
+  readonly themes: readonly ThemeGalleryCatalogTheme[];
+  readonly previewFixtures: readonly ThemeGalleryPreviewFixture[];
+}
+
+export interface ThemeGalleryCatalogTheme {
+  readonly name: string;
+  readonly label: string;
+  readonly family: ThemeFamily;
+  readonly depth: "truecolor" | "256color" | "16color";
+  readonly pair: string | null;
+  readonly accessibility: ThemeAccessibility & { readonly backgrounds: readonly string[] };
+  readonly previewFixture: string;
+}
+
+export interface ThemeGalleryPreviewFixture {
+  readonly id: string;
+  readonly theme: string;
+  readonly viewport: { readonly columns: number; readonly rows: number };
+  readonly regions: readonly {
+    readonly id: string;
+    readonly role: string;
+    readonly kind: "foreground" | "background";
+  }[];
+}
+
+const GALLERY_ACCESSIBILITY: ThemeAccessibility = {
+  contrast: "audited contrast range",
+  colorVision: "audited signal separation",
+  nonColorCues: ["labels", "cursor", "diff markers"],
+};
+
+const GALLERY_REGIONS: ThemeGalleryPreviewFixture["regions"] = [
+  { id: "title", role: "mdHeading", kind: "foreground" },
+  { id: "selection", role: "selectedBg", kind: "background" },
+  { id: "success", role: "success", kind: "foreground" },
+  { id: "warning", role: "warning", kind: "foreground" },
+  { id: "error", role: "error", kind: "foreground" },
+  { id: "diff-added", role: "toolDiffAdded", kind: "foreground" },
+  { id: "diff-removed", role: "toolDiffRemoved", kind: "foreground" },
+];
+
+function galleryDepth(depth: ThemeDepth): ThemeGalleryCatalogTheme["depth"] {
+  if (depth === "truecolor") return "truecolor";
+  return depth === "palette" ? "256color" : "16color";
+}
+
+function galleryLabel(spec: ThemeSpec): string {
+  return spec.label ?? spec.name.replaceAll("-", " ");
+}
+
+function themePair(spec: ThemeSpec, names: ReadonlySet<string>): string | null {
+  const paired = spec.name.endsWith("-light")
+    ? spec.name.slice(0, -"-light".length)
+    : `${spec.name}-light`;
+  return names.has(paired) ? paired : null;
+}
+
+/** Catalog adjacent to mirrored themes; each shipped palette owns a preview fixture. */
+export function themeGalleryCatalog(): ThemeGalleryCatalog {
+  const specs = libraryThemes();
+  const names = new Set(specs.map((spec) => spec.name));
+  return {
+    schemaVersion: 1,
+    themes: specs.map((spec) => ({
+      name: spec.name,
+      label: galleryLabel(spec),
+      family: spec.family,
+      depth: galleryDepth(spec.depth),
+      pair: themePair(spec, names),
+      accessibility: {
+        backgrounds: spec.backgrounds,
+        ...(spec.accessibility ?? GALLERY_ACCESSIBILITY),
+      },
+      previewFixture: `${spec.name}-preview`,
+    })),
+    previewFixtures: specs.map((spec) => ({
+      id: `${spec.name}-preview`,
+      theme: spec.name,
+      viewport: { columns: 20, rows: 7 },
+      regions: GALLERY_REGIONS,
+    })),
+  };
 }
 
 export function bundledPath(spec: ThemeSpec): string {
@@ -38,6 +150,19 @@ export function themesStateDir(): string {
 export interface SeedResult {
   readonly written: string[];
   readonly failed: string[];
+}
+
+function galleryDestination(themesDir: string): string {
+  return join(themesDir, "..", GALLERY_FILE);
+}
+
+function copyIfDifferent(source: string, destination: string, overwrite: boolean): boolean {
+  const content = readFileSync(source, "utf8");
+  if (existsSync(destination) && (!overwrite || readFileSync(destination, "utf8") === content)) {
+    return false;
+  }
+  writeFileSync(destination, content);
+  return true;
 }
 
 /**
@@ -58,6 +183,11 @@ export function seedThemes(target: string = themesStateDir()): SeedResult {
     } catch {
       failed.push(spec.name);
     }
+  }
+  try {
+    copyIfDifferent(join(BUNDLE, GALLERY_FILE), galleryDestination(target), false);
+  } catch {
+    failed.push("gallery metadata");
   }
   return { written, failed };
 }
@@ -87,6 +217,12 @@ export function mirrorThemes(hostThemesDir: string, source: string = themesState
     } catch {
       // A theme that cannot be mirrored is reported by the load check, not here.
     }
+  }
+  try {
+    const catalog = join(dirname(source), GALLERY_FILE);
+    if (existsSync(catalog)) copyIfDifferent(catalog, galleryDestination(hostThemesDir), true);
+  } catch {
+    // Themes remain usable when optional gallery metadata cannot be mirrored.
   }
   return mirrored;
 }

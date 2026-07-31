@@ -33,6 +33,13 @@ export type ThemeDepth = "truecolor" | "palette" | "ansi16";
 
 export type ThemeFamily = "dark" | "light";
 
+/** Facts the gallery can show without reinterpreting a theme's colour values. */
+export interface ThemeAccessibility {
+  readonly contrast: string;
+  readonly colorVision: string;
+  readonly nonColorCues: readonly string[];
+}
+
 /** A shipped theme's declaration: what it is for, and what it promises. */
 export interface ThemeSpec {
   readonly name: string;
@@ -42,6 +49,10 @@ export interface ThemeSpec {
   /** The darkest and lightest terminal background this theme claims to work on. */
   readonly backgrounds: readonly [string, string];
   readonly summary: string;
+  /** Display name for catalog surfaces; absent only for pre-catalog themes. */
+  readonly label?: string;
+  /** Measured accessibility claims presented beside the palette. */
+  readonly accessibility?: ThemeAccessibility;
   /** Categories this theme is knowingly allowed to fail; `waiver` says why. */
   readonly waives?: readonly FindingCategory[];
   readonly waiver?: string;

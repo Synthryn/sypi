@@ -150,6 +150,87 @@ export const TRUECOLOR_RECIPES: readonly ThemeRecipe[] = [
   { name: "parchment", plan: LIGHT, chromaScale: 0.7 },
 ];
 
+/** Metadata carried with generated library recipes and surfaced by the gallery. */
+export interface GeneratedThemeSpec {
+  readonly name: string;
+  readonly label: string;
+  readonly family: "dark" | "light";
+  readonly summary: string;
+  readonly hueShift: number;
+  readonly chromaScale: number;
+}
+
+const GENERATED_BATCH: ReadonlyArray<
+  readonly [slug: string, label: string, hueShift: number, chromaScale: number]
+> = [
+  ["axis", "Axis", -120, 0.8],
+  ["boreal", "Boreal", -120, 0.85],
+  ["cinder", "Cinder", -120, 0.9],
+  ["drift", "Drift", -120, 0.95],
+  ["emberline", "Emberline", -120, 1],
+  ["fathom", "Fathom", -90, 0.45],
+  ["grove", "Grove", -90, 0.55],
+  ["halcyon", "Halcyon", -90, 0.65],
+  ["ion", "Ion", -90, 0.75],
+  ["juniper", "Juniper", -90, 0.85],
+  ["keystone", "Keystone", -90, 0.95],
+  ["lumen", "Lumen", -75, 0.65],
+  ["meridian", "Meridian", -75, 0.75],
+  ["northstar", "Northstar", -75, 0.85],
+  ["ochre", "Ochre", -75, 0.95],
+  ["prairie", "Prairie", -60, 0.8],
+  ["quartz", "Quartz", -45, 0.55],
+  ["ripple", "Ripple", -45, 0.65],
+  ["solstice", "Solstice", -45, 0.75],
+  ["tide", "Tide", 0, 0.45],
+  ["upland", "Upland", 15, 0.5],
+  ["verge", "Verge", 45, 0.95],
+  ["wayfinder", "Wayfinder", 60, 0.45],
+  ["zenith", "Zenith", 75, 0.6],
+];
+
+const GENERATED_ACCESSIBILITY = {
+  contrast: "audited contrast range",
+  colorVision: "audited signal separation",
+  nonColorCues: ["labels", "cursor", "diff markers"],
+} as const;
+
+/** Forty-eight owned palettes, built as dark/light pairs from measured recipes. */
+export function generatedThemeSpecs(): readonly GeneratedThemeSpec[] {
+  return GENERATED_BATCH.flatMap(([slug, label, hueShift, chromaScale]) => [
+    {
+      name: `sypi-${slug}`,
+      label: `SyPi ${label}`,
+      family: "dark" as const,
+      summary: `SyPi ${label} dark, measured for terminal work`,
+      hueShift,
+      chromaScale,
+    },
+    {
+      name: `sypi-${slug}-light`,
+      label: `SyPi ${label} Light`,
+      family: "light" as const,
+      summary: `SyPi ${label} light, measured for terminal work`,
+      hueShift,
+      chromaScale,
+    },
+  ]);
+}
+
+/** Accessibility facts are generated beside every owned palette, never inferred by UI. */
+export function generatedThemeAccessibility(): typeof GENERATED_ACCESSIBILITY {
+  return GENERATED_ACCESSIBILITY;
+}
+
+function generatedRecipes(): ThemeRecipe[] {
+  return generatedThemeSpecs().map((spec) => ({
+    name: spec.name,
+    plan: spec.family === "dark" ? DARK : LIGHT,
+    hueShift: spec.hueShift,
+    chromaScale: spec.chromaScale,
+  }));
+}
+
 /** Truecolour themes that also ship a palette-index twin, and the twin's name. */
 export const QUANTIZED_TWINS: ReadonlyArray<readonly [source: string, name: string]> = [
   ["synthryn", "synthryn-256"],
@@ -285,6 +366,7 @@ function ansiTheme(name: string, slots: Record<Stop, number>): ThemeJson {
 export function buildLibrary(): ThemeJson[] {
   const built = new Map<string, ThemeJson>();
   for (const recipe of TRUECOLOR_RECIPES) built.set(recipe.name, deriveTheme(recipe));
+  for (const recipe of generatedRecipes()) built.set(recipe.name, deriveTheme(recipe));
   for (const [source, name] of QUANTIZED_TWINS) {
     const base = built.get(source);
     if (base === undefined) throw new Error(`quantized twin has no source theme: ${source}`);

@@ -29,6 +29,7 @@ import {
   mirrorThemes,
   seedThemes,
   selectTheme,
+  themeGalleryCatalog,
 } from "./library.ts";
 import { colorLiteralFindings, scanSource } from "./literals.ts";
 import { buildLibrary, solveSuccessHueShift } from "./recipes.ts";
@@ -50,6 +51,10 @@ const ANY_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "sypi-theme-"));
+}
+
+function tempThemesDir(): string {
+  return join(tempDir(), "themes");
 }
 
 describe("shipped library", () => {
@@ -87,6 +92,35 @@ describe("shipped library", () => {
   it("every theme passes contrast, separation and depth against its own declaration", () => {
     const findings = specs().flatMap((spec) => auditTheme(readTheme(bundledPath(spec)), spec));
     expect(describeFindings(findings)).toBe("");
+  });
+
+  it("ships forty-eight owned palettes as measured dark and light pairs", () => {
+    const owned = specs().filter((spec) => spec.name.startsWith("sypi-"));
+    expect(owned).toHaveLength(48);
+    expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(24);
+    expect(owned.filter((spec) => spec.family === "light")).toHaveLength(24);
+    for (const spec of owned) {
+      expect(spec.depth, spec.name).toBe("truecolor");
+      expect(spec.accessibility, spec.name).toBeDefined();
+      expect(spec.label, spec.name).toMatch(/^SyPi /u);
+    }
+  });
+
+  it("generates gallery metadata and a snapshot fixture for every shipped theme", () => {
+    const catalog = themeGalleryCatalog();
+    const onDisk: unknown = JSON.parse(readFileSync(join(DOMAIN, "gallery.json"), "utf8"));
+    expect(onDisk).toEqual(catalog);
+    expect(catalog.themes).toHaveLength(specs().length);
+    expect(catalog.previewFixtures).toHaveLength(specs().length);
+    expect(new Set(catalog.themes.map((entry) => entry.name)).size).toBe(specs().length);
+    for (const entry of catalog.themes) {
+      expect(entry.accessibility.backgrounds).toHaveLength(2);
+      expect(entry.accessibility.contrast).toContain("audited");
+      expect(entry.accessibility.colorVision).toContain("audited");
+      expect(catalog.previewFixtures.some((fixture) => fixture.id === entry.previewFixture)).toBe(
+        true,
+      );
+    }
   });
 
   it("records a stated reason for every waived check rather than hiding it", () => {
@@ -305,7 +339,7 @@ describe("colour literals stay out of components", () => {
 
 describe("seeding and the on-disk collection", () => {
   it("seeds write-if-absent, is idempotent, and never clobbers a hand edit", () => {
-    const dir = tempDir();
+    const dir = tempThemesDir();
     const first = seedThemes(dir);
     expect(first.written).toEqual(specs().map((spec) => spec.name));
     expect(first.failed).toEqual([]);
@@ -317,9 +351,18 @@ describe("seeding and the on-disk collection", () => {
     expect(readFileSync(edited, "utf8")).toBe('{"name":"synthryn","colors":{}}');
   });
 
+  it("seeds gallery metadata beside themes and mirrors it beside host themes", () => {
+    const source = tempThemesDir();
+    const mirror = tempThemesDir();
+    seedThemes(source);
+    expect(readFileSync(join(source, "..", "gallery.json"), "utf8")).toContain("sypi-axis");
+    mirrorThemes(mirror, source);
+    expect(readFileSync(join(mirror, "..", "gallery.json"), "utf8")).toContain("sypi-axis");
+  });
+
   it("mirrors into the host directory and overwrites a direct edit to the mirror", () => {
-    const source = tempDir();
-    const mirror = tempDir();
+    const source = tempThemesDir();
+    const mirror = tempThemesDir();
     seedThemes(source);
     mirrorThemes(mirror, source);
     const mirrored = join(mirror, "slate.json");
@@ -330,7 +373,7 @@ describe("seeding and the on-disk collection", () => {
   });
 
   it("names a broken theme with its reason rather than skipping it", () => {
-    const dir = tempDir();
+    const dir = tempThemesDir();
     seedThemes(dir);
     writeFileSync(join(dir, "wrecked.json"), '{"name":"wrecked","colors":{"accent":"#fff"}}');
     const { loaded, broken } = loadCollection(dir);

@@ -188,6 +188,8 @@ export interface ThemeRecipe {
   readonly plan: LightnessPlan;
   /** Multiplies every stop's chroma; below 1 the palette reads quieter. */
   readonly chromaScale?: number;
+  /** Rotates every semantic stop together, retaining their measured spacing. */
+  readonly hueShift?: number;
 }
 
 /** A colour as a theme file states it: hex, palette index, or terminal default. */
@@ -204,11 +206,11 @@ export interface ThemeJson {
 /** Where an authored theme points for completion and validation. */
 export const SCHEMA_REF = "../theme.schema.json";
 
-function stopHex(stop: Stop, lightness: number, chromaScale: number): string {
+function stopHex(stop: Stop, lightness: number, chromaScale: number, hueShift: number): string {
   const recipe = STOP_RECIPES[stop];
   const { hue, chroma } = brandLch(recipe.anchor);
   const cap = (recipe.chroma ?? chroma) * chromaScale;
-  return toHex(fromLch(lightness, cap, hue + (recipe.hueShift ?? 0)));
+  return toHex(fromLch(lightness, cap, hue + (recipe.hueShift ?? 0) + hueShift));
 }
 
 /** Hue and chroma a stop inherits from the brand, before a plan sets lightness. */
@@ -225,10 +227,9 @@ export function stopChroma(stop: Stop): number {
 /** Every stop of a recipe, resolved to hex. */
 export function derivePalette(recipe: ThemeRecipe): Record<Stop, string> {
   const scale = recipe.chromaScale ?? 1;
+  const hueShift = recipe.hueShift ?? 0;
   const palette: Partial<Record<Stop, string>> = {};
-  for (const stop of STOPS) {
-    palette[stop] = stopHex(stop, recipe.plan.stops[stop], scale);
-  }
+  for (const stop of STOPS) palette[stop] = stopHex(stop, recipe.plan.stops[stop], scale, hueShift);
   return palette as Record<Stop, string>;
 }
 
@@ -240,15 +241,16 @@ export function deriveTheme(recipe: ThemeRecipe): ThemeJson {
     colors[role] = ROLE_STOPS[role];
   }
   const scale = recipe.chromaScale ?? 1;
+  const hueShift = recipe.hueShift ?? 0;
   return {
     $schema: SCHEMA_REF,
     name: recipe.name,
     vars: palette,
     colors,
     export: {
-      pageBg: stopHex("surfaceBase", recipe.plan.export.pageBg, scale),
-      cardBg: stopHex("surfaceBase", recipe.plan.export.cardBg, scale),
-      infoBg: stopHex("surfacePending", recipe.plan.export.infoBg, scale),
+      pageBg: stopHex("surfaceBase", recipe.plan.export.pageBg, scale, hueShift),
+      cardBg: stopHex("surfaceBase", recipe.plan.export.cardBg, scale, hueShift),
+      infoBg: stopHex("surfacePending", recipe.plan.export.infoBg, scale, hueShift),
     },
   };
 }
