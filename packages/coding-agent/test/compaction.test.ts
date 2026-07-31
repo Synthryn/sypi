@@ -13,6 +13,7 @@ import {
 	findCutPoint,
 	getLastAssistantUsage,
 	prepareCompaction,
+	PROTECTED_RECENT_TOKENS,
 	shouldCompact,
 } from "../src/core/compaction/index.ts";
 import {
@@ -295,6 +296,36 @@ describe("shouldCompact", () => {
 });
 
 describe("findCutPoint", () => {
+	it("keeps fresh tool output inside the protected context zone", () => {
+		const freshOutput = "fresh tool output ".repeat(10_000);
+		const entries: SessionEntry[] = [
+			createMessageEntry(createUserMessage("old request ".repeat(20_000))),
+			createMessageEntry(createAssistantMessage("old response ".repeat(20_000))),
+			createMessageEntry(createUserMessage("current request")),
+			createMessageEntry({
+				role: "toolResult",
+				toolCallId: "fresh-tool-call",
+				toolName: "bash",
+				content: [{ type: "text", text: freshOutput }],
+				timestamp: Date.now(),
+			}),
+			createMessageEntry(createAssistantMessage("current response ".repeat(20_000))),
+		];
+
+		const preparation = prepareCompaction(entries, {
+			enabled: true,
+			reserveTokens: 1,
+			keepRecentTokens: 1,
+		});
+
+		expect(PROTECTED_RECENT_TOKENS).toBe(40_000);
+		expect(preparation?.messagesToSummarize).toEqual([
+			(entries[0] as SessionMessageEntry).message,
+			(entries[1] as SessionMessageEntry).message,
+		]);
+		expect(preparation?.firstKeptEntryId).toBe(entries[2]?.id);
+	});
+
 	it("should find cut point based on actual token differences", () => {
 		// Create entries with cumulative token counts
 		const entries: SessionEntry[] = [];

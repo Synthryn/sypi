@@ -129,6 +129,9 @@ export interface CompactionSettings {
 	keepRecentTokens: number;
 }
 
+/** Fresh context never enters a compaction summary, regardless of user setting. */
+export const PROTECTED_RECENT_TOKENS = 40_000;
+
 export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
 	enabled: true,
 	reserveTokens: 16384,
@@ -375,6 +378,26 @@ export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, 
 	return -1;
 }
 
+/** First turn needed to retain the newest protected tool/custom output. */
+function protectedContextStartIndex(entries: SessionEntry[], startIndex: number, endIndex: number): number | undefined {
+	let protectedTokens = 0;
+	let protectedStart: number | undefined;
+	for (let i = endIndex - 1; i >= startIndex; i--) {
+		const entry = entries[i];
+		const messages = sessionEntryToContextMessages(entry);
+		const protectedMessage = messages.some(
+			(message) => message.role === "toolResult" || (message.role === "custom" && message.customType === "sypi.plan"),
+		);
+		if (!protectedMessage) continue;
+		protectedTokens += messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+		const turnStart = findTurnStartIndex(entries, i, startIndex);
+		protectedStart = turnStart >= startIndex ? turnStart : i;
+		if (protectedTokens < PROTECTED_RECENT_TOKENS) continue;
+		return protectedStart;
+	}
+	return protectedStart;
+}
+
 export interface CutPointResult {
 	/** Index of first entry to keep */
 	firstKeptEntryIndex: number;
@@ -452,6 +475,10 @@ export function findCutPoint(
 	const cutEntry = entries[cutIndex];
 	const startsTurn = isTurnStartEntry(cutEntry);
 	const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
+	const protectedStart = protectedContextStartIndex(entries, startIndex, endIndex);
+	if (protectedStart !== undefined && protectedStart < cutIndex) {
+		return { firstKeptEntryIndex: protectedStart, turnStartIndex: -1, isSplitTurn: false };
+	}
 
 	return {
 		firstKeptEntryIndex: cutIndex,
