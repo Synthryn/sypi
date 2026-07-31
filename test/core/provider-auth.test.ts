@@ -310,6 +310,19 @@ describe("core/provider-auth", () => {
     expect(seen[0]?.headers.get("x-example-platform")).toBe("example_cli");
   });
 
+  it("preserves Request headers while adding declared identity", async () => {
+    const seen: SeenRequest[] = [];
+    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    await wrapped(
+      new Request("https://auth.example.test/token", {
+        headers: { Authorization: "Bearer flow-token" },
+      }),
+    );
+    expect(seen[0]?.headers.get("authorization")).toBe("Bearer flow-token");
+    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    expect(seen[0]?.headers.get("x-example-platform")).toBe("example_cli");
+  });
+
   it("inventories every registered provider by id", () => {
     registerProviderAuth(DEVICE_SPEC);
     registerProviderAuth({ ...DEVICE_SPEC, provider: "another", name: "Another" });
