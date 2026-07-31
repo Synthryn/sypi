@@ -1,5 +1,5 @@
 /**
- * upstream-watch state (L12): one singleton pointer at
+ * upstream-watch state: one singleton pointer at
  * `<sypi>/upstream-watch.json` (last-reviewed version + re-derived slug),
  * and one resource-collection file per version at
  * `<sypi>/upstream-watch/<version>.json` holding that version's decision

@@ -1,5 +1,5 @@
 /**
- * identity-drift state (L12): one singleton at `<sypi>/identity-drift.json`
+ * identity-drift state: one singleton at `<sypi>/identity-drift.json`
  * holding when the check last ran, what it found, and the cadence a scheduled
  * run uses. The recorded observations themselves are not here — they belong to
  * the repository, not to one machine.

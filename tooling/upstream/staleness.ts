@@ -1,5 +1,5 @@
 /**
- * Mechanical backstop for P2: the scheduler's single-runner lock self-heals,
+ * The scheduler's single-runner lock self-heals,
  * but a stopped cron can still go unnoticed for a while. Compare `now` against
  * the singleton's `lastReviewedAt`; overdue past the threshold surfaces one
  * `warning` banner. Unchanged is silent.

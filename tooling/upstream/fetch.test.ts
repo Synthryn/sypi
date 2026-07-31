@@ -1,6 +1,6 @@
 /**
  * `fetchLiveChangelog`/`loadChangelog` are exercised against a stubbed global
- * `fetch` — no real network, per L20. `readVendoredChangelog` reads this
+ * `fetch` — no real network. `readVendoredChangelog` reads this
  * checkout's actual vendored copy, which the repo always carries.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";

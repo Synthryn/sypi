@@ -1,6 +1,6 @@
 # tooling/upstream
 
-The standing upstream-changelog watch (private law P2). A weekly review reads
+The standing upstream-changelog watch. A weekly review reads
 every upstream release since the last recorded one, sweeps its bullets into
 `provider` / `oauth` / `protocol` / `security` (an unexplained dependency bump
 counts as `security` until checked), and rolls everything else up as one
@@ -24,7 +24,7 @@ triaged bullet with no matching row stays on that list until someone decides.
   re-vendor) when offline.
 - `state.ts` holds the singleton pointer (`<sypi>/upstream-watch.json`) and
   the per-version decision-row files (`<sypi>/upstream-watch/<version>.json`),
-  per L12.
+  using the shared state layout.
 - `staleness.ts` is the mechanical backstop: a pure decision plus a thin
   runner a `session_start` hook can call, warning once past 10 days since the
   last recorded review.
