@@ -61,8 +61,12 @@ function reconcileOldRosterSeeds(): string[] {
   for (const [oldId, { to, body }] of Object.entries(RENAMED_ROLE_SEEDS)) {
     const oldPath = join(rosterDir(), `${oldId}.md`);
     if (!existsSync(oldPath)) continue;
-    if (readFileSync(oldPath, "utf8") === body) unlinkSync(oldPath);
-    else notices.push(`subagents: kept your edited ${oldId}.md (role renamed to ${to}.md).`);
+    try {
+      if (readFileSync(oldPath, "utf8") === body) unlinkSync(oldPath);
+      else notices.push(`subagents: kept your edited ${oldId}.md (role renamed to ${to}.md).`);
+    } catch {
+      notices.push(`subagents: kept unreadable ${oldId}.md (role renamed to ${to}.md).`);
+    }
   }
   return notices;
 }
@@ -117,7 +121,16 @@ export function seedRoster(): string[] {
       dirty = true;
       continue;
     }
-    const fileHash = sha256(readFileSync(dst, "utf8"));
+    let fileHash: string;
+    try {
+      fileHash = sha256(readFileSync(dst, "utf8"));
+    } catch {
+      // A directory, broken link, or unreadable file is user-owned state. Do
+      // not replace it merely because it occupies a seeded filename.
+      hashes[key] = SEED_EDITED;
+      dirty = true;
+      continue;
+    }
     const recorded = hashes[key];
     if (recorded !== undefined) {
       // A hand-edited file is anchored forever — never clobber a custom edit.

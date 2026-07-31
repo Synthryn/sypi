@@ -1646,6 +1646,18 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     expect(readFileSync(path, "utf8")).toBe(sentinel);
   });
 
+  it("keeps an unreadable roster entry rather than crashing or replacing it", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    rmSync(path);
+    mkdirSync(path);
+
+    expect(() => seedRoster()).not.toThrow();
+    expect(lstatSync(path).isDirectory()).toBe(true);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
   it("is idempotent across two session_start emissions — no change, no error", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
