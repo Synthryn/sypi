@@ -22,16 +22,17 @@ import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 
 // mtime-keyed read cache, shared by readProfile here and loadRuleset in perm-client.
 
-/** One cache slot: the parsed value and its mtime + size identity. */
+/** One cache slot: the parsed value and its file identity. */
 export interface MtimeEntry<V> {
   mtimeMs: number;
+  ctimeMs?: number;
   size: number;
   value: V;
 }
 
 /**
  * Read + parse a file through an mtime-keyed cache; `parse` runs only when
- * (mtime, size) changed. A stat/read/parse failure drops the entry and
+ * (mtime, ctime, size) changed. A stat/read/parse failure drops the entry and
  * passes its error to `fallback`.
  */
 export function readFileMtimeCached<V>(
@@ -41,17 +42,24 @@ export function readFileMtimeCached<V>(
   fallback: (error: unknown) => V,
 ): V {
   let mtimeMs: number;
+  let ctimeMs: number;
   let size: number;
   try {
     const stat = statSync(path);
     mtimeMs = stat.mtimeMs;
+    ctimeMs = stat.ctimeMs;
     size = stat.size;
   } catch (error) {
     cache.delete(path);
     return fallback(error);
   }
   const hit = cache.get(path);
-  if (hit !== undefined && hit.mtimeMs === mtimeMs && hit.size === size) {
+  if (
+    hit !== undefined &&
+    hit.mtimeMs === mtimeMs &&
+    hit.ctimeMs === ctimeMs &&
+    hit.size === size
+  ) {
     return hit.value;
   }
   let value: V;
@@ -61,7 +69,7 @@ export function readFileMtimeCached<V>(
     cache.delete(path);
     return fallback(error);
   }
-  cache.set(path, { mtimeMs, size, value });
+  cache.set(path, { mtimeMs, ctimeMs, size, value });
   return value;
 }
 
