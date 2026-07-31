@@ -15,6 +15,8 @@ export interface NativeSelectionStatus {
 	readonly layer: string;
 }
 
+export type NativeSelectionStatusProvider = () => readonly NativeSelectionStatus[];
+
 function nativeSelectionStatusText(reports: readonly NativeSelectionStatus[]): string | undefined {
 	const fallbacks = reports
 		.filter((report) => report.layer !== "native")
@@ -131,9 +133,10 @@ export class FooterDataProvider {
 	private refreshPending = false;
 	private disposed = false;
 
-	constructor(cwd: string) {
+	constructor(cwd: string, getNativeSelectionStatuses?: NativeSelectionStatusProvider) {
 		this.cwd = cwd;
 		this.gitPaths = findGitPaths(cwd);
+		this.setNativeSelectionStatuses(getNativeSelectionStatuses?.() ?? []);
 		this.setupGitWatcher();
 	}
 

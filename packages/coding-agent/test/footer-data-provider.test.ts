@@ -357,4 +357,18 @@ describe("FooterDataProvider core statuses", () => {
 			provider.dispose();
 		}
 	});
+
+	it("reads settled native selections from the host callback during construction", () => {
+		const getNativeSelectionStatuses = vi.fn(() => [
+			{ id: "sqlite", layer: "native" },
+			{ id: "sqlite-vec", layer: "pure-js" },
+		]);
+		const provider = new FooterDataProvider(tmpdir(), getNativeSelectionStatuses);
+		try {
+			expect(getNativeSelectionStatuses).toHaveBeenCalledOnce();
+			expect(provider.getCoreStatuses()).toEqual(new Map([["native", "sqlite-vec: fallback pure-js"]]));
+		} finally {
+			provider.dispose();
+		}
+	});
 });

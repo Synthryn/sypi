@@ -35,6 +35,7 @@ import {
 	createAgentSessionServices,
 } from "./core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
+import type { NativeSelectionStatusProvider } from "./core/footer-data-provider.ts";
 import { exportFromFile } from "./core/export-html/index.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
 import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dispatcher.ts";
@@ -562,6 +563,7 @@ async function promptForMissingSessionCwd(
 
 export interface MainOptions {
 	extensionFactories?: InlineExtension[];
+	getNativeSelectionStatuses?: NativeSelectionStatusProvider;
 }
 
 export async function main(args: string[], options?: MainOptions) {
@@ -950,6 +952,7 @@ export async function main(args: string[], options?: MainOptions) {
 	} else if (appMode === "interactive") {
 		const interactiveMode = new InteractiveMode(runtime, {
 			migratedProviders,
+			getNativeSelectionStatuses: options?.getNativeSelectionStatuses,
 			modelFallbackMessage,
 			autoTrustOnReloadCwd,
 			initialMessage,
