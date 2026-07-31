@@ -29,6 +29,18 @@ export { Text } from "./components/text.ts";
 export { TruncatedText } from "./components/truncated-text.ts";
 // Editor component interface (for custom editors)
 export type { EditorComponent } from "./editor-component.ts";
+// Focused input authority
+export {
+	decodePointerInput,
+	InputAuthority,
+	type InputDispatchResult,
+	type PointerPolicy,
+	type TuiInputEvent,
+	type TuiInputLayer,
+	type TuiInputOwner,
+	type TuiKeyInputEvent,
+	type TuiPointerInputEvent,
+} from "./input-authority.ts";
 // Fuzzy matching
 export { type FuzzyMatch, fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
 // Keybindings

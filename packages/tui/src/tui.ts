@@ -6,7 +6,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
-import { isKeyRelease, matchesKey } from "./keys.ts";
+import { InputAuthority, type TuiInputLayer } from "./input-authority.ts";
+import { matchesKey } from "./keys.ts";
 import type { Terminal } from "./terminal.ts";
 import {
 	isOsc11BackgroundColorResponse,
@@ -73,6 +74,9 @@ export interface Component {
 	 * Optional handler for keyboard input when component has focus
 	 */
 	handleInput?(data: string): void;
+
+	/** Typed keyboard and pointer adapter used when this component owns focus. */
+	readonly inputLayer?: TuiInputLayer;
 
 	/**
 	 * If true, component receives key release events (Kitty protocol).
@@ -298,7 +302,7 @@ export class TUI extends Container {
 	private previousKittyImageIds = new Set<number>();
 	private previousWidth = 0;
 	private previousHeight = 0;
-	private focusedComponent: Component | null = null;
+	private readonly inputAuthority = new InputAuthority<Component>();
 	private inputListeners = new Set<InputListener>();
 
 	/** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
@@ -376,7 +380,7 @@ export class TUI extends Container {
 		component: Component | null;
 		overlayFocusRestore: OverlayFocusRestorePolicy;
 	}): void {
-		const previousFocus = this.focusedComponent;
+		const previousFocus = this.inputAuthority.owner;
 		let nextFocus = component;
 		const previousFocusedOverlay = previousFocus
 			? this.overlayStack.find((entry) => entry.component === previousFocus && this.isOverlayVisible(entry))
@@ -416,11 +420,11 @@ export class TUI extends Container {
 			}
 		}
 
-		if (isFocusable(this.focusedComponent)) {
-			this.focusedComponent.focused = false;
+		if (isFocusable(this.inputAuthority.owner)) {
+			this.inputAuthority.owner.focused = false;
 		}
 
-		this.focusedComponent = nextFocus;
+		this.inputAuthority.setOwner(nextFocus);
 
 		if (isFocusable(nextFocus)) {
 			nextFocus.focused = true;
@@ -496,7 +500,7 @@ export class TUI extends Container {
 		const entry: OverlayStackEntry = {
 			component,
 			...(options === undefined ? {} : { options }),
-			preFocus: this.focusedComponent,
+			preFocus: this.inputAuthority.owner,
 			hidden: false,
 			focusOrder: ++this.focusOrderCounter,
 		};
@@ -517,7 +521,7 @@ export class TUI extends Container {
 					this.retargetOverlayPreFocus(entry);
 					this.overlayStack.splice(index, 1);
 					// Restore focus if this overlay had focus
-					if (this.focusedComponent === component) {
+					if (this.inputAuthority.owner === component) {
 						const topVisible = this.getTopmostVisibleOverlay();
 						this.setFocus(topVisible?.component ?? entry.preFocus);
 					}
@@ -532,7 +536,7 @@ export class TUI extends Container {
 				if (hidden) {
 					this.clearOverlayFocusRestoreFor(entry);
 					// If this overlay had focus, move focus to next visible or preFocus
-					if (this.focusedComponent === component) {
+					if (this.inputAuthority.owner === component) {
 						const topVisible = this.getTopmostVisibleOverlay();
 						this.setFocus(topVisible?.component ?? entry.preFocus);
 					}
@@ -553,14 +557,14 @@ export class TUI extends Container {
 				this.requestRender();
 			},
 			unfocus: (unfocusOptions) => {
-				const isFocused = this.focusedComponent === component;
+				const isFocused = this.inputAuthority.owner === component;
 				const restoreState = this.overlayFocusRestore;
 				const hasPendingRestore = restoreState.status !== "inactive" && restoreState.overlay === entry;
 				if (!isFocused && !hasPendingRestore) return;
 				if (
 					restoreState.status === "blocked" &&
 					restoreState.overlay === entry &&
-					this.focusedComponent === restoreState.blockedBy
+					this.inputAuthority.owner === restoreState.blockedBy
 				) {
 					if (unfocusOptions) {
 						this.overlayFocusRestore = {
@@ -583,7 +587,7 @@ export class TUI extends Container {
 				}
 				this.requestRender();
 			},
-			isFocused: () => this.focusedComponent === component,
+			isFocused: () => this.inputAuthority.owner === component,
 		};
 	}
 
@@ -594,7 +598,7 @@ export class TUI extends Container {
 		this.clearOverlayFocusRestoreFor(overlay);
 		this.retargetOverlayPreFocus(overlay);
 		this.overlayStack.pop();
-		if (this.focusedComponent === overlay.component) {
+		if (this.inputAuthority.owner === overlay.component) {
 			// Find topmost visible overlay, or fall back to preFocus
 			const topVisible = this.getTopmostVisibleOverlay();
 			this.setFocus(topVisible?.component ?? overlay.preFocus);
@@ -800,7 +804,7 @@ export class TUI extends Container {
 
 		// If focused component is an overlay, verify it's still visible
 		// (visibility can change due to terminal resize or visible() callback)
-		const focusedOverlay = this.overlayStack.find((o) => o.component === this.focusedComponent);
+		const focusedOverlay = this.overlayStack.find((o) => o.component === this.inputAuthority.owner);
 		if (focusedOverlay && !this.isOverlayVisible(focusedOverlay)) {
 			// Focused overlay is no longer visible, redirect to topmost visible overlay
 			const topVisible = this.getTopmostVisibleOverlay();
@@ -811,12 +815,12 @@ export class TUI extends Container {
 			}
 		}
 
-		const focusIsOverlay = this.overlayStack.some((o) => o.component === this.focusedComponent);
+		const focusIsOverlay = this.overlayStack.some((o) => o.component === this.inputAuthority.owner);
 		if (!focusIsOverlay) {
 			const restoreState = this.getVisibleOverlayFocusRestore();
 			if (restoreState.status === "eligible") {
 				this.setFocus(restoreState.overlay.component);
-			} else if (restoreState.status === "blocked" && restoreState.blockedBy !== this.focusedComponent) {
+			} else if (restoreState.status === "blocked" && restoreState.blockedBy !== this.inputAuthority.owner) {
 				if (restoreState.resume.status === "restore-overlay") {
 					this.setFocus(restoreState.overlay.component);
 				} else {
@@ -826,14 +830,8 @@ export class TUI extends Container {
 			}
 		}
 
-		// Pass input to focused component (including Ctrl+C)
-		// The focused component can decide how to handle Ctrl+C
-		if (this.focusedComponent?.handleInput) {
-			// Filter out key release events unless component opts in
-			if (isKeyRelease(data) && !this.focusedComponent.wantsKeyRelease) {
-				return;
-			}
-			this.focusedComponent.handleInput(data);
+		// The authority decodes once and delivers to exactly one focused owner.
+		if (this.inputAuthority.dispatch(data) === "delivered") {
 			this.requestRender();
 		}
 	}

@@ -1,0 +1,221 @@
+import assert from "node:assert";
+import { describe, it } from "node:test";
+import { SelectList, type SelectListTheme } from "../src/components/select-list.ts";
+import {
+	decodePointerInput,
+	InputAuthority,
+	type PointerPolicy,
+	type TuiInputEvent,
+	type TuiInputLayer,
+} from "../src/input-authority.ts";
+import { type Component, type Focusable, TUI } from "../src/tui.ts";
+import { VirtualTerminal } from "./virtual-terminal.ts";
+
+const theme: SelectListTheme = {
+	selectedPrefix: (text) => text,
+	selectedText: (text) => text,
+	description: (text) => text,
+	scrollInfo: (text) => text,
+	noMatch: (text) => text,
+};
+
+class EventComponent implements Component, Focusable {
+	focused = false;
+	readonly events: TuiInputEvent[] = [];
+	readonly inputLayer: TuiInputLayer;
+
+	constructor(pointerPolicy: PointerPolicy) {
+		this.inputLayer = {
+			pointerPolicy,
+			handleInput: (event) => this.events.push(event),
+		};
+	}
+
+	render(): string[] {
+		return [""];
+	}
+
+	invalidate(): void {}
+}
+
+class LegacyComponent implements Component {
+	readonly inputs: string[] = [];
+
+	handleInput(data: string): void {
+		this.inputs.push(data);
+	}
+
+	render(): string[] {
+		return [""];
+	}
+
+	invalidate(): void {}
+}
+
+class SelectListAdapter implements Component, Focusable {
+	focused = false;
+	readonly inputLayer: TuiInputLayer;
+	readonly selected: string[] = [];
+	private readonly list: SelectList;
+
+	constructor() {
+		this.list = new SelectList(
+			[
+				{ value: "first", label: "first" },
+				{ value: "second", label: "second" },
+			],
+			2,
+			theme,
+		);
+		this.list.onSelect = (item) => this.selected.push(item.value);
+		this.inputLayer = {
+			pointerPolicy: "full",
+			handleInput: (event) => this.handleEvent(event),
+		};
+	}
+
+	render(width: number): string[] {
+		return this.list.render(width);
+	}
+
+	invalidate(): void {
+		this.list.invalidate();
+	}
+
+	private handleEvent(event: TuiInputEvent): void {
+		if (event.type === "key") {
+			this.list.handleInput(event.data);
+			return;
+		}
+		if (event.action !== "press" || event.button !== 0) return;
+		this.list.setSelectedIndex(event.row);
+		this.list.handleInput("\r");
+	}
+}
+
+describe("pointer decoding", () => {
+	it("decodes complete SGR reports to zero-based typed events", () => {
+		assert.deepStrictEqual(decodePointerInput("\x1b[<0;4;7M"), {
+			type: "pointer",
+			action: "press",
+			button: 0,
+			column: 3,
+			row: 6,
+			rawButton: 0,
+			data: "\x1b[<0;4;7M",
+		});
+		assert.deepStrictEqual(decodePointerInput("\x1b[<65;4;7M"), {
+			type: "pointer",
+			action: "wheel",
+			delta: 1,
+			column: 3,
+			row: 6,
+			rawButton: 65,
+			data: "\x1b[<65;4;7M",
+		});
+	});
+
+	it("rejects malformed and non-positive coordinates", () => {
+		for (const data of ["x", "\x1b[<0;1M", "\x1b[<0;0;1M", "\x1b[<0;1;0M", "\x1b[<x;1;1M"]) {
+			assert.strictEqual(decodePointerInput(data), undefined);
+		}
+	});
+});
+
+describe("InputAuthority", () => {
+	it("keeps one owner and delivers typed input exactly once", () => {
+		const authority = new InputAuthority<EventComponent>();
+		const first = new EventComponent("full");
+		const second = new EventComponent("full");
+
+		authority.setOwner(first);
+		assert.strictEqual(authority.dispatch("a"), "delivered");
+		authority.setOwner(second);
+		assert.strictEqual(authority.dispatch("\x1b[<0;2;3M"), "delivered");
+
+		assert.deepStrictEqual(first.events, [{ type: "key", data: "a" }]);
+		assert.strictEqual(second.events.length, 1);
+		assert.strictEqual(second.events[0]?.type, "pointer");
+	});
+
+	it("enforces pointer policy before component delivery", () => {
+		const authority = new InputAuthority<EventComponent>();
+		const none = new EventComponent("none");
+		const clickOnly = new EventComponent("click-only");
+		const full = new EventComponent("full");
+
+		authority.setOwner(none);
+		assert.strictEqual(authority.dispatch("\x1b[<0;1;1M"), "filtered");
+		authority.setOwner(clickOnly);
+		assert.strictEqual(authority.dispatch("\x1b[<0;1;1M"), "delivered");
+		assert.strictEqual(authority.dispatch("\x1b[<35;1;1M"), "filtered");
+		assert.strictEqual(authority.dispatch("\x1b[<64;1;1M"), "filtered");
+		authority.setOwner(full);
+		assert.strictEqual(authority.dispatch("\x1b[<35;1;1M"), "delivered");
+		assert.strictEqual(authority.dispatch("\x1b[<64;1;1M"), "delivered");
+
+		assert.strictEqual(none.events.length, 0);
+		assert.strictEqual(clickOnly.events.length, 1);
+		assert.strictEqual(full.events.length, 2);
+	});
+
+	it("keeps legacy keyboard support without leaking pointer bytes", () => {
+		const authority = new InputAuthority<LegacyComponent>();
+		const legacy = new LegacyComponent();
+		authority.setOwner(legacy);
+
+		assert.strictEqual(authority.dispatch("text"), "delivered");
+		assert.strictEqual(authority.dispatch("\x1b[<0;1;1M"), "filtered");
+		assert.strictEqual(authority.dispatch("\x1b[<broken"), "filtered");
+		assert.deepStrictEqual(legacy.inputs, ["text"]);
+	});
+});
+
+describe("TUI input authority", () => {
+	it("routes keys and pointer reports only to top visible focus owner", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const editor = new EventComponent("full");
+		const status = new EventComponent("full");
+		const dialog = new EventComponent("full");
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+
+		const statusHandle = tui.showOverlay(status, { nonCapturing: true });
+		const dialogHandle = tui.showOverlay(dialog);
+		terminal.sendInput("x");
+		terminal.sendInput("\x1b[<0;1;1M");
+
+		assert.strictEqual(dialog.focused, true);
+		assert.strictEqual(dialog.events.length, 2);
+		assert.strictEqual(editor.events.length, 0);
+		assert.strictEqual(status.events.length, 0);
+
+		dialogHandle.hide();
+		terminal.sendInput("y");
+		terminal.sendInput("\x1b[<0;1;1M");
+
+		assert.strictEqual(editor.focused, true);
+		assert.strictEqual(editor.events.length, 2);
+		assert.strictEqual(status.events.length, 0);
+		statusHandle.hide();
+		tui.stop();
+	});
+
+	it("adapts a built-in list to equivalent keyboard and pointer activation", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const list = new SelectListAdapter();
+		tui.addChild(list);
+		tui.setFocus(list);
+		tui.start();
+
+		terminal.sendInput("\x1b[B");
+		terminal.sendInput("\r");
+		terminal.sendInput("\x1b[<0;1;2M");
+
+		assert.deepStrictEqual(list.selected, ["second", "second"]);
+		tui.stop();
+	});
+});
