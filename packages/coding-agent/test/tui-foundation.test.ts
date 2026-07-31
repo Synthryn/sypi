@@ -7,14 +7,22 @@ import {
 	activitySubject,
 	backgroundSpan,
 	card,
+	centeredOverlayMaxHeight,
+	centeredOverlayOptions,
+	centeredOverlayWidth,
 	formatDuration,
+	mountFramedOverlay,
 	mountOverlay,
 	renderStyledText,
 	span,
 	styledWidth,
 	tuiComponent,
 } from "../src/core/tui/index.ts";
-import type { OverlayFactory, OverlayHostOptions } from "../src/core/tui/overlay.ts";
+import type {
+	OverlayComponent,
+	OverlayFactory,
+	OverlayHostOptions,
+} from "../src/core/tui/overlay.ts";
 import type { BoundTheme } from "../src/core/tui/span.ts";
 import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
@@ -173,6 +181,163 @@ describe("mountOverlay", () => {
 		invokeFactory?.();
 		expect(await controller.result).toBe("cancelled");
 		expect(hidden).toBe(true);
+	});
+});
+
+describe("mountFramedOverlay", () => {
+	it("derives responsive centered dimensions", () => {
+		expect(centeredOverlayWidth(undefined)).toBe("70%");
+		expect(centeredOverlayWidth(20)).toBe(20);
+		expect(centeredOverlayWidth(80)).toBe(56);
+		expect(centeredOverlayWidth(200)).toBe(90);
+		expect(centeredOverlayMaxHeight(19)).toBe("100%");
+		expect(centeredOverlayMaxHeight(20)).toBe("80%");
+		expect(centeredOverlayOptions({ columns: 80, rows: 24 })).toEqual({
+			anchor: "center",
+			width: 56,
+			maxHeight: "80%",
+		});
+	});
+
+	it("frames live chrome and forwards component lifecycle", async () => {
+		let mounted: OverlayComponent | undefined;
+		let hostOptions: (OverlayHostOptions & { overlay?: boolean }) | undefined;
+		let submit: (() => void) | undefined;
+		let legend = "enter select";
+		const render = vi.fn<(width: number) => string[]>((width) => [`body ${width}`]);
+		const input = vi.fn<(data: string) => void>();
+		const invalidate = vi.fn<() => void>();
+		const dispose = vi.fn<() => void>();
+		const controller = mountFramedOverlay(
+			{
+				custom: async <T>(
+					factory: OverlayFactory<T>,
+					options?: OverlayHostOptions & { overlay?: boolean },
+				): Promise<T> => {
+					hostOptions = options;
+					let resolveResult: ((value: T) => void) | undefined;
+					const result = new Promise<T>((resolve) => {
+						resolveResult = resolve;
+					});
+					mounted = await factory(
+						{} as TUI,
+						{
+							fg: (_color: string, text: string) => text,
+							bg: (_color: string, text: string) => text,
+							bold: (text: string) => text,
+						} as Theme,
+						{} as KeybindingsManager,
+						(value) => resolveResult?.(value),
+					);
+					return result;
+				},
+			},
+			(_tui, _theme, _keybindings, done) => {
+				submit = () => done("submitted");
+				return { render, handleInput: input, invalidate, dispose, wantsKeyRelease: true };
+			},
+			{
+				title: "questions",
+				legend: () => [legend],
+				cancelValue: () => "cancelled",
+				viewport: () => ({ columns: 80, rows: 24 }),
+			},
+		);
+
+		await vi.waitFor(() => expect(mounted).toBeDefined());
+		expect(hostOptions?.overlay).toBe(true);
+		expect(
+			typeof hostOptions?.overlayOptions === "function"
+				? hostOptions.overlayOptions()
+				: hostOptions?.overlayOptions,
+		).toEqual({ anchor: "center", width: 56, maxHeight: "80%" });
+		expect(mounted?.render(40).join("\n")).toContain("questions");
+		expect(mounted?.render(40).join("\n")).toContain("enter select");
+		legend = "esc cancel";
+		expect(mounted?.render(40).join("\n")).toContain("esc cancel");
+		expect(render).toHaveBeenCalledWith(34);
+		expect(mounted?.wantsKeyRelease).toBe(true);
+		mounted?.handleInput?.("x");
+		mounted?.invalidate();
+		mounted?.dispose?.();
+		mounted?.dispose?.();
+		expect(input).toHaveBeenCalledWith("x");
+		expect(invalidate).toHaveBeenCalledOnce();
+		expect(dispose).toHaveBeenCalledOnce();
+		submit?.();
+		expect(await controller.result).toBe("submitted");
+	});
+
+	it("retries once as anchored after centered rejection", async () => {
+		const overlays: Array<boolean | undefined> = [];
+		const notify = vi.fn<(message: string, level: "warning") => void>();
+		let mounted: OverlayComponent | undefined;
+		let submit: (() => void) | undefined;
+		const controller = mountFramedOverlay(
+			{
+				notify,
+				custom: async <T>(
+					factory: OverlayFactory<T>,
+					options?: OverlayHostOptions & { overlay?: boolean },
+				): Promise<T> => {
+					overlays.push(options?.overlay);
+					if (options?.overlay === true) throw new Error("unsupported");
+					let resolveResult: ((value: T) => void) | undefined;
+					const result = new Promise<T>((resolve) => {
+						resolveResult = resolve;
+					});
+					mounted = await factory(
+						{} as TUI,
+						{
+							fg: (_color: string, text: string) => text,
+							bg: (_color: string, text: string) => text,
+							bold: (text: string) => text,
+						} as Theme,
+						{} as KeybindingsManager,
+						(value) => resolveResult?.(value),
+					);
+					return result;
+				},
+			},
+			(_tui, _theme, _keybindings, done) => {
+				submit = () => done("anchored");
+				return { render: () => ["body"], invalidate: () => {} };
+			},
+			{ title: "questions", cancelValue: () => "cancelled" },
+		);
+
+		await vi.waitFor(() => expect(mounted).toBeDefined());
+		expect(overlays).toEqual([true, false]);
+		expect(notify).toHaveBeenCalledWith("tui: unsupported; using anchored layout", "warning");
+		expect(mounted?.render(30).join("\n")).toContain("questions");
+		submit?.();
+		expect(await controller.result).toBe("anchored");
+	});
+
+	it("settles cancellation without starting anchored fallback", async () => {
+		let rejectCentered: ((reason: Error) => void) | undefined;
+		let customCalls = 0;
+		const custom = <T>(
+			_factory: OverlayFactory<T>,
+			_options?: OverlayHostOptions & { overlay?: boolean },
+		): Promise<T> => {
+			customCalls += 1;
+			return new Promise<T>((_resolve, reject) => {
+				rejectCentered = reject;
+			});
+		};
+		const cancelValue = vi.fn<() => string>(() => "cancelled");
+		const controller = mountFramedOverlay(
+			{ custom },
+			() => ({ render: () => [], invalidate: () => {} }),
+			{ title: "questions", cancelValue },
+		);
+		controller.cancel();
+		rejectCentered?.(new Error("unsupported"));
+
+		expect(await controller.result).toBe("cancelled");
+		expect(customCalls).toBe(1);
+		expect(cancelValue).toHaveBeenCalledOnce();
 	});
 });
 

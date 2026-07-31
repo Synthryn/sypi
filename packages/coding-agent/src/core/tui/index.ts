@@ -13,12 +13,18 @@ export {
 } from "./activity.ts";
 export { card, type CardOptions } from "./card.ts";
 export {
+	centeredOverlayMaxHeight,
+	centeredOverlayOptions,
+	centeredOverlayWidth,
+	type FramedOverlayOptions,
+	mountFramedOverlay,
 	mountOverlay,
 	type OverlayComponent,
 	type OverlayController,
 	type OverlayFactory,
 	type OverlayHost,
 	type OverlayHostOptions,
+	type OverlayViewport,
 } from "./overlay.ts";
 export {
 	type LineBuilder,

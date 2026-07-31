@@ -3,9 +3,13 @@ import type {
 	KeybindingsManager,
 	OverlayHandle,
 	OverlayOptions,
+	SizeValue,
 	TUI,
 } from "@synthryn/sypi-tui";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
+import { card } from "./card.ts";
+import type { LineBuilder } from "./component.ts";
+import { bindTheme, span } from "./span.ts";
 
 export type OverlayComponent = Component & { dispose?(): void };
 
@@ -23,6 +27,7 @@ export interface OverlayHostOptions {
 
 export interface OverlayHost {
 	custom<T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }): Promise<T>;
+	notify?(message: string, level: "warning"): void;
 }
 
 export interface OverlayController<T> {
@@ -30,11 +35,95 @@ export interface OverlayController<T> {
 	cancel(): void;
 }
 
-/** Mount a focused overlay with a host-independent cancellation path. */
-export function mountOverlay<T>(
+export interface OverlayViewport {
+	readonly columns?: number;
+	readonly rows?: number;
+}
+
+export interface FramedOverlayOptions<T> {
+	readonly title: string;
+	readonly legend?: LineBuilder;
+	readonly cancelValue: () => T;
+	readonly onHandle?: (handle: OverlayHandle) => void;
+	readonly viewport?: () => OverlayViewport;
+}
+
+const CENTERED_WIDTH_CAP = 90;
+const CENTERED_WIDTH_FRACTION = 0.7;
+const CENTERED_MIN_WIDTH = 40;
+const CENTERED_NARROW_COLUMNS = 60;
+const CENTERED_SHORT_ROWS = 20;
+const CENTERED_MAX_HEIGHT: SizeValue = "80%";
+const CENTERED_BODY_PADDING = 2;
+
+export function centeredOverlayWidth(columns: number | undefined): SizeValue {
+	if (columns === undefined || !Number.isFinite(columns) || columns <= 0) return "70%";
+	const available = Math.floor(columns);
+	if (available < CENTERED_NARROW_COLUMNS) return available;
+	return Math.min(
+		available,
+		Math.max(
+			CENTERED_MIN_WIDTH,
+			Math.min(CENTERED_WIDTH_CAP, Math.floor(available * CENTERED_WIDTH_FRACTION)),
+		),
+	);
+}
+
+export function centeredOverlayMaxHeight(rows: number | undefined): SizeValue {
+	return rows !== undefined && Number.isFinite(rows) && rows > 0 && rows < CENTERED_SHORT_ROWS
+		? "100%"
+		: CENTERED_MAX_HEIGHT;
+}
+
+export function centeredOverlayOptions(viewport: OverlayViewport = {}): OverlayOptions {
+	return {
+		anchor: "center",
+		width: centeredOverlayWidth(viewport.columns),
+		maxHeight: centeredOverlayMaxHeight(viewport.rows),
+	};
+}
+
+function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOverlayOptions<unknown>): OverlayComponent {
+	const bound = bindTheme(theme);
+	let disposed = false;
+	const framed: OverlayComponent = {
+		render(width: number): string[] {
+			const frameInner = Math.max(1, width - 4);
+			const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
+			const indentation = " ".repeat(CENTERED_BODY_PADDING);
+			const legend = options.legend?.(frameInner)[0];
+			return card({
+				title: span("accent", options.title),
+				body: ["", ...inner.render(contentWidth).map((line) => indentation + line), ""],
+				theme: bound,
+				...(legend === undefined || legend === "" ? {} : { hint: legend }),
+			})(width);
+		},
+		invalidate(): void {
+			inner.invalidate();
+		},
+	};
+	if (inner.handleInput !== undefined) {
+		framed.handleInput = (data: string): void => {
+			inner.handleInput?.(data);
+		};
+	}
+	if (inner.wantsKeyRelease !== undefined) framed.wantsKeyRelease = inner.wantsKeyRelease;
+	if (inner.dispose !== undefined) {
+		framed.dispose = (): void => {
+			if (disposed) return;
+			disposed = true;
+			inner.dispose?.();
+		};
+	}
+	return framed;
+}
+
+function mountCustom<T>(
 	host: OverlayHost,
 	factory: OverlayFactory<T>,
 	options: OverlayHostOptions & { cancelValue: () => T },
+	overlay: boolean,
 ): OverlayController<T> {
 	let finish: ((value: T) => void) | undefined;
 	let handle: OverlayHandle | undefined;
@@ -48,7 +137,7 @@ export function mountOverlay<T>(
 				return factory(tui, theme, keybindings, done);
 			},
 			{
-				overlay: true,
+				overlay,
 				...(options.overlayOptions === undefined ? {} : { overlayOptions: options.overlayOptions }),
 				onHandle: (next) => {
 					handle = next;
@@ -68,6 +157,74 @@ export function mountOverlay<T>(
 			cancelRequested = true;
 			handle?.hide();
 			finish?.(options.cancelValue());
+		},
+	};
+}
+
+/** Mount a focused overlay with a host-independent cancellation path. */
+export function mountOverlay<T>(
+	host: OverlayHost,
+	factory: OverlayFactory<T>,
+	options: OverlayHostOptions & { cancelValue: () => T },
+): OverlayController<T> {
+	return mountCustom(host, factory, options, true);
+}
+
+/** Mount framed chrome centered, retrying once as anchored on host version drift. */
+export function mountFramedOverlay<T>(
+	host: OverlayHost,
+	factory: OverlayFactory<T>,
+	options: FramedOverlayOptions<T>,
+): OverlayController<T> {
+	let active: OverlayController<T> | undefined;
+	let cancelRequested = false;
+	let cancelResult: { readonly value: T } | undefined;
+	const cancelValue = (): T => {
+		cancelResult ??= { value: options.cancelValue() };
+		return cancelResult.value;
+	};
+	const framedFactory: OverlayFactory<T> = async (tui, theme, keybindings, done) =>
+		framedOverlay(await factory(tui, theme, keybindings, done), theme, options);
+	const mount = (overlay: boolean): OverlayController<T> =>
+		mountCustom(
+			host,
+			framedFactory,
+			{
+				cancelValue,
+				...(options.onHandle === undefined ? {} : { onHandle: options.onHandle }),
+				...(overlay
+					? {
+							overlayOptions: () =>
+								centeredOverlayOptions(
+									options.viewport?.() ?? {
+										columns: process.stdout.columns,
+										rows: process.stdout.rows,
+									},
+								),
+						}
+					: {}),
+			},
+			overlay,
+		);
+	const result = (async (): Promise<T> => {
+		try {
+			active = mount(true);
+			return await active.result;
+		} catch (error: unknown) {
+			if (cancelRequested) return cancelValue();
+			const reason = error instanceof Error ? error.message : "centered overlay unsupported";
+			host.notify?.(`tui: ${reason}; using anchored layout`, "warning");
+			active = mount(false);
+			if (cancelRequested) active.cancel();
+			return active.result;
+		}
+	})();
+	return {
+		result,
+		cancel: (): void => {
+			if (cancelRequested) return;
+			cancelRequested = true;
+			active?.cancel();
 		},
 	};
 }
