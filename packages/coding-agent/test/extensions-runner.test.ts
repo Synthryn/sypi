@@ -9,7 +9,12 @@ import * as path from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
-import { createExtensionRuntime, discoverAndLoadExtensions, loadExtensions } from "../src/core/extensions/loader.ts";
+import {
+	createExtensionRuntime,
+	discoverAndLoadExtensions,
+	loadExtensionFromFactory,
+	loadExtensions,
+} from "../src/core/extensions/loader.ts";
 import { ExtensionRunner, emitProjectTrustEvent } from "../src/core/extensions/runner.ts";
 import type {
 	ExtensionActions,
@@ -20,7 +25,9 @@ import type {
 import { KeybindingsManager, type KeyId } from "../src/core/keybindings.ts";
 import type { ModelRegistry } from "../src/core/model-registry.ts";
 import type { ScopedModel } from "../src/core/model-resolver.ts";
+import { createEventBus } from "../src/core/event-bus.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
+import { setSessionPosture } from "../src/core/tool-authority.ts";
 
 describe("ExtensionRunner", () => {
 	let tempDir: string;
@@ -183,6 +190,61 @@ describe("ExtensionRunner", () => {
 
 			expect(result.result).toEqual({ trusted: "no", remember: true });
 			expect(result.errors).toEqual([]);
+		});
+	});
+
+	describe("tool authority", () => {
+		it("isolates event and returned command callbacks by runtime", async () => {
+			const createRunner = async (posture: "copilot" | "autopilot") => {
+				const runtime = createExtensionRuntime();
+				const extension = await loadExtensionFromFactory(
+					(pi) => {
+						pi.on("session_start", async () => {
+							await Promise.resolve();
+							setSessionPosture(posture);
+						});
+						pi.registerCommand("claim-authority", {
+							handler: async () => {
+								await Promise.resolve();
+								setSessionPosture(posture);
+							},
+						});
+					},
+					tempDir,
+					createEventBus(),
+					runtime,
+					`<inline:${posture}>`,
+				);
+				return {
+					runtime,
+					runner: new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry),
+				};
+			};
+
+			const [copilot, autopilot] = await Promise.all([createRunner("copilot"), createRunner("autopilot")]);
+			await Promise.all([
+				copilot.runner.emit({ type: "session_start", reason: "startup" }),
+				autopilot.runner.emit({ type: "session_start", reason: "startup" }),
+			]);
+
+			expect(copilot.runtime.toolAuthority.currentSessionPosture()).toBe("copilot");
+			expect(autopilot.runtime.toolAuthority.currentSessionPosture()).toBe("autopilot");
+
+			copilot.runtime.toolAuthority.resetSession();
+			autopilot.runtime.toolAuthority.resetSession();
+			const copilotCommand = copilot.runner.getCommand("claim-authority");
+			const autopilotCommand = autopilot.runner.getCommand("claim-authority");
+			if (copilotCommand === undefined || autopilotCommand === undefined) {
+				throw new Error("authority test command was not registered");
+			}
+			await Promise.all([
+				copilotCommand.handler("", copilot.runner.createCommandContext()),
+				autopilotCommand.handler("", autopilot.runner.createCommandContext()),
+			]);
+
+			expect(copilot.runtime.toolAuthority.currentSessionPosture()).toBe("copilot");
+			expect(autopilot.runtime.toolAuthority.currentSessionPosture()).toBe("autopilot");
+			expect(copilot.runner.getCommand("claim-authority")?.handler).toBe(copilotCommand.handler);
 		});
 	});
 
