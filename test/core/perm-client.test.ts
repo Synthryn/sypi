@@ -1,4 +1,4 @@
-import { statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -111,12 +111,12 @@ describe("core/perm-client mtime-cache", () => {
     resetRulesetCache();
   });
 
-  it("serves an unchanged ruleset from cache (no re-read) but re-reads on an mtime bump", () => {
+  it("serves an unchanged ruleset from cache but re-reads when its file identity changes", () => {
     createHarness();
     resetRulesetCache();
     const path = rulesetPath("personal");
-    // `aaa` and `bbb` are equal byte length, so freezing (mtime,size) after the
-    // swap yields an identical cache key — a re-read would see `bbb`, a hit `aaa`.
+    // `aaa` and `bbb` are equal byte length. Restoring mtime after the swap
+    // must still invalidate: ctime identifies the rewrite.
     const a = JSON.stringify({ action: "allow", tool: "aaa" });
     const b = JSON.stringify({ action: "allow", tool: "bbb" });
     // A fixed, ms-precision mtime so the frozen key reproduces exactly (APFS keeps
@@ -125,14 +125,15 @@ describe("core/perm-client mtime-cache", () => {
     writeFileSync(path, `${a}\n`);
     utimesSync(path, frozen, frozen);
     expect(loadRuleset("personal")[0]?.tool).toBe("aaa"); // reads + caches at `frozen`
+    expect(loadRuleset("personal")[0]?.tool).toBe("aaa"); // unchanged cache hit
 
-    // Content changes but (mtime,size) is frozen → a cache HIT must serve the old
-    // parse, proving loadRuleset did not re-read the file on the hot path.
+    // Content changes but mtime and size are restored. ctime changes with the
+    // write, so the authorization path re-reads instead of retaining stale policy.
     writeFileSync(path, `${b}\n`);
     utimesSync(path, frozen, frozen);
-    expect(loadRuleset("personal")[0]?.tool).toBe("aaa"); // stale hit — no re-read
+    expect(loadRuleset("personal")[0]?.tool).toBe("bbb");
 
-    // A genuine mtime bump (a hand-edit) invalidates and is picked up immediately.
+    // A genuine mtime bump is picked up too.
     const later = new Date(frozen.getTime() + 2000);
     utimesSync(path, later, later);
     expect(loadRuleset("personal")[0]?.tool).toBe("bbb");
@@ -149,6 +150,15 @@ describe("core/perm-client mtime-cache", () => {
     writeFileSync(path, `${JSON.stringify({ action: "deny", tool: "x" })}\n`);
     utimesSync(path, later, later);
     expect(loadRuleset("broken")[0]?.action).toBe("deny"); // fix picked up on mtime change
+  });
+
+  it("fails closed when an existing ruleset cannot be read", () => {
+    createHarness();
+    resetRulesetCache();
+    const path = rulesetPath("unavailable");
+    mkdirSync(path);
+
+    expect(() => loadRuleset("unavailable")).toThrow(PermissionRulesetError);
   });
 
   it("writeRuleset invalidates the cache so the next load reflects the write", () => {

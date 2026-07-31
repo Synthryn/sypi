@@ -71,6 +71,21 @@ function invalidRule(path: string, line: number, reason: string): RulesetParseRe
   };
 }
 
+function unreadableRuleset(path: string, error: unknown): RulesetParseResult {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  if (code === "ENOENT") return { ok: true, rules: [] };
+  const message = error instanceof Error ? error.message : "unreadable";
+  return {
+    ok: false,
+    error: new PermissionRulesetError(
+      `permission ruleset "${path}" is unavailable: ${message} - restore or remove the ruleset`,
+    ),
+  };
+}
+
 /** Parse every JSONL rule strictly; one malformed line invalidates the ruleset. */
 function parseRuleset(path: string, raw: string): RulesetParseResult {
   const rules: PermissionRule[] = [];
@@ -117,7 +132,7 @@ export function loadRuleset(name: string): PermissionRule[] {
     rulesetCache,
     path,
     (raw) => parseRuleset(path, raw),
-    (): RulesetParseResult => ({ ok: true, rules: [] }),
+    (error): RulesetParseResult => unreadableRuleset(path, error),
   );
   if (!result.ok) throw result.error;
   return result.rules;
