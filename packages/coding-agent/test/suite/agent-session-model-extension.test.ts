@@ -491,6 +491,42 @@ describe("AgentSession model and extension characterization", () => {
 		expect(text).toContain("300 matches across 1 file");
 	});
 
+	it("condenses a MySQL result in the zero-extension final seam", async () => {
+		const original = JSON.stringify({
+			fields: ["id"],
+			rows: Array.from({ length: 30 }, (_unused, id) => ({ id, padding: "x".repeat(120) })),
+		});
+		const mysqlTool: AgentTool = {
+			name: "mysql",
+			label: "MySQL",
+			description: "Query a database",
+			parameters: Type.Object({}),
+			execute: async () => ({
+				content: [{ type: "text", text: original }],
+				details: { retained: true },
+			}),
+		};
+		const harness = await createHarness({ tools: [mysqlTool] });
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("mysql", {})], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("query");
+
+		const result = harness.session.messages.find((message) => message.role === "toolResult");
+		const text =
+			result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		expect(text).toContain('"rowCount": 30');
+		expect(text).toContain('"_elided": "10 of 30 rows elided"');
+		expect(text).toContain("mysql result trimmed to first 20 of 30 rows");
+		expect(text).not.toContain('"id": 29');
+		expect(result?.details).toEqual({ retained: true });
+	});
+
 	it("allows extension context handlers to modify messages before the LLM call", async () => {
 		const harness = await createHarness({
 			extensionFactories: [
