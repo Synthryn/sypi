@@ -8,6 +8,13 @@
  * a socket.
  */
 
+import {
+  assertResolvedAllowed,
+  assertUrlAllowed,
+  defaultIO,
+  SsrfError,
+  type WebIO,
+} from "../../core/ssrf.ts";
 import { readSwaggerConfig } from "./config.ts";
 
 /** A fetched spec's bytes plus the entity tag used to key the cache. */
@@ -89,49 +96,60 @@ function concat(chunks: readonly Uint8Array[], total: number): Uint8Array {
 }
 
 /**
- * The default fetcher: host-pinned, size-capped, redirect-aware. Follows
- * redirects only while they stay on the entrypoint host — a cross-host 3xx is
- * treated as an SSRF attempt and refused.
+ * Build a host-pinned, size-capped, redirect-aware fetcher. The shared policy
+ * validates each URL and every DNS result before its request is sent.
  */
-export const defaultFetcher: SpecFetcher = async (url, options) => {
-  const maxBytes = readSwaggerConfig().maxBytes;
-  const pinnedHost = hostOf(assertHttp(url).href);
-  let current = url;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const parsed = assertHttp(current);
-    if (hostOf(parsed.href) !== pinnedHost) {
-      throw new SwaggerError(
-        `refused cross-host redirect to ${hostOf(parsed.href)} (pinned to ${pinnedHost})`,
-      );
+export function createSwaggerFetcher(io: WebIO): SpecFetcher {
+  return async (url, options) => {
+    const maxBytes = readSwaggerConfig().maxBytes;
+    const pinnedHost = hostOf(assertHttp(url).href);
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const parsed = assertHttp(current);
+      try {
+        assertUrlAllowed(parsed);
+        await assertResolvedAllowed(parsed, io.resolve);
+      } catch (error) {
+        if (error instanceof SsrfError) throw new SwaggerError(error.message);
+        throw error;
+      }
+      if (hostOf(parsed.href) !== pinnedHost) {
+        throw new SwaggerError(
+          `refused cross-host redirect to ${hostOf(parsed.href)} (pinned to ${pinnedHost})`,
+        );
+      }
+      const headers: Record<string, string> = {
+        accept: "application/json, application/yaml, text/yaml, */*",
+      };
+      if (options.auth !== undefined && options.auth !== "")
+        headers["authorization"] = options.auth;
+      if (options.ifNoneMatch !== undefined) headers["if-none-match"] = options.ifNoneMatch;
+      const response = await io.transport(parsed.href, {
+        method: "GET",
+        headers,
+        redirect: "manual",
+        ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      });
+      if (response.status === 304) return "not-modified";
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (location === null)
+          throw new SwaggerError(`redirect with no Location from ${parsed.host}`);
+        current = new URL(location, parsed.href).href;
+        continue;
+      }
+      if (!response.ok)
+        throw new SwaggerError(`fetch failed: HTTP ${response.status} for ${parsed.host}`);
+      const text = await readCapped(response, maxBytes);
+      const etag = response.headers.get("etag");
+      const link = response.headers.get("link");
+      const spec: FetchedSpec = { text };
+      if (etag !== null) spec.etag = etag;
+      if (link !== null) spec.linkHeader = link;
+      return spec;
     }
-    const headers: Record<string, string> = {
-      accept: "application/json, application/yaml, text/yaml, */*",
-    };
-    if (options.auth !== undefined && options.auth !== "") headers["authorization"] = options.auth;
-    if (options.ifNoneMatch !== undefined) headers["if-none-match"] = options.ifNoneMatch;
-    const response = await fetch(parsed.href, {
-      method: "GET",
-      headers,
-      redirect: "manual",
-      ...(options.signal !== undefined ? { signal: options.signal } : {}),
-    });
-    if (response.status === 304) return "not-modified";
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
-      if (location === null)
-        throw new SwaggerError(`redirect with no Location from ${parsed.host}`);
-      current = new URL(location, parsed.href).href;
-      continue;
-    }
-    if (!response.ok)
-      throw new SwaggerError(`fetch failed: HTTP ${response.status} for ${parsed.host}`);
-    const text = await readCapped(response, maxBytes);
-    const etag = response.headers.get("etag");
-    const link = response.headers.get("link");
-    const spec: FetchedSpec = { text };
-    if (etag !== null) spec.etag = etag;
-    if (link !== null) spec.linkHeader = link;
-    return spec;
-  }
-  throw new SwaggerError(`too many redirects (>${MAX_REDIRECTS})`);
-};
+    throw new SwaggerError(`too many redirects (>${MAX_REDIRECTS})`);
+  };
+}
+
+export const defaultFetcher: SpecFetcher = createSwaggerFetcher(defaultIO());

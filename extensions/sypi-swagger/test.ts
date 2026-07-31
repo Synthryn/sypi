@@ -12,8 +12,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/profile.ts";
+import type { WebIO } from "../../core/ssrf.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import { defaultFetcher, SwaggerError } from "./net.ts";
+import { createSwaggerFetcher, defaultFetcher, SwaggerError } from "./net.ts";
 import { readSwaggerConfig } from "./config.ts";
 import { registerSwagger, type SwaggerDeps } from "./index.ts";
 import type { FetchedSpec, SpecFetcher } from "./net.ts";
@@ -143,6 +144,27 @@ function routedFetcher(routes: Record<string, Route>): SpecFetcher {
     if (route.linkHeader !== undefined) out.linkHeader = route.linkHeader;
     return Promise.resolve(out);
   };
+}
+
+function guardedNetwork(
+  routes: Record<string, { status: number; location?: string }>,
+  resolve: (hostname: string) => Promise<string[]>,
+): { fetcher: SpecFetcher; requests: string[] } {
+  const requests: string[] = [];
+  const io: WebIO = {
+    transport: async (url) => {
+      requests.push(url);
+      const route = routes[url];
+      if (route === undefined) throw new Error(`no route for ${url}`);
+      const init =
+        route.location === undefined
+          ? { status: route.status }
+          : { status: route.status, headers: { location: route.location } };
+      return new Response("{}", init);
+    },
+    resolve,
+  };
+  return { fetcher: createSwaggerFetcher(io), requests };
 }
 
 async function setupFetcher(fetcher: SpecFetcher, now = 1000): Promise<Harness> {
@@ -517,5 +539,60 @@ describe("sypi-swagger", () => {
   it("the default fetcher refuses non-http schemes (SSRF/LFI guard)", async () => {
     await expect(defaultFetcher("file:///etc/passwd", {})).rejects.toThrow(SwaggerError);
     await expect(defaultFetcher("ftp://host/spec.yaml", {})).rejects.toThrow(/only http/);
+  });
+
+  it("refuses private, metadata, multicast, IPv6, and encoded literal targets before transport", async () => {
+    const { fetcher, requests } = guardedNetwork({}, async () => ["93.184.216.34"]);
+    for (const url of [
+      "http://127.0.0.1/spec.json",
+      "http://10.0.0.1/spec.json",
+      "http://169.254.169.254/latest/meta-data",
+      "http://224.0.0.1/spec.json",
+      "http://[::1]/spec.json",
+      "http://[fc00::1]/spec.json",
+      "http://[ff02::1]/spec.json",
+      "http://0177.0.0.1/spec.json",
+      "http://0x7f.0.0.1/spec.json",
+    ]) {
+      await expect(fetcher(url, {}), url).rejects.toThrow(SwaggerError);
+    }
+    expect(requests).toEqual([]);
+  });
+
+  it("rejects DNS answers for private networks before the request", async () => {
+    const { fetcher, requests } = guardedNetwork(
+      { "https://api.example/spec.json": { status: 200 } },
+      async () => ["93.184.216.34", "10.0.0.7"],
+    );
+    await expect(fetcher("https://api.example/spec.json", {})).rejects.toThrow(/10\.0\.0\.7/);
+    expect(requests).toEqual([]);
+  });
+
+  it("rechecks same-host redirect DNS before the next request, refusing a rebinding", async () => {
+    let resolutions = 0;
+    const { fetcher, requests } = guardedNetwork(
+      { "https://api.example/spec.json": { status: 302, location: "/rebinding.json" } },
+      async () => {
+        resolutions += 1;
+        return resolutions === 1 ? ["93.184.216.34"] : ["192.168.1.3"];
+      },
+    );
+    await expect(fetcher("https://api.example/spec.json", {})).rejects.toThrow(/192\.168\.1\.3/);
+    expect(resolutions).toBe(2);
+    expect(requests).toEqual(["https://api.example/spec.json"]);
+  });
+
+  it("checks a redirect target before transport even when it is private", async () => {
+    const { fetcher, requests } = guardedNetwork(
+      {
+        "https://api.example/spec.json": {
+          status: 302,
+          location: "http://169.254.169.254/latest/meta-data",
+        },
+      },
+      async () => ["93.184.216.34"],
+    );
+    await expect(fetcher("https://api.example/spec.json", {})).rejects.toThrow(/169\.254/);
+    expect(requests).toEqual(["https://api.example/spec.json"]);
   });
 });
