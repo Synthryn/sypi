@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { persistFirstTimeSetup, shouldRunFirstTimeSetup } from "../src/cli/startup-ui.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
+import { createScopedSettingsReader } from "../src/core/profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import {
 	FirstTimeSetupComponent,
@@ -135,10 +136,28 @@ describe("first-run completion settings", () => {
 		expect(manager.getFirstRunCompletion()).toEqual({ completedAt: 123 });
 	});
 
-	it("starts without a completion until setup is accepted", () => {
-		const manager = SettingsManager.create(projectDir, agentDir);
+	it("starts pending with scoped profile defaults and no settings artifact", () => {
+		const profileDir = join(agentDir, "profiles");
+		mkdirSync(profileDir, { recursive: true });
+		writeFileSync(
+			join(profileDir, "personal.json"),
+			JSON.stringify({ settings: { theme: "light", enableAnalytics: true }, sibling: { secret: true } }),
+			"utf8",
+		);
+		const manager = SettingsManager.create(projectDir, agentDir, {
+			projectTrusted: false,
+			scopedSettingsReader: createScopedSettingsReader({
+				cwd: projectDir,
+				agentDir,
+				projectTrusted: false,
+			}),
+		});
 
 		expect(manager.getFirstRunCompletion()).toBeUndefined();
+		expect(manager.getFirstRunState()).toEqual({
+			status: "pending",
+			defaults: { theme: "light", shareAnalytics: false },
+		});
 		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
 	});
 
@@ -149,15 +168,91 @@ describe("first-run completion settings", () => {
 		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
 	});
 
-	it("ignores an invalid persisted completion", () => {
+	it("repairs an invalid persisted completion without dropping valid settings", async () => {
+		const settingsPath = join(agentDir, "settings.json");
 		writeFileSync(
-			join(agentDir, "settings.json"),
-			JSON.stringify({ firstRun: { completedAt: -1 } }),
+			settingsPath,
+			JSON.stringify({ defaultModel: "mock/model", firstRun: { completedAt: -1 } }),
 			"utf8",
 		);
 		const manager = SettingsManager.create(projectDir, agentDir);
 
 		expect(manager.getFirstRunCompletion()).toBeUndefined();
+		expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
+		expect(() => manager.completeFirstRun("dark", false, 123)).toThrow(
+			"repair malformed first-run completion",
+		);
+		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+			defaultModel: "mock/model",
+			firstRun: { completedAt: -1 },
+		});
+
+		await manager.repairFirstRun({}, "dark", false, 123);
+		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+			defaultModel: "mock/model",
+			theme: "dark",
+			enableAnalytics: false,
+			firstRun: { completedAt: 123 },
+		});
+	});
+
+	it("requires explicit repair for fresh malformed settings", async () => {
+		const settingsPath = join(agentDir, "settings.json");
+		const malformed = '{ "defaultModel": "mock/model"';
+		writeFileSync(settingsPath, malformed, "utf8");
+		const manager = SettingsManager.create(projectDir, agentDir);
+
+		expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
+		expect(() => manager.completeFirstRun("dark", false, 123)).toThrow(
+			"repair malformed global settings",
+		);
+		await manager.flush();
+		expect(readFileSync(settingsPath, "utf8")).toBe(malformed);
+
+		await manager.repairFirstRun({ defaultModel: "mock/model" }, "dark", false, 123);
+		expect(manager.getFirstRunState()).toEqual({
+			status: "complete",
+			completion: { completedAt: 123 },
+		});
+		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+			defaultModel: "mock/model",
+			theme: "dark",
+			enableAnalytics: false,
+			firstRun: { completedAt: 123 },
+		});
+	});
+
+	it("requires repair after a warm completion cache sees malformed settings", async () => {
+		const settingsPath = join(agentDir, "settings.json");
+		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 100 } }), "utf8");
+		const manager = SettingsManager.create(projectDir, agentDir);
+		expect(manager.getFirstRunState()).toEqual({
+			status: "complete",
+			completion: { completedAt: 100 },
+		});
+
+		const malformed = "{ malformed";
+		writeFileSync(settingsPath, malformed, "utf8");
+		await manager.reload();
+
+		expect(manager.getFirstRunCompletion()).toBeUndefined();
+		expect(manager.getFirstRunState()).toMatchObject({ status: "repair" });
+		expect(() => manager.completeFirstRun("light", false, 200)).toThrow(
+			"repair malformed global settings",
+		);
+		expect(readFileSync(settingsPath, "utf8")).toBe(malformed);
+	});
+
+	it("refuses repair when settings changed after malformed state was observed", async () => {
+		const settingsPath = join(agentDir, "settings.json");
+		writeFileSync(settingsPath, "{ malformed", "utf8");
+		const manager = SettingsManager.create(projectDir, agentDir);
+		writeFileSync(settingsPath, JSON.stringify({ theme: "external" }), "utf8");
+
+		await expect(manager.repairFirstRun({}, "dark", false, 123)).rejects.toThrow(
+			"settings changed; reload before repair",
+		);
+		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ theme: "external" });
 	});
 });
 

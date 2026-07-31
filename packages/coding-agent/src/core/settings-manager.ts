@@ -8,6 +8,7 @@ import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import type { CredentialStoreMode } from "./keyring-auth-storage.ts";
+import type { ScopedSettingsReader } from "./profile.ts";
 
 export interface CompactionSettings {
 	enabled?: boolean; // default: true
@@ -84,6 +85,27 @@ export type PackageSource =
 /** The durable result of accepting the core first-run setup. */
 export interface FirstRunCompletion {
 	readonly completedAt: number;
+}
+
+export interface FirstRunDefaults {
+	readonly theme?: string;
+	readonly shareAnalytics: boolean;
+}
+
+export type FirstRunState =
+	| { readonly status: "pending"; readonly defaults: FirstRunDefaults }
+	| { readonly status: "complete"; readonly completion: FirstRunCompletion }
+	| { readonly status: "repair"; readonly error: Error };
+
+function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"completedAt" in value &&
+		typeof value.completedAt === "number" &&
+		Number.isSafeInteger(value.completedAt) &&
+		value.completedAt >= 0
+	);
 }
 
 export interface Settings {
@@ -182,6 +204,7 @@ export type SettingsScope = "global" | "project";
 
 export interface SettingsManagerCreateOptions {
 	projectTrusted?: boolean;
+	scopedSettingsReader?: ScopedSettingsReader;
 }
 
 export interface SettingsStorage {
@@ -293,6 +316,7 @@ export class SettingsManager {
 	private projectSettingsLoadError: Error | null = null; // Track if project settings file had parse errors
 	private writeQueue: Promise<void> = Promise.resolve();
 	private errors: SettingsError[];
+	private readonly firstRunDefaults: FirstRunDefaults;
 
 	private constructor(
 		storage: SettingsStorage,
@@ -302,6 +326,7 @@ export class SettingsManager {
 		projectLoadError: Error | null = null,
 		initialErrors: SettingsError[] = [],
 		projectTrusted = true,
+		firstRunDefaults: FirstRunDefaults = { shareAnalytics: false },
 	) {
 		this.storage = storage;
 		this.globalSettings = initialGlobal;
@@ -310,6 +335,7 @@ export class SettingsManager {
 		this.globalSettingsLoadError = globalLoadError;
 		this.projectSettingsLoadError = projectLoadError;
 		this.errors = [...initialErrors];
+		this.firstRunDefaults = firstRunDefaults;
 		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
 	}
 
@@ -326,6 +352,12 @@ export class SettingsManager {
 	/** Create a SettingsManager from an arbitrary storage backend */
 	static fromStorage(storage: SettingsStorage, options: SettingsManagerCreateOptions = {}): SettingsManager {
 		const projectTrusted = options.projectTrusted ?? true;
+		const profileSettings = options.scopedSettingsReader?.("settings");
+		const profileTheme = profileSettings?.["theme"];
+		const firstRunDefaults: FirstRunDefaults =
+			typeof profileTheme === "string"
+				? { theme: profileTheme, shareAnalytics: false }
+				: { shareAnalytics: false };
 		const globalLoad = SettingsManager.tryLoadFromStorage(storage, "global");
 		const projectLoad = SettingsManager.tryLoadFromStorage(storage, "project", projectTrusted);
 		const initialErrors: SettingsError[] = [];
@@ -344,6 +376,7 @@ export class SettingsManager {
 			projectLoad.error,
 			initialErrors,
 			projectTrusted,
+			firstRunDefaults,
 		);
 	}
 
@@ -960,15 +993,31 @@ export class SettingsManager {
 	}
 
 	getFirstRunCompletion(): FirstRunCompletion | undefined {
-		const completion = this.settings.firstRun;
-		if (
-			completion === undefined ||
-			!Number.isSafeInteger(completion.completedAt) ||
-			completion.completedAt < 0
-		) {
-			return undefined;
-		}
+		if (this.firstRunRepairError()) return undefined;
+		const completion = this.globalSettings.firstRun;
+		if (!isFirstRunCompletion(completion)) return undefined;
 		return { completedAt: completion.completedAt };
+	}
+
+	getFirstRunState(): FirstRunState {
+		const repairError = this.firstRunRepairError();
+		if (repairError) return { status: "repair", error: repairError };
+		const completion = this.getFirstRunCompletion();
+		return completion
+			? { status: "complete", completion }
+			: { status: "pending", defaults: { ...this.firstRunDefaults } };
+	}
+
+	private firstRunRepairError(): Error | undefined {
+		if (this.globalSettingsLoadError) {
+			return new Error(
+				`settings: repair malformed global settings before continuing: ${this.globalSettingsLoadError.message}`,
+			);
+		}
+		if (this.globalSettings.firstRun !== undefined && !isFirstRunCompletion(this.globalSettings.firstRun)) {
+			return new Error("settings: repair malformed first-run completion before continuing");
+		}
+		return undefined;
 	}
 
 	getTrackingId(): string | undefined {
@@ -988,6 +1037,8 @@ export class SettingsManager {
 
 	/** Persist accepted first-run answers through one global settings write. */
 	completeFirstRun(theme: string, shareAnalytics: boolean, completedAt: number): void {
+		const repairError = this.firstRunRepairError();
+		if (repairError) throw repairError;
 		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
 			throw new Error("First-run completion timestamp must be a non-negative safe integer");
 		}
@@ -1002,6 +1053,57 @@ export class SettingsManager {
 		this.globalSettings.firstRun = { completedAt };
 		this.markModified("firstRun");
 		this.save();
+	}
+
+	async repairFirstRun(
+		recoveredSettings: Settings,
+		theme: string,
+		shareAnalytics: boolean,
+		completedAt: number,
+	): Promise<void> {
+		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
+			throw new Error("First-run completion timestamp must be a non-negative safe integer");
+		}
+		await this.writeQueue;
+		if (!this.firstRunRepairError()) {
+			throw new Error("settings: global settings no longer require repair");
+		}
+
+		let repaired: Settings | undefined;
+		this.storage.withLock("global", (current) => {
+			if (current === undefined) {
+				throw new Error("settings: global settings changed; reload before repair");
+			}
+			let currentSettings: Settings | undefined;
+			try {
+				currentSettings = SettingsManager.migrateSettings(JSON.parse(current) as Record<string, unknown>);
+			} catch {
+				currentSettings = undefined;
+			}
+			if (currentSettings && !this.hasMalformedFirstRunCompletion(currentSettings)) {
+				throw new Error("settings: global settings changed; reload before repair");
+			}
+
+			repaired = structuredClone(currentSettings ?? recoveredSettings);
+			repaired.theme = theme;
+			repaired.enableAnalytics = shareAnalytics;
+			if (shareAnalytics && !repaired.trackingId) {
+				repaired.trackingId = randomUUID();
+			}
+			repaired.firstRun = { completedAt };
+			return JSON.stringify(repaired, null, 2);
+		});
+		if (!repaired) throw new Error("settings: repair did not produce global settings");
+
+		this.globalSettings = repaired;
+		this.globalSettingsLoadError = null;
+		this.modifiedFields.clear();
+		this.modifiedNestedFields.clear();
+		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+	}
+
+	private hasMalformedFirstRunCompletion(settings: Settings): boolean {
+		return settings.firstRun !== undefined && !isFirstRunCompletion(settings.firstRun);
 	}
 
 	getPackages(): PackageSource[] {
