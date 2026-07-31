@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REGISTRY = "tooling/commands/registry.json";
 const EXTENSIONS = "extensions";
-const BUILTINS = "packages/coding-agent/src/core/slash-commands.ts";
+const BUILTINS = "packages/coding-agent/src/core/command-manifest.ts";
 
 /** A per-extension `test.ts`, or any `*.test.ts` beside the module it covers. */
 const TEST_FILE = /(?:^|\/|\.)test\.ts$/u;
@@ -33,8 +33,8 @@ const HASHLINE_TOOL_FACTORY = /registerTool\s*\(\s*createHashlineToolDefinition\
 /** How far past `registerTool(` a name may sit before the match is unresolved. */
 const TOOL_NAME_WINDOW = 400;
 
-/** `{ name: "x", ... }` rows in the host's built-in slash-command table. */
-const BUILTIN_NAME = /\{\s*name:\s*"([a-z][\w-]*)"/gu;
+/** `slash: { name: "x", ... }` rows in the host's command manifest. */
+const BUILTIN_NAME = /slash:\s*\{\s*name:\s*"([a-z][\w-]*)"/gu;
 
 export type CommandKind = "command" | "alias" | "scheduled" | "rejected";
 
@@ -231,10 +231,7 @@ export function discover(root: string): Discovered {
   } catch {
     throw new RegistryError(`commands: cannot read the built-in table at ${BUILTINS}`);
   }
-  // Only the table itself, so an unrelated `{ name: "..." }` elsewhere in the
-  // file cannot smuggle a command past the registry.
-  const table = builtins.slice(builtins.indexOf("BUILTIN_SLASH_COMMANDS"));
-  for (const match of table.matchAll(BUILTIN_NAME)) commands.set(match[1] ?? "", "builtin");
+  for (const match of builtins.matchAll(BUILTIN_NAME)) commands.set(match[1] ?? "", "builtin");
 
   const extensionsRoot = join(root, EXTENSIONS);
   for (const file of sourceFiles(extensionsRoot)) {

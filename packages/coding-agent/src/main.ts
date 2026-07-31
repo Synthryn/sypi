@@ -40,6 +40,7 @@ import {
 	createAgentSessionServices,
 } from "./core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
+import { formatCommandHelp, resolveCommandInvocation } from "./core/command-manifest.ts";
 import type { NativeSelectionStatusProvider } from "./core/footer-data-provider.ts";
 import { exportFromFile } from "./core/export-html/index.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
@@ -589,6 +590,18 @@ export interface MainOptions {
 
 export async function main(args: string[], options?: MainOptions): Promise<void> {
 	resetTimings();
+	const invocation = resolveCommandInvocation(args);
+	if (invocation.kind === "help") {
+		const help = formatCommandHelp(invocation.path, invocation.format);
+		if (help !== undefined) process.stdout.write(`${help}\n`);
+		return;
+	}
+	if (invocation.kind === "error") {
+		process.stderr.write(`${chalk.red(`Error: ${invocation.message}`)}\n`);
+		process.exitCode = 2;
+		return;
+	}
+	args = invocation.args;
 	const parsed = parseArgs(args);
 
 	// Metadata is always safe to inspect. In particular, it must not trust or

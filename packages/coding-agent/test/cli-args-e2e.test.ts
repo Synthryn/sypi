@@ -76,6 +76,44 @@ describe("strict CLI argument exits", () => {
 		expect(existsSync(result.agentDir)).toBe(false);
 	});
 
+	it.each([
+		["run", ["run", "--help"]],
+		["setup", ["setup", "--help"]],
+		["models", ["models", "--help"]],
+		["auth", ["auth", "--help"]],
+		["session", ["session", "--help"]],
+		["config", ["config", "--help"]],
+		["optional resources", ["resource", "--help"]],
+	] as const)("prints no-op %s help without creating state", async (_name, args) => {
+		const result = await runCli(args);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toContain("Usage:");
+		expect(result.stderr).toBe("");
+		expect(existsSync(result.agentDir)).toBe(false);
+	});
+
+	it("prints contextual help as stable JSON", async () => {
+		const result = await runCli(["session", "--help", "--mode", "json"]);
+
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout)).toMatchObject({
+			schemaVersion: 1,
+			command: { path: "session", outputModes: ["interactive", "text", "json"] },
+		});
+		expect(result.stderr).toBe("");
+		expect(existsSync(result.agentDir)).toBe(false);
+	});
+
+	it("rejects an unknown hierarchical command before startup", async () => {
+		const result = await runCli(["session", "unknown"]);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toBe('Error: Unknown command "unknown" for "session"\n');
+		expect(existsSync(result.agentDir)).toBe(false);
+	});
+
 	it("rejects unregistered extension-style long options", async () => {
 		const result = await runCli([
 			"--mode",

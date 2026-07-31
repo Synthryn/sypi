@@ -1,0 +1,238 @@
+import { describe, expect, it } from "vitest";
+import {
+	COMMAND_MANIFEST,
+	formatCommandHelp,
+	getBuiltinSlashCommands,
+	resolveCommandInvocation,
+} from "../src/core/command-manifest.ts";
+
+describe("command manifest", () => {
+	it("generates contextual text help", () => {
+		expect(formatCommandHelp(["session"])).toMatchInlineSnapshot(`
+			"sypi session - Inspect the current session
+
+			Usage:
+			  sypi session <command>
+
+			Commands:
+			  continue     Continue the previous session
+			  resume       Resume a different session
+			  export       Export a session
+
+			Output: interactive, text, json"
+		`);
+	});
+
+	it("generates stable JSON output contracts", () => {
+		expect(formatCommandHelp(["models"], "json")).toMatchInlineSnapshot(`
+			"{
+			  "schemaVersion": 1,
+			  "command": {
+			    "path": "models",
+			    "description": "List available models",
+			    "usage": "sypi models [search]",
+			    "outputModes": [
+			      "text"
+			    ],
+			    "subcommands": [
+			      {
+			        "name": "list",
+			        "description": "List available models",
+			        "outputModes": [
+			          "text"
+			        ]
+			      }
+			    ]
+			  }
+			}"
+		`);
+		expect(
+			COMMAND_MANIFEST.flatMap((command) =>
+				command.cli === undefined ? [] : [[command.cli.path.join(" "), command.cli.outputModes]],
+			),
+		).toMatchInlineSnapshot(`
+			[
+			  [
+			    "run",
+			    [
+			      "interactive",
+			      "text",
+			      "json",
+			      "rpc",
+			    ],
+			  ],
+			  [
+			    "setup",
+			    [
+			      "interactive",
+			    ],
+			  ],
+			  [
+			    "models",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "models list",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "auth",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "auth print-api-key",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "auth print-bearer-token",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "session",
+			    [
+			      "interactive",
+			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "session continue",
+			    [
+			      "interactive",
+			      "text",
+			      "json",
+			      "rpc",
+			    ],
+			  ],
+			  [
+			    "session resume",
+			    [
+			      "interactive",
+			      "text",
+			      "json",
+			      "rpc",
+			    ],
+			  ],
+			  [
+			    "session export",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "config",
+			    [
+			      "interactive",
+			    ],
+			  ],
+			  [
+			    "resource",
+			    [
+			      "interactive",
+			      "text",
+			    ],
+			  ],
+			  [
+			    "resource install",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "resource remove",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "resource uninstall",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "resource update",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "resource list",
+			    [
+			      "text",
+			    ],
+			  ],
+			  [
+			    "resource config",
+			    [
+			      "interactive",
+			    ],
+			  ],
+			]
+		`);
+	});
+
+	it("dispatches hierarchical commands through compatible runtime routes", () => {
+		expect(resolveCommandInvocation(["run", "hello"])).toEqual({ kind: "passthrough", args: ["hello"] });
+		expect(resolveCommandInvocation(["setup"])).toEqual({ kind: "passthrough", args: ["--setup"] });
+		expect(resolveCommandInvocation(["models", "list", "sonnet"])).toEqual({
+			kind: "passthrough",
+			args: ["--list-models", "sonnet"],
+		});
+		expect(resolveCommandInvocation(["session", "continue", "hello"])).toEqual({
+			kind: "passthrough",
+			args: ["--continue", "hello"],
+		});
+		expect(resolveCommandInvocation(["resource", "list", "-l"])).toEqual({
+			kind: "passthrough",
+			args: ["list", "-l"],
+		});
+		expect(resolveCommandInvocation(["session", "unknown"])).toEqual({
+			kind: "error",
+			message: 'Unknown command "unknown" for "session"',
+		});
+	});
+
+	it("derives interactive metadata from the shared registry", () => {
+		const slashCommands = getBuiltinSlashCommands();
+		expect(slashCommands).toEqual(
+			expect.arrayContaining([
+				{ name: "settings", description: "Configure optional resources and session settings" },
+				{ name: "model", description: "Select model", argumentHint: "<provider/model>" },
+				{ name: "resume", description: "Resume a different session" },
+			]),
+		);
+		expect(slashCommands.map((command) => command.name)).toEqual([
+			"settings",
+			"model",
+			"scoped-models",
+			"export",
+			"import",
+			"copy",
+			"name",
+			"session",
+			"hotkeys",
+			"fork",
+			"clone",
+			"tree",
+			"trust",
+			"login",
+			"logout",
+			"new",
+			"compact",
+			"resume",
+			"reload",
+			"quit",
+		]);
+	});
+});
