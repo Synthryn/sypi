@@ -16,13 +16,16 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
+import {
+  EXTENSION_API_VERSION,
+  satisfiesExtensionApi,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { activeProfile, readProfile } from "../../core/profile.ts";
 import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
 import { sweepTranspileCache } from "../../core/paths.ts";
-import { EXTENSION_API_VERSION, satisfiesRange } from "../../core/spec.ts";
 import {
   declarationRefusal,
   editInstallList,
@@ -87,7 +90,7 @@ function apply(
   if (
     install &&
     indexed !== undefined &&
-    !satisfiesRange(EXTENSION_API_VERSION, indexed.extensionApi)
+    !satisfiesExtensionApi(EXTENSION_API_VERSION, indexed.extensionApi)
   ) {
     return {
       message: `ext ${indexed.name} needs extension api ${indexed.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,

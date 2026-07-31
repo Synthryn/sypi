@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EXTENSION_API_VERSION, SPEC_SET } from "../core/spec.ts";
+import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   compareRelease,
   checkLockstep,
@@ -244,16 +244,10 @@ function checkAgreement(manifest: SpecManifest, productVersion: string): Problem
       message: `manifest specSet is ${manifest.specSet} but the product is at ${productVersion} — the spec set is major.minor of the product version`,
     });
   }
-  if (SPEC_SET !== manifest.specSet) {
-    problems.push({
-      scope: "agreement",
-      message: `core/spec.ts SPEC_SET is ${SPEC_SET} but the manifest says ${manifest.specSet} — the runtime constant mirrors the manifest`,
-    });
-  }
   if (EXTENSION_API_VERSION !== manifest.extensionApi) {
     problems.push({
       scope: "agreement",
-      message: `core/spec.ts EXTENSION_API_VERSION is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi} — the runtime constant mirrors the manifest`,
+      message: `the public extension SDK version is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi}`,
     });
   }
   const loaderMirror = loaderExtensionApiVersion();

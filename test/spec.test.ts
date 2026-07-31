@@ -10,8 +10,11 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  EXTENSION_API_VERSION,
+  satisfiesExtensionApi,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
-import { EXTENSION_API_VERSION, extensionApiSatisfies, SPEC_SET } from "../core/spec.ts";
 import { reachableReleaseTags, selectPreviousReleaseTag } from "../scripts/check-spec.ts";
 import {
   bumpBetween,
@@ -400,26 +403,28 @@ describe("package lockstep", () => {
 
 describe("extension api range", () => {
   it("matches an exact line and a bare line", () => {
-    expect(extensionApiSatisfies(EXTENSION_API_VERSION)).toBe(true);
-    expect(extensionApiSatisfies(`=${EXTENSION_API_VERSION}`)).toBe(true);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, EXTENSION_API_VERSION)).toBe(true);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, `=${EXTENSION_API_VERSION}`)).toBe(true);
   });
 
   it("honors bounded windows", () => {
-    expect(extensionApiSatisfies(">=0.1 <2.0")).toBe(true);
-    expect(extensionApiSatisfies(">=9.0")).toBe(false);
-    expect(extensionApiSatisfies("<0.1")).toBe(false);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, ">=0.1 <2.0")).toBe(true);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, ">=9.0")).toBe(false);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "<0.1")).toBe(false);
   });
 
   it("compares unbounded minor components without aliasing a major line", () => {
-    expect(extensionApiSatisfies("=0.1000000")).toBe(false);
-    expect(extensionApiSatisfies("<0.1000000")).toBe(true);
-    expect(extensionApiSatisfies("<0.999999999999999999999999999999999999")).toBe(true);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "=0.1000000")).toBe(false);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "<0.1000000")).toBe(true);
+    expect(
+      satisfiesExtensionApi(EXTENSION_API_VERSION, "<0.999999999999999999999999999999999999"),
+    ).toBe(true);
   });
 
   it("refuses an empty or malformed range rather than guessing", () => {
-    expect(extensionApiSatisfies("")).toBe(false);
-    expect(extensionApiSatisfies("~0.1")).toBe(false);
-    expect(extensionApiSatisfies("0.1.0")).toBe(false);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "")).toBe(false);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "~0.1")).toBe(false);
+    expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "0.1.0")).toBe(false);
   });
 });
 
@@ -435,7 +440,6 @@ describe("committed manifest", () => {
   });
 
   it("agrees with the runtime constants", () => {
-    expect(SPEC_SET).toBe(live.specSet);
     expect(EXTENSION_API_VERSION).toBe(live.extensionApi);
   });
 });

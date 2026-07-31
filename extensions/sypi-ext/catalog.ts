@@ -12,7 +12,10 @@ import { fileURLToPath } from "node:url";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import {
+  EXTENSION_API_VERSION,
+  isValidExtensionApiRange,
   parseSypiPackageManifest,
+  satisfiesExtensionApi,
   type SypiExtensionManifest,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import {
@@ -24,11 +27,6 @@ import {
   writeProfile,
 } from "../../core/profile.ts";
 import { projectOverrideDir, settingsPath, stateDir } from "../../core/paths.ts";
-import {
-  EXTENSION_API_VERSION,
-  isValidExtensionApiRange,
-  satisfiesRange,
-} from "../../core/spec.ts";
 
 const SourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal("bundled"), path: Type.String() }),
@@ -310,7 +308,7 @@ export function declarationRefusal(dir: string, indexedRange?: string): string |
   if (!isValidExtensionApiRange(declared)) {
     return `${dir} has an invalid extension-api range ${declared} - use major.minor comparators`;
   }
-  if (!satisfiesRange(EXTENSION_API_VERSION, declared)) {
+  if (!satisfiesExtensionApi(EXTENSION_API_VERSION, declared)) {
     return `${dir} needs extension api ${declared} but this build is ${EXTENSION_API_VERSION} - update the extension, or run a build in its range`;
   }
   if (indexedRange !== undefined && declared !== indexedRange) {

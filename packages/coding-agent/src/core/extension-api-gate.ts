@@ -8,78 +8,14 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { EXTENSION_API_VERSION } from "../extension-api.ts";
+import {
+	EXTENSION_API_VERSION,
+	isValidExtensionApiRange,
+	satisfiesExtensionApi,
+} from "../extension-api.ts";
 import { parseSypiPackageManifest } from "./package-manifest.ts";
 
-const TWO_PART = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
-const COMPARATOR = /^(>=|<=|>|<|=)?(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
-
-type TwoPart = readonly [major: bigint, minor: bigint];
-
-function parseTwoPart(value: string): TwoPart | undefined {
-	const m = TWO_PART.exec(value);
-	const major = m?.[1];
-	const minor = m?.[2];
-	return major === undefined || minor === undefined ? undefined : [BigInt(major), BigInt(minor)];
-}
-
-function compareTwoPart(a: TwoPart, b: TwoPart): number {
-	if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
-	if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
-	return 0;
-}
-
-function isValidExtensionApiRange(range: string): boolean {
-	const terms = range
-		.trim()
-		.split(/\s+/u)
-		.filter((term) => term !== "");
-	return terms.length > 0 && terms.every((term) => COMPARATOR.test(term));
-}
-
-/**
- * Space-separated `major.minor` comparators that must all hold; a bare version
- * means `=`. Unparseable returns false — guessing what a malformed range meant
- * is how an extension loads against an API it was never checked against. Same
- * grammar as `satisfiesRange` in `core/spec.ts`, which the load path cannot
- * import; the boundary suite asserts the two agree.
- */
-export function satisfiesExtensionApi(version: string, range: string): boolean {
-	const target = parseTwoPart(version);
-	if (target === undefined || !isValidExtensionApiRange(range)) return false;
-	const terms = range
-		.trim()
-		.split(/\s+/u)
-		.filter((t) => t !== "");
-	if (terms.length === 0) return false;
-	for (const term of terms) {
-		const m = COMPARATOR.exec(term);
-		if (m === null) return false;
-		const major = m[2];
-		const minor = m[3];
-		if (major === undefined || minor === undefined) return false;
-		const bound: TwoPart = [BigInt(major), BigInt(minor)];
-		const order = compareTwoPart(target, bound);
-		switch (m[1] ?? "=") {
-			case ">=":
-				if (order < 0) return false;
-				break;
-			case "<=":
-				if (order > 0) return false;
-				break;
-			case ">":
-				if (order <= 0) return false;
-				break;
-			case "<":
-				if (order >= 0) return false;
-				break;
-			default:
-				if (order !== 0) return false;
-				break;
-		}
-	}
-	return true;
-}
+export { satisfiesExtensionApi } from "../extension-api.ts";
 
 type ExtensionApiDeclaration =
 	| { readonly status: "declared"; readonly range: string }

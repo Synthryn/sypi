@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	EXTENSION_API_VERSION,
+	isValidExtensionApiRange,
 	parseSypiPackageManifest,
 	projectStateDir,
 	projectStateKey,
+	satisfiesExtensionApi,
 	type SypiExtensionManifest,
 } from "../src/extension-api.ts";
 
@@ -33,6 +35,13 @@ describe("extension api sdk", () => {
 		}
 		const manifest: SypiExtensionManifest = result.manifest;
 		expect(manifest.extensions).toEqual(["index.ts"]);
+	});
+
+	it("exposes the exact range grammar enforced by the loader", () => {
+		expect(isValidExtensionApiRange(">=0.1 <2.0")).toBe(true);
+		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, ">=0.1 <2.0")).toBe(true);
+		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "~0.1")).toBe(false);
+		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "0.1.0")).toBe(false);
 	});
 
 	it("provides a lazy, project-scoped state directory for optional extensions", () => {

@@ -7,9 +7,11 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverAndLoadExtensions } from "@synthryn/sypi-coding-agent";
-import { EXTENSION_API_VERSION as SDK_EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  EXTENSION_API_VERSION,
+  satisfiesExtensionApi,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
-import { EXTENSION_API_VERSION, satisfiesRange } from "../core/spec.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -54,7 +56,7 @@ function isOptionalManifest(
   return manifest.kind === "optional";
 }
 
-const productManifest = readSypi(join(ROOT, "packages/coding-agent/package.json"));
+const productManifest = readSypi(join(ROOT, "package.json"));
 
 interface IndexEntry {
   name: string;
@@ -135,7 +137,7 @@ describe("the extension index", () => {
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(SDK_EXTENSION_API_VERSION).toBe(EXTENSION_API_VERSION);
+    expect(EXTENSION_API_VERSION).toBe("0.1");
   });
 
   it("resolves the stable SDK through the extension loader", async () => {
@@ -263,7 +265,7 @@ describe("the two range implementations", () => {
     const dir = packageDeclaring(range, "agreement");
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
     const loaded = result.errors.length === 0 && result.extensions.length === 1;
-    expect(loaded).toBe(satisfiesRange(EXTENSION_API_VERSION, range));
+    expect(loaded).toBe(satisfiesExtensionApi(EXTENSION_API_VERSION, range));
   });
 });
 

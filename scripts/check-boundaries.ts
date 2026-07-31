@@ -3,13 +3,14 @@
  * the UI layer ban on raw box-drawing/width-math, and the theme-binding
  * crash class, plus an oversize advisory. Pure line/regex scan, no TS compile.
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const EXT_DIR = join(ROOT, "extensions");
 const CORE_DIR = join(ROOT, "core");
+const OPTIONAL_DIR = join(ROOT, "packages/extensions");
 const OVERSIZE_LINES = 600;
 
 // Box-drawing block U+2500..U+257F, built from an escaped-backslash string so
@@ -51,13 +52,67 @@ function loadAllowlist(): Allowlist {
 }
 
 function ruleGroup(v: Violation): string {
-  return v.message.startsWith("cross-extension")
-    ? "extension imports"
-    : v.message.startsWith("crash-class")
-      ? "theme-binding"
-      : v.message.startsWith("raw box-drawing")
-        ? "box-drawing"
-        : "width-math";
+  return v.message.startsWith("optional package")
+    ? "optional-package ownership"
+    : v.message.startsWith("cross-extension")
+      ? "extension imports"
+      : v.message.startsWith("crash-class")
+        ? "theme-binding"
+        : v.message.startsWith("raw box-drawing")
+          ? "box-drawing"
+          : "width-math";
+}
+
+function checkOptionalPackage(file: string, packageDir: string, out: Violation[]): void {
+  const relPath = rel(file);
+  readFileSync(file, "utf8")
+    .split("\n")
+    .forEach((line, index) => {
+      const specifier = extractSpecifier(line);
+      if (specifier === undefined) return;
+      if (specifier.startsWith("@synthryn/sypi-coding-agent")) {
+        if (specifier !== "@synthryn/sypi-coding-agent/extension-api") {
+          out.push({
+            file: relPath,
+            line: index + 1,
+            message: `optional package deep-imports product core: "${specifier}"`,
+          });
+        }
+        return;
+      }
+      if (!specifier.startsWith(".")) return;
+      const target = resolve(dirname(file), specifier);
+      const fromPackage = relative(packageDir, target);
+      if (fromPackage === ".." || fromPackage.startsWith("../") || fromPackage.startsWith("..\\")) {
+        out.push({
+          file: relPath,
+          line: index + 1,
+          message: `optional package escapes its owning directory: "${specifier}"`,
+        });
+      }
+    });
+}
+
+function optionalPackageFiles(out: Violation[]): string[] {
+  if (!existsSync(OPTIONAL_DIR)) return [];
+  const files: string[] = [];
+  for (const entry of readdirSync(OPTIONAL_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const packageDir = join(OPTIONAL_DIR, entry.name);
+    if (!existsSync(join(packageDir, "package.json"))) {
+      out.push({
+        file: rel(packageDir),
+        line: 0,
+        message: "optional package has no owning package.json",
+      });
+    }
+    const packageFiles = walk(packageDir).filter(
+      (file) => !file.endsWith("/test.ts") && !file.endsWith("\\test.ts"),
+    );
+    for (const file of packageFiles) checkOptionalPackage(file, packageDir, out);
+    files.push(...packageFiles);
+  }
+  return files;
 }
 
 function byFileLine(a: Violation, b: Violation): number {
@@ -163,6 +218,7 @@ function main(): void {
 
   const failures: Violation[] = [];
   const warnings: Violation[] = [];
+  const optionalFiles = optionalPackageFiles(failures);
 
   for (const file of extFiles) {
     const lines = readFileSync(file, "utf8").split("\n");
@@ -178,7 +234,7 @@ function main(): void {
   }
 
   // Oversize advisory (extensions + core), WARN only.
-  for (const file of [...extFiles, ...coreFiles]) {
+  for (const file of [...extFiles, ...coreFiles, ...optionalFiles]) {
     const count = readFileSync(file, "utf8").split("\n").length;
     if (count > OVERSIZE_LINES) {
       warnings.push({
