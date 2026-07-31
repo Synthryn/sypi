@@ -61,6 +61,17 @@ function tempRepo(): string {
   return mkdtempSync(join(tmpdir(), "sypi-coexist-repo-"));
 }
 
+function snapshotTree(root: string, relative = ""): readonly string[] {
+  const directory = join(root, relative);
+  return readdirSync(directory, { withFileTypes: true })
+    .flatMap((entry) => {
+      const child = join(relative, entry.name);
+      if (entry.isDirectory()) return [`${child}/`, ...snapshotTree(root, child)];
+      return [`${child}:${readFileSync(join(root, child)).toString("base64")}`];
+    })
+    .toSorted();
+}
+
 describe("coexistence state layout", () => {
   const originalProductHome = process.env["SYPI_CODING_AGENT_DIR"];
   const originalLegacyHome = process.env["PI_CODING_AGENT_DIR"];
@@ -153,21 +164,22 @@ describe("coexistence state layout", () => {
 
   it("leaves a populated legacy store untouched through product uninstall", () => {
     const legacy = mkdtempSync(join(tmpdir(), "pi-legacy-state-"));
-    const sentinel = join(legacy, "agent", "settings.json");
-    const legacyState = '{"legacy":"keep"}\n';
     try {
       mkdirSync(join(legacy, "agent"), { recursive: true });
-      writeFileSync(sentinel, legacyState);
+      mkdirSync(join(legacy, "sessions", "nested"), { recursive: true });
+      writeFileSync(join(legacy, "agent", "settings.json"), '{"legacy":"keep"}\n');
+      writeFileSync(join(legacy, "sessions", "nested", "history.jsonl"), "legacy session\n");
+      const before = snapshotTree(legacy);
       process.env["PI_CODING_AGENT_DIR"] = legacy;
       const home = tempHome();
+      expect(existsSync(home)).toBe(false);
       mkdirSync(home, { recursive: true });
       writeFileSync(paths.settingsPath(), '{"theme":"dark"}\n');
       paths.stateDir("logs");
 
       rmSync(paths.sypiHome(), { recursive: true, force: true });
 
-      expect(readFileSync(sentinel, "utf8")).toBe(legacyState);
-      expect(readdirSync(legacy)).toEqual(["agent"]);
+      expect(snapshotTree(legacy)).toEqual(before);
       expect(existsSync(paths.sypiHome())).toBe(false);
     } finally {
       rmSync(legacy, { recursive: true, force: true });
