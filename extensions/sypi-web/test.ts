@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness } from "../../test/harness.ts";
 import { writeProfile, type Profile } from "../../core/profile.ts";
 import {
   Crawl4aiManager,
+  crawl4aiInstalled,
   crawl4aiPaths,
   Crawl4aiUnavailableError,
   defaultSpawner,
@@ -1034,7 +1035,19 @@ describe("sypi-web crawl4ai", () => {
     });
     expect(calls[3]).toEqual({ command: paths.setup, args: [] });
     expect(calls).toHaveLength(4); // install runs NOTHING beyond provisioning
+    expect(existsSync(paths.ready)).toBe(true);
     expect(notes.at(-1)).toContain("disk only");
+  });
+
+  it("keeps partial Crawl4AI installs unavailable", () => {
+    createHarness();
+    const paths = crawl4aiPaths();
+    mkdirSync(join(paths.venv, "bin"), { recursive: true });
+    writeFileSync(paths.python, "");
+    writeFileSync(paths.setup, "");
+    expect(crawl4aiInstalled()).toBe(false);
+    writeFileSync(paths.ready, "");
+    expect(crawl4aiInstalled()).toBe(true);
   });
 
   it("fails the install clearly when no Python is on PATH", async () => {

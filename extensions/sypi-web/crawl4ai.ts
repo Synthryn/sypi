@@ -23,10 +23,12 @@ export interface Crawl4aiPaths {
   /** `<state>/web/crawl4ai`: everything Crawl4AI lives here. */
   root: string;
   venv: string;
-  /** The venv's python binary (also the installed marker). */
+  /** The venv's Python binary. */
   python: string;
   /** The venv's `crawl4ai-setup` console script (installs Playwright Chromium). */
   setup: string;
+  /** Written only after the package and browser setup both succeed. */
+  ready: string;
   /** The line-delimited-JSON crawler server script, written at spawn time. */
   server: string;
 }
@@ -40,13 +42,15 @@ export function crawl4aiPaths(): Crawl4aiPaths {
     venv,
     python: join(venv, "bin", "python"),
     setup: join(venv, "bin", "crawl4ai-setup"),
+    ready: join(root, "ready"),
     server: join(root, "server.py"),
   };
 }
 
-/** Installed = the venv's python exists (install is disk-only, so this is it). */
+/** Installed only after Python, setup command, and successful browser setup exist. */
 export function crawl4aiInstalled(): boolean {
-  return existsSync(crawl4aiPaths().python);
+  const paths = crawl4aiPaths();
+  return existsSync(paths.python) && existsSync(paths.setup) && existsSync(paths.ready);
 }
 
 // ---------------------------------------------------------------------------
@@ -112,6 +116,8 @@ export async function runCrawl4aiInstall(
   notify("installing the headless browser (crawl4ai-setup → Playwright Chromium) …");
   const setup = await exec(paths.setup, [], { timeout: 900_000 });
   if (setup.code !== 0) throw new Error(`crawl4ai-setup failed: ${tail(setup.stderr)}`);
+  // A ready marker distinguishes a complete setup from an interrupted venv/pip install.
+  writeFileSync(paths.ready, "");
   notify("Crawl4AI installed — disk only; nothing runs until a Crawl4AI-tier call");
 }
 
