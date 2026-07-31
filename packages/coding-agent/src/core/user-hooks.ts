@@ -112,10 +112,16 @@ export const executeUserHook: UserHookExecutor = async (hook, event) =>
 	});
 
 export class UserHookDispatcher {
+	private readonly getHooks: () => UserHooks;
+	private readonly execute: UserHookExecutor;
+
 	constructor(
-		private readonly getHooks: () => UserHooks,
-		private readonly execute: UserHookExecutor = executeUserHook,
-	) {}
+		getHooks: () => UserHooks,
+		execute: UserHookExecutor = executeUserHook,
+	) {
+		this.getHooks = getHooks;
+		this.execute = execute;
+	}
 
 	async dispatch(event: UserHookEvent, reportAdvisory: (failure: UserHookFailure) => void): Promise<void> {
 		for (const hook of this.getHooks()[event]) {
