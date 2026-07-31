@@ -171,6 +171,36 @@ describe("parseApplyPatch + applyPatch (pure)", () => {
     expect(readFileSync(first, "utf8")).toBe("old first\n");
     expect(readFileSync(second, "utf8")).toBe("old second\n");
   });
+
+  it("removes a partially written new target but keeps its created directory", () => {
+    const nested = join(dir, "generated", "new.ts");
+    let fail = true;
+    const fs: PatchFs = {
+      exists: existsSync,
+      read: (path) => readFileSync(path, "utf8"),
+      write: (path, data) => {
+        if (path === nested && fail) {
+          fail = false;
+          writeFileSync(path, data.slice(0, 4));
+          throw new Error("ENOSPC");
+        }
+        writeFileSync(path, data);
+      },
+      remove: (path) => rmSync(path),
+      mkdirp: (path) => mkdirSync(path, { recursive: true }),
+    };
+    const patch = [
+      "*** Begin Patch",
+      "*** Add File: generated/new.ts",
+      "+complete file",
+      "*** End Patch",
+    ].join("\n");
+    expect(() => applyPatch(parseApplyPatch(patch), { cwd: dir, fs })).toThrow(
+      /all targets restored/,
+    );
+    expect(existsSync(nested)).toBe(false);
+    expect(existsSync(join(dir, "generated"))).toBe(true);
+  });
 });
 
 describe("isApplyPatchModel", () => {
