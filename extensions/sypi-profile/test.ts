@@ -977,7 +977,12 @@ function named(name: string, invocationName = name): { name: string; invocationN
 }
 
 describe("applyCommandRules", () => {
-  const empty = { hidden: new Set<string>(), rename: new Map(), alias: new Map() };
+  const empty = {
+    hidden: new Set<string>(),
+    disabled: new Set<string>(),
+    rename: new Map(),
+    alias: new Map(),
+  };
 
   it("drops a hidden command from every surface", () => {
     const out = applyCommandRules([named("a"), named("b")], { ...empty, hidden: new Set(["a"]) });
