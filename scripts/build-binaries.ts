@@ -22,6 +22,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireSypiProductPackageMetadata } from "../packages/coding-agent/src/core/package-manifest.ts";
+import {
+  COMPILED_BINARY_TARGETS,
+  writeCompiledBinaryManifest,
+} from "../tooling/release/compiled-binary-manifest.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = join(ROOT, "packages", "coding-agent");
@@ -102,13 +106,11 @@ interface Target {
   readonly extension?: string;
 }
 
-const TARGETS: readonly Target[] = [
-  { name: "darwin-arm64", triple: "bun-darwin-arm64" },
-  { name: "darwin-x64", triple: "bun-darwin-x64" },
-  { name: "linux-x64", triple: "bun-linux-x64" },
-  { name: "linux-arm64", triple: "bun-linux-arm64" },
-  { name: "win32-x64", triple: "bun-windows-x64", extension: ".exe" },
-];
+const TARGETS: readonly Target[] = COMPILED_BINARY_TARGETS.map((target) => ({
+  name: target.name,
+  triple: target.triple,
+  ...(target.name === "win32-x64" ? { extension: ".exe" } : {}),
+}));
 
 function run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): void {
   execFileSync(command, [...args], { cwd, stdio: "inherit", env });
@@ -294,6 +296,13 @@ function main(): void {
   }
 
   run("npm", ["--prefix", PACKAGE, "run", "copy-binary-assets"], ROOT);
+  if (!hostOnly && requested.length === 0) {
+    const version = packageMetadata.version;
+    const manifest = writeCompiledBinaryManifest(join(PACKAGE, "dist"), version);
+    console.log(
+      `binaries: wrote deterministic compiled artifact manifest (${manifest.length} bytes)`,
+    );
+  }
 
   // The remaining optional assets use the package layout. Their package.json
   // makes tests resolve dist/ as the package root, so restore dev layout before
