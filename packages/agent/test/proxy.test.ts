@@ -209,6 +209,37 @@ describe("streamProxy relay protocol", () => {
 		expect(failure.error.errorMessage).toBe("Invalid proxy tool arguments");
 	});
 
+	it("rejects tool-call end without a matching start", async () => {
+		const events = await collectEvents([{ type: "toolcall_end", contentIndex: 0 }]);
+
+		const failure = events.at(-1);
+		if (failure?.type !== "error") throw new Error("Expected error event");
+		expect(failure.error.errorMessage).toBe("Invalid proxy tool arguments");
+		expect(failure.error.content).toEqual([]);
+	});
+
+	it("rejects tool-call delta after finalization", async () => {
+		const events = await collectEvents([
+			{ type: "toolcall_start", contentIndex: 0, id: "call-1", toolName: "lookup" },
+			{ type: "toolcall_delta", contentIndex: 0, delta: "{}" },
+			{ type: "toolcall_end", contentIndex: 0 },
+			{ type: "toolcall_delta", contentIndex: 0, delta: '{"extra":true}' },
+		]);
+
+		expect(events.map((event) => event.type)).toEqual([
+			"toolcall_start",
+			"toolcall_delta",
+			"toolcall_end",
+			"error",
+		]);
+		const failure = events.at(-1);
+		if (failure?.type !== "error") throw new Error("Expected error event");
+		expect(failure.error.errorMessage).toBe("Invalid proxy tool arguments");
+		expect(failure.error.content).toEqual([
+			{ type: "toolCall", id: "call-1", name: "lookup", arguments: {} },
+		]);
+	});
+
 	it("stops and cancels the response reader after done", async () => {
 		const result = await collectOpenEvents([
 			{ type: "text_start", contentIndex: 0 },

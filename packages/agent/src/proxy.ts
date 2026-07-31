@@ -445,7 +445,11 @@ function processProxyEvent(
 		case "toolcall_delta": {
 			const content = partial.content[proxyEvent.contentIndex];
 			if (content?.type === "toolCall") {
-				const json = `${toolJson.get(proxyEvent.contentIndex) ?? ""}${proxyEvent.delta}`;
+				const previous = toolJson.get(proxyEvent.contentIndex);
+				if (previous === undefined) {
+					throw new Error("Invalid proxy tool arguments");
+				}
+				const json = `${previous}${proxyEvent.delta}`;
 				toolJson.set(proxyEvent.contentIndex, json);
 				content.arguments = parseStreamingJson<Record<string, unknown>>(json) || {};
 				partial.content[proxyEvent.contentIndex] = { ...content }; // Trigger reactivity
@@ -461,21 +465,21 @@ function processProxyEvent(
 
 		case "toolcall_end": {
 			const content = partial.content[proxyEvent.contentIndex];
-			if (content?.type === "toolCall") {
-				const json = toolJson.get(proxyEvent.contentIndex);
-				if (json === undefined) {
-					throw new Error("Invalid proxy tool arguments");
-				}
-				content.arguments = parseToolArguments(json);
-				toolJson.delete(proxyEvent.contentIndex);
-				return {
-					type: "toolcall_end",
-					contentIndex: proxyEvent.contentIndex,
-					toolCall: content,
-					partial,
-				};
+			if (content?.type !== "toolCall") {
+				throw new Error("Invalid proxy tool arguments");
 			}
-			return undefined;
+			const json = toolJson.get(proxyEvent.contentIndex);
+			if (json === undefined) {
+				throw new Error("Invalid proxy tool arguments");
+			}
+			content.arguments = parseToolArguments(json);
+			toolJson.delete(proxyEvent.contentIndex);
+			return {
+				type: "toolcall_end",
+				contentIndex: proxyEvent.contentIndex,
+				toolCall: content,
+				partial,
+			};
 		}
 
 		case "done":
