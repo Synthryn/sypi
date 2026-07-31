@@ -5,6 +5,7 @@
 
 // Internal import for JSON parsing utility
 import {
+	type Api,
 	type AssistantMessage,
 	type AssistantMessageEvent,
 	type Context,
@@ -15,6 +16,8 @@ import {
 	type StopReason,
 	type ToolCall,
 } from "@synthryn/sypi-ai";
+import { type Static, Type } from "typebox";
+import { Check } from "typebox/value";
 
 // Create stream class matching ProxyMessageEventStream
 class ProxyMessageEventStream extends EventStream<AssistantMessageEvent, AssistantMessage> {
@@ -30,31 +33,101 @@ class ProxyMessageEventStream extends EventStream<AssistantMessageEvent, Assista
 	}
 }
 
-/**
- * Proxy event types - server sends these with partial field stripped to reduce bandwidth.
- */
-export type ProxyAssistantMessageEvent =
-	| { type: "start" }
-	| { type: "text_start"; contentIndex: number }
-	| { type: "text_delta"; contentIndex: number; delta: string }
-	| { type: "text_end"; contentIndex: number; contentSignature?: string }
-	| { type: "thinking_start"; contentIndex: number }
-	| { type: "thinking_delta"; contentIndex: number; delta: string }
-	| { type: "thinking_end"; contentIndex: number; contentSignature?: string }
-	| { type: "toolcall_start"; contentIndex: number; id: string; toolName: string }
-	| { type: "toolcall_delta"; contentIndex: number; delta: string }
-	| { type: "toolcall_end"; contentIndex: number }
-	| {
-			type: "done";
-			reason: Extract<StopReason, "stop" | "length" | "toolUse">;
-			usage: AssistantMessage["usage"];
-	  }
-	| {
-			type: "error";
-			reason: Extract<StopReason, "aborted" | "error">;
-			errorMessage?: string;
-			usage: AssistantMessage["usage"];
-	  };
+const ContentIndexSchema = Type.Integer({ minimum: 0 });
+const UsageSchema = Type.Object(
+	{
+		input: Type.Number(),
+		output: Type.Number(),
+		cacheRead: Type.Number(),
+		cacheWrite: Type.Number(),
+		cacheWrite1h: Type.Optional(Type.Number()),
+		reasoning: Type.Optional(Type.Number()),
+		totalTokens: Type.Number(),
+		cost: Type.Object(
+			{
+				input: Type.Number(),
+				output: Type.Number(),
+				cacheRead: Type.Number(),
+				cacheWrite: Type.Number(),
+				total: Type.Number(),
+			},
+			{ additionalProperties: false },
+		),
+	},
+	{ additionalProperties: false },
+);
+const ProxyAssistantMessageEventSchema = Type.Union([
+	Type.Object({ type: Type.Literal("start") }, { additionalProperties: false }),
+	Type.Object(
+		{ type: Type.Literal("text_start"), contentIndex: ContentIndexSchema },
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{ type: Type.Literal("text_delta"), contentIndex: ContentIndexSchema, delta: Type.String() },
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{
+			type: Type.Literal("text_end"),
+			contentIndex: ContentIndexSchema,
+			contentSignature: Type.Optional(Type.String()),
+		},
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{ type: Type.Literal("thinking_start"), contentIndex: ContentIndexSchema },
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{ type: Type.Literal("thinking_delta"), contentIndex: ContentIndexSchema, delta: Type.String() },
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{
+			type: Type.Literal("thinking_end"),
+			contentIndex: ContentIndexSchema,
+			contentSignature: Type.Optional(Type.String()),
+		},
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{
+			type: Type.Literal("toolcall_start"),
+			contentIndex: ContentIndexSchema,
+			id: Type.String(),
+			toolName: Type.String(),
+		},
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{ type: Type.Literal("toolcall_delta"), contentIndex: ContentIndexSchema, delta: Type.String() },
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{ type: Type.Literal("toolcall_end"), contentIndex: ContentIndexSchema },
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{
+			type: Type.Literal("done"),
+			reason: Type.Union([Type.Literal("stop"), Type.Literal("length"), Type.Literal("toolUse")]),
+			usage: UsageSchema,
+		},
+		{ additionalProperties: false },
+	),
+	Type.Object(
+		{
+			type: Type.Literal("error"),
+			reason: Type.Union([Type.Literal("aborted"), Type.Literal("error")]),
+			errorMessage: Type.Optional(Type.String()),
+			usage: UsageSchema,
+		},
+		{ additionalProperties: false },
+	),
+]);
+
+/** Server event with the partial message omitted to reduce bandwidth. */
+export type ProxyAssistantMessageEvent = Static<typeof ProxyAssistantMessageEventSchema>;
 
 type ProxySerializableStreamOptions = Pick<
 	SimpleStreamOptions,
@@ -113,7 +186,7 @@ function buildProxyRequestOptions(options: ProxyStreamOptions): ProxySerializabl
 	};
 }
 
-export function streamProxy(model: Model<any>, context: Context, options: ProxyStreamOptions): ProxyMessageEventStream {
+export function streamProxy(model: Model<Api>, context: Context, options: ProxyStreamOptions): ProxyMessageEventStream {
 	const stream = new ProxyMessageEventStream();
 
 	(async () => {
@@ -137,6 +210,7 @@ export function streamProxy(model: Model<any>, context: Context, options: ProxyS
 		};
 
 		let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+		const toolJson = new Map<number, string>();
 
 		const abortHandler = () => {
 			if (reader) {
@@ -165,18 +239,25 @@ export function streamProxy(model: Model<any>, context: Context, options: ProxyS
 
 			if (!response.ok) {
 				let errorMessage = `Proxy error: ${response.status} ${response.statusText}`;
-				try {
-					const errorData = (await response.json()) as { error?: string };
-					if (errorData.error) {
-						errorMessage = `Proxy error: ${errorData.error}`;
-					}
-				} catch {
-					// Couldn't parse error response
+				const errorData: unknown = await response.json().then(
+					(value: unknown) => value,
+					() => undefined,
+				);
+				if (
+					typeof errorData === "object" &&
+					errorData !== null &&
+					"error" in errorData &&
+					typeof errorData.error === "string"
+				) {
+					errorMessage = `Proxy error: ${errorData.error}`;
 				}
 				throw new Error(errorMessage);
 			}
 
-			reader = response.body!.getReader();
+			if (!response.body) {
+				throw new Error("Proxy error: response body is missing");
+			}
+			reader = response.body.getReader();
 			const decoder = new TextDecoder();
 			let buffer = "";
 
@@ -196,8 +277,8 @@ export function streamProxy(model: Model<any>, context: Context, options: ProxyS
 					if (line.startsWith("data: ")) {
 						const data = line.slice(6).trim();
 						if (data) {
-							const proxyEvent = JSON.parse(data) as ProxyAssistantMessageEvent;
-							const event = processProxyEvent(proxyEvent, partial);
+							const proxyEvent = parseProxyEvent(data);
+							const event = processProxyEvent(proxyEvent, partial, toolJson);
 							if (event) {
 								stream.push(event);
 							}
@@ -232,18 +313,39 @@ export function streamProxy(model: Model<any>, context: Context, options: ProxyS
 	return stream;
 }
 
+function parseProxyEvent(data: string): ProxyAssistantMessageEvent {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(data);
+	} catch {
+		throw new Error("Invalid proxy event");
+	}
+	if (!Check(ProxyAssistantMessageEventSchema, parsed)) {
+		throw new Error("Invalid proxy event");
+	}
+	return parsed;
+}
+
+function assertAppendIndex(contentIndex: number, partial: AssistantMessage): void {
+	if (contentIndex !== partial.content.length) {
+		throw new Error("Invalid proxy content index");
+	}
+}
+
 /**
  * Process a proxy event and update the partial message.
  */
 function processProxyEvent(
 	proxyEvent: ProxyAssistantMessageEvent,
 	partial: AssistantMessage,
+	toolJson: Map<number, string>,
 ): AssistantMessageEvent | undefined {
 	switch (proxyEvent.type) {
 		case "start":
 			return { type: "start", partial };
 
 		case "text_start":
+			assertAppendIndex(proxyEvent.contentIndex, partial);
 			partial.content[proxyEvent.contentIndex] = { type: "text", text: "" };
 			return { type: "text_start", contentIndex: proxyEvent.contentIndex, partial };
 
@@ -276,6 +378,7 @@ function processProxyEvent(
 		}
 
 		case "thinking_start":
+			assertAppendIndex(proxyEvent.contentIndex, partial);
 			partial.content[proxyEvent.contentIndex] = { type: "thinking", thinking: "" };
 			return { type: "thinking_start", contentIndex: proxyEvent.contentIndex, partial };
 
@@ -308,20 +411,22 @@ function processProxyEvent(
 		}
 
 		case "toolcall_start":
+			assertAppendIndex(proxyEvent.contentIndex, partial);
 			partial.content[proxyEvent.contentIndex] = {
 				type: "toolCall",
 				id: proxyEvent.id,
 				name: proxyEvent.toolName,
 				arguments: {},
-				partialJson: "",
-			} satisfies ToolCall & { partialJson: string } as ToolCall;
+			};
+			toolJson.set(proxyEvent.contentIndex, "");
 			return { type: "toolcall_start", contentIndex: proxyEvent.contentIndex, partial };
 
 		case "toolcall_delta": {
 			const content = partial.content[proxyEvent.contentIndex];
 			if (content?.type === "toolCall") {
-				(content as any).partialJson += proxyEvent.delta;
-				content.arguments = parseStreamingJson((content as any).partialJson) || {};
+				const json = `${toolJson.get(proxyEvent.contentIndex) ?? ""}${proxyEvent.delta}`;
+				toolJson.set(proxyEvent.contentIndex, json);
+				content.arguments = parseStreamingJson<ToolCall["arguments"]>(json) || {};
 				partial.content[proxyEvent.contentIndex] = { ...content }; // Trigger reactivity
 				return {
 					type: "toolcall_delta",
@@ -336,7 +441,7 @@ function processProxyEvent(
 		case "toolcall_end": {
 			const content = partial.content[proxyEvent.contentIndex];
 			if (content?.type === "toolCall") {
-				delete (content as any).partialJson;
+				toolJson.delete(proxyEvent.contentIndex);
 				return {
 					type: "toolcall_end",
 					contentIndex: proxyEvent.contentIndex,
@@ -358,10 +463,11 @@ function processProxyEvent(
 			partial.usage = proxyEvent.usage;
 			return { type: "error", reason: proxyEvent.reason, error: partial };
 
-		default: {
-			const _exhaustiveCheck: never = proxyEvent;
-			console.warn(`Unhandled proxy event type: ${(proxyEvent as any).type}`);
-			return undefined;
-		}
+		default:
+			return assertNever(proxyEvent);
 	}
+}
+
+function assertNever(_value: never): never {
+	throw new Error("Unhandled proxy event");
 }
