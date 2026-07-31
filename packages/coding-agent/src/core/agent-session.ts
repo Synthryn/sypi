@@ -120,7 +120,6 @@ import {
 	reconcileModelToolPolicy,
 } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
-import { authorizeToolCall as authorizeAgainstPolicy, resetAuthoritySession } from "./tool-authority.ts";
 import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 import {
 	boundToolResultDetails,
@@ -540,7 +539,7 @@ export class AgentSession {
 			const runner = this._extensionRunner;
 			const ctx = runner.createContext();
 			const interactive = ctx.hasUI;
-			return await authorizeAgainstPolicy({
+			return await runner.authorizeToolCall({
 				tool: toolCall.name,
 				toolCallId: toolCall.id,
 				args: (args ?? {}) as Record<string, unknown>,
@@ -2458,7 +2457,7 @@ export class AgentSession {
 		this._applyExtensionBindings(this._extensionRunner);
 		// Before the handlers run, so a session never inherits the previous one's recorded
 		// rejections or a bypass someone left on.
-		resetAuthoritySession();
+		this._extensionRunner.resetAuthoritySession();
 		await this._surfaceAuthNote();
 		await this._extensionRunner.emit(this._sessionStartEvent);
 		await this._runSessionDigest();
@@ -2837,13 +2836,16 @@ export class AgentSession {
 			}
 		}
 
-		this._extensionRunner = new ExtensionRunner(
+		const nextExtensionRunner = new ExtensionRunner(
 			extensionsResult.extensions,
 			extensionsResult.runtime,
 			this._cwd,
 			this.sessionManager,
 			new ModelRegistry(this._modelRuntime),
 		);
+		const previousExtensionRunner = this._extensionRunner;
+		previousExtensionRunner?.invalidate();
+		this._extensionRunner = nextExtensionRunner;
 		if (this._extensionRunnerRef) {
 			this._extensionRunnerRef.current = this._extensionRunner;
 		}

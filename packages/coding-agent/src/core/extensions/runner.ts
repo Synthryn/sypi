@@ -14,7 +14,11 @@ import type { ScopedModel } from "../model-resolver.ts";
 import { applyCommandRules, readCommandRules } from "../profile.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
-import { runWithToolAuthority } from "../tool-authority.ts";
+import {
+	runWithToolAuthority,
+	type AuthorityDecision,
+	type AuthorityRequest,
+} from "../tool-authority.ts";
 import { sanitizeToolPairs } from "../tool-pairs.ts";
 import type {
 	BeforeAgentStartEvent,
@@ -606,6 +610,14 @@ export class ExtensionRunner {
 			this.staleMessage = message;
 			this.runtime.invalidate(message);
 		}
+	}
+
+	authorizeToolCall(request: AuthorityRequest): Promise<AuthorityDecision> {
+		return this.runtime.toolAuthority.authorize(request);
+	}
+
+	resetAuthoritySession(): void {
+		this.runtime.toolAuthority.resetSession();
 	}
 
 	private assertActive(): void {
