@@ -28,7 +28,7 @@
  * the model.
  */
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   ExtensionAPI,
@@ -57,6 +57,7 @@ import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
 import { boundTheme, span, type StyledText } from "../../core/tui/span.ts";
 import {
   evaluate,
+  appendRulesetRule,
   listRulesets,
   loadRuleset,
   rulesetPath,
@@ -144,7 +145,7 @@ function activeRuleset(cwd: string, projectTrusted = false): string {
 
 /** Append an "always" decision to the active ruleset (persists across sessions). */
 export function persistRule(ruleset: string, rule: PermissionRule): void {
-  appendFileSync(rulesetPath(ruleset), `${JSON.stringify(rule)}\n`);
+  appendRulesetRule(ruleset, rule);
 }
 
 export interface CommandDecision {
