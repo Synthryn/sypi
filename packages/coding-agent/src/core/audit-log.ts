@@ -156,7 +156,7 @@ export function redactUrl(raw: string): string {
  */
 export function recordAudit(record: AuditRecord): void {
 	try {
-		mkdirSync(join(getAgentDir(), "sypi", AUDIT_LOG_DIR), { recursive: true });
+		mkdirSync(join(getAgentDir(), AUDIT_LOG_DIR), { recursive: true });
 		appendFileSync(auditLogPath(), `${JSON.stringify(record)}\n`, { mode: 0o600 });
 	} catch {
 		// nothing to fall back to: the log is the reporting channel

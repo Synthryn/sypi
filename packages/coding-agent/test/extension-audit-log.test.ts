@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ENV_AGENT_DIR } from "../src/config.ts";
-import { type AuditRecord, readAuditLog } from "../src/core/audit-log.ts";
+import { type AuditRecord, auditLogPath, readAuditLog } from "../src/core/audit-log.ts";
 import { discoverAndLoadExtensions } from "../src/core/extensions/loader.ts";
 
 describe("extension audit log", () => {
@@ -150,7 +150,7 @@ describe("extension audit log", () => {
 			}`,
 		);
 		await load();
-		expect(fs.readFileSync(path.join(tempDir, "sypi", "audit", "audit.jsonl"), "utf8")).not.toContain("sk-secret");
+		expect(fs.readFileSync(auditLogPath(), "utf8")).not.toContain("sk-secret");
 	});
 
 	it("records an unregistration so the log reflects registry state", async () => {
