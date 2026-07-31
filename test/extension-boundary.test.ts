@@ -2,7 +2,7 @@
  * The core/optional boundary and the extension-API range refusal, asserted
  * against the shipped manifest rather than described in prose.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -321,6 +321,7 @@ describe("the compatibility extension manifest", () => {
     const entries = compatibilityManifest.extensions as string[];
     expect(entries).toEqual(entries.toSorted());
     expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
+    expect(existsSync(join(ROOT, "extensions/sypi-tool-pair-guard"))).toBe(false);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
     expect(result.extensions).toHaveLength(51);
