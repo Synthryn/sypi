@@ -18,7 +18,7 @@
       "name": "ast-edit",
       "extension": "sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-ast-edit" },
       "requirements": []
     },
@@ -26,7 +26,7 @@
       "name": "atlassian",
       "extension": "sypi-atlassian",
       "summary": "jira and confluence as one tool, zero-config oauth",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-atlassian" },
       "requirements": []
     },
@@ -34,7 +34,7 @@
       "name": "code-intel",
       "extension": "sypi-code-intel",
       "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-code-intel" },
       "requirements": []
     },
@@ -42,7 +42,7 @@
       "name": "mcp",
       "extension": "sypi-mcp",
       "summary": "connect to the mcp servers the active profile lists",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-mcp" },
       "requirements": []
     },
@@ -50,7 +50,7 @@
       "name": "memory",
       "extension": "sypi-memory",
       "summary": "local vector memory with on-device embedding",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-memory" },
       "requirements": []
     },
@@ -58,7 +58,7 @@
       "name": "scratch",
       "extension": "sypi-scratch",
       "summary": "a per-session throwaway workspace outside any repo",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-scratch" },
       "requirements": []
     },
@@ -66,7 +66,7 @@
       "name": "skills",
       "extension": "sypi-skills",
       "summary": "point the native skills machinery at the sypi roots",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-skills" },
       "requirements": []
     },
@@ -74,7 +74,7 @@
       "name": "slop",
       "extension": "sypi-slop",
       "summary": "scan a repo or diff for ai-slop tells against editable rules",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-slop" },
       "requirements": []
     },
@@ -82,7 +82,7 @@
       "name": "swagger",
       "extension": "sypi-swagger",
       "summary": "query an openapi spec without reading the whole document",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-swagger" },
       "requirements": []
     },
@@ -90,7 +90,7 @@
       "name": "telemetry",
       "extension": "sypi-telemetry",
       "summary": "durable local metrics about sessions, tools and spend",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-telemetry" },
       "requirements": []
     },
@@ -98,7 +98,7 @@
       "name": "tracker",
       "extension": "sypi-tracker",
       "summary": "issue tracker behind one tool, backend picked by profile",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-tracker" },
       "requirements": []
     },
@@ -106,7 +106,7 @@
       "name": "view",
       "extension": "sypi-view",
       "summary": "render markdown inline in the chat",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-view" },
       "requirements": []
     },
@@ -114,7 +114,7 @@
       "name": "web",
       "extension": "sypi-web",
       "summary": "key-free web fetch and search, ssrf-safe",
-      "extensionApi": ">=0.1",
+      "extensionApi": ">=0.1 <0.2",
       "source": { "kind": "bundled", "path": "extensions/sypi-web" },
       "requirements": []
     }

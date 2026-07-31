@@ -88,6 +88,9 @@ const index = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json
   extensions: IndexEntry[];
 };
 
+const BUNDLED_EXTENSION_API_RANGE = ">=0.1 <0.2";
+const NEXT_EXTENSION_API_REVISION = "0.2";
+
 const PUBLIC_OPTIONAL_COMMANDS = [
   ["atlassian", "atlassian"],
   ["mcp", "mcp"],
@@ -224,7 +227,7 @@ describe("optional example manifests", () => {
 });
 
 describe("the extension index", () => {
-  it("points every bundled entry at a directory that declares its own range", () => {
+  it("keeps every materialized bundled manifest aligned with its index range", () => {
     for (const entry of index.extensions) {
       if (entry.source.kind !== "bundled") continue;
       expect(entry.source.kind).toBe("bundled");
@@ -235,6 +238,19 @@ describe("the extension index", () => {
       if (!isOptionalManifest(manifest)) continue;
       const declared = manifest.extensionApi;
       expect(declared, `${entry.name} declares no range`).toBe(entry.extensionApi);
+    }
+  });
+
+  it("bounds every bundled declaration to the active provisional family", () => {
+    for (const entry of index.extensions) {
+      expect(entry.extensionApi, entry.name).toBe(BUNDLED_EXTENSION_API_RANGE);
+      expect(satisfiesExtensionApi(EXTENSION_API_VERSION, entry.extensionApi), entry.name).toBe(
+        true,
+      );
+      expect(
+        satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, entry.extensionApi),
+        entry.name,
+      ).toBe(false);
     }
   });
 
@@ -424,7 +440,7 @@ describe("the compatibility extension manifest", () => {
   it("loads the declared feature surface with its live command and tool totals", async () => {
     expect(isOptionalManifest(compatibilityManifest)).toBe(true);
     if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensionApi).toBe(">=0.1");
+    expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
     expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
     expect(compatibilityManifest.extensions).toHaveLength(51);
     const entries = compatibilityManifest.extensions as string[];

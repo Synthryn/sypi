@@ -74,7 +74,7 @@ A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.1", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.1 <0.2", "extensions": ["index.ts"] } }
 ```
 
 A range is one or more space-separated comparators over a `major.minor`
@@ -86,6 +86,10 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 | `0.1`        | exactly the `0.1` extension API |
 | `>=0.1`      | `0.1` or any later line         |
 | `>=0.1 <2.0` | `0.1` up to but excluding `2.0` |
+
+While the API is provisional, SyPi-owned optional packages and index entries
+use a bounded same-family range: `>=0.1 <0.2`. The upper bound refuses the next
+minor line because a `0.x` minor revision may break this contract.
 
 The declaration comes from the nearest package manifest at or above the entry
 module. Lookup stops at that manifest whether the field is present or not. An

@@ -12,7 +12,7 @@
     "typebox": "*"
   },
   "sypi": {
-    "extensionApi": ">=0.1",
+    "extensionApi": ">=0.1 <0.2",
     "extensions": [
       "index.ts"
     ]

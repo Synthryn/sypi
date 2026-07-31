@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "sypi": {
-    "extensionApi": ">=0.1",
+    "extensionApi": ">=0.1 <0.2",
     "extensions": [
       "sypi-anthropic-billing/index.ts",
       "sypi-applypatch/index.ts",
