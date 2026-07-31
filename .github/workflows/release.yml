@@ -124,12 +124,18 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # This is release-only evidence: every publishable macOS and Windows
+      # This is release-only evidence: every publishable target
       # binary is downloaded as an artifact, served by its platform installer,
       # and executed from the installer's isolated destination. It does not add
       # platform cost to pull requests or ordinary branch pushes.
       matrix:
         include:
+          - os: ubuntu-latest
+            asset: sypi-linux-x64
+            test: test/install-script.test.ts
+          - os: ubuntu-24.04-arm
+            asset: sypi-linux-arm64
+            test: test/install-script.test.ts
           - os: macos-13
             asset: sypi-darwin-x64
             test: test/install-script.test.ts
