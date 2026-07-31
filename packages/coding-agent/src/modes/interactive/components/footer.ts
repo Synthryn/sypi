@@ -45,7 +45,7 @@ export function formatCwdForFooter(cwd: string, home: string | undefined): strin
 
 /**
  * Footer component that shows pwd, token stats, and context usage.
- * Computes token/context stats from session, gets git branch and extension statuses from provider.
+ * Computes token/context stats from session, gets branch and core/extension statuses from provider.
  */
 export class FooterComponent implements Component {
 	private autoCompactEnabled = true;
@@ -229,10 +229,12 @@ export class FooterComponent implements Component {
 		const pwdLine = truncateToWidth(theme.fg("dim", pwd), width, theme.fg("dim", "..."));
 		const lines = [pwdLine, dimStatsLeft + dimRemainder];
 
-		// Add extension statuses on a single line, sorted by key alphabetically
+		// Add core and extension statuses on a single line, sorted by key alphabetically
+		const coreStatuses = this.footerData.getCoreStatuses?.() ?? new Map<string, string>();
 		const extensionStatuses = this.footerData.getExtensionStatuses();
-		if (extensionStatuses.size > 0) {
-			const sortedStatuses = Array.from(extensionStatuses.entries())
+		const statuses = [...coreStatuses.entries(), ...extensionStatuses.entries()];
+		if (statuses.length > 0) {
+			const sortedStatuses = statuses
 				.sort(([a], [b]) => a.localeCompare(b))
 				.map(([, text]) => sanitizeStatusText(text));
 			const statusLine = sortedStatuses.join(" ");

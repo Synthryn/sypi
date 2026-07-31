@@ -86,10 +86,17 @@ function createSession(options: {
 	return session as unknown as AgentSession;
 }
 
-function createFooterData(providerCount: number): ReadonlyFooterDataProvider {
+function createFooterData(
+	providerCount: number,
+	statuses: {
+		readonly core?: ReadonlyMap<string, string>;
+		readonly extension?: ReadonlyMap<string, string>;
+	} = {},
+): ReadonlyFooterDataProvider {
 	const provider = {
 		getGitBranch: () => "main",
-		getExtensionStatuses: () => new Map<string, string>(),
+		getCoreStatuses: () => statuses.core ?? new Map<string, string>(),
+		getExtensionStatuses: () => statuses.extension ?? new Map<string, string>(),
 		getAvailableProviderCount: () => providerCount,
 		onBranchChange: (callback: () => void) => {
 			void callback;
@@ -221,5 +228,20 @@ describe("FooterComponent width handling", () => {
 		const footer = new FooterComponent(session, createFooterData(1));
 
 		expect(stripAnsi(footer.render(120)[1])).toContain("$1.234 (sub)");
+	});
+
+	it("renders settled core native status beside extension status", () => {
+		const session = createSession({ sessionName: "" });
+		const footer = new FooterComponent(
+			session,
+			createFooterData(1, {
+				core: new Map([["native", "sqlite-vec: fallback pure-js"]]),
+				extension: new Map([["memory", "memory ready"]]),
+			}),
+		);
+
+		const statusLine = stripAnsi(footer.render(120)[2] ?? "");
+		expect(statusLine).toContain("sqlite-vec: fallback pure-js");
+		expect(statusLine).toContain("memory ready");
 	});
 });

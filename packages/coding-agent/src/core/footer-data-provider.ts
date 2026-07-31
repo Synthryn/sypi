@@ -101,6 +101,7 @@ export class FooterDataProvider {
 	private static readonly WATCH_DEBOUNCE_MS = 500;
 
 	private extensionStatuses = new Map<string, string>();
+	private coreStatuses = new Map<string, string>();
 	private cachedBranch: string | null | undefined = undefined;
 	private gitPaths: GitPaths | null | undefined = undefined;
 	private headWatcher: FSWatcher | null = null;
@@ -136,6 +137,11 @@ export class FooterDataProvider {
 		return this.extensionStatuses;
 	}
 
+	/** Core-owned status texts for package services and lifecycle diagnostics. */
+	getCoreStatuses(): ReadonlyMap<string, string> {
+		return this.coreStatuses;
+	}
+
 	/** Subscribe to git branch changes. Returns unsubscribe function. */
 	onBranchChange(callback: () => void): () => void {
 		this.branchChangeCallbacks.add(callback);
@@ -154,6 +160,20 @@ export class FooterDataProvider {
 	/** Internal: clear extension statuses */
 	clearExtensionStatuses(): void {
 		this.extensionStatuses.clear();
+	}
+
+	/** Internal: set a core-owned status without presenting it as an extension. */
+	setCoreStatus(key: string, text: string | undefined): void {
+		if (text === undefined) {
+			this.coreStatuses.delete(key);
+		} else {
+			this.coreStatuses.set(key, text);
+		}
+	}
+
+	/** Internal: clear core-owned status texts. */
+	clearCoreStatuses(): void {
+		this.coreStatuses.clear();
 	}
 
 	/** Number of unique providers with available models (for footer display) */
@@ -191,6 +211,8 @@ export class FooterDataProvider {
 			this.refreshTimer = null;
 		}
 		this.clearGitWatchers();
+		this.clearCoreStatuses();
+		this.clearExtensionStatuses();
 		this.branchChangeCallbacks.clear();
 	}
 
@@ -385,4 +407,6 @@ export class FooterDataProvider {
 export type ReadonlyFooterDataProvider = Pick<
 	FooterDataProvider,
 	"getGitBranch" | "getExtensionStatuses" | "getAvailableProviderCount" | "onBranchChange"
->;
+> & {
+	readonly getCoreStatuses?: () => ReadonlyMap<string, string>;
+};

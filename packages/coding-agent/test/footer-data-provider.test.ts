@@ -317,3 +317,25 @@ describe("FooterDataProvider reftable branch detection", () => {
 		}
 	});
 });
+
+describe("FooterDataProvider core statuses", () => {
+	it("keeps core status text separate from extension status text", () => {
+		const provider = new FooterDataProvider(tmpdir());
+		try {
+			provider.setCoreStatus("native", "sqlite-vec: fallback pure-js");
+			provider.setExtensionStatus("memory", "memory ready");
+
+			expect(provider.getCoreStatuses()).toEqual(
+				new Map([["native", "sqlite-vec: fallback pure-js"]]),
+			);
+			expect(provider.getExtensionStatuses()).toEqual(new Map([["memory", "memory ready"]]));
+
+			provider.setCoreStatus("native", undefined);
+			provider.clearExtensionStatuses();
+			expect(provider.getCoreStatuses()).toEqual(new Map());
+			expect(provider.getExtensionStatuses()).toEqual(new Map());
+		} finally {
+			provider.dispose();
+		}
+	});
+});
