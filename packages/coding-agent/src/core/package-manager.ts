@@ -40,6 +40,7 @@ import ignore from "ignore";
 import { minimatch } from "minimatch";
 import { maxSatisfying, rcompare, satisfies, valid, validRange } from "semver";
 import { CONFIG_DIR_NAME } from "../config.ts";
+import { isValidExtensionApiRange } from "../extension-api.ts";
 import { spawnProcess, spawnProcessSync } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, markPathIgnoredByCloudSync, resolvePath } from "../utils/paths.ts";
@@ -1533,7 +1534,7 @@ export class DefaultPackageManager implements PackageManager {
 
 			if (parsed.type === "local") {
 				const baseDir = this.getBaseDirForScope(resolvedScope);
-				this.resolveLocalExtensionSource(parsed, accumulator, filter, metadata, baseDir);
+				this.resolveLocalExtensionSource(parsed, accumulator, filter, metadata, baseDir, pkg);
 				continue;
 			}
 
@@ -1554,6 +1555,7 @@ export class DefaultPackageManager implements PackageManager {
 					installedPath = this.getNpmInstallPath(parsed, resolvedScope);
 				}
 				metadata.baseDir = installedPath;
+				this.assertIndexedExtensionApiAgreement(installedPath, pkg);
 				this.collectPackageResources(installedPath, accumulator, filter, metadata);
 				continue;
 			}
@@ -1567,6 +1569,7 @@ export class DefaultPackageManager implements PackageManager {
 					await this.refreshTemporaryGitSource(parsed, resolvedSource, onMaterialization);
 				}
 				metadata.baseDir = installedPath;
+				this.assertIndexedExtensionApiAgreement(installedPath, pkg);
 				this.collectPackageResources(installedPath, accumulator, filter, metadata);
 			}
 		}
@@ -1619,11 +1622,13 @@ export class DefaultPackageManager implements PackageManager {
 		filter: PackageFilter | undefined,
 		metadata: PathMetadata,
 		baseDir: string,
+		pkg: PackageSource,
 	): void {
 		const resolved = this.resolvePathFromBase(source.path, baseDir);
 		if (!existsSync(resolved)) {
 			return;
 		}
+		this.assertIndexedExtensionApiAgreement(resolved, pkg);
 
 		try {
 			const stats = statSync(resolved);
@@ -1641,6 +1646,30 @@ export class DefaultPackageManager implements PackageManager {
 			}
 		} catch {
 			return;
+		}
+	}
+
+	private assertIndexedExtensionApiAgreement(packageRoot: string, pkg: PackageSource): void {
+		if (typeof pkg === "string" || !Object.hasOwn(pkg, "extensionApi")) return;
+		const indexedRange: unknown = pkg.extensionApi;
+		if (typeof indexedRange !== "string" || !isValidExtensionApiRange(indexedRange)) {
+			throw new Error(`${pkg.source} has an invalid persisted index extension api - reinstall it by index name`);
+		}
+
+		let parsed: ReturnType<typeof parseSypiPackageManifest>;
+		try {
+			parsed = parseSypiPackageManifest(readFileSync(join(packageRoot, "package.json"), "utf-8"));
+		} catch {
+			throw new Error(`${pkg.source} has no readable extension manifest to compare with index ${indexedRange}`);
+		}
+		if (parsed.status !== "valid" || parsed.manifest.kind !== "extension") {
+			throw new Error(`${pkg.source} has no valid extension manifest to compare with index ${indexedRange}`);
+		}
+		const declaredRange = parsed.manifest.extensionApi;
+		if (declaredRange !== indexedRange) {
+			throw new Error(
+				`${pkg.source} declares extension api ${declaredRange} but the persisted index says ${indexedRange} - reinstall the package or update the index so they agree`,
+			);
 		}
 	}
 

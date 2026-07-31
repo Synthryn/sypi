@@ -104,7 +104,7 @@ function apply(
       : undefined;
   if (refusal !== undefined) return { message: `ext ${refusal}`, ok: false };
 
-  const edit = editInstallList(source, install);
+  const edit = editInstallList(source, install, indexed?.extensionApi);
   if (edit === undefined) return { message: UNREADABLE_LIST, ok: false };
   if (edit === "unchanged") {
     return {
@@ -118,7 +118,8 @@ function apply(
     .filter((name) => recordChoice(name, install, cwd) === "enabled")
     .toSorted();
   const enabled = written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
-  return { message: `ext ${edit} ${source}${enabled}`, ok: true };
+  const action = edit === "updated" ? "recorded index contract for" : edit;
+  return { message: `ext ${action} ${source}${enabled}`, ok: true };
 }
 
 /** Resolve names through the index while passing explicit sources through unchanged. */

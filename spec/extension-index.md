@@ -113,9 +113,9 @@ is a name, looked up in the resolved document of §2.
 
 A hit installs the entry's `source` through the flow `extension-api.md`
 §5 specifies, exactly as if the user had typed that source themselves —
-the index contributes the name-to-source resolution and the gate name,
-nothing more. A miss is a stated refusal naming the argument; it is never
-treated as a guess at a source.
+the index contributes the name-to-source resolution, the gate name, and the
+exact `extensionApi` range persisted for later agreement checks. A miss is a
+stated refusal naming the argument; it is never treated as a guess at a source.
 
 ## 5. What listing means
 

@@ -141,6 +141,85 @@ describe("DefaultPackageManager", () => {
 			);
 		});
 
+		it("should compare an indexed range after materialization", async () => {
+			const source = "npm:indexed-extension@1.0.0";
+			const indexedRange = ">=0.1 <0.2";
+			settingsManager.setPackages([{ source, extensionApi: indexedRange }]);
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const parsed = managerWithInternals.parseSource(source);
+			if (parsed.type !== "npm") throw new Error("Expected npm source");
+			const installedPath = managerWithInternals.getNpmInstallPath(parsed, "user");
+			vi.spyOn(managerWithInternals, "installParsedSource").mockImplementation(async () => {
+				mkdirSync(installedPath, { recursive: true });
+				writeFileSync(
+					join(installedPath, "package.json"),
+					JSON.stringify({
+						name: "indexed-extension",
+						version: "1.0.0",
+						sypi: { extensionApi: "0.1", extensions: ["index.ts"] },
+					}),
+				);
+				writeFileSync(join(installedPath, "index.ts"), "export default function() {}");
+			});
+
+			await expect(
+				packageManager.resolve(async (request) => acceptMaterialization(request)),
+			).rejects.toThrow(
+				`${source} declares extension api 0.1 but the persisted index says ${indexedRange}`,
+			);
+		});
+
+		it("should compare the persisted index range on every later load", async () => {
+			const packageRoot = join(agentDir, "indexed-extension");
+			const packageJsonPath = join(packageRoot, "package.json");
+			const indexedRange = ">=0.1 <0.2";
+			mkdirSync(packageRoot, { recursive: true });
+			writeFileSync(join(packageRoot, "index.ts"), "export default function() {}");
+			writeFileSync(
+				packageJsonPath,
+				JSON.stringify({
+					name: "indexed-extension",
+					sypi: { extensionApi: indexedRange, extensions: ["index.ts"] },
+				}),
+			);
+			settingsManager.setPackages([
+				{ source: "indexed-extension", extensionApi: indexedRange },
+			]);
+
+			const first = await packageManager.resolve();
+			expect(first.extensions.some((resource) => resource.path === join(packageRoot, "index.ts"))).toBe(true);
+
+			writeFileSync(
+				packageJsonPath,
+				JSON.stringify({
+					name: "indexed-extension",
+					sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+				}),
+			);
+			await expect(packageManager.resolve()).rejects.toThrow(
+				`indexed-extension declares extension api >=0.2 <0.3 but the persisted index says ${indexedRange}`,
+			);
+		});
+
+		it("should fail closed on malformed persisted index metadata", async () => {
+			const packageRoot = join(agentDir, "indexed-extension");
+			mkdirSync(packageRoot, { recursive: true });
+			writeFileSync(
+				join(packageRoot, "package.json"),
+				JSON.stringify({
+					name: "indexed-extension",
+					sypi: { extensionApi: "0.1", extensions: ["index.ts"] },
+				}),
+			);
+			settingsManager.setPackages([
+				{ source: "indexed-extension", extensionApi: "anything" },
+			]);
+
+			await expect(packageManager.resolve()).rejects.toThrow(
+				"indexed-extension has an invalid persisted index extension api",
+			);
+		});
+
 		it("should resolve local extension paths from settings", async () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });

@@ -80,6 +80,7 @@ export type PackageSource =
 	| string
 	| {
 			source: string;
+			extensionApi?: string;
 			autoload?: boolean;
 			extensions?: string[];
 			skills?: string[];

@@ -352,6 +352,21 @@ describe("sypi-ext install list", () => {
     expect(list).toBeDefined();
     expect(list !== undefined && isInstalled(list, "/opt/thing")).toBe(true);
   });
+
+  it("persists and refreshes the index range with the source", () => {
+    createHarness();
+    writeFileSync(settingsPath(), JSON.stringify({ packages: ["npm:indexed@1.0.0"] }));
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.1 <0.2")).toBe("updated");
+    let settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    expect(settings["packages"]).toEqual([
+      { source: "npm:indexed@1.0.0", extensionApi: ">=0.1 <0.2" },
+    ]);
+
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.1 <0.2")).toBe("unchanged");
+    expect(editInstallList("npm:indexed@1.0.0", true, "0.1")).toBe("updated");
+    settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    expect(settings["packages"]).toEqual([{ source: "npm:indexed@1.0.0", extensionApi: "0.1" }]);
+  });
 });
 
 describe("sypi-ext declaration", () => {
@@ -439,6 +454,10 @@ describe("sypi-ext command", () => {
     const { reloads } = await runExt(h, "install extra");
     expect(reloads).toBe(1);
     expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
+    const settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    expect(settings["packages"]).toEqual([
+      { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.1" },
+    ]);
     expect(h.notifications.at(-1)?.level).toBe("info");
   });
 

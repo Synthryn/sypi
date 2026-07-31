@@ -123,20 +123,25 @@ fails at load.
 Installation preflights a local package before persisting it. A named index
 entry is refused when its advertised range excludes the running API, and a
 local indexed package is also refused when its manifest and index ranges
-disagree. A direct remote source requires explicit materialization consent;
-the package layer fetches and preflights it before persisting its source string.
-The loader still checks its owning manifest before import and reports refusal.
-Load repeats every check because a package can change after installation. The
-installed manifest remains the authority.
+disagree. An index install persists that advertised range beside its source.
+The package layer compares it with the installed manifest immediately after
+materialization and on every later resolution, before collecting any package
+resource. Missing or malformed persisted range metadata and disagreement both
+fail closed with a reinstall remedy. A direct remote source requires explicit
+materialization consent; it carries no index metadata. The loader still checks
+its owning manifest before import and reports refusal. Load repeats every check
+because a package can change after installation. The installed manifest remains
+the authority.
 
 ## 5. Installation
 
 Installing or removing an optional extension changes only the installed
-optional-package set. An install is one source string in the `packages` array
-of product-owned user state under the sypi state root, never repository state
-or a product manifest. Removing an optional cannot break required product
-behavior, and upgrading the product cannot silently change what a user chose to
-install.
+optional-package set. A direct install is one source string in the `packages`
+array of product-owned user state under the sypi state root. A named index
+install is an object containing that `source` and the exact `extensionApi`
+range advertised at install time. Neither form writes repository state or a
+product manifest. Removing an optional cannot break required product behavior,
+and upgrading the product cannot silently change what a user chose to install.
 
 Two paths are supported, and both ship:
 

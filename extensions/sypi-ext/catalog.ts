@@ -232,14 +232,18 @@ function writeSettings(path: string, settings: Settings): void {
   writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
-export type ListEdit = "added" | "removed" | "unchanged";
+export type ListEdit = "added" | "removed" | "updated" | "unchanged";
 
 /**
  * Add or drop a source in the install list, leaving every other settings field
  * untouched. Returns undefined when the file is unreadable — clobbering a
  * user's settings to install an extension is never the right trade.
  */
-export function editInstallList(source: string, add: boolean): ListEdit | undefined {
+export function editInstallList(
+  source: string,
+  add: boolean,
+  indexedExtensionApi?: string,
+): ListEdit | undefined {
   const path = settingsPath();
   const settings = readSettings(path);
   if (settings === undefined) return undefined;
@@ -254,8 +258,29 @@ export function editInstallList(source: string, add: boolean): ListEdit | undefi
   };
   const at = list.findIndex(matches);
   if (add) {
-    if (at >= 0) return "unchanged";
-    list.push(source);
+    if (at >= 0) {
+      if (indexedExtensionApi === undefined) return "unchanged";
+      const existing = list[at];
+      if (
+        typeof existing === "object" &&
+        existing !== null &&
+        (existing as { extensionApi?: unknown }).extensionApi === indexedExtensionApi
+      ) {
+        return "unchanged";
+      }
+      if (typeof existing === "string") {
+        list[at] = { source: existing, extensionApi: indexedExtensionApi };
+      } else if (typeof existing === "object" && existing !== null) {
+        list[at] = { ...existing, extensionApi: indexedExtensionApi };
+      } else {
+        return undefined;
+      }
+      writeSettings(path, { ...settings, packages: list });
+      return "updated";
+    }
+    list.push(
+      indexedExtensionApi === undefined ? source : { source, extensionApi: indexedExtensionApi },
+    );
   } else {
     if (at < 0) return "unchanged";
     list.splice(at, 1);
