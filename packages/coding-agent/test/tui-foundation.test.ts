@@ -1,3 +1,4 @@
+import type { KeybindingsManager, OverlayHandle, TUI } from "@synthryn/sypi-tui";
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -7,12 +8,15 @@ import {
 	backgroundSpan,
 	card,
 	formatDuration,
+	mountOverlay,
 	renderStyledText,
 	span,
 	styledWidth,
 	tuiComponent,
 } from "../src/core/tui/index.ts";
+import type { OverlayFactory, OverlayHostOptions } from "../src/core/tui/overlay.ts";
 import type { BoundTheme } from "../src/core/tui/span.ts";
+import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
 
 const theme: BoundTheme = {
@@ -91,6 +95,84 @@ describe("tuiComponent", () => {
 		component.dispose?.();
 		expect(input).toHaveBeenCalledWith("x");
 		expect(dispose).toHaveBeenCalledOnce();
+	});
+});
+
+describe("mountOverlay", () => {
+	it("forces overlay mode and resolves through the component callback", async () => {
+		let submit: (() => void) | undefined;
+		let overlay = false;
+		const controller = mountOverlay(
+			{
+				custom: async <T>(
+					factory: OverlayFactory<T>,
+					options?: OverlayHostOptions & { overlay?: boolean },
+				): Promise<T> => {
+					overlay = options?.overlay === true;
+					let resolveResult: ((value: T) => void) | undefined;
+					const result = new Promise<T>((resolve) => {
+						resolveResult = resolve;
+					});
+					await factory(
+						{} as TUI,
+						{} as Theme,
+						{} as KeybindingsManager,
+						(value) => resolveResult?.(value),
+					);
+					return result;
+				},
+			},
+			(_tui, _theme, _keybindings, done) => {
+				submit = () => done("submitted");
+				return { render: () => [], invalidate: () => {} };
+			},
+			{ cancelValue: () => "cancelled" },
+		);
+		expect(overlay).toBe(true);
+		submit?.();
+		expect(await controller.result).toBe("submitted");
+	});
+
+	it("cancels before host mount and hides a handle created afterward", async () => {
+		let invokeFactory: (() => void) | undefined;
+		let hidden = false;
+		const controller = mountOverlay(
+			{
+				custom: <T>(
+					factory: OverlayFactory<T>,
+					options?: OverlayHostOptions & { overlay?: boolean },
+				): Promise<T> => {
+					let resolveResult: ((value: T) => void) | undefined;
+					const result = new Promise<T>((resolve) => {
+						resolveResult = resolve;
+					});
+					invokeFactory = () => {
+						void factory(
+							{} as TUI,
+							{} as Theme,
+							{} as KeybindingsManager,
+							(value) => resolveResult?.(value),
+						);
+						const handle: OverlayHandle = {
+							hide: () => (hidden = true),
+							setHidden: () => {},
+							isHidden: () => false,
+							focus: () => {},
+							unfocus: () => {},
+							isFocused: () => false,
+						};
+						options?.onHandle?.(handle);
+					};
+					return result;
+				},
+			},
+			() => ({ render: () => [], invalidate: () => {} }),
+			{ cancelValue: () => "cancelled" },
+		);
+		controller.cancel();
+		invokeFactory?.();
+		expect(await controller.result).toBe("cancelled");
+		expect(hidden).toBe(true);
 	});
 });
 

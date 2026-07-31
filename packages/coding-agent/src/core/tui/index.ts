@@ -13,6 +13,14 @@ export {
 } from "./activity.ts";
 export { card, type CardOptions } from "./card.ts";
 export {
+	mountOverlay,
+	type OverlayComponent,
+	type OverlayController,
+	type OverlayFactory,
+	type OverlayHost,
+	type OverlayHostOptions,
+} from "./overlay.ts";
+export {
 	type LineBuilder,
 	type ManagedComponent,
 	tuiComponent,
