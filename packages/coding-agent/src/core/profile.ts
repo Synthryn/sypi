@@ -193,6 +193,12 @@ export function readProfileBlock(
 	return isObject(block) ? block : undefined;
 }
 
+export type ScopedSettingsReader = (key: string) => Readonly<Record<string, unknown>> | undefined;
+
+export function createScopedSettingsReader(options: EffectiveProfileOptions): ScopedSettingsReader {
+	return (key: string): Readonly<Record<string, unknown>> | undefined => readProfileBlock(options, key);
+}
+
 function positiveFiniteNumber(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }

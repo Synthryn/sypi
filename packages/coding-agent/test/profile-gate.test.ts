@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DefaultPackageManager } from "../src/core/package-manager.ts";
 import {
+	createScopedSettingsReader,
 	extensionGateName,
 	readExtensionGate,
 	readBashTimeoutProfile,
@@ -138,6 +139,52 @@ describe("effective profile state", () => {
 
 		expect(resolveProfileName(options(true))).toBe("personal");
 		expect(resolveEffectiveProfile(options(true)).body).toEqual({ marker: "safe" });
+	});
+});
+
+describe("scoped profile settings reader", () => {
+	it("reads the requested global block", () => {
+		writeProfile("personal", { settings: { source: "global" }, sibling: { value: true } });
+
+		expect(createScopedSettingsReader(options())("settings")).toEqual({ source: "global" });
+	});
+
+	it("reads a trusted project override", () => {
+		writeProfile("personal", { settings: { source: "global", inherited: true } });
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ settings: { source: "project" } }));
+
+		expect(createScopedSettingsReader(options(true))("settings")).toEqual({
+			source: "project",
+			inherited: true,
+		});
+	});
+
+	it("ignores an untrusted project override", () => {
+		writeProfile("personal", { settings: { source: "global" } });
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ settings: { source: "project" } }));
+
+		expect(createScopedSettingsReader(options())("settings")).toEqual({ source: "global" });
+	});
+
+	it("returns undefined for malformed or non-object blocks", () => {
+		writeProfile("personal", { settings: "invalid" });
+		const reader = createScopedSettingsReader(options());
+
+		expect(reader("settings")).toBeUndefined();
+		writeFileSync(join(agentDir, "profiles", "personal.json"), "{ truncated");
+		expect(reader("settings")).toBeUndefined();
+	});
+
+	it("returns only the requested block and excludes sibling settings", () => {
+		writeProfile("personal", {
+			settings: { enabled: true },
+			sibling: { secret: true },
+			name: "profile-document",
+		});
+
+		expect(createScopedSettingsReader(options())("settings")).toEqual({ enabled: true });
 	});
 });
 
