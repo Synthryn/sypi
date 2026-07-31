@@ -99,7 +99,7 @@ jobs:
         working-directory: packages/coding-agent/dist
         run: |
           shopt -s nullglob
-          sha256sum sypi-*-* > checksums.txt
+          shasum -a 256 sypi-*-* > checksums.txt
           cat checksums.txt
 
       - name: render the Homebrew formula
