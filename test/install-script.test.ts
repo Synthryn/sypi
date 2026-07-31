@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -22,6 +23,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TerminalSession } from "./bench/harness/driver.ts";
+import { mockModels, seedAgentDir } from "./bench/harness/fixtures.ts";
+import { startMockModel, type MockModel } from "./bench/harness/mock-model.ts";
 
 const INSTALLER = join(dirname(fileURLToPath(import.meta.url)), "..", "install.sh");
 const VERSION = "v9.9.9";
@@ -138,6 +142,30 @@ function installWithoutVersion(base: string, installDir: string): Promise<Run> {
   });
 }
 
+function firstRunSession(
+  binary: string,
+  projectDir: string,
+  home: string,
+): Promise<TerminalSession> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") env[key] = value;
+  }
+  env["HOME"] = home;
+  delete env["SYPI_CODING_AGENT_DIR"];
+  env["SYPI_EXPERIMENTAL"] = "1";
+  env["PI_SKIP_VERSION_CHECK"] = "1";
+  env["PI_OFFLINE"] = "1";
+  env["TERM"] = "xterm-256color";
+  return TerminalSession.start({
+    command: "/bin/sh",
+    args: ["-c", 'exec "$@"', "sypi", binary, "--model", "mock/mock-model", "--no-session"],
+    cwd: projectDir,
+    env,
+    spawnTimeoutMs: 25_000,
+  });
+}
+
 let installDir: string;
 
 beforeAll(() => {
@@ -150,6 +178,53 @@ afterAll(() => {
 
 // Sh, curl and a POSIX shell: the installer's own preconditions.
 describe.skipIf(process.platform === "win32")("install.sh", () => {
+  it.runIf(RELEASE_SMOKE)("installs, completes onboarding, and starts a session", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-onboarding-"));
+    const home = mkdtempSync(join(tmpdir(), "sypi-install-home-"));
+    const seeded = seedAgentDir({
+      extensions: [],
+      models: mockModels("http://127.0.0.1:1"),
+      profile: { name: "personal", model: "mock/mock-model" },
+    });
+    const agentDir = join(home, ".sypi");
+    let mock: MockModel | undefined;
+    let terminal: TerminalSession | undefined;
+    const version = `v${PACKAGE_VERSION}`;
+    const release = await startRelease({ binary: readFileSync(HOST_RELEASE_BINARY), version });
+    try {
+      mock = await startMockModel(() => ({ text: "onboarding-ok", stopReason: "end_turn" }));
+      writeFileSync(
+        join(seeded.agentDir, "models.json"),
+        `${JSON.stringify(mockModels(mock.url))}\n`,
+      );
+      renameSync(seeded.agentDir, agentDir);
+
+      expect((await install(release.url, clean, version)).status).toBe(0);
+      terminal = await firstRunSession(join(clean, "sypi"), seeded.projectDir, home);
+      await terminal.waitForText("Welcome to sypi", { timeoutMs: 25_000 });
+      terminal.press("enter");
+      await terminal.waitForText("Opt-in to anonymous usage data sharing?", { timeoutMs: 25_000 });
+      terminal.press("enter");
+      await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
+      terminal.run("say something");
+      await terminal.waitForText("onboarding-ok", { timeoutMs: 25_000 });
+
+      const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as {
+        firstRun?: unknown;
+        enableAnalytics?: unknown;
+      };
+      expect(settings.firstRun).toBeDefined();
+      expect(settings.enableAnalytics).toBe(false);
+    } finally {
+      await terminal?.dispose();
+      await mock?.close();
+      await release.close();
+      seeded.cleanup();
+      rmSync(home, { recursive: true, force: true });
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
   it.runIf(RELEASE_SMOKE)("installs the exact host release artifact", async () => {
     const clean = mkdtempSync(join(tmpdir(), "sypi-install-release-"));
     const version = `v${PACKAGE_VERSION}`;
