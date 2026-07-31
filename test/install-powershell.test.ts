@@ -174,6 +174,27 @@ describe.skipIf(POWERSHELL === undefined)("install.ps1", () => {
     }
   });
 
+  it("installs beside existing pi and jardopi launchers", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-coexist-"));
+    const pi = join(clean, "pi.exe");
+    const jardopi = join(clean, "jardopi.exe");
+    copyFileSync(process.execPath, pi);
+    copyFileSync(process.execPath, jardopi);
+    const piHash = createHash("sha256").update(readFileSync(pi)).digest("hex");
+    const jardopiHash = createHash("sha256").update(readFileSync(jardopi)).digest("hex");
+    const release = await startRelease(GOOD_BINARY);
+    try {
+      const run = await install(release.url, clean, GOOD_VERSION);
+      expect(run.status).toBe(0);
+      expect(createHash("sha256").update(readFileSync(pi)).digest("hex")).toBe(piHash);
+      expect(createHash("sha256").update(readFileSync(jardopi)).digest("hex")).toBe(jardopiHash);
+      expect(readdirSync(clean).toSorted()).toEqual(["jardopi.exe", "pi.exe", "sypi.exe"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a directory at the binary destination without staging a binary", async () => {
     const clean = mkdtempSync(join(tmpdir(), "sypi-install-directory-"));
     const destination = join(clean, "sypi.exe");

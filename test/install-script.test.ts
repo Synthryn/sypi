@@ -263,6 +263,27 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     }
   });
 
+  it("installs beside existing pi and jardopi launchers", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-coexist-"));
+    const pi = join(clean, "pi");
+    const jardopi = join(clean, "jardopi");
+    writeFileSync(pi, "#!/bin/sh\necho pi\n");
+    writeFileSync(jardopi, "#!/bin/sh\necho jardopi\n");
+    chmodSync(pi, 0o755);
+    chmodSync(jardopi, 0o755);
+    const release = await startRelease();
+    try {
+      const run = await install(release.url, clean);
+      expect(run.status).toBe(0);
+      expect(readFileSync(pi, "utf8")).toBe("#!/bin/sh\necho pi\n");
+      expect(readFileSync(jardopi, "utf8")).toBe("#!/bin/sh\necho jardopi\n");
+      expect(readdirSync(clean).toSorted()).toEqual(["jardopi", "pi", "sypi"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
   it("probes the candidate on the destination filesystem before the final rename", async () => {
     const clean = mkdtempSync(join(tmpdir(), "sypi-install-atomic-"));
     const release = await startRelease({ binary: STAGE_AWARE_BINARY });
