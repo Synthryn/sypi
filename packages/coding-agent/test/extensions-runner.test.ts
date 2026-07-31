@@ -668,6 +668,7 @@ describe("ExtensionRunner", () => {
 				JSON.stringify({ commands: { disabled: ["pause"] } }),
 			);
 			let calls = 0;
+			const runtime = createExtensionRuntime();
 			const extension = await loadExtensionFromFactory(
 				(pi) => {
 					pi.registerCommand("pause", {
@@ -678,15 +679,19 @@ describe("ExtensionRunner", () => {
 				},
 				tempDir,
 				createEventBus(),
-				createExtensionRuntime(),
+				runtime,
 				"<inline:pause>",
 			);
 			const notices: string[] = [];
-			const runner = new ExtensionRunner([extension], extension.runtime, tempDir, sessionManager, modelRegistry);
+			const runner = new ExtensionRunner(
+				[extension],
+				runtime,
+				tempDir,
+				sessionManager,
+				modelRegistry,
+			);
 			runner.setUIContext({
-				select: async () => undefined,
-				confirm: async () => false,
-				input: async () => undefined,
+				...runner.getUIContext(),
 				notify: (message) => notices.push(message),
 			});
 
