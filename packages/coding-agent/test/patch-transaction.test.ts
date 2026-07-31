@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -200,6 +200,48 @@ describe("applyPatchTransaction", () => {
 				[join(canonicalCwd, "b.txt"), "b0"],
 			]),
 		);
+	});
+
+	it("restores deleted file permissions during rollback", async () => {
+		const cwd = await tempDir();
+		const deletedPath = join(cwd, "executable.sh");
+		const failingPath = join(cwd, "failing.txt");
+		await writeFile(deletedPath, "#!/bin/sh\n");
+		await writeFile(failingPath, "before\n");
+		await chmod(deletedPath, 0o755);
+		let failOnce = true;
+		const fs: PatchTransactionFs = {
+			exists: async (path) => {
+				try {
+					await stat(path);
+					return true;
+				} catch (error) {
+					if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+					throw error;
+				}
+			},
+			read: (path) => readFile(path, "utf8"),
+			readMode: async (path) => (await stat(path)).mode,
+			write: async (path, content, mode) => {
+				if (path.endsWith("/failing.txt") && failOnce) {
+					failOnce = false;
+					throw new Error("disk full");
+				}
+				await writeFile(path, content, { encoding: "utf8", mode });
+			},
+			remove: (path) => rm(path),
+		};
+
+		await expect(
+			applyPatchTransaction(
+				[
+					{ type: "delete", path: deletedPath },
+					{ type: "update", path: failingPath, update: () => "after\n" },
+				],
+				{ cwd, fs },
+			),
+		).rejects.toThrow("disk full");
+		expect((await stat(deletedPath)).mode & 0o777).toBe(0o755);
 	});
 
 	it("rolls back a completed mutation when the signal aborts", async () => {

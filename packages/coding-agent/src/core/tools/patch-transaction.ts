@@ -44,7 +44,8 @@ export function reconcileModelToolPolicy(input: ModelToolPolicyInput): string[] 
 export interface PatchTransactionFs {
 	exists(path: string): Promise<boolean>;
 	read(path: string): Promise<string>;
-	write(path: string, content: string): Promise<void>;
+	write(path: string, content: string, mode?: number): Promise<void>;
+	readMode?(path: string): Promise<number | undefined>;
 	remove(path: string): Promise<void>;
 }
 
@@ -59,14 +60,16 @@ const nodeFs: PatchTransactionFs = {
 		}
 	},
 	read: (path) => readFile(path, "utf8"),
-	async write(path, content) {
+	async write(path, content, modeOverride) {
 		await mkdir(dirname(path), { recursive: true });
 		const temporaryPath = join(dirname(path), `.${randomUUID()}.sypi-patch`);
-		let mode: number | undefined;
-		try {
-			mode = (await stat(path)).mode;
-		} catch (error) {
-			if (!isMissingPathError(error)) throw error;
+		let mode = modeOverride;
+		if (mode === undefined) {
+			try {
+				mode = (await stat(path)).mode;
+			} catch (error) {
+				if (!isMissingPathError(error)) throw error;
+			}
 		}
 		try {
 			await writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode });
@@ -75,6 +78,7 @@ const nodeFs: PatchTransactionFs = {
 			await rm(temporaryPath, { force: true });
 		}
 	},
+	readMode: async (path) => (await stat(path)).mode,
 	remove: (path) => rm(path),
 };
 
@@ -122,6 +126,7 @@ export interface PatchTransactionChange {
 interface Snapshot {
 	exists: boolean;
 	content: string | undefined;
+	mode: number | undefined;
 }
 
 interface PreparedMutation {
@@ -157,7 +162,8 @@ async function prepareMutation(
 ): Promise<PreparedMutation> {
 	const exists = await fs.exists(absolutePath);
 	const content = exists ? await fs.read(absolutePath) : undefined;
-	const snapshot = { exists, content };
+	const mode = exists ? await fs.readMode?.(absolutePath) : undefined;
+	const snapshot = { exists, content, mode };
 	if (mutation.type === "add") {
 		if (exists) throw new PatchTransactionError(`Add File ${mutation.path}: already exists`);
 		return { mutation, absolutePath, snapshot, nextContent: mutation.content };
@@ -179,7 +185,7 @@ async function prepareMutation(
 
 async function restoreMutation(prepared: PreparedMutation, fs: PatchTransactionFs): Promise<void> {
 	if (prepared.snapshot.exists) {
-		await fs.write(prepared.absolutePath, prepared.snapshot.content ?? "");
+		await fs.write(prepared.absolutePath, prepared.snapshot.content ?? "", prepared.snapshot.mode);
 		return;
 	}
 	if (await fs.exists(prepared.absolutePath)) await fs.remove(prepared.absolutePath);
