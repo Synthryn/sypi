@@ -47,6 +47,10 @@ interface PackageManagerInternals {
 		source: { type: "git"; repo: string; host: string; path: string; pinned: boolean; ref?: string },
 		scope: "user" | "project" | "temporary",
 	): string;
+	installParsedSource(
+		source: ReturnType<PackageManagerInternals["parseSource"]>,
+		scope: "user" | "project" | "temporary",
+	): Promise<void>;
 }
 
 // Helper to check if a resource is enabled
@@ -562,6 +566,30 @@ Content`,
 	});
 
 	describe("resolveExtensionSources", () => {
+		it("should not materialize missing remote sources without explicit authorization", async () => {
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource");
+
+			const result = await packageManager.resolveExtensionSources(["npm:remote-extension"], { temporary: true });
+
+			expect(result.extensions).toEqual([]);
+			expect(installParsedSourceSpy).not.toHaveBeenCalled();
+		});
+
+		it("should materialize missing remote sources after explicit authorization", async () => {
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+			const authorize = vi.fn(async () => "install" as const);
+
+			await packageManager.resolveExtensionSources(["npm:remote-extension"], {
+				temporary: true,
+				onMissing: authorize,
+			});
+
+			expect(authorize).toHaveBeenCalledWith("npm:remote-extension");
+			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+		});
+
 		it("should resolve local paths", async () => {
 			const extPath = join(tempDir, "ext.ts");
 			writeFileSync(extPath, "export default function() {}");
@@ -1038,7 +1066,7 @@ Content`,
 					writeFileSync(join(packagePath, "extensions", "index.ts"), "export default function() {};");
 				});
 
-			const first = await packageManager.resolve();
+			const first = await packageManager.resolve(async () => "install");
 			const second = await packageManager.resolve();
 
 			expect(first.extensions.some((r) => r.path === join(packagePath, "extensions", "index.ts") && r.enabled)).toBe(
@@ -2484,17 +2512,29 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 			expect(runCommandCaptureSpy).not.toHaveBeenCalled();
 		});
 
-		it("should reinstall pinned npm packages when installed version does not match", async () => {
+		it("should not reinstall mismatched npm packages without explicit authorization", async () => {
 			const installedPath = join(tempDir, ".sypi", "npm", "node_modules", "example");
 			mkdirSync(installedPath, { recursive: true });
 			writeFileSync(join(installedPath, "package.json"), JSON.stringify({ name: "example", version: "1.0.0" }));
 			settingsManager.setProjectPackages(["npm:example@2.0.0"]);
 
-			const installParsedSourceSpy = vi
-				.spyOn(packageManager as any, "installParsedSource")
-				.mockResolvedValue(undefined);
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
 
 			await packageManager.resolve();
+			expect(installParsedSourceSpy).not.toHaveBeenCalled();
+		});
+
+		it("should reinstall mismatched npm packages after explicit authorization", async () => {
+			const installedPath = join(tempDir, ".sypi", "npm", "node_modules", "example");
+			mkdirSync(installedPath, { recursive: true });
+			writeFileSync(join(installedPath, "package.json"), JSON.stringify({ name: "example", version: "1.0.0" }));
+			settingsManager.setProjectPackages(["npm:example@2.0.0"]);
+
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+
+			await packageManager.resolve(async () => "install");
 			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
 		});
 

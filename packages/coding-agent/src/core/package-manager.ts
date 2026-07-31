@@ -125,7 +125,11 @@ export interface PackageManager {
 	listConfiguredPackages(): ConfiguredPackage[];
 	resolveExtensionSources(
 		sources: string[],
-		options?: { local?: boolean; temporary?: boolean },
+		options?: {
+			local?: boolean;
+			temporary?: boolean;
+			onMissing?: (source: string) => Promise<MissingSourceAction>;
+		},
 	): Promise<ResolvedPaths>;
 	addSourceToSettings(source: string, options?: { local?: boolean }): boolean;
 	removeSourceFromSettings(source: string, options?: { local?: boolean }): boolean;
@@ -992,12 +996,16 @@ export class DefaultPackageManager implements PackageManager {
 
 	async resolveExtensionSources(
 		sources: string[],
-		options?: { local?: boolean; temporary?: boolean },
+		options?: {
+			local?: boolean;
+			temporary?: boolean;
+			onMissing?: (source: string) => Promise<MissingSourceAction>;
+		},
 	): Promise<ResolvedPaths> {
 		const accumulator = this.createAccumulator();
 		const scope: SourceScope = options?.temporary ? "temporary" : options?.local ? "project" : "user";
 		const packageSources = sources.map((source) => ({ pkg: source as PackageSource, scope }));
-		await this.resolvePackageSources(packageSources, accumulator);
+		await this.resolvePackageSources(packageSources, accumulator, options?.onMissing);
 		return this.toResolvedPaths(accumulator);
 	}
 
@@ -1355,11 +1363,7 @@ export class DefaultPackageManager implements PackageManager {
 			}
 
 			const installMissing = async (): Promise<boolean> => {
-				if (isOfflineModeEnabled()) return false;
-				if (!onMissing) {
-					await this.installParsedSource(parsed, resolvedScope);
-					return true;
-				}
+				if (isOfflineModeEnabled() || onMissing === undefined) return false;
 				const action = await onMissing(resolvedSource);
 				if (action === "skip") return false;
 				if (action === "error") throw new Error(`Missing source: ${resolvedSource}`);
