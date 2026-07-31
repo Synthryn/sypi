@@ -28,11 +28,12 @@ export interface CommandDefinition {
 export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	{
 		id: "run",
-		description: "Run an interactive or non-interactive coding session",
+		description: "Run a non-interactive coding session",
 		cli: {
 			path: ["run"],
-			usage: "run [options] [@files...] [messages...]",
-			outputModes: ["interactive", "text", "json", "rpc"],
+			usage:
+				"run --prompt <text> [--cwd <path>] [--file <path>...] [--model <model>] [--tool <name>...] [--session <id>] [--output text|json]",
+			outputModes: ["text", "json"],
 			dispatch: { kind: "legacy", prefix: [] },
 		},
 	},

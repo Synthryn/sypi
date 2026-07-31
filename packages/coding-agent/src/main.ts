@@ -26,6 +26,7 @@ import { buildInitialMessage } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
+import { resolveRunCommand } from "./cli/run-command.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import {
 	resolveFirstTimeSetupLaunch,
@@ -591,6 +592,25 @@ export interface MainOptions {
 
 export async function main(args: string[], options?: MainOptions): Promise<void> {
 	resetTimings();
+	const runCommand = resolveRunCommand(args);
+	if (runCommand.kind === "error") {
+		process.stderr.write(`${chalk.red(`Error: ${runCommand.message}`)}\n`);
+		process.exitCode = 2;
+		return;
+	}
+	if (runCommand.kind === "success") {
+		if (runCommand.command.cwd !== undefined) {
+			try {
+				process.chdir(runCommand.command.cwd);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : "Unable to change working directory";
+				process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
+				process.exitCode = 2;
+				return;
+			}
+		}
+		args = runCommand.command.args;
+	}
 	const invocation = resolveCommandInvocation(args);
 	if (invocation.kind === "help") {
 		const help = formatCommandHelp(invocation.path, invocation.format);

@@ -57,10 +57,8 @@ describe("command manifest", () => {
 			  [
 			    "run",
 			    [
-			      "interactive",
 			      "text",
 			      "json",
-			      "rpc",
 			    ],
 			  ],
 			  [
