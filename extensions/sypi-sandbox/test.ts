@@ -16,7 +16,7 @@ function setSandbox(sandbox: unknown): void {
 }
 
 function bypassLog(home: string): string {
-  return join(home, "sypi", "logs", "sandbox-bypass.log");
+  return join(home, "logs", "sandbox-bypass.log");
 }
 
 const DARWIN = { platform: "darwin" as const };

@@ -340,7 +340,7 @@ describe("extension wiring", () => {
     await harness.load(theme);
     await harness.emit("session_start", { type: "session_start", reason: "startup" });
 
-    expect(existsSync(join(harness.home, "sypi", "themes", "synthryn.json"))).toBe(true);
+    expect(existsSync(join(harness.home, "themes", "synthryn.json"))).toBe(true);
     expect(existsSync(join(harness.home, "themes", "synthryn.json"))).toBe(true);
     expect(harness.themesSet).toHaveLength(1);
     expect(harness.themesSet[0]).toMatch(/^synthryn/u);

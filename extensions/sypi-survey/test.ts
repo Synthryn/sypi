@@ -2,7 +2,7 @@
  * sypi-survey tests — real git repos in temp dirs, driven through the fake
  * `pi`/`ctx` harness. The walk reads `.git` directly, so these assert the
  * actual HEAD/mtime cache mechanism rather than a mock of it. All state lands
- * in the harness's temp `PI_CODING_AGENT_DIR`, never the real `~/.pi`.
+ * in the harness's injected temp state root, never the real `~/.sypi`.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
@@ -237,7 +237,7 @@ describe("sypi-survey — cache", () => {
 
   it("writes the artifact to the per-project state dir, never the repo", () => {
     ensureSurvey(parent);
-    expect(surveyPath(parent).startsWith(join(h.home, "sypi", "survey"))).toBe(true);
+    expect(surveyPath(parent).startsWith(join(h.home, "survey"))).toBe(true);
     expect(readSurvey(parent)?.repos).toHaveLength(2);
   });
 
