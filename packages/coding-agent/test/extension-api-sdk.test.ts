@@ -9,8 +9,46 @@ import {
 	projectStateDir,
 	projectStateKey,
 	satisfiesExtensionApi,
+	type OverlayFactory,
+	type OverlayHost,
 	type SypiExtensionManifest,
+	type UsageSnapshotReader,
 } from "../src/extension-api.ts";
+
+const sdkBoardFactory: OverlayFactory<string> = () => ({
+	render: () => [],
+	invalidate: () => {},
+});
+
+const sdkBoardHost: OverlayHost = {
+	custom: async <T>(): Promise<T> => {
+		throw new Error("unused board host");
+	},
+};
+
+const readSdkUsage: UsageSnapshotReader = async (options) => ({
+	providers: [
+		{
+			id: "provider",
+			label: "Provider",
+			observedAt: 10,
+			items: [
+				{
+					kind: "window",
+					name: "fiveHour",
+					utilization: options?.refresh === true ? 42 : 41,
+					peakUtilization: 50,
+					rollovers: 1,
+					stale: false,
+					expired: false,
+				},
+			],
+		},
+	],
+	warnAt: 75,
+	criticalAt: 90,
+	freshnessMs: 600_000,
+});
 
 describe("extension api sdk", () => {
 	const roots: string[] = [];
@@ -55,5 +93,14 @@ describe("extension api sdk", () => {
 		expect(directory).toBe(join(root, "tasks", projectStateKey(cwd)));
 		expect(existsSync(directory)).toBe(true);
 		expect(() => projectStateDir("../tasks", cwd)).toThrow(/extension state domain/);
+	});
+
+	it("exposes board adapters and a storage-neutral usage snapshot", async () => {
+		expect(sdkBoardFactory).toBeTypeOf("function");
+		expect(sdkBoardHost).toHaveProperty("custom");
+		expect((await readSdkUsage({ refresh: true })).providers[0]?.items[0]).toMatchObject({
+			kind: "window",
+			utilization: 42,
+		});
 	});
 });

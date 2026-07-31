@@ -82,6 +82,7 @@ export type {
 	ExtensionFactory,
 	ExtensionHandler,
 } from "./core/extensions/types.ts";
+export type { OverlayFactory, OverlayHost } from "./core/tui/overlay.ts";
 export type {
 	SypiExtensionManifest,
 	SypiManifestIssue,
@@ -90,3 +91,51 @@ export type {
 	SypiProductManifest,
 	SypiResourceManifest,
 } from "./core/package-manifest.ts";
+
+export interface UsageWindowSnapshot {
+	readonly kind: "window";
+	readonly name: string;
+	readonly utilization: number;
+	readonly peakUtilization: number;
+	readonly rollovers: number;
+	readonly resetsAt?: number;
+	readonly stale: boolean;
+	readonly expired: boolean;
+}
+
+export interface UsageLimitSnapshot {
+	readonly kind: "limit";
+	readonly name: string;
+	readonly limit?: number;
+	readonly remaining?: number;
+	readonly remainingFraction?: number;
+	readonly status?: string;
+	readonly resetsAt?: number;
+	readonly stale: boolean;
+	readonly expired: boolean;
+}
+
+export type UsageSnapshotItem = UsageWindowSnapshot | UsageLimitSnapshot;
+
+export interface UsageProviderSnapshot {
+	readonly id: string;
+	readonly label: string;
+	readonly icon?: string;
+	readonly observedAt: number;
+	readonly blockedUntil?: number;
+	readonly items: readonly UsageSnapshotItem[];
+}
+
+/** Storage-neutral usage data for footer and board consumers. */
+export interface UsageSnapshot {
+	readonly providers: readonly UsageProviderSnapshot[];
+	readonly warnAt: number;
+	readonly criticalAt: number;
+	readonly freshnessMs: number;
+}
+
+export interface UsageSnapshotOptions {
+	readonly refresh?: boolean;
+}
+
+export type UsageSnapshotReader = (options?: UsageSnapshotOptions) => Promise<UsageSnapshot>;
