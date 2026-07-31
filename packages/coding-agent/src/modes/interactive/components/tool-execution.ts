@@ -2,6 +2,7 @@ import { Box, type Component, Container, getCapabilities, Image, Spacer, Text, t
 import type { ToolDefinition, ToolRenderContext } from "../../../core/extensions/types.ts";
 import { createAllToolDefinitions, type ToolName } from "../../../core/tools/index.ts";
 import { getTextOutput as getRenderedTextOutput } from "../../../core/tools/render-utils.ts";
+import { toolActivity, type ActivityDeclaration } from "../../../core/tui/activity.ts";
 import { convertToPng } from "../../../utils/image-convert.ts";
 import { theme } from "../theme/theme.ts";
 
@@ -112,6 +113,19 @@ export class ToolExecutionComponent extends Container {
 		return this.toolDefinition.renderShell ?? this.builtInToolDefinition.renderShell ?? "default";
 	}
 
+	private getActivity(): ActivityDeclaration | undefined {
+		if (!this.builtInToolDefinition) return this.toolDefinition?.activity;
+		if (!this.toolDefinition) return this.builtInToolDefinition.activity;
+		return this.toolDefinition.activity ?? this.builtInToolDefinition.activity;
+	}
+
+	private beginActivity(): void {
+		const declaration = this.getActivity();
+		if (declaration === undefined) return;
+		toolActivity.declare(this.toolName, declaration);
+		toolActivity.begin(this.toolCallId, this.toolName, this.args);
+	}
+
 	private getRenderContext(lastComponent: Component | undefined): ToolRenderContext {
 		return {
 			args: this.args,
@@ -146,11 +160,13 @@ export class ToolExecutionComponent extends Container {
 
 	updateArgs(args: any): void {
 		this.args = args;
+		if (this.executionStarted) toolActivity.update(this.toolCallId, args);
 		this.updateDisplay();
 	}
 
 	markExecutionStarted(): void {
 		this.executionStarted = true;
+		this.beginActivity();
 		this.updateDisplay();
 		this.ui.requestRender();
 	}
@@ -171,6 +187,7 @@ export class ToolExecutionComponent extends Container {
 	): void {
 		this.result = result;
 		this.isPartial = isPartial;
+		if (!isPartial) toolActivity.end(this.toolCallId);
 		this.updateDisplay();
 		this.maybeConvertImagesForKitty();
 	}

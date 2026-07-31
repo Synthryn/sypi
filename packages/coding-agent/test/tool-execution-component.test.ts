@@ -1,9 +1,10 @@
 import { join, resolve } from "node:path";
 import { Text, type TUI } from "@synthryn/sypi-tui";
 import { Type } from "typebox";
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { getReadmePath } from "../src/config.ts";
 import type { ToolDefinition } from "../src/core/extensions/types.ts";
+import { toolActivity } from "../src/core/tui/activity.ts";
 import { type BashOperations, createBashToolDefinition } from "../src/core/tools/bash.ts";
 import { createReadTool, createReadToolDefinition } from "../src/core/tools/read.ts";
 import { createWriteToolDefinition } from "../src/core/tools/write.ts";
@@ -40,9 +41,40 @@ function renderUnwrappedText(component: ToolExecutionComponent, width: number): 
 	return stripAnsi(component.render(width).join(" "));
 }
 
+afterEach(() => {
+	toolActivity.reset();
+});
+
 describe("ToolExecutionComponent parity", () => {
 	beforeAll(() => {
 		initTheme("dark");
+	});
+
+	test("bridges declared activity through the tool execution lifecycle", () => {
+		const toolDefinition: ToolDefinition = {
+			...createBaseToolDefinition(),
+			activity: { verb: "reading", subject: (args) => (args as { path?: string }).path ?? "" },
+		};
+		const component = new ToolExecutionComponent(
+			"custom_tool",
+			"activity-tool",
+			{ path: "first.ts" },
+			{},
+			toolDefinition,
+			createFakeTui(),
+			process.cwd(),
+		);
+
+		component.markExecutionStarted();
+		expect(toolActivity.current()).toMatchObject({
+			id: "activity-tool",
+			verb: "reading",
+			subject: "first.ts",
+		});
+		component.updateArgs({ path: "second.ts" });
+		expect(toolActivity.current()?.subject).toBe("second.ts");
+		component.updateResult({ content: [], isError: false });
+		expect(toolActivity.current()).toBeUndefined();
 	});
 
 	test("stacks custom call and result renderers like the old implementation", () => {
