@@ -9,7 +9,20 @@
  * `loadAllDefs` then layers the three sources into what a spawn actually sees.
  */
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   type AgentDef,
@@ -81,6 +94,16 @@ function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+function isErrorCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+/** Replace a descriptor's contents after binding it with `O_NOFOLLOW`. */
+function writeOpenFile(fd: number, text: string): void {
+  ftruncateSync(fd, 0);
+  writeSync(fd, text, 0, "utf8");
+}
+
 /** Read the seed-hash sidecar; {} when missing/corrupt (never throws). */
 function readSeedHashes(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -115,19 +138,18 @@ export function seedRoster(): string[] {
     const key = `${id}.md`;
     const dst = join(rosterDir(), key);
     const bundledHash = sha256(bundled);
-    let exists = false;
+    let stat;
     try {
-      const stat = lstatSync(dst);
-      if (stat.isSymbolicLink()) {
+      stat = lstatSync(dst);
+      if (!stat.isFile() || stat.isSymbolicLink()) {
         // User-owned links must never make a seed read from or write outside
         // the roster, including when the target is broken.
         hashes[key] = SEED_EDITED;
         dirty = true;
         continue;
       }
-      exists = true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      if (!isErrorCode(error, "ENOENT")) {
         // An inaccessible entry is user-owned state. Keep it rather than
         // treating an inspection failure as permission to replace it.
         hashes[key] = SEED_EDITED;
@@ -135,44 +157,70 @@ export function seedRoster(): string[] {
         continue;
       }
     }
-    if (!exists) {
-      writeFileSync(dst, bundled);
-      hashes[key] = bundledHash;
-      dirty = true;
+    if (stat === undefined) {
+      try {
+        // `wx` atomically rejects a link created after the missing-path check.
+        writeFileSync(dst, bundled, { flag: "wx" });
+        hashes[key] = bundledHash;
+        dirty = true;
+      } catch (error) {
+        if (!isErrorCode(error, "EEXIST") && !isErrorCode(error, "ELOOP")) throw error;
+        hashes[key] = SEED_EDITED;
+        dirty = true;
+      }
       continue;
     }
+
+    let fd: number | undefined;
     let fileHash: string;
     try {
-      fileHash = sha256(readFileSync(dst, "utf8"));
+      // Bind all later reads and writes to one no-follow descriptor. A path
+      // swap after lstat fails the inode check before its target is touched.
+      fd = openSync(dst, constants.O_RDWR | constants.O_NOFOLLOW);
+      const opened = fstatSync(fd);
+      if (opened.dev !== stat.dev || opened.ino !== stat.ino) {
+        closeSync(fd);
+        fd = undefined;
+        hashes[key] = SEED_EDITED;
+        dirty = true;
+        continue;
+      }
+      fileHash = sha256(readFileSync(fd, "utf8"));
     } catch {
+      if (fd !== undefined) closeSync(fd);
       // A directory, broken link, or unreadable file is user-owned state. Do
       // not replace it merely because it occupies a seeded filename.
       hashes[key] = SEED_EDITED;
       dirty = true;
       continue;
     }
-    const recorded = hashes[key];
-    if (recorded !== undefined) {
-      // A hand-edited file is anchored forever — never clobber a custom edit.
-      if (recorded === SEED_EDITED) continue;
-      if (fileHash === recorded && bundledHash !== recorded) {
-        writeFileSync(dst, bundled);
-        hashes[key] = bundledHash;
-        dirty = true;
+    if (fd === undefined) continue;
+    try {
+      const recorded = hashes[key];
+      if (recorded !== undefined) {
+        // A hand-edited file is anchored forever — never clobber a custom edit.
+        if (recorded === SEED_EDITED) continue;
+        if (fileHash === recorded && bundledHash !== recorded) {
+          writeOpenFile(fd, bundled);
+          hashes[key] = bundledHash;
+          dirty = true;
+        }
+        continue;
       }
-      continue;
+      const priorHashes = PRIOR_ROSTER_FILE_HASHES[id] ?? [];
+      const unedited = fileHash === bundledHash || priorHashes.includes(fileHash);
+      if (unedited) {
+        if (fileHash !== bundledHash) writeOpenFile(fd, bundled);
+        hashes[key] = bundledHash;
+      } else {
+        // No sidecar, content matches neither the bundle nor a known prior —
+        // can't prove it unedited, so treat it as hand-edited.
+        hashes[key] = SEED_EDITED;
+      }
+      dirty = true;
+    } finally {
+      closeSync(fd);
     }
-    const priorHashes = PRIOR_ROSTER_FILE_HASHES[id] ?? [];
-    const unedited = fileHash === bundledHash || priorHashes.includes(fileHash);
-    if (unedited) {
-      if (fileHash !== bundledHash) writeFileSync(dst, bundled);
-      hashes[key] = bundledHash;
-    } else {
-      // No sidecar, content matches neither the bundle nor a known prior —
-      // can't prove it unedited, so treat it as hand-edited.
-      hashes[key] = SEED_EDITED;
-    }
-    dirty = true;
   }
   if (dirty) writeFileSync(seedHashesPath(), `${JSON.stringify(hashes, null, 2)}\n`);
   return notices;
