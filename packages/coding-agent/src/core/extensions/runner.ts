@@ -453,8 +453,10 @@ export class ExtensionRunner {
 		this.cwd = cwd;
 		this.sessionManager = sessionManager;
 		this.modelRegistry = modelRegistry;
-		this.userHooks = new UserHookDispatcher(() =>
-			readUserHooks({ cwd: this.cwd, agentDir: getAgentDir(), projectTrusted: this.isProjectTrustedFn() }),
+		this.userHooks = new UserHookDispatcher(
+			() => readUserHooks({ cwd: this.cwd, agentDir: getAgentDir(), projectTrusted: this.isProjectTrustedFn() }),
+			undefined,
+			() => this.cwd,
 		);
 	}
 

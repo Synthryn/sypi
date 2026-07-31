@@ -27,7 +27,12 @@ export interface UserHookFailure {
 	readonly error: Error;
 }
 
-export type UserHookExecutor = (hook: UserHook, event: UserHookEvent) => Promise<void>;
+export interface UserHookExecution {
+	readonly event: UserHookEvent;
+	readonly cwd: string;
+}
+
+export type UserHookExecutor = (hook: UserHook, execution: UserHookExecution) => Promise<void>;
 
 const USER_HOOK_EVENTS: readonly UserHookEvent[] = [
 	"tool_execution_start",
@@ -91,12 +96,12 @@ function hookError(hook: UserHook, event: UserHookEvent, detail: string): Error 
 	);
 }
 
-/** Execute direct commands only. Hooks receive no inherited credential environment. */
-export const executeUserHook: UserHookExecutor = async (hook, event) =>
+/** Execute direct commands only in their session workspace. Hooks receive no inherited credential environment. */
+export const executeUserHook: UserHookExecutor = async (hook, execution) =>
 	new Promise<void>((resolve, reject) => {
 		const child = spawn(hook.command, [...hook.args], {
-			cwd: process.cwd(),
-			env: { PATH: process.env["PATH"] ?? "", SYPI_HOOK_EVENT: event },
+			cwd: execution.cwd,
+			env: { PATH: process.env["PATH"] ?? "", SYPI_HOOK_EVENT: execution.event },
 			stdio: ["ignore", "ignore", "pipe"],
 			shell: false,
 		});
@@ -104,29 +109,32 @@ export const executeUserHook: UserHookExecutor = async (hook, event) =>
 		child.stderr.on("data", (chunk: Buffer) => {
 			stderr = `${stderr}${chunk.toString()}`.slice(0, 500);
 		});
-		child.once("error", (error: Error) => reject(hookError(hook, event, error.message)));
+		child.once("error", (error: Error) => reject(hookError(hook, execution.event, error.message)));
 		child.once("close", (code: number | null) => {
 			if (code === 0) resolve();
-			else reject(hookError(hook, event, stderr.trim() || `exit ${String(code)}`));
+			else reject(hookError(hook, execution.event, stderr.trim() || `exit ${String(code)}`));
 		});
 	});
 
 export class UserHookDispatcher {
 	private readonly getHooks: () => UserHooks;
 	private readonly execute: UserHookExecutor;
+	private readonly getCwd: () => string;
 
 	constructor(
 		getHooks: () => UserHooks,
 		execute: UserHookExecutor = executeUserHook,
+		getCwd: () => string = () => process.cwd(),
 	) {
 		this.getHooks = getHooks;
 		this.execute = execute;
+		this.getCwd = getCwd;
 	}
 
 	async dispatch(event: UserHookEvent, reportAdvisory: (failure: UserHookFailure) => void): Promise<void> {
 		for (const hook of this.getHooks()[event]) {
 			try {
-				await this.execute(hook, event);
+				await this.execute(hook, { event, cwd: this.getCwd() });
 			} catch (error) {
 				const failure = { event, hook, error: error instanceof Error ? error : new Error(String(error)) };
 				if (hook.gate === "blocking") throw failure.error;
