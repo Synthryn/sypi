@@ -229,4 +229,33 @@ describe("hashline engine", () => {
 		).rejects.toThrow("write denied");
 		expect(await readFile(path, "utf8")).toBe("alpha\n");
 	});
+
+	it("authorizes the canonical target before writing", async () => {
+		const cwd = await tempDir();
+		const path = join(cwd, "fixture.ts");
+		await writeFile(path, "alpha\n");
+		let authorized = false;
+
+		await applyHashlineEdit(
+			{ op: "replace", path, anchor: "alpha", text: "changed" },
+			{
+				cwd,
+				projectWrite: {
+					authority: {
+						resolveTrust: () => ({ projectRoot: cwd, projectTrusted: true }),
+						authorize: async (request) => {
+							expect(request.canonicalPath).toBe(await realpath(path));
+							expect(request.relativePath).toBe("fixture.ts");
+							expect(await readFile(path, "utf8")).toBe("alpha\n");
+							authorized = true;
+							return { outcome: "allow" };
+						},
+					},
+				},
+			},
+		);
+
+		expect(authorized).toBe(true);
+		expect(await readFile(path, "utf8")).toBe("changed\n");
+	});
 });
