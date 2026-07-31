@@ -278,6 +278,9 @@ nothing else.
 
 Landed since: the per-kind resolvers (`resolvers.ts`, `ast-resolve.ts`), the
 batch that runs §2's phases one to four over a whole call (`apply.ts`), and the
-benchmark corpus and scorer (`test/bench/edit`). The corpus has not been run
-against a model, so nothing measured here says anything yet about the round-trip
-argument §1 rests on.
+deterministic fixture gate (`test/edit-benchmark.test.ts`). Its five fixtures
+cover single-line, in-function, new-file, new-method, and multi-file edits;
+they replay recorded calls through the real edit path and score the resulting
+tree exactly, including missing and extra files. It makes no model or network
+call. A live comparison remains a separate owner-authorized measurement, so no
+current result supports the round-trip argument in §1.
