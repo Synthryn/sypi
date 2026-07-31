@@ -42,7 +42,7 @@ describe("optional Ember theme pack", () => {
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
-        integrity: "sha512-qHy05LIA9Jrnlis8/DV9i6tQAIiMGTX/QjzlL4Jtb377KlsToA99WxkrJ1T1QJLLR5y8IkvzGt7IBuKeiPBbhA==",
+        integrity: "sha512-Hmoyhs01A4/y6rP8XyA/GBCf5JC8qSgVvM1cutPPP4jrXvWbem1qV2RjTlmzXUtNrLqN777TCimIVAqvZ+Fpyw==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
