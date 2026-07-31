@@ -104,7 +104,7 @@ describe("sypi-checkpoint", () => {
       customType: "sypi.checkpoint",
       data: { commit: first, trigger: "manual", entryId: "entry-42" },
     });
-    h.entries.push({ type: "message", role: "user", content: "later conversation" });
+    h.entries.push({ type: "custom", customType: "sypi.later", data: "later conversation" });
     const beforeRestore = structuredClone(h.entries);
     const result = await h.callTool("checkpoint", {
       op: "restore",
@@ -113,7 +113,8 @@ describe("sypi-checkpoint", () => {
     });
     expect(result.isError).not.toBe(true);
     expect(result.content[0]?.text).toContain("entry-42");
-    expect(result.content[0]?.text).toContain("does not rewind the session");
+    expect(result.content[0]?.text).toContain("files: not rewound");
+    expect(result.content[0]?.text).toContain("not rewound");
     expect(h.entries).toEqual(beforeRestore);
   });
 
@@ -128,9 +129,25 @@ describe("sypi-checkpoint", () => {
     expect(result.content[0]?.text).toContain("conversation:");
   });
 
-  it("restore requires mode and ref, rejects unknown refs", async () => {
+  it("restore defaults to files and conversation reporting", async () => {
+    const first = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
+    h.entries.push({
+      type: "custom",
+      customType: "sypi.checkpoint",
+      data: { commit: first, trigger: "manual", entryId: "entry-42" },
+    });
+    writeFileSync(join(project, "a.txt"), "two\n");
     await h.callTool("checkpoint", { op: "snapshot" });
-    expect((await h.callTool("checkpoint", { op: "restore", ref: "0" })).isError).toBe(true);
+
+    const result = await h.callTool("checkpoint", { op: "restore", ref: first });
+    expect(result.isError).not.toBe(true);
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+    expect(result.content[0]?.text).toContain("files: restored");
+    expect(result.content[0]?.text).toContain("conversation:");
+  });
+
+  it("restore defaults its mode and rejects unknown refs", async () => {
+    await h.callTool("checkpoint", { op: "snapshot" });
     expect((await h.callTool("checkpoint", { op: "restore", mode: "files" })).isError).toBe(true);
     const unknown = await h.callTool("checkpoint", {
       op: "restore",

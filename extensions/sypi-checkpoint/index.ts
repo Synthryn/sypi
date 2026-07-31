@@ -5,8 +5,7 @@
  * tool, the hooks that auto-snapshot, `/undo`, `/review`, and the session
  * entries that map a snapshot back to a point in the conversation.
  *
- * Conversation restore is v1-minimal: it reports the session entry the
- * checkpoint was taken at, it does not rewind.
+ * Conversation restore reports the session entry the checkpoint was taken at.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -116,7 +115,8 @@ const parameters = Type.Object({
   ),
   mode: Type.Optional(
     Type.Union([Type.Literal("files"), Type.Literal("conversation"), Type.Literal("both")], {
-      description: "op:restore — files reverts the tree, conversation reports the mapped entry",
+      description:
+        "op:restore — defaults to both; files reverts the tree, conversation reports the mapped entry",
     }),
   ),
   ref: Type.Optional(
@@ -310,13 +310,15 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
         mapped = entry.data;
       }
     }
-    if (mapped === undefined) return `conversation: no mapping recorded for ${commit.slice(0, 7)}`;
+    if (mapped === undefined) {
+      return `conversation: not rewound — no mapping recorded for ${commit.slice(0, 7)}`;
+    }
     if (mapped.entryId === undefined) {
-      return `conversation: checkpoint ${commit.slice(0, 7)} recorded without an entry id`;
+      return `conversation: not rewound — checkpoint ${commit.slice(0, 7)} has no entry id`;
     }
     return (
-      `conversation: checkpoint ${commit.slice(0, 7)} maps to session entry ${mapped.entryId} ` +
-      "(v1 reports the mapping; it does not rewind the session)"
+      `conversation: checkpoint ${commit.slice(0, 7)} maps to session entry ${mapped.entryId}; ` +
+      "not rewound"
     );
   };
 
@@ -379,16 +381,18 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
           }
           return ok(`restored ${file} from ${outcome.source}`, { op: "restore_file" });
         }
-        if (params.mode === undefined) return fail("op:restore requires mode");
         if (params.ref === undefined) return fail("op:restore requires ref");
         const commit = await store.resolveRef(params.ref);
         if (commit === undefined) return fail(`unknown checkpoint ref: ${params.ref}`);
+        const mode = params.mode ?? "both";
         const report: string[] = [];
-        if (params.mode === "files" || params.mode === "both") {
+        if (mode === "files" || mode === "both") {
           const files = await store.restoreFiles(commit);
           report.push(`files: restored ${commit.slice(0, 7)} (${files} file(s) changed)`);
         }
-        if (params.mode === "conversation" || params.mode === "both") {
+        if (mode === "files") report.push("conversation: not rewound");
+        if (mode === "conversation" || mode === "both") {
+          if (mode === "conversation") report.push("files: not rewound");
           report.push(conversationReport(ctx, commit));
         }
         return ok(report.join("\n"), { op: "restore", commit });
