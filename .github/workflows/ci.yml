@@ -30,6 +30,10 @@ defaults:
 env:
   NODE_VERSION: "26"
   BUN_VERSION: "1.3.14"
+  # CI never receives model/provider credentials. Keep test state isolated and
+  # make any incidental Git access fail instead of opening a credential prompt.
+  SYPI_CODING_AGENT_DIR: ${{ runner.temp }}/sypi-state
+  GIT_TERMINAL_PROMPT: "0"
 
 jobs:
   check:
@@ -72,6 +76,10 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v4
+        with:
+          # `contents: read` is enough to fetch source. Do not leave its token
+          # in local Git config for checks or tests to reuse.
+          persist-credentials: false
       # Coverage, not a prerequisite: the find and grep tools fall back to an
       # in-process search and the suite is green on a runner with neither
       # binary. Installing them is what makes CI exercise the real fd and rg

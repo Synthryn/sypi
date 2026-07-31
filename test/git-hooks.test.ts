@@ -140,4 +140,17 @@ describe("green gate", () => {
     );
     expect(workflow).toMatch(/- if: needs\.check\.result != 'success'\n        run: exit 1/u);
   });
+
+  it("keeps credentialless three-OS checks cost-gated and isolated", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(workflow).toContain("permissions:\n  contents: read");
+    expect(workflow).toContain("SYPI_CODING_AGENT_DIR: ${{ runner.temp }}/sypi-state");
+    expect(workflow).toContain('GIT_TERMINAL_PROMPT: "0"');
+    expect(workflow).toContain("persist-credentials: false");
+    expect(workflow).not.toContain("secrets.");
+    expect(workflow).not.toContain("github.token");
+    expect(workflow).toContain('["ubuntu-latest","macos-latest","windows-latest"]');
+    expect(workflow).toContain("|| '[\"ubuntu-latest\"]'");
+    expect(workflow).toContain("fail-fast: false");
+  });
 });
