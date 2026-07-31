@@ -54,6 +54,9 @@ describe("InteractiveMode compaction events", () => {
 				summary: "summary",
 			}),
 		);
+		expect(fakeThis.showStatus).toHaveBeenCalledWith(
+			"compaction: context replaced; previous prompt-cache prefix no longer applies",
+		);
 		expect(fakeThis.flushCompactionQueue).toHaveBeenCalledWith({ willRetry: false });
 	});
 

@@ -2969,6 +2969,7 @@ export class InteractiveMode {
 							new Date().toISOString(),
 						),
 					);
+					this.showStatus("compaction: context replaced; previous prompt-cache prefix no longer applies");
 					this.footer.invalidate();
 				} else if (event.errorMessage) {
 					if (event.reason === "manual") {
