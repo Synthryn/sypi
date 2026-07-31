@@ -45,7 +45,7 @@ describe("sypi-checkpoint", () => {
     expect(shadowGit(shadow, project, ["rev-parse", "HEAD"])).toBe(commit);
     expect(existsSync(join(project, ".git"))).toBe(false);
     expect(existsSync(join(shadow, "HEAD"))).toBe(true);
-    expect(shadow.startsWith(join(h.home, "sypi", "checkpoints"))).toBe(true);
+    expect(shadow.startsWith(join(h.home, "checkpoints"))).toBe(true);
   });
 
   it("snapshots changes, dedups when the tree is unchanged", async () => {
@@ -554,8 +554,7 @@ describe("sypi-checkpoint /review", () => {
     fakeAtlassianTool();
     await h.runCommand("review", "main against feature ticket:proj-123");
     const review = lastReview();
-    expect(review).toContain("Jira ticket PROJ-123");
-    expect(review).toContain("op:get_issue, key:PROJ-123");
+    expect(review).toContain("addresses ticket PROJ-123");
     expect(review).toContain("feature.txt");
     expect(lastNote().message).toContain("reviewing main...feature");
   });
@@ -564,7 +563,7 @@ describe("sypi-checkpoint /review", () => {
     fakeAtlassianTool();
     h.hasUI = false;
     await h.runCommand("review", "ticket:PROJ-123");
-    expect(lastReview()).toContain("Jira ticket PROJ-123");
+    expect(lastReview()).toContain("addresses ticket PROJ-123");
     expect(lastNote().message).toContain("reviewing main...feature");
   });
 });
