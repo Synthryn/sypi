@@ -54,7 +54,7 @@ function createModel(): Model<"openai-responses"> {
 
 function createAssistantMessage(
 	content: AssistantMessage["content"],
-	stopReason: AssistantMessage["stopReason"] = "stop",
+	stopReason: Extract<AssistantMessage["stopReason"], "length" | "stop" | "toolUse"> = "stop",
 ): AssistantMessage {
 	return {
 		role: "assistant",
@@ -81,11 +81,12 @@ function createToolCallStream(toolCalls: AgentToolCall[]) {
 	return () => {
 		const stream = new MockAssistantStream();
 		queueMicrotask(() => {
+			const reason = callIndex === 0 ? "toolUse" : "stop";
 			const message =
 				callIndex === 0
-					? createAssistantMessage(toolCalls, "toolUse")
+					? createAssistantMessage(toolCalls, reason)
 					: createAssistantMessage([{ type: "text", text: "done" }]);
-			stream.push({ type: "done", reason: message.stopReason, message });
+			stream.push({ type: "done", reason, message });
 			callIndex++;
 		});
 		return stream;

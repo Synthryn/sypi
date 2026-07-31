@@ -569,7 +569,15 @@ describe("AgentSession model and extension characterization", () => {
 			parameters: Type.Object({ op: Type.String() }),
 			execute: async (_toolCallId, params) => ({
 				content: [{ type: "text", text: original }],
-				details: { op: typeof params === "object" && params !== null ? params.op : undefined },
+				details: {
+					op:
+						typeof params === "object" &&
+						params !== null &&
+						"op" in params &&
+						typeof params.op === "string"
+							? params.op
+							: undefined,
+				},
 			}),
 		};
 		const harness = await createHarness({ tools: [mcpTool] });

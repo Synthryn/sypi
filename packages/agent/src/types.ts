@@ -429,10 +429,10 @@ export interface AgentTool<TParameters extends TSchema = TSchema, TDetails = any
 	 * The input is a mutable clone of the immutable authorization arguments. Use this only for
 	 * execution-owned restoration such as sealed literals or trusted environment values.
 	 */
-	prepareExecutionArguments?: (
+	prepareExecutionArguments?(
 		args: Static<TParameters>,
 		signal?: AbortSignal,
-	) => Static<TParameters> | Promise<Static<TParameters>>;
+	): Static<TParameters> | Promise<Static<TParameters>>;
 	/** Execute the tool call. Throw on failure instead of encoding errors in `content`. */
 	execute: (
 		toolCallId: string,

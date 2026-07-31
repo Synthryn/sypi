@@ -13,10 +13,10 @@ function prepareToolArguments<TParams extends TSchema>(
 }
 
 /** Wrap a ToolDefinition into an AgentTool for the core runtime. */
-export function wrapToolDefinition<TDetails = unknown>(
-	definition: ToolDefinition<any, TDetails>,
+export function wrapToolDefinition<TParams extends TSchema, TDetails = unknown>(
+	definition: ToolDefinition<TParams, TDetails>,
 	ctxFactory?: () => ExtensionContext,
-): AgentTool<any, TDetails> {
+): AgentTool<TParams, TDetails> {
 	const prepareExecutionArguments = definition.prepareExecutionArguments;
 	return {
 		name: definition.name,

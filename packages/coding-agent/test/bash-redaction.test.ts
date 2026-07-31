@@ -167,30 +167,34 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
 			getApiKey: () => "test-key",
 			initialState: { model, systemPrompt: "Test", tools: [] },
 			streamFn: (_model, context) => {
-				const stream = new MockAssistantStream();
-				queueMicrotask(() => {
-					const toolResults = context.messages.filter((message) => message.role === "toolResult");
-					let message: AssistantMessage;
-					if (toolResults.length === 0) {
-						message = assistantMessage(
-							[{ type: "toolCall", id: "read-env", name: "read", arguments: { path: ".env" } }],
-							"toolUse",
-						);
-					} else if (toolResults.length === 1) {
+			const stream = new MockAssistantStream();
+			queueMicrotask(() => {
+				const toolResults = context.messages.filter((message) => message.role === "toolResult");
+				let message: AssistantMessage;
+				let reason: "stop" | "toolUse";
+				if (toolResults.length === 0) {
+					reason = "toolUse";
+					message = assistantMessage(
+						[{ type: "toolCall", id: "read-env", name: "read", arguments: { path: ".env" } }],
+						reason,
+					);
+				} else if (toolResults.length === 1) {
+					reason = "toolUse";
 						const redacted = textContent(toolResults[0]);
 						const marker = /T456_SECRET=(\[redacted:[^\]]+\])/.exec(redacted)?.[1];
 						if (marker === undefined) throw new Error("Redaction marker was not produced");
 						const command = `if test -z "\${T456_SECRET+x}"; then printf unavailable; elif test "$T456_SECRET" = "${marker}"; then printf "$T456_SECRET"; else printf mismatch; fi`;
 						message = assistantMessage(
 							[{ type: "toolCall", id: "use-env", name: "bash", arguments: { command } }],
-							"toolUse",
-						);
-					} else {
-						bashOutput = textContent(toolResults[1]);
-						message = assistantMessage([{ type: "text", text: "done" }], "stop");
-					}
-					stream.push({ type: "start", partial: { ...message, content: [] } });
-					stream.push({ type: "done", reason: message.stopReason, message });
+						reason,
+					);
+				} else {
+					reason = "stop";
+					bashOutput = textContent(toolResults[1]);
+					message = assistantMessage([{ type: "text", text: "done" }], reason);
+				}
+				stream.push({ type: "start", partial: { ...message, content: [] } });
+				stream.push({ type: "done", reason, message });
 				});
 				return stream;
 			},
