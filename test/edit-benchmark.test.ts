@@ -4,6 +4,11 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyEdits } from "../extensions/sypi-edit/apply.ts";
 import type { Edit } from "../extensions/sypi-edit/schema.ts";
+import {
+  renderEditFormatReport,
+  summarizeEditFormats,
+  type EditFormatRun,
+} from "./edit-benchmark-report.ts";
 
 interface Fixture {
   readonly id: string;
@@ -212,6 +217,27 @@ function score(
   return problems;
 }
 
+async function replay(fixture: Fixture, format: "batch" | "single-edit"): Promise<EditFormatRun> {
+  const root = mkdtempSync(join(tmpdir(), "sypi-edit-benchmark-"));
+  roots.push(root);
+  writeTree(root, fixture.input);
+  const calls = format === "batch" ? [fixture.edits] : fixture.edits.map((edit) => [edit] as const);
+  let applied = true;
+  for (const edits of calls) {
+    const result = await applyEdits(edits, {
+      cwd: root,
+      recoveryDir: join(root, ".recovery"),
+    });
+    applied &&= result.ok;
+  }
+  return {
+    format,
+    exact: applied && score(fixture.expected, tree(root)).length === 0,
+    calls: calls.length,
+    edits: fixture.edits.length,
+  };
+}
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -247,5 +273,22 @@ describe("deterministic edit benchmark fixtures", () => {
       "missing a.ts",
       "unexpected b.ts",
     ]);
+  });
+
+  it("reports deterministic batch and single-edit baselines across the same corpus", async () => {
+    const runs: EditFormatRun[] = [];
+    for (const fixture of fixtures) {
+      runs.push(await replay(fixture, "batch"));
+      runs.push(await replay(fixture, "single-edit"));
+    }
+    const report = renderEditFormatReport(summarizeEditFormats(runs));
+    expect(report).toBe(
+      [
+        "| format | cases | success | exact | calls/case | edits/case |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+        "| batch | 5 | 100% | 100% | 1.00 | 1.40 |",
+        "| single-edit | 5 | 100% | 100% | 1.40 | 1.40 |",
+      ].join("\n"),
+    );
   });
 });
