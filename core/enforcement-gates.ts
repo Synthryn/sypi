@@ -106,6 +106,38 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "a policy source that threw has not said yes, and the remedy is to fix the source rather than to re-ask it",
     remedy: ["Tell the user; the call was not run."],
   },
+  {
+    id: "authority-loopguard.budget-cap",
+    domain: "core",
+    source: "packages/coding-agent/src/core/loop-guard.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "correctness",
+    rationale:
+      "a budget cap is reached from current session state, so the caller must be able to change that state or ask the user to change it",
+    remedy: ["tell the user; they can raise or clear loopguard.budgetUsd in the active profile"],
+  },
+  {
+    id: "authority-loopguard.repeat-cycle",
+    domain: "core",
+    source: "packages/coding-agent/src/core/loop-guard.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "correctness",
+    rationale:
+      "the repeated call is unfounded rather than forbidden, and changing the call or asking the user removes the reason to reject it",
+    remedy: ["reuse the earlier result, change the arguments or tool, or ask the user"],
+  },
+  {
+    id: "project-write.authorization",
+    domain: "core",
+    source: "packages/coding-agent/src/core/project-write-authority.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "security",
+    rationale:
+      "a project write authority's denial is a consent boundary, so retrying the operation must not turn that decision into an advisory warning",
+  },
 
   // --- sypi-permissions: the approval policy source ------------------------
   // Every refusal here is security. The posture depends on it: an approval
