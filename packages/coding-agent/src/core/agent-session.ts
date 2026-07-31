@@ -612,19 +612,25 @@ export class AgentSession {
 		});
 		const textParts = input.content.filter((item): item is TextContent => item.type === "text");
 		const receivedText = textParts.length === 1 ? textParts[0]?.text : undefined;
+		const condensationText =
+			textParts.length === 1 || textParts.length === input.content.length
+				? textParts.map((item) => item.text).join("\n")
+				: undefined;
 		const condensation =
-			receivedText === undefined
+			condensationText === undefined
 				? undefined
-				: condenseToolResult(input.toolName, receivedText, input.isError, limits);
+				: condenseToolResult(input.toolName, condensationText, input.isError, limits);
 		let condensationChanged = false;
 		const policyContent: readonly (TextContent | ImageContent)[] = (() => {
-			if (condensation === undefined || receivedText === undefined) return input.content;
+			if (condensation === undefined || condensationText === undefined) return input.content;
 			condensationChanged = true;
 			let text = condensation.text;
 			if (condensation.lossy) {
-				text = `${text}\n${toolResultTruncationNote(receivedText, text, condensation.notes)}`;
+				text = `${text}\n${toolResultTruncationNote(condensationText, text, condensation.notes)}`;
 			}
-			return input.content.map((item) => (item === textParts[0] ? { type: "text", text } : item));
+			return input.content
+				.filter((item) => item.type !== "text" || item === textParts[0])
+				.map((item) => (item === textParts[0] ? { type: "text", text } : item));
 		})();
 		let textBounded = false;
 		let textNormalized = false;
