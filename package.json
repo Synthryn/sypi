@@ -35,6 +35,7 @@
     "test": "vitest run",
     "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
+    "bench:edit": "vitest run --config vitest.edit-bench.config.ts",
     "dev:install": "tsx scripts/dev-install.ts",
     "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "gen:themes": "tsx scripts/gen-themes.ts",
