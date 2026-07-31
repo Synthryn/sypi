@@ -253,6 +253,41 @@ describe("truncation note", () => {
     expect(note.endsWith(".]")).toBe(false);
   });
 
+  it("names exact missing lines when preserved head and tail prove one gap", () => {
+    createHarness();
+    resetSpillThrottle();
+    const original = hugeDump();
+    const lines = original.split("\n");
+    const condensed = [
+      ...lines.slice(0, 40),
+      `… ${lines.length - 60} lines elided …`,
+      ...lines.slice(-20),
+    ].join("\n");
+    const note = truncationNote(original, condensed, [
+      `${lines.length - 60} of ${lines.length} lines elided`,
+    ]);
+    const path = /re-read needed range: (\S+?):41-\d+/.exec(note)?.[1];
+    expect(path).toBeDefined();
+    expect(readFileSync(path ?? "", "utf8")).toBe(original);
+  });
+
+  it("does not invent one recovery range when surfaced lines split the gap", () => {
+    createHarness();
+    resetSpillThrottle();
+    const original = hugeDump();
+    const lines = original.split("\n");
+    const condensed = [
+      ...lines.slice(0, 40),
+      "… error/warning lines from the elided region …",
+      lines[120] ?? "",
+      `… ${lines.length - 61} lines elided …`,
+      ...lines.slice(-20),
+    ].join("\n");
+    const note = truncationNote(original, condensed, ["339 of 400 lines elided"]);
+    expect(note).toContain("full output: ");
+    expect(note).not.toContain("re-read needed range:");
+  });
+
   it("points back at the command instead of spilling a merely-oversized result", () => {
     createHarness();
     resetSpillThrottle();
@@ -479,11 +514,11 @@ describe("tool_result hook", () => {
     const original = hugeDump();
     const text = await runResult(h, { toolName: "bash", text: original });
     expect(hasTruncationNote(text)).toBe(true);
-    const path = /full output: (\S+) -/.exec(text)?.[1];
+    const path = /re-read needed range: (\S+?):\d+-\d+/.exec(text)?.[1];
     expect(path).toBeDefined();
     expect(path?.startsWith(h.home)).toBe(true); // outside the user's repo
     expect(readFileSync(path ?? "", "utf8")).toBe(original);
-    expect(text).toContain("grep it or read a line range from that file");
+    expect(text).toContain("re-read needed range:");
   });
 
   it("summarizes a grep dump with an actionable note", async () => {

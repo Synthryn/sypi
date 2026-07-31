@@ -121,6 +121,35 @@ export function existingSpillPath(original: string): string | undefined {
 }
 
 /**
+ * Return an exact ranged-read selector only when a condenser kept an unbroken
+ * head and tail. Summaries and surfaced error lines are deliberately excluded:
+ * claiming one contiguous gap there could make the recovery instruction lie.
+ */
+function recoverySelector(original: string, condensed: string, path: string): string | undefined {
+  const originalLines = original.split("\n");
+  const condensedLines = condensed.split("\n");
+  const marker = condensedLines.findIndex((line) => /^… \d+ lines elided …$/.test(line));
+  if (marker < 1) return undefined;
+  const markerLine = condensedLines[marker];
+  if (markerLine === undefined) return undefined;
+  const removed = /^… (\d+) lines elided …$/.exec(markerLine)?.[1];
+  if (removed === undefined) return undefined;
+  const missing = Number(removed);
+  const head = condensedLines.slice(0, marker);
+  const tail = condensedLines.slice(marker + 1);
+  if (
+    head.some((line, index) => originalLines[index] !== line) ||
+    tail.some(
+      (line, index) => originalLines[originalLines.length - tail.length + index] !== line,
+    ) ||
+    originalLines.length !== head.length + missing + tail.length
+  ) {
+    return undefined;
+  }
+  return `re-read needed range: ${path}:${head.length + 1}-${head.length + missing}`;
+}
+
+/**
  * The one-line note appended to a truncated result: what was dropped, how much
  * survived, and where the rest is. A genuinely oversized original spills first so
  * the note can name a real path; anything smaller points back at the command.
@@ -140,7 +169,7 @@ export function truncationNote(
   const how =
     path === undefined
       ? "re-run with a narrower range or filter to see the rest"
-      : `full output: ${path} - grep it or read a line range from that file`;
+      : `${recoverySelector(original, condensed, path) ?? `full output: ${path} - grep it or read a line range from that file`}`;
   return `[sypi: ${what} - ${kept} - ${how}]`;
 }
 
