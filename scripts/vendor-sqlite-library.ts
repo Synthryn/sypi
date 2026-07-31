@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { arch, platform, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -85,18 +85,18 @@ function sqliteArchiveName(version: string): string | undefined {
   return `sqlite-amalgamation-${major}${minor.padStart(2, "0")}${patch.padStart(2, "0")}00.zip`;
 }
 
-function readSource(): SqliteSource {
-  const parsed = JSON.parse(readFileSync(MANIFEST, "utf-8")) as {
+export function readSqliteSource(manifest = MANIFEST): SqliteSource {
+  const parsed = JSON.parse(readFileSync(manifest, "utf-8")) as {
     libraries?: { sqlite?: SqliteSource };
   };
   const source = parsed.libraries?.sqlite;
-  if (source === undefined) throw new Error(`${MANIFEST} has no libraries.sqlite entry`);
+  if (source === undefined) throw new Error(`${manifest} has no libraries.sqlite entry`);
   const archiveName = sqliteArchiveName(source.version);
   let url: URL;
   try {
     url = new URL(source.url);
   } catch {
-    throw new Error(`${MANIFEST}: libraries.sqlite.url must be an absolute HTTPS URL`);
+    throw new Error(`${manifest}: libraries.sqlite.url must be an absolute HTTPS URL`);
   }
   if (
     url.protocol !== "https:" ||
@@ -104,11 +104,11 @@ function readSource(): SqliteSource {
     basename(url.pathname) !== archiveName
   ) {
     throw new Error(
-      `${MANIFEST}: libraries.sqlite version and HTTPS amalgamation URL do not agree`,
+      `${manifest}: libraries.sqlite version and HTTPS amalgamation URL do not agree`,
     );
   }
   if (!/^[0-9a-f]{64}$/u.test(source.sha256)) {
-    throw new Error(`${MANIFEST}: libraries.sqlite.sha256 must be 64 lowercase hex characters`);
+    throw new Error(`${manifest}: libraries.sqlite.sha256 must be 64 lowercase hex characters`);
   }
   const targets = Object.entries(source.targets).toSorted(([left], [right]) =>
     left.localeCompare(right),
@@ -124,10 +124,17 @@ function readSource(): SqliteSource {
     })
   ) {
     throw new Error(
-      `${MANIFEST}: libraries.sqlite.targets must be the two supported macOS targets`,
+      `${manifest}: libraries.sqlite.targets must be the two supported macOS targets`,
     );
   }
   return source;
+}
+
+export function verifySqliteArchive(source: SqliteSource, archive: string): void {
+  const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
+  if (digest !== source.sha256) {
+    throw new Error(`the archive digest ${digest} does not match the pinned ${source.sha256}`);
+  }
 }
 
 function librarySuffix(target: string): string {
@@ -226,7 +233,7 @@ function verifyLibrary(output: string, target: string, machine: string): void {
 }
 
 async function buildSqlite(targets: readonly string[], force: boolean): Promise<void> {
-  const source = readSource();
+  const source = readSqliteSource();
   const wanted = targets.filter((target) => target in source.targets);
   const pending = wanted.filter(
     (target) =>
@@ -247,10 +254,7 @@ async function buildSqlite(targets: readonly string[], force: boolean): Promise<
     const archive = join(work, "sqlite-amalgamation.zip");
     console.log(`vendor: downloading the sqlite ${source.version} amalgamation`);
     await download(source.url, archive);
-    const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
-    if (digest !== source.sha256) {
-      throw new Error(`the archive digest ${digest} does not match the pinned ${source.sha256}`);
-    }
+    verifySqliteArchive(source, archive);
     execFileSync("tar", ["xf", archive, "-C", work], { stdio: "pipe" });
     const archiveRoot = join(work, basename(new URL(source.url).pathname, ".zip"));
     const amalgamation = join(archiveRoot, "sqlite3.c");
@@ -319,8 +323,19 @@ async function main(): Promise<void> {
       `unknown target(s) ${unknown.join(", ")} - known targets are ${ALL_TARGETS.join(", ")}`,
     );
   }
+  const verify = argv.indexOf("--verify");
+  if (verify !== -1) {
+    const archive = argv[verify + 1];
+    if (archive === undefined || archive.startsWith("--")) {
+      throw new Error("--verify requires a local SQLite amalgamation archive path");
+    }
+    verifySqliteArchive(readSqliteSource(), resolve(archive));
+    console.log("vendor: sqlite manifest and archive verified");
+    return;
+  }
   copyVec(targets, force);
   await buildSqlite(targets, force);
 }
 
-await main();
+const invoked = process.argv[1];
+if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();
