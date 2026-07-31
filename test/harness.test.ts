@@ -1,8 +1,29 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import { registerAuthorityDecider, type ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "./harness.ts";
+
+const execFileAsync = promisify(execFile);
+
+async function runHarnessWorker(seed: string): Promise<{ home: string; restored: string }> {
+  const harnessPath = new URL("./harness.ts", import.meta.url).href;
+  const script = [
+    `const { createHarness } = await import(${JSON.stringify(harnessPath)});`,
+    "const harness = createHarness();",
+    "const home = harness.home;",
+    "harness.cleanup();",
+    "process.stdout.write(JSON.stringify({ home, restored: process.env.SYPI_CODING_AGENT_DIR }));",
+  ].join("\n");
+  const result = await execFileAsync(process.execPath, ["--import", "tsx/esm", "--eval", script], {
+    cwd: process.cwd(),
+    env: { ...process.env, SYPI_CODING_AGENT_DIR: seed },
+    encoding: "utf8",
+  });
+  return JSON.parse(result.stdout) as { home: string; restored: string };
+}
 
 function demoExtension(pi: ExtensionAPI): void {
   pi.registerTool({
@@ -103,6 +124,19 @@ describe("harness", () => {
     const second = createHarness();
     expect(await second.authorize("read", { path: "second.txt" })).toBeUndefined();
     second.cleanup();
+  });
+
+  it("isolates roots across parallel worker processes", async () => {
+    const [first, second] = await Promise.all([
+      runHarnessWorker("worker-one"),
+      runHarnessWorker("worker-two"),
+    ]);
+
+    expect(first.home).not.toBe(second.home);
+    expect(first.restored).toBe("worker-one");
+    expect(second.restored).toBe("worker-two");
+    expect(existsSync(first.home)).toBe(false);
+    expect(existsSync(second.home)).toBe(false);
   });
 });
 
