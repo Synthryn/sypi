@@ -75,14 +75,8 @@ export class DaxnutsComponent implements Component {
 	}
 
 	private startAnimation(): void {
-		this.interval = setInterval(() => {
-			this.tick++;
-			if (this.tick >= this.maxTicks) {
-				this.stopAnimation();
-			}
-			this.cachedWidth = 0;
-			this.ui.requestRender();
-		}, 80);
+		this.tick = this.maxTicks;
+		this.cachedWidth = 0;
 	}
 
 	private stopAnimation(): void {

@@ -3,11 +3,13 @@ import type { WorkingIndicatorOptions } from "../../../core/extensions/index.ts"
 import { theme } from "../theme/theme.ts";
 import { CountdownTimer } from "./countdown-timer.ts";
 import { keyText } from "./keybinding-hints.ts";
+import { MotionRuntime, RETRY_COUNTDOWN_MOTION, STATUS_MOTION } from "../motion-runtime.ts";
 
 export type StatusIndicatorKind = "working" | "retry" | "compaction" | "branchSummary";
 
 export class StatusIndicator extends Loader {
 	readonly kind: StatusIndicatorKind;
+	protected readonly motionRuntime: MotionRuntime;
 
 	constructor(
 		kind: StatusIndicatorKind,
@@ -16,9 +18,11 @@ export class StatusIndicator extends Loader {
 		messageColorFn: (str: string) => string,
 		message: string,
 		indicator?: WorkingIndicatorOptions,
+		motion: MotionRuntime = new MotionRuntime("full"),
 	) {
-		super(ui, spinnerColorFn, messageColorFn, message, indicator);
+		super(ui, spinnerColorFn, messageColorFn, message, indicator, motion.loader(STATUS_MOTION));
 		this.kind = kind;
+		this.motionRuntime = motion;
 	}
 
 	dispose(): void {
@@ -27,7 +31,7 @@ export class StatusIndicator extends Loader {
 }
 
 export class WorkingStatusIndicator extends StatusIndicator {
-	constructor(ui: TUI, message: string, indicator?: WorkingIndicatorOptions) {
+	constructor(ui: TUI, message: string, indicator?: WorkingIndicatorOptions, motion?: MotionRuntime) {
 		super(
 			"working",
 			ui,
@@ -35,6 +39,7 @@ export class WorkingStatusIndicator extends StatusIndicator {
 			(text) => theme.fg("muted", text),
 			message,
 			indicator,
+			motion,
 		);
 	}
 }
@@ -42,7 +47,7 @@ export class WorkingStatusIndicator extends StatusIndicator {
 export class RetryStatusIndicator extends StatusIndicator {
 	private countdown: CountdownTimer | undefined;
 
-	constructor(ui: TUI, attempt: number, maxAttempts: number, delayMs: number) {
+	constructor(ui: TUI, attempt: number, maxAttempts: number, delayMs: number, motion?: MotionRuntime) {
 		const retryMessage = (seconds: number) =>
 			`Retrying (${attempt}/${maxAttempts}) in ${seconds}s... (${keyText("app.interrupt")} to cancel)`;
 		super(
@@ -51,6 +56,8 @@ export class RetryStatusIndicator extends StatusIndicator {
 			(spinner) => theme.fg("warning", spinner),
 			(text) => theme.fg("muted", text),
 			retryMessage(Math.ceil(delayMs / 1000)),
+			undefined,
+			motion,
 		);
 		this.countdown = new CountdownTimer(
 			delayMs,
@@ -61,6 +68,8 @@ export class RetryStatusIndicator extends StatusIndicator {
 			() => {
 				this.countdown = undefined;
 			},
+			this.motionRuntime,
+			RETRY_COUNTDOWN_MOTION,
 		);
 	}
 
@@ -74,7 +83,7 @@ export class RetryStatusIndicator extends StatusIndicator {
 export type CompactionStatusReason = "manual" | "threshold" | "overflow";
 
 export class CompactionStatusIndicator extends StatusIndicator {
-	constructor(ui: TUI, reason: CompactionStatusReason) {
+	constructor(ui: TUI, reason: CompactionStatusReason, motion?: MotionRuntime) {
 		const cancelHint = `(${keyText("app.interrupt")} to cancel)`;
 		const label =
 			reason === "manual"
@@ -86,18 +95,22 @@ export class CompactionStatusIndicator extends StatusIndicator {
 			(spinner) => theme.fg("accent", spinner),
 			(text) => theme.fg("muted", text),
 			label,
+			undefined,
+			motion,
 		);
 	}
 }
 
 export class BranchSummaryStatusIndicator extends StatusIndicator {
-	constructor(ui: TUI) {
+	constructor(ui: TUI, motion?: MotionRuntime) {
 		super(
 			"branchSummary",
 			ui,
 			(spinner) => theme.fg("accent", spinner),
 			(text) => theme.fg("muted", text),
 			`Summarizing branch... (${keyText("app.interrupt")} to cancel)`,
+			undefined,
+			motion,
 		);
 	}
 }

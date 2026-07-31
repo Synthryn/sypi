@@ -178,15 +178,8 @@ export class ArminComponent implements Component {
 	}
 
 	private startAnimation(): void {
-		const fps = this.effect === "glitch" ? 60 : 30;
-		this.interval = setInterval(() => {
-			const done = this.tickEffect();
-			this.updateDisplay();
-			this.ui.requestRender();
-			if (done) {
-				this.stopAnimation();
-			}
-		}, 1000 / fps);
+		this.currentGrid = this.finalGrid.map((row) => [...row]);
+		this.updateDisplay();
 	}
 
 	private stopAnimation(): void {

@@ -26,6 +26,7 @@ import {
 	type Component,
 	Container,
 	fuzzyFilter,
+	Loader,
 	Markdown,
 	matchesKey,
 	ProcessTerminal,
@@ -106,6 +107,7 @@ import { CustomEditor } from "./components/custom-editor.ts";
 import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
 import { DaxnutsComponent } from "./components/daxnuts.ts";
+import { LOADER_MOTION, MotionRuntime } from "./motion-runtime.ts";
 import { DynamicBorder } from "./components/dynamic-border.ts";
 import { EarendilAnnouncementComponent } from "./components/earendil-announcement.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
@@ -425,6 +427,7 @@ export class InteractiveMode {
 	private options: InteractiveModeOptions;
 	private autoTrustOnReloadCwd: string | undefined;
 	private themeController: InteractiveThemeController;
+	private readonly motion: MotionRuntime;
 
 	// Convenience accessors
 	private get session(): AgentSession {
@@ -451,6 +454,8 @@ export class InteractiveMode {
 			await this.rebindCurrentSession({ renderBeforeBind: true });
 		});
 		this.version = VERSION;
+		this.motion = new MotionRuntime(this.settingsManager.getMotionLevel());
+		Loader.setDefaultMotion(this.motion.loader(LOADER_MOTION));
 		this.ui = new TUI(new ProcessTerminal(), this.settingsManager.getShowHardwareCursor(), getAgentDir());
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		this.headerContainer = new Container();
@@ -1723,6 +1728,7 @@ export class InteractiveMode {
 					this.ui,
 					this.workingMessage ?? this.defaultWorkingMessage,
 					this.workingIndicatorOptions,
+					this.motion,
 				),
 			);
 		}
@@ -2703,6 +2709,7 @@ export class InteractiveMode {
 							this.ui,
 							this.workingMessage ?? this.defaultWorkingMessage,
 							this.workingIndicatorOptions,
+							this.motion,
 						),
 					);
 				} else {
@@ -2907,7 +2914,7 @@ export class InteractiveMode {
 				this.defaultEditor.onEscape = () => {
 					this.session.abortCompaction();
 				};
-				this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason));
+				this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason, this.motion));
 				this.ui.requestRender();
 				break;
 			}
@@ -2958,7 +2965,7 @@ export class InteractiveMode {
 					this.session.abortRetry();
 				};
 				this.showStatusIndicator(
-					new RetryStatusIndicator(this.ui, event.attempt, event.maxAttempts, event.delayMs),
+					new RetryStatusIndicator(this.ui, event.attempt, event.maxAttempts, event.delayMs, this.motion),
 				);
 				this.ui.requestRender();
 				break;
@@ -2982,7 +2989,7 @@ export class InteractiveMode {
 			case "summarization_retry_scheduled": {
 				this.showError(event.errorMessage);
 				this.showStatusIndicator(
-					new RetryStatusIndicator(this.ui, event.attempt, event.maxAttempts, event.delayMs),
+					new RetryStatusIndicator(this.ui, event.attempt, event.maxAttempts, event.delayMs, this.motion),
 				);
 				this.ui.requestRender();
 				break;
@@ -2991,9 +2998,9 @@ export class InteractiveMode {
 			case "summarization_retry_attempt_start": {
 				this.clearStatusIndicator("retry");
 				if (event.source === "branchSummary") {
-					this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui));
+					this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui, this.motion));
 				} else {
-					this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason));
+					this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason, this.motion));
 				}
 				this.ui.requestRender();
 				break;
@@ -4492,7 +4499,7 @@ export class InteractiveMode {
 							this.session.abortBranchSummary();
 						};
 						this.chatContainer.addChild(new Spacer(1));
-						this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui));
+					this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui, this.motion));
 						showingSummaryIndicator = true;
 						this.ui.requestRender();
 					}
