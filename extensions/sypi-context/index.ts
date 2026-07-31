@@ -544,6 +544,77 @@ export interface MeteredLedger {
   total: number;
 }
 
+// ── view (f): provider/model routing ────────────────────────────────────────
+
+/**
+ * One live-session provider/model route. This is deliberately usage-only: it
+ * contains no prompt, file, tool, project, or credential data.
+ */
+export interface RoutingRow {
+  provider: string;
+  model: string;
+  requests: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export interface RoutingLedger {
+  rows: RoutingRow[];
+  /** Retry events are runtime-only and never stored in session entries. */
+  retryAttribution: "unavailable";
+}
+
+/**
+ * Group provider-reported token components by the route that served them.
+ * Unknown routes are excluded rather than attributed by guesswork. Automatic
+ * retry events are not persisted, so this report never labels a request one.
+ */
+export function tokenRouting(entries: readonly unknown[]): RoutingLedger {
+  const byRoute = new Map<string, RoutingRow>();
+  for (const entry of entries) {
+    const msg = assistantUsageMessage(entry);
+    if (msg === undefined) continue;
+    const provider = msg.record["provider"];
+    const model = msg.record["model"];
+    if (
+      typeof provider !== "string" ||
+      provider === "" ||
+      typeof model !== "string" ||
+      model === ""
+    ) {
+      continue;
+    }
+    const key = `${provider}\u0000${model}`;
+    const row = byRoute.get(key) ?? {
+      provider,
+      model,
+      requests: 0,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    };
+    row.requests += 1;
+    const usage = msg.usage;
+    if (typeof usage["input"] === "number") row.input += usage["input"];
+    if (typeof usage["output"] === "number") row.output += usage["output"];
+    if (typeof usage["cacheRead"] === "number") row.cacheRead += usage["cacheRead"];
+    if (typeof usage["cacheWrite"] === "number") row.cacheWrite += usage["cacheWrite"];
+    byRoute.set(key, row);
+  }
+  return {
+    rows: [...byRoute.values()].toSorted(
+      (a, b) =>
+        tokensTotal(b) + b.cacheWrite - (tokensTotal(a) + a.cacheWrite) ||
+        a.provider.localeCompare(b.provider) ||
+        a.model.localeCompare(b.model),
+    ),
+    retryAttribution: "unavailable",
+  };
+}
+
 /**
  * Per-provider spend on turns that fell to a PAID provider — the inverse of
  * `sessionCost`'s OAuth-zeroing. Grouped by provider+model; subscription
@@ -630,6 +701,8 @@ export interface ContextReport {
   savings: SavingsLedger;
   /** Per-provider spend on paid turns (the inverse of the OAuth-zeroing). */
   metered: MeteredLedger;
+  /** Provider/model usage routing, without session content or retry guesses. */
+  routing: RoutingLedger;
 }
 
 export interface ContextDeps {
@@ -674,6 +747,7 @@ export function buildReport(deps: ContextDeps): ContextReport {
     audit: mcpServerCosts(tools),
     savings: buildSavings({ entries, rtk: deps.readRtkGain() }),
     metered: meteredSpend(entries, deps.isOAuth),
+    routing: tokenRouting(entries),
   };
 }
 
@@ -766,6 +840,21 @@ export function renderMeteredLines(ledger: MeteredLedger): string[] {
   return lines;
 }
 
+export function renderRoutingLines(ledger: RoutingLedger): string[] {
+  const lines: string[] = ["token routing (provider/model, live session)"];
+  if (ledger.rows.length === 0) {
+    lines.push("  (no provider-reported usage yet)");
+  } else {
+    for (const row of ledger.rows.slice(0, MAX_ROWS)) {
+      lines.push(
+        `  ${`${row.provider}/${row.model}`.padEnd(24)} ${String(row.requests).padStart(3)} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache read ${fmtTokens(row.cacheRead)} write ${fmtTokens(row.cacheWrite)}`,
+      );
+    }
+  }
+  lines.push("  retries: unavailable — retry events are not persisted in session entries");
+  return lines;
+}
+
 /** Full text report (every view) — the no-UI fallback + tool result text. */
 export function renderReportText(report: ContextReport): string {
   return [
@@ -780,15 +869,24 @@ export function renderReportText(report: ContextReport): string {
     ...renderSavingsLines(report.savings),
     "",
     ...renderMeteredLines(report.metered),
+    "",
+    ...renderRoutingLines(report.routing),
   ].join("\n");
 }
 
 // ── Convention-A board ───────────────────────────────────────────────────────
 
-export type ContextView = "composition" | "spend" | "audit" | "savings" | "metered";
+export type ContextView = "composition" | "spend" | "audit" | "savings" | "metered" | "routing";
 
 /** Order the board's `v` key cycles through. */
-const VIEW_CYCLE: readonly ContextView[] = ["composition", "spend", "audit", "savings", "metered"];
+const VIEW_CYCLE: readonly ContextView[] = [
+  "composition",
+  "spend",
+  "audit",
+  "savings",
+  "metered",
+  "routing",
+];
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
@@ -828,6 +926,16 @@ function meteredRows(ledger: MeteredLedger): SelectItem[] {
   }));
 }
 
+function routingRows(ledger: RoutingLedger): SelectItem[] {
+  if (ledger.rows.length === 0)
+    return [{ value: "none", label: "(no provider-reported usage yet)" }];
+  return ledger.rows.map((row) => ({
+    value: `route:${row.provider}/${row.model}`,
+    label: `${row.provider}/${row.model}`,
+    description: `${row.requests} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write`,
+  }));
+}
+
 function spendRows(turns: readonly TurnSpend[], subagents: readonly SubagentSpend[]): SelectItem[] {
   const rows: SelectItem[] = [];
   turns.slice(0, MAX_ROWS).forEach((t) => {
@@ -863,6 +971,11 @@ function boardHeader(view: ContextView, report: ContextReport): string[] {
   if (view === "savings") {
     return [`savings leaderboard — ${fmtTokens(report.savings.totalTokens)} tokens saved`];
   }
+  if (view === "routing") {
+    return [
+      `token routing — ${report.routing.rows.length} provider/model route(s) · retry attribution unavailable`,
+    ];
+  }
   return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
 }
 
@@ -871,12 +984,13 @@ function viewRows(view: Exclude<ContextView, "composition">, report: ContextRepo
   if (view === "spend") return spendRows(report.turns, report.subagents);
   if (view === "audit") return auditRows(report.audit);
   if (view === "savings") return savingsRows(report.savings);
+  if (view === "routing") return routingRows(report.routing);
   return meteredRows(report.metered);
 }
 
 /**
  * The /tokens board (anchored — never a fullscreen overlay). `v` cycles
- * composition → spend → audit → savings → metered in place; composition is
+ * composition → spend → audit → savings → metered → routing in place; composition is
  * the interactive map/legend/preview, the rest are read-only `SelectList`s.
  */
 export function createContextBoard(
@@ -943,12 +1057,14 @@ const parameters = Type.Object({
       Type.Literal("audit"),
       Type.Literal("savings"),
       Type.Literal("metered"),
+      Type.Literal("routing"),
     ],
     {
       description:
         "composition = context-window breakdown · spend = per-turn/per-subagent cost · " +
         "audit = per-MCP-server standing token cost · savings = per-plugin savings leaderboard · " +
-        "metered = per-provider spend on paid (non-subscription) turns",
+        "metered = per-provider spend on paid (non-subscription) turns · " +
+        "routing = provider/model usage components without content or retry guesses",
     },
   ),
 });
@@ -976,6 +1092,7 @@ function expandedText(details: ToolDetails): string {
   }
   if (details.op === "audit") return renderAuditLines(r.audit).join("\n");
   if (details.op === "savings") return renderSavingsLines(r.savings).join("\n");
+  if (details.op === "routing") return renderRoutingLines(r.routing).join("\n");
   return renderMeteredLines(r.metered).join("\n");
 }
 
@@ -1067,6 +1184,7 @@ function parseView(arg: string): ContextView {
   if (a === "audit" || a === "mcp") return "audit";
   if (a === "savings" || a === "saved" || a === "gain") return "savings";
   if (a === "metered" || a === "paid" || a === "$") return "metered";
+  if (a === "routing" || a === "routes" || a === "provider") return "routing";
   return "composition";
 }
 
@@ -1110,13 +1228,14 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
       "per-turn and per-subagent token+dollar cost, ranked. op:audit returns the per-MCP-server " +
       "standing token cost of the tool surface. op:savings returns the per-plugin savings " +
       "leaderboard (rtk + compaction + toolresult + …). op:metered returns per-provider spend on " +
-      "paid (non-subscription) turns.",
+      "paid (non-subscription) turns. op:routing returns live-session provider/model usage components " +
+      "only; retries remain unavailable because session entries do not persist retry events.",
     parameters,
     execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       // Fail closed: Pi validates against `parameters`, but never trust raw input.
       if (!Check(parameters, params)) {
         return Promise.resolve(
-          toolError("context_report: op must be composition|spend|audit|savings|metered"),
+          toolError("context_report: op must be composition|spend|audit|savings|metered|routing"),
         );
       }
       const report = buildReport(getDeps(pi, ctx, capture));
@@ -1158,11 +1277,12 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
 
   pi.registerCommand("tokens", {
     description:
-      "What's eating context now + what's saving it: /tokens [spend|audit|savings|metered]",
+      "What's eating context now + what's saving it: /tokens [spend|audit|savings|metered|routing]",
     handler,
   });
   pi.registerCommand("context", {
-    description: "Alias of /tokens — context composition, spend, MCP audit, savings, metered",
+    description:
+      "Alias of /tokens — context composition, spend, MCP audit, savings, metered, routing",
     handler,
   });
 }

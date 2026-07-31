@@ -15,6 +15,7 @@ import contextExtension, {
   meteredSpend,
   register,
   subagentSpends,
+  tokenRouting,
   turnSpends,
 } from "./index.ts";
 import { carvePrompt, type PromptOptionsSlice, type ToolSlice } from "./measure.ts";
@@ -395,6 +396,38 @@ describe("sypi-context spend (view b)", () => {
   });
 });
 
+describe("sypi-context routing (view f)", () => {
+  it("groups only provider/model usage and separates cache components", () => {
+    const routing = tokenRouting([
+      assistant("openrouter", "large", { input: 100, output: 20, cacheRead: 70, cacheWrite: 3 }),
+      assistant("openrouter", "large", { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 }),
+      assistant("anthropic", "fast", { input: 40, output: 10, cacheRead: 0, cacheWrite: 7 }),
+      assistant("", "unknown", { input: 999 }),
+    ]);
+    expect(routing.rows).toEqual([
+      {
+        provider: "openrouter",
+        model: "large",
+        requests: 2,
+        input: 110,
+        output: 25,
+        cacheRead: 70,
+        cacheWrite: 3,
+      },
+      {
+        provider: "anthropic",
+        model: "fast",
+        requests: 1,
+        input: 40,
+        output: 10,
+        cacheRead: 0,
+        cacheWrite: 7,
+      },
+    ]);
+    expect(routing.retryAttribution).toBe("unavailable");
+  });
+});
+
 describe("sypi-context buildReport", () => {
   function deps(overrides: Partial<ContextDeps>): ContextDeps {
     return {
@@ -508,6 +541,8 @@ describe("sypi-context board (Convention A)", () => {
     const spend = board.render(80).join("\n");
     expect(hint.text).toBe(BOARD_HINT);
     expect(spend).not.toContain(BOARD_HINT);
+    for (let i = 0; i < 4; i += 1) board.handleInput?.("v");
+    expect(board.render(80).join("\\n")).toContain("token routing");
   });
 
   it("composition lays the map and legend side-by-side in a wide frame", () => {
@@ -613,6 +648,10 @@ describe("sypi-context extension wiring", () => {
     expect((metered.details as { op: string }).op).toBe("metered");
     expect(metered.content[0]?.text).toContain("metered spend");
 
+    const routing = await harness.callTool("context_report", { op: "routing" });
+    expect((routing.details as { op: string }).op).toBe("routing");
+    expect(routing.content[0]?.text).toContain("retries: unavailable");
+
     const bad = await harness.callTool("context_report", { op: "bogus" });
     expect(bad.isError).toBe(true);
     expect(bad.details).toBeUndefined();
@@ -683,6 +722,8 @@ describe("sypi-context extension wiring", () => {
     expect(msg).toContain("mcp standing surface");
     expect(msg).toContain("savings leaderboard");
     expect(msg).toContain("metered spend");
+    expect(msg).toContain("token routing");
+    expect(msg).toContain("retries: unavailable");
   });
 });
 
