@@ -2373,6 +2373,114 @@ describe("openai-codex streaming", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
+	it("preserves typed HTTP error fields in terminal diagnostics", async () => {
+		const payload = {
+			error: {
+				code: "fixture_rejected",
+				message: "backend rejected fixture request",
+				details: { reason: "hermetic test" },
+			},
+		};
+		const fetchMock = vi.fn(
+			async () =>
+				new Response(JSON.stringify(payload), {
+					status: 400,
+					statusText: "Bad Request",
+					headers: { "content-type": "application/json" },
+				}),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+
+		const model: Model<"openai-codex-responses"> = {
+			id: "gpt-5.1-codex",
+			name: "GPT-5.1 Codex",
+			api: "openai-codex-responses",
+			provider: "openai-codex",
+			baseUrl: "https://chatgpt.com/backend-api",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 400000,
+			maxTokens: 128000,
+		};
+		const context: Context = {
+			systemPrompt: "You are a helpful assistant.",
+			messages: [{ role: "user", content: "Exercise HTTP error typing", timestamp: 1 }],
+		};
+
+		const result = await streamOpenAICodexResponses(model, context, {
+			apiKey: mockToken(),
+			transport: "sse",
+		}).result();
+
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toBe("backend rejected fixture request");
+		expect(result.diagnostics).toEqual([
+			expect.objectContaining({
+				type: "codex_response_failure",
+				error: expect.objectContaining({
+					name: "CodexApiError",
+					message: "backend rejected fixture request",
+					code: "fixture_rejected",
+				}),
+				details: {
+					status: 400,
+					statusText: "Bad Request",
+					payload,
+				},
+			}),
+		]);
+	});
+
+	it("preserves typed SSE error fields in terminal diagnostics", async () => {
+		const payload = {
+			type: "error",
+			error: { code: "fixture_stream_rejected", message: "backend rejected fixture stream" },
+		};
+		const fetchMock = vi.fn(
+			async () =>
+				new Response(`data: ${JSON.stringify(payload)}\n\n`, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				}),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+
+		const model: Model<"openai-codex-responses"> = {
+			id: "gpt-5.1-codex",
+			name: "GPT-5.1 Codex",
+			api: "openai-codex-responses",
+			provider: "openai-codex",
+			baseUrl: "https://chatgpt.com/backend-api",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 400000,
+			maxTokens: 128000,
+		};
+		const context: Context = {
+			systemPrompt: "You are a helpful assistant.",
+			messages: [{ role: "user", content: "Exercise SSE error typing", timestamp: 1 }],
+		};
+
+		const result = await streamOpenAICodexResponses(model, context, {
+			apiKey: mockToken(),
+			transport: "sse",
+		}).result();
+
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toBe("Codex error: backend rejected fixture stream");
+		expect(result.diagnostics?.[0]).toMatchObject({
+			type: "codex_response_failure",
+			error: {
+				name: "CodexApiError",
+				message: "Codex error: backend rejected fixture stream",
+				code: "fixture_stream_rejected",
+			},
+			details: { payload },
+		});
+	});
+
 	it("zstd-compresses SSE request bodies", async () => {
 		const token = mockToken();
 		const encoder = new TextEncoder();

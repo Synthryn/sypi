@@ -443,7 +443,12 @@ export const stream: StreamFunction<"openai-codex-responses", OpenAICodexRespons
 						statusText: response.statusText,
 					});
 					const info = await parseErrorResponse(fakeResponse);
-					throw new Error(info.friendlyMessage || info.message);
+					throw new CodexApiError(info.friendlyMessage || info.message, {
+						code: info.code,
+						payload: info.payload,
+						status: response.status,
+						statusText: response.statusText,
+					});
 				} catch (error) {
 					if (error instanceof Error) {
 						if (error.name === "AbortError" || error.message === "Request was aborted") {
@@ -494,6 +499,12 @@ export const stream: StreamFunction<"openai-codex-responses", OpenAICodexRespons
 			}
 			output.stopReason = options?.signal?.aborted ? "aborted" : "error";
 			output.errorMessage = formatProviderError(normalizeProviderError(error));
+			if (output.stopReason === "error" && error instanceof CodexApiError) {
+				appendAssistantMessageDiagnostic(
+					output,
+					createAssistantMessageDiagnostic("codex_response_failure", error, codexApiDiagnosticDetails(error)),
+				);
+			}
 			stream.push({ type: "error", reason: output.stopReason, error: output });
 			stream.end();
 		}
@@ -672,12 +683,25 @@ async function processStream(
 class CodexApiError extends Error {
 	readonly code?: string;
 	readonly payload?: Record<string, unknown>;
+	readonly status?: number;
+	readonly statusText?: string;
 
-	constructor(message: string, options?: { code?: string; payload?: Record<string, unknown>; cause?: unknown }) {
+	constructor(
+		message: string,
+		options?: {
+			code?: string;
+			payload?: Record<string, unknown>;
+			status?: number;
+			statusText?: string;
+			cause?: unknown;
+		},
+	) {
 		super(message);
 		this.name = "CodexApiError";
 		this.code = options?.code;
 		this.payload = options?.payload;
+		this.status = options?.status;
+		this.statusText = options?.statusText;
 		this.cause = options?.cause;
 	}
 }
@@ -695,6 +719,14 @@ class CodexProtocolError extends Error {
 
 function isCodexNonTransportError(error: unknown): boolean {
 	return error instanceof CodexApiError || error instanceof CodexProtocolError;
+}
+
+function codexApiDiagnosticDetails(error: CodexApiError): Record<string, unknown> {
+	return {
+		...(error.status === undefined ? {} : { status: error.status }),
+		...(error.statusText === undefined ? {} : { statusText: error.statusText }),
+		...(error.payload === undefined ? {} : { payload: error.payload }),
+	};
 }
 
 function isWebSocketConnectionLimitReachedError(error: unknown): boolean {
@@ -1530,31 +1562,54 @@ async function processWebSocketStream(
 // Error Handling
 // ============================================================================
 
-async function parseErrorResponse(response: Response): Promise<{ message: string; friendlyMessage?: string }> {
+interface ParsedCodexErrorResponse {
+	message: string;
+	friendlyMessage?: string;
+	code?: string;
+	payload?: Record<string, unknown>;
+}
+
+async function parseErrorResponse(response: Response): Promise<ParsedCodexErrorResponse> {
 	const raw = await response.text();
 	let message = raw || response.statusText || "Request failed";
 	let friendlyMessage: string | undefined;
+	let code: string | undefined;
+	const payload = parseJsonRecord(raw);
 
-	try {
-		const parsed = JSON.parse(raw) as {
-			error?: { code?: string; type?: string; message?: string; plan_type?: string; resets_at?: number };
-		};
-		const err = parsed?.error;
-		if (err) {
-			const code = err.code || err.type || "";
-			if (/usage_limit_reached|usage_not_included|rate_limit_exceeded/i.test(code) || response.status === 429) {
-				const plan = err.plan_type ? ` (${err.plan_type.toLowerCase()} plan)` : "";
-				const mins = err.resets_at
+	const err = payload && isRecord(payload.error) ? payload.error : undefined;
+	if (err) {
+		code =
+			typeof err.code === "string" && err.code.length > 0
+				? err.code
+				: typeof err.type === "string" && err.type.length > 0
+					? err.type
+					: undefined;
+		if (/usage_limit_reached|usage_not_included|rate_limit_exceeded/i.test(code ?? "") || response.status === 429) {
+			const plan = typeof err.plan_type === "string" ? ` (${err.plan_type.toLowerCase()} plan)` : "";
+			const mins =
+				typeof err.resets_at === "number" && err.resets_at > 0
 					? Math.max(0, Math.round((err.resets_at * 1000 - Date.now()) / 60000))
 					: undefined;
-				const when = mins !== undefined ? ` Try again in ~${mins} min.` : "";
-				friendlyMessage = `You have hit your ChatGPT usage limit${plan}.${when}`.trim();
-			}
-			message = err.message || friendlyMessage || message;
+			const when = mins !== undefined ? ` Try again in ~${mins} min.` : "";
+			friendlyMessage = `You have hit your ChatGPT usage limit${plan}.${when}`.trim();
 		}
-	} catch {}
+		message = typeof err.message === "string" && err.message.length > 0 ? err.message : friendlyMessage || message;
+	}
 
-	return { message, friendlyMessage };
+	return { message, friendlyMessage, code, payload };
+}
+
+function parseJsonRecord(value: string): Record<string, unknown> | undefined {
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return isRecord(parsed) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // ============================================================================
