@@ -85,6 +85,7 @@ describe("strict CLI argument exits", () => {
 		["session", ["session", "--help"]],
 		["config", ["config", "--help"]],
 		["optional resources", ["resource", "--help"]],
+		["server", ["server", "--help"]],
 	] as const)("prints no-op %s help without creating state", async (_name, args) => {
 		const result = await runCli(args);
 

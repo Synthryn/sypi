@@ -21,6 +21,20 @@ describe("command manifest", () => {
 
 			Output: interactive, text, json"
 		`);
+		expect(formatCommandHelp(["server"])).toMatchInlineSnapshot(`
+			"sypi server - Manage optional background coding sessions
+
+			Usage:
+			  sypi server <command>
+
+			Commands:
+			  start        Start a background coding session
+			  attach       Attach an RPC stream to a background session
+			  status       Show background session status
+			  stop         Stop a background coding session
+
+			Output: json, rpc"
+		`);
 	});
 
 	it("generates stable JSON output contracts", () => {
@@ -202,6 +216,37 @@ describe("command manifest", () => {
 			      "interactive",
 			    ],
 			  ],
+			  [
+			    "server",
+			    [
+			      "json",
+			      "rpc",
+			    ],
+			  ],
+			  [
+			    "server start",
+			    [
+			      "json",
+			    ],
+			  ],
+			  [
+			    "server attach",
+			    [
+			      "rpc",
+			    ],
+			  ],
+			  [
+			    "server status",
+			    [
+			      "json",
+			    ],
+			  ],
+			  [
+			    "server stop",
+			    [
+			      "json",
+			    ],
+			  ],
 			]
 		`);
 	});
@@ -220,6 +265,11 @@ describe("command manifest", () => {
 		expect(resolveCommandInvocation(["resource", "list", "-l"])).toEqual({
 			kind: "passthrough",
 			args: ["list", "-l"],
+		});
+		expect(resolveCommandInvocation(["server", "attach", "instance-1"])).toEqual({
+			kind: "delegate",
+			handler: "server",
+			args: ["attach", "instance-1"],
 		});
 		expect(resolveCommandInvocation(["session", "unknown"])).toEqual({
 			kind: "error",

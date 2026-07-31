@@ -27,6 +27,7 @@ import { listModels } from "./cli/list-models.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { resolveRunCommand } from "./cli/run-command.ts";
+import { runServerCommand, type SpawnServerCommand } from "./cli/server-command.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import {
 	resolveFirstTimeSetupLaunch,
@@ -588,6 +589,7 @@ async function promptForMissingSessionCwd(
 export interface MainOptions {
 	extensionFactories?: InlineExtension[];
 	getNativeSelectionStatuses?: NativeSelectionStatusProvider;
+	spawnServerCommand?: SpawnServerCommand;
 }
 
 export async function main(args: string[], options?: MainOptions): Promise<void> {
@@ -620,6 +622,17 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	if (invocation.kind === "error") {
 		process.stderr.write(`${chalk.red(`Error: ${invocation.message}`)}\n`);
 		process.exitCode = 2;
+		return;
+	}
+	if (invocation.kind === "delegate") {
+		try {
+			const exitCode = await runServerCommand(invocation.args, options?.spawnServerCommand);
+			process.exitCode = exitCode ?? 2;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : "server command failed";
+			process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
+			process.exitCode = 1;
+		}
 		return;
 	}
 	args = invocation.args;

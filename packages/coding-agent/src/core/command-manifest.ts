@@ -4,7 +4,8 @@ export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 
 type CommandDispatch =
 	| { kind: "passthrough" }
-	| { kind: "legacy"; prefix: readonly string[] };
+	| { kind: "legacy"; prefix: readonly string[] }
+	| { kind: "delegate"; handler: "server"; prefix: readonly string[] };
 
 interface CliCommandMetadata {
 	path: readonly [string, ...string[]];
@@ -292,6 +293,55 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			dispatch: { kind: "legacy", prefix: ["config"] },
 		},
 	},
+	{
+		id: "server",
+		description: "Manage optional background coding sessions",
+		cli: {
+			path: ["server"],
+			usage: "server <command>",
+			outputModes: ["json", "rpc"],
+		},
+	},
+	{
+		id: "server.start",
+		description: "Start a background coding session",
+		cli: {
+			path: ["server", "start"],
+			usage: "server start [--cwd <path>] [--label <label>]",
+			outputModes: ["json"],
+			dispatch: { kind: "delegate", handler: "server", prefix: ["start"] },
+		},
+	},
+	{
+		id: "server.attach",
+		description: "Attach an RPC stream to a background session",
+		cli: {
+			path: ["server", "attach"],
+			usage: "server attach <instance-id>",
+			outputModes: ["rpc"],
+			dispatch: { kind: "delegate", handler: "server", prefix: ["attach"] },
+		},
+	},
+	{
+		id: "server.status",
+		description: "Show background session status",
+		cli: {
+			path: ["server", "status"],
+			usage: "server status <instance-id>",
+			outputModes: ["json"],
+			dispatch: { kind: "delegate", handler: "server", prefix: ["status"] },
+		},
+	},
+	{
+		id: "server.stop",
+		description: "Stop a background coding session",
+		cli: {
+			path: ["server", "stop"],
+			usage: "server stop <instance-id>",
+			outputModes: ["json"],
+			dispatch: { kind: "delegate", handler: "server", prefix: ["stop"] },
+		},
+	},
 	{ id: "interactive.copy", description: "Copy last agent message to clipboard", slash: { name: "copy" } },
 	{ id: "interactive.hotkeys", description: "Show all keyboard shortcuts", slash: { name: "hotkeys" } },
 	{ id: "interactive.trust", description: "Save project trust decision", slash: { name: "trust" } },
@@ -426,6 +476,7 @@ export function formatCommandHelp(path: readonly string[], format: "text" | "jso
 
 export type CommandInvocation =
 	| { kind: "passthrough"; args: string[] }
+	| { kind: "delegate"; handler: "server"; args: string[] }
 	| { kind: "help"; path: readonly string[]; format: "text" | "json" }
 	| { kind: "error"; message: string };
 
@@ -452,6 +503,13 @@ export function resolveCommandInvocation(args: readonly string[]): CommandInvoca
 	}
 	if (command.cli.dispatch?.kind === "legacy") {
 		return { kind: "passthrough", args: [...command.cli.dispatch.prefix, ...remaining] };
+	}
+	if (command.cli.dispatch?.kind === "delegate") {
+		return {
+			kind: "delegate",
+			handler: command.cli.dispatch.handler,
+			args: [...command.cli.dispatch.prefix, ...remaining],
+		};
 	}
 	if (command.cli.dispatch === undefined && remaining.length > 0) {
 		const path = command.cli.path.join(" ");
