@@ -8,29 +8,23 @@ each path is named, and each has a stated migration obligation.
 
 ## 1. Roots
 
-The host agent's home directory is `~/.pi/agent`, overridden by the
-`PI_CODING_AGENT_DIR` environment variable when it is set and non-empty.
-This project owns exactly one subtree of it:
+The product state root is `~/.sypi`, overridden by the
+`SYPI_CODING_AGENT_DIR` environment variable when it is set and non-empty.
 
 ```
-<agent-home>/sypi/
+~/.sypi/
 ```
 
 No other directory is created in the user's home. Nothing is written into
 the user's repository.
 
-Three files under `<agent-home>` are read, not owned — they belong to the
-host and exist whether this project is installed or not:
-
-| Path            | Role                                    |
-| --------------- | --------------------------------------- |
-| `settings.json` | host settings, patched by the installer |
-| `auth.json`     | host OAuth store                        |
-| `extensions/`   | where the host loads extensions from    |
+This product does not inspect, fall back to, copy, or migrate prior host-owned
+state paths. A new owned root starts from its own seeded defaults; old paths
+remain untouched.
 
 ### Credential store
 
-`auth.json` is the fallback home for credentials, not the only one. Where the
+`auth.json` in the product state root is the fallback home for credentials, not the only one. Where the
 platform credential store is reachable, the whole auth document lives in it
 under service `sypi`, account `auth`, and `auth.json` is left holding `{}`.
 
@@ -39,8 +33,8 @@ copied into it. The file is blanked only after the store has been read back
 and confirmed to hold the document, so a store that accepts a write and drops
 it cannot lose a login. A machine with no reachable store — ssh, cron, a
 headless box with no secret service — keeps using the 0600 file it always
-used, and so does any run pointed at an auth path other than the agent home's
-own: one entry holds one document, so a caller naming some other file gets
+used, and so does any run pointed at an auth path other than the product state
+root: one entry holds one document, so a caller naming some other file gets
 that file.
 
 Global `settings.json` selects with `credentialStore`: `auto` (default, store
@@ -139,7 +133,7 @@ makes a rewritten or truncated session file correct rather than stale.
 Exactly one in-repository path is honored:
 
 ```
-<cwd>/.pi/sypi/
+<cwd>/.sypi/
 ```
 
 It is created by the user, never by this project, and is trust-gated. Its

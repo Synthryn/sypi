@@ -9,8 +9,8 @@ Notes toward "why does sypi exist." Rough. Rewrite this properly later.
 sypi is a hard fork of an upstream MIT-licensed coding-agent monorepo,
 vendored straight into the repo, with no upstream remote to track anymore.
 The inherited core stays a third party's work, credited under its own
-license; everything layered on top of it — the extensions, the shared
-core modules, the conventions in `AGENTS.md` — is my own, original,
+license; everything layered on top of it — the extensions and the shared
+core modules — is my own, original,
 built my way.
 
 ## the actual reason it exists
@@ -61,13 +61,12 @@ Matching license text is not a shared notice, so neither one covers the
 other and they never get folded into a single block — `LICENSE` carries
 both, in full, and a copy of this software carries both.
 
-## why the rules are this strict (the design laws in AGENTS.md)
+## why the project is this strict
 
 Because "a setup I fully own and understand" only stays true if enforced
-mechanically, not just intended. The design laws — crediting what's
-inherited without claiming it, domain independence, no repo state, terse
-prompt style on by default, rtk-forced shell, first-party identity on OAuth,
-strict TypeScript, uniform storage/seeding conventions, the green gate —
+mechanically, not just intended. Crediting inherited work without claiming it,
+keeping domains independent, avoiding repository state, using strict
+TypeScript, consistent storage and seeding, and the verification gate —
 are what keep a growing pile of extensions from turning into an
 unaccountable mess — each one stays small, standalone, inspectable, and
 replaceable without the others noticing.

@@ -18,7 +18,7 @@ A file earns a place when all three hold:
 - Something outside this repository can observe it — an extension author,
   a file already written into a user's home, a script parsing our output,
   or a package installed from the registry.
-- It exists today, or a shipped law commits to it. Speculative contracts
+- It exists today, or shipping behavior requires it. Speculative contracts
   for subsystems that have not been built do not get a file.
 - Breaking it has a remedy a reader needs stated in advance.
 
@@ -46,8 +46,8 @@ A file earns a place when all three hold:
 | `packages.md`        | published package names, entry points, versions | provisional |
 
 `provisional` is honest, not decorative. Every file in the initial set was
-derived from what the tree observably does today plus what the repository
-laws already commit to — not from a designed system. The core-absorption
+derived from what the tree observably does today plus current shipping
+behavior — not from a designed system. The core-absorption
 work redraws several of these boundaries, and each provisional file says in
 its own text which parts are expected to move. A short truthful spec set
 beats a long speculative one.

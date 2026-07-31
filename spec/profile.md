@@ -17,7 +17,7 @@ Profiles live at:
 
 The active profile is resolved in this order, first hit wins:
 
-1. `<cwd>/.pi/sypi/profile` — a project pin, whose trimmed contents name a
+1. `<cwd>/.sypi/profile` — a user-created project pin, whose trimmed contents name a
    profile. An empty or unreadable pin falls through rather than failing.
 2. `activeProfile` in the global state file.
 3. `personal`, the default name.
@@ -53,8 +53,9 @@ present. A gate that is absent, empty, mistyped, or unreadable means
 everything is enabled — gates fail open, so a malformed profile degrades a
 user's configuration rather than removing their tooling.
 
-One extension is exempt from the extension gate: the one that edits the
-gate. A configuration surface that can lock the user out of the
+The extension gate applies only to installed optional packages. Required
+product behavior, including the profile editor itself, is core and never
+enters the gate. A configuration surface that can lock the user out of the
 configuration surface is a defect, not a feature.
 
 ### Domain blocks

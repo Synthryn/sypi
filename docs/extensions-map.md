@@ -122,8 +122,8 @@ inline confirmations).
 ## UI kit - one way to display information and selections
 
 Every extension displays information and selections the **exact same way**, through
-the shared core UI kit; a local reimplementation of any kit surface is banned (L10:
-the kit lives in core, an extension imports only core). The kit has three surfaces:
+the shared core UI kit; the kit lives in core, and extensions import it rather
+than recreating it locally. The kit has three surfaces:
 
 - **Card - `core/card.ts`.** `frameCard(header, body, hint, width, fg)` is the one
   bordered surface for a settled tool call: a rounded frame whose every
@@ -152,13 +152,11 @@ Notify wording rides the same uniformity: `ctx.ui.notify` messages are one short
 lowercase line - a past-tense receipt on success ("task created", "task → doing")
 as `"info"`, and the caught `Error`'s message verbatim as `"warning"`.
 
-These surfaces exist to serve people migrating from GUI apps, so they carry a UX
-contract beyond looking uniform: plain-language wording, a visible key legend on
-every interactive surface, no blank empty states, one legend/confirm/notify
-format, defined narrow-width behavior, and keyboard-first input. That contract -
-the rules a reviewer checks a UI-carrying diff against, plus a PR checklist - is
-[`AGENTS.md`](../AGENTS.md) §UX contract; the kit and TUI layer (`core/tui/`)
-implement it, this section is where they plug in.
+These surfaces exist to serve people migrating from GUI apps, so they use
+plain-language wording, a visible key legend on every interactive surface, no
+blank empty states, one legend/confirm/notify format, defined narrow-width
+behavior, and keyboard-first input. The kit and TUI layer (`core/tui/`)
+implement those expectations; this section is where extensions plug in.
 
 Migrated exemplar: sypi-tasks (picker + board geometry). The remaining local
 copies (`frameCard`/`Fg`/`linesComponent` in
@@ -194,7 +192,7 @@ identity. sypi-kimi-oauth is the reference registration.
 
 Each extension **self-seeds** its defaults on `session_start` - there is no separate
 installer step. Every seeded resource is a plain, **user-editable** file loaded from
-the extension's global directory under `~/.pi/agent/sypi/` at runtime, not a
+the extension's global directory under `~/.sypi/` at runtime, not a
 bundled constant, so adding, editing, or removing one needs no code change. Seeding is
 idempotent and **write-if-absent**, and a retired default is **migrated, never
 overwritten**. Extensions that seed this way include sypi-profile (profiles),

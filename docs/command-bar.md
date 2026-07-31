@@ -20,8 +20,8 @@ it is not cut - it is put somewhere cheaper.
 - **User command** - a name in the slash palette. Costs a user's attention on
   every session, forever. This is the scarce one.
 - **Agent tool** - a name, description and parameter schema in the sealed
-  prefix. Costs tokens on every request, forever. L9 caps this at one tool per
-  domain.
+  prefix. Costs tokens on every request, forever. A domain exposes one tool
+  with an `op` parameter for its distinct operations.
 - **Profile field** - a value a user sets once. Costs nothing until read.
 - **Nothing** - the behavior is on by default and needs no switch.
 
@@ -52,10 +52,11 @@ alias is declared as one rather than counted as a command.
 The test: name the existing surface it would live on. If you can, it lives
 there.
 
-Two surfaces of the same domain are not a duplicate when L15 forces them apart:
+Two surfaces of the same domain are not a duplicate when their interaction
+needs differ:
 a centered board for standing state and an anchored monitor for work that is
 streaming cannot be one mount, because the overlay would cover the transcript
-the monitor exists to sit beside. That split is a law, and B2 passes on it.
+the monitor exists to sit beside. B2 passes on that split.
 
 ### B3 - interactive or consequential
 
@@ -103,8 +104,8 @@ clutter, and the gate cannot tell them apart - review carries that.
 
 ## Agent tools
 
-The tool side has its own ceiling and it is already law. L9 caps a domain at one
-model-facing tool with a discriminated `op`. The bar adds one rule on top of it:
+The tool side has its own ceiling: one model-facing tool per domain with a
+discriminated `op`. The bar adds one rule on top of it:
 
 **An op the human drives is not on the model's schema.** If the only way that
 operation is ever correctly invoked is a person looking at a surface and
