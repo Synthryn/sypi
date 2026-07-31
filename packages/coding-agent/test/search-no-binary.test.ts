@@ -9,8 +9,12 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const ensureToolMock = vi.hoisted(() =>
+	vi.fn<() => Promise<string | undefined>>(async () => undefined),
+);
+
 vi.mock("../src/utils/tools-manager.ts", () => ({
-	ensureTool: async (): Promise<string | undefined> => undefined,
+	ensureTool: ensureToolMock,
 	getToolPath: (): string | null => null,
 	getVendoredBinDir: (): string => "",
 }));
@@ -37,6 +41,10 @@ beforeAll(() => {
 	writeFileSync(join(root, "ignored", "gamma.ts"), "export const needle = 3;\n");
 });
 
+beforeEach(() => {
+	ensureToolMock.mockClear();
+});
+
 afterAll(() => {
 	rmSync(root, { recursive: true, force: true });
 });
@@ -49,6 +57,7 @@ describe("search with no binary available", () => {
 		expect(output).toContain("src/alpha.ts");
 		expect(output).toContain("src/beta.ts");
 		expect(output).not.toContain("gamma.ts");
+		expect(ensureToolMock).toHaveBeenCalledWith("fd");
 	});
 
 	it("find reports an unknown path rather than a missing tool", async () => {
@@ -61,6 +70,7 @@ describe("search with no binary available", () => {
 		const output = text(await tool.execute("call", { pattern: "needle" }));
 		expect(output).toContain("src/alpha.ts:1:");
 		expect(output).not.toContain("gamma.ts");
+		expect(ensureToolMock).toHaveBeenCalledWith("rg");
 	});
 
 	it("grep reports no matches rather than a missing tool", async () => {

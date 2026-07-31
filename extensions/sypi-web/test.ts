@@ -793,6 +793,36 @@ describe("sypi-web config", () => {
     expect(DEFAULT_SEARCH_CHAIN).not.toContain("crawl4ai");
   });
 
+  it("keeps default web behavior independent of missing Crawl4AI", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://site.example/post": {
+        headers: { "content-type": "text/html" },
+        body: ARTICLE_HTML,
+      },
+      "https://html.duckduckgo.com/html/?q=pi%20agent": {
+        headers: { "content-type": "text/html" },
+        body: DDG_HTML,
+      },
+    });
+    let provisionCalls = 0;
+    const crawler = new Crawl4aiManager({
+      isInstalled: () => false,
+      provision: async () => {
+        provisionCalls += 1;
+      },
+    });
+    registerWeb(h.pi, io, crawler);
+
+    const fetched = await h.callTool("web", { op: "fetch", url: "https://site.example/post" });
+    const searched = await h.callTool("web", { op: "search", query: "pi agent" });
+
+    expect(fetched.isError).toBeFalsy();
+    expect(searched.isError).toBeFalsy();
+    expect(provisionCalls).toBe(0);
+    expect(crawler.running).toBe(false);
+  });
+
   it("reads backend selection (never keys) from the active profile", () => {
     const h = createHarness();
     const profile = {

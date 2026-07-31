@@ -282,7 +282,7 @@ export function createGrepToolDefinition(
 							);
 						};
 
-						const rgPath = await ensureTool("rg", true);
+						const rgPath = await ensureTool("rg");
 						if (!rgPath) {
 							// No binary anywhere: search in-process rather than failing the call.
 							const found = await fallbackGrep({

@@ -241,7 +241,7 @@ export function createFindToolDefinition(
 						}
 
 						// Default implementation uses fd, or the JS walk when it is absent.
-						const fdPath = await ensureTool("fd", true);
+						const fdPath = await ensureTool("fd");
 						if (signal?.aborted) {
 							settle(() => reject(new Error("Operation aborted")));
 							return;
