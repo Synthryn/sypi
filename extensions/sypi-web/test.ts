@@ -306,6 +306,7 @@ describe("sypi-web fetch pipeline", () => {
     // honest identity: truthfully sypi-web, impersonating nobody
     expect(requests[0]?.headers["user-agent"]).toBe(USER_AGENT);
     expect(USER_AGENT.startsWith("sypi-web/")).toBe(true);
+    expect(USER_AGENT).not.toContain("personal Pi");
     expect(USER_AGENT).not.toContain("Mozilla");
     expect(baseHeaders()["user-agent"]).toBe(USER_AGENT);
   });
@@ -681,6 +682,48 @@ describe("sypi-web provider-native search", () => {
     expect(asked).toBe(0);
     expect(access?.apiKey).toBeUndefined();
     expect(nativeSearchRefusal(access)).toContain("no native search");
+  });
+
+  it("falls from the declared cheap OpenRouter model to the injected keyless leg", async () => {
+    let credentialLookups = 0;
+    const access = await nativeAccess({
+      model: {
+        provider: "openrouter",
+        api: "openai-completions",
+        id: "deepseek/deepseek-v4-flash",
+        baseUrl: "https://openrouter.ai/api/v1",
+      },
+      modelRegistry: {
+        isUsingOAuth: (): boolean => {
+          credentialLookups += 1;
+          return false;
+        },
+        getApiKeyAndHeaders: (): Promise<{ ok: true }> => {
+          credentialLookups += 1;
+          return Promise.resolve({ ok: true });
+        },
+      },
+    } as unknown as Parameters<typeof nativeAccess>[0]);
+    const refusal = nativeSearchRefusal(access);
+    const { io, requests } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=cheap%20model": {
+        headers: { "content-type": "text/html" },
+        body: DDG_HTML,
+      },
+    });
+
+    const result = await runSearchChain([
+      leg("native", () => Promise.reject(new Error(refusal))),
+      leg("ddg", () => ddgSearch("cheap model", 5, io)),
+    ]);
+
+    expect(refusal).toContain("provider openrouter has no native search");
+    expect(credentialLookups).toBe(0);
+    expect(result.backend).toBe("ddg");
+    expect(result.misses).toEqual([{ backend: "native", reason: refusal }]);
+    expect(requests.map((request) => request.url)).toEqual([
+      "https://html.duckduckgo.com/html/?q=cheap%20model",
+    ]);
   });
 
   it("reports a subscription credential as such instead of resolving a key", async () => {
