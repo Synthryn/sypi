@@ -54,7 +54,8 @@ function stripNonContent(html: string): string {
     .replace(/<(nav|footer|header|aside|form|svg|noscript)[\s\S]*?<\/\1>/gi, "");
 }
 
-async function readBodyCapped(response: Response, maxBytes: number): Promise<Uint8Array> {
+/** Read a response body incrementally, refusing bytes beyond the hard cap. */
+export async function readBodyCapped(response: Response, maxBytes: number): Promise<Uint8Array> {
   const declared = response.headers.get("content-length");
   if (declared !== null && Number(declared) > maxBytes) {
     throw new Error(`response too large (${declared} bytes > ${maxBytes} cap)`);

@@ -4,7 +4,7 @@
  * root-URL fetch, probe for it and return the manifest instead of raw HTML.
  * SSRF-guarded like any fetch; fails soft to a normal fetch.
  */
-import { baseHeaders } from "./content.ts";
+import { baseHeaders, MAX_FETCH_BYTES, readBodyCapped } from "./content.ts";
 import type { PageResult } from "./content.ts";
 import { capChars, squeezeText } from "./markdown.ts";
 import { guardedFetch, type WebIO } from "./ssrf.ts";
@@ -49,7 +49,7 @@ export async function fetchLlmsTxt(
     const { response, finalUrl } = await guardedFetch(target, io, baseHeaders(), signal);
     if (response.status >= 400) return undefined;
     const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
-    const text = await response.text();
+    const text = new TextDecoder().decode(await readBodyCapped(response, MAX_FETCH_BYTES));
     if (text.trim() === "" || looksLikeHtml(text, contentType)) return undefined;
     const capped = capChars(squeezeText(text), maxChars);
     return {

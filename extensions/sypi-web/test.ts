@@ -1514,6 +1514,13 @@ describe("sypi-web llms.txt", () => {
     });
     expect(await fetchLlmsTxt("https://b.example/", DEFAULT_MAX_CHARS, soft.io)).toBeUndefined();
   });
+
+  it("falls through when llms.txt exceeds the response cap", async () => {
+    const huge = fakeIO({
+      "https://huge.example/llms.txt": { body: new Uint8Array(MAX_FETCH_BYTES + 1) },
+    });
+    expect(await fetchLlmsTxt("https://huge.example/", DEFAULT_MAX_CHARS, huge.io)).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------
