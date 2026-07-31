@@ -517,6 +517,7 @@ const PROFILE_FIELDS = {
     Type.Object(
       {
         hidden: optStrArr("commands hidden from the slash menu, autocomplete, and the model"),
+        disabled: optStrArr("commands that remain listed but refuse until removed from this field"),
         rename: Type.Optional(
           Type.Record(Type.String(), Type.String(), {
             description: "registered command name -> the single name it is invoked by instead",

@@ -868,6 +868,13 @@
           },
           "description": "commands hidden from the slash menu, autocomplete, and the model"
         },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "commands that remain listed but refuse until removed from this field"
+        },
         "rename": {
           "type": "object",
           "patternProperties": {

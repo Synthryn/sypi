@@ -267,6 +267,7 @@ function stringRecord(value: unknown): Record<string, string> | undefined {
 
 export interface CommandRules {
 	readonly hidden: ReadonlySet<string>;
+	readonly disabled: ReadonlySet<string>;
 	readonly rename: ReadonlyMap<string, string>;
 	readonly alias: ReadonlyMap<string, string>;
 }
@@ -280,11 +281,13 @@ export function readCommandRules(options: EffectiveProfileOptions): CommandRules
 	const raw = readProfileBlock(options, "commands");
 	if (raw === undefined) return undefined;
 	const hidden = stringArray(raw["hidden"]);
+	const disabled = stringArray(raw["disabled"]);
 	const rename = stringRecord(raw["rename"]);
 	const alias = stringRecord(raw["alias"]);
-	if (hidden === undefined && rename === undefined && alias === undefined) return undefined;
+	if (hidden === undefined && disabled === undefined && rename === undefined && alias === undefined) return undefined;
 	return {
 		hidden: new Set(hidden ?? []),
+		disabled: new Set(disabled ?? []),
 		rename: new Map(Object.entries(rename ?? {})),
 		alias: new Map(Object.entries(alias ?? {})),
 	};

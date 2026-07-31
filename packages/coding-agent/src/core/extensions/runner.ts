@@ -711,7 +711,19 @@ export class ExtensionRunner {
 			agentDir: getAgentDir(),
 			projectTrusted: this.isProjectTrustedFn(),
 		});
-		return rules === undefined ? resolved : applyCommandRules(resolved, rules);
+		if (rules === undefined) return resolved;
+		return applyCommandRules(resolved, rules).map((command) => {
+			if (!rules.disabled.has(command.name)) return command;
+			return {
+				...command,
+				handler: async (_args, ctx) => {
+					ctx.ui.notify(
+						`command: /${command.invocationName} disabled — remove it from commands.disabled`,
+						"warning",
+					);
+				},
+			};
+		});
 	}
 
 	getModelRegistry(): ModelRegistry {

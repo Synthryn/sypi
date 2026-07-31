@@ -50,6 +50,7 @@ describe("ExtensionRunner", () => {
 	});
 
 	afterEach(() => {
+		vi.unstubAllEnvs();
 		fs.rmSync(tempDir, { recursive: true, force: true });
 	});
 
@@ -522,6 +523,45 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("command collection", () => {
+		it("keeps disabled commands listed but refuses their handler", async () => {
+			vi.stubEnv("SYPI_CODING_AGENT_DIR", tempDir);
+			fs.mkdirSync(path.join(tempDir, "profiles"));
+			fs.writeFileSync(
+				path.join(tempDir, "profiles", "personal.json"),
+				JSON.stringify({ commands: { disabled: ["pause"] } }),
+			);
+			let calls = 0;
+			const extension = await loadExtensionFromFactory(
+				(pi) => {
+					pi.registerCommand("pause", {
+						handler: async () => {
+							calls++;
+						},
+					});
+				},
+				tempDir,
+				createEventBus(),
+				createExtensionRuntime(),
+				"<inline:pause>",
+			);
+			const notices: string[] = [];
+			const runner = new ExtensionRunner([extension], extension.runtime, tempDir, sessionManager, modelRegistry);
+			runner.setUIContext({
+				select: async () => undefined,
+				confirm: async () => false,
+				input: async () => undefined,
+				notify: (message) => notices.push(message),
+			});
+
+			expect(runner.getRegisteredCommands().map((command) => command.invocationName)).toEqual(["pause"]);
+			const command = runner.getCommand("pause");
+			if (command === undefined) throw new Error("expected disabled command");
+			await command.handler("", runner.createCommandContext());
+
+			expect(calls).toBe(0);
+			expect(notices).toEqual(["command: /pause disabled — remove it from commands.disabled"]);
+		});
+
 		it("collects commands from multiple extensions", async () => {
 			const cmdCode = (name: string) => `
 				export default function(pi) {

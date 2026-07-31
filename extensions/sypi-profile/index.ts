@@ -556,9 +556,11 @@ export function commandsSummary(profile: Profile): string {
   const rules = profile.commands;
   const parts: string[] = [];
   const hidden = rules?.hidden?.length ?? 0;
+  const disabled = rules?.disabled?.length ?? 0;
   const renamed = Object.keys(rules?.rename ?? {}).length;
   const aliased = Object.keys(rules?.alias ?? {}).length;
   if (hidden > 0) parts.push(`${hidden} hidden`);
+  if (disabled > 0) parts.push(`${disabled} disabled`);
   if (renamed > 0) parts.push(`${renamed} renamed`);
   if (aliased > 0) parts.push(`${aliased} aliased`);
   return parts.length > 0 ? parts.join(" · ") : "every command as registered";
@@ -1119,6 +1121,7 @@ function patchCommandRules(
     const next = patch(profile.commands ?? {});
     const empty =
       (next.hidden?.length ?? 0) === 0 &&
+      (next.disabled?.length ?? 0) === 0 &&
       Object.keys(next.rename ?? {}).length === 0 &&
       Object.keys(next.alias ?? {}).length === 0;
     // A rule block emptied back out is dropped, so the file never carries `{}`.
@@ -1134,6 +1137,7 @@ function patchCommandRules(
 export function editableCommandNames(profile: Profile, registered: readonly string[]): string[] {
   const names = new Set(registered);
   for (const hidden of profile.commands?.hidden ?? []) names.add(hidden);
+  for (const disabled of profile.commands?.disabled ?? []) names.add(disabled);
   for (const from of Object.keys(profile.commands?.rename ?? {})) names.add(from);
   return [...names].toSorted();
 }
@@ -1142,6 +1146,7 @@ export function editableCommandNames(profile: Profile, registered: readonly stri
 export function commandState(profile: Profile, command: string): string {
   const rules = profile.commands;
   if (rules?.hidden?.includes(command) === true) return "hidden";
+  if (rules?.disabled?.includes(command) === true) return "disabled";
   const parts: string[] = [];
   const renamed = rules?.rename?.[command];
   if (renamed !== undefined) parts.push(`renamed to /${renamed}`);
@@ -1185,6 +1190,7 @@ async function commandActions(
   const profile = readProfile(name);
   if (profile === undefined) return false;
   const hidden = profile.commands?.hidden?.includes(command) === true;
+  const disabled = profile.commands?.disabled?.includes(command) === true;
   const renamed = profile.commands?.rename?.[command];
   const aliases = Object.entries(profile.commands?.alias ?? {}).filter(
     ([, target]) => target === command,
@@ -1193,6 +1199,9 @@ async function commandActions(
     hidden
       ? { value: "show", label: "show", description: "list it again" }
       : { value: "hide", label: "hide", description: "drop it from the menu and the model" },
+    disabled
+      ? { value: "enable", label: "enable", description: "let it run again" }
+      : { value: "disable", label: "disable", description: "keep it listed but refuse it" },
     {
       value: "rename",
       label: "rename",
@@ -1220,6 +1229,18 @@ async function commandActions(
       patchCommandRules(name, (rules) => ({
         ...rules,
         hidden: (rules.hidden ?? []).filter((entry) => entry !== command),
+      }));
+      return true;
+    case "disable":
+      patchCommandRules(name, (rules) => ({
+        ...rules,
+        disabled: [...new Set([...(rules.disabled ?? []), command])].toSorted(),
+      }));
+      return true;
+    case "enable":
+      patchCommandRules(name, (rules) => ({
+        ...rules,
+        disabled: (rules.disabled ?? []).filter((entry) => entry !== command),
       }));
       return true;
     case "rename": {

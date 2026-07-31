@@ -915,6 +915,16 @@ describe("all-settings board", () => {
 });
 
 describe("command hide, rename and alias", () => {
+  it("disables a command and can enable it again", async () => {
+    const h = await setup();
+
+    await runProfile(h, "", ["work", "commands", "profile", "disable", undefined, undefined]);
+    expect(readProfile("work")?.commands?.disabled).toEqual(["profile"]);
+
+    await runProfile(h, "", ["work", "commands", "profile", "enable", undefined, undefined]);
+    expect(readProfile("work")?.commands).toBeUndefined();
+  });
+
   it("hides a command and keeps it listed so it can be shown again", async () => {
     const h = await setup();
 
@@ -948,10 +958,11 @@ describe("command hide, rename and alias", () => {
     expect(
       commandsSummary({
         name: "p",
-        commands: { hidden: ["a", "b"], rename: { c: "d" }, alias: { e: "c" } },
+        commands: { hidden: ["a", "b"], disabled: ["x"], rename: { c: "d" }, alias: { e: "c" } },
       }),
-    ).toBe("2 hidden · 1 renamed · 1 aliased");
+    ).toBe("2 hidden · 1 disabled · 1 renamed · 1 aliased");
     expect(commandState({ name: "p", commands: { hidden: ["a"] } }, "a")).toBe("hidden");
+    expect(commandState({ name: "p", commands: { disabled: ["a"] } }, "a")).toBe("disabled");
     expect(commandState({ name: "p", commands: { rename: { a: "z" } } }, "a")).toBe(
       "renamed to /z",
     );
