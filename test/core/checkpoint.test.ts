@@ -132,6 +132,22 @@ describe("the shadow store", () => {
     expect(await store.restoreFile("never-existed.txt")).toEqual({ kind: "missing" });
   });
 
+  it("refuses a restore path outside the working tree", async () => {
+    createHarness();
+    const cwd = workspace();
+    const outside = workspace();
+    const target = join(outside, "outside.txt");
+    writeFileSync(join(cwd, "a.txt"), "one\n");
+    writeFileSync(target, "keep\n");
+    const store = new CheckpointStore(run, cwd);
+    await store.snapshot("manual");
+
+    await expect(store.restoreFile(target)).rejects.toThrow(
+      "checkpoint: file path must stay inside the working tree",
+    );
+    expect(readFileSync(target, "utf8")).toBe("keep\n");
+  });
+
   it("serializes concurrent snapshots rather than letting them stage each other's work", async () => {
     createHarness();
     const cwd = workspace();

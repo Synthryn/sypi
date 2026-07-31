@@ -6,7 +6,7 @@
  * engine has no idea who spawns processes for it.
  */
 import { existsSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { CommandResult, CommandRunner } from "./git.ts";
 import { projectDir } from "./paths.ts";
 
@@ -259,8 +259,11 @@ export class CheckpointStore {
    * when the session cwd is a parent-of-repos workspace root.
    */
   async restoreFile(file: string): Promise<RestoreFileOutcome> {
-    const abs = isAbsolute(file) ? file : join(this.#cwd, file);
+    const abs = isAbsolute(file) ? resolve(file) : resolve(this.#cwd, file);
     const rel = relative(this.#cwd, abs);
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      throw new Error("checkpoint: file path must stay inside the working tree");
+    }
     const head = await this.#git(["rev-parse", "--verify", "--quiet", "HEAD"]);
     if (head.code === 0 && head.stdout.trim() !== "" && !rel.startsWith("..")) {
       const show = await this.#git(["show", `HEAD:${rel}`]);
