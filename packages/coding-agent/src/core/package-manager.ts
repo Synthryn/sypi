@@ -1982,6 +1982,7 @@ export class DefaultPackageManager implements PackageManager {
 			}
 			const packageJsonPath = join(targetDir, "package.json");
 			if (existsSync(packageJsonPath)) {
+				this.assertManagedGitDependencyPaths(targetDir);
 				await this.runNpmCommand(this.getGitDependencyInstallArgs(), { cwd: targetDir });
 			}
 		} catch (error) {
@@ -2032,8 +2033,14 @@ export class DefaultPackageManager implements PackageManager {
 
 		const packageJsonPath = join(targetDir, "package.json");
 		if (existsSync(packageJsonPath)) {
+			this.assertManagedGitDependencyPaths(targetDir);
 			await this.runNpmCommand(this.getGitDependencyInstallArgs(), { cwd: targetDir });
 		}
+	}
+
+	private assertManagedGitDependencyPaths(targetDir: string): void {
+		assertManagedPath(targetDir, join(targetDir, "package.json"));
+		assertManagedPath(targetDir, join(targetDir, "node_modules"));
 	}
 
 	private async refreshTemporaryGitSource(source: GitSource, sourceStr: string): Promise<void> {

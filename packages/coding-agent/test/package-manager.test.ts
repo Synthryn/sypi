@@ -805,6 +805,32 @@ Content`,
 			expect(runCommandSpy).toHaveBeenCalledWith("npm", ["install", "--omit=dev"], { cwd: targetDir });
 		});
 
+		it.skipIf(process.platform === "win32")(
+			"should refuse a git checkout node_modules symlink before dependency install",
+			async () => {
+				const source = "git:github.com/user/repo";
+				const targetDir = join(agentDir, "git", "github.com", "user", "repo");
+				const outside = join(tempDir, "outside-git-node-modules");
+				const sentinel = join(outside, "sentinel.txt");
+				mkdirSync(outside, { recursive: true });
+				writeFileSync(sentinel, "untouched\n");
+				const runCommandSpy = vi
+					.spyOn(packageManager as unknown as PackageManagerInternals, "runCommand")
+					.mockImplementation(async (...callArgs: unknown[]) => {
+						const [command, args] = callArgs as [string, string[]];
+						if (command === "git" && args[0] === "clone") {
+							mkdirSync(targetDir, { recursive: true });
+							writeFileSync(join(targetDir, "package.json"), JSON.stringify({ name: "repo" }));
+							symlinkSync(outside, join(targetDir, "node_modules"), "dir");
+						}
+					});
+
+				await expect(packageManager.install(source)).rejects.toThrow("outside package install root");
+				expect(runCommandSpy.mock.calls.some(([command]) => command === "npm")).toBe(false);
+				expect(readFileSync(sentinel, "utf8")).toBe("untouched\n");
+			},
+		);
+
 		it("should remove a newly created checkout when git clone fails", async () => {
 			const source = "git:github.com/user/repo";
 			const targetDir = join(agentDir, "git", "github.com", "user", "repo");
