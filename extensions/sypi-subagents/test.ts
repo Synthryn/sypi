@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { sypiHome } from "../../core/paths.ts";
@@ -170,6 +170,10 @@ model: claude-sonnet-5
 ---
 You are a code reviewer. Be terse.
 `;
+
+beforeEach(() => {
+  createHarness();
+});
 
 describe("subagents agentdefs", () => {
   it("parses frontmatter and body", () => {
