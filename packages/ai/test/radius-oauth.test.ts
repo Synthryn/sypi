@@ -111,6 +111,15 @@ describe("Radius OAuth", () => {
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
+	it("sanitizes failed token responses", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("credential-sentinel", { status: 500 })));
+
+		const oauth = createRadiusOAuth({ name: "Radius", gateway: GATEWAY });
+		const failure = oauth.refresh({ type: "oauth", access: "old-access", refresh: "old-refresh", expires: 0 });
+		await expect(failure).rejects.toThrow("Radius OAuth token request failed (HTTP 500)");
+		await expect(failure).rejects.not.toThrow("credential-sentinel");
+	});
+
 	it("discovers only the interactive browser authorization endpoint", async () => {
 		const fetchMock = vi.fn(async (input: unknown) => {
 			expect(requestUrl(input)).toBe(`${GATEWAY}/v1/oauth`);

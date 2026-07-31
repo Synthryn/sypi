@@ -124,6 +124,23 @@ describe.sequential("Anthropic OAuth", () => {
 		expect(failure.message).not.toContain("credential-sentinel");
 	});
 
+	it("sanitizes failed token responses", async () => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("credential-sentinel", { status: 401 })));
+
+		const failure: unknown = await anthropicOAuth
+			.refresh({ type: "oauth", access: "old-access", refresh: "old-refresh", expires: 0 })
+			.then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+		expect(failure).toBeInstanceOf(Error);
+		if (!(failure instanceof Error)) throw new Error("Expected refresh failure");
+		expect(failure.message).toContain("Anthropic token refresh request failed");
+		expect(failure.message).toContain("HTTP 401");
+		expect(failure.message).not.toContain("credential-sentinel");
+	});
+
 	it("anthropicOAuth.login resolves through the manual_code prompt and aborts it after settling", async () => {
 		const fetchMock = vi.fn(async (input: unknown): Promise<Response> => {
 			const url = typeof input === "string" ? input : String(input);

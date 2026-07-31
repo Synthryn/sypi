@@ -421,7 +421,7 @@ describe("OpenAI Codex OAuth", () => {
 		expect(pollTimes).toHaveLength(3);
 	});
 
-	it("includes the response body in OpenAI Codex device auth poll failures", async () => {
+	it("sanitizes OpenAI Codex device auth poll failures", async () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: unknown): Promise<Response> => {
@@ -434,19 +434,17 @@ describe("OpenAI Codex OAuth", () => {
 					});
 				}
 				if (url === "https://auth.openai.com/api/accounts/deviceauth/token") {
-					return jsonResponse({ error: "server_error", error_description: "try again later" }, 500);
+					return jsonResponse({ error: "server_error", error_description: "credential-sentinel" }, 500);
 				}
 				throw new Error(`Unexpected fetch URL: ${url}`);
 			}),
 		);
 
-		await expect(
-			loginOpenAICodexDeviceCodeForTest({
-				onDeviceCode: () => {},
-			}),
-		).rejects.toThrow(
-			'OpenAI Codex device auth failed with status 500: {"error":"server_error","error_description":"try again later"}',
-		);
+		const failure = loginOpenAICodexDeviceCodeForTest({
+			onDeviceCode: () => {},
+		});
+		await expect(failure).rejects.toThrow("OpenAI Codex device auth failed (HTTP 500)");
+		await expect(failure).rejects.not.toThrow("credential-sentinel");
 	});
 
 	it("does not write token refresh failures to stderr", async () => {
@@ -457,7 +455,7 @@ describe("OpenAI Codex OAuth", () => {
 				return new Response(
 					JSON.stringify({
 						error: {
-							message: "Could not validate your token. Please try signing in again.",
+							message: "credential-sentinel",
 							type: "invalid_request_error",
 						},
 					}),
@@ -466,14 +464,14 @@ describe("OpenAI Codex OAuth", () => {
 			}),
 		);
 
-		await expect(
-			openaiCodexOAuth.refresh({
+		const refreshFailure = openaiCodexOAuth.refresh({
 				type: "oauth",
 				access: "invalid-access-token",
 				refresh: "invalid-refresh-token",
 				expires: 0,
-			}),
-		).rejects.toThrow(/OpenAI Codex token refresh failed \(401\).*Could not validate your token/);
+		});
+		await expect(refreshFailure).rejects.toThrow("OpenAI Codex token refresh failed (HTTP 401)");
+		await expect(refreshFailure).rejects.not.toThrow("credential-sentinel");
 		expect(consoleError).not.toHaveBeenCalled();
 	});
 });

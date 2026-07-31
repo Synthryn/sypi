@@ -20,6 +20,7 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
 import { normalizeRadiusGatewayUrl } from "../../providers/radius-config.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
+import { oauthError, OAuthError } from "./error.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
@@ -52,9 +53,8 @@ async function loadRadiusOAuthDiscovery(gateway: string): Promise<RadiusOAuthDis
 	});
 
 	if (!response.ok) {
-		throw new Error(
-			`Could not load Radius OAuth config from ${gateway}: ${response.status} ${await response.text()}`,
-		);
+		await response.body?.cancel();
+		throw oauthError("Radius OAuth config request failed", response.status);
 	}
 
 	const discovery = (await response.json()) as Partial<RadiusOAuthDiscovery>;
@@ -64,38 +64,29 @@ async function loadRadiusOAuthDiscovery(gateway: string): Promise<RadiusOAuthDis
 	return { authorizationEndpoint: discovery.authorizationEndpoint };
 }
 
-class OAuthResponseError extends Error {
-	readonly status: number;
+class OAuthResponseError extends OAuthError {
 	readonly oauthError?: string;
 
-	constructor(status: number, oauthError: string | undefined, description: string | undefined, message: string) {
-		const detail = oauthError
-			? description
-				? `${oauthError}: ${description}`
-				: oauthError
-			: description || String(status);
-		super(`${message}: ${detail}`);
-		this.status = status;
-		this.oauthError = oauthError;
+	constructor(status: number, oauthCode: string | undefined, message: string) {
+		super(message, status);
+		this.oauthError = oauthCode;
 	}
 }
 
 async function readOAuthResponseError(response: Response, message: string): Promise<OAuthResponseError> {
 	const text = await response.text().catch(() => "");
-	let oauthError: string | undefined;
-	let description: string | undefined;
+	let oauthCode: string | undefined;
 
 	if (text) {
 		try {
 			const data = JSON.parse(text) as { error?: unknown; error_description?: unknown };
-			oauthError = typeof data.error === "string" ? data.error : undefined;
-			description = typeof data.error_description === "string" ? data.error_description : undefined;
+			oauthCode = typeof data.error === "string" ? data.error : undefined;
 		} catch {
-			description = text;
+			// Preserve status/category only; remote text must not surface.
 		}
 	}
 
-	return new OAuthResponseError(response.status, oauthError, description, message);
+	return new OAuthResponseError(response.status, oauthCode, message);
 }
 
 async function requestOAuthToken(
@@ -111,11 +102,11 @@ async function requestOAuthToken(
 			body,
 			signal,
 		});
-	} catch (error) {
+	} catch {
 		if (signal?.aborted) {
 			throw new Error("Login cancelled");
 		}
-		throw error;
+		throw oauthError("Radius OAuth token request failed");
 	}
 
 	if (!response.ok) {
@@ -186,7 +177,7 @@ function startOAuthCallbackServer(
 
 		const error = url.searchParams.get("error");
 		if (error) {
-			sendPage(response, 400, oauthErrorHtml(url.searchParams.get("error_description") ?? error));
+			sendPage(response, 400, oauthErrorHtml("Radius OAuth authorization was denied."));
 			finish(null);
 			return;
 		}
@@ -282,11 +273,11 @@ async function requestDeviceAuthorization(
 			body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, scope: OAUTH_SCOPE }),
 			signal,
 		});
-	} catch (error) {
+	} catch {
 		if (signal?.aborted) {
 			throw new Error("Login cancelled");
 		}
-		throw error;
+		throw oauthError("Radius OAuth device authorization request failed");
 	}
 
 	if (!response.ok) {

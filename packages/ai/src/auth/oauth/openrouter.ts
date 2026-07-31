@@ -14,6 +14,7 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { getProviderEnvValue } from "../../utils/provider-env.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
+import { oauthError, OAuthError } from "./error.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
@@ -66,17 +67,6 @@ function parseAuthorizationInput(input: string): string | undefined {
 	return value;
 }
 
-function errorDetail(body: JsonObject): string | undefined {
-	if (typeof body.error_description === "string") return body.error_description;
-	if (typeof body.message === "string") return body.message;
-	if (typeof body.error === "string") return body.error;
-	if (body.error && typeof body.error === "object" && !Array.isArray(body.error)) {
-		const message = (body.error as JsonObject).message;
-		if (typeof message === "string") return message;
-	}
-	return undefined;
-}
-
 async function exchangeAuthorizationCode(
 	code: string,
 	verifier: string,
@@ -116,12 +106,11 @@ async function exchangeAuthorizationCode(
 	}
 
 	if (!response.ok) {
-		const detail = errorDetail(body);
-		throw new Error(`OpenRouter OAuth key exchange failed (HTTP ${response.status})${detail ? `: ${detail}` : ""}`);
+		throw oauthError("OpenRouter OAuth key exchange failed", response.status);
 	}
 
 	if (typeof body.key !== "string" || body.key.length === 0) {
-		throw new Error('OpenRouter OAuth response carries no "key"');
+		throw oauthError('OpenRouter OAuth response carries no "key"');
 	}
 
 	return {
@@ -178,11 +167,10 @@ async function startCallbackServer(
 				return;
 			}
 
-			const oauthError = requestUrl.searchParams.get("error");
-			if (oauthError) {
-				const description = requestUrl.searchParams.get("error_description") ?? oauthError;
-				sendHtml(response, 400, oauthErrorHtml("OpenRouter authorization was denied.", description));
-				finish({ error: new Error(`OpenRouter authorization failed: ${description}`) });
+			const oauthErrorCode = requestUrl.searchParams.get("error");
+			if (oauthErrorCode) {
+				sendHtml(response, 400, oauthErrorHtml("OpenRouter authorization was denied."));
+				finish({ error: oauthError("OpenRouter authorization failed") });
 				return;
 			}
 
@@ -198,9 +186,10 @@ async function startCallbackServer(
 				sendHtml(response, 200, oauthSuccessHtml("Signed in to OpenRouter. You may now close this page."));
 				finish({ credential: result });
 			} catch (error) {
-				const message = error instanceof Error ? error.message : "Unknown token exchange error";
-				sendHtml(response, 502, oauthErrorHtml("OpenRouter key exchange failed.", message));
-				finish({ error: error instanceof Error ? error : new Error(message) });
+				sendHtml(response, 502, oauthErrorHtml("OpenRouter key exchange failed."));
+				finish({
+					error: error instanceof OAuthError ? error : oauthError("OpenRouter key exchange failed"),
+				});
 			}
 		})();
 	});

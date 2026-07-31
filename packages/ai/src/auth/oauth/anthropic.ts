@@ -8,6 +8,7 @@
 import type { Server } from "node:http";
 import { getProviderEnvValue } from "../../utils/provider-env.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
+import { oauthError, OAuthError } from "./error.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
@@ -79,23 +80,6 @@ function parseAuthorizationInput(input: string): { code?: string; state?: string
 	return { code: value };
 }
 
-function formatErrorDetails(error: unknown): string {
-	if (error instanceof Error) {
-		const details: string[] = [`${error.name}: ${error.message}`];
-		const errorWithCode = error as Error & { code?: string; errno?: number | string; cause?: unknown };
-		if (errorWithCode.code) details.push(`code=${errorWithCode.code}`);
-		if (typeof errorWithCode.errno !== "undefined") details.push(`errno=${String(errorWithCode.errno)}`);
-		if (typeof error.cause !== "undefined") {
-			details.push(`cause=${formatErrorDetails(error.cause)}`);
-		}
-		if (error.stack) {
-			details.push(`stack=${error.stack}`);
-		}
-		return details.join("; ");
-	}
-	return String(error);
-}
-
 async function startCallbackServer(expectedState: string): Promise<CallbackServerInfo> {
 	const { createServer } = await getNodeApis();
 
@@ -125,7 +109,7 @@ async function startCallbackServer(expectedState: string): Promise<CallbackServe
 
 				if (error) {
 					res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-					res.end(oauthErrorHtml("Anthropic authentication did not complete.", `Error: ${error}`));
+					res.end(oauthErrorHtml("Anthropic authentication did not complete."));
 					return;
 				}
 
@@ -181,7 +165,7 @@ async function postJson(url: string, body: Record<string, string | number>): Pro
 	const responseBody = await response.text();
 
 	if (!response.ok) {
-		throw new Error(`HTTP request failed. status=${response.status}; url=${url}; body=${responseBody}`);
+		throw oauthError("Anthropic token request failed", response.status);
 	}
 
 	return responseBody;
@@ -238,9 +222,7 @@ async function exchangeAuthorizationCode(
 			code_verifier: verifier,
 		});
 	} catch (error) {
-		throw new Error(
-			`Token exchange request failed. url=${TOKEN_URL}; redirect_uri=${redirectUri}; response_type=authorization_code; details=${formatErrorDetails(error)}`,
-		);
+		throw oauthError("Anthropic token exchange request failed", error instanceof OAuthError ? error.status : undefined);
 	}
 
 	const tokenData = parseTokenResponse(responseBody, "exchange");
@@ -341,7 +323,7 @@ async function refreshAnthropicToken(refreshToken: string): Promise<OAuthCredent
 			refresh_token: refreshToken,
 		});
 	} catch (error) {
-		throw new Error(`Anthropic token refresh request failed. url=${TOKEN_URL}; details=${formatErrorDetails(error)}`);
+		throw oauthError("Anthropic token refresh request failed", error instanceof OAuthError ? error.status : undefined);
 	}
 
 	const data = parseTokenResponse(responseBody, "refresh");

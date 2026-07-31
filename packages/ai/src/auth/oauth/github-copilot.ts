@@ -5,6 +5,7 @@
 import { GITHUB_COPILOT_MODELS } from "../../providers/github-copilot.models.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
+import { oauthError } from "./error.ts";
 
 const decode = (s: string) => atob(s);
 const CLIENT_ID = decode("SXYxLmI1MDdhMDhjODdlY2ZlOTg=");
@@ -130,8 +131,8 @@ async function fetchAvailableGitHubCopilotModelIds(copilotToken: string, enterpr
 async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
 	const response = await fetch(url, init);
 	if (!response.ok) {
-		const text = await response.text();
-		throw new Error(`${response.status} ${response.statusText}: ${text}`);
+		await response.body?.cancel();
+		throw oauthError("GitHub Copilot request failed", response.status);
 	}
 	return response.json();
 }
@@ -223,7 +224,7 @@ async function pollForGitHubAccessToken(
 			}
 
 			if (raw && typeof raw === "object" && typeof (raw as DeviceTokenErrorResponse).error === "string") {
-				const { error, error_description: description, interval } = raw as DeviceTokenErrorResponse;
+				const { error, interval } = raw as DeviceTokenErrorResponse;
 				if (error === "authorization_pending") {
 					return { status: "pending" };
 				}
@@ -232,8 +233,7 @@ async function pollForGitHubAccessToken(
 					return { status: "slow_down", intervalSeconds: typeof interval === "number" ? interval : undefined };
 				}
 
-				const descriptionSuffix = description ? `: ${description}` : "";
-				return { status: "failed", message: `Device flow failed: ${error}${descriptionSuffix}` };
+				return { status: "failed", message: oauthError("GitHub Copilot device flow failed").message };
 			}
 
 			return { status: "failed", message: "Invalid device token response" };

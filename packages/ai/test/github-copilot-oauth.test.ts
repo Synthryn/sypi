@@ -116,6 +116,32 @@ describe("GitHub Copilot OAuth device flow", () => {
 		expect((await models.getAvailable("github-copilot")).map((model) => model.id)).toEqual(["gpt-4.1"]);
 	});
 
+	it("sanitizes failed model catalog responses", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: unknown): Promise<Response> => {
+				const url = getUrl(input);
+				if (url.includes("/copilot_internal/v2/token")) {
+					return jsonResponse({
+						token: "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
+						expires_at: 9999999999,
+					});
+				}
+				if (url.endsWith("/models")) return new Response("credential-sentinel", { status: 500 });
+				throw new Error(`Unexpected fetch URL: ${url}`);
+			}),
+		);
+
+		const failure = githubCopilotOAuth.refresh({
+			type: "oauth",
+			access: "old-access-token",
+			refresh: "ghu_refresh_token",
+			expires: 0,
+		});
+		await expect(failure).rejects.toThrow("GitHub Copilot request failed (HTTP 500)");
+		await expect(failure).rejects.not.toThrow("credential-sentinel");
+	});
+
 	it("reports device-code details through onDeviceCode", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2026-03-09T00:00:00Z"));

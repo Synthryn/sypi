@@ -251,10 +251,12 @@ describe("Kimi Code OAuth", () => {
 		// invalid_grant is not retried.
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async (): Promise<Response> => jsonResponse({ error: "invalid_grant" }, 400)),
+			vi.fn(async (): Promise<Response> =>
+				jsonResponse({ error: "invalid_grant", error_description: "credential-sentinel" }, 400),
+			),
 		);
-		await expect(
-			kimiCodingOAuth.refresh({ type: "oauth", access: "old", refresh: "old", expires: 0 }),
-		).rejects.toThrow("unauthorized");
+		const failure = kimiCodingOAuth.refresh({ type: "oauth", access: "old", refresh: "old", expires: 0 });
+		await expect(failure).rejects.toThrow("unauthorized");
+		await expect(failure).rejects.not.toThrow("credential-sentinel");
 	});
 });

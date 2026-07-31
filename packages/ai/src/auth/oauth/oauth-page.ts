@@ -9,11 +9,10 @@ function escapeHtml(value: string): string {
 		.replaceAll("'", "&#39;");
 }
 
-function renderPage(options: { title: string; heading: string; message: string; details?: string }): string {
+function renderPage(options: { title: string; heading: string; message: string }): string {
 	const title = escapeHtml(options.title);
 	const heading = escapeHtml(options.heading);
 	const message = escapeHtml(options.message);
-	const details = options.details ? escapeHtml(options.details) : undefined;
 
 	return `<!doctype html>
 <html lang="en">
@@ -70,14 +69,6 @@ function renderPage(options: { title: string; heading: string; message: string; 
       color: var(--text-dim);
       font-size: 15px;
     }
-    .details {
-      margin-top: 16px;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--text-dim);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
   </style>
 </head>
 <body>
@@ -85,7 +76,6 @@ function renderPage(options: { title: string; heading: string; message: string; 
     <div class="logo">${LOGO_SVG}</div>
     <h1>${heading}</h1>
     <p>${message}</p>
-    ${details ? `<div class="details">${details}</div>` : ""}
   </main>
 </body>
 </html>`;
@@ -99,11 +89,10 @@ export function oauthSuccessHtml(message: string): string {
 	});
 }
 
-export function oauthErrorHtml(message: string, details?: string): string {
+export function oauthErrorHtml(message: string): string {
 	return renderPage({
 		title: "Authentication failed",
 		heading: "Authentication failed",
 		message,
-		details,
 	});
 }

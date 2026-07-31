@@ -4,6 +4,7 @@
 
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
+import { oauthError } from "./error.ts";
 
 const XAI_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_SCOPE = "openid profile email offline_access grok-cli:access api:access";
@@ -98,11 +99,7 @@ async function postForm(url: string, fields: Record<string, string>, signal?: Ab
 }
 
 function requestFailure(action: string, response: OAuthHttpResponse): Error {
-	const error = typeof response.body.error === "string" ? response.body.error : undefined;
-	const description =
-		typeof response.body.error_description === "string" ? response.body.error_description : undefined;
-	const detail = [error, description].filter(Boolean).join(": ");
-	return new Error(`xAI OAuth ${action} failed (HTTP ${response.status})${detail ? `: ${detail}` : ""}`);
+	return oauthError(`xAI OAuth ${action} failed`, response.status);
 }
 
 function parseDeviceCode(body: JsonObject): XaiDeviceCode {

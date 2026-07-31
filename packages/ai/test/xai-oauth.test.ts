@@ -317,14 +317,14 @@ describe("xAI OAuth device flow", () => {
 		await expect(refreshXaiForTest("old-refresh")).rejects.toThrow("Invalid xAI OAuth response field: access_token");
 	});
 
-	it("surfaces the upstream error code and description on refresh failure", async () => {
+	it("sanitizes upstream error details on refresh failure", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => jsonResponse({ error: "invalid_grant", error_description: "refresh token revoked" }, 400)),
+			vi.fn(async () => jsonResponse({ error: "invalid_grant", error_description: "credential-sentinel" }, 400)),
 		);
 
-		await expect(refreshXaiForTest("old-refresh")).rejects.toThrow(
-			"xAI OAuth token refresh failed (HTTP 400): invalid_grant: refresh token revoked",
-		);
+		const failure = refreshXaiForTest("old-refresh");
+		await expect(failure).rejects.toThrow("xAI OAuth token refresh failed (HTTP 400)");
+		await expect(failure).rejects.not.toThrow("credential-sentinel");
 	});
 });

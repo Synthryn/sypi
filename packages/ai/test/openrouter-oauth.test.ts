@@ -108,7 +108,7 @@ describe.sequential("OpenRouter OAuth", () => {
 	it("reports token exchange failures through both the callback page and login", async () => {
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => jsonResponse({ error: { message: "invalid code" } }, 403)),
+			vi.fn(async () => jsonResponse({ error: { message: "credential-sentinel" } }, 403)),
 		);
 
 		let callbackResponse: Promise<Response> | undefined;
@@ -122,7 +122,8 @@ describe.sequential("OpenRouter OAuth", () => {
 			},
 		});
 
-		await expect(login).rejects.toThrow("OpenRouter OAuth key exchange failed (HTTP 403): invalid code");
+		await expect(login).rejects.toThrow("OpenRouter OAuth key exchange failed (HTTP 403)");
+		await expect(login).rejects.not.toThrow("credential-sentinel");
 		expect((await callbackResponse)?.status).toBe(502);
 	});
 

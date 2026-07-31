@@ -20,6 +20,7 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
 import { getProviderEnvValue } from "../../utils/provider-env.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
+import { oauthError } from "./error.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
@@ -125,8 +126,8 @@ async function fetchWithLoginCancellation(input: string, init: RequestInit): Pro
 
 async function readTokenResponse(response: Response, operation: TokenOperation): Promise<OAuthToken> {
 	if (!response.ok) {
-		const text = await response.text().catch(() => "");
-		throw new Error(`OpenAI Codex token ${operation} failed (${response.status}): ${text || response.statusText}`);
+		await response.body?.cancel();
+		throw oauthError(`OpenAI Codex token ${operation} failed`, response.status);
 	}
 
 	const rawJson = await response.json();
@@ -136,7 +137,7 @@ async function readTokenResponse(response: Response, operation: TokenOperation):
 		expires_in?: number;
 	} | null;
 	if (!json?.access_token || !json.refresh_token || typeof json.expires_in !== "number") {
-		throw new Error(`OpenAI Codex token ${operation} response missing fields: ${JSON.stringify(json)}`);
+		throw oauthError(`OpenAI Codex token ${operation} response missing fields`);
 	}
 
 	return {
@@ -180,8 +181,8 @@ async function refreshAccessToken(refreshToken: string): Promise<OAuthToken> {
 				client_id: CLIENT_ID,
 			}),
 		});
-	} catch (error) {
-		throw new Error(`OpenAI Codex token refresh error: ${error instanceof Error ? error.message : String(error)}`);
+	} catch {
+		throw oauthError("OpenAI Codex token refresh request failed");
 	}
 
 	return readTokenResponse(response, "refresh");
@@ -201,10 +202,8 @@ async function startOpenAICodexDeviceAuth(signal?: AbortSignal): Promise<DeviceA
 				"OpenAI Codex device code login is not enabled for this server. Use browser login or verify the server URL.",
 			);
 		}
-		const responseBody = await response.text().catch(() => "");
-		throw new Error(
-			`OpenAI Codex device code request failed with status ${response.status}${responseBody ? `: ${responseBody}` : ""}`,
-		);
+		await response.body?.cancel();
+		throw oauthError("OpenAI Codex device code request failed", response.status);
 	}
 
 	const rawJson = await response.json();
@@ -221,7 +220,7 @@ async function startOpenAICodexDeviceAuth(signal?: AbortSignal): Promise<DeviceA
 		!Number.isFinite(intervalSeconds) ||
 		intervalSeconds < 0
 	) {
-		throw new Error(`Invalid OpenAI Codex device code response: ${JSON.stringify(json)}`);
+		throw oauthError("Invalid OpenAI Codex device code response");
 	}
 
 	return {
@@ -253,7 +252,7 @@ async function pollOpenAICodexDeviceAuth(device: DeviceAuthInfo, signal?: AbortS
 				if (!json?.authorization_code || !json.code_verifier) {
 					return {
 						status: "failed",
-						message: `Invalid OpenAI Codex device auth token response: ${JSON.stringify(json)}`,
+						message: oauthError("Invalid OpenAI Codex device auth token response").message,
 					};
 				}
 				return {
@@ -283,7 +282,7 @@ async function pollOpenAICodexDeviceAuth(device: DeviceAuthInfo, signal?: AbortS
 
 			return {
 				status: "failed",
-				message: `OpenAI Codex device auth failed with status ${response.status}${responseBody ? `: ${responseBody}` : ""}`,
+				message: oauthError("OpenAI Codex device auth failed", response.status).message,
 			};
 		},
 	});
