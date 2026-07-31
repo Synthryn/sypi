@@ -1458,7 +1458,7 @@ describe("edit kind enablement", () => {
   const COMMIT = "abc1234";
   let archive: string;
 
-  const policy = (): ShipPolicy => ({ model: MODEL, dir: archive });
+  const policy = (): ShipPolicy => ({ model: MODEL, commit: COMMIT, dir: archive });
 
   const record = (file: string, result: Record<string, unknown>): void => {
     writeFileSync(join(archive, file), JSON.stringify(result));

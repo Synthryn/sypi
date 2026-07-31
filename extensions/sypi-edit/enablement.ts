@@ -70,8 +70,8 @@ export type KindStatus = KindEnabled | KindDisabled;
 export interface ShipPolicy {
   /** The model a result must have been taken on; a result from another is ignored. */
   readonly model: string;
-  /** The commit being shipped; supplied, a result from another authorises nothing. */
-  readonly commit?: string;
+  /** The commit being shipped; a result from another authorises nothing. */
+  readonly commit: string;
   /** Where results are archived; defaults to {@link resultsDir}. */
   readonly dir?: string;
 }
@@ -170,7 +170,7 @@ function decideKind(
     if (result.model !== policy.model) {
       return { kind, enabled: false, blocked: "other-model", stamp, measured };
     }
-    if (policy.commit !== undefined && result.commit !== policy.commit) {
+    if (result.commit !== policy.commit) {
       return { kind, enabled: false, blocked: "stale-commit", stamp, measured };
     }
     if (!isGreen(measured)) {
@@ -215,7 +215,7 @@ function blockedLine(status: KindDisabled, policy: ShipPolicy): string {
     return `  ${status.kind} disabled - measured on ${stamp.model}, not ${policy.model}`;
   }
   if (status.blocked === "stale-commit") {
-    return `  ${status.kind} disabled - measured at commit ${stamp.commit}, not ${String(policy.commit)}`;
+    return `  ${status.kind} disabled - measured at commit ${stamp.commit}, not ${policy.commit}`;
   }
   return (
     `  ${status.kind} disabled - ${measured.success} of ${measured.cases} cases correct, ` +
