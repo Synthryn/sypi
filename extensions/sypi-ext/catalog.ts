@@ -30,7 +30,11 @@ import { projectOverrideDir, settingsPath, stateDir } from "../../core/paths.ts"
 
 const SourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal("bundled"), path: Type.String() }),
-  Type.Object({ kind: Type.Literal("remote"), spec: Type.String() }),
+  Type.Object({
+    kind: Type.Literal("remote"),
+    spec: Type.String(),
+    integrity: Type.Optional(Type.String({ pattern: "^sha512-[A-Za-z0-9+/]+={0,2}$" })),
+  }),
 ]);
 
 const RequirementKindSchema = Type.Union([
@@ -53,6 +57,7 @@ const EntrySchema = Type.Object({
   extensionApi: Type.String(),
   source: SourceSchema,
   requirements: Type.Array(RequirementSchema),
+  official: Type.Optional(Type.Literal(true)),
 });
 
 const IndexSchema = Type.Object({
@@ -66,6 +71,7 @@ export type ExtensionRequirement = Static<typeof RequirementSchema>;
 
 /** Source specs the package layer accepts verbatim; anything else is a path. */
 const SOURCE_SCHEME = /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/u;
+const EXACT_NPM_SOURCE = /^npm:(?:@[^/@\s]+\/)?[^/@\s]+@\d+\.\d+\.\d+$/u;
 
 const INDEX_FILE = "index.json";
 const DOMAIN = "ext";
@@ -91,11 +97,30 @@ function bundledIndexPath(): string {
 function readIndexFile(path: string): ExtensionIndex | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return Check(IndexSchema, parsed) ? parsed : undefined;
+    return Check(IndexSchema, parsed) && hasValidOfficialMetadata(parsed) ? parsed : undefined;
   } catch {
     // absent, unreadable, or malformed — a later layer or the bundle answers
     return undefined;
   }
+}
+
+function hasValidOfficialMetadata(index: ExtensionIndex): boolean {
+  return index.extensions.every((entry) => {
+    if (entry.official !== true) return true;
+    if (entry.source.kind !== "remote" || !EXACT_NPM_SOURCE.test(entry.source.spec)) return false;
+    if (entry.source.integrity === undefined) return false;
+    if (!isValidExtensionApiRange(entry.extensionApi)) return false;
+    const terms = entry.extensionApi.trim().split(/\s+/u);
+    if (
+      !terms.some((term) => term.startsWith(">=")) ||
+      !terms.some((term) => term.startsWith("<"))
+    ) {
+      return false;
+    }
+    return entry.requirements.some(
+      (requirement) => requirement.kind === "system-tool" && requirement.name === "npm",
+    );
+  });
 }
 
 /**

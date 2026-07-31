@@ -92,7 +92,20 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toEqual([]);
+    expect(index.extensions).toHaveLength(1);
+    expect(index.extensions[0]).toMatchObject({
+      name: "ember",
+      extension: "@synthryn/sypi-theme-pack-ember",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-theme-pack-ember@0.0.0",
+        integrity:
+          "sha512-qHy05LIA9Jrnlis8/DV9i6tQAIiMGTX/QjzlL4Jtb377KlsToA99WxkrJ1T1QJLLR5y8IkvzGt7IBuKeiPBbhA==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
   });
 
   it("never resolves a stale bundled entry against this checkout", () => {
@@ -112,7 +125,10 @@ describe("sypi-ext index", () => {
     createHarness();
     const target = join(sypiHome(), "ext", "index.json");
     seedIndex();
-    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, extensions: [] });
+    expect(JSON.parse(readFileSync(target, "utf8"))).toMatchObject({
+      version: 1,
+      extensions: [{ name: "ember", official: true }],
+    });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, extensions: [] });
@@ -191,7 +207,7 @@ describe("sypi-ext index", () => {
     const h = createHarness();
     mkdirSync(join(sypiHome(), "ext"), { recursive: true });
     writeFileSync(join(sypiHome(), "ext", "index.json"), "{ not json");
-    expect(readIndex(h.cwd).extensions).toEqual([]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember"]);
   });
 
   it("rejects a legacy index entry without explicit requirements", () => {
@@ -212,7 +228,40 @@ describe("sypi-ext index", () => {
         ],
       }),
     );
-    expect(readIndex(h.cwd).extensions).toEqual([]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember"]);
+  });
+
+  it("rejects official records without immutable source, integrity, bounded api, or npm requirement", () => {
+    const h = createHarness();
+    const indexDir = join(sypiHome(), "ext");
+    mkdirSync(indexDir, { recursive: true });
+    const valid = {
+      name: "official",
+      extension: "@synthryn/official",
+      summary: "official optional",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/official@0.1.0",
+        integrity:
+          "sha512-qHy05LIA9Jrnlis8/DV9i6tQAIiMGTX/QjzlL4Jtb377KlsToA99WxkrJ1T1QJLLR5y8IkvzGt7IBuKeiPBbhA==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    };
+    const invalid = [
+      { ...valid, source: { ...valid.source, spec: "npm:@synthryn/official@^0.1" } },
+      { ...valid, source: { kind: "remote", spec: valid.source.spec } },
+      { ...valid, extensionApi: ">=0.1" },
+      { ...valid, requirements: [] },
+    ];
+    for (const entry of invalid) {
+      writeFileSync(
+        join(indexDir, "index.json"),
+        JSON.stringify({ version: 1, extensions: [entry] }),
+      );
+      expect(readIndex(h.cwd).extensions.map((candidate) => candidate.name)).toEqual(["ember"]);
+    }
   });
 
   it("accepts every supported requirement kind", () => {
@@ -571,14 +620,14 @@ describe("sypi-ext command", () => {
     expect(installedSources()).toEqual([]);
   });
 
-  it("reports an empty catalog honestly when only checkout entries exist", async () => {
+  it("offers only the official catalog when checkout entries are filtered", async () => {
     const h = createHarness();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
     const { reloads } = await runExt(h, "");
     expect(reloads).toBe(0);
     expect(installedSources()).toEqual([]);
-    expect(h.notifications.at(-1)?.message).toContain("no installable optional extensions");
+    expect(h.notifications).toEqual([]);
   });
 
   it("reports an unreadable install list rather than clobbering it", async () => {

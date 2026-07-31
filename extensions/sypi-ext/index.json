@@ -2,6 +2,19 @@
   "version": 1,
   "extensions": [
     {
+      "name": "ember",
+      "extension": "@synthryn/sypi-theme-pack-ember",
+      "summary": "optional Ember terminal theme pack",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-theme-pack-ember@0.0.0",
+        "integrity": "sha512-qHy05LIA9Jrnlis8/DV9i6tQAIiMGTX/QjzlL4Jtb377KlsToA99WxkrJ1T1QJLLR5y8IkvzGt7IBuKeiPBbhA=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "ast-edit",
       "extension": "sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",

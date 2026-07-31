@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { parseSypiPackageManifest } from "../src/core/package-manifest.ts";
 import { loadThemeFromPath } from "../src/modes/interactive/theme/theme.ts";
 
 const PACK_ROOT = fileURLToPath(new URL("../../theme-pack-ember", import.meta.url));
+const CATALOG_PATH = fileURLToPath(new URL("../../../extensions/sypi-ext/index.json", import.meta.url));
 const tempDirs: string[] = [];
 
 function tempDir(): string {
@@ -21,6 +23,44 @@ afterEach(() => {
 });
 
 describe("optional Ember theme pack", () => {
+  it("has a catalog-bound, independently packed official artifact", () => {
+    const catalog = JSON.parse(readFileSync(CATALOG_PATH, "utf8")) as {
+      extensions: Array<{
+        name: string;
+        official?: boolean;
+        extensionApi: string;
+        source: { kind: string; spec: string; integrity?: string };
+        requirements: Array<{ kind: string; name: string }>;
+      }>;
+    };
+    const entry = catalog.extensions.find((candidate) => candidate.name === "ember");
+    expect(entry).toEqual({
+      name: "ember",
+      extension: "@synthryn/sypi-theme-pack-ember",
+      summary: "optional Ember terminal theme pack",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-theme-pack-ember@0.0.0",
+        integrity: "sha512-qHy05LIA9Jrnlis8/DV9i6tQAIiMGTX/QjzlL4Jtb377KlsToA99WxkrJ1T1QJLLR5y8IkvzGt7IBuKeiPBbhA==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
+    const output = execFileSync("npm", ["pack", "--json", "--dry-run", "--ignore-scripts", "--offline"], {
+      cwd: PACK_ROOT,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_cache: join(tempDir(), "npm-cache") },
+    });
+    const packed = JSON.parse(output) as Array<{
+      files: Array<{ path: string }>;
+      integrity: string;
+    }>;
+    expect(packed[0]?.files.map((file) => file.path).sort()).toEqual(["index.js", "package.json", "themes/ember.json"]);
+    expect(packed[0]?.integrity).toBe(entry?.source.integrity);
+    expect(readFileSync(join(PACK_ROOT, "index.js"), "utf8")).not.toContain("core/");
+  });
+
   it("declares a bounded API range and a validated theme resource", () => {
     const manifest = parseSypiPackageManifest(readFileSync(join(PACK_ROOT, "package.json"), "utf8"));
 
