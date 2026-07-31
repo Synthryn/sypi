@@ -64,7 +64,7 @@ leaving the layer off.
 
 Prefix a single command with `YOLO ` (e.g. `YOLO rm -rf /tmp/x`) to run that ONE
 command unsandboxed. The prefix is re-typed per invocation, never persisted as a
-setting, and every use is appended to `~/.pi/agent/sypi/logs/sandbox-bypass.log`
+setting, and every use is appended to `~/.sypi/logs/sandbox-bypass.log`
 (extending `/fuckit` accountability). The next command is sandboxed again.
 
 ## Notes
@@ -77,5 +77,5 @@ setting, and every use is appended to `~/.pi/agent/sypi/logs/sandbox-bypass.log`
   `sandbox-exec` is not trusted — our profiles carry a per-process signature, and
   an unsigned wrapper is nested inside our deny-default outer (macOS can only
   further-restrict a nested sandbox, never widen it).
-- L10: imports only `sypi-core`. L9: no model-facing tool, no new command.
-  L11: state (the bypass log) lives under `~/.pi`, never the repo.
+- Imports only `sypi-core`. No model-facing tool or new command.
+  State (the bypass log) lives under `~/.sypi`, never the repo.
