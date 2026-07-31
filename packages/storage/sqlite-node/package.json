@@ -3,10 +3,10 @@
   "version": "0.2.0",
   "description": "Node sqlite storage backend for @synthryn/sypi-agent-core sessions",
   "license": "MIT",
-  "author": "Earendil Works",
+  "author": "Synthryn",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/earendil-works/pi.git",
+    "url": "git+https://github.com/jardo5/sypi.git",
     "directory": "packages/storage/sqlite-node"
   },
   "files": [

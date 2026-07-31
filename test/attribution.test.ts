@@ -48,6 +48,23 @@ function publishedFiles(manifestPath: string): readonly string[] {
     : [];
 }
 
+function author(manifestPath: string): string | undefined {
+  const manifest: unknown = JSON.parse(read(manifestPath));
+  if (manifest === null || typeof manifest !== "object" || !("author" in manifest))
+    return undefined;
+  return typeof manifest.author === "string" ? manifest.author : undefined;
+}
+
+function repositoryUrl(manifestPath: string): string | undefined {
+  const manifest: unknown = JSON.parse(read(manifestPath));
+  if (manifest === null || typeof manifest !== "object" || !("repository" in manifest))
+    return undefined;
+  const repository: unknown = manifest.repository;
+  if (repository === null || typeof repository !== "object" || !("url" in repository))
+    return undefined;
+  return typeof repository.url === "string" ? repository.url : undefined;
+}
+
 describe("attribution files", () => {
   it("carries the inherited notice verbatim in LICENSE", () => {
     expect(read("LICENSE")).toContain(INHERITED_NOTICE);
@@ -74,5 +91,20 @@ describe("attribution files", () => {
   it("lists the notice file for publication in both manifests", () => {
     expect(publishedFiles("package.json")).toContain("THIRD-PARTY-NOTICES");
     expect(publishedFiles("packages/coding-agent/package.json")).toContain("THIRD-PARTY-NOTICES");
+  });
+
+  it("uses the SyPi identity in published package metadata", () => {
+    const manifests = [
+      "packages/agent/package.json",
+      "packages/ai/package.json",
+      "packages/coding-agent/package.json",
+      "packages/server/package.json",
+      "packages/storage/sqlite-node/package.json",
+      "packages/tui/package.json",
+    ];
+    for (const manifest of manifests) {
+      expect(author(manifest)).toBe("Synthryn");
+      expect(repositoryUrl(manifest)).toBe("git+https://github.com/jardo5/sypi.git");
+    }
   });
 });
