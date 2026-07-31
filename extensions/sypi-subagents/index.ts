@@ -74,6 +74,7 @@ import {
   type QuestionChannel,
   readAuthMap,
   readWidgetPrefs,
+  rosterKnownTools,
   renderCollisionReport,
   renderPill,
   renderRecord,
@@ -150,12 +151,49 @@ function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
   let names: string[];
   try {
     const live = pi.getAllTools();
-    if (!Array.isArray(live) || live.length === 0) return undefined;
+    if (!Array.isArray(live)) return undefined;
     names = live.map((tool) => tool.name);
   } catch {
     return undefined;
   }
-  return new Set<string>([...BUILTIN_TOOL_NAMES, ...names]);
+  return rosterKnownTools(names);
+}
+
+const ROSTER_UNKNOWN_TOOL = /^roster: (.+) — unknown tool "([^"]+)"(?: \(([^)]+)\))?$/u;
+
+/** Collapse one typo repeated across roles without hiding its affected roster. */
+export function groupRosterToolWarnings(issues: readonly string[]): readonly string[] {
+  const grouped = new Map<string, { tool: string; profile: string | undefined; roles: string[] }>();
+  const other: string[] = [];
+  for (const issue of issues) {
+    const match = ROSTER_UNKNOWN_TOOL.exec(issue);
+    if (match === null) {
+      other.push(issue);
+      continue;
+    }
+    const file = match[1];
+    const tool = match[2];
+    const profile = match[3];
+    if (file === undefined || tool === undefined) {
+      other.push(issue);
+      continue;
+    }
+    const key = `${tool}\u0000${profile ?? ""}`;
+    const entry = grouped.get(key) ?? { tool, profile, roles: [] };
+    entry.roles.push(file.replace(/\.md$/u, ""));
+    grouped.set(key, entry);
+  }
+  const warnings: string[] = [];
+  for (const entry of [...grouped.values()].toSorted((a, b) => a.tool.localeCompare(b.tool))) {
+    const roles = [...new Set(entry.roles)].toSorted();
+    const profile = entry.profile === undefined ? "" : ` (${entry.profile})`;
+    if (roles.length === 1) {
+      warnings.push(`roster: ${roles[0]}.md — unknown tool "${entry.tool}"${profile}`);
+      continue;
+    }
+    warnings.push(`roster: unknown tool "${entry.tool}"${profile} — roles: ${roles.join(", ")}`);
+  }
+  return [...other.toSorted(), ...warnings];
 }
 
 /** Cheap rolling-summary heuristic from the task's first few words. */
@@ -885,16 +923,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       const knownTools = knownToolSet(pi);
       const knownProfiles = new Set<string>([DEFAULT_PROFILE, currentProfile, ...listProfiles()]);
+      const issues: string[] = [];
       for (const [name, def] of wiring.loadDefs(current.cwd, current.isProjectTrusted())) {
-        for (const issue of lintAgentDef(
-          `${name}.md`,
-          def,
-          knownTools,
-          knownProfiles,
-          currentProfile,
-        )) {
-          current.ui.notify(issue, "warning");
-        }
+        issues.push(...lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, currentProfile));
+      }
+      for (const issue of groupRosterToolWarnings(issues)) {
+        current.ui.notify(issue, "warning");
       }
       // A dead role key or unavailable model warns and falls back to the
       // role's `.md` default (never crashes the roster).

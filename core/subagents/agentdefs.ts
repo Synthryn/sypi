@@ -371,6 +371,34 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "write",
 ];
 
+/**
+ * Optional SyPi tools the bundled roster may name. Their packages are not
+ * always installed or enabled for a profile, but that never makes a roster
+ * spelling invalid. Live registrations are still added by the caller.
+ */
+export const ROSTER_OPTIONAL_TOOL_CATALOG = [
+  { tool: "web", extension: "sypi-web" },
+  { tool: "code_intel", extension: "sypi-code-intel" },
+  { tool: "ast_edit", extension: "sypi-ast-edit" },
+  { tool: "memory", extension: "sypi-memory" },
+  { tool: "scratch", extension: "sypi-scratch" },
+  { tool: "slop", extension: "sypi-slop" },
+  { tool: "swagger", extension: "sypi-swagger" },
+] as const;
+
+/**
+ * Roster validation recognizes shipped optional capability names even when a
+ * profile gate, an absent package, or a startup ordering leaves them out of
+ * the live registry. A miss outside this catalog remains actionable.
+ */
+export function rosterKnownTools(live: readonly string[]): ReadonlySet<string> {
+  return new Set([
+    ...BUILTIN_TOOL_NAMES,
+    ...ROSTER_OPTIONAL_TOOL_CATALOG.map(({ tool }) => tool),
+    ...live,
+  ]);
+}
+
 /** Semantic lint of one agent def against the live tool + profile sets (the
  *  "roster doctor"). Never mutates the def — only warns loudly on a typo. */
 export function lintAgentDef(

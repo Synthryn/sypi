@@ -155,6 +155,7 @@ import extension, {
   createAgentPicker,
   createToolsToggle,
   DEFAULT_AGENT,
+  groupRosterToolWarnings,
   PICKER_HINT,
   registerSubagents,
   type SubagentControlHooks,
@@ -2341,6 +2342,53 @@ describe("subagents roster doctor", () => {
     expect(
       h.notifications.some((n) => n.message === 'roster: general.md — unknown profile "staging"'),
     ).toBe(true);
+  });
+
+  it("accepts an enabled optional roster tool from the live catalog", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", extensions: { enabled: ["sypi-web"] } });
+    h.tools.set("web", {
+      name: "web",
+      description: "",
+      parameters: {},
+      execute: async () => ({ content: [] }),
+    });
+    const def = doctorDef(["read", "web"]);
+    registerSubagents(h.pi, { ...testWiring(), loadDefs: () => new Map([["general", def]]) });
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
+    expect(h.notifications.some((notice) => notice.message.includes("unknown tool"))).toBe(false);
+  });
+
+  it("accepts a disabled optional roster tool without mistaking its gate for a typo", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", extensions: { disabled: ["sypi-web"] } });
+    const def = doctorDef(["read", "web"]);
+    registerSubagents(h.pi, { ...testWiring(), loadDefs: () => new Map([["general", def]]) });
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
+    expect(h.notifications.some((notice) => notice.message.includes("unknown tool"))).toBe(false);
+  });
+
+  it("accepts an unavailable optional roster tool but still warns for a real miss", async () => {
+    const h = createHarness();
+    const def = doctorDef(["swagger", "swagger_typo"]);
+    registerSubagents(h.pi, { ...testWiring(), loadDefs: () => new Map([["general", def]]) });
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
+    expect(h.notifications).toContainEqual({
+      message: 'roster: general.md — unknown tool "swagger_typo"',
+      level: "warning",
+    });
+  });
+
+  it("groups a repeated unknown tool by role", () => {
+    expect(
+      groupRosterToolWarnings([
+        'roster: general.md — unknown tool "atlasian" (work)',
+        'roster: reviewer.md — unknown tool "atlasian" (work)',
+      ]),
+    ).toEqual(['roster: unknown tool "atlasian" (work) — roles: general, reviewer']);
   });
 });
 
