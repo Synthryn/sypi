@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -245,6 +246,17 @@ function canonicalizeExistingPath(path: string): string {
 					? (error as { readonly code?: unknown }).code
 					: undefined;
 			if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+			try {
+				if (lstatSync(candidate).isSymbolicLink()) {
+					throw new Error(`Refusing to use path outside package install root through unresolved symlink: ${candidate}`);
+				}
+			} catch (lstatError) {
+				const lstatCode =
+					typeof lstatError === "object" && lstatError !== null && "code" in lstatError
+						? (lstatError as { readonly code?: unknown }).code
+						: undefined;
+				if (lstatCode !== "ENOENT" && lstatCode !== "ENOTDIR") throw lstatError;
+			}
 			const parent = dirname(candidate);
 			if (parent === candidate) return resolvedPath;
 			missingSegments.push(basename(candidate));

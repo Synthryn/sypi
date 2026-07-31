@@ -1305,6 +1305,27 @@ Content`,
 			expect(existsSync(targetDir)).toBe(false);
 		});
 
+		it.skipIf(process.platform === "win32")(
+			"should refuse a dangling checkout ancestor before cloning",
+			async () => {
+				const source = "git:github.com/user/repo";
+				const gitRoot = join(agentDir, "git");
+				const targetDir = join(gitRoot, "github.com", "user", "repo");
+				const outsideBase = join(tempDir, "outside-git-base");
+				const outsideTarget = join(outsideBase, "missing");
+				mkdirSync(gitRoot, { recursive: true });
+				mkdirSync(outsideBase, { recursive: true });
+				symlinkSync(outsideTarget, join(gitRoot, "github.com"), "dir");
+				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+				const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+				await expect(packageManager.install(source)).rejects.toThrow("unresolved symlink");
+				expect(runCommandSpy).not.toHaveBeenCalled();
+				expect(existsSync(outsideTarget)).toBe(false);
+				expect(existsSync(targetDir)).toBe(false);
+			},
+		);
+
 		it.skipIf(process.platform === "win32")("should refuse a symlinked npm root before materialization", async () => {
 			const npmRoot = join(agentDir, "npm");
 			const outside = join(tempDir, "outside-npm");
