@@ -3,7 +3,7 @@
  * assign|commit) plus one command: bare `/tasks` opens the editable board,
  * `/tasks board` renders the read-only Kanban. The store interops with an
  * existing in-repo `.ordna`/`tasks` source when present, else keeps per-repo
- * state under `~/.pi`. Ids are prefix-agnostic (T-/MEM-/J-…); `depends_on`
+ * state under `~/.sypi`. Ids are prefix-agnostic (T-/MEM-/J-…); `depends_on`
  * edges hide blocked tasks until their dependencies clear.
  */
 import { type Static, Type } from "typebox";
@@ -641,7 +641,7 @@ function commandParams(sub: string, args: ParsedArgs): Params {
 }
 
 const USAGE =
-  "markdown tasks (in-repo source if present, else per-repo ~/.pi store). " +
+  "markdown tasks (in-repo source if present, else per-repo ~/.sypi store). " +
   "/tasks — editable board · /tasks board — read-only Kanban · " +
   "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
   "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +
@@ -670,7 +670,7 @@ export default function (pi: ExtensionAPI): void {
     label: "Tasks",
     description:
       "Markdown task store (repo-agnostic: in-repo tasks/ or .ordna source if present, else a " +
-      "per-repo store under ~/.pi). tasks op:list|show|create|move|assign|commit|reconcile. Ids " +
+      "per-repo store under ~/.sypi). tasks op:list|show|create|move|assign|commit|reconcile. Ids " +
       "are prefix-agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. " +
       "reconcile flags tasks shipped-but-open (in git log) or diverged from the committed board. " +
       "Use /tasks board for the human Kanban.",

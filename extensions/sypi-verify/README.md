@@ -1,6 +1,6 @@
 # sypi-verify
 
-Outcome-grounded verification: five deterministic, no-LLM guards that make the agent's success claims true, wired onto two Pi hook seams (`tool_result` and `turn_end`) plus a shared in-memory session ledger. It registers **no model-facing tool**; everything is a hook, every switch is a `verify` key in the active profile (no new command), and nothing is written outside `~/.pi` (the ledger is per-session memory).
+Outcome-grounded verification: five deterministic, no-LLM guards that make the agent's success claims true, wired onto two Pi hook seams (`tool_result` and `turn_end`) plus a shared in-memory session ledger. It registers **no model-facing tool**; everything is a hook, every switch is a `verify` key in the active profile (no new command), and nothing is written outside `~/.sypi` (the ledger is per-session memory).
 
 **Turn-end verification**
 

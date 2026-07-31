@@ -2,7 +2,7 @@
  * sypi-skills/install — the skill importer + GitHub search.
  *
  * Discovers `SKILL.md` skills via Pi's own `loadSkillsFromDir`, then copies
- * them into `~/.pi/agent/sypi/skills/`. Imported content is UNTRUSTED:
+ * them into `~/.sypi/skills/`. Imported content is UNTRUSTED:
  * nothing here executes it — `git`/`gh` run only against the source URL, and
  * the copy is regular-files-only, name-sanitized, and bounded (file-count +
  * byte caps), so a hostile skill can't traverse out of its target dir or

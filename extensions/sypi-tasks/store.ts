@@ -527,7 +527,7 @@ function divergentFromHead(store: TaskStore): DivergentFlag[] {
 /**
  * Reconcile the board against git ground truth. Staleness runs anywhere git
  * history is reachable; divergence only in interop mode (a native store lives
- * under `~/.pi`, outside the repo, so HEAD says nothing about it).
+ * under `~/.sypi`, outside the repo, so HEAD says nothing about it).
  */
 export function reconcile(store: TaskStore): ReconcileResult {
   const terminal = terminalStatus(store);
