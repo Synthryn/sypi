@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 interface EditCase {
   readonly id: string;
-  readonly operationKind: "anchor" | "range" | "insert" | "create" | "rewrite";
+  readonly operationKind: "anchor" | "range" | "insert" | "create" | "rewrite" | "ast";
   readonly prompt: string;
   readonly input: Readonly<Record<string, string>>;
   readonly expected: Readonly<Record<string, string>>;
@@ -49,7 +49,8 @@ function isOperationKind(value: unknown): value is EditCase["operationKind"] {
     value === "range" ||
     value === "insert" ||
     value === "create" ||
-    value === "rewrite"
+    value === "rewrite" ||
+    value === "ast"
   );
 }
 
@@ -74,6 +75,7 @@ describe("edit baseline fixtures", () => {
       "new-method-peek",
       "multi-file-version",
       "module-format-conversion",
+      "guard-optional-callback",
     ]);
     for (const fixture of corpus.cases) {
       expect(fixture.prompt).not.toMatch(/\b(anchor|range|insert|create|rewrite)\b/iu);
@@ -91,6 +93,7 @@ describe("edit baseline fixtures", () => {
       "create",
       "insert",
       "rewrite",
+      "ast",
     ]);
 
     const paths = new Set<string>();

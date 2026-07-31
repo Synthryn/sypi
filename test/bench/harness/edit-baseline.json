@@ -69,6 +69,17 @@
       "expected": {
         "src/format.ts": "export const lineEnding = \"\\n\";\n\nexport function normalize(text: string): string {\n  return text.replace(/\\r\\n?/gu, lineEnding);\n}\n"
       }
+    },
+    {
+      "id": "guard-optional-callback",
+      "operationKind": "ast",
+      "prompt": "Call the optional completion callback only when it exists.",
+      "input": {
+        "src/callback.ts": "export function finish(onComplete?: () => void): void {\n  onComplete();\n}\n"
+      },
+      "expected": {
+        "src/callback.ts": "export function finish(onComplete?: () => void): void {\n  onComplete?.();\n}\n"
+      }
     }
   ]
 }
