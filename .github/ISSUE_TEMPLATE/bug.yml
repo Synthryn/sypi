@@ -90,13 +90,13 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce
-      description: Minimal steps, config, or profile settings needed to trigger it.
+      description: Minimal steps, redacted config, or profile settings needed to trigger it. Never include credentials, tokens, or other secrets.
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Pi / sypi version
+      label: sypi version
       description: Output of `sypi --version` and the sypi ref you're on.
     validations:
       required: false
