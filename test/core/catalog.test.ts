@@ -8,8 +8,6 @@ import {
   DEFAULT_CATALOG_MODE,
   describeCatalogMiss,
   diskCatalogReader,
-  pendingFallbackRefresh,
-  resetFallbackRefresh,
   resolveModel,
   resolveModelReference,
   type CatalogEntry,
@@ -57,9 +55,10 @@ describe("catalog order", () => {
     ]);
   });
 
-  it("lists the fallback wherever the primary index is listed", () => {
+  it("lists only the selected remote source", () => {
     expect(activeCatalogSources("bundled")).toEqual(["bundled", "custom"]);
-    expect(activeCatalogSources("index")).toEqual(["bundled", "index", "models-dev", "custom"]);
+    expect(activeCatalogSources("index")).toEqual(["bundled", "index", "custom"]);
+    expect(activeCatalogSources("models-dev")).toEqual(["bundled", "models-dev", "custom"]);
   });
 });
 
@@ -77,11 +76,8 @@ describe("catalog mode", () => {
     expect(catalogMode({ block: { source: " Index " } })).toBe("index");
   });
 
-  it("no longer takes the fallback index as a source a profile can select", () => {
-    const warnings: string[] = [];
-    const block = { source: "models-dev" };
-    expect(catalogMode({ block, onBadKey: (message) => warnings.push(message) })).toBe("bundled");
-    expect(warnings).toEqual([expect.stringMatching(/catalog\.source/)]);
+  it("accepts models.dev as a selected source", () => {
+    expect(catalogMode({ block: { source: "models-dev" } })).toBe("models-dev");
   });
 
   it("falls back and warns once on an undeclared source", () => {
@@ -121,7 +117,7 @@ describe("resolution across sources", () => {
     expect(on).toMatchObject({ found: true, source: "index" });
   });
 
-  it("leaves the fallback unread while the primary index still holds something", async () => {
+  it("keeps models.dev off while the published index is selected", async () => {
     const result = await resolveModelReference(
       "anthropic/claude-newest",
       activeCatalogSources("index"),
@@ -131,35 +127,16 @@ describe("resolution across sources", () => {
     expect(result.consulted.map((entry) => entry.id)).toEqual(["bundled", "index", "custom"]);
   });
 
-  it("covers with the fallback once the primary index holds nothing", async () => {
+  it("resolves from models.dev only when models.dev is selected", async () => {
     const result = await resolveModelReference(
       "anthropic/claude-newest",
-      activeCatalogSources("index"),
+      activeCatalogSources("models-dev"),
       reader({ bundled, "models-dev": publicIndexed }),
     );
     expect(result).toMatchObject({ found: true, source: "models-dev" });
-    expect(result.consulted.map((entry) => entry.id)).toEqual([
-      "bundled",
-      "index",
-      "models-dev",
-      "custom",
-    ]);
+    expect(result.consulted.map((entry) => entry.id)).toEqual(["bundled", "models-dev", "custom"]);
   });
-
-  it("covers with the fallback when the primary index cannot be read at all", async () => {
-    const readable = reader({ bundled, "models-dev": publicIndexed });
-    const result = await resolveModelReference(
-      "anthropic/claude-newest",
-      activeCatalogSources("index"),
-      async (source) => {
-        if (source === "index") throw new Error("models-store.json is a directory");
-        return readable(source);
-      },
-    );
-    expect(result).toMatchObject({ found: true, source: "models-dev" });
-  });
-
-  it("never reaches the fallback while the profile stays offline", async () => {
+  it("keeps models.dev off while the profile stays offline", async () => {
     const result = await resolveModelReference(
       "anthropic/claude-newest",
       activeCatalogSources("bundled"),
@@ -236,16 +213,16 @@ describe("miss report", () => {
     expect(line.endsWith(".")).toBe(false);
   });
 
-  it("advises the switchable index only, never the fallback behind it", async () => {
+  it("advises both selectable remote indexes", async () => {
     const miss = (await resolveModelReference(
       "anthropic/absent",
       activeCatalogSources("bundled"),
       reader({ bundled, custom }),
     )) as CatalogMiss;
-    expect(describeCatalogMiss(miss)).not.toContain("models-dev");
+    expect(describeCatalogMiss(miss)).toContain('"models-dev"');
   });
 
-  it("drops the switch advice once the primary index is already on", async () => {
+  it("drops the switch advice once a remote index is on", async () => {
     const miss = (await resolveModelReference(
       "anthropic/absent",
       activeCatalogSources("index"),
@@ -254,14 +231,13 @@ describe("miss report", () => {
     expect(describeCatalogMiss(miss)).toContain("check the id");
   });
 
-  it("names the fallback among the sources looked in once it has covered", async () => {
+  it("names models.dev among the sources looked in when selected", async () => {
     const miss = (await resolveModelReference(
       "anthropic/absent",
-      activeCatalogSources("index"),
+      activeCatalogSources("models-dev"),
       reader({ bundled, "models-dev": publicIndexed, custom }),
     )) as CatalogMiss;
     const line = describeCatalogMiss(miss);
-    expect(line).toContain("the published model index (0)");
     expect(line).toContain("the models.dev index (1)");
     expect(line).toContain("check the id");
   });
@@ -319,7 +295,7 @@ describe("on-disk sources", () => {
     expect(result).toMatchObject({ found: true, source: "bundled" });
   });
 
-  it("honours a profile that switches the index on", async () => {
+  it("honours a profile that switches the published index on", async () => {
     selectPrimaryIndex();
     writeFileSync(
       join(agentDir(), "models-store.json"),
@@ -327,6 +303,17 @@ describe("on-disk sources", () => {
     );
     const result = await resolveModel("anthropic/claude-fresh");
     expect(result).toMatchObject({ found: true, source: "index" });
+  });
+
+  it("honours a profile that switches models.dev on", async () => {
+    const path = profilePath("personal");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ catalog: { source: "models-dev" } }));
+    await refreshModelsDevIndex({
+      fetchIndex: async () => ({ anthropic: { models: { "claude-newest": {} } } }),
+    });
+    const result = await resolveModel("anthropic/claude-newest");
+    expect(result).toMatchObject({ found: true, source: "models-dev" });
   });
 });
 
@@ -383,79 +370,5 @@ describe("models.dev index", () => {
     expect(readModelsDevIndex()).toEqual([]);
     writeFileSync(modelsDevIndexPath(), JSON.stringify({ provider: "anthropic" }));
     await expect(diskCatalogReader("models-dev")).resolves.toEqual([]);
-  });
-});
-
-describe("fallback refresh", () => {
-  beforeEach(() => {
-    createHarness();
-    resetFallbackRefresh();
-    resetExtConfigWarnings();
-  });
-
-  it("answers from the fallback on disk and restocks it in the background", async () => {
-    selectPrimaryIndex();
-    await refreshModelsDevIndex({
-      fetchIndex: async () => ({ anthropic: { models: { "claude-newest": {} } } }),
-    });
-    const diagnostics: string[] = [];
-    let restocked = 0;
-    const hit = await resolveModel("anthropic/claude-newest", {
-      refresh: async () => {
-        restocked += 1;
-      },
-      onDiagnostic: (message) => diagnostics.push(message),
-    });
-    expect(hit).toMatchObject({ found: true, source: "models-dev" });
-    await pendingFallbackRefresh();
-    expect(restocked).toBe(1);
-    expect(diagnostics).toEqual([]);
-  });
-
-  it("stays away from the network while the primary index answers", async () => {
-    selectPrimaryIndex();
-    writeFileSync(
-      join(agentDir(), "models-store.json"),
-      JSON.stringify({ anthropic: { models: [{ id: "claude-fresh" }] } }),
-    );
-    let restocked = 0;
-    const hit = await resolveModel("anthropic/claude-fresh", {
-      refresh: async () => {
-        restocked += 1;
-      },
-    });
-    expect(hit).toMatchObject({ found: true, source: "index" });
-    expect(pendingFallbackRefresh()).toBeUndefined();
-    expect(restocked).toBe(0);
-  });
-
-  it("reports a refresh it could not complete and answers from disk regardless", async () => {
-    selectPrimaryIndex();
-    const diagnostics: string[] = [];
-    const miss = await resolveModel("anthropic/claude-newest", {
-      refresh: async () => {
-        throw new Error("index host is unreachable");
-      },
-      onDiagnostic: (message) => diagnostics.push(message),
-    });
-    expect(miss.found).toBe(false);
-    await pendingFallbackRefresh();
-    expect(diagnostics).toEqual([
-      expect.stringMatching(/^catalog: .* failed \(index host is unreachable\) - /),
-    ]);
-    expect(diagnostics.join("").endsWith(".")).toBe(false);
-  });
-
-  it("tries once a process, however many resolutions reach the fallback", async () => {
-    selectPrimaryIndex();
-    let attempts = 0;
-    const refresh = async (): Promise<void> => {
-      attempts += 1;
-    };
-    await resolveModel("anthropic/claude-newest", { refresh });
-    await pendingFallbackRefresh();
-    await resolveModel("anthropic/claude-other", { refresh });
-    await pendingFallbackRefresh();
-    expect(attempts).toBe(1);
   });
 });

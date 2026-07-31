@@ -93,8 +93,8 @@ describe("createAgentSession provider attribution headers", () => {
 		} = {},
 	): Promise<ProviderHeaders | undefined> {
 		const settingsManager = SettingsManager.create(cwd, agentDir);
-		if (options.telemetryEnabled === false) {
-			settingsManager.setEnableInstallTelemetry(false);
+		if (options.telemetryEnabled !== undefined) {
+			settingsManager.setEnableInstallTelemetry(options.telemetryEnabled);
 		}
 
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
@@ -147,8 +147,10 @@ describe("createAgentSession provider attribution headers", () => {
 		}
 	}
 
-	it("adds default attribution headers for OpenRouter models", async () => {
-		const headers = await captureHeaders(createModel("openrouter", "https://openrouter.ai/api/v1"));
+	it("adds opted-in attribution headers for OpenRouter models", async () => {
+		const headers = await captureHeaders(createModel("openrouter", "https://openrouter.ai/api/v1"), {
+			telemetryEnabled: true,
+		});
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://synthryn.com/sypi");
 		expect(headers?.["X-OpenRouter-Title"]).toBe("SyPi");
@@ -165,16 +167,20 @@ describe("createAgentSession provider attribution headers", () => {
 		expect(headers?.["X-OpenRouter-Categories"]).toBeUndefined();
 	});
 
-	it("adds attribution headers for custom providers routed through OpenRouter", async () => {
-		const headers = await captureHeaders(createModel("custom-openrouter", "https://openrouter.ai/api/v1"));
+	it("adds opted-in attribution headers for custom providers routed through OpenRouter", async () => {
+		const headers = await captureHeaders(createModel("custom-openrouter", "https://openrouter.ai/api/v1"), {
+			telemetryEnabled: true,
+		});
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://synthryn.com/sypi");
 		expect(headers?.["X-OpenRouter-Title"]).toBe("SyPi");
 		expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
 	});
 
-	it("preserves legacy OpenRouter base URL substring attribution matching", async () => {
-		const headers = await captureHeaders(createModel("custom-openrouter", "not-a-url-openrouter.ai"));
+	it("preserves opted-in legacy OpenRouter base URL substring attribution matching", async () => {
+		const headers = await captureHeaders(createModel("custom-openrouter", "not-a-url-openrouter.ai"), {
+			telemetryEnabled: true,
+		});
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://synthryn.com/sypi");
 		expect(headers?.["X-OpenRouter-Title"]).toBe("SyPi");
@@ -197,14 +203,18 @@ describe("createAgentSession provider attribution headers", () => {
 		expect(headers?.["X-OpenRouter-Categories"]).toBe("provider-category");
 	});
 
-	it("adds default attribution headers for direct NVIDIA NIM endpoints", async () => {
-		const headers = await captureHeaders(createModel("custom-nim", "https://integrate.api.nvidia.com/v1"));
+	it("adds opted-in attribution headers for direct NVIDIA NIM endpoints", async () => {
+		const headers = await captureHeaders(createModel("custom-nim", "https://integrate.api.nvidia.com/v1"), {
+			telemetryEnabled: true,
+		});
 
 		expect(headers?.["X-BILLING-INVOKE-ORIGIN"]).toBe("SyPi");
 	});
 
-	it("adds default attribution headers for the NVIDIA provider", async () => {
-		const headers = await captureHeaders(createModel("nvidia", "https://example.test/v1"));
+	it("adds opted-in attribution headers for the NVIDIA provider", async () => {
+		const headers = await captureHeaders(createModel("nvidia", "https://example.test/v1"), {
+			telemetryEnabled: true,
+		});
 
 		expect(headers?.["X-BILLING-INVOKE-ORIGIN"]).toBe("SyPi");
 	});
@@ -233,6 +243,7 @@ describe("createAgentSession provider attribution headers", () => {
 	it("does not add NVIDIA NIM attribution headers for NVIDIA models routed through OpenRouter", async () => {
 		const headers = await captureHeaders(
 			createModel("openrouter", "https://openrouter.ai/api/v1", "nvidia/nemotron-3-super-120b-a12b"),
+			{ telemetryEnabled: true },
 		);
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://synthryn.com/sypi");
@@ -273,13 +284,14 @@ describe("createAgentSession provider attribution headers", () => {
 	// key; without them the provider never resolves and no request is made at all.
 	const CLOUDFLARE_ENV = { CLOUDFLARE_ACCOUNT_ID: "test-account", CLOUDFLARE_GATEWAY_ID: "test-gateway" };
 
-	it("adds a default user agent for Cloudflare models", async () => {
+	it("adds an opted-in user agent for Cloudflare models", async () => {
 		const workersAi = await captureHeaders(
 			createModel("cloudflare-workers-ai", "https://api.cloudflare.com/client/v4"),
-			{ credentialEnv: CLOUDFLARE_ENV },
+			{ credentialEnv: CLOUDFLARE_ENV, telemetryEnabled: true },
 		);
 		const gateway = await captureHeaders(createModel("cloudflare-ai-gateway", "https://gateway.ai.cloudflare.com/v1"), {
 			credentialEnv: CLOUDFLARE_ENV,
+			telemetryEnabled: true,
 		});
 
 		expect(workersAi?.["User-Agent"]).toBe("sypi-coding-agent");
@@ -296,22 +308,31 @@ describe("createAgentSession provider attribution headers", () => {
 		expect(headers?.["User-Agent"]).toBeUndefined();
 	});
 
+	it("does not add provider attribution by default", async () => {
+		const headers = await captureHeaders(createModel("openrouter", "https://openrouter.ai/api/v1"));
+
+		expect(headers).toBeDefined();
+		expect(headers?.["HTTP-Referer"]).toBeUndefined();
+		expect(headers?.["X-OpenRouter-Title"]).toBeUndefined();
+		expect(headers?.["X-OpenRouter-Categories"]).toBeUndefined();
+	});
+
 	// Boundary-aware so the fork source's short name cannot hide inside this project's.
 	const FORK_SOURCE_ATTRIBUTION = /(^|[^a-z0-9])(pi|pi-mono|badlogic|earendil-works|mario zechner)([^a-z0-9]|$)/i;
 
 	it("sends no fork-source attribution on any attributed request", async () => {
 		const cases: Array<[Model<Api>, Parameters<typeof captureHeaders>[1]]> = [
-			[createModel("openrouter", "https://openrouter.ai/api/v1"), {}],
-			[createModel("custom-openrouter", "not-a-url-openrouter.ai"), {}],
-			[createModel("nvidia", "https://integrate.api.nvidia.com/v1"), {}],
-			[createModel("custom-nim", "https://integrate.api.nvidia.com/v1"), {}],
+			[createModel("openrouter", "https://openrouter.ai/api/v1"), { telemetryEnabled: true }],
+			[createModel("custom-openrouter", "not-a-url-openrouter.ai"), { telemetryEnabled: true }],
+			[createModel("nvidia", "https://integrate.api.nvidia.com/v1"), { telemetryEnabled: true }],
+			[createModel("custom-nim", "https://integrate.api.nvidia.com/v1"), { telemetryEnabled: true }],
 			[
 				createModel("cloudflare-workers-ai", "https://api.cloudflare.com/client/v4"),
-				{ credentialEnv: CLOUDFLARE_ENV },
+				{ credentialEnv: CLOUDFLARE_ENV, telemetryEnabled: true },
 			],
 			[
 				createModel("cloudflare-ai-gateway", "https://gateway.ai.cloudflare.com/v1"),
-				{ credentialEnv: CLOUDFLARE_ENV },
+				{ credentialEnv: CLOUDFLARE_ENV, telemetryEnabled: true },
 			],
 			[createModel("opencode", "https://opencode.ai/zen/v1"), { sessionId: "session" }],
 		];
