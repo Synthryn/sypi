@@ -1050,6 +1050,31 @@ describe("sypi-web crawl4ai", () => {
     expect(crawl4aiInstalled()).toBe(true);
   });
 
+  it("clears stale readiness when browser repair fails", async () => {
+    createHarness();
+    const paths = crawl4aiPaths();
+    mkdirSync(join(paths.venv, "bin"), { recursive: true });
+    writeFileSync(paths.setup, "");
+    writeFileSync(paths.ready, "");
+    expect(crawl4aiInstalled()).toBe(false);
+    const exec: ExecLike = (command, args) => {
+      if (args[0] === "-m" && args[1] === "venv") writeFileSync(paths.python, "");
+      if (command === paths.setup) {
+        return Promise.resolve({ stdout: "", stderr: "browser install failed", code: 1 });
+      }
+      return Promise.resolve({ stdout: "", stderr: "", code: 0 });
+    };
+
+    await expect(runCrawl4aiInstall(exec, paths, () => {})).rejects.toThrow(
+      "crawl4ai-setup failed: browser install failed",
+    );
+
+    expect(existsSync(paths.python)).toBe(true);
+    expect(existsSync(paths.setup)).toBe(true);
+    expect(existsSync(paths.ready)).toBe(false);
+    expect(crawl4aiInstalled()).toBe(false);
+  });
+
   it("fails the install clearly when no Python is on PATH", async () => {
     createHarness();
     await expect(

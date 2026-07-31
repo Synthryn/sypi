@@ -7,7 +7,7 @@
  * touches any of this.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentDir } from "../../core/paths.ts";
 import type { PageResult } from "./content.ts";
@@ -89,6 +89,8 @@ export async function runCrawl4aiInstall(
   paths: Crawl4aiPaths,
   notify: (message: string) => void,
 ): Promise<void> {
+  // Invalidate prior success before repair; only final browser success restores it.
+  rmSync(paths.ready, { force: true });
   let python: string | undefined;
   for (const candidate of ["python3", "python"]) {
     try {
