@@ -3,7 +3,7 @@
  * per `sypi/permissions/<ruleset>.jsonl`; first match wins, no match →
  * "ask", headless downgrades "ask" to "deny" (safe default).
  */
-import { readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Errors, Check } from "typebox/value";
 import {
@@ -146,6 +146,13 @@ export function writeRuleset(name: string, rules: readonly PermissionRule[]): vo
   writeFileSync(path, rules.length > 0 ? `${body}\n` : "");
   // Drop the cached parse so an immediate loadRuleset reflects this write even if
   // the new mtime collides with the cached one (same-millisecond rewrite).
+  rulesetCache.delete(path);
+}
+
+/** Append one rule and invalidate the hot-path cache before the next decision. */
+export function appendRulesetRule(name: string, rule: PermissionRule): void {
+  const path = rulesetPath(name);
+  appendFileSync(path, `${JSON.stringify(rule)}\n`);
   rulesetCache.delete(path);
 }
 

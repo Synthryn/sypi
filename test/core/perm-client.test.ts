@@ -2,6 +2,7 @@ import { statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  appendRulesetRule,
   check,
   evaluate,
   globToRegExp,
@@ -160,5 +161,16 @@ describe("core/perm-client mtime-cache", () => {
     writeRuleset("personal", [{ action: "deny", tool: "new" }]);
     expect(loadRuleset("personal")[0]?.tool).toBe("new");
     expect(loadRuleset("personal")[0]?.action).toBe("deny");
+  });
+
+  it("appendRulesetRule invalidates the cache before the next authorization check", () => {
+    createHarness();
+    resetRulesetCache();
+    writeRuleset("personal", []);
+    expect(loadRuleset("personal")).toEqual([]); // caches the empty ruleset
+
+    appendRulesetRule("personal", { action: "deny", tool: "bash", command: "git push*" });
+
+    expect(check({ tool: "bash", command: "git push origin main" })).toBe("deny");
   });
 });
