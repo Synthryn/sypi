@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
@@ -47,6 +47,13 @@ export interface PatchTransactionFs {
 	write(path: string, content: string, mode?: number): Promise<void>;
 	readMode?(path: string): Promise<number | undefined>;
 	remove(path: string): Promise<void>;
+	parentIdentities?(path: string): Promise<readonly PatchTransactionParentIdentity[]>;
+}
+
+export interface PatchTransactionParentIdentity {
+	readonly path: string;
+	readonly device: number;
+	readonly inode: number;
 }
 
 const nodeFs: PatchTransactionFs = {
@@ -80,6 +87,7 @@ const nodeFs: PatchTransactionFs = {
 	},
 	readMode: async (path) => (await stat(path)).mode,
 	remove: (path) => rm(path),
+	parentIdentities: readParentIdentities,
 };
 
 function isMissingPathError(error: unknown): boolean {
@@ -134,6 +142,7 @@ interface PreparedMutation {
 	absolutePath: string;
 	snapshot: Snapshot;
 	nextContent: string | undefined;
+	parentIdentities: readonly PatchTransactionParentIdentity[];
 }
 
 export class PatchTransactionError extends Error {
@@ -160,13 +169,14 @@ async function prepareMutation(
 	absolutePath: string,
 	fs: PatchTransactionFs,
 ): Promise<PreparedMutation> {
+	const parentIdentities = fs.parentIdentities === undefined ? [] : await fs.parentIdentities(absolutePath);
 	const exists = await fs.exists(absolutePath);
 	const content = exists ? await fs.read(absolutePath) : undefined;
 	const mode = exists ? await fs.readMode?.(absolutePath) : undefined;
 	const snapshot = { exists, content, mode };
 	if (mutation.type === "add") {
 		if (exists) throw new PatchTransactionError(`Add File ${mutation.path}: already exists`);
-		return { mutation, absolutePath, snapshot, nextContent: mutation.content };
+		return { mutation, absolutePath, snapshot, nextContent: mutation.content, parentIdentities };
 	}
 	if (!exists || content === undefined) {
 		const operation = mutation.type === "update" ? "Update" : "Delete";
@@ -177,10 +187,10 @@ async function prepareMutation(
 		if (typeof nextContent !== "string") {
 			throw new PatchTransactionError(`Update File ${mutation.path}: update must return text`);
 		}
-		return { mutation, absolutePath, snapshot, nextContent };
+		return { mutation, absolutePath, snapshot, nextContent, parentIdentities };
 	}
 	mutation.validate?.(content);
-	return { mutation, absolutePath, snapshot, nextContent: undefined };
+	return { mutation, absolutePath, snapshot, nextContent: undefined, parentIdentities };
 }
 
 async function restoreMutation(prepared: PreparedMutation, fs: PatchTransactionFs): Promise<void> {
@@ -191,6 +201,32 @@ async function restoreMutation(prepared: PreparedMutation, fs: PatchTransactionF
 	if (await fs.exists(prepared.absolutePath)) await fs.remove(prepared.absolutePath);
 }
 
+function sameParentIdentities(
+	left: readonly PatchTransactionParentIdentity[],
+	right: readonly PatchTransactionParentIdentity[],
+): boolean {
+	return (
+		left.length === right.length &&
+		left.every((identity, index) => {
+			const current = right[index];
+			return (
+				current !== undefined &&
+				identity.path === current.path &&
+				identity.device === current.device &&
+				identity.inode === current.inode
+			);
+		})
+	);
+}
+
+async function verifyParentIdentities(prepared: PreparedMutation, fs: PatchTransactionFs): Promise<void> {
+	if (fs.parentIdentities === undefined) return;
+	const current = await fs.parentIdentities(prepared.absolutePath);
+	if (!sameParentIdentities(prepared.parentIdentities, current)) {
+		throw new PatchTransactionError(`Patch target parent changed during transaction: ${prepared.mutation.path}`);
+	}
+}
+
 async function verifySnapshots(prepared: readonly PreparedMutation[], fs: PatchTransactionFs): Promise<void> {
 	for (const item of prepared) {
 		const exists = await fs.exists(item.absolutePath);
@@ -199,13 +235,37 @@ async function verifySnapshots(prepared: readonly PreparedMutation[], fs: PatchT
 				`Patch target changed while the transaction was being prepared: ${item.mutation.path}`,
 			);
 		}
-		if (!exists) continue;
+		if (!exists) {
+			await verifyParentIdentities(item, fs);
+			continue;
+		}
 		const content = await fs.read(item.absolutePath);
 		if (content !== item.snapshot.content) {
 			throw new PatchTransactionError(
 				`Patch target changed while the transaction was being prepared: ${item.mutation.path}`,
 			);
 		}
+		await verifyParentIdentities(item, fs);
+	}
+}
+
+async function readParentIdentities(path: string): Promise<readonly PatchTransactionParentIdentity[]> {
+	const identities: PatchTransactionParentIdentity[] = [];
+	let current = dirname(path);
+	for (;;) {
+		try {
+			const stats = await lstat(current);
+			if (!stats.isDirectory()) {
+				throw new PatchTransactionError(`Patch target parent is not a directory: ${current}`);
+			}
+			identities.push({ path: current, device: stats.dev, inode: stats.ino });
+		} catch (error) {
+			if (!isMissingPathError(error)) throw error;
+		}
+
+		const parent = dirname(current);
+		if (parent === current) return identities;
+		current = parent;
 	}
 }
 
@@ -251,8 +311,10 @@ export async function applyPatchTransaction(
 			throwIfAborted(options.signal);
 			attempted.push(item);
 			try {
+				await verifyParentIdentities(item, fs);
 				if (item.mutation.type === "delete") await fs.remove(item.absolutePath);
 				else await fs.write(item.absolutePath, item.nextContent ?? "");
+				await verifyParentIdentities(item, fs);
 			} catch (error) {
 				const rollbackErrors: unknown[] = [];
 				for (let rollbackIndex = attempted.length - 1; rollbackIndex >= 0; rollbackIndex -= 1) {

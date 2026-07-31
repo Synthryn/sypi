@@ -103,6 +103,61 @@ describe("applyPatchTransaction", () => {
 		);
 	});
 
+	it("refuses a parent identity change before mutating any target", async () => {
+		const cwd = await tempDir();
+		const canonicalCwd = await realpath(cwd);
+		const target = join(canonicalCwd, "file.txt");
+		const files = new Map([[target, "before"]]);
+		let identityCalls = 0;
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (path) => files.has(path),
+			read: async (path) => files.get(path) ?? "",
+			write: async (path, content) => {
+				writes.push(path);
+				files.set(path, content);
+			},
+			remove: async (path) => {
+				files.delete(path);
+			},
+			parentIdentities: async () => [
+				{ path: canonicalCwd, device: 1, inode: identityCalls++ === 0 ? 1 : 2 },
+			],
+		};
+
+		await expect(
+			applyPatchTransaction([{ type: "update", path: target, update: () => "after" }], { cwd, fs }),
+		).rejects.toThrow("parent changed");
+		expect(writes).toEqual([]);
+		expect(files.get(target)).toBe("before");
+	});
+
+	it("recovers when a parent identity changes after a write", async () => {
+		const cwd = await tempDir();
+		const canonicalCwd = await realpath(cwd);
+		const target = join(canonicalCwd, "file.txt");
+		const files = new Map([[target, "before"]]);
+		let identityCalls = 0;
+		const fs: PatchTransactionFs = {
+			exists: async (path) => files.has(path),
+			read: async (path) => files.get(path) ?? "",
+			write: async (path, content) => {
+				files.set(path, content);
+			},
+			remove: async (path) => {
+				files.delete(path);
+			},
+			parentIdentities: async () => [
+				{ path: canonicalCwd, device: 1, inode: identityCalls++ < 3 ? 1 : 2 },
+			],
+		};
+
+		await expect(
+			applyPatchTransaction([{ type: "update", path: target, update: () => "after" }], { cwd, fs }),
+		).rejects.toThrow("parent changed");
+		expect(files.get(target)).toBe("before");
+	});
+
 	it("runs project authorization inside the transaction before mutation", async () => {
 		const cwd = await tempDir();
 		const path = join(cwd, "blocked.txt");
