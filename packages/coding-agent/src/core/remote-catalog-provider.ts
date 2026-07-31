@@ -15,6 +15,12 @@ function mergeModels(baseline: readonly Model<Api>[], dynamic: readonly Model<Ap
 	return merged;
 }
 
+function hasModelId(entry: unknown): entry is Model<Api> {
+	if (entry === null || typeof entry !== "object") return false;
+	const id = (entry as Record<string, unknown>).id;
+	return typeof id === "string" && id.trim().length > 0;
+}
+
 function parseCatalog(providerId: string, value: unknown): Model<Api>[] {
 	const entries = Array.isArray(value)
 		? value
@@ -25,7 +31,7 @@ function parseCatalog(providerId: string, value: unknown): Model<Api>[] {
 				: undefined;
 	if (!entries) throw new Error(`Invalid model catalog for provider "${providerId}"`);
 	return entries
-		.filter((entry): entry is Model<Api> => typeof entry === "object" && entry !== null && "id" in entry)
+		.filter(hasModelId)
 		.map((model) => ({ ...model, provider: providerId }));
 }
 

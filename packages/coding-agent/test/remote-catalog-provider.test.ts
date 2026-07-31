@@ -102,6 +102,29 @@ describe("remote catalog provider", () => {
 		expect(await store.read(provider.id)).toMatchObject({ lastModified: Date.parse(newerHeader) });
 	});
 
+	it("skips remote entries without a usable model id", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					number: { id: 7 },
+					empty: { id: "   " },
+					valid: model("dynamic"),
+				}),
+			),
+		);
+		const provider = testProvider();
+		const store = new InMemoryModelsStore();
+
+		await provider.refreshModels?.({
+			credential: { type: "api_key" },
+			store: scopedStore(store),
+			allowNetwork: true,
+		});
+
+		expect(provider.getModels().map((entry) => entry.id)).toEqual(["static", "dynamic"]);
+		expect((await store.read(provider.id))?.models.map((entry) => entry.id)).toEqual(["dynamic"]);
+	});
+
 	it("revalidates a stored catalog with its etag and keeps the overlay on 304", async () => {
 		const responses = [
 			new Response(JSON.stringify({ dynamic: model("dynamic") }), {
