@@ -1462,6 +1462,28 @@ describe("sypi-statusline extension wiring", () => {
     expect(world.working.at(-1)).toBeUndefined();
   });
 
+  it("does not carry a live tool activity across TUI sessions", async () => {
+    declareToolActivities();
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    await world.emit("tool_execution_start", {
+      type: "tool_execution_start",
+      toolCallId: "t1",
+      toolName: "read",
+      args: { path: "/repo/stale.ts" },
+    });
+    expect(world.working.at(-1)).toContain("reading stale.ts");
+
+    await world.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(world.working.at(-1)).toBeUndefined();
+    await world.emit("session_start", { type: "session_start", reason: "resume" });
+    await world.emit("agent_start", { type: "agent_start" });
+
+    expect(world.working.at(-1)).toBeUndefined();
+    expect(liveActivities.current()).toBeUndefined();
+  });
+
   it("installs the SyPi wordmark as the startup header", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);

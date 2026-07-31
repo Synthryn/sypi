@@ -1425,6 +1425,18 @@ export default function (pi: ExtensionAPI): void {
   let lastEgressHost: string | undefined; // first newly-seen host of the latest call (the one to flag)
   let lastEgressNew = false; // did the latest call introduce a new host?
 
+  /** The activity tracker is process-scoped, so a session boundary must not
+   *  let an interrupted call describe work in the next session. */
+  const resetWorking = (ctx?: ExtensionContext): void => {
+    currentTool = undefined;
+    workStartedAt = undefined;
+    liveActivities.clear();
+    if (lastWorking !== undefined) {
+      lastWorking = undefined;
+      ctx?.ui.setWorkingMessage();
+    }
+  };
+
   /** Push the live working message: the running tool, else "N agents live",
    *  plus elapsed seconds; restores the host default when neither applies. */
   const updateWorking = (now: number, known?: { active: number | undefined }): void => {
@@ -1576,10 +1588,12 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "tui") {
+      resetWorking();
       sessionGeneration += 1;
       liveCtx = undefined;
       return;
     }
+    resetWorking(ctx);
     const generation = (sessionGeneration += 1);
     // the tempo ledger and the enhancement-pack segments are opt-in
     // via the profile's `statusline` block (no new slash command). A mistyped
@@ -1652,6 +1666,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", (_event, _ctx) => {
     stopTimer();
+    resetWorking(_ctx);
     sessionGeneration += 1;
     liveCtx = undefined;
   });
@@ -1729,15 +1744,9 @@ export default function (pi: ExtensionAPI): void {
     // reset: drop the tool label + clock and restore Pi's default
     // message unconditionally (a still-live subagent count returns on the
     // next tick — the reset is what "turn end" means for the indicator).
-    currentTool = undefined;
-    workStartedAt = undefined;
     // An aborted call never renders a settled card, so the turn boundary is
     // what guarantees the live set empties.
-    liveActivities.clear();
-    if (lastWorking !== undefined) {
-      lastWorking = undefined;
-      ctx.ui.setWorkingMessage();
-    }
+    resetWorking(ctx);
     await refresh(ctx);
   });
 
