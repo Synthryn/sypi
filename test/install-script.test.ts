@@ -14,7 +14,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -24,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TerminalSession } from "./bench/harness/driver.ts";
-import { mockModels, seedAgentDir } from "./bench/harness/fixtures.ts";
+import { mockModels } from "./bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "./bench/harness/mock-model.ts";
 
 const INSTALLER = join(dirname(fileURLToPath(import.meta.url)), "..", "install.sh");
@@ -181,11 +180,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   it.runIf(RELEASE_SMOKE)("installs, completes onboarding, and starts a session", async () => {
     const clean = mkdtempSync(join(tmpdir(), "sypi-install-onboarding-"));
     const home = mkdtempSync(join(tmpdir(), "sypi-install-home-"));
-    const seeded = seedAgentDir({
-      extensions: [],
-      models: mockModels("http://127.0.0.1:1"),
-      profile: { name: "personal", model: "mock/mock-model" },
-    });
+    const projectDir = mkdtempSync(join(tmpdir(), "sypi-install-project-"));
     const agentDir = join(home, ".sypi");
     let mock: MockModel | undefined;
     let terminal: TerminalSession | undefined;
@@ -193,14 +188,11 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     const release = await startRelease({ binary: readFileSync(HOST_RELEASE_BINARY), version });
     try {
       mock = await startMockModel(() => ({ text: "onboarding-ok", stopReason: "end_turn" }));
-      writeFileSync(
-        join(seeded.agentDir, "models.json"),
-        `${JSON.stringify(mockModels(mock.url))}\n`,
-      );
-      renameSync(seeded.agentDir, agentDir);
+      mkdirSync(agentDir);
+      writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(mockModels(mock.url))}\n`);
 
       expect((await install(release.url, clean, version)).status).toBe(0);
-      terminal = await firstRunSession(join(clean, "sypi"), seeded.projectDir, home);
+      terminal = await firstRunSession(join(clean, "sypi"), projectDir, home);
       await terminal.waitForText("Welcome to sypi", { timeoutMs: 25_000 });
       terminal.press("enter");
       await terminal.waitForText("Opt-in to anonymous usage data sharing?", { timeoutMs: 25_000 });
@@ -219,8 +211,8 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
       await terminal?.dispose();
       await mock?.close();
       await release.close();
-      seeded.cleanup();
       rmSync(home, { recursive: true, force: true });
+      rmSync(projectDir, { recursive: true, force: true });
       rmSync(clean, { recursive: true, force: true });
     }
   });
