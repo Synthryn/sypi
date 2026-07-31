@@ -2081,7 +2081,9 @@ export class DefaultPackageManager implements PackageManager {
 
 	private ensureNpmProject(installRoot: string): void {
 		const packageJsonPath = join(installRoot, "package.json");
+		const nodeModulesPath = join(installRoot, "node_modules");
 		assertManagedPath(installRoot, packageJsonPath);
+		assertManagedPath(installRoot, nodeModulesPath);
 		if (!existsSync(installRoot)) {
 			mkdirSync(installRoot, { recursive: true });
 		}

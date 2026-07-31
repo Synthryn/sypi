@@ -1307,6 +1307,26 @@ Content`,
 				expect(readFileSync(outside, "utf8")).toBe("{\"name\":\"sentinel\"}\n");
 			},
 		);
+
+		it.skipIf(process.platform === "win32")(
+			"should refuse a symlinked npm modules directory before materialization",
+			async () => {
+				const npmRoot = join(agentDir, "npm");
+				const outside = join(tempDir, "outside-node-modules");
+				const sentinel = join(outside, "sentinel.txt");
+				mkdirSync(npmRoot, { recursive: true });
+				mkdirSync(outside, { recursive: true });
+				writeFileSync(sentinel, "untouched\n");
+				symlinkSync(outside, join(npmRoot, "node_modules"), "dir");
+				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+				const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+				await expect(packageManager.install("npm:left-pad")).rejects.toThrow("outside package install root");
+				expect(runCommandSpy).not.toHaveBeenCalled();
+				expect(readFileSync(sentinel, "utf8")).toBe("untouched\n");
+				expect(existsSync(join(npmRoot, "package.json"))).toBe(false);
+			},
+		);
 	});
 
 	describe("temporary install paths", () => {
