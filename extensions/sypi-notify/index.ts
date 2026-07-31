@@ -8,20 +8,12 @@
  * macOS `terminal-notifier` (falling back to `osascript`), Linux `notify-send`,
  * Windows a PowerShell WinRT toast. Inside tmux the macOS banner wires
  * click-to-focus back to the pane. A missing tool degrades to the next
- * candidate and, failing all, stays silent. An optional ntfy phone-push rides
- * along only when the profile turns it on.
+ * candidate and, failing all, stays silent. Phone-push is deliberately not
+ * supported: local delivery needs no external account or credential.
  */
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import {
-  type NotifyConfig,
-  type OnBadKey,
-  readLegacyNtfyToken,
-  readNotifyConfig,
-  stripNtfyToken,
-} from "./config.ts";
-import { type FetchLike, sendNtfy } from "./ntfy.ts";
-import { keyringTokenStore, type TokenStore } from "./secrets.ts";
+import { type NotifyConfig, type OnBadKey, readNotifyConfig } from "./config.ts";
 import {
   formatDuration,
   localNotifyCandidates,
@@ -41,8 +33,6 @@ export type ExecLike = (
 export interface NotifyDeps {
   /** Spawn a banner command; defaults to `pi.exec`. */
   exec?: ExecLike;
-  /** POST an ntfy push; defaults to the global `fetch`. */
-  fetchImpl?: FetchLike;
   /** Current time in ms; defaults to `Date.now`. */
   now?: () => number;
   /** Host platform; defaults to `process.platform`. */
@@ -51,28 +41,6 @@ export interface NotifyDeps {
   env?: Record<string, string | undefined>;
   /** Read the notify config for a cwd; defaults to the profile reader. */
   readConfig?: (cwd: string, onBadKey?: OnBadKey, projectTrusted?: boolean) => NotifyConfig;
-  /** The keyring-backed ntfy token store; defaults to the real OS keyring. */
-  tokenStore?: TokenStore;
-}
-
-/**
- * Keyring-first. A legacy plaintext token still in the profile is migrated
- * into the keyring once, then stripped from the profile. Never throws.
- */
-async function resolveNtfyToken(store: TokenStore, cwd: string): Promise<string | undefined> {
-  const existing = await store.get();
-  if (existing !== undefined && existing !== "") return existing;
-  const legacy = readLegacyNtfyToken(cwd);
-  if (legacy === undefined) return undefined;
-  try {
-    await store.set(legacy);
-  } catch {
-    // Keyring unwritable (headless/locked); keep the profile's copy for a later
-    // interactive session and skip the push this turn without erroring.
-    return undefined;
-  }
-  stripNtfyToken(cwd);
-  return legacy;
 }
 
 /** Wall-clock ceiling for a banner command; a stuck notifier never holds a turn. */
@@ -117,23 +85,13 @@ async function deliverLocal(
 export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
   const exec: ExecLike =
     deps.exec ?? ((command, args, options) => pi.exec(command, [...args], options));
-  const fetchImpl: FetchLike =
-    deps.fetchImpl ??
-    (async (input, init) => {
-      const response = await fetch(input, init);
-      return { ok: response.ok, status: response.status };
-    });
   const now = deps.now ?? ((): number => Date.now());
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
   const readConfig = deps.readConfig ?? readNotifyConfig;
-  const tokenStore = deps.tokenStore ?? keyringTokenStore();
 
   /** turnIndex -> start time (ms). Deleted on the matching turn_end. */
   const startedAt = new Map<number, number>();
-
-  /** ntfy is enabled but no token is stored: warn once per session, then stay quiet. */
-  let warnedMissingToken = false;
 
   pi.on("turn_start", (event) => {
     startedAt.set(event.turnIndex, now());
@@ -159,22 +117,6 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
     const notification = buildNotification(ctx.cwd, elapsedMs, env);
     try {
       await deliverLocal(exec, platform, notification);
-      if (config.ntfy.enabled) {
-        const token = await resolveNtfyToken(tokenStore, ctx.cwd);
-        if (token === undefined) {
-          if (!warnedMissingToken) {
-            warnedMissingToken = true;
-            ctx.ui.notify(
-              "ntfy push is enabled but no bearer token is stored in the OS keyring — " +
-                "skipping the push. Set notify.ntfy.token in your profile once and it " +
-                "will be migrated into the keyring.",
-              "warning",
-            );
-          }
-        } else {
-          await sendNtfy(config.ntfy, notification, fetchImpl, token);
-        }
-      }
     } catch {
       // A notification is best-effort and must never error the turn.
     }

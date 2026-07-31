@@ -1,6 +1,5 @@
 # sypi-notify
 
-This source is retained for hermetic local-notification and push-path tests but
-is not shipped, cataloged, or installable. Its current phone-push path requires
-a user-supplied third-party credential; any future package must remove that
-path or replace it with a key-free design first.
+This source is retained for hermetic local-notification tests but is not yet
+shipped, cataloged, or installable. It provides local desktop banners only and
+does not collect, read, or send third-party credentials.

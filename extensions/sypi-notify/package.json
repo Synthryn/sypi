@@ -7,9 +7,6 @@
   ],
   "license": "MIT",
   "type": "module",
-  "dependencies": {
-    "@napi-rs/keyring": "1.3.0"
-  },
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "*"
   },

@@ -4,35 +4,16 @@
  * The knobs live under a `notify` key core's `Profile` type does not strictly
  * validate, so each field is coerced defensively via `readExtConfig`: absent
  * takes the code default silently, present-but-invalid takes the default and
- * fires a one-shot warning. The ntfy bearer token is deliberately NOT part of
- * this config; it's a secret in the OS keyring (see `secrets.ts`). The only
- * place this module touches it is the migration seam (`readLegacyNtfyToken` /
- * `stripNtfyToken`) that lifts a legacy plaintext token into the keyring.
+ * fires a one-shot warning. Phone-push configuration is intentionally ignored:
+ * local desktop notifications never need external credentials.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
-  type Profile,
   readExtConfig,
   type ReadExtConfigOptions,
-  readProfile,
   resolveProfile,
-  writeProfile,
 } from "../../core/profile.ts";
-
-/** Optional ntfy phone-push target (off unless explicitly enabled). The bearer
- *  token is a secret and is NOT here; it lives in the OS keyring. */
-export interface NtfyConfig {
-  /** Master switch for the HTTPS push; default OFF (local banner is the default). */
-  enabled: boolean;
-  /** Base server URL; default the public `https://ntfy.sh`. */
-  server: string;
-  /** Topic (channel) the push posts to; empty disables the push even when enabled. */
-  topic: string;
-  /** Optional ntfy Priority header value (e.g. "high"); empty omits it. */
-  priority: string;
-}
 
 /** Fully-resolved notify tunables (every field defaulted). */
 export interface NotifyConfig {
@@ -40,46 +21,19 @@ export interface NotifyConfig {
   enabled: boolean;
   /** Only turns that ran at least this many seconds notify; short turns stay silent. */
   minSeconds: number;
-  /** Optional phone push. */
-  ntfy: NtfyConfig;
 }
 
-/** The top-level `notify` fields (the nested `ntfy` block is resolved separately). */
-interface NotifyTop {
-  enabled: boolean;
-  minSeconds: number;
-}
+const NOTIFY_DEFAULTS: NotifyConfig = { enabled: true, minSeconds: 30 };
 
-const NOTIFY_TOP_DEFAULTS: NotifyTop = { enabled: true, minSeconds: 30 };
-
-const NTFY_DEFAULTS: NtfyConfig = {
-  enabled: false,
-  server: "https://ntfy.sh",
-  topic: "",
-  priority: "",
-};
-
-export const DEFAULT_CONFIG: NotifyConfig = {
-  enabled: NOTIFY_TOP_DEFAULTS.enabled,
-  minSeconds: NOTIFY_TOP_DEFAULTS.minSeconds,
-  ntfy: NTFY_DEFAULTS,
-};
+export const DEFAULT_CONFIG: NotifyConfig = NOTIFY_DEFAULTS;
 
 const coerceBool: ConfigCoercer<boolean> = (raw) => (typeof raw === "boolean" ? raw : undefined);
-const coerceStr: ConfigCoercer<string> = (raw) => (typeof raw === "string" ? raw : undefined);
 const coerceSeconds: ConfigCoercer<number> = (raw) =>
   typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
 
-const NOTIFY_TOP_COERCERS: ConfigCoercers<NotifyTop> = {
+const NOTIFY_COERCERS: ConfigCoercers<NotifyConfig> = {
   enabled: coerceBool,
   minSeconds: coerceSeconds,
-};
-
-const NTFY_COERCERS: ConfigCoercers<NtfyConfig> = {
-  enabled: coerceBool,
-  server: coerceStr,
-  topic: coerceStr,
-  priority: coerceStr,
 };
 
 /** A one-shot warn callback, wired to `ctx.ui.notify(message, "warning")` by the caller. */
@@ -90,10 +44,6 @@ function extOpts(scope: string, onBadKey: OnBadKey | undefined): ReadExtConfigOp
   return { scope, ...(onBadKey !== undefined ? { onBadKey } : {}) };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** The raw `notify` object off the active profile, or undefined when there is none. */
 function readNotifyBlock(cwd: string, projectTrusted = false): unknown {
   const profile = resolveProfile(cwd, projectTrusted);
@@ -102,63 +52,14 @@ function readNotifyBlock(cwd: string, projectTrusted = false): unknown {
 }
 
 /** A present-but-invalid field takes the default and (when `onBadKey` is given)
- * fires a one-shot warning. Never reads the ntfy token. */
+ * fires a one-shot warning. Unknown fields, including retired phone-push
+ * credentials, are ignored. */
 export function readNotifyConfig(
   cwd: string,
   onBadKey?: OnBadKey,
   projectTrusted = false,
 ): NotifyConfig {
   const raw = readNotifyBlock(cwd, projectTrusted);
-  const top = readExtConfig(
-    raw,
-    NOTIFY_TOP_COERCERS,
-    NOTIFY_TOP_DEFAULTS,
-    extOpts("notify", onBadKey),
-  );
-  const ntfyRaw = isRecord(raw) ? raw["ntfy"] : undefined;
-  const ntfy = readExtConfig(
-    ntfyRaw,
-    NTFY_COERCERS,
-    NTFY_DEFAULTS,
-    extOpts("notify.ntfy", onBadKey),
-  );
-  return { enabled: top.enabled, minSeconds: top.minSeconds, ntfy };
-}
-
-/**
- * This is the ONLY path that reads the token from the profile; steady-state
- * reads never do.
- */
-export function readLegacyNtfyToken(cwd: string, projectTrusted = false): string | undefined {
-  const raw = readNotifyBlock(cwd, projectTrusted);
-  if (!isRecord(raw)) return undefined;
-  const ntfy = raw["ntfy"];
-  if (!isRecord(ntfy)) return undefined;
-  const token = ntfy["token"];
-  return typeof token === "string" && token !== "" ? token : undefined;
-}
-
-/**
- * Best-effort: an unwritable profile is swallowed, since the keyring copy
- * already wins on read, so the orphaned plaintext is harmless.
- */
-export function stripNtfyToken(cwd: string): void {
-  const name = activeProfile(cwd);
-  const profile = readProfile(name);
-  if (profile === undefined) return;
-  const record = profile as unknown as Record<string, unknown>;
-  const notify = record["notify"];
-  if (!isRecord(notify)) return;
-  const ntfy = notify["ntfy"];
-  if (!isRecord(ntfy) || !("token" in ntfy)) return;
-  const nextNtfy: Record<string, unknown> = { ...ntfy };
-  delete nextNtfy["token"];
-  const next = { ...record, notify: { ...notify, ntfy: nextNtfy } } as unknown as Profile;
-  try {
-    writeProfile(next);
-  } catch {
-    // Profile unwritable (permissions, a race with a live edit); the token is
-    // already in the keyring and wins on read, so the leftover plaintext is inert.
-    // A notification must never error the turn.
-  }
+  const config = readExtConfig(raw, NOTIFY_COERCERS, NOTIFY_DEFAULTS, extOpts("notify", onBadKey));
+  return { enabled: config.enabled, minSeconds: config.minSeconds };
 }

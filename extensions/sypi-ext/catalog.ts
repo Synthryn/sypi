@@ -277,7 +277,7 @@ export function unshippedSourceRefusal(source: string): string | undefined {
   else if (source.startsWith("npm:")) name = source.slice(4).split("@", 1)[0];
   else if (!isRemoteSource(source)) name = localPackageName(resolve(source));
   return name !== undefined && UNSHIPPED_NAMES.has(name)
-    ? `${name} is not shipped because it requires a user-supplied third-party credential`
+    ? `${name} is not shipped in this build`
     : undefined;
 }
 
