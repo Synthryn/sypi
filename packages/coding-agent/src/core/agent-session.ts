@@ -131,6 +131,7 @@ import {
 	normalizeToolResultText,
 	readToolResultLimits,
 	toolResultTruncationNote,
+	ToolResultReadCache,
 	ToolResultStateStore,
 	type ToolResultLedgerEntry,
 	type ToolResultSessionLedger,
@@ -401,6 +402,7 @@ export class AgentSession {
 	private _applyPatchInstalledToolNames?: readonly string[];
 	private _toolResultStateStore: ToolResultStateStore;
 	private _toolResultLedger: ToolResultSessionLedger = createToolResultSessionLedger();
+	private _toolResultReadCache = new ToolResultReadCache();
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -577,6 +579,7 @@ export class AgentSession {
 			};
 			const finalResult = this._applyFinalToolResultPolicy({
 				toolName: toolCall.name,
+				toolInput: args as Record<string, unknown>,
 				content: extensionResult.content,
 				details: extensionResult.details,
 				isError: extensionResult.isError ?? isError,
@@ -596,6 +599,7 @@ export class AgentSession {
 
 	private _applyFinalToolResultPolicy(input: {
 		toolName: string;
+		toolInput: Readonly<Record<string, unknown>>;
 		content: readonly (TextContent | ImageContent)[];
 		details: unknown;
 		isError: boolean;
@@ -624,18 +628,30 @@ export class AgentSession {
 		})();
 		let textBounded = false;
 		let textNormalized = false;
+		let readCacheChanged = false;
 		const content = policyContent.map((item): TextContent | ImageContent => {
 			if (item.type !== "text") return item;
 			const original = item.text;
 			const normalized = normalizeToolResultText(original, input.isError);
 			if (normalized !== original) textNormalized = true;
+			const cached =
+				receivedText === undefined
+					? undefined
+					: this._toolResultReadCache.apply({
+							toolName: input.toolName,
+							isError: input.isError,
+							text: normalized,
+							input: input.toolInput,
+						});
+			if (cached !== undefined) readCacheChanged = true;
+			const policyText = cached ?? normalized;
 			let spillPath: string | undefined;
-			const bounded = boundToolResultText(normalized, limits.hardResultBytes, (removedBytes) => {
-				spillPath ??= this._toolResultStateStore.write(normalized);
+			const bounded = boundToolResultText(policyText, limits.hardResultBytes, (removedBytes) => {
+				spillPath ??= this._toolResultStateStore.write(policyText);
 				const recovery = spillPath === undefined ? "re-run with narrower output" : `full output: ${spillPath}`;
 				return `\n[sypi: ${removedBytes} bytes elided; ${recovery}]\n`;
 			});
-			if (!bounded.bounded) return normalized === original ? item : { ...item, text: normalized };
+			if (!bounded.bounded) return policyText === original ? item : { ...item, text: policyText };
 			textBounded = true;
 			return { ...item, text: bounded.text };
 		});
@@ -657,7 +673,7 @@ export class AgentSession {
 		return {
 			content,
 			details: boundedDetails.details,
-			changed: condensationChanged || textNormalized || textBounded || boundedDetails.bounded,
+			changed: condensationChanged || readCacheChanged || textNormalized || textBounded || boundedDetails.bounded,
 		};
 	}
 
@@ -1011,6 +1027,7 @@ export class AgentSession {
 		);
 		this._disconnectFromAgent();
 		this._eventListeners = [];
+		this._toolResultReadCache.clear();
 		cleanupSessionResources(this.sessionId);
 	}
 

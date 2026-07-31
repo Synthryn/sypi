@@ -9,7 +9,6 @@ import { ansiStrip } from "./ansi.ts";
 import { DEFAULT_TOOLRESULT_CONFIG, type ToolresultConfig } from "./config.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
-import { readCache } from "./readcache.ts";
 import { hasTruncationNote } from "./spill.ts";
 import { estimateTokens } from "./tokenizer.ts";
 
@@ -20,9 +19,8 @@ export interface TransformState {
   /** Heuristic token size of `text` (preflight), recomputed per transform. */
   readonly tokens: number;
   /**
-   * The originating tool call's input (e.g. `read`'s `{ path }`). Carried so a
-   * transform can key on it: read-cache needs the path. Frozen at pass start;
-   * a transform must not mutate it.
+   * The originating tool call's input. Frozen at pass start; a transform must
+   * not mutate it.
    */
   readonly input: Readonly<Record<string, unknown>>;
   /** The profile-resolved thresholds; transforms read these, never constants. */
@@ -64,15 +62,15 @@ export interface CondenseOutcome {
 
 /**
  * The default transform order. ANSI/noise scrub runs first so downstream
- * line-counting sees clean text, then the empty-output sentinel, then
- * `readCache` (collapses an unchanged re-read to a stub). The tool-specific
- * condensers each fire on their own tool and shape, so `oversizedDump` (the
- * blunt head+tail catch-all) only sees what nothing more precise claimed.
+ * line-counting sees clean text, then the empty-output sentinel. Unchanged-read
+ * caching is session-owned package policy and runs after this extension. The
+ * tool-specific condensers each fire on their own tool and shape, so
+ * `oversizedDump` (the blunt head+tail catch-all) only sees what nothing more
+ * precise claimed.
  */
 export const DEFAULT_TRANSFORMS: readonly Transform[] = [
   ansiStrip,
   emptySentinel,
-  readCache,
   searchCondense,
   mcpTrim,
   mysqlCondense,
@@ -83,8 +81,7 @@ export const DEFAULT_TRANSFORMS: readonly Transform[] = [
 
 /**
  * Run `transforms` over `input`, threading the text. No disk, no clock; the only
- * state is read-cache's in-memory per-session path→hash ledger (arrival-ordered,
- * each result condensed exactly once), so the rewrite stays prompt-cache-safe.
+ * state is absent, so the rewrite stays prompt-cache-safe.
  */
 export function condense(
   input: CondenseInput,

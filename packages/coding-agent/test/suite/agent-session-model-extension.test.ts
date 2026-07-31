@@ -301,6 +301,59 @@ describe("AgentSession model and extension characterization", () => {
 		expect(text).toBe("finished");
 	});
 
+	it("caches unchanged reads per session after extension result handlers", async () => {
+		const content = "alpha\nbeta\ngamma\n";
+		const readTool: AgentTool = {
+			name: "read",
+			label: "Read",
+			description: "Read one file",
+			parameters: Type.Object({ path: Type.String() }),
+			execute: async () => ({ content: [{ type: "text", text: "raw" }], details: undefined }),
+		};
+		const createReadHarness = async (): Promise<Harness> =>
+			createHarness({
+				tools: [readTool],
+				extensionFactories: [
+					(pi) => {
+						pi.on("tool_result", () => ({ content: [{ type: "text", text: content }] }));
+					},
+				],
+			});
+		const resultTexts = (harness: Harness): string[] =>
+			harness.session.messages
+				.filter((message) => message.role === "toolResult")
+				.map((message) =>
+					message.role === "toolResult"
+						? message.content
+								.filter((part): part is { type: "text"; text: string } => part.type === "text")
+								.map((part) => part.text)
+								.join("\n")
+						: "",
+				);
+
+		const first = await createReadHarness();
+		harnesses.push(first);
+		first.setResponses([
+			fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		await first.session.prompt("read twice");
+		expect(resultTexts(first)).toEqual([
+			content,
+			"(read: notes.txt unchanged since an earlier read this session - reuse that content, or read a line range for a fresh copy)",
+		]);
+
+		const second = await createReadHarness();
+		harnesses.push(second);
+		second.setResponses([
+			fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		await second.session.prompt("read once");
+		expect(resultTexts(second)).toEqual([content]);
+	});
+
 	it("condenses an extension-produced grep result in the final core seam", async () => {
 		const original = Array.from({ length: 300 }, (_unused, index) => `src/file.ts:${index}:match`).join(
 			"\n",

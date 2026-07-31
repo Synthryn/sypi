@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { shouldRunFirstTimeSetup } from "../src/cli/startup-ui.ts";
+import { persistFirstTimeSetup, shouldRunFirstTimeSetup } from "../src/cli/startup-ui.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
@@ -123,7 +123,7 @@ describe("first-run completion settings", () => {
 		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
 		const manager = SettingsManager.create(projectDir, agentDir);
 
-		manager.completeFirstRun("dark", false, 123);
+		persistFirstTimeSetup(manager, { theme: "dark", shareAnalytics: false }, () => 123);
 		await manager.flush();
 
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({

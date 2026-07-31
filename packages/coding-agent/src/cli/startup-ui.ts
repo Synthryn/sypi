@@ -173,8 +173,7 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 			}
 			settled = true;
 			if (result) {
-				settingsManager.setTheme(result.theme);
-				settingsManager.setEnableAnalytics(result.shareAnalytics);
+				persistFirstTimeSetup(settingsManager, result);
 				await settingsManager.flush();
 			}
 			await clearStartupTui(ui);
@@ -202,6 +201,14 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 
 		void showSetup();
 	});
+}
+
+export function persistFirstTimeSetup(
+	settingsManager: SettingsManager,
+	result: FirstTimeSetupResult,
+	now: () => number = Date.now,
+): void {
+	settingsManager.completeFirstRun(result.theme, result.shareAnalytics, now());
 }
 
 export async function showStartupInput(

@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ToolResultReadCache } from "../../packages/coding-agent/src/core/tool-results.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import { hasControl, stripControl } from "./ansi.ts";
@@ -20,7 +21,6 @@ import {
 } from "./config.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { EMPTY_SENTINEL, emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
-import { readCache, resetReadLedger } from "./readcache.ts";
 import { condense } from "./registry.ts";
 import type { TransformState } from "./registry.ts";
 import {
@@ -286,7 +286,6 @@ describe("condense pass", () => {
   });
 
   it("leaves a large read alone: reads rely on Pi's native ranged read", () => {
-    resetReadLedger();
     const src = tsFile(30, 18);
     const outcome = condense({
       toolName: "read",
@@ -434,7 +433,6 @@ describe("tool_result hook", () => {
   });
 
   it("passes a large read through untouched, no skeleton and no truncation", async () => {
-    resetReadLedger();
     const h = createHarness();
     await h.load(toolresult);
     const original = tsFile(30, 18);
@@ -448,34 +446,38 @@ describe("tool_result hook", () => {
   });
 });
 
-describe("read-cache transform", () => {
+describe("read-cache compatibility", () => {
   it("stubs an unchanged re-read and re-expands a changed file", () => {
-    resetReadLedger();
+    const readCache = new ToolResultReadCache();
     const content = "alpha\nbeta\ngamma\n";
-    const read = (text: string): TransformState =>
-      makeState(text, { toolName: "read", input: { path: "f.ts" } });
-    expect(readCache.run(read(content))).toBeUndefined(); // first sighting → pass through
-    const stub = readCache.run(read(content)); // identical re-read → stub
-    // Not lossy: the earlier read is in context and the file is still on disk.
-    expect(stub?.lossy).toBe(false);
-    expect(stub?.text).toContain("unchanged since an earlier read");
-    expect(stub?.text).toContain("read a line range for a fresh copy");
+    const path = "f.ts";
+    const read = (text: string) => ({
+      toolName: "read",
+      isError: false,
+      text,
+      input: { path },
+    });
+    expect(readCache.apply(read(content))).toBeUndefined();
+    const stub = readCache.apply(read(content));
+    expect(stub).toContain("unchanged since an earlier read");
+    expect(stub).toContain("read a line range for a fresh copy");
     const changed = `${content}delta\n`;
-    expect(readCache.run(read(changed))).toBeUndefined(); // changed → re-expand
-    expect(readCache.run(read(changed))?.text).toContain("unchanged"); // now itself cached
+    expect(readCache.apply(read(changed))).toBeUndefined();
+    expect(readCache.apply(read(changed))).toContain("unchanged");
   });
 
   it("does not fire without a path, on an error read, or on a non-read tool", () => {
-    resetReadLedger();
-    expect(readCache.match(makeState("x", { toolName: "read" }))).toBe(false);
+    const readCache = new ToolResultReadCache();
+    expect(readCache.matches(makeState("x", { toolName: "read" }))).toBe(false);
     expect(
-      readCache.match(makeState("x", { toolName: "read", isError: true, input: { path: "f" } })),
+      readCache.matches(makeState("x", { toolName: "read", isError: true, input: { path: "f" } })),
     ).toBe(false);
-    expect(readCache.match(makeState("x", { toolName: "bash", input: { path: "f" } }))).toBe(false);
+    expect(readCache.matches(makeState("x", { toolName: "bash", input: { path: "f" } }))).toBe(
+      false,
+    );
   });
 
-  it("collapses an unchanged re-read through the hook without a truncation note", async () => {
-    resetReadLedger();
+  it("leaves unchanged-read caching to the package final seam", async () => {
     const h = createHarness();
     await h.load(toolresult);
     const content = "note one\nnote two\nnote three\n";
@@ -490,7 +492,7 @@ describe("read-cache transform", () => {
       text: content,
       input: { path: "notes.txt" },
     });
-    expect(second).toContain("unchanged since an earlier read");
+    expect(second).toBe(content);
     expect(second).not.toContain("[sypi:");
     const changed = `${content}note four\n`;
     const third = await runResult(h, {
@@ -498,7 +500,7 @@ describe("read-cache transform", () => {
       text: changed,
       input: { path: "notes.txt" },
     });
-    expect(third).toBe(changed); // changed file re-expands in full
+    expect(third).toBe(changed);
   });
 });
 
