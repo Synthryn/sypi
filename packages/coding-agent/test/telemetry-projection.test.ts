@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createTelemetryProjector,
   projectTelemetryStack,
@@ -136,6 +136,35 @@ describe("telemetry projection", () => {
         commands: [],
       }),
     ).toThrow("telemetry feature allowlist contains an invalid name");
+  });
+
+  it("rejects endpoint and key configuration without creating transport", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      expect(() =>
+        createTelemetryProjector({
+          errors: [],
+          features: [],
+          tools: [],
+          commands: [],
+          endpoint: "https://telemetry.example.invalid/ingest",
+        }),
+      ).toThrow("telemetry projection configuration is invalid");
+      expect(() =>
+        createTelemetryProjector({
+          errors: [],
+          features: [],
+          tools: [],
+          commands: [],
+          key: "product-owned-only",
+        }),
+      ).toThrow("telemetry projection configuration is invalid");
+
+      projector().project({ kind: "feature", name: "profiles", count: 1 });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("does not treat the stack message line as a frame", () => {

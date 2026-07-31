@@ -10,6 +10,16 @@ const MAX_STACK_FRAMES = 8;
 const MAX_STACK_SEGMENTS = 6;
 const MAX_SOURCE_PATH_CHARS = 160;
 
+const TelemetryProjectionAllowlistSchema = Type.Object(
+  {
+    errors: Type.Array(Type.String()),
+    features: Type.Array(Type.String()),
+    tools: Type.Array(Type.String()),
+    commands: Type.Array(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
 const ErrorSignalSchema = Type.Object(
   {
     kind: Type.Literal("error"),
@@ -80,6 +90,10 @@ function approvedSet(label: string, entries: readonly string[]): ReadonlySet<str
   return approved;
 }
 
+function isTelemetryProjectionAllowlist(value: unknown): value is TelemetryProjectionAllowlist {
+  return Check(TelemetryProjectionAllowlistSchema, value);
+}
+
 function sourcePath(raw: string): string | undefined {
   let file = raw;
   if (raw.startsWith("file://")) {
@@ -142,8 +156,11 @@ function frozenProjection(projection: TelemetryProjection): TelemetryProjection 
 }
 
 export function createTelemetryProjector(
-  allowlist: TelemetryProjectionAllowlist,
+  allowlist: unknown,
 ): TelemetryProjector {
+  if (!isTelemetryProjectionAllowlist(allowlist)) {
+    throw new TypeError("telemetry projection configuration is invalid");
+  }
   const approved = {
     error: approvedSet("error", allowlist.errors),
     feature: approvedSet("feature", allowlist.features),
