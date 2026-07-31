@@ -184,6 +184,36 @@ describe("the roster describes code that exists", () => {
   });
 });
 
+describe("core authority gates", () => {
+  it("keeps loop-guard correctness separate from project-write consent", () => {
+    expect(
+      ENFORCEMENT_GATES.filter((gate) => gate.domain === "core").map((gate) => [
+        gate.id,
+        gate.source,
+        gate.gateClass,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          "authority-loopguard.budget-cap",
+          "packages/coding-agent/src/core/loop-guard.ts",
+          "correctness",
+        ],
+        [
+          "authority-loopguard.repeat-cycle",
+          "packages/coding-agent/src/core/loop-guard.ts",
+          "correctness",
+        ],
+        [
+          "project-write.authorization",
+          "packages/coding-agent/src/core/project-write-authority.ts",
+          "security",
+        ],
+      ]),
+    );
+  });
+});
+
 describe("class contracts are read from the table, not restated per gate", () => {
   it("keeps security non-degrading and replayed — the property every approval depends on", () => {
     expect(GATE_CLASS_CONTRACT.security.retryStable).toBe(true);
