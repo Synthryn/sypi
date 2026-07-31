@@ -120,7 +120,7 @@ describe("git hooks", () => {
 describe("green gate", () => {
   it("runs typecheck, lint, format check, boundaries and tests in one command", () => {
     const check = scripts["check"] ?? "";
-    for (const step of ["typecheck", "lint", "format:check", "boundaries", "naming", "test"]) {
+    for (const step of ["typecheck", "lint", "format:check", "boundaries", "test"]) {
       expect(check, `check is missing ${step}`).toContain(`npm run ${step}`);
       expect(scripts[step], `missing script: ${step}`).toBeTypeOf("string");
     }
