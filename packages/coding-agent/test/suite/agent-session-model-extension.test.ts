@@ -527,6 +527,51 @@ describe("AgentSession model and extension characterization", () => {
 		expect(result?.details).toEqual({ retained: true });
 	});
 
+	it("condenses only mcp call results in the zero-extension final seam", async () => {
+		const original = JSON.stringify({
+			$schema: "https://example.test/schema",
+			_meta: { trace: "x".repeat(500) },
+			items: Array.from({ length: 12 }, (_unused, id) => ({ id, blob: "z".repeat(100) })),
+		});
+		const mcpTool: AgentTool = {
+			name: "mcp",
+			label: "MCP",
+			description: "Call an MCP server",
+			parameters: Type.Object({ op: Type.String() }),
+			execute: async (_toolCallId, params) => ({
+				content: [{ type: "text", text: original }],
+				details: { op: typeof params === "object" && params !== null ? params.op : undefined },
+			}),
+		};
+		const harness = await createHarness({ tools: [mcpTool] });
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("mcp", { op: "call" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("mcp", { op: "schema" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall("mcp", { op: "list" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("mcp operations");
+
+		const results = harness.session.messages.filter((message) => message.role === "toolResult");
+		const resultText = (index: number): string | undefined => {
+			const result = results[index];
+			return result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		};
+		expect(resultText(0)).not.toContain("trace");
+		expect(resultText(0)).toContain("MCP result trimmed to signal-bearing fields");
+		expect(resultText(1)).toBe(original);
+		expect(resultText(2)).toBe(original);
+		expect(results.map((result) => result.details)).toEqual([
+			{ op: "call" },
+			{ op: "schema" },
+			{ op: "list" },
+		]);
+	});
+
 	it("allows extension context handlers to modify messages before the LLM call", async () => {
 		const harness = await createHarness({
 			extensionFactories: [

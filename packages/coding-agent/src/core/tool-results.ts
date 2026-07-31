@@ -283,6 +283,99 @@ export function condenseMysqlToolResult(
 	};
 }
 
+interface McpPruneResult {
+	readonly value: unknown;
+	readonly dropped: boolean;
+}
+
+const MCP_DROP_KEYS = new Set(["_meta", "annotations", "$schema", "jsonrpc"]);
+const MCP_MAX_STRING_LENGTH = 400;
+const MCP_MAX_ARRAY_ITEMS = 10;
+
+function pruneMcpValue(value: unknown): McpPruneResult {
+	if (typeof value === "string") {
+		if (value.length <= MCP_MAX_STRING_LENGTH) return { value, dropped: false };
+		const kept = value.slice(0, MCP_MAX_STRING_LENGTH);
+		return {
+			value: `${kept}… (${value.length - MCP_MAX_STRING_LENGTH} chars elided)`,
+			dropped: true,
+		};
+	}
+	if (Array.isArray(value)) {
+		let dropped = false;
+		const items = value.slice(0, MCP_MAX_ARRAY_ITEMS).map((item) => {
+			const pruned = pruneMcpValue(item);
+			if (pruned.dropped) dropped = true;
+			return pruned.value;
+		});
+		if (value.length > MCP_MAX_ARRAY_ITEMS) {
+			items.push(`… ${value.length - MCP_MAX_ARRAY_ITEMS} more items elided`);
+			dropped = true;
+		}
+		return { value: items, dropped };
+	}
+	if (typeof value !== "object" || value === null) return { value, dropped: false };
+	let dropped = false;
+	const record: Record<string, unknown> = {};
+	for (const [key, child] of Object.entries(value)) {
+		if (MCP_DROP_KEYS.has(key)) {
+			dropped = true;
+			continue;
+		}
+		const pruned = pruneMcpValue(child);
+		if (pruned.dropped) dropped = true;
+		record[key] = pruned.value;
+	}
+	return { value: record, dropped };
+}
+
+/** Trim verbose MCP JSON or collapse a long plain-text MCP result. */
+export function condenseMcpToolResult(
+	toolName: string,
+	text: string,
+	limits: ToolResultLimits,
+): ToolResultCondensation | undefined {
+	if (!/^mcp(?:$|[_-])/i.test(toolName) || estimateToolResultTokens(text) <= limits.condenserMinTokens) {
+		return undefined;
+	}
+	const head = text.trimStart()[0];
+	if (head === "{" || head === "[") {
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(text);
+		} catch {
+			parsed = undefined;
+		}
+		if (parsed !== undefined) {
+			const pruned = pruneMcpValue(parsed);
+			if (pruned.dropped) {
+				const condensed = JSON.stringify(pruned.value, null, 2);
+				if (condensed.length < text.length) {
+					return {
+						text: condensed,
+						lossy: true,
+						notes: ["MCP result trimmed to signal-bearing fields"],
+					};
+				}
+			}
+		}
+	}
+	const lines = text.split("\n");
+	if (lines.length <= limits.mcpHeadLines + limits.mcpTailLines + 5) return undefined;
+	const elided = lines.length - limits.mcpHeadLines - limits.mcpTailLines;
+	const condensed = [
+		...lines.slice(0, limits.mcpHeadLines),
+		`… ${elided} lines elided …`,
+		...lines.slice(lines.length - limits.mcpTailLines),
+	].join("\n");
+	if (condensed.length >= text.length) return undefined;
+	return {
+		text: condensed,
+		lossy: true,
+		notes: [`${elided} of ${lines.length} MCP output lines elided`],
+	};
+}
+
 const OPENAPI_METHODS = new Set(["get", "put", "post", "delete", "patch", "head", "options", "trace"]);
 
 /** Reduce an oversized OpenAPI document to the endpoint names it exposes. */

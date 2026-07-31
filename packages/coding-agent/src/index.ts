@@ -126,6 +126,7 @@ export { sanitizeToolPairs } from "./core/tool-pairs.ts";
 export {
 	boundToolResultDetails,
 	boundToolResultText,
+	condenseMcpToolResult,
 	CORE_TOOL_RESULT_POLICY_ACTIVE,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,

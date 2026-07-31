@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	boundToolResultText,
 	boundToolResultDetails,
+	condenseMcpToolResult,
 	condenseOversizedToolResult,
 	condenseToolResult,
 	condenseWebToolResult,
@@ -169,6 +170,33 @@ describe("tool-result condensation", () => {
 		expect(result?.text).toContain('"rowCount": 30');
 		expect(result?.text).toContain('"_elided": "28 of 30 rows elided"');
 		expect(result?.notes).toEqual(["mysql result trimmed to first 2 of 30 rows"]);
+	});
+
+	it("prunes MCP envelope noise and oversized JSON leaves", () => {
+		const text = JSON.stringify({
+			_meta: { trace: "x".repeat(500) },
+			items: Array.from({ length: 40 }, (_unused, id) => ({ id, blob: "z".repeat(600) })),
+		});
+		const result = condenseMcpToolResult("mcp", text, {
+			...DEFAULT_TOOL_RESULT_LIMITS,
+			condenserMinTokens: 1,
+		});
+		expect(result).toMatchObject({ lossy: true });
+		expect(result?.text).not.toContain("trace");
+		expect(result?.text).toContain("chars elided");
+		expect(result?.text).toContain("more items elided");
+		expect(result?.notes).toEqual(["MCP result trimmed to signal-bearing fields"]);
+	});
+
+	it("collapses long MCP text while declining small and non-MCP results", () => {
+		const text = Array.from({ length: 120 }, (_unused, index) => `line ${index}`).join("\n");
+		const limits = { ...DEFAULT_TOOL_RESULT_LIMITS, condenserMinTokens: 1 };
+		const result = condenseMcpToolResult("mcp__filesystem__list", text, limits);
+		expect(result?.text).toContain("line 0");
+		expect(result?.text).toContain("line 119");
+		expect(result?.notes).toEqual(["90 of 120 MCP output lines elided"]);
+		expect(condenseMcpToolResult("mcp", "small", limits)).toBeUndefined();
+		expect(condenseMcpToolResult("bash", text, limits)).toBeUndefined();
 	});
 
 	it("reduces an oversized OpenAPI result to its endpoint list", () => {

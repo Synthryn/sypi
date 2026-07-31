@@ -6,7 +6,8 @@
  * instead. All rules are pure string→string and decline unless they actually
  * shrink the result.
  */
-import type { Transform, TransformResult, TransformState } from "./registry.ts";
+import { condenseMcpToolResult } from "@synthryn/sypi-coding-agent";
+import type { Transform, TransformResult } from "./registry.ts";
 
 function isMcpTool(name: string): boolean {
   return /^mcp[_-]/i.test(name);
@@ -82,13 +83,6 @@ function pruneValue(value: unknown, opts: PruneOpts): PruneResult {
   return { value, dropped: false };
 }
 
-/** MCP prune: cap oversized leaves + drop protocol/envelope-noise keys. */
-const MCP_OPTS: PruneOpts = {
-  maxStringLen: 400,
-  maxArrayItems: 10,
-  dropKeys: new Set(["_meta", "annotations", "$schema", "jsonrpc"]),
-};
-
 /** Generic JSON prune for non-spec swagger payloads. */
 const JSON_OPTS: PruneOpts = {
   maxStringLen: 400,
@@ -109,25 +103,6 @@ function emitPruned(
   return { text, lossy: true, note };
 }
 
-/**
- * Non-JSON MCP text → head + tail with the middle elided: the generic fallback
- * for any MCP tool whose output isn't JSON, since otherwise a big plain-text
- * listing could escape every condenser. Declines when it wouldn't shrink.
- */
-function collapseMcpText(state: TransformState): TransformResult | undefined {
-  const { mcpHeadLines, mcpTailLines } = state.limits;
-  const lines = state.text.split("\n");
-  if (lines.length <= mcpHeadLines + mcpTailLines + 5) return undefined;
-  const elided = lines.length - mcpHeadLines - mcpTailLines;
-  const text = [
-    ...lines.slice(0, mcpHeadLines),
-    `… ${elided} lines elided …`,
-    ...lines.slice(lines.length - mcpTailLines),
-  ].join("\n");
-  if (text.length >= state.text.length) return undefined;
-  return { text, lossy: true, note: `${elided} of ${lines.length} MCP output lines elided` };
-}
-
 /** Verbose MCP JSON → signal-bearing fields; non-JSON MCP text → head + tail.
  * Lossy → hook appends the truncation note. */
 export const mcpTrim: Transform = {
@@ -135,19 +110,9 @@ export const mcpTrim: Transform = {
   match: (state: TransformState): boolean =>
     isMcpTool(state.toolName) && state.tokens > state.limits.condenserMinTokens,
   run: (state): TransformResult | undefined => {
-    if (looksJson(state.text)) {
-      const parsed = tryParseJson(state.text);
-      if (parsed !== undefined) {
-        return emitPruned(
-          parsed,
-          MCP_OPTS,
-          state.text,
-          "MCP result trimmed to signal-bearing fields",
-        );
-      }
-      // JSON-looking but unparseable → treat as text and fall through.
-    }
-    return collapseMcpText(state);
+    const result = condenseMcpToolResult(state.toolName, state.text, state.limits);
+    if (result === undefined) return undefined;
+    return { text: result.text, lossy: result.lossy, note: result.notes[0] };
   },
 };
 

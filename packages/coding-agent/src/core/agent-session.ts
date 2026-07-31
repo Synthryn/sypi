@@ -126,6 +126,7 @@ import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 import {
 	boundToolResultDetails,
 	boundToolResultText,
+	condenseMcpToolResult,
 	condenseOversizedToolResult,
 	condenseToolResult,
 	condenseWebToolResult,
@@ -639,6 +640,9 @@ export class AgentSession {
 			condensationText === undefined
 				? undefined
 				: condenseToolResult(input.toolName, condensationText, input.isError, limits) ??
+					(input.toolName === "mcp" && input.toolInput["op"] === "call"
+						? condenseMcpToolResult(input.toolName, condensationText, limits)
+						: undefined) ??
 					condenseMysqlToolResult(input.toolName, condensationText, limits) ??
 					condenseSwaggerToolResult(input.toolName, condensationText, limits) ??
 					condenseWebToolResult(input.toolName, condensationText, limits) ??
