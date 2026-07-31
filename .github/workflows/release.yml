@@ -117,9 +117,51 @@ jobs:
             packages/coding-agent/dist/checksums.txt
             packages/coding-agent/dist/sypi.rb
 
+  smoke:
+    name: smoke ${{ matrix.asset }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # This is release-only evidence: every publishable macOS and Windows
+      # binary is downloaded as an artifact, served by its platform installer,
+      # and executed from the installer's isolated destination. It does not add
+      # platform cost to pull requests or ordinary branch pushes.
+      matrix:
+        include:
+          - os: macos-13
+            asset: sypi-darwin-x64
+            test: test/install-script.test.ts
+          - os: macos-latest
+            asset: sypi-darwin-arm64
+            test: test/install-script.test.ts
+          - os: windows-latest
+            asset: sypi-win32-x64.exe
+            test: test/install-powershell.test.ts
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: artifacts
+      - run: npx vitest run ${{ matrix.test }}
+        env:
+          SYPI_RELEASE_SMOKE: "1"
+          SYPI_RELEASE_BINARY: artifacts/${{ matrix.asset }}
+
   publish:
     name: publish the release
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

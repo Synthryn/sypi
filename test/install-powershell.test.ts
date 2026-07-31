@@ -12,6 +12,15 @@ const INSTALLER = join(dirname(fileURLToPath(import.meta.url)), "..", "install.p
 const ASSET = "sypi-win32-x64.exe";
 // Node reports `vN`; the extra tag prefix proves the installer strips exactly one leading `v`.
 const GOOD_VERSION = `v${process.version}`;
+const RELEASE_SMOKE = process.env["SYPI_RELEASE_SMOKE"] === "1";
+const PACKAGE_VERSION = (
+  JSON.parse(
+    readFileSync(join(dirname(INSTALLER), "packages", "coding-agent", "package.json"), "utf8"),
+  ) as { version: string }
+).version;
+const RELEASE_BINARY =
+  process.env["SYPI_RELEASE_BINARY"] ??
+  join(dirname(INSTALLER), "packages", "coding-agent", "dist", ASSET);
 
 function availablePowerShell(): string | undefined {
   if (process.platform !== "win32") return undefined;
@@ -115,6 +124,28 @@ afterAll(() => {
 });
 
 describe.skipIf(POWERSHELL === undefined)("install.ps1", () => {
+  it.runIf(RELEASE_SMOKE)("installs and executes the exact Windows release asset", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-release-"));
+    const version = `v${PACKAGE_VERSION}`;
+    const binary = readFileSync(RELEASE_BINARY);
+    const release = await startRelease(binary);
+    try {
+      const run = await install(release.url, clean, version);
+      expect(run.status).toBe(0);
+      const installed = join(clean, "sypi.exe");
+      expect(createHash("sha256").update(readFileSync(installed)).digest("hex")).toBe(
+        createHash("sha256").update(binary).digest("hex"),
+      );
+      const probe = spawnSync(installed, ["--version"], { encoding: "utf8", timeout: 60_000 });
+      expect(probe.status).toBe(0);
+      expect(probe.stdout.trim()).toBe(PACKAGE_VERSION);
+      expect(readdirSync(clean)).toEqual(["sypi.exe"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
   it("uses the x64 release when PowerShell is 32-bit on a 64-bit OS", async () => {
     const release = await startRelease(GOOD_BINARY);
     try {

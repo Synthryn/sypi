@@ -36,13 +36,15 @@ const PACKAGE_VERSION = (
     version: string;
   }
 ).version;
-const HOST_RELEASE_BINARY = join(
-  dirname(INSTALLER),
-  "packages",
-  "coding-agent",
-  "dist",
-  `sypi-${process.platform}-${process.arch}`,
-);
+const HOST_RELEASE_BINARY =
+  process.env["SYPI_RELEASE_BINARY"] ??
+  join(
+    dirname(INSTALLER),
+    "packages",
+    "coding-agent",
+    "dist",
+    `sypi-${process.platform}-${process.arch}`,
+  );
 
 /** A stand-in release binary with the expected version contract. */
 const FAKE_BINARY = "#!/bin/sh\necho 9.9.9\n";
