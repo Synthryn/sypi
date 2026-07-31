@@ -55,7 +55,6 @@
       "sypi-survey/index.ts",
       "sypi-tasks/index.ts",
       "sypi-theme/index.ts",
-      "sypi-tool-pair-guard/index.ts",
       "sypi-toolresult/index.ts",
       "sypi-tools/index.ts",
       "sypi-verify/index.ts"
