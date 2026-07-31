@@ -52,6 +52,22 @@ describe("sypi-hashline", () => {
     expect([...h.tools.keys()]).toEqual(["edit"]);
   });
 
+  it("edits through the session tool path", async () => {
+    await h.emit("session_start", {});
+    const anchors = await h.callTool("edit", { op: "anchors", path: "fixture.ts" });
+    const anchor = hashFromReceipt(anchors.content[0]?.text ?? "", "const a = 1;");
+
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor,
+      text: "const a = 42;",
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(readFileSync(file, "utf8")).toContain("const a = 42;");
+  });
+
   it("lists anchors as hash L# text", async () => {
     const result = await h.callTool("edit", { op: "anchors", path: "fixture.ts" });
     const text = result.content[0]?.text ?? "";
