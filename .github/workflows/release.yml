@@ -98,6 +98,9 @@ jobs:
       # probe verifies the exact native payload this artifact will carry.
       - run: npm run acceptance:natives
       - run: npm run build:binaries
+      - run: npm --prefix packages/coding-agent run test -- test/artifact/responsive-tui.test.ts
+        env:
+          SYPI_RELEASE_SMOKE: "1"
       - run: npx vitest run test/binary-smoke.test.ts test/install-script.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
