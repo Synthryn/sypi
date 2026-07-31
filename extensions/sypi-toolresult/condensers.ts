@@ -7,7 +7,7 @@
  * shrink the result.
  */
 import { condenseMcpToolResult } from "@synthryn/sypi-coding-agent";
-import type { Transform, TransformResult } from "./registry.ts";
+import type { Transform, TransformResult, TransformState } from "./registry.ts";
 
 function isMcpTool(name: string): boolean {
   return /^mcp[_-]/i.test(name);
@@ -112,7 +112,10 @@ export const mcpTrim: Transform = {
   run: (state): TransformResult | undefined => {
     const result = condenseMcpToolResult(state.toolName, state.text, state.limits);
     if (result === undefined) return undefined;
-    return { text: result.text, lossy: result.lossy, note: result.notes[0] };
+    const note = result.notes[0];
+    return note === undefined
+      ? { text: result.text, lossy: result.lossy }
+      : { text: result.text, lossy: result.lossy, note };
   },
 };
 
