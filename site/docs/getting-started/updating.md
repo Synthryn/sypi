@@ -1,13 +1,25 @@
 # Updating
 
+Update the source checkout, reinstall its locked dependencies, and rebuild the
+packages before starting a new session.
+
 ```bash
-git pull                          # or: git checkout <tag-or-commit>
-npm install
+git pull
+npm ci
 npm run build:packages
 ```
 
-There is no separate package to reconcile — the vendored core and every
-extension update together, in one clone.
+Review the incoming changes first if the checkout contains local work. Updating
+the checkout does not modify profiles, sessions, credentials, or optional
+package selections in your sypi state directory.
 
-Updating never touches your user config or profile edits (see
-[Config sync](installation.md#config-sync)) — only the repo's own code.
+For a repeatable build, use a specific commit instead of the branch tip:
+
+```bash
+git checkout <commit>
+npm ci
+npm run build:packages
+```
+
+See [Installation](installation.md) for the build prerequisites and state
+location.
