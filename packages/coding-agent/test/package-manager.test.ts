@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DefaultPackageManager, type ProgressEvent, type ResolvedResource } from "../src/core/package-manager.ts";
@@ -1244,6 +1244,51 @@ Content`,
 					"outside package install root",
 				);
 			}
+		});
+
+		it.skipIf(process.platform === "win32")("should refuse a symlinked checkout before git mutation", async () => {
+			const source = "git:github.com/user/repo@v2";
+			const targetDir = join(agentDir, "git", "github.com", "user", "repo");
+			const outside = join(tempDir, "outside-repo");
+			mkdirSync(dirname(targetDir), { recursive: true });
+			mkdirSync(outside, { recursive: true });
+			const sentinel = join(outside, "sentinel.txt");
+			writeFileSync(sentinel, "untouched\n");
+			symlinkSync(outside, targetDir, "dir");
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+			await expect(packageManager.install(source)).rejects.toThrow("outside package install root");
+			expect(runCommandSpy).not.toHaveBeenCalled();
+			expect(readFileSync(sentinel, "utf8")).toBe("untouched\n");
+		});
+
+		it.skipIf(process.platform === "win32")("should refuse a symlinked checkout ancestor before cloning", async () => {
+			const source = "git:github.com/user/repo";
+			const gitRoot = join(agentDir, "git");
+			const targetDir = join(gitRoot, "github.com", "user", "repo");
+			const outside = join(tempDir, "outside-git");
+			mkdirSync(gitRoot, { recursive: true });
+			mkdirSync(outside, { recursive: true });
+			symlinkSync(outside, join(gitRoot, "github.com"), "dir");
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+			await expect(packageManager.install(source)).rejects.toThrow("outside package install root");
+			expect(runCommandSpy).not.toHaveBeenCalled();
+			expect(existsSync(targetDir)).toBe(false);
+		});
+
+		it.skipIf(process.platform === "win32")("should refuse a symlinked npm root before materialization", async () => {
+			const npmRoot = join(agentDir, "npm");
+			const outside = join(tempDir, "outside-npm");
+			mkdirSync(outside, { recursive: true });
+			symlinkSync(outside, npmRoot, "dir");
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+			await expect(packageManager.install("npm:left-pad")).rejects.toThrow("outside package install root");
+			expect(runCommandSpy).not.toHaveBeenCalled();
 		});
 	});
 

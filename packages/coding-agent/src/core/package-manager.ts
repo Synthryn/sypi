@@ -32,7 +32,7 @@ function getEnv(): NodeJS.ProcessEnv {
 	}
 }
 
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { globSync } from "glob";
 import ignore from "ignore";
@@ -230,6 +230,43 @@ function toPosixPath(p: string): string {
 
 function getHomeDir(): string {
 	return process.env.HOME || homedir();
+}
+
+function canonicalizeExistingPath(path: string): string {
+	const resolvedPath = resolve(path);
+	const missingSegments: string[] = [];
+	let candidate = resolvedPath;
+	for (;;) {
+		try {
+			return resolve(realpathSync(candidate), ...missingSegments.reverse());
+		} catch (error) {
+			const code =
+				typeof error === "object" && error !== null && "code" in error
+					? (error as { readonly code?: unknown }).code
+					: undefined;
+			if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+			const parent = dirname(candidate);
+			if (parent === candidate) return resolvedPath;
+			missingSegments.push(basename(candidate));
+			candidate = parent;
+		}
+	}
+}
+
+function isContainedPath(root: string, target: string): boolean {
+	const pathFromRoot = relative(root, target);
+	return (
+		pathFromRoot === "" ||
+		(pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot))
+	);
+}
+
+function assertManagedPath(root: string, target: string): void {
+	const canonicalRoot = canonicalizeExistingPath(root);
+	const canonicalTarget = canonicalizeExistingPath(target);
+	if (!isContainedPath(canonicalRoot, canonicalTarget)) {
+		throw new Error(`Refusing to use path outside package install root: ${target}`);
+	}
 }
 
 export function getExtensionTempFolder(agentDir: string): string {
@@ -1897,12 +1934,14 @@ export class DefaultPackageManager implements PackageManager {
 
 	private async installNpm(source: NpmSource, scope: SourceScope, temporary: boolean): Promise<void> {
 		const installRoot = this.getNpmInstallRoot(scope, temporary);
+		this.assertManagedInstallPath(installRoot, scope, temporary);
 		this.ensureNpmProject(installRoot);
 		await this.runNpmCommand(this.getNpmInstallArgs([source.spec], installRoot));
 	}
 
 	private async uninstallNpm(source: NpmSource, scope: SourceScope): Promise<void> {
 		const installRoot = this.getNpmInstallRoot(scope, false);
+		this.assertManagedInstallPath(installRoot, scope);
 		if (!existsSync(installRoot)) {
 			return;
 		}
@@ -1920,6 +1959,7 @@ export class DefaultPackageManager implements PackageManager {
 
 	private async installGit(source: GitSource, scope: SourceScope): Promise<void> {
 		const targetDir = this.getGitInstallPath(source, scope);
+		this.assertManagedInstallPath(targetDir, scope);
 		if (existsSync(targetDir)) {
 			if (source.ref) {
 				await this.ensureGitRef(targetDir, ["fetch", "origin", source.ref], "FETCH_HEAD");
@@ -1953,6 +1993,7 @@ export class DefaultPackageManager implements PackageManager {
 
 	private async updateGit(source: GitSource, scope: SourceScope): Promise<void> {
 		const targetDir = this.getGitInstallPath(source, scope);
+		this.assertManagedInstallPath(targetDir, scope);
 		if (!existsSync(targetDir)) {
 			await this.installGit(source, scope);
 			return;
@@ -2010,6 +2051,7 @@ export class DefaultPackageManager implements PackageManager {
 
 	private async removeGit(source: GitSource, scope: SourceScope): Promise<void> {
 		const targetDir = this.getGitInstallPath(source, scope);
+		this.assertManagedInstallPath(targetDir, scope);
 		if (!existsSync(targetDir)) return;
 		rmSync(targetDir, { recursive: true, force: true });
 		this.pruneEmptyGitParents(targetDir, this.getGitInstallRoot(scope));
@@ -2069,6 +2111,15 @@ export class DefaultPackageManager implements PackageManager {
 			return join(this.cwd, CONFIG_DIR_NAME, "npm");
 		}
 		return join(this.agentDir, "npm");
+	}
+
+	private assertManagedInstallPath(path: string, scope: SourceScope, temporary = false): void {
+		const root = temporary
+			? getExtensionTempFolder(this.agentDir)
+			: scope === "project"
+				? join(this.cwd, CONFIG_DIR_NAME)
+				: this.agentDir;
+		assertManagedPath(root, path);
 	}
 
 	private getGlobalNpmRoot(): string {
