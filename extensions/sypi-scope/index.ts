@@ -35,6 +35,8 @@ export interface ScopeDeps {
   exists?: (absolutePath: string) => boolean;
   /** Current time in ms (rate limiter + night window). */
   now?: () => number;
+  /** Emit the transcript record before an advisory override may proceed. */
+  reportAdvisory?: (content: string) => void;
 }
 
 interface ToolCallEvent {
@@ -88,6 +90,16 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
   const allowedPaths = deps.allowedPaths ?? readAllowedPaths;
   const exists = deps.exists ?? existsSync;
   const now = deps.now ?? ((): number => Date.now());
+  const reportAdvisory =
+    deps.reportAdvisory ??
+    ((content: string): void => {
+      pi.sendMessage({
+        customType: SCOPE_GATE_TYPE,
+        content,
+        display: true,
+        details: undefined,
+      });
+    });
 
   // The read-before-edit known set: opened with `read`, or already-allowed edits.
   const known = new Set<string>();
@@ -187,12 +199,17 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
           acknowledged.set(fingerprint, reason);
           return { block: true, reason } satisfies BlockResult;
         }
-        pi.sendMessage({
-          customType: SCOPE_GATE_TYPE,
-          content: `scope gate: advisory override after one identical rejection — proceeding deliberately. ${priorReason}`,
-          display: true,
-          details: undefined,
-        });
+        try {
+          reportAdvisory(
+            `scope gate: advisory override after one identical rejection — proceeding deliberately. ${priorReason}`,
+          );
+        } catch {
+          return {
+            block: true,
+            reason:
+              "scope gate: advisory override was not recorded. Retry this exact change after the transcript is available.",
+          } satisfies BlockResult;
+        }
       }
     }
 

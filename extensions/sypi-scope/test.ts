@@ -172,6 +172,25 @@ describe("blast-radius gate", () => {
     expect(h.sentMessages).toHaveLength(0);
   });
 
+  it("fails closed until the advisory override is recorded", async () => {
+    let record = false;
+    const h = await load({
+      readConfig: () => cfg({ maxLines: 1 }),
+      reportAdvisory: () => {
+        if (!record) throw new Error("transcript unavailable");
+      },
+    });
+    const big = Array.from({ length: 2 }, (_, i) => `line ${i}`).join("\n");
+    expect((await write(h, "config/settings.ts", big))?.block).toBe(true);
+    const unavailable = await write(h, "config/settings.ts", big);
+    expect(unavailable?.block).toBe(true);
+    expect(unavailable?.reason).toBe(
+      "scope gate: advisory override was not recorded. Retry this exact change after the transcript is available.",
+    );
+    record = true;
+    expect(await write(h, "config/settings.ts", big)).toBeUndefined();
+  });
+
   it("gates a single large diff on the line budget", async () => {
     const h = await load({ readConfig: () => cfg({ maxLines: 150 }) });
     const big = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n");
