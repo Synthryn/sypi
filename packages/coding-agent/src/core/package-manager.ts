@@ -91,7 +91,27 @@ export interface ResolvedPaths {
 	themes: ResolvedResource[];
 }
 
-export type MissingSourceAction = "install" | "skip" | "error";
+export type ExternalRequirementKind = "external-account" | "api-key" | "token" | "password" | "system-tool";
+
+export interface ExternalRequirement {
+	readonly kind: ExternalRequirementKind;
+	readonly name: string;
+}
+
+export type RequirementDisclosure =
+	| { readonly status: "declared"; readonly requirements: readonly ExternalRequirement[] }
+	| { readonly status: "unknown" };
+
+export interface RequirementAcceptanceReceipt {
+	readonly source: string;
+	readonly accepted: true;
+	readonly disclosure: RequirementDisclosure;
+}
+
+export type MissingSourceAction =
+	| "skip"
+	| "error"
+	| { readonly action: "install"; readonly receipt: RequirementAcceptanceReceipt };
 
 export interface ProgressEvent {
 	type: "start" | "progress" | "complete" | "error";
@@ -1414,9 +1434,12 @@ export class DefaultPackageManager implements PackageManager {
 
 			const installMissing = async (): Promise<boolean> => {
 				if (isOfflineModeEnabled() || onMissing === undefined) return false;
-				const action = await onMissing(resolvedSource);
+				const action: unknown = await onMissing(resolvedSource);
 				if (action === "skip") return false;
 				if (action === "error") throw new Error(`Missing source: ${resolvedSource}`);
+				if (!this.isRequirementAcceptance(action, resolvedSource)) {
+					throw new Error(`Missing valid requirement acceptance for source: ${resolvedSource}`);
+				}
 				await this.installParsedSource(parsed, resolvedScope);
 				return true;
 			};
@@ -1447,6 +1470,37 @@ export class DefaultPackageManager implements PackageManager {
 				this.collectPackageResources(installedPath, accumulator, filter, metadata);
 			}
 		}
+	}
+
+	private isRequirementAcceptance(action: unknown, source: string): boolean {
+		if (typeof action !== "object" || action === null) return false;
+		const candidate = action as { readonly action?: unknown; readonly receipt?: unknown };
+		if (candidate.action !== "install" || typeof candidate.receipt !== "object" || candidate.receipt === null) {
+			return false;
+		}
+		const receipt = candidate.receipt as {
+			readonly source?: unknown;
+			readonly accepted?: unknown;
+			readonly disclosure?: unknown;
+		};
+		if (receipt.source !== source || receipt.accepted !== true) return false;
+		if (typeof receipt.disclosure !== "object" || receipt.disclosure === null) return false;
+		const disclosure = receipt.disclosure as { readonly status?: unknown; readonly requirements?: unknown };
+		if (disclosure.status === "unknown") return true;
+		if (disclosure.status !== "declared" || !Array.isArray(disclosure.requirements)) return false;
+		return disclosure.requirements.every((requirement: unknown) => {
+			if (typeof requirement !== "object" || requirement === null) return false;
+			const entry = requirement as { readonly kind?: unknown; readonly name?: unknown };
+			return (
+				(entry.kind === "external-account" ||
+					entry.kind === "api-key" ||
+					entry.kind === "token" ||
+					entry.kind === "password" ||
+					entry.kind === "system-tool") &&
+				typeof entry.name === "string" &&
+				entry.name.trim().length > 0
+			);
+		});
 	}
 
 	private findAutoloadDeltaBase(

@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DefaultPackageManager, type ProgressEvent, type ResolvedResource } from "../src/core/package-manager.ts";
+import {
+	DefaultPackageManager,
+	type MissingSourceAction,
+	type ProgressEvent,
+	type RequirementDisclosure,
+	type ResolvedResource,
+} from "../src/core/package-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 
 function normalizeForMatch(value: string): string {
@@ -51,6 +57,10 @@ interface PackageManagerInternals {
 		source: ReturnType<PackageManagerInternals["parseSource"]>,
 		scope: "user" | "project" | "temporary",
 	): Promise<void>;
+}
+
+function acceptRequirements(source: string, disclosure: RequirementDisclosure): MissingSourceAction {
+	return { action: "install", receipt: { source, accepted: true, disclosure } };
 }
 
 // Helper to check if a resource is enabled
@@ -576,18 +586,78 @@ Content`,
 			expect(installParsedSourceSpy).not.toHaveBeenCalled();
 		});
 
-		it("should materialize missing remote sources after explicit authorization", async () => {
+		it.each(["npm:remote-extension", "git:github.com/example/remote-extension"])(
+			"should materialize missing remote source %s after source-bound requirement acceptance",
+			async (source) => {
+				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+				const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+				const authorize = vi.fn<(requestedSource: string) => Promise<MissingSourceAction>>(async (requestedSource) =>
+					acceptRequirements(requestedSource, { status: "unknown" }),
+				);
+
+				await packageManager.resolveExtensionSources([source], {
+					temporary: true,
+					onMissing: authorize,
+				});
+
+				expect(authorize).toHaveBeenCalledWith(source);
+				expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+			},
+		);
+
+		it.each([
+			["raw install action", async () => "install"],
+			[
+				"receipt without explicit acceptance",
+				async (source: string) => ({
+					action: "install",
+					receipt: { source, accepted: false, disclosure: { status: "unknown" } },
+				}),
+			],
+			[
+				"receipt for another source",
+				async () => acceptRequirements("npm:another-extension", { status: "unknown" }),
+			],
+			[
+				"malformed declared requirements",
+				async (source: string) =>
+					acceptRequirements(source, {
+						status: "declared",
+						requirements: [{ kind: "system-tool", name: " " }],
+					}),
+			],
+		])("should refuse %s before remote materialization", async (_name, authorize) => {
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
 			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
-			const authorize = vi.fn(async () => "install" as const);
+			const onMissing = authorize as (source: string) => Promise<MissingSourceAction>;
 
-			await packageManager.resolveExtensionSources(["npm:remote-extension"], {
-				temporary: true,
-				onMissing: authorize,
-			});
+			await expect(
+				packageManager.resolveExtensionSources(["npm:remote-extension"], {
+					temporary: true,
+					onMissing,
+				}),
+			).rejects.toThrow("Missing valid requirement acceptance for source: npm:remote-extension");
+			expect(installParsedSourceSpy).not.toHaveBeenCalled();
+		});
 
-			expect(authorize).toHaveBeenCalledWith("npm:remote-extension");
-			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
+		it("should require source-bound acceptance for configured npm and git materialization", async () => {
+			settingsManager.setPackages(["npm:remote-extension", "git:github.com/example/remote-extension"]);
+			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
+			const authorize = vi.fn<(source: string) => Promise<MissingSourceAction>>(async (source) =>
+				acceptRequirements(source, {
+					status: "declared",
+					requirements: [{ kind: "system-tool", name: "git" }],
+				}),
+			);
+
+			await packageManager.resolve(authorize);
+
+			expect(authorize.mock.calls).toEqual([
+				["npm:remote-extension"],
+				["git:github.com/example/remote-extension"],
+			]);
+			expect(installParsedSourceSpy).toHaveBeenCalledTimes(2);
 		});
 
 		it("should resolve local paths", async () => {
@@ -1092,7 +1162,9 @@ Content`,
 					writeFileSync(join(packagePath, "extensions", "index.ts"), "export default function() {};");
 				});
 
-			const first = await packageManager.resolve(async () => "install");
+			const first = await packageManager.resolve(async (source) =>
+				acceptRequirements(source, { status: "unknown" }),
+			);
 			const second = await packageManager.resolve();
 
 			expect(first.extensions.some((r) => r.path === join(packagePath, "extensions", "index.ts") && r.enabled)).toBe(
@@ -1407,7 +1479,7 @@ Content`,
 				await expect(
 					packageManager.resolveExtensionSources(["npm:left-pad"], {
 						temporary: true,
-						onMissing: async () => "install",
+						onMissing: async (source) => acceptRequirements(source, { status: "unknown" }),
 					}),
 				).rejects.toThrow("outside package install root");
 				expect(runCommandSpy).not.toHaveBeenCalled();
@@ -2701,7 +2773,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
 			const installParsedSourceSpy = vi.spyOn(managerWithInternals, "installParsedSource").mockResolvedValue();
 
-			await packageManager.resolve(async () => "install");
+			await packageManager.resolve(async (source) => acceptRequirements(source, { status: "unknown" }));
 			expect(installParsedSourceSpy).toHaveBeenCalledTimes(1);
 		});
 
