@@ -128,8 +128,8 @@ export interface BashSecretPreparation {
 }
 
 /** Replace trusted dotenv values in shell output before it becomes model-visible. */
-export function redactBashOutput(text: string, environment: Readonly<Record<string, string>>): string {
-	const values = [...new Set(Object.values(environment).filter((value) => value !== ""))].toSorted(
+export function redactBashOutput(text: string, environment: Readonly<Record<string, string | undefined>>): string {
+	const values = [...new Set(Object.values(environment).filter((value): value is string => value !== undefined && value !== ""))].sort(
 		(a, b) => b.length - a.length,
 	);
 	let redacted = text;
