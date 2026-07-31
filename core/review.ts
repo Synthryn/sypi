@@ -144,10 +144,8 @@ export function buildReviewRequest(
   const ticketInstruction =
     ticket === undefined
       ? ""
-      : ` The author says this addresses Jira ticket ${ticket} — call the \`atlassian\` tool ` +
-        `(op:get_issue, key:${ticket}) to fetch its summary, description, and acceptance ` +
-        `criteria, then check whether the diff actually satisfies what the ticket asks for and ` +
-        `call out any gaps or scope mismatch.`;
+      : ` The author says this addresses ticket ${ticket}; use any available project context to ` +
+        `check whether the diff satisfies its acceptance criteria, and call out any gaps or scope mismatch.`;
   return (
     `Perform a focused code review of the diff below — it is what \`${compare}\` adds over ` +
     `\`${base}\` (three-dot / merge-base view).${ticketInstruction} Report correctness bugs, ` +

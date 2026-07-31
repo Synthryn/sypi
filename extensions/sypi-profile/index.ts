@@ -1454,7 +1454,6 @@ const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
     scope: { maxFiles: 3, maxLines: 80 },
     verify: { diagnosticsOnEdit: true },
     drift: { detourThreshold: 8 },
-    atlassian: { readOnly: true },
     statusline: { contextMeter: true, egress: true },
   },
   // A top-tier model: it plans well and holds a long context, so give it room

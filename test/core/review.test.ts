@@ -113,7 +113,7 @@ describe("preparing the request", () => {
     });
   });
 
-  it("carries the ticket cross-check instruction only when a ticket is given", async () => {
+  it("carries a generic ticket cross-check only when a ticket is given", async () => {
     const repo = reviewRepo();
     const plain = await prepareReview({ run, cwd: repo, base: "main", compare: "feature" });
     const ticketed = await prepareReview({
@@ -125,6 +125,7 @@ describe("preparing the request", () => {
     });
     expect(plain.kind === "ready" && plain.request).not.toContain("PROJ-123");
     expect(ticketed.kind === "ready" && ticketed.request).toContain("PROJ-123");
+    expect(ticketed.kind === "ready" && ticketed.request).not.toContain("atlassian");
   });
 });
 

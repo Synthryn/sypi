@@ -390,14 +390,6 @@ const PROFILE_FIELDS = {
       { description: "web access backends (sypi-web); by name, never credentials" },
     ),
   ),
-  atlassian: Type.Optional(
-    Type.Object(
-      {
-        readOnly: optBool("refuse writes (default on)"),
-      },
-      { description: "Atlassian access (sypi-atlassian)" },
-    ),
-  ),
   tracker: Type.Optional(
     Type.Object(
       {

@@ -151,7 +151,6 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "osc",
       "codegraph",
       "web",
-      "atlassian",
       "codeIntel",
       "debug",
       "anthropic",
@@ -160,6 +159,11 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "subagents",
     ];
     for (const block of blocks) expect(props).toHaveProperty(block);
+  });
+
+  it("does not make optional external-account settings part of core config", () => {
+    const props = (PROFILE_DOC_SCHEMA as { properties: Record<string, unknown> }).properties;
+    expect(props).not.toHaveProperty("atlassian");
   });
 
   it("declares every statusline pack key for editor autocomplete + typo hints", () => {
