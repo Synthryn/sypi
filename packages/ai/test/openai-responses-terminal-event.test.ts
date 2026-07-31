@@ -141,6 +141,22 @@ async function* createIncompleteEvents(): AsyncIterable<ResponseStreamEvent> {
 	} as ResponseStreamEvent;
 }
 
+async function* createCompletedEventsWithoutTotal(): AsyncIterable<ResponseStreamEvent> {
+	yield {
+		type: "response.completed",
+		sequence_number: 0,
+		response: {
+			id: "resp_completed_without_total",
+			status: "completed",
+			usage: {
+				input_tokens: 20,
+				output_tokens: 7,
+				input_tokens_details: { cached_tokens: 2, cache_write_tokens: 3 },
+			},
+		},
+	} as unknown as ResponseStreamEvent;
+}
+
 async function* createFailedEvents(): AsyncIterable<ResponseStreamEvent> {
 	yield {
 		type: "response.failed",
@@ -309,6 +325,22 @@ describe("OpenAI Responses terminal event handling", () => {
 			cacheRead: 5,
 			cacheWrite: 0,
 			totalTokens: 42,
+		});
+	});
+
+	it("falls back to reported components when total tokens are omitted", async () => {
+		const model = createModel();
+		const output = createOutput(model);
+		const stream = new AssistantMessageEventStream();
+
+		await processResponsesStream(createCompletedEventsWithoutTotal(), output, stream, model);
+
+		expect(output.usage).toMatchObject({
+			input: 15,
+			output: 7,
+			cacheRead: 2,
+			cacheWrite: 3,
+			totalTokens: 27,
 		});
 	});
 
