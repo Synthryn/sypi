@@ -4,7 +4,7 @@
  * `profile.schema.json` (validates a sample, stays in sync, seeds a `$schema`
  * pointer into written profiles).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Check } from "typebox/value";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,6 +33,34 @@ const COERCERS: ConfigCoercers<SampleConfig> = {
   timeoutMs: (r) => (typeof r === "number" ? r : undefined),
   label: (r) => (typeof r === "string" ? r : undefined),
 };
+
+function packageSourceFiles(directory: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...packageSourceFiles(path));
+    else if (entry.name.endsWith(".ts")) files.push(path);
+  }
+  return files;
+}
+
+function packageProfileBlocks(): string[] {
+  const blocks = new Set<string>();
+  const marker = "readProfileBlock(";
+  for (const path of packageSourceFiles(join(process.cwd(), "packages/coding-agent/src"))) {
+    const source = readFileSync(path, "utf8");
+    let offset = 0;
+    while (offset < source.length) {
+      const index = source.indexOf(marker, offset);
+      if (index === -1) break;
+      offset = index + marker.length;
+      if (source.slice(Math.max(0, index - 16), index).endsWith("function ")) continue;
+      const literal = /,\s*"([a-z][\w-]*)"\s*,?\s*\)/iu.exec(source.slice(offset, offset + 500));
+      blocks.add(literal?.[1] ?? `<unresolved:${path}>`);
+    }
+  }
+  return [...blocks].toSorted();
+}
 
 describe("core/profile readExtConfig", () => {
   afterEach(() => {
@@ -158,6 +186,23 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "openrouter",
       "subagents",
     ];
+    for (const block of blocks) expect(props).toHaveProperty(block);
+  });
+
+  it("declares every package-owned profile block for forward schema coverage", () => {
+    const props = (PROFILE_DOC_SCHEMA as { properties: Record<string, unknown> }).properties;
+    const blocks = packageProfileBlocks();
+    expect(blocks).toEqual([
+      "bashTimeout",
+      "commands",
+      "compaction",
+      "digest",
+      "extensions",
+      "inclean",
+      "loopguard",
+      "outclean",
+      "toolresult",
+    ]);
     for (const block of blocks) expect(props).toHaveProperty(block);
   });
 
