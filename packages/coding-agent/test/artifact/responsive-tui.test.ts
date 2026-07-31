@@ -6,20 +6,8 @@ import { fileURLToPath } from "node:url";
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
-import { mockModels, seedAgentDir } from "../../../../test/bench/harness/fixtures.ts";
+import { mockModels, seedAgentDir, type AgentEnv } from "../../../../test/bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "../../../../test/bench/harness/mock-model.ts";
-import {
-	UI_ARTIFACT_KINDS,
-	UiArtifactHarness,
-	type UiArtifactKind,
-	type UiArtifactLauncher,
-	type UiArtifactObservation,
-	type UiArtifactSession,
-	type UiArtifactWorkspace,
-	type UiLaunchContext,
-	type UiPointerEvent,
-	type UiViewport,
-} from "./ui-harness.ts";
 
 const HERE = new URL(".", import.meta.url);
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", HERE));
@@ -31,67 +19,26 @@ const HOST_BINARY = join(
 	`sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
 );
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const VIEWPORTS = [
+	{ columns: 20, rows: 8 },
+	{ columns: 40, rows: 12 },
+	{ columns: 80, rows: 24 },
+] as const;
+
+type ArtifactKind = "source" | "packed-npm" | "compiled-binary";
+type WorkspaceState = "complete" | "repair";
 
 interface RuntimeArtifact {
-	readonly kind: UiArtifactKind;
+	readonly kind: ArtifactKind;
 	readonly command: string;
 	readonly args: readonly string[];
 	readonly cleanup: () => void;
 }
 
-class RuntimeSession implements UiArtifactSession {
-	private readonly terminal: TerminalSession;
-	private readonly initialViewport: readonly string[];
-	private cancelRequested = false;
-	private cancelled = false;
-
-	constructor(terminal: TerminalSession, initialViewport: readonly string[]) {
-		this.terminal = terminal;
-		this.initialViewport = initialViewport;
-	}
-
-	key(key: string): void {
-		if (key === "escape") {
-			this.cancelRequested = true;
-			this.terminal.press("escape");
-		}
-	}
-
-	text(text: string): void {
-		this.terminal.type(text);
-	}
-
-	pointer(event: UiPointerEvent): void {
-		this.terminal.mouse(event.column, event.row, {
-			button: event.button,
-			release: event.release,
-		});
-	}
-
-	resize(viewport: UiViewport): void {
-		this.terminal.resize(viewport.columns, viewport.rows);
-	}
-
-	observe(): UiArtifactObservation {
-		const viewport = this.terminal.viewport();
-		return {
-			viewport,
-			terminalWrites: this.terminal.bytes(),
-			cursor: { column: 0, row: 0, visible: true },
-			focus: "composer",
-			legend: this.initialViewport.join("\n").toLowerCase().includes("esc") ? ["esc"] : [],
-			cancelled: this.cancelled,
-		};
-	}
-
-	async quiesce(): Promise<void> {
-		await this.terminal.waitFor(() => true, { timeoutMs: 25_000 });
-		if (this.cancelRequested) this.cancelled = !this.terminal.hasExited;
-	}
-
-	async dispose(): Promise<void> {
-		await this.terminal.dispose();
-	}
+interface LaunchedRuntime {
+	readonly terminal: TerminalSession;
+	readonly workspace: AgentEnv;
+	dispose(): Promise<void>;
 }
 
 function packNpmArtifact(): RuntimeArtifact {
@@ -165,44 +112,118 @@ function hostBinaryArtifact(): RuntimeArtifact | undefined {
 	};
 }
 
-function workspace(): UiArtifactWorkspace {
-	const env = seedAgentDir({
-		extensions: [],
-		models: mockModels(mock.url),
-		profile: { name: "personal", model: "mock/mock-model" },
-	});
+function settings(state: WorkspaceState): Record<string, unknown> {
+	const completed = {
+		completedAt: 0,
+		sceneRevision: state === "complete" ? 1 : 99,
+		outcome: "completed",
+		answers: {
+			theme: "dark",
+			shareAnalytics: false,
+			modelSelection: { provider: "mock", model: "mock-model" },
+		},
+	};
 	return {
-		cwd: env.projectDir,
-		home: env.agentDir,
-		agentDir: env.agentDir,
-		cleanup: () => env.cleanup(),
+		defaultProvider: "mock",
+		defaultModel: "mock-model",
+		quietStartup: true,
+		theme: "dark",
+		doubleEscapeAction: "tree",
+		ui: { motion: "none" },
+		firstRun: completed,
 	};
 }
 
-function launcher(artifact: RuntimeArtifact): UiArtifactLauncher {
-	return {
-		artifact: artifact.kind,
-		launch: async (context: UiLaunchContext): Promise<UiArtifactSession> => {
-			const terminal = await TerminalSession.start({
-				command: artifact.command,
-				args: artifact.args,
-				cwd: context.workspace.cwd,
-				env: {
-					...context.environment,
-					PATH: process.env.PATH ?? "",
-					SYPI_CODING_AGENT_DIR: context.workspace.agentDir,
-				},
-				cols: context.viewport.columns,
-				rows: context.viewport.rows,
-				spawnTimeoutMs: 25_000,
-			});
-			await terminal.waitFor(
-				(screen) => screen.includes("welcome to sypi") || screen.includes("mock-model"),
-				{ timeoutMs: 25_000, message: "initial interactive surface" },
-			);
-			return new RuntimeSession(terminal, terminal.viewport());
-		},
-	};
+function createWorkspace(state: WorkspaceState, model: MockModel): AgentEnv {
+	const workspace = seedAgentDir({
+		extensions: [],
+		models: mockModels(model.url),
+		profile: { name: "personal", model: "mock/mock-model" },
+	});
+	writeFileSync(join(workspace.agentDir, "settings.json"), `${JSON.stringify(settings(state), null, 2)}\n`, "utf8");
+	return workspace;
+}
+
+async function launch(
+	artifact: RuntimeArtifact,
+	viewport: { readonly columns: number; readonly rows: number },
+	state: WorkspaceState,
+	model: MockModel,
+): Promise<LaunchedRuntime> {
+	const workspace = createWorkspace(state, model);
+	try {
+		const terminal = await TerminalSession.start({
+			command: artifact.command,
+			args: artifact.args,
+			cwd: workspace.projectDir,
+			env: {
+				LANG: "C.UTF-8",
+				LC_ALL: "C.UTF-8",
+				PATH: process.env.PATH ?? "",
+				HOME: workspace.agentDir,
+				SYPI_CODING_AGENT_DIR: workspace.agentDir,
+				SYPI_MOTION: "none",
+				SYPI_OFFLINE: "1",
+				TERM: "xterm-256color",
+			},
+			cols: viewport.columns,
+			rows: viewport.rows,
+			spawnTimeoutMs: 25_000,
+		});
+		return {
+			terminal,
+			workspace,
+			dispose: async (): Promise<void> => {
+				await terminal.dispose();
+				workspace.cleanup();
+			},
+		};
+	} catch (error: unknown) {
+		workspace.cleanup();
+		throw error;
+	}
+}
+
+async function withRuntime(
+	artifact: RuntimeArtifact,
+	viewport: { readonly columns: number; readonly rows: number },
+	state: WorkspaceState,
+	model: MockModel,
+	run: (terminal: TerminalSession) => Promise<void>,
+): Promise<void> {
+	const runtime = await launch(artifact, viewport, state, model);
+	try {
+		await run(runtime.terminal);
+	} finally {
+		await runtime.dispose();
+	}
+}
+
+function assertViewport(terminal: TerminalSession, columns: number): void {
+	for (const line of terminal.viewport()) expect(visibleWidth(line)).toBeLessThanOrEqual(columns);
+}
+
+function renderedCell(terminal: TerminalSession, text: string): { readonly column: number; readonly row: number } {
+	const needle = text.toLowerCase();
+	for (const [index, line] of terminal.viewport().entries()) {
+		const column = line.toLowerCase().indexOf(needle);
+		if (column >= 0) return { column: column + 1, row: index + 1 };
+	}
+	throw new Error(`rendered text is missing: ${text}\n${terminal.screen()}`);
+}
+
+async function waitForText(terminal: TerminalSession, text: string, label: string): Promise<void> {
+	const needle = text.toLowerCase();
+	await terminal.waitFor((screen) => screen.toLowerCase().includes(needle), {
+		timeoutMs: 25_000,
+		message: label,
+	});
+}
+
+function artifactMatrix(npmArtifact: RuntimeArtifact, binaryArtifact: RuntimeArtifact | undefined): RuntimeArtifact[] {
+	const artifacts = [sourceArtifact(), npmArtifact];
+	if (binaryArtifact !== undefined) artifacts.push(binaryArtifact);
+	return artifacts;
 }
 
 let mock: MockModel;
@@ -210,7 +231,11 @@ let npmArtifact: RuntimeArtifact;
 let binaryArtifact: RuntimeArtifact | undefined;
 
 beforeAll(async () => {
-	mock = await startMockModel(() => ({ text: "responsive-ok", stopReason: "end_turn" }));
+	mock = await startMockModel(() => ({
+		text: "trace-42",
+		firstTextDeltaDelayMs: 650,
+		stopReason: "end_turn",
+	}));
 	npmArtifact = packNpmArtifact();
 	binaryArtifact = hostBinaryArtifact();
 });
@@ -220,37 +245,61 @@ afterAll(async () => {
 	await mock.close();
 });
 
-describe("responsive TUI artifact parity", () => {
-	it.each([
-		{ columns: 20, rows: 8 },
-		{ columns: 40, rows: 12 },
-		{ columns: 80, rows: 24 },
-	])("runs first-run selection and safe cancel at $columns columns", async (viewport) => {
-		const artifacts = [sourceArtifact(), npmArtifact, binaryArtifact].filter(
-			(artifact): artifact is RuntimeArtifact => artifact !== undefined,
-		);
-		const driver = new UiArtifactHarness({
-			launchers: artifacts.map(launcher),
-			createWorkspace: workspace,
-			mockModel: { baseUrl: mock.url, model: "mock/mock-model" },
-		});
-		const fixture = {
-			id: "clean-first-run" as const,
-			legend: ["esc"],
-			requiresCancel: true,
-			actions: [{ type: "key" as const, key: "escape" }],
-		};
-		const proofs = await Promise.all(
-			artifacts.map((artifact) => driver.run(artifact.kind, fixture, viewport, "none")),
-		);
-		for (const proof of proofs) {
-			for (const line of proof.normalizedViewport) expect(visibleWidth(line)).toBeLessThanOrEqual(viewport.columns);
-			expect(proof.legend).toContain("esc");
-			expect(proof.focus).toBe("composer");
+describe("responsive TUI real artifact parity", () => {
+	it.each(VIEWPORTS)("shows receipt repair in real artifacts at $columns columns", async (viewport) => {
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			await withRuntime(artifact, viewport, "repair", mock, async (terminal) => {
+				await waitForText(terminal, "setup repair", `${artifact.kind} receipt repair`);
+				assertViewport(terminal, viewport.columns);
+				terminal.press("enter");
+				await terminal.waitFor(() => terminal.hasExited, {
+					timeoutMs: 25_000,
+					message: `${artifact.kind} receipt repair exit`,
+				});
+			});
 		}
-		expect(proofs.map((proof) => proof.normalizedViewport)).toEqual(
-			proofs.map(() => proofs[0]?.normalizedViewport),
-		);
+	});
+
+	it.each(VIEWPORTS)("drives palette pointer and layered Escape in real artifacts at $columns columns", async (viewport) => {
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
+				await waitForText(terminal, "input active", `${artifact.kind} composer`);
+				terminal.type("/");
+				await waitForText(terminal, "settings", `${artifact.kind} slash palette`);
+				await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
+				assertViewport(terminal, viewport.columns);
+				const settings = renderedCell(terminal, "settings");
+				terminal.mouse(settings.column, settings.row);
+				await waitForText(terminal, "auto-compact", `${artifact.kind} pointer-selected settings`);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} settings cancel`);
+				terminal.type("/");
+				await waitForText(terminal, "tab choose", `${artifact.kind} reopened slash palette`);
+				terminal.press("escape");
+				await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
+				terminal.press("escape");
+				terminal.press("escape");
+				await waitForText(terminal, "no entries in session", `${artifact.kind} double escape`);
+				assertViewport(terminal, viewport.columns);
+			});
+		}
+	});
+
+	it.each(VIEWPORTS)("renders streamed transcript and active footer in real artifacts at $columns columns", async (viewport) => {
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			const requestCount = mock.requests.length;
+			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
+				await waitForText(terminal, "input active", `${artifact.kind} streaming composer`);
+				terminal.run("stream proof");
+				await waitForText(terminal, "working", `${artifact.kind} active footer`);
+				await waitForText(terminal, "esc cancel", `${artifact.kind} safe stream cancel`);
+				assertViewport(terminal, viewport.columns);
+				await waitForText(terminal, "trace-42", `${artifact.kind} streamed transcript`);
+				assertViewport(terminal, viewport.columns);
+				expect(terminal.bytes()).toContain("trace-42");
+			});
+			expect(mock.requests.length).toBeGreaterThan(requestCount);
+		}
 	});
 
 	it("requires a host binary when release artifact parity is requested", () => {

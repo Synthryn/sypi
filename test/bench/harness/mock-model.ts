@@ -22,6 +22,8 @@ export interface CannedResponse {
   readonly stopReason?: "end_turn" | "tool_use";
   readonly inputTokens?: number;
   readonly outputTokens?: number;
+  /** Hold the first text delta so a real TUI can render its streaming state. */
+  readonly firstTextDeltaDelayMs?: number;
 }
 
 export interface ToolCall {
@@ -66,7 +68,11 @@ function resolveResponse(responder: Responder | undefined, body: unknown): Canne
 }
 
 /** Stream a canned reply as an Anthropic Messages SSE event sequence. */
-function streamAnthropic(res: ServerResponse, reply: CannedResponse): void {
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function streamAnthropic(res: ServerResponse, reply: CannedResponse): Promise<void> {
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -101,6 +107,8 @@ function streamAnthropic(res: ServerResponse, reply: CannedResponse): void {
       index,
       content_block: { type: "text", text: "" },
     });
+    const firstTextDeltaDelayMs = reply.firstTextDeltaDelayMs ?? 0;
+    if (firstTextDeltaDelayMs > 0) await delay(firstTextDeltaDelayMs);
     sse(res, "content_block_delta", {
       type: "content_block_delta",
       index,
@@ -158,7 +166,7 @@ export function startMockModel(responder?: Responder): Promise<MockModel> {
       }
 
       if (path.endsWith("/v1/messages") || path.endsWith("/messages")) {
-        streamAnthropic(res, resolveResponse(responder, body));
+        await streamAnthropic(res, resolveResponse(responder, body));
         return;
       }
 
