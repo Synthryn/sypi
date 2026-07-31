@@ -1,5 +1,5 @@
 import { setKeybindings } from "@synthryn/sypi-tui";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -98,6 +98,66 @@ describe("analytics settings", () => {
 		manager.setEnableAnalytics(true);
 
 		expect(manager.getTrackingId()).toBe(trackingId);
+	});
+});
+
+describe("first-run completion settings", () => {
+	let tempDir: string;
+	let agentDir: string;
+	let projectDir: string;
+
+	beforeEach(() => {
+		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-run-completion-"));
+		agentDir = join(tempDir, "agent");
+		projectDir = join(tempDir, "project");
+		mkdirSync(agentDir, { recursive: true });
+		mkdirSync(projectDir, { recursive: true });
+	});
+
+	afterEach(() => {
+		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	it("persists accepted answers in one global settings transaction", async () => {
+		const settingsPath = join(agentDir, "settings.json");
+		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf8");
+		const manager = SettingsManager.create(projectDir, agentDir);
+
+		manager.completeFirstRun("dark", false, 123);
+		await manager.flush();
+
+		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
+			defaultModel: "mock/model",
+			theme: "dark",
+			enableAnalytics: false,
+			firstRun: { completedAt: 123 },
+		});
+		expect(manager.getFirstRunCompletion()).toEqual({ completedAt: 123 });
+	});
+
+	it("starts without a completion until setup is accepted", () => {
+		const manager = SettingsManager.create(projectDir, agentDir);
+
+		expect(manager.getFirstRunCompletion()).toBeUndefined();
+		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
+	});
+
+	it("rejects an invalid completion timestamp without writing", () => {
+		const manager = SettingsManager.create(projectDir, agentDir);
+
+		expect(() => manager.completeFirstRun("dark", false, -1)).toThrow("timestamp");
+		expect(existsSync(join(agentDir, "settings.json"))).toBe(false);
+	});
+
+	it("ignores an invalid persisted completion", () => {
+		writeFileSync(
+			join(agentDir, "settings.json"),
+			JSON.stringify({ firstRun: { completedAt: -1 } }),
+			"utf8",
+		);
+		const manager = SettingsManager.create(projectDir, agentDir);
+
+		expect(manager.getFirstRunCompletion()).toBeUndefined();
 	});
 });
 

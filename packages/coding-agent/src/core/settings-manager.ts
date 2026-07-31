@@ -81,6 +81,11 @@ export type PackageSource =
 			themes?: string[];
 	  };
 
+/** The durable result of accepting the core first-run setup. */
+export interface FirstRunCompletion {
+	readonly completedAt: number;
+}
+
 export interface Settings {
 	lastChangelogVersion?: string;
 	defaultProvider?: string;
@@ -106,6 +111,7 @@ export interface Settings {
 	enableInstallTelemetry?: boolean; // default: true - provider attribution headers on OpenRouter, Cloudflare, and NVIDIA NIM requests
 	enableAnalytics?: boolean; // default: false - opt-in analytics data sharing
 	trackingId?: string; // analytics tracking identifier, generated when analytics is enabled
+	firstRun?: FirstRunCompletion;
 	packages?: PackageSource[]; // Array of npm/git package sources (string or object with filtering)
 	extensions?: string[]; // Array of local extension file paths or directories
 	skills?: string[]; // Array of local skill file paths or directories
@@ -953,6 +959,18 @@ export class SettingsManager {
 		return this.settings.enableAnalytics ?? false;
 	}
 
+	getFirstRunCompletion(): FirstRunCompletion | undefined {
+		const completion = this.settings.firstRun;
+		if (
+			completion === undefined ||
+			!Number.isSafeInteger(completion.completedAt) ||
+			completion.completedAt < 0
+		) {
+			return undefined;
+		}
+		return { completedAt: completion.completedAt };
+	}
+
 	getTrackingId(): string | undefined {
 		return this.settings.trackingId;
 	}
@@ -965,6 +983,24 @@ export class SettingsManager {
 			this.globalSettings.trackingId = randomUUID();
 			this.markModified("trackingId");
 		}
+		this.save();
+	}
+
+	/** Persist accepted first-run answers through one global settings write. */
+	completeFirstRun(theme: string, shareAnalytics: boolean, completedAt: number): void {
+		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
+			throw new Error("First-run completion timestamp must be a non-negative safe integer");
+		}
+		this.globalSettings.theme = theme;
+		this.markModified("theme");
+		this.globalSettings.enableAnalytics = shareAnalytics;
+		this.markModified("enableAnalytics");
+		if (shareAnalytics && !this.globalSettings.trackingId) {
+			this.globalSettings.trackingId = randomUUID();
+			this.markModified("trackingId");
+		}
+		this.globalSettings.firstRun = { completedAt };
+		this.markModified("firstRun");
 		this.save();
 	}
 

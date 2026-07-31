@@ -219,6 +219,39 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     }
   });
 
+  it.each(BINARIES)("%s gives provider guidance with no files beside it", (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-provider-guidance-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      const probe = spawnSync(
+        installed,
+        ["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hello"],
+        {
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            ...process.env,
+            HOME: installDir,
+            SYPI_CODING_AGENT_DIR: join(installDir, "state"),
+            ANTHROPIC_API_KEY: "",
+            ANTHROPIC_AUTH_TOKEN: "",
+            ANTHROPIC_OAUTH_TOKEN: "",
+            CLAUDE_CODE_OAUTH_TOKEN: "",
+          },
+        },
+      );
+      expect(probe.status).toBe(1);
+      expect(probe.stderr).toContain("Use /login to log into a provider via OAuth or API key");
+      expect(probe.stderr).toContain("then use /model to select a model");
+      expect(probe.stderr).not.toContain(installDir);
+      expect(probe.stderr).not.toContain("docs/");
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
   it.each(BINARIES)("%s exports HTML using embedded assets with no files beside it", (binary) => {
     const installDir = mkdtempSync(join(tmpdir(), "sypi-export-"));
     const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
