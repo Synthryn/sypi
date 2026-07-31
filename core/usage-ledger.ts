@@ -108,7 +108,7 @@ const LEDGER_SCHEMA = Type.Object({
 
 const EMPTY_LEDGER: Ledger = { version: LEDGER_VERSION, providers: {} };
 
-/** Singleton state file, per L12: `<state>/<domain>.json`. */
+/** Singleton state file at `<state>/<domain>.json`. */
 export function ledgerPath(): string {
   return join(stateDir("."), "usage-ledger.json");
 }

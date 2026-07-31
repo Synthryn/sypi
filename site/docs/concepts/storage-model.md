@@ -1,33 +1,29 @@
 # Storage Model
 
-The vendored core owns `~/.pi/agent/` (`PI_CODING_AGENT_DIR`). sypi lives
-inside it — there is no `~/.sypi/`.
+SyPi owns `~/.sypi/`, overridden by `SYPI_CODING_AGENT_DIR`.
+
+The tree below is illustrative: a domain owned by an optional package appears
+only after that package is installed and first needs state.
 
 ```text
-~/.pi/agent/
-  extensions/                     # every extension loads from here
-  settings.json                   # core config; records the loaded extension set
-  auth.json                       # core OAuth store (native /login writes here)
-  themes/                         # sypi-statusline installs maple.json here
-  agents/                         # user-level agent-def overrides
-  sypi/                        # ALL sypi global state
-    profiles/                     # personal.json, work.json, ...
-    state.json                    # active profile, last-used, misc switches
-    permissions/                  # personal.jsonl, work.jsonl (+ optional *.guard.json)
-    effort.json                   # per-profile thinking-level defaults
-    subagents.json                # per-agent model/effort overrides (roster edits)
-    memory/                       # sqlite-vec store, per-project namespace + global bucket
-    atlassian/                    # tokens.json
-    openrouter.json               # per-model provider pins
-    skills/                       # user-root SKILL.md files
-    scratch/<session>/            # per-session throwaway dir
-    checkpoints/<slug>/           # shadow-repo snapshots
+~/.sypi/
+  profiles/                       # personal.json, work.json, ...
+  state.json                      # active profile, last-used, misc switches
+  permissions/                    # personal.jsonl, work.jsonl (+ optional *.guard.json)
+  effort.json                     # per-profile thinking-level defaults
+  subagents.json                  # per-agent model/effort overrides (roster edits)
+  memory/                         # sqlite-vec store, per-project namespace + global bucket
+  atlassian/                      # tokens.json
+  openrouter.json                 # per-model provider pins
+  skills/                         # user-root SKILL.md files
+  scratch/<session>/              # per-session throwaway dir
+  checkpoints/<slug>/             # shadow-repo snapshots
 ```
 
 `<slug>` is a stable slug of a project's absolute path
 (`<basename>-<8 hex of sha256(abs path)>`). sypi never writes into a user's
-project — the only in-repo path it ever _reads_ is an explicit
-`.pi/sypi/` override (e.g. a project-level skill).
+project — the only in-repo path it ever _reads_ is an explicit, user-created
+`.sypi/` override (e.g. a project-level skill).
 
 ## Secrets
 
@@ -41,7 +37,7 @@ A tunable value lives at the tier matching how it varies:
 
 - A **per-profile field** when it differs work-vs-personal — added to the
   Profile schema, not a new file.
-- A **standalone global `sypi/<domain>.json`** when it's user-tunable but
+- A **standalone global `<state>/<domain>.json`** when it's user-tunable but
   not profile-scoped, registry-shaped, holds live selection state, or needs
   `0600`/keyring protection.
 - A **hardcoded constant** only when the behavior is invariant.

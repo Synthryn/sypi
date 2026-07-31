@@ -36,7 +36,7 @@ Set `theme` in your profile to pin one and skip detection entirely.
 
 ## Writing your own
 
-Drop a `.json` file into `~/.pi/agent/sypi/themes/`. It is picked up on the next
+Drop a `.json` file into `~/.sypi/themes/`. It is picked up on the next
 session and appears in `/theme`. A file you edit there is never overwritten -
 bundled themes are seeded only when absent.
 

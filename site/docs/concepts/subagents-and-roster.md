@@ -10,10 +10,9 @@ scopes merge, **later winning on name collision** (`project > user > repo`):
 
 1. **bundled `core/subagents/agents/<role>.md`** — the built-in roster,
    bundled beside the module that loads it. Edit here to change a built-in.
-2. **`~/.pi/agent/agents/*.md`** — user overrides/additions (Pi's user agents
-   dir).
-3. **`<cwd>/.pi/agents/*.md`** — project overrides (Pi's project agents dir,
-   loaded whenever it exists in a trusted project).
+2. **`~/.sypi/subagents/roster/*.md`** — user overrides/additions.
+3. **`<cwd>/.sypi/agents/*.md`** — user-created project overrides, loaded
+   only in a trusted project.
 
 Frontmatter fields:
 
