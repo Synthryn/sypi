@@ -317,3 +317,17 @@ Project settings (`.sypi/settings.json`) override global settings. Nested object
   "compaction": { "enabled": true, "reserveTokens": 8192 }
 }
 ```
+# Profile hooks
+
+Profiles may run direct commands for lifecycle events. Project profile hooks apply only after project trust. Commands never use a shell and receive only `PATH` plus `SYPI_HOOK_EVENT`; put arguments in `args`, never interpolate shell text. Blocking hooks stop their event with a remedy; advisory hooks report failure and continue.
+
+```json
+{
+  "hooks": {
+    "tool_execution_start": [
+      { "command": "./scripts/audit-tool", "args": ["--record"], "gate": "blocking" }
+    ],
+    "session_compact": [{ "command": "logger", "args": ["sypi compact"] }]
+  }
+}
+```

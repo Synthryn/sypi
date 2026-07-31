@@ -12,6 +12,7 @@ import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { ScopedModel } from "../model-resolver.ts";
 import { applyCommandRules, readCommandRules } from "../profile.ts";
+import { isUserHookEvent, readUserHooks, UserHookDispatcher, type UserHookEvent } from "../user-hooks.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import {
@@ -307,6 +308,7 @@ export class ExtensionRunner {
 	private authorityCallbacks = new WeakMap<object, object>();
 	private authorityTools = new WeakMap<RegisteredTool, RegisteredTool>();
 	private authorityShortcuts = new WeakMap<ExtensionShortcut, ExtensionShortcut>();
+	private readonly userHooks: UserHookDispatcher;
 
 	constructor(
 		extensions: Extension[],
@@ -321,6 +323,20 @@ export class ExtensionRunner {
 		this.cwd = cwd;
 		this.sessionManager = sessionManager;
 		this.modelRegistry = modelRegistry;
+		this.userHooks = new UserHookDispatcher(() =>
+			readUserHooks({ cwd: this.cwd, agentDir: getAgentDir(), projectTrusted: this.isProjectTrustedFn() }),
+		);
+	}
+
+	private async emitUserHooks(event: UserHookEvent): Promise<void> {
+		await this.userHooks.dispatch(event, (failure) => {
+			this.emitError({
+				extensionPath: "profile hooks",
+				event: failure.event,
+				error: failure.error.message,
+				stack: failure.error.stack,
+			});
+		});
 	}
 
 	private bindAuthority<TArgs extends unknown[], TResult>(
@@ -889,6 +905,7 @@ export class ExtensionRunner {
 	}
 
 	async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
+		if (isUserHookEvent(event.type)) await this.emitUserHooks(event.type);
 		const ctx = this.createContext();
 		let result: SessionBeforeEventResult | undefined;
 
@@ -1295,6 +1312,7 @@ export class ExtensionRunner {
 		source: InputSource,
 		streamingBehavior?: "steer" | "followUp",
 	): Promise<InputEventResult> {
+		await this.emitUserHooks("input");
 		const ctx = this.createContext();
 		let currentText = text;
 		let currentImages = images;
