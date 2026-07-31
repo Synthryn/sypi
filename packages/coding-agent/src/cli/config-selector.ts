@@ -1,5 +1,5 @@
 /**
- * TUI config selector for `pi config` command
+ * TUI config selector for `sypi config` command
  */
 
 import { ProcessTerminal, TUI } from "@synthryn/sypi-tui";

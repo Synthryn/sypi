@@ -1,6 +1,6 @@
 import type { Api, Model, ModelsStoreEntry, Provider } from "@synthryn/sypi-ai";
 import { VERSION } from "../config.ts";
-import { getPiUserAgent } from "../utils/pi-user-agent.ts";
+import { getSyPiUserAgent } from "../utils/pi-user-agent.ts";
 
 const DEFAULT_CATALOG_BASE_URL = "https://pi.dev";
 export const REMOTE_CATALOG_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -80,7 +80,7 @@ export function withRemoteCatalog(
 					const response = await fetch(url, {
 						headers: {
 							accept: "application/json",
-							"User-Agent": getPiUserAgent(VERSION),
+							"User-Agent": getSyPiUserAgent(VERSION),
 							...(validator ? { "if-none-match": validator } : {}),
 						},
 						signal: context.signal,
