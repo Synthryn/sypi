@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 interface EditCase {
   readonly id: string;
+  readonly operationKind: "anchor" | "range" | "insert" | "create" | "rewrite";
   readonly prompt: string;
   readonly input: Readonly<Record<string, string>>;
   readonly expected: Readonly<Record<string, string>>;
@@ -35,9 +36,20 @@ function isCase(value: unknown): value is EditCase {
   return (
     isRecord(value) &&
     typeof value["id"] === "string" &&
+    isOperationKind(value["operationKind"]) &&
     typeof value["prompt"] === "string" &&
     isFiles(value["input"]) &&
     isFiles(value["expected"])
+  );
+}
+
+function isOperationKind(value: unknown): value is EditCase["operationKind"] {
+  return (
+    value === "anchor" ||
+    value === "range" ||
+    value === "insert" ||
+    value === "create" ||
+    value === "rewrite"
   );
 }
 
@@ -61,11 +73,34 @@ describe("edit baseline fixtures", () => {
       "new-file-module",
       "new-method-peek",
       "multi-file-version",
+      "module-format-conversion",
     ]);
     for (const fixture of corpus.cases) {
-      expect(fixture.prompt).not.toMatch(/\b(anchor|range|insert|create)\b/iu);
+      expect(fixture.prompt).not.toMatch(/\b(anchor|range|insert|create|rewrite)\b/iu);
       expect(Object.keys(fixture.input)).not.toEqual([]);
       expect(Object.keys(fixture.expected)).not.toEqual([]);
+    }
+  });
+
+  it("assigns each structural operation kind to a disjoint fixture", () => {
+    const corpus = readCorpus();
+    const structural = corpus.cases.filter((fixture) => fixture.operationKind !== "anchor");
+
+    expect(structural.map((fixture) => fixture.operationKind)).toEqual([
+      "range",
+      "create",
+      "insert",
+      "rewrite",
+    ]);
+
+    const paths = new Set<string>();
+    for (const fixture of structural) {
+      const fixturePaths = new Set([
+        ...Object.keys(fixture.input),
+        ...Object.keys(fixture.expected),
+      ]);
+      for (const path of fixturePaths) expect(paths.has(path)).toBe(false);
+      fixturePaths.forEach((path) => paths.add(path));
     }
   });
 });
