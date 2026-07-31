@@ -325,6 +325,32 @@ describe("edit transaction", () => {
     expect(existsSync(join(root, "born.ts"))).toBe(false);
   });
 
+  it("removes directories created only for a new file when commit rolls it back", () => {
+    const nested = join(root, "generated", "born.ts");
+    const later = write("later.ts", "original\n");
+    const snaps = [snapshot(nested, root), snapshot(later, root)];
+    const changes: Change[] = [
+      { resolved: snaps[0]?.resolved ?? "", next: "new\n" },
+      { resolved: snaps[1]?.resolved ?? "", next: "edited\n" },
+    ];
+    const failing = failRenameOnce(snaps[1]?.resolved ?? "");
+
+    expect(() => commit(snaps, changes, options(failing.fs))).toThrowError(/failed partway/);
+    expect(existsSync(nested)).toBe(false);
+    expect(existsSync(join(root, "generated"))).toBe(false);
+  });
+
+  it("removes directories created only for a new file when staging later fails", () => {
+    const nested = join(root, "generated", "born.ts");
+    const blocker = write("blocker", "not a directory\n");
+    const snaps = [snapshot(nested, root), snapshot(join(blocker, "later.ts"), root)];
+    const changes: Change[] = snaps.map((snap) => ({ resolved: snap.resolved, next: "new\n" }));
+
+    expect(() => commit(snaps, changes, options())).toThrowError(/could not prepare/);
+    expect(existsSync(nested)).toBe(false);
+    expect(existsSync(join(root, "generated"))).toBe(false);
+  });
+
   it("names every stranded file and its recovery copy when rollback also fails", () => {
     const a = write("a.ts", "original a\n");
     const b = write("b.ts", "original b\n");

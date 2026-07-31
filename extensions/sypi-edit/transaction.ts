@@ -21,6 +21,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -236,20 +237,55 @@ function stagePath(target: string): string {
 }
 
 /** Write the full contents to a sibling staging file and fsync it. */
-function stage(target: string, text: string, mode: number | undefined): string {
+interface StagedFile {
+  temp: string;
+  /** First directory this stage created, if the target parent was absent. */
+  createdDir: string | undefined;
+}
+
+function cleanEmptyDirectories(targetDir: string, createdDir: string | undefined): void {
+  if (createdDir === undefined) return;
+  let dir = targetDir;
+  for (;;) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      return;
+    }
+    if (dir === createdDir) return;
+    dir = dirname(dir);
+  }
+}
+
+function discardStage(stagedFile: StagedFile): void {
+  discard(stagedFile.temp);
+  cleanEmptyDirectories(dirname(stagedFile.temp), stagedFile.createdDir);
+}
+
+function stage(target: string, text: string, mode: number | undefined): StagedFile {
   const temp = stagePath(target);
-  mkdirSync(dirname(target), { recursive: true });
-  const fd = openSync(temp, "wx");
+  const parent = dirname(target);
+  const createdDir = mkdirSync(parent, { recursive: true }) ?? undefined;
+  let fd: number | undefined;
+  let complete = false;
   try {
+    fd = openSync(temp, "wx");
     writeSync(fd, text);
     fsyncSync(fd);
-  } finally {
     closeSync(fd);
+    fd = undefined;
+    // Mode is restored explicitly rather than passed to openSync, which the
+    // umask would mask off. A new file keeps the umask default on purpose.
+    if (mode !== undefined) chmodSync(temp, mode);
+    complete = true;
+    return { temp, createdDir };
+  } finally {
+    try {
+      if (fd !== undefined) closeSync(fd);
+    } finally {
+      if (!complete) discardStage({ temp, createdDir });
+    }
   }
-  // Mode is restored explicitly rather than passed to openSync, which the
-  // umask would mask off. A new file keeps the umask default on purpose.
-  if (mode !== undefined) chmodSync(temp, mode);
-  return temp;
 }
 
 function syncDir(dir: string): void {
@@ -328,8 +364,8 @@ function rollback(applied: readonly Applied[], recoveryDir: string, fs: TxFs): S
         fs.unlink(snap.resolved);
         continue;
       }
-      const temp = stage(snap.resolved, snap.text, snap.mode);
-      fs.rename(temp, snap.resolved);
+      const staged = stage(snap.resolved, snap.text, snap.mode);
+      fs.rename(staged.temp, snap.resolved);
     } catch {
       stranded.push({ path: snap.resolved, recovery: dump(snap, recoveryDir) });
     }
@@ -376,7 +412,11 @@ export function commit(
   const byPath = new Map(snapshots.map((snap) => [snap.resolved, snap]));
   verifyUnchanged(snapshots);
 
-  const staged: Array<{ snap: Snapshot; temp: string | undefined; next: string | undefined }> = [];
+  const staged: Array<{
+    snap: Snapshot;
+    stage: StagedFile | undefined;
+    next: string | undefined;
+  }> = [];
   try {
     for (const change of changes) {
       const snap = byPath.get(change.resolved);
@@ -387,12 +427,13 @@ export function commit(
           "report this - the edit was not prepared correctly",
         );
       }
-      const temp =
+      const stagedFile =
         change.next === undefined ? undefined : stage(snap.resolved, change.next, snap.mode);
-      staged.push({ snap, temp, next: change.next });
+      staged.push({ snap, stage: stagedFile, next: change.next });
     }
   } catch (error) {
-    for (const entry of staged) if (entry.temp !== undefined) discard(entry.temp);
+    for (const entry of staged.toReversed())
+      if (entry.stage !== undefined) discardStage(entry.stage);
     if (error instanceof EditTransactionError) throw error;
     throw new EditTransactionError(
       "stage-failed",
@@ -412,21 +453,25 @@ export function commit(
 
   try {
     for (const entry of staged) {
-      if (entry.temp === undefined) {
+      if (entry.stage === undefined) {
         fs.unlink(entry.snap.resolved);
         applied.push({ snap: entry.snap });
         report.removed.push(entry.snap.requested);
         continue;
       }
-      fs.rename(entry.temp, entry.snap.resolved);
+      fs.rename(entry.stage.temp, entry.snap.resolved);
       applied.push({ snap: entry.snap });
       if (entry.snap.existed) report.written.push(entry.snap.requested);
       else report.created.push(entry.snap.requested);
       report.hashes[entry.snap.requested] = contentSha(entry.next ?? "");
     }
   } catch (error) {
-    for (const entry of staged) if (entry.temp !== undefined) discard(entry.temp);
+    for (const entry of staged) if (entry.stage !== undefined) discard(entry.stage.temp);
     const stranded = rollback(applied, options.recoveryDir, fs);
+    for (const entry of staged.toReversed()) {
+      if (entry.stage !== undefined)
+        cleanEmptyDirectories(dirname(entry.stage.temp), entry.stage.createdDir);
+    }
     if (stranded.length > 0) {
       const listing = stranded.map((f) => `${f.path} (originals: ${f.recovery})`).join(", ");
       throw new EditTransactionError(
