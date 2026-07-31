@@ -30,6 +30,7 @@
   "include": [
     "packages/*/src/**/*",
     "packages/*/test/**/*",
+    "packages/extensions/**/*.ts",
     "packages/storage/*/src/**/*",
     "packages/storage/*/test/**/*",
     "packages/coding-agent/examples/**/*"

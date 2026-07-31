@@ -8,21 +8,27 @@ import { afterEach, describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const temporary: string[] = [];
 
+const BASELINE = {
+  boxDrawing: {},
+  widthMath: {},
+  extensionCoreImportCeiling: 1,
+  extensionCoreImports: { "extensions/allowed.ts::../../core/allowed.ts": 1 },
+  rootRuntimeFiles: ["core/allowed.ts", "extensions/allowed.ts"],
+} as const;
+
 function boundaryTree(): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-boundaries-"));
   temporary.push(root);
   mkdirSync(join(root, "core"));
   mkdirSync(join(root, "extensions"));
+  mkdirSync(join(root, "packages/extensions"), { recursive: true });
   mkdirSync(join(root, "scripts"));
   writeFileSync(
-    join(root, "scripts/check-boundaries-allowlist.json"),
-    JSON.stringify({
-      boxDrawing: {},
-      widthMath: {},
-      extensionCoreImportCeiling: 1,
-      extensionCoreImports: { "extensions/allowed.ts::../../core/allowed.ts": 1 },
-    }),
+    join(root, "package.json"),
+    JSON.stringify({ workspaces: ["packages/extensions/*"] }),
   );
+  writeFileSync(join(root, "scripts/check-boundaries-allowlist.json"), JSON.stringify(BASELINE));
+  writeFileSync(join(root, "core/allowed.ts"), "export {};\n");
   writeFileSync(join(root, "extensions/allowed.ts"), 'import "../../core/allowed.ts";\n');
   return root;
 }
@@ -64,6 +70,15 @@ describe("check-boundaries extension core-import ratchet", () => {
     expect(result.stderr).toContain("@synthryn/sypi-coding-agent/extension-api");
   });
 
+  it("refuses a new root runtime file without an import", () => {
+    const root = boundaryTree();
+    writeFileSync(join(root, "core/new.ts"), "export {};\n");
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("root runtime file is new");
+    expect(result.stderr).toContain("packages/extensions/*");
+  });
+
   it("refuses a dead allowlist entry", () => {
     const root = boundaryTree();
     writeFileSync(join(root, "extensions/allowed.ts"), "export {};\n");
@@ -84,6 +99,7 @@ describe("check-boundaries extension core-import ratchet", () => {
           "extensions/allowed.ts::../../core/allowed.ts": 1,
           "extensions/new.ts::../../core/new.ts": 1,
         },
+        rootRuntimeFiles: BASELINE.rootRuntimeFiles,
       }),
     );
     const result = check(root);
@@ -106,12 +122,40 @@ describe("check-boundaries extension core-import ratchet", () => {
         widthMath: {},
         extensionCoreImportCeiling: 1,
         extensionCoreImports: { "extensions/allowed.ts::../../core/allowed.ts": 1 },
+        rootRuntimeFiles: [...BASELINE.rootRuntimeFiles, "core/too-big.ts"],
         oversizeLineCeilings: { "core/too-big.ts": 601 },
       }),
     );
     const increasedDebt = check(root);
     expect(increasedDebt.status).toBe(1);
     expect(increasedDebt.stderr).toContain("oversize advisory debt grew");
+  });
+});
+
+describe("check-boundaries optional workspace ownership", () => {
+  it("refuses a missing nested workspace declaration", () => {
+    const root = boundaryTree();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ workspaces: ["packages/*"] }));
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('optional workspace must declare "packages/extensions/*"');
+  });
+
+  it("refuses a package directory without an owning manifest", () => {
+    const root = boundaryTree();
+    mkdirSync(join(root, "packages/extensions/unowned"));
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("optional package has no owning package.json");
+  });
+
+  it("refuses a deep import from an optional package into root core", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, 'import "../../../core/allowed.ts";\n');
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("optional package deep-imports root core");
+    expect(result.stderr).toContain("@synthryn/sypi-coding-agent/extension-api");
   });
 });
 

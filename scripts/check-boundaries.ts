@@ -1,7 +1,8 @@
 /**
- * check-boundaries — static boundary linter for the gate. Enforces extension imports,
- * the UI layer ban on raw box-drawing/width-math, and the theme-binding
- * crash class, plus an oversize advisory. Pure line/regex scan, no TS compile.
+ * check-boundaries — static boundary linter for the gate. Enforces package ownership,
+ * extension imports, the UI layer ban on raw box-drawing/width-math, and the
+ * theme-binding crash class, plus an oversize advisory. Pure line/regex scan,
+ * no TS compile.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -13,6 +14,7 @@ const ROOT = process.env["SYPI_BOUNDARIES_ROOT"]
 const EXT_DIR = join(ROOT, "extensions");
 const CORE_DIR = join(ROOT, "core");
 const OPTIONAL_DIR = join(ROOT, "packages/extensions");
+const OPTIONAL_WORKSPACE = "packages/extensions/*";
 const OVERSIZE_LINES = 600;
 
 // Box-drawing block U+2500..U+257F, built from an escaped-backslash string so
@@ -43,6 +45,7 @@ type Allowlist = {
   widthMath: Record<string, string>;
   extensionCoreImports: Record<string, number>;
   extensionCoreImportCeiling: number;
+  rootRuntimeFiles: ReadonlySet<string>;
   oversizeLineCeilings: Record<string, number>;
 };
 
@@ -72,6 +75,23 @@ function asOversizeLineCeilings(v: unknown): Record<string, number> {
   return ceilings;
 }
 
+function asRootRuntimeFiles(value: unknown): ReadonlySet<string> {
+  if (!Array.isArray(value)) throw new Error("invalid rootRuntimeFiles");
+  const files = new Set<string>();
+  for (const entry of value) {
+    if (
+      typeof entry !== "string" ||
+      (!entry.startsWith("core/") && !entry.startsWith("extensions/")) ||
+      !entry.endsWith(".ts") ||
+      files.has(entry)
+    ) {
+      throw new Error(`invalid rootRuntimeFiles entry: ${String(entry)}`);
+    }
+    files.add(entry);
+  }
+  return files;
+}
+
 function loadAllowlist(): Allowlist {
   const raw = readFileSync(join(ROOT, "scripts/check-boundaries-allowlist.json"), "utf8");
   const parsed = JSON.parse(raw) as {
@@ -79,6 +99,7 @@ function loadAllowlist(): Allowlist {
     widthMath?: unknown;
     extensionCoreImports?: unknown;
     extensionCoreImportCeiling?: unknown;
+    rootRuntimeFiles?: unknown;
     oversizeLineCeilings?: unknown;
   };
   const ceiling = asNonNegativeInteger(parsed.extensionCoreImportCeiling);
@@ -102,12 +123,13 @@ function loadAllowlist(): Allowlist {
     widthMath: asStringMap(parsed.widthMath),
     extensionCoreImports,
     extensionCoreImportCeiling: ceiling,
+    rootRuntimeFiles: asRootRuntimeFiles(parsed.rootRuntimeFiles),
     oversizeLineCeilings: asOversizeLineCeilings(parsed.oversizeLineCeilings),
   };
 }
 
 function ruleGroup(v: Violation): string {
-  return v.message.startsWith("optional package")
+  return v.message.startsWith("optional") || v.message.startsWith("root runtime")
     ? "optional-package ownership"
     : v.message.startsWith("cross-extension")
       ? "extension imports"
@@ -116,6 +138,38 @@ function ruleGroup(v: Violation): string {
         : v.message.startsWith("raw box-drawing")
           ? "box-drawing"
           : "width-math";
+}
+
+function checkOptionalWorkspace(out: Violation[]): void {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  } catch (error) {
+    out.push({
+      file: "package.json",
+      line: 0,
+      message: `optional workspace manifest is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+    });
+    return;
+  }
+  const workspaces =
+    typeof parsed === "object" && parsed !== null && "workspaces" in parsed
+      ? (parsed as { workspaces?: unknown }).workspaces
+      : undefined;
+  if (!Array.isArray(workspaces) || !workspaces.includes(OPTIONAL_WORKSPACE)) {
+    out.push({
+      file: "package.json",
+      line: 0,
+      message: `optional workspace must declare "${OPTIONAL_WORKSPACE}"`,
+    });
+  }
+  if (!existsSync(OPTIONAL_DIR)) {
+    out.push({
+      file: "packages/extensions",
+      line: 0,
+      message: "optional workspace home is missing",
+    });
+  }
 }
 
 function checkOptionalPackage(file: string, packageDir: string, out: Violation[]): void {
@@ -169,6 +223,18 @@ function checkOptionalPackage(file: string, packageDir: string, out: Violation[]
     }
     if (!specifier.startsWith(".")) return;
     const target = resolve(dirname(file), specifier);
+    const fromCore = relative(CORE_DIR, target);
+    if (
+      fromCore === "" ||
+      (fromCore !== ".." && !fromCore.startsWith("../") && !fromCore.startsWith("..\\"))
+    ) {
+      out.push({
+        file: relPath,
+        line: index + 1,
+        message: `optional package deep-imports root core: "${specifier}" — use @synthryn/sypi-coding-agent/extension-api`,
+      });
+      return;
+    }
     const fromPackage = relative(packageDir, target);
     if (fromPackage === ".." || fromPackage.startsWith("../") || fromPackage.startsWith("..\\")) {
       out.push({
@@ -178,6 +244,35 @@ function checkOptionalPackage(file: string, packageDir: string, out: Violation[]
       });
     }
   });
+}
+
+function isRuntimeSource(file: string): boolean {
+  const path = rel(file);
+  return !path.endsWith("/test.ts") && !path.endsWith(".test.ts");
+}
+
+function checkRootRuntimeFiles(
+  files: readonly string[],
+  allowed: ReadonlySet<string>,
+  out: Violation[],
+): void {
+  const found = new Set(files.map(rel));
+  for (const file of found) {
+    if (allowed.has(file)) continue;
+    out.push({
+      file,
+      line: 0,
+      message: "root runtime file is new — place optional behavior under packages/extensions/*",
+    });
+  }
+  for (const file of allowed) {
+    if (found.has(file)) continue;
+    out.push({
+      file,
+      line: 0,
+      message: "root runtime ownership entry is stale — remove it after package extraction",
+    });
+  }
 }
 
 function optionalPackageFiles(out: Violation[]): string[] {
@@ -317,14 +412,23 @@ function checkThemeBinding(file: string, lines: string[], out: Violation[]): voi
 
 function main(): void {
   const allow = loadAllowlist();
-  const extFiles = walk(EXT_DIR).filter((f) => !f.endsWith("/test.ts") && !f.endsWith("\\test.ts"));
+  const allExtensionFiles = walk(EXT_DIR);
+  const extFiles = allExtensionFiles.filter(
+    (file) => !file.endsWith("/test.ts") && !file.endsWith("\\test.ts"),
+  );
   const coreFiles = walk(CORE_DIR).filter(
-    (f) => !f.endsWith("/test.ts") && !f.endsWith("\\test.ts"),
+    (file) => !file.endsWith("/test.ts") && !file.endsWith("\\test.ts"),
   );
 
   const failures: Violation[] = [];
   const warnings: Violation[] = [];
+  checkOptionalWorkspace(failures);
   const optionalFiles = optionalPackageFiles(failures);
+  checkRootRuntimeFiles(
+    [...allExtensionFiles, ...coreFiles].filter(isRuntimeSource),
+    allow.rootRuntimeFiles,
+    failures,
+  );
   const foundCoreImports = new Map<string, number>();
   const foundOversize = new Set<string>();
 

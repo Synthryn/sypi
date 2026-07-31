@@ -5,6 +5,7 @@
   "license": "MIT",
   "workspaces": [
     "packages/*",
+    "packages/extensions/*",
     "packages/storage/*",
     "packages/coding-agent/examples/extensions/with-deps",
     "packages/coding-agent/examples/extensions/custom-provider-anthropic",
@@ -32,6 +33,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
+    "test:optional-packages": "vitest run --config vitest.optional-packages.config.ts",
     "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test && npm --prefix packages/storage/sqlite-node run test && npm --prefix packages/server run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
     "dev:install": "tsx scripts/dev-install.ts",
@@ -46,7 +48,7 @@
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "smoke": "vitest run extensions",
-    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run commands && npm run identity && npm run naming && npm run spec:check && npm run test && npm run test:packages"
+    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run commands && npm run identity && npm run naming && npm run spec:check && npm run test && npm run test:optional-packages && npm run test:packages"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
