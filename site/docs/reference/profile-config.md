@@ -268,3 +268,91 @@ but break the login.
 Releases before this one listed a `providers.xai.clientId` key here. It had no
 reader and never took effect. Because profiles accept unknown keys, a profile
 that still sets it is not an error — it is simply ignored, and can be deleted.
+
+## Limits and result handling
+
+These limits are all positive integers unless noted otherwise. Invalid values
+fall back to the stated default and produce one warning for that setting.
+
+### budget
+
+| Key                   | Type / values                                     | Default   | What it does                                                 |
+| --------------------- | ------------------------------------------------- | --------- | ------------------------------------------------------------ |
+| `prefixTokens`        | integer >= 0                                      | `32000`   | Maximum token budget for sealed prompt-prefix sources.       |
+| `conversationTokens`  | integer >= 0                                      | `120000`  | Maximum token budget for live conversation context.          |
+| `reserveOutputTokens` | integer >= 0                                      | `8000`    | Context tokens reserved for the model response.              |
+| `announce`            | boolean                                           | `true`    | Show a receipt when a prefix-invalidation event occurs.      |
+| `announceCache`       | `never` \| `changes` \| `always`                  | `changes` | Which cache states produce a receipt.                        |
+| `values`              | `Record<string, number>`                          | `{}`      | Per-source prefix-ranking value overrides.                   |
+| `families`            | `Record<string, "claude" \| "o200k" \| "cl100k">` | `{}`      | Tokenizer family selected by model-id substring.             |
+| `cacheBreakpoints`    | integer >= 0                                      | `4`       | Cache breakpoints allowed per request.                       |
+| `compactAtPressure`   | number, 0-1                                       | `0.9`     | Context pressure at which compaction is requested.           |
+| `autoCompact`         | boolean                                           | `true`    | Open the compaction release valve at the pressure threshold. |
+
+### checkpoint
+
+| Key               | Type / values    | Default | What it does                                            |
+| ----------------- | ---------------- | ------- | ------------------------------------------------------- |
+| `listLimit`       | positive integer | `20`    | Number of recent checkpoints addressable by list index. |
+| `reviewDiffLines` | positive integer | `400`   | Line budget for a model-facing branch-review diff.      |
+| `execOutputClamp` | positive integer | `500`   | Characters retained from failed shadow-git output.      |
+
+### toolresult
+
+| Key                  | Type / values    | Default  | What it does                                                   |
+| -------------------- | ---------------- | -------- | -------------------------------------------------------------- |
+| `condenserMinTokens` | positive integer | `400`    | Leave verbose JSON results verbatim below this token size.     |
+| `searchMinTokens`    | positive integer | `400`    | Leave search output verbatim below this token size.            |
+| `webMinTokens`       | positive integer | `800`    | Leave web output verbatim below this token size.               |
+| `mysqlKeepRows`      | positive integer | `20`     | Rows retained when a large MySQL result is trimmed.            |
+| `mcpHeadLines`       | positive integer | `25`     | Leading lines retained when non-JSON MCP output is collapsed.  |
+| `mcpTailLines`       | positive integer | `5`      | Trailing lines retained when non-JSON MCP output is collapsed. |
+| `hardResultBytes`    | positive integer | `131072` | Hard byte ceiling for one tool result's text.                  |
+| `hardDetailsBytes`   | positive integer | `16384`  | Hard byte ceiling for one tool result's structured details.    |
+
+### swagger
+
+| Key            | Type / values    | Default   | What it does                                        |
+| -------------- | ---------------- | --------- | --------------------------------------------------- |
+| `maxBytes`     | positive integer | `8388608` | Byte cap for a fetched OpenAPI specification.       |
+| `defaultLimit` | positive integer | `50`      | Endpoint-list page size when no limit is supplied.  |
+| `maxLimit`     | positive integer | `200`     | Largest endpoint-list page size a call may request. |
+| `maxDepth`     | positive integer | `8`       | Detail nesting depth rendered before elision.       |
+
+### netpeek
+
+| Key          | Type / values    | Default | What it does                                            |
+| ------------ | ---------------- | ------- | ------------------------------------------------------- |
+| `maxEntries` | positive integer | `500`   | Captured requests retained in the ring buffer.          |
+| `listLimit`  | positive integer | `50`    | Rows shown by `netpeek` list when no limit is supplied. |
+| `timeoutMs`  | positive integer | `10000` | Ceiling in milliseconds for one browser CDP command.    |
+
+### slop
+
+| Key                    | Type / values    | Default | What it does                                     |
+| ---------------------- | ---------------- | ------- | ------------------------------------------------ |
+| `gitTimeoutMs`         | positive integer | `5000`  | Ceiling in milliseconds for one git enumeration. |
+| `maxDirExpansionFiles` | positive integer | `2000`  | Files one directory-path entry may expand to.    |
+
+### digest
+
+| Key            | Type / values    | Default | What it does                                         |
+| -------------- | ---------------- | ------- | ---------------------------------------------------- |
+| `gitTimeoutMs` | positive integer | `2000`  | Ceiling in milliseconds for one git query.           |
+| `maxShown`     | positive integer | `10`    | Commits listed before the recap folds the remainder. |
+| `subjectMax`   | positive integer | `72`    | Commit-subject characters shown before truncation.   |
+
+### goal
+
+| Key                | Type / values    | Default  | What it does                                                 |
+| ------------------ | ---------------- | -------- | ------------------------------------------------------------ |
+| `maxContinuations` | positive integer | `50`     | Continuations before a never-cleared goal stops re-engaging. |
+| `maxOutputTokens`  | positive integer | `400000` | Output-token budget after which goal re-engagement stops.    |
+
+### Other limits
+
+| Key                   | Type / values    | Default  | What it does                                      |
+| --------------------- | ---------------- | -------- | ------------------------------------------------- |
+| `astEdit.sgTimeoutMs` | positive integer | `120000` | Ceiling in milliseconds for one ast-grep run.     |
+| `view.maxMdFiles`     | positive integer | `500`    | Markdown files the `/md` picker lists at most.    |
+| `sessions.nameMax`    | positive integer | `60`     | Longest name automatically assigned to a session. |
