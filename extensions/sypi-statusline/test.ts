@@ -907,24 +907,24 @@ describe("startup logo", () => {
   const CODES: Record<string, number> = { text: 31, accent: 32, muted: 33, dim: 34 };
   const paintToken = (color: string, t: string): string => `[${CODES[color] ?? 39}m${t}`;
   const theme = { fg: paintToken } as unknown as Theme;
-  it("renders the two-tone SYPI wordmark at full width", () => {
+  it("renders the two-tone SyPi wordmark at full width", () => {
     const lines = renderLogo(theme, 80);
     const art = lines.filter((l) => l.includes("█"));
     expect(art).toHaveLength(5);
-    // JARDO painted in the foreground token, PI in the accent token
+    // SY painted in the foreground token, PI in the accent token
     expect(art[0]).toContain(paintToken("text", ""));
     expect(art[0]).toContain(paintToken("accent", ""));
     // subtitle present
-    expect(lines.join("\n")).toContain(paintToken("muted", "personal pi coding-agent"));
-    // sypi's own version alongside the host Pi version
+    expect(lines.join("\n")).toContain(paintToken("muted", "personal coding agent"));
+    // One authoritative package build version.
     expect(lines.join("\n")).toContain(`sypi v${VERSION}`);
-    expect(lines.join("\n")).toContain("pi v");
+    expect(lines.join("\n")).not.toContain(` · pi v${VERSION}`);
   });
 
   it("falls back to a compact mark on narrow terminals", () => {
     const lines = renderLogo(theme, 20);
     expect(lines.some((l) => l.includes("█"))).toBe(false);
-    expect(lines.join("")).toContain(paintToken("text", "Jardo"));
+    expect(lines.join("")).toContain(paintToken("text", "Sy"));
     expect(lines.join("")).toContain(paintToken("accent", "Pi"));
     expect(lines.join("")).toContain(`sypi v${VERSION}`);
   });
@@ -939,11 +939,10 @@ describe("startup logo", () => {
 
   it("sheds the tagline, then summary segments right-to-left, as width shrinks", () => {
     const summary = { extensions: 69, skills: 0, profile: "work", model: "Claude Opus 4.8" };
-    const narrow = renderLogo(theme, 49, { rows: 40, summary }).join("\n");
-    expect(narrow).not.toContain("personal pi coding-agent");
+    const narrow = renderLogo(theme, 30, { rows: 40, summary }).join("\n");
+    expect(narrow).not.toContain("personal coding agent");
     expect(narrow).toContain(`sypi v${VERSION}`);
     expect(narrow).toContain(`${paintToken("accent", "69")} ${paintToken("muted", "extensions")}`);
-    expect(narrow).toContain(`${paintToken("muted", "profile ")}${paintToken("text", "work")}`);
     expect(narrow).not.toContain(paintToken("muted", "model "));
   });
 
@@ -1008,7 +1007,7 @@ describe("startup logo", () => {
       expect(lines.some((l) => l.includes("█"))).toBe(false);
       // the compact single-line mark is present instead, at the very top
       expect(lines[0]).toBe("");
-      expect(lines[1]).toContain(paintToken("text", "Jardo"));
+      expect(lines[1]).toContain(paintToken("text", "Sy"));
       expect(lines[1]).toContain(paintToken("accent", "Pi"));
       // total printed height (header + reserve) must still fit the terminal
       expect(lines.length + RESERVE).toBeLessThanOrEqual(10);

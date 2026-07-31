@@ -1,7 +1,7 @@
 /**
  * sypi-statusline — the themed HUD footer.
  *
- * Replaces Pi's built-in footer with a two-line HUD; segments drop
+ * Replaces the host footer with a two-line HUD; segments drop
  * right-to-left as the terminal narrows. Rendering is pure and unit-tested;
  * all colors come from theme roles, so the HUD follows whatever theme
  * sypi-theme has applied.
@@ -73,12 +73,12 @@ export {
   type UsageWindowCell,
 } from "./usage.ts";
 
-/** The factory Pi's `ctx.ui.setFooter` expects (tui, theme, footerData) => Component. */
+/** The host `ctx.ui.setFooter` factory signature. */
 type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
 /** A background token name (`ThemeBg` is not re-exported, so derive it from Theme.bg). */
 type ThemeBgToken = Parameters<Theme["bg"]>[0];
 /**
- * The slice of Pi's Theme the pure renderer needs (fake-able in tests). `bg`
+ * The host theme slice the pure renderer needs (fake-able in tests). `bg`
  * is optional: without it, chip backgrounds degrade to color-only segments.
  */
 export type HudStyle = Pick<Parameters<FooterFactory>[1], "fg"> &
@@ -652,16 +652,16 @@ export function paint(lines: Span[][], style: HudStyle): string[] {
 
 // ── startup header (SyPi wordmark) ───────────────────────────────────────
 
-/** "JARDO" block-pixel rows, rendered in the theme's foreground colour. */
-const JARDO_ROWS: readonly string[] = [
-  "█████  ███  ████  ████   ███   ",
-  "   ██ █   █ █   █ █   █ █   █  ",
-  "   ██ █████ ████  █   █ █   █  ",
-  "█  ██ █   █ █  █  █   █ █   █  ",
-  " ███  █   █ █   █ ████   ███   ",
+/** "SY" block-pixel rows, rendered in the theme foreground. */
+const SY_ROWS: readonly string[] = [
+  " ████  █   █ ",
+  "█       █ █  ",
+  " ███    █   ",
+  "    █   █   ",
+  "████    █   ",
 ];
 
-/** "PI" block-pixel rows, rendered in the theme accent to emphasise Pi. */
+/** "PI" block-pixel rows, rendered in the theme accent. */
 const PI_ROWS: readonly string[] = [
   "████  ███",
   "█   █  █ ",
@@ -670,7 +670,7 @@ const PI_ROWS: readonly string[] = [
   "█     ███",
 ];
 
-const LOGO_WIDTH = 40;
+const LOGO_WIDTH = 22;
 
 /** Rows held below a full-height start page for the footer HUD + prompt. */
 const START_PAGE_RESERVE_ROWS = 3;
@@ -748,22 +748,20 @@ function centerBlock(rows: readonly string[], width: number): string[] {
  * (no alt-screen, so an oversized header scrolls the logo off-screen).
  */
 export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
-  const versions = `sypi v${SYPI_VERSION} · pi v${VERSION}`;
-  const taggedSubtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  ${versions}`)}`;
+  const version = `sypi v${VERSION}`;
+  const taggedSubtitle = `${theme.fg("muted", "personal coding agent")}${theme.fg("dim", `  ·  ${version}`)}`;
   // The tagline is the first thing to go when narrow: the wordmark above
   // already says who this is, the versions are what a bug report needs.
   const subtitle = centerLine(
-    visibleWidth(taggedSubtitle) <= width ? taggedSubtitle : theme.fg("dim", versions),
+    visibleWidth(taggedSubtitle) <= width ? taggedSubtitle : theme.fg("dim", version),
     width,
   );
   const compactWordmark = centerBlock(
-    [`${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`],
+    [`${theme.fg("text", "Sy")}${theme.fg("accent", "Pi")}`],
     width,
   );
   const fullWordmark = centerBlock(
-    JARDO_ROWS.map(
-      (jardo, i) => `${theme.fg("text", jardo)}${theme.fg("accent", PI_ROWS[i] ?? "")}`,
-    ),
+    SY_ROWS.map((sy, i) => `${theme.fg("text", sy)}${theme.fg("accent", PI_ROWS[i] ?? "")}`),
     width,
   );
   const compactBase = ["", ...compactWordmark, subtitle];
@@ -785,11 +783,9 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
       : undefined;
   const tooShort = available !== undefined && available <= fullLines.length;
   const lines = width < LOGO_WIDTH || tooShort ? withSummary(compactBase) : fullLines;
-  // Pi kills the session on any over-wide line; this is the last gate.
+  // The host terminates an over-wide session line; this is the last gate.
   return clampLines([...lines, ""], width);
 }
-
-const SYPI_VERSION = VERSION;
 
 /** Count installed sypi skills — subdirs holding a `SKILL.md` under the
  *  user skills root. Guarded: a missing dir or read error yields 0. */
@@ -1430,7 +1426,7 @@ export default function (pi: ExtensionAPI): void {
   let lastEgressNew = false; // did the latest call introduce a new host?
 
   /** Push the live working message: the running tool, else "N agents live",
-   *  plus elapsed seconds; restores Pi's default message when neither applies. */
+   *  plus elapsed seconds; restores the host default when neither applies. */
   const updateWorking = (now: number, known?: { active: number | undefined }): void => {
     const ctx = liveCtx;
     if (ctx === undefined) return;
