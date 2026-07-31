@@ -558,6 +558,7 @@ type PreparedToolCall = {
 	toolCall: AgentToolCall;
 	tool: AgentTool<any>;
 	args: unknown;
+	sealedAuthorizationArgs: boolean;
 };
 
 type ImmediateToolCallOutcome = {
@@ -595,6 +596,23 @@ function prepareToolCallArguments(tool: AgentTool<any>, toolCall: AgentToolCall)
 		...toolCall,
 		arguments: preparedArguments as Record<string, any>,
 	};
+}
+
+function freezeAuthorizationArguments(value: unknown, seen = new WeakSet<object>()): unknown {
+	if (value === null || typeof value !== "object" || seen.has(value)) return value;
+	const prototype = Object.getPrototypeOf(value);
+	if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+		throw new Error("Tool authorization arguments must contain only plain objects and arrays");
+	}
+	seen.add(value);
+	for (const nested of Object.values(value)) {
+		freezeAuthorizationArguments(nested, seen);
+	}
+	return Object.freeze(value);
+}
+
+function snapshotAuthorizationArguments(args: unknown): unknown {
+	return freezeAuthorizationArguments(structuredClone(args));
 }
 
 async function prepareToolCall(
@@ -648,12 +666,21 @@ async function prepareToolCall(
 				isError: true,
 			};
 		}
-		// Last statement before the prepared call is handed to `executePreparedToolCall`, which passes
-		// `args` straight to `execute`. Reading the arguments here rather than from inside the
-		// `beforeToolCall` chain is what makes the authorized string the executed string: a handler that
-		// rewrites `args` has already run, and nothing after this point can rewrite them again.
+		let preparedArgs: unknown = validatedArgs;
+		let sealedAuthorizationArgs = false;
 		if (config.authorizeToolCall) {
-			const authorization = await config.authorizeToolCall({ toolCall, args: validatedArgs, context: currentContext }, signal);
+			const authorizationArgs = snapshotAuthorizationArguments(validatedArgs);
+			const authorization = await config.authorizeToolCall(
+				{ toolCall, args: authorizationArgs, context: currentContext },
+				signal,
+			);
+			if (signal?.aborted) {
+				return {
+					kind: "immediate",
+					result: createErrorToolResult("Operation aborted"),
+					isError: true,
+				};
+			}
 			if (authorization?.authorized !== true) {
 				return {
 					kind: "immediate",
@@ -661,12 +688,15 @@ async function prepareToolCall(
 					isError: true,
 				};
 			}
+			preparedArgs = authorizationArgs;
+			sealedAuthorizationArgs = true;
 		}
 		return {
 			kind: "prepared",
 			toolCall,
 			tool,
-			args: validatedArgs,
+			args: preparedArgs,
+			sealedAuthorizationArgs,
 		};
 	} catch (error) {
 		return {
@@ -686,9 +716,22 @@ async function executePreparedToolCall(
 	let acceptingUpdates = true;
 
 	try {
+		if (signal?.aborted) {
+			return { result: createErrorToolResult("Operation aborted"), isError: true };
+		}
+		const executionInput =
+			prepared.sealedAuthorizationArgs || prepared.tool.prepareExecutionArguments
+				? structuredClone(prepared.args)
+				: prepared.args;
+		const executionArgs = prepared.tool.prepareExecutionArguments
+			? await prepared.tool.prepareExecutionArguments(executionInput, signal)
+			: executionInput;
+		if (signal?.aborted) {
+			return { result: createErrorToolResult("Operation aborted"), isError: true };
+		}
 		const result = await prepared.tool.execute(
 			prepared.toolCall.id,
-			prepared.args as never,
+			executionArgs as never,
 			signal,
 			(partialResult) => {
 				if (!acceptingUpdates) return;

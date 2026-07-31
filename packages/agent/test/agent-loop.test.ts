@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { agentLoop, agentLoopContinue } from "../src/agent-loop.ts";
 import { setDefaultStreamFn } from "../src/index.ts";
-import type { AgentContext, AgentEvent, AgentLoopConfig, AgentMessage, AgentTool } from "../src/types.ts";
+import type { AgentContext, AgentEvent, AgentLoopConfig, AgentMessage, AgentTool, AgentToolCall } from "../src/types.ts";
 
 // Mock stream for testing - mimics MockAssistantStream
 class MockAssistantStream extends EventStream<AssistantMessageEvent, AssistantMessage> {
@@ -74,6 +74,41 @@ function createUserMessage(text: string): UserMessage {
 		content: text,
 		timestamp: Date.now(),
 	};
+}
+
+function createToolCallStream(toolCalls: AgentToolCall[]) {
+	let callIndex = 0;
+	return () => {
+		const stream = new MockAssistantStream();
+		queueMicrotask(() => {
+			const message =
+				callIndex === 0
+					? createAssistantMessage(toolCalls, "toolUse")
+					: createAssistantMessage([{ type: "text", text: "done" }]);
+			stream.push({ type: "done", reason: message.stopReason, message });
+			callIndex++;
+		});
+		return stream;
+	};
+}
+
+async function runToolCalls(
+	tools: AgentTool[],
+	toolCalls: AgentToolCall[],
+	config: Partial<AgentLoopConfig> = {},
+	signal?: AbortSignal,
+): Promise<AgentMessage[]> {
+	const stream = agentLoop(
+		[createUserMessage("run")],
+		{ systemPrompt: "", messages: [], tools },
+		{ ...config, model: createModel(), convertToLlm: identityConverter },
+		signal,
+		createToolCallStream(toolCalls),
+	);
+	for await (const _event of stream) {
+		// consume
+	}
+	return stream.result();
 }
 
 // Simple identity converter for tests - just passes through standard messages
@@ -442,8 +477,10 @@ describe("agentLoop with AgentMessage", () => {
 	});
 
 	it("should execute mutated beforeToolCall args without revalidation", async () => {
-		const toolSchema = Type.Object({ value: Type.String() });
+		const toolSchema = Type.Object({ value: Type.String(), metadata: Type.Optional(Type.Unknown()) });
 		const executed: Array<string | number> = [];
+		const injectedMetadata = new Map([["kind", "legacy"]]);
+		let executedMetadata: unknown;
 		const tool: AgentTool<typeof toolSchema, { value: string | number }> = {
 			name: "echo",
 			label: "Echo",
@@ -451,6 +488,7 @@ describe("agentLoop with AgentMessage", () => {
 			parameters: toolSchema,
 			async execute(_toolCallId, params) {
 				executed.push(params.value as string | number);
+				executedMetadata = params.metadata;
 				return {
 					content: [{ type: "text", text: `echoed: ${String(params.value)}` }],
 					details: { value: params.value as string | number },
@@ -470,8 +508,9 @@ describe("agentLoop with AgentMessage", () => {
 			model: createModel(),
 			convertToLlm: identityConverter,
 			beforeToolCall: async ({ args }) => {
-				const mutableArgs = args as { value: string | number };
+				const mutableArgs = args as { value: string | number; metadata?: unknown };
 				mutableArgs.value = 123;
+				mutableArgs.metadata = injectedMetadata;
 				return undefined;
 			},
 		};
@@ -501,17 +540,23 @@ describe("agentLoop with AgentMessage", () => {
 		}
 
 		expect(executed).toEqual([123]);
+		expect(executedMetadata).toBe(injectedMetadata);
 	});
 
 	it("should authorize the mutated args, not the ones the model sent", async () => {
 		const toolSchema = Type.Object({ value: Type.String() });
 		const executed: string[] = [];
 		const authorized: unknown[] = [];
+		let executionPreparations = 0;
 		const tool: AgentTool<typeof toolSchema, { value: string }> = {
 			name: "echo",
 			label: "Echo",
 			description: "Echo tool",
 			parameters: toolSchema,
+			prepareExecutionArguments(params) {
+				executionPreparations++;
+				return params;
+			},
 			async execute(_toolCallId, params) {
 				executed.push(params.value);
 				return { content: [{ type: "text", text: params.value }], details: { value: params.value } };
@@ -559,10 +604,171 @@ describe("agentLoop with AgentMessage", () => {
 		}
 
 		expect(authorized).toEqual([{ value: "rewritten" }]);
+		expect(executionPreparations).toBe(0);
 		expect(executed).toEqual([]);
 		const messages = await stream.result();
 		const results = messages.filter((m) => m.role === "toolResult");
 		expect(JSON.stringify(results)).toContain("refused: rewritten");
+	});
+
+	it("keeps authorization arguments sealed while preparing execution arguments", async () => {
+		const toolSchema = Type.Object({ command: Type.String() });
+		const authorized: unknown[] = [];
+		const finalized: unknown[] = [];
+		const executed: string[] = [];
+		const tool: AgentTool<typeof toolSchema, { command: string }> = {
+			name: "shell",
+			label: "Shell",
+			description: "Shell tool",
+			parameters: toolSchema,
+			prepareExecutionArguments(params) {
+				params.command = params.command.replace("<secret:1>", "ordinary-local-value");
+				return params;
+			},
+			async execute(_toolCallId, params) {
+				executed.push(params.command);
+				return { content: [{ type: "text", text: "done" }], details: { command: params.command } };
+			},
+		};
+
+		await runToolCalls(
+			[tool],
+			[{ type: "toolCall", id: "tool-1", name: "shell", arguments: { command: "echo <secret:1>" } }],
+			{
+				authorizeToolCall: async ({ args }) => {
+					authorized.push(args);
+					return { authorized: true };
+				},
+				afterToolCall: async ({ args }) => {
+					finalized.push(args);
+					return undefined;
+				},
+			},
+		);
+
+		expect(authorized).toEqual([{ command: "echo <secret:1>" }]);
+		expect(Object.isFrozen(authorized[0])).toBe(true);
+		expect(finalized).toEqual([{ command: "echo <secret:1>" }]);
+		expect(executed).toEqual(["echo ordinary-local-value"]);
+		expect(JSON.stringify(authorized)).not.toContain("ordinary-local-value");
+		expect(JSON.stringify(finalized)).not.toContain("ordinary-local-value");
+	});
+
+	it("does not prepare queued parallel calls when later authorization aborts", async () => {
+		const controller = new AbortController();
+		const toolSchema = Type.Object({ command: Type.String() });
+		let authorizations = 0;
+		let executionPreparations = 0;
+		let executions = 0;
+		const tool: AgentTool<typeof toolSchema, undefined> = {
+			name: "shell",
+			label: "Shell",
+			description: "Shell tool",
+			parameters: toolSchema,
+			prepareExecutionArguments(params) {
+				executionPreparations++;
+				return params;
+			},
+			async execute() {
+				executions++;
+				return { content: [{ type: "text", text: "done" }], details: undefined };
+			},
+		};
+		const messages = await runToolCalls(
+			[tool],
+			[
+				{ id: "tool-1", name: "shell", type: "toolCall", arguments: { command: "echo safe" } },
+				{ id: "tool-2", name: "shell", type: "toolCall", arguments: { command: "echo second" } },
+			],
+			{
+				authorizeToolCall: async () => {
+					authorizations++;
+					if (authorizations === 2) controller.abort();
+					return { authorized: true };
+				},
+			},
+			controller.signal,
+		);
+
+		expect(authorizations).toBe(2);
+		expect(executionPreparations).toBe(0);
+		expect(executions).toBe(0);
+		expect(JSON.stringify(messages)).toContain("Operation aborted");
+	});
+
+	it("does not execute when cancellation happens during argument preparation", async () => {
+		const controller = new AbortController();
+		const toolSchema = Type.Object({ command: Type.String() });
+		let executions = 0;
+		const tool: AgentTool<typeof toolSchema, undefined> = {
+			name: "shell",
+			label: "Shell",
+			description: "Shell tool",
+			parameters: toolSchema,
+			prepareExecutionArguments(params) {
+				controller.abort();
+				params.command = "echo ordinary-local-value";
+				return params;
+			},
+			async execute() {
+				executions++;
+				return { content: [{ type: "text", text: "done" }], details: undefined };
+			},
+		};
+		const messages = await runToolCalls(
+			[tool],
+			[
+				{
+					id: "tool-1",
+					name: "shell",
+					type: "toolCall",
+					arguments: { command: "echo <secret:1>" },
+				},
+			],
+			{ authorizeToolCall: async () => ({ authorized: true }) },
+			controller.signal,
+		);
+
+		expect(executions).toBe(0);
+		expect(JSON.stringify(messages)).not.toContain("ordinary-local-value");
+	});
+
+	it("rejects non-JSON authorization arguments", async () => {
+		const toolSchema = Type.Object({ value: Type.Unknown() });
+		let authorizations = 0;
+		let executions = 0;
+		const tool: AgentTool<typeof toolSchema, undefined> = {
+			name: "echo",
+			label: "Echo",
+			description: "Echo tool",
+			parameters: toolSchema,
+			async execute() {
+				executions++;
+				return { content: [{ type: "text", text: "done" }], details: undefined };
+			},
+		};
+		const messages = await runToolCalls(
+			[tool],
+			[
+				{ id: "tool-1", name: "echo", type: "toolCall", arguments: { value: "safe" } },
+			],
+			{
+				beforeToolCall: async ({ args }) => {
+					(args as { value: unknown }).value = new Map([["secret", "ordinary-local-value"]]);
+					return undefined;
+				},
+				authorizeToolCall: async () => {
+					authorizations++;
+					return { authorized: true };
+				},
+			},
+		);
+
+		expect(authorizations).toBe(0);
+		expect(executions).toBe(0);
+		expect(JSON.stringify(messages)).toContain(
+			"Tool authorization arguments must contain only plain objects and arrays",
+		);
 	});
 
 	it("should block a tool call when the authorizer returns nothing", async () => {

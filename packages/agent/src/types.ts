@@ -122,8 +122,9 @@ export interface AuthorizeToolCallContext {
 	/** The raw tool call block from `assistantMessage.content`. */
 	toolCall: AgentToolCall;
 	/**
-	 * The exact argument object `execute` receives. Every `beforeToolCall` mutation is already
-	 * applied, so the arguments authorized here are the arguments that run.
+	 * Immutable arguments presented for authorization and audit. Every `beforeToolCall` mutation is
+	 * already applied. A tool may restore sealed execution-only values after authorization without
+	 * changing this object.
 	 */
 	args: unknown;
 	/** Current agent context at the time the tool call is prepared. */
@@ -311,12 +312,12 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	afterToolCall?: (context: AfterToolCallContext, signal?: AbortSignal) => Promise<AfterToolCallResult | undefined>;
 
 	/**
-	 * Final authorization for a tool call, invoked after every `beforeToolCall` handler has run and
-	 * immediately before execution.
+	 * Final authorization for a tool call, invoked after every `beforeToolCall` handler has run.
 	 *
 	 * Unlike `beforeToolCall` this is one host-installed decision point rather than a handler chain:
-	 * nothing runs between it and `execute`, so the arguments it reads are the arguments that run.
-	 * It fails closed - see {@link ToolAuthorizationResult}.
+	 * it receives an immutable argument snapshot retained for audit and result finalization. After
+	 * approval, the tool may prepare a separate execution copy through `prepareExecutionArguments`.
+	 * Authorization fails closed - see {@link ToolAuthorizationResult}.
 	 */
 	authorizeToolCall?: (
 		context: AuthorizeToolCallContext,
@@ -423,6 +424,15 @@ export interface AgentTool<TParameters extends TSchema = TSchema, TDetails = any
 	 * Must return an object that matches `TParameters`.
 	 */
 	prepareArguments?: (args: unknown) => Static<TParameters>;
+	/**
+	 * Prepare a separate argument object immediately before execution, after authorization succeeds.
+	 * The input is a mutable clone of the immutable authorization arguments. Use this only for
+	 * execution-owned restoration such as sealed literals or trusted environment values.
+	 */
+	prepareExecutionArguments?: (
+		args: Static<TParameters>,
+		signal?: AbortSignal,
+	) => Static<TParameters> | Promise<Static<TParameters>>;
 	/** Execute the tool call. Throw on failure instead of encoding errors in `content`. */
 	execute: (
 		toolCallId: string,
