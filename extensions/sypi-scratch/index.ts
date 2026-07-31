@@ -10,9 +10,8 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
-import { Check } from "typebox/value";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { activeProfile, profilePath } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { scratchDir, sweepScratch } from "../../core/paths.ts";
 
@@ -26,31 +25,18 @@ function envTtlDays(): number | undefined {
   return Number.isFinite(days) && days > 0 ? days : undefined;
 }
 
-/** Just the `scratch.ttlDays` slice of a profile; every other profile key is ignored. */
-const SCRATCH_PROFILE_SCHEMA = Type.Object({
-  scratch: Type.Optional(Type.Object({ ttlDays: Type.Optional(Type.Number()) })),
-});
-
-/** Positive, finite TTL from the active profile's `scratch.ttlDays`, else undefined. */
-function profileTtlDays(cwd: string): number | undefined {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(profilePath(activeProfile(cwd)), "utf8"));
-    if (Check(SCRATCH_PROFILE_SCHEMA, raw)) {
-      const days = raw.scratch?.ttlDays;
-      if (days !== undefined && Number.isFinite(days) && days > 0) return days;
-    }
-  } catch {
-    // no/unreadable/invalid profile file — fall back to the default
-  }
-  return undefined;
+/** Positive, finite TTL from the effective profile's `scratch.ttlDays`, else undefined. */
+function profileTtlDays(cwd: string, projectTrusted: boolean): number | undefined {
+  const days = resolveProfile(cwd, projectTrusted)?.scratch?.ttlDays;
+  return days !== undefined && Number.isFinite(days) && days > 0 ? days : undefined;
 }
 
 /**
  * Resolve the stale-dir TTL in days. Precedence: env SYPI_SCRATCH_TTL_DAYS (a
  * one-off override) → active profile `scratch.ttlDays` → 7.
  */
-export function ttlDays(cwd: string = process.cwd()): number {
-  return envTtlDays() ?? profileTtlDays(cwd) ?? DEFAULT_TTL_DAYS;
+export function ttlDays(cwd: string = process.cwd(), projectTrusted = false): number {
+  return envTtlDays() ?? profileTtlDays(cwd, projectTrusted) ?? DEFAULT_TTL_DAYS;
 }
 
 /** True when the session dir should survive shutdown (env SYPI_SCRATCH_KEEP). */
@@ -240,7 +226,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     const current = basename(scratchDir(sessionKey(ctx)));
-    sweepScratch(ttlDays(), { exclude: current });
+    sweepScratch(ttlDays(ctx.cwd, ctx.isProjectTrusted()), { exclude: current });
     return undefined;
   });
 

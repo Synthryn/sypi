@@ -43,6 +43,13 @@ describe("sypi-scratch", () => {
       writeFileSync(profilePath("personal"), JSON.stringify({ scratch: { ttlDays: 3 } }));
       expect(ttlDays(h.home)).toBe(3);
 
+      // A project override reaches scratch only after the host trusts it.
+      const override = join(h.cwd, ".sypi", "profile.json");
+      mkdirSync(dirname(override), { recursive: true });
+      writeFileSync(override, JSON.stringify({ scratch: { ttlDays: 2 } }));
+      expect(ttlDays(h.cwd)).toBe(3);
+      expect(ttlDays(h.cwd, true)).toBe(2);
+
       // Env overrides the profile as a one-off.
       process.env["SYPI_SCRATCH_TTL_DAYS"] = "5";
       expect(ttlDays(h.home)).toBe(5);
