@@ -11,18 +11,23 @@ import {
 	SettingsList,
 	Spacer,
 	Text,
+	type TuiInputEvent,
+	type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
 import type { DefaultProjectTrust, WarningSettings } from "../../../core/settings-manager.ts";
 import {
 	getSelectListTheme,
 	getSettingsListTheme,
+	getAvailableThemesWithPaths,
 	parseAutoThemeSetting,
 	type TerminalTheme,
+	type ThemeInfo,
 	theme,
 } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
+import { ThemeGalleryComponent } from "./theme-gallery.ts";
 
 const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 	minPrimaryColumnWidth: 12,
@@ -223,23 +228,6 @@ class SelectSubmenu extends Container {
 	}
 }
 
-function themeItems(availableThemes: string[]): SelectItem[] {
-	return availableThemes.map((name) => ({ value: name, label: name }));
-}
-
-const AUTOMATIC_THEME_VALUE = "/";
-
-function singleModeThemeItems(availableThemes: string[]): SelectItem[] {
-	return [
-		{
-			value: AUTOMATIC_THEME_VALUE,
-			label: "Automatic",
-			description: "Use separate themes for light and dark terminal appearance",
-		},
-		...themeItems(availableThemes),
-	];
-}
-
 function preferredTheme(availableThemes: string[], preferred: string | undefined, fallback: string): string {
 	if (preferred && availableThemes.includes(preferred)) return preferred;
 	if (availableThemes.includes(fallback)) return fallback;
@@ -314,28 +302,23 @@ class ThemeSubmenu extends Container {
 
 	private showSingleMenu(): void {
 		this.mode = "single";
-		const menu = new SelectSubmenu(
-			"Theme",
-			"Select a theme, or choose Automatic to follow terminal appearance.",
-			singleModeThemeItems(this.availableThemes),
-			this.singleTheme,
-			(value) => {
-				if (value === AUTOMATIC_THEME_VALUE) {
+		this.setContent(
+			new ThemeGalleryComponent({
+				currentTheme: this.singleTheme,
+				availableThemes: this.galleryThemes(),
+				onSelect: (value) => {
+					this.singleTheme = value;
+					this.apply(value);
+				},
+				onAutomatic: () => {
 					this.mode = "automatic";
 					this.callbacks.onThemePreview?.(this.getThemeSetting());
 					this.showAutomaticMenu();
-					return;
-				}
-
-				this.singleTheme = value;
-				this.apply(value);
-			},
-			() => this.cancel(),
-			(value) => {
-				this.callbacks.onThemePreview?.(value === AUTOMATIC_THEME_VALUE ? this.getAutomaticThemeSetting() : value);
-			},
+				},
+				onCancel: () => this.cancel(),
+				onPreview: (value) => this.callbacks.onThemePreview?.(value),
+			}),
 		);
-		this.setContent(menu);
 	}
 
 	private showAutomaticMenu(): void {
@@ -354,17 +337,11 @@ class ThemeSubmenu extends Container {
 				description: "Theme to use in automatic mode when the terminal is light",
 				currentValue: this.lightTheme,
 				submenu: (currentValue, done) =>
-					this.createThemeSelect(
-						"Light Theme",
-						"Select the theme to use for light terminal appearance",
-						currentValue,
-						done,
-						(value) => {
-							this.lightTheme = value;
-							this.callbacks.onThemePreview?.(this.getThemeSetting());
-							done(value);
-						},
-					),
+					this.createThemeSelect(currentValue, done, (value) => {
+						this.lightTheme = value;
+						this.callbacks.onThemePreview?.(this.getThemeSetting());
+						done(value);
+					}),
 			},
 			{
 				id: "dark-theme",
@@ -372,17 +349,11 @@ class ThemeSubmenu extends Container {
 				description: "Theme to use in automatic mode when the terminal is dark",
 				currentValue: this.darkTheme,
 				submenu: (currentValue, done) =>
-					this.createThemeSelect(
-						"Dark Theme",
-						"Select the theme to use for dark terminal appearance",
-						currentValue,
-						done,
-						(value) => {
-							this.darkTheme = value;
-							this.callbacks.onThemePreview?.(this.getThemeSetting());
-							done(value);
-						},
-					),
+					this.createThemeSelect(currentValue, done, (value) => {
+						this.darkTheme = value;
+						this.callbacks.onThemePreview?.(this.getThemeSetting());
+						done(value);
+					}),
 			},
 			{
 				id: "apply",
@@ -424,24 +395,25 @@ class ThemeSubmenu extends Container {
 	}
 
 	private createThemeSelect(
-		title: string,
-		description: string,
 		currentValue: string,
 		done: (selectedValue?: string) => void,
 		onSelect: (value: string) => void,
-	): SelectSubmenu {
-		return new SelectSubmenu(
-			title,
-			description,
-			themeItems(this.availableThemes),
-			currentValue,
+	): ThemeGalleryComponent {
+		return new ThemeGalleryComponent({
+			currentTheme: currentValue,
+			availableThemes: this.galleryThemes(),
 			onSelect,
-			() => {
+			onCancel: () => {
 				this.callbacks.onThemePreview?.(this.getThemeSetting());
 				done();
 			},
-			(value) => this.callbacks.onThemePreview?.(value),
-		);
+			onPreview: (value) => this.callbacks.onThemePreview?.(value),
+		});
+	}
+
+	private galleryThemes(): readonly ThemeInfo[] {
+		const pathsByName = new Map(getAvailableThemesWithPaths().map((themeInfo) => [themeInfo.name, themeInfo]));
+		return this.availableThemes.map((name) => pathsByName.get(name) ?? { name, path: undefined });
 	}
 
 	private getThemeSetting(): string {
@@ -471,6 +443,10 @@ class ThemeSubmenu extends Container {
  */
 export class SettingsSelectorComponent extends Container {
 	private settingsList: SettingsList;
+	readonly inputLayer: TuiInputLayer = {
+		pointerPolicy: "full",
+		handleInput: (event) => this.handleTuiInput(event),
+	};
 
 	constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
 		super();
@@ -834,5 +810,13 @@ export class SettingsSelectorComponent extends Container {
 
 	getSettingsList(): SettingsList {
 		return this.settingsList;
+	}
+
+	handleInput(data: string): void {
+		this.settingsList.handleInput(data);
+	}
+
+	private handleTuiInput(event: TuiInputEvent): void {
+		if (event.type === "key") this.handleInput(event.data);
 	}
 }

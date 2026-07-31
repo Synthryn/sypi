@@ -1,5 +1,6 @@
 import { fuzzyFilter } from "../fuzzy.ts";
 import { getKeybindings } from "../keybindings.ts";
+import type { RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
 import { Input } from "./input.ts";
@@ -78,10 +79,10 @@ export class SettingsList implements Component {
 		this.submenuComponent?.invalidate?.();
 	}
 
-	render(width: number): string[] {
+	render(width: number, context?: RenderContext): string[] {
 		// If submenu is active, render it instead
 		if (this.submenuComponent) {
-			return this.submenuComponent.render(width);
+			return this.submenuComponent.render(width, context);
 		}
 
 		return this.renderMainList(width);

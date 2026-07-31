@@ -7,6 +7,11 @@ import {
 	searchThemeGallery,
 	ThemeGalleryComponent,
 } from "../src/modes/interactive/components/theme-gallery.ts";
+import {
+	SettingsSelectorComponent,
+	type SettingsCallbacks,
+	type SettingsConfig,
+} from "../src/modes/interactive/components/settings-selector.ts";
 
 const catalog = parseThemeGalleryCatalog({
 	schemaVersion: 1,
@@ -45,12 +50,82 @@ const catalog = parseThemeGalleryCatalog({
 		{ id: "ember-light-default", theme: "ember-light" },
 	],
 });
+const noop = (): void => {};
 
 function context(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
 	return {
 		publish: (region) =>
 			regions.push({ ...region, row: row + region.row, column: column + region.column }),
 		offset: (rows, columns = 0) => context(regions, row + rows, column + columns),
+	};
+}
+
+function settingsConfig(): SettingsConfig {
+	return {
+		autoCompact: false,
+		showImages: false,
+		imageWidthCells: 60,
+		autoResizeImages: true,
+		blockImages: false,
+		enableSkillCommands: true,
+		steeringMode: "all",
+		followUpMode: "all",
+		transport: "auto",
+		httpIdleTimeoutMs: 30_000,
+		thinkingLevel: "off",
+		availableThinkingLevels: ["off"],
+		currentTheme: "dark",
+		terminalTheme: "dark",
+		availableThemes: ["dark", "light"],
+		hideThinkingBlock: false,
+		showCacheMissNotices: true,
+		collapseChangelog: false,
+		enableInstallTelemetry: false,
+		doubleEscapeAction: "none",
+		treeFilterMode: "default",
+		showHardwareCursor: false,
+		editorPaddingX: 0,
+		outputPad: 0,
+		autocompleteMaxVisible: 5,
+		quietStartup: false,
+		defaultProjectTrust: "ask",
+		clearOnShrink: false,
+		showTerminalProgress: true,
+		warnings: {},
+	};
+}
+
+function settingsCallbacks(previews: string[], themes: string[]): SettingsCallbacks {
+	return {
+		onAutoCompactChange: noop,
+		onShowImagesChange: noop,
+		onImageWidthCellsChange: noop,
+		onAutoResizeImagesChange: noop,
+		onBlockImagesChange: noop,
+		onEnableSkillCommandsChange: noop,
+		onSteeringModeChange: noop,
+		onFollowUpModeChange: noop,
+		onTransportChange: noop,
+		onHttpIdleTimeoutMsChange: noop,
+		onThinkingLevelChange: noop,
+		onThemeChange: (theme) => themes.push(theme),
+		onThemePreview: (theme) => previews.push(theme),
+		onHideThinkingBlockChange: noop,
+		onShowCacheMissNoticesChange: noop,
+		onCollapseChangelogChange: noop,
+		onEnableInstallTelemetryChange: noop,
+		onDoubleEscapeActionChange: noop,
+		onTreeFilterModeChange: noop,
+		onShowHardwareCursorChange: noop,
+		onEditorPaddingXChange: noop,
+		onOutputPadChange: noop,
+		onAutocompleteMaxVisibleChange: noop,
+		onQuietStartupChange: noop,
+		onDefaultProjectTrustChange: noop,
+		onClearOnShrinkChange: noop,
+		onShowTerminalProgressChange: noop,
+		onWarningsChange: noop,
+		onCancel: noop,
 	};
 }
 
@@ -171,5 +246,25 @@ describe("theme gallery", () => {
 		reversible.cancelClaim.settle({ kind: "keyboard", data: "\u001b" });
 		expect(previews).toEqual(["ember", "ember", "local"]);
 		expect(cancels).toBe(1);
+	});
+
+	it("mounts gallery in shipped theme settings and preserves automatic pairing", () => {
+		const previews: string[] = [];
+		const themes: string[] = [];
+		const selector = new SettingsSelectorComponent(
+			settingsConfig(),
+			settingsCallbacks(previews, themes),
+		);
+		for (const character of "theme") selector.handleInput(character);
+		selector.handleInput("\r");
+
+		const galleryRegions: RenderedRegion[] = [];
+		expect(selector.render(20, context(galleryRegions)).join("\n")).toContain("theme gallery");
+		const automatic = galleryRegions.find((region) => region.id === "select-item-0");
+		expect(automatic).toBeDefined();
+		automatic?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(selector.render(20).join("\n")).toContain("Automatic Theme");
+		expect(previews).toEqual(["dark/dark"]);
+		expect(themes).toEqual([]);
 	});
 });

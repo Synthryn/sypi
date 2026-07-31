@@ -101,6 +101,7 @@ export interface ThemeGalleryOptions {
 	readonly onSelect: (themeName: string) => void;
 	readonly onCancel: () => void;
 	readonly onPreview: (themeName: string) => void;
+	readonly onAutomatic?: () => void;
 	readonly catalog?: ThemeGalleryCatalog;
 	readonly availableThemes?: readonly ThemeInfo[];
 	readonly presentation?: PresentationSelection;
@@ -113,6 +114,7 @@ const DEFAULT_PRESENTATION_CAPABILITIES: TerminalPresentationCapabilities = {
 	enhancedGlyphs: true,
 	reducedMotion: false,
 };
+const AUTOMATIC_THEME_VALUE = "\u0000theme-gallery-automatic";
 
 function catalogError(): Error {
 	return new Error("invalid theme gallery catalog");
@@ -346,26 +348,31 @@ export class ThemeGalleryComponent extends Container {
 			theme.fg("muted", `search ${search}`),
 		];
 		const listLines = this.selectList.render(safeWidth);
-		const facts = selected
+		const facts = this.isAutomaticSelected()
 			? [
-					theme.fg(
-						"muted",
-						`${focusGlyph} ${selected.label}  ${selected.family}  ${selected.depth}`,
-					),
-					theme.fg(
-						"muted",
-						`pair ${selected.pair ?? "none"}  fixture ${selected.previewFixture ?? "none"}`,
-					),
-					theme.fg(
-						"muted",
-						`${selectionCue.text} cue ${selected.accessibility.nonColorCues.join(", ")}  ${selected.accessibility.contrast}`,
-					),
-					theme.fg(
-						"muted",
-						`profile ${this.presentation.colorDepth} ${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
-					),
+					theme.fg("muted", "automatic terminal pairing"),
+					theme.fg("muted", "enter configure light and dark"),
 				]
-			: [theme.fg("warning", "no themes match search")];
+			: selected
+				? [
+						theme.fg(
+							"muted",
+							`${focusGlyph} ${selected.label}  ${selected.family}  ${selected.depth}`,
+						),
+						theme.fg(
+							"muted",
+							`pair ${selected.pair ?? "none"}  fixture ${selected.previewFixture ?? "none"}`,
+						),
+						theme.fg(
+							"muted",
+							`${selectionCue.text} cue ${selected.accessibility.nonColorCues.join(", ")}  ${selected.accessibility.contrast}`,
+						),
+						theme.fg(
+							"muted",
+							`profile ${this.presentation.colorDepth} ${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
+						),
+					]
+				: [theme.fg("warning", "no themes match search")];
 		const footer = theme.fg("dim", "type search  up/down preview  enter apply  esc restore");
 		const lines = [...header, ...listLines, ...facts, footer].map((line) =>
 			displayed(line, safeWidth),
@@ -388,11 +395,22 @@ export class ThemeGalleryComponent extends Container {
 
 	private createSelectList(): SelectList {
 		const entries = this.getEntries();
-		const items: SelectItem[] = entries.map((entry) => ({
-			value: entry.name,
-			label: entry.label,
-			description: this.description(entry),
-		}));
+		const items: SelectItem[] = [
+			...(this.options.onAutomatic === undefined || this.query
+				? []
+				: [
+						{
+							value: AUTOMATIC_THEME_VALUE,
+							label: "Automatic",
+							description: "Use paired light and dark themes",
+						},
+					]),
+			...entries.map((entry) => ({
+				value: entry.name,
+				label: entry.label,
+				description: this.description(entry),
+			})),
+		];
 		const list = new SelectList(items, 6, getSelectListTheme(), {
 			minPrimaryColumnWidth: 12,
 			maxPrimaryColumnWidth: 28,
@@ -401,7 +419,7 @@ export class ThemeGalleryComponent extends Container {
 		list.setSelectedIndex(selectedIndex === -1 ? 0 : selectedIndex);
 		const selected = list.getSelectedItem();
 		if (selected !== null) this.selectedTheme = selected.value;
-		list.onSelectionChange = (item) => this.preview(item.value);
+		list.onSelectionChange = (item) => this.handleListSelection(item.value);
 		list.onSelect = (item) => this.accept(item.value);
 		list.onCancel = () => this.cancel();
 		return list;
@@ -418,7 +436,13 @@ export class ThemeGalleryComponent extends Container {
 	}
 
 	private selectedEntry(): ThemeGalleryEntry | undefined {
-		return this.entries.find((entry) => entry.name === this.selectedTheme);
+		const selected = this.selectList.getSelectedItem();
+		if (selected === null || selected.value === AUTOMATIC_THEME_VALUE) return undefined;
+		return this.entries.find((entry) => entry.name === selected.value);
+	}
+
+	private isAutomaticSelected(): boolean {
+		return this.selectList.getSelectedItem()?.value === AUTOMATIC_THEME_VALUE;
 	}
 
 	private handleTuiInput(event: TuiInputEvent): void {
@@ -426,7 +450,7 @@ export class ThemeGalleryComponent extends Container {
 		this.handleInput(event.data);
 	}
 
-	private handleInput(data: string): void {
+	handleInput(data: string): void {
 		if (this.settled) return;
 		const keybindings = getKeybindings();
 		if (keybindings.matches(data, "tui.select.cancel")) {
@@ -458,7 +482,11 @@ export class ThemeGalleryComponent extends Container {
 
 	private previewSelected(): void {
 		const selected = this.selectList.getSelectedItem();
-		if (selected !== null) this.preview(selected.value);
+		if (selected !== null) this.handleListSelection(selected.value);
+	}
+
+	private handleListSelection(themeName: string): void {
+		if (themeName !== AUTOMATIC_THEME_VALUE) this.preview(themeName);
 	}
 
 	private preview(themeName: string): void {
@@ -470,6 +498,11 @@ export class ThemeGalleryComponent extends Container {
 
 	private accept(themeName: string): void {
 		if (this.settled) return;
+		if (themeName === AUTOMATIC_THEME_VALUE) {
+			this.settled = true;
+			this.options.onAutomatic?.();
+			return;
+		}
 		this.selectedTheme = themeName;
 		this.settled = true;
 		this.options.onSelect(themeName);
