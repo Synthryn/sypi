@@ -27,6 +27,13 @@ function boundaryTree(): string {
   return root;
 }
 
+function addOptionalPackage(root: string, source: string): void {
+  const packageDir = join(root, "packages/extensions/provider");
+  mkdirSync(packageDir, { recursive: true });
+  writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "provider" }));
+  writeFileSync(join(packageDir, "index.ts"), source);
+}
+
 function check(root: string): ReturnType<typeof spawnSync> {
   return spawnSync(process.execPath, ["--import", "tsx", "scripts/check-boundaries.ts"], {
     cwd: ROOT,
@@ -82,5 +89,36 @@ describe("check-boundaries extension core-import ratchet", () => {
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("must equal current allowlist count");
+  });
+});
+
+describe("check-boundaries optional credential ownership", () => {
+  it("accepts public extension API imports", () => {
+    const root = boundaryTree();
+    addOptionalPackage(
+      root,
+      'import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";\nexport const register = (_host: ExtensionAPI): void => {};\n',
+    );
+    expect(check(root).status).toBe(0);
+  });
+
+  it("refuses raw credential-store bindings", () => {
+    const root = boundaryTree();
+    addOptionalPackage(
+      root,
+      'import type {\n  CredentialStore,\n} from "@synthryn/sypi-ai";\nexport type Store = CredentialStore;\n',
+    );
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('raw credential-store binding: "CredentialStore"');
+    expect(result.stderr).toContain("use the opaque host capability");
+  });
+
+  it("refuses direct keyring access", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, 'import { Entry as Store } from "@napi-rs/keyring";\n');
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('OS keyring access: "@napi-rs/keyring"');
   });
 });

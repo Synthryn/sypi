@@ -28,6 +28,10 @@ const THEME_BINDING_SKIP = "core/tui/span.ts";
 const IMPORT_FROM = /(?:^|\s)from\s*["']([^"']+)["']/u;
 const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
+const BINDING_DECLARATION = /^\s*(?:import\s+(?!["'(])|export\s+(?:type\s+)?(?:\{|\*))/u;
+const RAW_CREDENTIAL_STORE_BINDING =
+  /\b(?:AuthStorage|AuthStorageBackend|CredentialStore|CredentialStoreUnavailableError|FileAuthStorageBackend|InMemoryAuthStorageBackend|InMemoryCredentialStore|Keyring[A-Za-z0-9_$]*|createAuthStorageBackend|keyringStore|readStoredCredential|writeStoredCredentialIfAbsent)\b/u;
+const KEYRING_SPECIFIER = /(?:^|[/.-])keyring(?:[/.-]|$)/u;
 
 // The compatibility debt starts frozen: every direct core import needs a
 // committed site/count entry and the list must only shrink as SDK surface lands.
@@ -97,32 +101,64 @@ function ruleGroup(v: Violation): string {
 
 function checkOptionalPackage(file: string, packageDir: string, out: Violation[]): void {
   const relPath = rel(file);
-  readFileSync(file, "utf8")
-    .split("\n")
-    .forEach((line, index) => {
-      const specifier = extractSpecifier(line);
-      if (specifier === undefined) return;
-      if (specifier.startsWith("@synthryn/sypi-coding-agent")) {
-        if (specifier !== "@synthryn/sypi-coding-agent/extension-api") {
+  const lines = readFileSync(file, "utf8").split("\n");
+  let declaration = "";
+  let declarationLine = 0;
+  lines.forEach((line, index) => {
+    if (declaration === "" && BINDING_DECLARATION.test(line)) {
+      declaration = line;
+      declarationLine = index + 1;
+    } else if (declaration !== "") {
+      declaration += `\n${line}`;
+    }
+
+    if (declaration !== "") {
+      const importedFrom = IMPORT_FROM.exec(declaration)?.[1];
+      if (importedFrom !== undefined) {
+        const rawBinding = RAW_CREDENTIAL_STORE_BINDING.exec(declaration)?.[0];
+        if (rawBinding !== undefined) {
           out.push({
             file: relPath,
-            line: index + 1,
-            message: `optional package deep-imports product core: "${specifier}"`,
+            line: declarationLine,
+            message: `optional package imports raw credential-store binding: "${rawBinding}" — use the opaque host capability`,
           });
         }
-        return;
+        declaration = "";
+      } else if (line.includes(";") || /^\s*import\s*["']/u.test(declaration)) {
+        declaration = "";
       }
-      if (!specifier.startsWith(".")) return;
-      const target = resolve(dirname(file), specifier);
-      const fromPackage = relative(packageDir, target);
-      if (fromPackage === ".." || fromPackage.startsWith("../") || fromPackage.startsWith("..\\")) {
+    }
+
+    const specifier = extractSpecifier(line);
+    if (specifier === undefined) return;
+    if (KEYRING_SPECIFIER.test(specifier)) {
+      out.push({
+        file: relPath,
+        line: index + 1,
+        message: `optional package imports OS keyring access: "${specifier}"`,
+      });
+    }
+    if (specifier.startsWith("@synthryn/sypi-coding-agent")) {
+      if (specifier !== "@synthryn/sypi-coding-agent/extension-api") {
         out.push({
           file: relPath,
           line: index + 1,
-          message: `optional package escapes its owning directory: "${specifier}"`,
+          message: `optional package deep-imports product core: "${specifier}"`,
         });
       }
-    });
+      return;
+    }
+    if (!specifier.startsWith(".")) return;
+    const target = resolve(dirname(file), specifier);
+    const fromPackage = relative(packageDir, target);
+    if (fromPackage === ".." || fromPackage.startsWith("../") || fromPackage.startsWith("..\\")) {
+      out.push({
+        file: relPath,
+        line: index + 1,
+        message: `optional package escapes its owning directory: "${specifier}"`,
+      });
+    }
+  });
 }
 
 function optionalPackageFiles(out: Violation[]): string[] {
