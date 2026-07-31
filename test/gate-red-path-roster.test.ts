@@ -152,6 +152,9 @@ describe("gate red-path meta-roster", () => {
     for (const gate of ENFORCEMENT_GATES) {
       const proof = ENFORCEMENT_RED_PATHS[gate.id];
       expect(proof, `${gate.id} has no red-path proof`).toBeDefined();
+      if (proof === undefined) {
+        throw new Error(`${gate.id} has no red-path proof`);
+      }
       expect(
         testText(proof.test),
         `${gate.id} proof points at missing or renamed red-path test: ${proof.test}`,
