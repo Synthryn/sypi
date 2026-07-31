@@ -40,11 +40,18 @@ function trimPartialClosingFences(tokens: readonly Token[]): void {
 	// when the final fence character arrives. See https://github.com/earendil-works/pi/issues/5825.
 	const marker = /^(`{3,}|~{3,})/.exec(token.raw)?.[1];
 	const lastLine = token.raw.split("\n").pop();
-	if (!marker || !lastLine || lastLine.length >= marker.length || lastLine !== marker[0]?.repeat(lastLine.length)) {
+	const partial = /^( {0,3})(`+|~+)$/.exec(lastLine ?? "");
+	const partialMarker = partial?.[2] ?? "";
+	if (
+		!marker ||
+		partialMarker.length >= marker.length ||
+		partialMarker[0] !== marker[0] ||
+		partial === null
+	) {
 		return;
 	}
 
-	token.text = token.text.slice(0, -lastLine.length).replace(/\n$/, "");
+	token.text = token.text.slice(0, -partial[0].length).replace(/\n$/, "");
 }
 
 const markdownParser = new Marked();

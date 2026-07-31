@@ -1405,6 +1405,10 @@ bar`,
 					expected: ["```ts", "  const x = 1;", "```"],
 				},
 				{
+					input: "```ts\nconst x = 1;\n  ``",
+					expected: ["```ts", "  const x = 1;", "```"],
+				},
+				{
 					input: "```md\nnot a closing fence:\n``\n```",
 					expected: ["```md", "  not a closing fence:", "  ``", "```"],
 				},
