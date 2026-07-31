@@ -37,7 +37,7 @@ describe("extension api gate", () => {
 
 	it.each([
 		[{}, "does not declare sypi.extensionApi"],
-		[{ pi: { extensionApi: "0.1" } }, "does not declare sypi.extensionApi"],
+		[{ pi: { extensionApi: "0.1" } }, "invalid sypi.extensionApi"],
 		[{ sypi: null }, "invalid sypi.extensionApi"],
 		[{ sypi: [] }, "invalid sypi.extensionApi"],
 		[{ sypi: { extensionApi: "", extensions: ["index.ts"] } }, "invalid sypi.extensionApi"],
