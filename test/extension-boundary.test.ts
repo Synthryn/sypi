@@ -58,6 +58,13 @@ function isOptionalManifest(
 
 const productManifest = readSypi(join(ROOT, "package.json"));
 
+const exampleOptionalManifests = [
+  "packages/coding-agent/examples/extensions/custom-provider-anthropic/package.json",
+  "packages/coding-agent/examples/extensions/custom-provider-gitlab-duo/package.json",
+  "packages/coding-agent/examples/extensions/gondolin/package.json",
+  "packages/coding-agent/examples/extensions/sandbox/package.json",
+] as const;
+
 interface IndexEntry {
   name: string;
   extension: string;
@@ -111,6 +118,23 @@ describe("the product manifest", () => {
     if (!isProductManifest(productManifest)) return;
     expect("extensionApi" in productManifest).toBe(false);
     expect("extensions" in productManifest).toBe(false);
+  });
+});
+
+describe("optional example manifests", () => {
+  it("use the owned sypi namespace", () => {
+    for (const relativePath of exampleOptionalManifests) {
+      const parsed: unknown = JSON.parse(readFileSync(join(ROOT, relativePath), "utf8"));
+      expect(typeof parsed).toBe("object");
+      expect(parsed).not.toBeNull();
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+      const packageJson = parsed as { pi?: unknown; sypi?: unknown };
+      expect(packageJson.pi, relativePath).toBeUndefined();
+      expect(packageJson.sypi, relativePath).toEqual({
+        extensionApi: "0.1",
+        extensions: ["./index.ts"],
+      });
+    }
   });
 });
 
