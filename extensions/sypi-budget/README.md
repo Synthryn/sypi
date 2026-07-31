@@ -140,9 +140,9 @@ Profile key `budget`, read defensively against a local schema, any malformed fie
 
 The board and the headless fallback render the same `reportRows`, so a session with no terminal cannot drift from one with a terminal. Before the first request the prefix row says it is not sealed yet and why, rather than showing an empty frame.
 
-## Laws
+## Design
 
-**L9** — one command, zero tools. **L10** — imports `sypi-core` and host types only; the pure modules (`budget`, `invalidation`, `sources`, `drift`, `attribution`, `breakpoints`, `cachestate`) import nothing beyond core's counter. **L11** — nothing written outside the session; the plan, ledger, drift samples, cache history and invalidation log are all in memory. **L15** — `/budget` opens a centered board through `mountBoard`. **L16** — one binding table serves keyboard and pointer, the legend is generated from it, and the first-run state names what has not happened yet. **L20** — the suite is hermetic: fixed inputs with recorded expected counts, no wall clock, no network, no real user state. `registerBudget(pi, deps)` injects the config reader so the wiring is driven without a host.
+One command, zero tools. It imports `sypi-core` and host types only; pure modules (`budget`, `invalidation`, `sources`, `drift`, `attribution`, `breakpoints`, `cachestate`) import nothing beyond core's counter. Nothing is written outside the session; the plan, ledger, drift samples, cache history and invalidation log are all in memory. `/budget` opens a centered board through `mountBoard`. One binding table serves keyboard and pointer, the legend is generated from it, and the first-run state names what has not happened yet. The suite is hermetic: fixed inputs with recorded expected counts, no wall clock, no network, no real user state. `registerBudget(pi, deps)` injects the config reader so the wiring is driven without a host.
 
 ## Relationship to neighbours
 
