@@ -73,18 +73,6 @@
       "why": "The other half of export; a user looking for one looks for the other under the same word."
     },
     {
-      "name": "share",
-      "kind": "command",
-      "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Publishes the session and returns a link - an outward-facing action a person must initiate."
-    },
-    {
       "name": "copy",
       "kind": "command",
       "surface": "builtin",

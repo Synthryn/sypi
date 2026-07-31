@@ -3,11 +3,24 @@ import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type ShareCommandContext = {
-	showError: (message: string) => void;
+	defaultEditor: { onSubmit?: (text: string) => void };
+	editor: {
+		addToHistory?: (text: string) => void;
+		setText: (text: string) => void;
+	};
+	session: {
+		isCompacting: boolean;
+		isStreaming: boolean;
+		isBashRunning: boolean;
+		prompt: (text: string, options?: unknown) => Promise<void>;
+	};
+	flushPendingBashComponents: () => void;
+	onInputCallback?: (text: string) => void;
+	pendingUserInputs: string[];
 };
 
 type InteractiveModePrototype = {
-	handleShareCommand(this: ShareCommandContext): Promise<void>;
+	setupEditorSubmitHandler(this: ShareCommandContext): void;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
@@ -17,11 +30,24 @@ describe("InteractiveMode /share", () => {
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("share");
 	});
 
-	it("refuses session sharing without exporting or starting a process", async () => {
-		const showError = vi.fn();
+	it("does not intercept the removed command", async () => {
+		const context: ShareCommandContext = {
+			defaultEditor: {},
+			editor: { addToHistory: vi.fn(), setText: vi.fn() },
+			session: {
+				isCompacting: false,
+				isStreaming: false,
+				isBashRunning: false,
+				prompt: vi.fn(async () => {}),
+			},
+			flushPendingBashComponents: vi.fn(),
+			pendingUserInputs: [],
+		};
+		interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
-		await interactiveModePrototype.handleShareCommand.call({ showError });
+		await context.defaultEditor.onSubmit?.("/share");
 
-		expect(showError).toHaveBeenCalledWith("session sharing unavailable - use /export");
+		expect(context.pendingUserInputs).toEqual(["/share"]);
+		expect(context.editor.addToHistory).toHaveBeenCalledWith("/share");
 	});
 });
