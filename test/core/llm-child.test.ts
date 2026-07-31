@@ -1,4 +1,6 @@
-import { writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { authPath } from "../../core/paths.ts";
@@ -205,6 +207,32 @@ describe("core/llm-child cheapQuery", () => {
   it("never throws — a spawn that throws resolves undefined", async () => {
     const opts = base({ openrouter: apiKey() }, { spawn: boomSpawn });
     await expect(cheapQuery("hello", opts)).resolves.toBeUndefined();
+  });
+
+  it("fails closed without executing a pi-only PATH fallback", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-llm-pi-only-"));
+    const marker = join(dir, "pi-executed");
+    const pi = join(dir, "pi");
+    writeFileSync(
+      pi,
+      `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(marker)}, "1");\n`,
+    );
+    chmodSync(pi, 0o755);
+    const previousPath = process.env["PATH"];
+    const previousCommand = process.env["SYPI_LLM_CMD"];
+    process.env["PATH"] = dir;
+    delete process.env["SYPI_LLM_CMD"];
+    try {
+      const opts = base({ openrouter: apiKey() }, { timeoutMs: 1_000 });
+      await expect(cheapQuery("hello", opts)).resolves.toBeUndefined();
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      if (previousPath === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = previousPath;
+      if (previousCommand === undefined) delete process.env["SYPI_LLM_CMD"];
+      else process.env["SYPI_LLM_CMD"] = previousCommand;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

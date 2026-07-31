@@ -2876,6 +2876,44 @@ describe("subagents child invocation", () => {
     }
   });
 
+  it("fails naming sypi without executing a pi-only PATH fallback", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-pi-only-"));
+    const marker = join(dir, "pi-executed");
+    const pi = join(dir, "pi");
+    writeFileSync(
+      pi,
+      `#!${process.execPath}\nrequire("node:fs").writeFileSync(${JSON.stringify(marker)}, "1");\n`,
+    );
+    chmodSync(pi, 0o755);
+    const previousPath = process.env["PATH"];
+    const previousCommand = process.env["SYPI_SUBAGENT_CMD"];
+    process.env["PATH"] = dir;
+    delete process.env["SYPI_SUBAGENT_CMD"];
+    try {
+      const outcome = await launchChild(
+        {
+          id: "a",
+          name: "reviewer",
+          task: "t",
+          worktree: dir,
+          status: "running",
+          summary: "s",
+          startedAt: 0,
+        },
+        { name: "reviewer", description: "", prompt: "p" },
+      ).wait;
+      expect(outcome.ok).toBe(false);
+      expect(outcome.result).toContain("sypi");
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      if (previousPath === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = previousPath;
+      if (previousCommand === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+      else process.env["SYPI_SUBAGENT_CMD"] = previousCommand;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   // The env-stamping contract is asserted purely via `childEnv` (no real OS
   // child): the marker is unconditional, model/effort conditional. This replaces
   // a real-spawn test that timed out under full-suite parallel load.
