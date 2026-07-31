@@ -307,6 +307,7 @@ describe("findCutPoint", () => {
 				toolCallId: "fresh-tool-call",
 				toolName: "bash",
 				content: [{ type: "text", text: freshOutput }],
+				isError: false,
 				timestamp: Date.now(),
 			}),
 			createMessageEntry(createAssistantMessage("current response ".repeat(20_000))),
