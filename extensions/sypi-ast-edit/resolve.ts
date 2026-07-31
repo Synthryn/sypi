@@ -8,7 +8,7 @@
  * happens at build time against the pinned, checksummed assets recorded in
  * packages/coding-agent/vendor/manifest.json.
  */
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +38,17 @@ function binaryFileName(): string {
   return BINARY + (platform() === "win32" ? ".exe" : "");
 }
 
+/** Accept only a private, non-empty executable file; never trust links or aliases. */
+function isUsableBinary(path: string): boolean {
+  try {
+    const info = lstatSync(path);
+    if (!info.isFile() || info.nlink !== 1 || info.size === 0) return false;
+    return platform() === "win32" || (info.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Scan PATH for `ast-grep` by file existence. The deprecated `sg` alias is
  * deliberately not probed: on Linux `sg` is commonly shadow-utils' setgroups
@@ -50,7 +61,7 @@ function pathLookup(env: Record<string, string | undefined>): string | undefined
     if (dir === "") continue;
     for (const suffix of suffixes) {
       const candidate = join(dir, BINARY + suffix);
-      if (existsSync(candidate)) return candidate;
+      if (isUsableBinary(candidate)) return candidate;
     }
   }
   return undefined;
@@ -94,19 +105,21 @@ async function extractEmbedded(
   if (blob === undefined) return undefined;
 
   const destination = join(binDir, binaryFileName());
-  if (existsSync(destination)) return destination;
+  if (isUsableBinary(destination)) return destination;
   mkdirSync(binDir, { recursive: true });
   const temporary = `${destination}.${process.pid}.${Date.now()}.tmp`;
   try {
-    writeFileSync(temporary, Buffer.from(await blob.arrayBuffer()));
+    const bytes = Buffer.from(await blob.arrayBuffer());
+    if (bytes.length === 0) return undefined;
+    writeFileSync(temporary, bytes);
     if (platform() !== "win32") chmodSync(temporary, 0o755);
     renameSync(temporary, destination);
   } catch (error) {
     rmSync(temporary, { force: true });
-    if (existsSync(destination)) return destination;
+    if (isUsableBinary(destination)) return destination;
     throw error;
   }
-  return destination;
+  return isUsableBinary(destination) ? destination : undefined;
 }
 
 /** Resolved path to an ast-grep binary, or undefined when no layer has one. */
@@ -115,11 +128,11 @@ export async function resolveAstGrep(deps: ResolveAstGrepDeps = {}): Promise<str
   if (onPath !== undefined) return onPath;
 
   const vendored = join(deps.vendorDir ?? defaultVendorDir(), binaryFileName());
-  if (existsSync(vendored)) return vendored;
+  if (isUsableBinary(vendored)) return vendored;
 
   const binDir = deps.binDir ?? stateDir("bin");
   const unpacked = join(binDir, binaryFileName());
-  if (existsSync(unpacked)) return unpacked;
+  if (isUsableBinary(unpacked)) return unpacked;
 
   const files = deps.embedded ?? embeddedFiles();
   if (files === undefined) return undefined;

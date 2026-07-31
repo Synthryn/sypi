@@ -1,9 +1,12 @@
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
+  rmSync,
   readFileSync,
   realpathSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { platform, tmpdir } from "node:os";
@@ -257,7 +260,7 @@ describe("resolveAstGrep", () => {
   it("prefers a PATH install over the vendored and embedded copies", async () => {
     const pathDir = tempDir();
     const onPath = join(pathDir, binaryName);
-    writeFileSync(onPath, "path copy");
+    writeFileSync(onPath, "path copy", { mode: 0o755 });
     const resolved = await resolveAstGrep({
       env: { PATH: pathDir, PATHEXT: ".EXE" },
       vendorDir: tempDir(),
@@ -270,7 +273,7 @@ describe("resolveAstGrep", () => {
   it("prefers the vendored copy over the embedded one when PATH has nothing", async () => {
     const vendorDir = tempDir();
     const vendored = join(vendorDir, binaryName);
-    writeFileSync(vendored, "vendored copy");
+    writeFileSync(vendored, "vendored copy", { mode: 0o755 });
     const resolved = await resolveAstGrep({
       env: { PATH: tempDir() },
       vendorDir,
@@ -296,6 +299,44 @@ describe("resolveAstGrep", () => {
     expect(executable || platform() === "win32").toBe(true);
     // A later run finds the unpacked copy without any blob to extract.
     expect(await resolveAstGrep({ ...deps, embedded: [] })).toBe(unpacked);
+  });
+
+  it("skips non-executable, symlink, and hardlink PATH candidates", async () => {
+    const pathDir = tempDir();
+    const vendorDir = tempDir();
+    const vendor = join(vendorDir, binaryName);
+    writeFileSync(vendor, "vendor copy", { mode: 0o755 });
+
+    writeFileSync(join(pathDir, binaryName), "not executable", { mode: 0o644 });
+    expect(
+      await resolveAstGrep({ env: { PATH: pathDir }, vendorDir, binDir: tempDir(), embedded: [] }),
+    ).toBe(vendor);
+
+    const symlinkPath = join(pathDir, `${binaryName}.link`);
+    symlinkSync(vendor, symlinkPath);
+    const linkedName = join(pathDir, binaryName);
+    rmSync(linkedName, { force: true });
+    symlinkSync(symlinkPath, linkedName);
+    expect(
+      await resolveAstGrep({ env: { PATH: pathDir }, vendorDir, binDir: tempDir(), embedded: [] }),
+    ).toBe(vendor);
+
+    rmSync(linkedName, { force: true });
+    const hardTarget = join(pathDir, `${binaryName}.target`);
+    writeFileSync(hardTarget, "hardlink target", { mode: 0o755 });
+    linkSync(hardTarget, linkedName);
+    expect(
+      await resolveAstGrep({ env: { PATH: pathDir }, vendorDir, binDir: tempDir(), embedded: [] }),
+    ).toBe(vendor);
+  });
+
+  it("rejects empty embedded bytes and empty cached files", async () => {
+    const binDir = tempDir();
+    const cached = join(binDir, binaryName);
+    writeFileSync(cached, "");
+    const deps = { env: { PATH: tempDir() }, vendorDir: tempDir(), binDir };
+    expect(await resolveAstGrep(deps)).toBeUndefined();
+    expect(await resolveAstGrep({ ...deps, embedded: [fakeBlob("")] })).toBeUndefined();
   });
 
   it("resolves nothing when no layer has a binary", async () => {
