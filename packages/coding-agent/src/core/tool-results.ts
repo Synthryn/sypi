@@ -244,6 +244,45 @@ export function condenseWebToolResult(
 	return condensed === text ? undefined : { text: condensed, lossy: false, notes: [] };
 }
 
+/** Keep schema and leading rows from an oversized MySQL result set. */
+export function condenseMysqlToolResult(
+	toolName: string,
+	text: string,
+	limits: ToolResultLimits,
+): ToolResultCondensation | undefined {
+	if (toolName !== "mysql" || estimateToolResultTokens(text) <= limits.condenserMinTokens) {
+		return undefined;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+	const record = parsed as Record<string, unknown>;
+	const rows = record["rows"];
+	if (!Array.isArray(rows) || rows.length <= limits.mysqlKeepRows) return undefined;
+	const kept = rows.slice(0, limits.mysqlKeepRows);
+	const elided = rows.length - kept.length;
+	const condensed = JSON.stringify(
+		{
+			fields: record["fields"],
+			rowCount: record["rowCount"] ?? rows.length,
+			rows: kept,
+			_elided: `${elided} of ${rows.length} rows elided`,
+		},
+		null,
+		2,
+	);
+	if (condensed.length >= text.length) return undefined;
+	return {
+		text: condensed,
+		lossy: true,
+		notes: [`mysql result trimmed to first ${kept.length} of ${rows.length} rows`],
+	};
+}
+
 const ESCAPE = String.fromCharCode(0x1b);
 const BELL = String.fromCharCode(0x07);
 const CARRIAGE_RETURN = String.fromCharCode(0x0d);

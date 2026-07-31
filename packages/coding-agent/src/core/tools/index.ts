@@ -42,6 +42,23 @@ export {
 	withFileMutationQueues,
 } from "./file-mutation-queue.ts";
 export {
+	applyHashlineEdit,
+	createHashlineTool,
+	createHashlineToolDefinition,
+	HashlineEditError,
+	lineHash,
+	listHashlineAnchors,
+	transformHashlineEdit,
+	type HashlineEditDetails,
+	type HashlineMutationInput,
+	type HashlineMutationOperation,
+	type HashlineResult,
+	type HashlineToolInput,
+	type HashlineToolOperations,
+	type HashlineToolOptions,
+	type HashlineTransformResult,
+} from "./hashline.ts";
+export {
 	applyPatchTransaction,
 	type AddPatchMutation,
 	type DeletePatchMutation,

@@ -1,14 +1,17 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	applyHashlineEdit,
+	createHashlineToolDefinition,
 	lineHash,
 	listHashlineAnchors,
 	transformHashlineEdit,
 } from "../src/core/tools/hashline.ts";
 import type { PatchTransactionFs } from "../src/core/tools/patch-transaction.ts";
+import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 
 const tempDirs: string[] = [];
 
@@ -257,5 +260,43 @@ describe("hashline engine", () => {
 
 		expect(authorized).toBe(true);
 		expect(await readFile(path, "utf8")).toBe("changed\n");
+	});
+
+	it("renders collapsed and expanded tool cards within narrow widths", () => {
+		const tool = createHashlineToolDefinition();
+		const theme = {
+			fg: (_color: string, text: string) => text,
+			bg: (_color: string, text: string) => text,
+			bold: (text: string) => text,
+		} as unknown as Theme;
+		const call = tool.renderCall?.(
+			{ op: "anchors", path: "a/very/long/path/to/fixture.ts" },
+			theme,
+			{} as never,
+		);
+		const collapsed = tool.renderResult?.(
+			{
+				content: [{ type: "text", text: "replaced L1\n12345678  L1  changed" }],
+				details: { op: "replace", path: "fixture.ts", startLine: 1, endLine: 1 },
+			},
+			{} as never,
+			theme,
+			{ expanded: false, isError: false } as never,
+		);
+		const expanded = tool.renderResult?.(
+			{
+				content: [{ type: "text", text: "replaced L1\n12345678  L1  changed" }],
+				details: { op: "replace", path: "fixture.ts", startLine: 1, endLine: 1 },
+			},
+			{} as never,
+			theme,
+			{ expanded: true, isError: false } as never,
+		);
+
+		for (const component of [call, collapsed, expanded]) {
+			for (const line of component?.render(12) ?? []) expect(visibleWidth(line)).toBeLessThanOrEqual(12);
+		}
+		expect(collapsed?.render(40).join("\n")).not.toContain("12345678");
+		expect(expanded?.render(40).join("\n")).toContain("12345678");
 	});
 });

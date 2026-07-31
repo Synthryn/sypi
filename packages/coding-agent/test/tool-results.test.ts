@@ -8,6 +8,7 @@ import {
 	condenseOversizedToolResult,
 	condenseToolResult,
 	condenseWebToolResult,
+	condenseMysqlToolResult,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
@@ -151,6 +152,22 @@ describe("tool-result condensation", () => {
 			notes: [],
 		});
 		expect(condenseWebToolResult("web", "short\n\n\ntext", DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
+	});
+
+	it("keeps schema and configured leading rows from an oversized MySQL result", () => {
+		const text = JSON.stringify({
+			fields: ["id"],
+			rows: Array.from({ length: 30 }, (_unused, id) => ({ id, padding: "x".repeat(120) })),
+		});
+		const result = condenseMysqlToolResult("mysql", text, {
+			...DEFAULT_TOOL_RESULT_LIMITS,
+			condenserMinTokens: 1,
+			mysqlKeepRows: 2,
+		});
+		expect(result).toMatchObject({ lossy: true });
+		expect(result?.text).toContain('"rowCount": 30');
+		expect(result?.text).toContain('"_elided": "28 of 30 rows elided"');
+		expect(result?.notes).toEqual(["mysql result trimmed to first 2 of 30 rows"]);
 	});
 });
 

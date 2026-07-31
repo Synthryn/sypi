@@ -129,6 +129,7 @@ import {
 	condenseOversizedToolResult,
 	condenseToolResult,
 	condenseWebToolResult,
+	condenseMysqlToolResult,
 	createToolResultSessionLedger,
 	estimateToolResultTokens,
 	normalizeToolResultText,
@@ -637,6 +638,7 @@ export class AgentSession {
 			condensationText === undefined
 				? undefined
 				: condenseToolResult(input.toolName, condensationText, input.isError, limits) ??
+					condenseMysqlToolResult(input.toolName, condensationText, limits) ??
 					condenseWebToolResult(input.toolName, condensationText, limits) ??
 					condenseOversizedToolResult(input.toolName, condensationText);
 		let condensationChanged = false;
