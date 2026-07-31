@@ -25,11 +25,13 @@
 		}
 	},
 	"files": [
-		"dist",
-		"docs",
-		"examples",
-		"containerization.md",
-		"CHANGELOG.md",
+		"dist/**/*.js",
+		"dist/**/*.d.ts",
+		"dist/**/*.map",
+		"dist/**/*.json",
+		"dist/**/*.png",
+		"dist/**/*.css",
+		"dist/**/*.html",
 		"THIRD-PARTY-NOTICES"
 	],
 	"scripts": {
