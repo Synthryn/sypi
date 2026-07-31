@@ -4,29 +4,57 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverAndLoadExtensions } from "@synthryn/sypi-coding-agent";
+import { EXTENSION_API_VERSION as SDK_EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
 import { EXTENSION_API_VERSION, satisfiesRange } from "../core/spec.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-interface PiManifest {
+interface ProductManifest {
+  kind: "product";
+  stateDir?: unknown;
+}
+
+interface OptionalManifest {
+  kind: "optional";
   extensionApi?: unknown;
   extensions?: unknown;
 }
 
-function readPi(path: string): PiManifest {
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const pi = (parsed as { pi?: unknown }).pi;
-  return typeof pi === "object" && pi !== null ? (pi as PiManifest) : {};
+interface OptionalManifestFields {
+  extensionApi?: unknown;
+  extensions?: unknown;
 }
 
-const productPi = readPi(join(ROOT, "package.json"));
-const shipped: string[] = Array.isArray(productPi.extensions)
-  ? productPi.extensions.filter((entry): entry is string => typeof entry === "string")
-  : [];
+function readSypi(path: string): ProductManifest | OptionalManifest {
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const sypi = (parsed as { sypi?: unknown }).sypi;
+  if (typeof sypi !== "object" || sypi === null) return { kind: "optional" };
+  const manifest = sypi as { stateDir?: unknown; extensionApi?: unknown; extensions?: unknown };
+  if ("stateDir" in manifest) return { kind: "product", stateDir: manifest.stateDir };
+  return {
+    kind: "optional",
+    extensionApi: manifest.extensionApi,
+    extensions: manifest.extensions,
+  };
+}
+
+function isProductManifest(
+  manifest: ProductManifest | OptionalManifest,
+): manifest is ProductManifest {
+  return manifest.kind === "product";
+}
+
+function isOptionalManifest(
+  manifest: ProductManifest | OptionalManifest,
+): manifest is OptionalManifest {
+  return manifest.kind === "optional";
+}
+
+const productManifest = readSypi(join(ROOT, "packages/coding-agent/package.json"));
 
 interface IndexEntry {
   name: string;
@@ -49,12 +77,12 @@ function tempDir(): string {
 }
 
 /** A package on disk declaring `range`, whose one extension records that it ran. */
-function packageDeclaring(range: string | undefined, marker: string): string {
+function packageDeclaring(range: unknown, marker: string): string {
   const dir = join(tempDir(), "pkg");
   mkdirSync(dir, { recursive: true });
-  const pi: PiManifest = { extensions: ["index.ts"] };
-  if (range !== undefined) pi.extensionApi = range;
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir), pi }));
+  const sypi: OptionalManifestFields = { extensions: ["index.ts"] };
+  if (range !== undefined) sypi.extensionApi = range;
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir), sypi }));
   writeFileSync(
     join(dir, "index.ts"),
     `export default function (pi) { pi.registerCommand("${marker}", {}); }\n`,
@@ -69,19 +97,18 @@ afterEach(() => {
   }
 });
 
-describe("the shipped default set", () => {
-  it("declares the extension-api range every bundled extension inherits", () => {
-    expect(typeof productPi.extensionApi).toBe("string");
+describe("the product manifest", () => {
+  it("declares the product state directory", () => {
+    expect(isProductManifest(productManifest)).toBe(true);
+    if (!isProductManifest(productManifest)) return;
+    expect(productManifest.stateDir).toBe(".sypi");
   });
 
-  it("ships the installer, without which nothing is installable by choice", () => {
-    expect(shipped).toContain("extensions/sypi-ext/index.ts");
-  });
-
-  it("ships nothing the index offers as optional", () => {
-    const optional = index.extensions.map((entry) => entry.extension);
-    const shippedNames = shipped.map((path) => basename(dirname(path)));
-    expect(optional.filter((name) => shippedNames.includes(name))).toEqual([]);
+  it("does not combine product metadata with optional extension entries", () => {
+    expect(isProductManifest(productManifest)).toBe(true);
+    if (!isProductManifest(productManifest)) return;
+    expect("extensionApi" in productManifest).toBe(false);
+    expect("extensions" in productManifest).toBe(false);
   });
 });
 
@@ -91,7 +118,10 @@ describe("the extension index", () => {
       expect(entry.source.kind).toBe("bundled");
       const path = entry.source.path;
       expect(path).toBeDefined();
-      const declared = readPi(join(ROOT, path ?? "", "package.json")).extensionApi;
+      const manifest = readSypi(join(ROOT, path ?? "", "package.json"));
+      expect(isOptionalManifest(manifest)).toBe(true);
+      if (!isOptionalManifest(manifest)) continue;
+      const declared = manifest.extensionApi;
       expect(declared, `${entry.name} declares no range`).toBe(entry.extensionApi);
     }
   });
@@ -104,6 +134,27 @@ describe("the extension index", () => {
 });
 
 describe("the extension-api range gate", () => {
+  it("exports the active version from the stable package SDK", () => {
+    expect(SDK_EXTENSION_API_VERSION).toBe(EXTENSION_API_VERSION);
+  });
+
+  it("resolves the stable SDK through the extension loader", async () => {
+    const dir = packageDeclaring(`>=${EXTENSION_API_VERSION}`, "sdk-version");
+    writeFileSync(
+      join(dir, "index.ts"),
+      `import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
+export default function (pi) {
+  pi.registerCommand("sdk-version", { description: EXTENSION_API_VERSION, handler: async () => {} });
+}
+`,
+    );
+    const result = await discoverAndLoadExtensions([dir], dir, tempDir());
+    expect(result.errors).toEqual([]);
+    expect(result.extensions[0]?.commands.get("sdk-version")?.description).toBe(
+      EXTENSION_API_VERSION,
+    );
+  });
+
   it("loads a package whose declared range covers this build", async () => {
     const dir = packageDeclaring(`>=${EXTENSION_API_VERSION}`, "in-range");
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
@@ -126,13 +177,64 @@ describe("the extension-api range gate", () => {
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
     expect(result.extensions).toEqual([]);
     expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.error).toContain("invalid sypi.extensionApi declaration");
   });
 
-  it("loads a package that predates the field, which could not have declared one", async () => {
-    const dir = packageDeclaring(undefined, "undeclared");
+  it("refuses a package with no declaration and states the remedy", async () => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: basename(dir) }));
+    writeFileSync(
+      join(dir, "index.ts"),
+      'export default function (pi) { pi.registerCommand("undeclared", {}); }\n',
+    );
     const result = await discoverAndLoadExtensions([dir], dir, tempDir());
-    expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(1);
+    expect(result.extensions).toEqual([]);
+    expect(result.errors[0]?.error).toContain("does not declare sypi.extensionApi");
+    expect(result.errors[0]?.error).toContain("update the extension package");
+  });
+
+  it("refuses a non-string declaration", async () => {
+    const dir = packageDeclaring(1, "wrong-type");
+    const result = await discoverAndLoadExtensions([dir], dir, tempDir());
+    expect(result.extensions).toEqual([]);
+    expect(result.errors[0]?.error).toContain("invalid sypi.extensionApi declaration");
+  });
+
+  it("refuses an unreadable owning manifest", async () => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "package.json"), "not json");
+    writeFileSync(
+      join(dir, "index.ts"),
+      'export default function (pi) { pi.registerCommand("bad-manifest", {}); }\n',
+    );
+    const result = await discoverAndLoadExtensions([dir], dir, tempDir());
+    expect(result.extensions).toEqual([]);
+    expect(result.errors[0]?.error).toContain("invalid sypi.extensionApi declaration");
+  });
+
+  it("does not inherit a declaration past the owning package", async () => {
+    const parent = tempDir();
+    writeFileSync(
+      join(parent, "package.json"),
+      JSON.stringify({
+        sypi: { extensionApi: `>=${EXTENSION_API_VERSION}`, extensions: ["index.ts"] },
+      }),
+    );
+    const child = join(parent, "child");
+    mkdirSync(child);
+    writeFileSync(
+      join(child, "package.json"),
+      JSON.stringify({ sypi: { extensions: ["index.ts"] } }),
+    );
+    writeFileSync(
+      join(child, "index.ts"),
+      'export default function (pi) { pi.registerCommand("child", {}); }\n',
+    );
+    const result = await discoverAndLoadExtensions([child], child, tempDir());
+    expect(result.extensions).toEqual([]);
+    expect(result.errors[0]?.error).toContain("invalid sypi.extensionApi declaration");
   });
 });
 
@@ -149,6 +251,9 @@ describe("the two range implementations", () => {
     "<1.0",
     ">=0.1 <2.0",
     ">=0.2 <2.0",
+    "0.1000000",
+    "<0.1000000",
+    "<0.999999999999999999999999999999999999",
     "0.1.0",
     "~0.1",
     "roughly 0.1ish",
