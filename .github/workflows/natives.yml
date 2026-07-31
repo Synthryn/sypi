@@ -57,6 +57,19 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
+      # Match release inputs before proving any native capability. Optional
+      # libraries are embedded only when present, so an unvendored checkout is
+      # not evidence for the host artifact users receive.
+      - run: npm run vendor:binaries -- --all
+      - run: npm run vendor:libraries
+      - run: npm run build:binaries -- --host
+      - name: run host artifact from an empty install directory
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then EXT=".exe"; else EXT=""; fi
+          install="$RUNNER_TEMP/sypi-native-install"
+          mkdir -p "$install"
+          cp "packages/coding-agent/dist/sypi$EXT" "$install/sypi$EXT"
+          (cd "$install" && "./sypi$EXT" --version)
       # Linux runners have no Secret Service, so the credential probe degrades
       # there by design; leaving the switch unset is what lets macOS and Windows
       # exercise the platform store for real.
