@@ -193,6 +193,56 @@ type CompactionQueuedMessage = {
 	mode: "steer" | "followUp";
 };
 
+type CustomSurfaceSettlement = "pending" | "resolved" | "rejected";
+
+type CustomSurfaceEditorSnapshot = {
+	readonly editor: EditorComponent;
+	readonly draft: EditorDraftSnapshot;
+	readonly children: readonly Component[];
+	readonly focus: Component;
+};
+
+type CustomSurfaceMount = {
+	readonly overlay: boolean;
+	readonly editorSnapshot: CustomSurfaceEditorSnapshot;
+	readonly editorRestoreSnapshot: CustomSurfaceEditorSnapshot;
+	readonly previousEditorSurface: CustomSurfaceMount | undefined;
+	readonly resolve: (result: unknown) => void;
+	readonly reject: (reason: unknown) => void;
+	component: Component | undefined;
+	overlayHandle: OverlayHandle | undefined;
+	settlement: CustomSurfaceSettlement;
+	cleanupStarted: boolean;
+	componentDisposed: boolean;
+};
+
+type CustomSurfaceOptions = {
+	overlay?: boolean;
+	overlayOptions?: OverlayOptions | (() => OverlayOptions);
+	onHandle?: (handle: OverlayHandle) => void;
+};
+
+type CustomSurfaceTransactionMethods = {
+	getCustomSurfaceMounts(this: InteractiveMode): Set<CustomSurfaceMount>;
+	captureCustomSurfaceEditorSnapshot(this: InteractiveMode): CustomSurfaceEditorSnapshot;
+	restoreCustomSurfaceEditor(this: InteractiveMode, mount: CustomSurfaceMount, failures: unknown[]): void;
+	disposeCustomSurfaceComponent(this: InteractiveMode, mount: CustomSurfaceMount, failures: unknown[]): void;
+	cleanupCustomSurface(this: InteractiveMode, mount: CustomSurfaceMount): unknown[];
+	reportCustomSurfaceCleanupFailures(this: InteractiveMode, failures: readonly unknown[]): void;
+	resolveCustomSurface(this: InteractiveMode, mount: CustomSurfaceMount, result: unknown): void;
+	rejectCustomSurface(this: InteractiveMode, mount: CustomSurfaceMount, reason: unknown): void;
+	attachCustomSurface(
+		this: InteractiveMode,
+		mount: CustomSurfaceMount,
+		component: Component,
+		options: CustomSurfaceOptions | undefined,
+	): void;
+};
+
+function customSurfaceTransactions(): CustomSurfaceTransactionMethods {
+	return InteractiveMode.prototype as unknown as CustomSurfaceTransactionMethods;
+}
+
 type RenderSessionItem = AgentMessage | Extract<SessionEntry, { type: "custom" }>;
 
 function isCustomSessionEntry(item: RenderSessionItem): item is Extract<SessionEntry, { type: "custom" }> {
@@ -343,6 +393,7 @@ export class InteractiveMode {
 	private keybindings: KeybindingsManager;
 	private version: string;
 	private isInitialized = false;
+	private isStopped = false;
 	private onInputCallback?: (text: string) => void;
 	private pendingUserInputs: string[] = [];
 	private activeStatusIndicator: StatusIndicator | undefined = undefined;
@@ -409,6 +460,8 @@ export class InteractiveMode {
 	private extensionInput: ExtensionInputComponent | undefined = undefined;
 	private extensionEditor: ExtensionEditorComponent | undefined = undefined;
 	private extensionTerminalInputUnsubscribers = new Set<() => void>();
+	private customSurfaceMounts = new Set<CustomSurfaceMount>();
+	private activeCustomEditorSurface: CustomSurfaceMount | undefined = undefined;
 
 	// Extension widgets (components rendered above/below the editor)
 	private extensionWidgetsAbove = new Map<string, Component & { dispose?(): void }>();
@@ -1863,6 +1916,7 @@ export class InteractiveMode {
 	}
 
 	private resetExtensionUI(): void {
+		this.cancelCustomSurfaceMounts();
 		if (this.extensionSelector) {
 			this.hideExtensionSelector();
 		}
@@ -1872,7 +1926,6 @@ export class InteractiveMode {
 		if (this.extensionEditor) {
 			this.hideExtensionEditor();
 		}
-		this.ui.hideOverlay();
 		this.clearExtensionTerminalInputListeners();
 		this.setExtensionFooter(undefined);
 		this.setExtensionHeader(undefined);
@@ -2360,82 +2413,217 @@ export class InteractiveMode {
 		}
 	}
 
+	private getCustomSurfaceMounts(): Set<CustomSurfaceMount> {
+		const state = this as unknown as { customSurfaceMounts?: Set<CustomSurfaceMount> };
+		state.customSurfaceMounts ??= new Set<CustomSurfaceMount>();
+		return state.customSurfaceMounts;
+	}
+
+	private captureCustomSurfaceEditorSnapshot(): CustomSurfaceEditorSnapshot {
+		const children = [...this.editorContainer.children];
+		const activeComponent = this.activeCustomEditorSurface?.component;
+		const capturedDraft = this.editor.captureDraftSnapshot?.();
+		const editorText = this.editor.getText();
+		return {
+			editor: this.editor,
+			draft:
+				capturedDraft ??
+				Object.freeze({
+					text: editorText,
+					expandedText: this.editor.getExpandedText?.() ?? editorText,
+					cursor: Object.freeze({ line: 0, col: editorText.length }),
+					pasteReferences: Object.freeze([]),
+				}),
+			children,
+			focus: activeComponent ?? children.at(-1) ?? (this.editor as Component),
+		};
+	}
+
+	private restoreCustomSurfaceEditor(mount: CustomSurfaceMount, failures: unknown[]): void {
+		if (this.activeCustomEditorSurface !== mount) return;
+
+		let previous = mount.previousEditorSurface;
+		while (previous !== undefined && previous.settlement !== "pending") {
+			previous = previous.previousEditorSurface;
+		}
+
+		if (previous?.component) {
+			this.activeCustomEditorSurface = previous;
+			try {
+				this.editorContainer.clear();
+				this.editorContainer.addChild(previous.component);
+				this.ui.setFocus(previous.component);
+				this.ui.requestRender();
+			} catch (error: unknown) {
+				failures.push(error);
+			}
+			return;
+		}
+
+		this.activeCustomEditorSurface = undefined;
+		try {
+			this.editorContainer.clear();
+			for (const child of mount.editorRestoreSnapshot.children) {
+				this.editorContainer.addChild(child);
+			}
+			if (mount.editorRestoreSnapshot.children.length === 0) {
+				this.editorContainer.addChild(this.editor as Component);
+			}
+			if (this.editor === mount.editorRestoreSnapshot.editor) {
+				const onChange = this.editor.onChange;
+				this.editor.onChange = undefined;
+				try {
+					if (this.editor.restoreDraftSnapshot) {
+						this.editor.restoreDraftSnapshot(mount.editorRestoreSnapshot.draft);
+					} else {
+						this.editor.setText(mount.editorRestoreSnapshot.draft.expandedText);
+					}
+				} finally {
+					this.editor.onChange = onChange;
+				}
+			}
+			this.ui.setFocus(mount.editorRestoreSnapshot.focus);
+			this.ui.requestRender();
+		} catch (error: unknown) {
+			failures.push(error);
+		}
+	}
+
+	private disposeCustomSurfaceComponent(mount: CustomSurfaceMount, failures: unknown[]): void {
+		if (mount.componentDisposed || !mount.component) return;
+		mount.componentDisposed = true;
+		try {
+			mount.component.dispose?.();
+		} catch (error: unknown) {
+			failures.push(error);
+		}
+	}
+
+	private cleanupCustomSurface(mount: CustomSurfaceMount): unknown[] {
+		const failures: unknown[] = [];
+		if (mount.cleanupStarted) {
+			customSurfaceTransactions().disposeCustomSurfaceComponent.call(this, mount, failures);
+			return failures;
+		}
+
+		mount.cleanupStarted = true;
+		customSurfaceTransactions().getCustomSurfaceMounts.call(this).delete(mount);
+		if (mount.overlayHandle) {
+			try {
+				mount.overlayHandle.hide();
+			} catch (error: unknown) {
+				failures.push(error);
+			}
+		}
+		if (!mount.overlay) {
+			customSurfaceTransactions().restoreCustomSurfaceEditor.call(this, mount, failures);
+		}
+		customSurfaceTransactions().disposeCustomSurfaceComponent.call(this, mount, failures);
+		return failures;
+	}
+
+	private reportCustomSurfaceCleanupFailures(failures: readonly unknown[]): void {
+		for (const failure of failures) {
+			const message = failure instanceof Error ? failure.message : String(failure);
+			this.showWarning(`extension ui: custom surface cleanup failed: ${message}`);
+		}
+	}
+
+	private resolveCustomSurface(mount: CustomSurfaceMount, result: unknown): void {
+		if (mount.settlement !== "pending") return;
+		mount.settlement = "resolved";
+		const failures = customSurfaceTransactions().cleanupCustomSurface.call(this, mount);
+		mount.resolve(result);
+		customSurfaceTransactions().reportCustomSurfaceCleanupFailures.call(this, failures);
+	}
+
+	private rejectCustomSurface(mount: CustomSurfaceMount, reason: unknown): void {
+		if (mount.settlement !== "pending") return;
+		mount.settlement = "rejected";
+		const failures = customSurfaceTransactions().cleanupCustomSurface.call(this, mount);
+		mount.reject(reason);
+		customSurfaceTransactions().reportCustomSurfaceCleanupFailures.call(this, failures);
+	}
+
+	private cancelCustomSurfaceMounts(): void {
+		for (const mount of Array.from(customSurfaceTransactions().getCustomSurfaceMounts.call(this))) {
+			customSurfaceTransactions().resolveCustomSurface.call(this, mount, undefined);
+		}
+	}
+
+	private attachCustomSurface(
+		mount: CustomSurfaceMount,
+		component: Component,
+		options: CustomSurfaceOptions | undefined,
+	): void {
+		mount.component = component;
+		if (mount.settlement !== "pending") {
+			const transactions = customSurfaceTransactions();
+			transactions.reportCustomSurfaceCleanupFailures.call(this, transactions.cleanupCustomSurface.call(this, mount));
+			return;
+		}
+
+		try {
+			if (mount.overlay) {
+				const resolveOptions = (): OverlayOptions | undefined => {
+					if (options?.overlayOptions) {
+						return typeof options.overlayOptions === "function" ? options.overlayOptions() : options.overlayOptions;
+					}
+					const width = (component as { width?: number }).width;
+					return width ? { width } : undefined;
+				};
+				const handle = this.ui.showOverlay(component, resolveOptions());
+				mount.overlayHandle = handle;
+				options?.onHandle?.(handle);
+			} else {
+			this.activeCustomEditorSurface = mount;
+				this.editorContainer.clear();
+				this.editorContainer.addChild(component);
+				this.ui.setFocus(component);
+				this.ui.requestRender();
+			}
+		} catch (error: unknown) {
+			customSurfaceTransactions().rejectCustomSurface.call(this, mount, error);
+		}
+	}
+
 	/** Show a custom component with keyboard focus. Overlay mode renders on top of existing content. */
-	private async showExtensionCustom<T>(
+	private showExtensionCustom<T>(
 		factory: (
 			tui: TUI,
 			theme: Theme,
 			keybindings: KeybindingsManager,
 			done: (result: T) => void,
-		) => (Component & { dispose?(): void }) | Promise<Component & { dispose?(): void }>,
-		options?: {
-			overlay?: boolean;
-			overlayOptions?: OverlayOptions | (() => OverlayOptions);
-			onHandle?: (handle: OverlayHandle) => void;
-		},
+		) => Component | Promise<Component>,
+		options?: CustomSurfaceOptions,
 	): Promise<T> {
-		const savedText = this.editor.getText();
-		const isOverlay = options?.overlay ?? false;
-
-		const restoreEditor = () => {
-			this.editorContainer.clear();
-			this.editorContainer.addChild(this.editor);
-			this.editor.setText(savedText);
-			this.ui.setFocus(this.editor);
-			this.ui.requestRender();
-		};
-
-		return new Promise((resolve, reject) => {
-			let component: Component & { dispose?(): void };
-			let closed = false;
-
-			const close = (result: T) => {
-				if (closed) return;
-				closed = true;
-				if (isOverlay) this.ui.hideOverlay();
-				else restoreEditor();
-				// Note: both branches above already call requestRender
-				resolve(result);
-				try {
-					component?.dispose?.();
-				} catch {
-					/* ignore dispose errors */
-				}
+		return new Promise<T>((resolve, reject) => {
+			const transactions = customSurfaceTransactions();
+			const editorSnapshot = transactions.captureCustomSurfaceEditorSnapshot.call(this);
+			const previousEditorSurface = this.activeCustomEditorSurface;
+			const mount: CustomSurfaceMount = {
+				overlay: options?.overlay ?? false,
+				editorSnapshot,
+				editorRestoreSnapshot: previousEditorSurface?.editorRestoreSnapshot ?? editorSnapshot,
+				previousEditorSurface,
+				resolve: (result) => resolve(result as T),
+				reject,
+				component: undefined,
+				overlayHandle: undefined,
+				settlement: "pending",
+				cleanupStarted: false,
+				componentDisposed: false,
 			};
+			transactions.getCustomSurfaceMounts.call(this).add(mount);
 
-			Promise.resolve(factory(this.ui, theme, this.keybindings, close))
-				.then((c) => {
-					if (closed) return;
-					component = c;
-					if (isOverlay) {
-						// Resolve overlay options - can be static or dynamic function
-						const resolveOptions = (): OverlayOptions | undefined => {
-							if (options?.overlayOptions) {
-								const opts =
-									typeof options.overlayOptions === "function"
-										? options.overlayOptions()
-										: options.overlayOptions;
-								return opts;
-							}
-							// Fallback: use component's width property if available
-							const w = (component as { width?: number }).width;
-							return w ? { width: w } : undefined;
-						};
-						const handle = this.ui.showOverlay(component, resolveOptions());
-						// Expose handle to caller for visibility control
-						options?.onHandle?.(handle);
-					} else {
-						this.editorContainer.clear();
-						this.editorContainer.addChild(component);
-						this.ui.setFocus(component);
-						this.ui.requestRender();
-					}
-				})
-				.catch((err) => {
-					if (closed) return;
-					if (!isOverlay) restoreEditor();
-					reject(err);
-				});
+			Promise.resolve()
+				.then(() =>
+					factory(this.ui, theme, this.keybindings, (result) =>
+						transactions.resolveCustomSurface.call(this, mount, result),
+					),
+				)
+				.then((component) => transactions.attachCustomSurface.call(this, mount, component, options))
+				.catch((error: unknown) => transactions.rejectCustomSurface.call(this, mount, error));
 		});
 	}
 
@@ -5766,9 +5954,12 @@ export class InteractiveMode {
 	}
 
 	stop(): void {
+		if (this.isStopped) return;
+		this.isStopped = true;
 		if (this.settingsManager.getShowTerminalProgress()) {
 			this.ui.terminal.setProgress(false);
 		}
+		this.cancelCustomSurfaceMounts();
 		this.clearStatusIndicator();
 		this.themeController.disableAutoSync();
 		this.clearExtensionTerminalInputListeners();
@@ -5777,10 +5968,8 @@ export class InteractiveMode {
 		if (this.unsubscribe) {
 			this.unsubscribe();
 		}
-		if (this.isInitialized) {
-			this.ui.stop();
-			this.isInitialized = false;
-		}
+		this.ui.dispose();
+		this.isInitialized = false;
 		this.unregisterSignalHandlers();
 	}
 }
