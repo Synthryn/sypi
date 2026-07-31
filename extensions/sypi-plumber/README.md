@@ -3,7 +3,7 @@
 Query a huge JSON/CSV blob or a captured tool response as SQL and get back only
 the rows you want, instead of dumping 20k lines of heavily nested JSON into
 context. The source is ingested once into an in-memory relational view cached
-under `~/.pi` (never the repo, never context); only the queried result set comes
+under `~/.sypi` (never the repo, never context); only the queried result set comes
 back. That is the whole token saving.
 
 One tool, `plumber`, with behaviors behind `op:`:
@@ -54,10 +54,10 @@ never dump the whole table back into context.
 
 ## Design notes
 
-- L10: imports only `sypi-core` (`stateDir`, `readJsonState`,
+- Imports only `sypi-core` (`stateDir`, `readJsonState`,
   `writeJsonState`).
-- L9: exactly one registered tool; all behavior via `op:`.
-- L11: the loaded table is cached at `~/.pi/agent/sypi/plumber/current.json`,
+- Exactly one registered tool; all behavior via `op:`.
+- The loaded table is cached at `~/.sypi/plumber/current.json`,
   never the user's repo.
-- L21: dependency-free. The JSON/CSV parsers, the SQL parser, and the query
+- Dependency-free. The JSON/CSV parsers, the SQL parser, and the query
   engine are all hand-rolled.
