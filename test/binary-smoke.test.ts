@@ -403,3 +403,32 @@ describe.skipIf(RELEASE_BINARIES.length === 0)("embedded search binaries", () =>
     expect(probe.stdout).toMatch(/^fd \d+\./u);
   });
 });
+  it.each(BINARIES)("%s gives web prompt documentation with no files beside it", async (binary) => {
+    const docsEnv = seedAgentDir({
+      extensions: [],
+      models: mockModels(mock.url),
+      profile: { name: "personal", model: "mock/mock-model" },
+    });
+    writeFileSync(
+      join(docsEnv.agentDir, "profiles", "personal.json"),
+      `${JSON.stringify({ name: "personal", model: "mock/mock-model", promptDocs: true })}\n`,
+    );
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-prompt-docs-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    const before = mock.requests.length;
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      const run = await session(installed, docsEnv, "say something");
+      expect(run.code).toBe(0);
+      const request = JSON.stringify(mock.requests.slice(before));
+      expect(request).toContain("https://jardo5.github.io/sypi/");
+      expect(request).toContain("https://github.com/jardo5/sypi/tree/dev/examples");
+      expect(request).not.toContain(installDir);
+      expect(request).not.toContain("/packages/coding-agent/dist/docs");
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+      docsEnv.cleanup();
+    }
+  });
+

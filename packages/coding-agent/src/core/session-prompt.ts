@@ -1,4 +1,3 @@
-import { getDocsPath, getExamplesPath, getReadmePath } from "../config.ts";
 import { type EffectiveProfileOptions, resolveEffectiveProfile } from "./profile.ts";
 import { sessionStyleBlocks, type SessionStyleRules } from "./session-style.ts";
 
@@ -44,6 +43,9 @@ export interface SessionDocsPaths {
 	readonly examples: string;
 }
 
+const DOCUMENTATION_URL = "https://jardo5.github.io/sypi/";
+const EXAMPLES_URL = "https://github.com/jardo5/sypi/tree/dev/examples";
+
 function objectValue(value: unknown): Readonly<Record<string, unknown>> | undefined {
 	return typeof value === "object" && value !== null && !Array.isArray(value)
 		? (value as Readonly<Record<string, unknown>>)
@@ -71,16 +73,16 @@ export function sessionPromptPreset(modelId: string): string | undefined {
 }
 
 export function bundledSessionDocsPaths(): SessionDocsPaths {
-	return { readme: getReadmePath(), docs: getDocsPath(), examples: getExamplesPath() };
+	return { readme: DOCUMENTATION_URL, docs: DOCUMENTATION_URL, examples: EXAMPLES_URL };
 }
 
 export function sessionDocsBlock(paths: SessionDocsPaths): string {
 	return [
 		"sypi documentation (read only when the user asks about sypi itself, its SDK, extensions, themes, skills, or TUI):",
-		`- Docs: ${paths.docs} — one file per topic; list the directory rather than guessing a filename`,
+		`- Docs: ${paths.docs}`,
 		`- Examples: ${paths.examples} (extensions, custom tools, SDK)`,
 		`- Overview: ${paths.readme}`,
-		"- Resolve docs/... and examples/... under those paths, never the working directory; read a doc whole and follow its cross-references",
+		"- Use an available web or repository tool for an exact page; never resolve these paths under the working directory",
 	].join("\n");
 }
 
