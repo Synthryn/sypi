@@ -1377,6 +1377,28 @@ Content`,
 	});
 
 	describe("temporary install paths", () => {
+		it.skipIf(process.platform === "win32")(
+			"should refuse a symlinked temporary extension root before materialization",
+			async () => {
+				const tempRoot = join(agentDir, "tmp", "extensions");
+				const outside = join(tempDir, "outside-temp");
+				mkdirSync(dirname(tempRoot), { recursive: true });
+				mkdirSync(outside, { recursive: true });
+				symlinkSync(outside, tempRoot, "dir");
+				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+				const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+				await expect(
+					packageManager.resolveExtensionSources(["npm:left-pad"], {
+						temporary: true,
+						onMissing: async () => "install",
+					}),
+				).rejects.toThrow("outside package install root");
+				expect(runCommandSpy).not.toHaveBeenCalled();
+				expect(existsSync(join(outside, "npm"))).toBe(false);
+			},
+		);
+
 		it("should place temporary npm packages under the agent temp extension folder", () => {
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
 			const source = managerWithInternals.parseSource("npm:left-pad");

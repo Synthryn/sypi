@@ -283,6 +283,7 @@ function assertManagedPath(root: string, target: string): void {
 
 export function getExtensionTempFolder(agentDir: string): string {
 	const tempFolder = join(agentDir, "tmp", "extensions");
+	assertManagedPath(agentDir, tempFolder);
 	mkdirSync(tempFolder, { recursive: true, mode: 0o700 });
 	chmodSync(tempFolder, 0o700);
 	return tempFolder;
