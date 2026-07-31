@@ -74,6 +74,22 @@ describe("core/state readJsonState", () => {
     expect(notes[0]).toContain("last known good");
   });
 
+  it("isolates last-known-good from caller mutations", () => {
+    const path = join(home, "mutable.json");
+    const written = { v: 1 };
+    writeJsonState(path, written);
+    written.v = 2;
+    writeFileSync(path, "broken");
+    expect(readJsonState(path, V_SCHEMA, { v: 0 })).toEqual({ v: 1 });
+
+    writeFileSync(path, JSON.stringify({ v: 3 }));
+    const read = readJsonState(path, V_SCHEMA, { v: 0 });
+    if (read === undefined) throw new Error("expected valid mutable state");
+    read.v = 4;
+    writeFileSync(path, "broken again");
+    expect(readJsonState(path, V_SCHEMA, { v: 0 })).toEqual({ v: 3 });
+  });
+
   it("re-notifies once the file heals and corrupts again (new episode)", () => {
     const path = join(home, "s.json");
     writeFileSync(path, JSON.stringify({ v: 1 }));

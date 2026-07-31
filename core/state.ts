@@ -111,7 +111,9 @@ export function readJsonState<S extends TSchema>(
     return remembered();
   }
 
-  lastGood.set(path, parsed);
+  // Keep cache independent from the object returned to callers; corruption
+  // recovery must reflect persisted bytes, not a later in-memory mutation.
+  lastGood.set(path, structuredClone(parsed));
   notifiedCorrupt.delete(path); // healthy read ends the episode
   return parsed as Static<S>;
 }
@@ -183,11 +185,12 @@ function writeAtomic(path: string, value: unknown): void {
     // leaf is never opened, reused, or allowed to block a later write.
     fd = openSync(tmp, "wx", STATE_MODE);
     created = true;
-    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+    const serialized = JSON.stringify(value, null, 2);
+    writeFileSync(fd, `${serialized}\n`);
     closeSync(fd);
     fd = undefined;
     renameSync(tmp, path);
-    lastGood.set(path, value);
+    lastGood.set(path, serialized === undefined ? undefined : JSON.parse(serialized));
     notifiedCorrupt.delete(path);
   } finally {
     if (fd !== undefined) closeSync(fd);
