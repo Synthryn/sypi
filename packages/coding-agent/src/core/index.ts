@@ -36,6 +36,31 @@ export {
 } from "./profile-state.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
 export {
+	BUILTIN_PATTERN_IDS,
+	canonicalCommandText,
+	type Connector,
+	type GuardConfig,
+	type GuardHit,
+	type GuardSeverity,
+	inspectCommand,
+	isGuardConfig,
+	isHomeSubtreePath,
+	isRiskyPath,
+	isSensitiveWriteTarget,
+	normalize,
+	runGuard,
+	type SimpleCommand,
+} from "./permission-command-guard.ts";
+export {
+	commandGlobMatches,
+	evaluate,
+	globToRegExp,
+	type PermissionDecision,
+	type PermissionQuery,
+	type PermissionRule,
+	ruleMatches,
+} from "./permission-rules.ts";
+export {
 	digestStatePath,
 	formatDigest,
 	readDigestConfig,

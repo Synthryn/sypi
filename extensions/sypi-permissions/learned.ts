@@ -14,11 +14,10 @@
  * it never shows up as a switchable ruleset.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { stateDir } from "../../core/paths.ts";
-import type { PermissionQuery, PermissionRule } from "../../core/perm-client.ts";
+import { rulesetPath, type PermissionQuery, type PermissionRule } from "../../core/perm-client.ts";
 
 /** Identical denials needed before a learned deny is compiled. */
 export const DENIAL_LEARN_THRESHOLD = 2;
@@ -45,7 +44,9 @@ const STORE_SCHEMA = Type.Object({
 
 /** Learned-deny store file for a ruleset: `sypi/permissions/<ruleset>.learned.json`. */
 export function learnedStorePath(ruleset: string): string {
-  return join(stateDir("permissions"), `${ruleset}.learned.json`);
+  // rulesetPath validates the name before it is interpolated into this sibling
+  // filename, so learned-state reads and writes cannot escape permissions state.
+  return join(dirname(rulesetPath(ruleset)), `${ruleset}.learned.json`);
 }
 
 function emptyStore(): LearnedStore {

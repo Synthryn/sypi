@@ -40,7 +40,7 @@ import {
 import { profilePath, writeProfile } from "../../core/profile.ts";
 import { stateDir } from "../../core/paths.ts";
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
-import { loadLearnedDenies } from "./learned.ts";
+import { learnedStorePath, loadLearnedDenies } from "./learned.ts";
 import extension, {
   ADD_ROW,
   buildPermissionsRows,
@@ -60,12 +60,6 @@ import extension, {
 } from "./index.ts";
 import { createReplyChannel, type PermDecision, type ReplyChannel } from "./channel.ts";
 import { guardConfigPath, inspectCommand, normalize, type GuardConfig } from "./guard.ts";
-
-/** Flush the ruleset seeding deferred a macrotask past first paint so
- * the seeded files + migration notices are observable. */
-async function flushDeferred(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
 
 /** Identity SelectListTheme so the board factory builds without an initialized theme. */
 const FAKE_THEME: SelectListTheme = {
@@ -1024,7 +1018,6 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     const h = createHarness();
     await h.load(extension);
     await h.emit("session_start", {});
-    await flushDeferred();
 
     expect(existsSync(rulesetPath("personal"))).toBe(true);
     expect(existsSync(rulesetPath("work"))).toBe(true);
@@ -1049,7 +1042,6 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     writeFileSync(rulesetPath("personal"), '{"action":"deny"}\n');
     await h.load(extension);
     await h.emit("session_start", {});
-    await flushDeferred();
 
     expect(readFileSync(rulesetPath("personal"), "utf8")).toBe('{"action":"deny"}\n');
   });
@@ -1075,7 +1067,6 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     );
     await h.load(extension);
     await h.emit("session_start", {});
-    await flushDeferred();
 
     // The old blanket-allow work seed is replaced by the strict deny-list.
     expect(loadRuleset("work")).toContainEqual({
@@ -1086,6 +1077,26 @@ describe("sypi-permissions ruleset seeding (session_start)", () => {
     // The stray guard config and the retired default role ruleset are removed.
     expect(existsSync(guardConfigPath("work"))).toBe(false);
     expect(existsSync(rulesetPath("default"))).toBe(false);
+  });
+
+  it("does not seed through a disposed session into a later temporary state root", async () => {
+    const first = createHarness();
+    await first.load(extension);
+    await first.emit("session_start", {});
+    first.cleanup();
+
+    const second = createHarness();
+    const permissions = join(second.home, "permissions");
+    expect(existsSync(permissions)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(existsSync(permissions)).toBe(false);
+    second.cleanup();
+  });
+});
+
+describe("sypi-permissions learned state", () => {
+  it("rejects a ruleset name that could escape permission state", () => {
+    expect(() => learnedStorePath("../outside")).toThrow("invalid permission ruleset name");
   });
 });
 

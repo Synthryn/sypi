@@ -1168,7 +1168,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // The authority clears its own session state before this fires, so the entry
   // written here reflects a clean session on the first frame. Seed the roster
   // rulesets too (idempotent self-seeding).
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", (_event, ctx) => {
     // The session-scoped resets stay SYNCHRONOUS: the statusline reads the bypass
     // entry and the very first approval check reads the quarantine state, so
     // both must reflect a clean session on the first frame.
@@ -1177,17 +1177,13 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     tainted = false;
     taintSource = undefined;
     persistTaint();
-    // Defer the write-if-absent ruleset seeding a tick past first paint: it is
-    // idempotent and only needs to be present before the first permission
-    // check reads a ruleset, which cannot happen until the user acts a tick
-    // later. Timing moves; semantics unchanged.
-    setTimeout(() => {
-      const notices = seedRulesets();
-      if (notices.length > 0) {
-        const c = ctx as unknown as CommandCtx;
-        for (const notice of notices) c.ui.notify(notice, "info");
-      }
-    }, 0);
+    // Seed before the handler returns. A detached timer could run after this
+    // session is disposed and write through a later session's state root.
+    const notices = seedRulesets();
+    if (notices.length > 0) {
+      const c = ctx as unknown as CommandCtx;
+      for (const notice of notices) c.ui.notify(notice, "info");
+    }
   });
 
   // Trusting a project makes the host load and execute its `.pi/extensions/*.ts`

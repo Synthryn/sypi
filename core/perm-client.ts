@@ -5,12 +5,28 @@
  */
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Static, Type } from "typebox";
-import { Check, Errors } from "typebox/value";
+import { Errors, Check } from "typebox/value";
+import {
+  evaluate,
+  PERMISSION_RULE_SCHEMA,
+  type PermissionDecision,
+  type PermissionQuery,
+  type PermissionRule,
+} from "../packages/coding-agent/src/core/permission-rules.ts";
 import { readFileMtimeCached, resolveProfile, rulesetFor, type MtimeEntry } from "./profile.ts";
 import { stateDir } from "./paths.ts";
 
-export type PermissionDecision = "allow" | "deny" | "ask";
+export {
+  commandGlobMatches,
+  evaluate,
+  globToRegExp,
+  ruleMatches,
+} from "../packages/coding-agent/src/core/permission-rules.ts";
+export type {
+  PermissionDecision,
+  PermissionQuery,
+  PermissionRule,
+} from "../packages/coding-agent/src/core/permission-rules.ts";
 
 // A ruleset name becomes part of a state-file path. Keep it a single segment so
 // a trusted profile cannot redirect permission reads or writes outside state.
@@ -23,29 +39,8 @@ function requireRulesetName(name: string): string {
   return name;
 }
 
-const PERMISSION_RULE_SCHEMA = Type.Object(
-  {
-    action: Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Literal("ask")]),
-    /** Tool name to match ("*" or absent = any tool). */
-    tool: Type.Optional(Type.String()),
-    /** Glob matched against a bash command string. */
-    command: Type.Optional(Type.String()),
-    /** Glob matched against a file path. */
-    path: Type.Optional(Type.String()),
-  },
-  { additionalProperties: false },
-);
-
-export type PermissionRule = Static<typeof PERMISSION_RULE_SCHEMA>;
-
 export class PermissionRulesetError extends Error {
   override readonly name = "PermissionRulesetError";
-}
-
-export interface PermissionQuery {
-  tool: string;
-  command?: string;
-  path?: string;
 }
 
 export interface CheckOptions {
@@ -57,77 +52,6 @@ export interface CheckOptions {
   cwd?: string;
   /** Honor a project profile only after the host has trusted this project. */
   projectTrusted?: boolean;
-}
-
-/** Translate a glob (`*`, `**`, `?`) into an anchored RegExp. */
-export function globToRegExp(glob: string): RegExp {
-  let out = "^";
-  for (let i = 0; i < glob.length; i += 1) {
-    const ch = glob[i];
-    if (ch === "*") {
-      if (glob[i + 1] === "*") {
-        out += ".*";
-        i += 1;
-      } else {
-        out += "[^/]*";
-      }
-    } else if (ch === "?") {
-      out += ".";
-    } else if (ch !== undefined && /[.+^${}()|[\]\\]/.test(ch)) {
-      out += `\\${ch}`;
-    } else if (ch !== undefined) {
-      out += ch;
-    }
-  }
-  return new RegExp(`${out}$`);
-}
-
-/** Command globs are not path-aware: `*` crosses everything, including `/`. */
-function commandGlobToRegExp(glob: string): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replace(/\?/g, ".")
-    .replace(/\*+/g, ".*");
-  return new RegExp(`^${escaped}$`);
-}
-
-function commandMatches(glob: string, command: string): boolean {
-  // A command glob may match the whole command or a prefix,
-  // so "git push" also matches "git push --force origin main".
-  if (commandGlobToRegExp(glob).test(command)) return true;
-  return commandGlobToRegExp(glob.endsWith("*") ? glob : `${glob}*`).test(command);
-}
-
-/**
- * Public command-glob matcher (prefix-tolerant, `*` crosses spaces and `/`).
- * Used by sypi-permissions' semantic guard for custom per-profile patterns.
- */
-export function commandGlobMatches(glob: string, command: string): boolean {
-  return commandMatches(glob, command);
-}
-
-export function ruleMatches(rule: PermissionRule, query: PermissionQuery): boolean {
-  if (rule.tool !== undefined && rule.tool !== "*" && rule.tool !== query.tool) return false;
-  if (rule.command !== undefined) {
-    if (query.command === undefined) return false;
-    if (!commandMatches(rule.command, query.command)) return false;
-  }
-  if (rule.path !== undefined) {
-    if (query.path === undefined) return false;
-    if (!globToRegExp(rule.path).test(query.path)) return false;
-  }
-  return true;
-}
-
-/** First matching rule wins; no match → "ask". */
-export function evaluate(
-  rules: readonly PermissionRule[],
-  query: PermissionQuery,
-): PermissionDecision {
-  for (const rule of rules) {
-    if (ruleMatches(rule, query)) return rule.action;
-  }
-  return "ask";
 }
 
 export function rulesetPath(name: string): string {
