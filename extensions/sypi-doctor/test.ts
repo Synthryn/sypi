@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -33,10 +33,13 @@ import {
   probeCheapQuery,
   probeCodegraph,
   probeConfig,
+  probeExtensions,
   probeGate,
   probeMcp,
   probeProfiles,
+  probeRoster,
   probeRtk,
+  probeRuntime,
   probeSandbox,
   probeScratch,
   rollup,
@@ -93,6 +96,15 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     codegraph: FRESH_CODEGRAPH,
     sandboxSupport: sandboxSupport("darwin"),
     sandboxConfig: { kind: "off" },
+    runtime: {
+      identity: "sypi",
+      version: "0.2.0",
+      cwd: "/work/repo",
+      activeProfile: "personal",
+      statePath: "/state/state.json",
+    },
+    extensionNames: ["sypi-doctor", "sypi-tools"],
+    roster: { agents: 2, issues: [], toolNames: ["read", "bash"] },
     ...overrides,
   };
 }
@@ -473,7 +485,41 @@ describe("probeCodegraph", () => {
       NOW,
     );
     expect(result.health).toBe("warn");
-    expect(result.detail.join("\n")).toContain("stale");
+    expect(result.detail.join("\n")).toContain("refresh");
+  });
+});
+
+describe("runtime, extension, roster, and tool facts", () => {
+  it("shows stable identity, version, cwd, profile, and state facts", () => {
+    const result = probeRuntime(makeSeams().runtime);
+    expect(result.summary).toContain("sypi 0.2.0");
+    expect(result.summary).toContain("cwd /work/repo");
+    expect(result.summary).toContain("profile personal");
+    expect(result.summary).toContain("state /state/state.json");
+  });
+
+  it("reports loaded doctor plus installed extension package count", () => {
+    expect(probeExtensions(["sypi-doctor", "sypi-tools"]).summary).toContain("sypi-doctor loaded");
+    const unreadable = probeExtensions(undefined);
+    expect(unreadable.health).toBe("warn");
+    expect(unreadable.detail.join(" ")).toContain("next:");
+  });
+
+  it("reports unknown roster tools with a direct correction action", () => {
+    const result = probeRoster({
+      agents: 3,
+      toolNames: ["read"],
+      issues: ['roster: quick.md — unknown tool "atlasian"'],
+    });
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain('unknown tool "atlasian"');
+    expect(result.detail.join("\n")).toContain("next:");
+  });
+
+  it("warns when the host does not expose live tool availability", () => {
+    const result = probeRoster({ agents: 3, issues: [], toolNames: undefined });
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("live tool list unavailable");
   });
 });
 
@@ -502,11 +548,13 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(report.probes).toHaveLength(11);
+    expect(report.probes).toHaveLength(14);
     const text = renderReport(report);
     expect(text.startsWith(`${GLYPH.ok} sypi doctor — OK`)).toBe(true);
-    // All eleven ok probes fold into the summary line — nothing else renders.
-    expect(text.split("\n")).toEqual([`${GLYPH.ok} sypi doctor — OK`, `${GLYPH.ok} 11 checks OK`]);
+    expect(text).toContain(`${GLYPH.ok} runtime: sypi 0.2.0`);
+    expect(text).toContain(`${GLYPH.ok} capabilities: sypi-doctor loaded`);
+    expect(text).toContain(`${GLYPH.ok} providers:`);
+    expect(text).toContain(`${GLYPH.ok} workspace:`);
   });
 
   it("skips ok probes but keeps full warn/fail detail, with a singular summary", () => {
@@ -525,7 +573,7 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     expect(text).toContain(`${GLYPH.warn} Beta: wobbly`);
     expect(text).toContain("    tighten it");
     expect(text).toContain(`${GLYPH.fail} Gamma: broken`);
-    expect(text.split("\n").at(-1)).toBe(`${GLYPH.ok} 1 check OK`);
+    expect(text.split("\n").at(-1)).toBe(`${GLYPH.fail} Gamma: broken`);
   });
 
   it("omits the summary line when no probe is ok", () => {
@@ -598,6 +646,19 @@ describe("collect seams (impure, read-only)", () => {
     expect(seams.configResources).toBeDefined();
   });
 
+  it("realSeams does not create an absent state root", () => {
+    const before = process.env["SYPI_CODING_AGENT_DIR"];
+    const stateRoot = join(mkdtempSync(join(tmpdir(), "doctor-read-only-")), "missing-state");
+    process.env["SYPI_CODING_AGENT_DIR"] = stateRoot;
+    try {
+      realSeams(process.cwd(), []);
+      expect(existsSync(stateRoot)).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = before;
+    }
+  });
+
   it("readProfileRaw returns undefined for a profile that does not exist", () => {
     expect(readProfileRaw("this-profile-does-not-exist-xyz")).toBeUndefined();
   });
@@ -654,5 +715,19 @@ describe("/doctor command (harness smoke)", () => {
     expect(note?.message).toContain("sypi doctor");
     // No auth + missing rtk => warn overall => "warning" level.
     expect(note?.level).toBe("warning");
+  });
+
+  it("passes the post-registration live tool inventory through the injected seam", async () => {
+    const h = createHarness();
+    let received: readonly string[] | undefined;
+    await h.load((pi) =>
+      registerDoctor(pi, (_cwd, toolNames) => {
+        received = toolNames;
+        return makeSeams();
+      }),
+    );
+    await h.runCommand("doctor");
+    expect(received).toBeDefined();
+    expect(received).toEqual([...(received ?? [])].toSorted());
   });
 });

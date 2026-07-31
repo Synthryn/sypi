@@ -41,6 +41,23 @@ export interface ScratchUsage {
   readonly truncated: boolean;
 }
 
+/** Read-only runtime facts shown even when every check is healthy. */
+export interface RuntimeFacts {
+  readonly identity: string;
+  readonly version: string;
+  readonly cwd: string;
+  readonly activeProfile: string;
+  readonly statePath: string;
+}
+
+/** Roster status produced from the same read-only lint used at session start. */
+export interface RosterSnapshot {
+  readonly agents: number;
+  readonly issues: readonly string[];
+  /** Undefined means the host did not expose its live tool list. */
+  readonly toolNames: readonly string[] | undefined;
+}
+
 export function rollup(healths: readonly Health[]): Health {
   if (healths.includes("fail")) return "fail";
   if (healths.includes("warn")) return "warn";
@@ -143,7 +160,11 @@ export function probeAuth(auth: AuthMap, now: number): ProbeResult {
     title: "provider auth",
     health,
     summary: `${validCount}/${rows.length} providers valid`,
-    detail: rows.map((r) => `${r.provider} — ${r.note}${r.valid ? "" : "  [INVALID]"}`),
+    detail: rows.map((r) =>
+      r.valid
+        ? `${r.provider} — ${r.note}`
+        : `${r.provider} — ${r.note} [INVALID] — sign in again or replace its credential`,
+    ),
   };
 }
 
@@ -171,7 +192,10 @@ export function probeCheapQuery(
     title: "background LLM (capture/dream)",
     health: "warn",
     summary: "no cheap provider authed — offline capture/dream passes will no-op",
-    detail: [`tried: ${catalog.map((c) => c.authKey).join(", ")}`],
+    detail: [
+      `tried: ${catalog.map((c) => c.authKey).join(", ")}`,
+      "next: sign in to one listed provider or leave background passes disabled",
+    ],
   };
 }
 
@@ -217,6 +241,74 @@ export function probeRtk(binary: string, binaryExists: (binary: string) => boole
     detail: present
       ? []
       : ["rtk is per-machine (not chezmoi-synced); install it or set profile.rtk.binary"],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// always-visible runtime facts, extensions, roster, and live tools
+// ---------------------------------------------------------------------------
+
+export function probeRuntime(runtime: RuntimeFacts): ProbeResult {
+  return {
+    id: "runtime",
+    title: "runtime",
+    health: "ok",
+    summary: `${runtime.identity} ${runtime.version} · cwd ${runtime.cwd} · profile ${runtime.activeProfile} · state ${runtime.statePath}`,
+    detail: [],
+  };
+}
+
+export function probeExtensions(names: readonly string[] | undefined): ProbeResult {
+  if (names === undefined) {
+    return {
+      id: "extensions",
+      title: "extension packages",
+      health: "warn",
+      summary: "installed extension packages could not be read",
+      detail: ["next: verify the installed extensions directory is readable"],
+    };
+  }
+  return {
+    id: "extensions",
+    title: "extension packages",
+    health: "ok",
+    summary: `sypi-doctor loaded · ${names.length} extension package${names.length === 1 ? "" : "s"} installed`,
+    detail: [],
+  };
+}
+
+export function probeRoster(snapshot: RosterSnapshot): ProbeResult {
+  const toolSummary =
+    snapshot.toolNames === undefined
+      ? "live tool list unavailable"
+      : `${snapshot.toolNames.length} live tool${snapshot.toolNames.length === 1 ? "" : "s"}`;
+  if (snapshot.toolNames === undefined) {
+    return {
+      id: "roster",
+      title: "agent roster",
+      health: "warn",
+      summary: `${snapshot.agents} agent definitions · ${toolSummary}`,
+      detail: ["next: update the host so /doctor can inspect live tool availability"],
+    };
+  }
+  if (snapshot.issues.length === 0) {
+    return {
+      id: "roster",
+      title: "agent roster",
+      health: "ok",
+      summary: `${snapshot.agents} agent definition${snapshot.agents === 1 ? "" : "s"} · ${toolSummary}`,
+      detail: [],
+    };
+  }
+  return {
+    id: "roster",
+    title: "agent roster",
+    health: "warn",
+    summary: `${snapshot.issues.length} roster problem${snapshot.issues.length === 1 ? "" : "s"} across ${snapshot.agents} agent definitions`,
+    detail: [
+      ...snapshot.issues,
+      "next: correct the named roster tool or profile, then run /doctor again",
+    ],
   };
 }
 
@@ -302,7 +394,13 @@ export function probeMcp(
     title: "MCP servers",
     health,
     summary,
-    detail: rows.map((r) => `${r.name} — ${r.note}`),
+    detail: rows.map((r) => {
+      if (r.state === "missing")
+        return `${r.name} — ${r.note} — next: install it or disable this MCP server`;
+      if (r.state === "malformed")
+        return `${r.name} — ${r.note} — next: add command or url, or remove it`;
+      return `${r.name} — ${r.note}`;
+    }),
   };
 }
 
@@ -331,9 +429,7 @@ export function probeCodegraph(snapshot: CodegraphSnapshot, now: number): ProbeR
       title: "codegraph index",
       health: "warn",
       summary: "no index built yet",
-      detail: [
-        "run the codegraph tool once, or set profile codegraph.autoIndex to build it on session_start",
-      ],
+      detail: ["next: run codegraph once, or enable profile codegraph.autoIndex"],
     };
   }
   const age = now - snapshot.builtAt;
@@ -344,7 +440,9 @@ export function probeCodegraph(snapshot: CodegraphSnapshot, now: number): ProbeR
     health: stale ? "warn" : "ok",
     summary: `${snapshot.defs} symbol(s) across ${snapshot.files} file(s), built ${formatDuration(age)} ago`,
     detail: stale
-      ? ["stale — refresh via codegraph op:status refresh:true, or set profile codegraph.autoIndex"]
+      ? [
+          "next: refresh with codegraph op:status refresh:true, or enable profile codegraph.autoIndex",
+        ]
       : [],
   };
 }
@@ -367,7 +465,13 @@ export function probeProfiles(
       : stateHealth === "absent"
         ? "state.json absent (first run)"
         : "state.json CORRUPT — a live setting may be masked by last-known-good";
-  const detail = [stateLine, ...bad.map((name) => `profile "${name}" fails to parse/validate`)];
+  const detail = [
+    stateLine,
+    ...(stateCorrupt
+      ? ["next: repair state.json, or remove it to return to the default profile"]
+      : []),
+    ...bad.map((name) => `profile "${name}" fails to parse/validate — next: repair or remove it`),
+  ];
   const summary = stateCorrupt
     ? "state.json corrupt"
     : bad.length > 0
@@ -388,7 +492,7 @@ export function probeGate(gate: GateDescriptor): ProbeResult {
     summary: gate.found
       ? gate.commands.map((c) => c.label).join(" && ")
       : "no gate discovered — done-verification degrades",
-    detail: [gate.reason],
+    detail: gate.found ? [gate.reason] : [gate.reason, "next: add a check script for this project"],
   };
 }
 
@@ -407,7 +511,7 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
     title: "scratch dir",
     health: over ? "warn" : "ok",
     summary: `${size} across ${scratch.sessions} session dir(s)`,
-    detail: over ? ["large — stale session dirs are auto-swept by TTL, or clear manually"] : [],
+    detail: over ? ["next: let TTL sweep stale sessions, or clear obsolete scratch dirs"] : [],
   };
 }
 
@@ -668,7 +772,13 @@ export function probeSandbox(support: SandboxSupport, config: SandboxResolution)
       summary: requested
         ? "profile asks for a sandbox this platform does not provide — nothing is enforced"
         : "unavailable on this platform — nothing is enforced",
-      detail: [support.detail, SANDBOX_SCOPE_NOTE],
+      detail: requested
+        ? [
+            support.detail,
+            SANDBOX_SCOPE_NOTE,
+            "next: use a supported platform or set sandbox.mode to off",
+          ]
+        : [support.detail, SANDBOX_SCOPE_NOTE],
     };
   }
   if (config.kind === "off") {
@@ -677,7 +787,10 @@ export function probeSandbox(support: SandboxSupport, config: SandboxResolution)
       title,
       health: "ok",
       summary: "off — bash writes run with no kernel boundary (no `sandbox` block, or mode off)",
-      detail: sandboxCoverage(support),
+      detail: [
+        ...sandboxCoverage(support),
+        "next: repair profile sandbox.mode (off, shadow, or enforce)",
+      ],
     };
   }
   if (config.kind === "invalid") {
@@ -732,6 +845,12 @@ export interface DoctorSeams {
   sandboxSupport: SandboxSupport;
   /** The active profile's resolved `sandbox` field. */
   sandboxConfig: SandboxResolution;
+  /** Identity, version, cwd, profile, and state location visible on healthy runs. */
+  runtime: RuntimeFacts;
+  /** Installed extension package names, or undefined when unreadable. */
+  extensionNames: readonly string[] | undefined;
+  /** Read-only roster diagnostics plus host live-tool inventory. */
+  roster: RosterSnapshot;
 }
 
 /**
@@ -741,11 +860,14 @@ export interface DoctorSeams {
 export function buildReport(seams: DoctorSeams): DoctorReport {
   const now = seams.now();
   const probes: ProbeResult[] = [
+    probeRuntime(seams.runtime),
+    probeExtensions(seams.extensionNames),
     probeAuth(seams.auth, now),
     probeCheapQuery(seams.auth, now, seams.catalog),
     probeCheapFailures(seams.cheapFailures, now),
     probeRtk(seams.rtkBinary, seams.binaryExists),
     probeMcp(seams.activeProfile, seams.activeProfileName, seams.binaryExists),
+    probeRoster(seams.roster),
     probeProfiles(seams.profileNames, seams.readProfileByName, seams.stateHealth),
     probeConfig(seams.activeProfileRaw, seams.configResources),
     probeSandbox(seams.sandboxSupport, seams.sandboxConfig),

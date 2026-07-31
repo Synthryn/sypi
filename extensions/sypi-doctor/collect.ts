@@ -8,21 +8,29 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { activeProfile, listProfiles, profilePath, readProfile } from "../../core/profile.ts";
-import { sypiHome, projectSlug, scratchRoot, stateDir, statePath } from "../../core/paths.ts";
-import { listRulesets } from "../../core/perm-client.ts";
+import { activeProfile, profileDiagnostics, type Profile } from "../../core/profile.ts";
+import { sypiHome, projectSlug, statePath } from "../../core/paths.ts";
+import {
+  BUILTIN_TOOL_NAMES,
+  lintAgentDef,
+  loadAgentDefsFromDirs,
+  repoAgentsDir,
+} from "../../core/subagents/index.ts";
 import { discoverGate } from "../../core/gate.ts";
+import { VERSION } from "@synthryn/sypi-coding-agent";
 import {
   DEFAULT_CHEAP_CATALOG,
   readAuthMap,
   recentCheapQueryFailures,
 } from "../../core/llm-child.ts";
-import { readSandboxConfig, sandboxSupport } from "../../core/sandbox/index.ts";
+import { resolveConfig, sandboxSupport } from "../../core/sandbox/index.ts";
+import type { SandboxResolution } from "../../core/sandbox/index.ts";
 import type {
   CodegraphSnapshot,
   ConfigResources,
   DoctorSeams,
   ScratchUsage,
+  RosterSnapshot,
   StateHealth,
 } from "./probes.ts";
 
@@ -33,6 +41,75 @@ function isExecutable(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+function profileFile(name: string): string | undefined {
+  return PROFILE_NAME_PATTERN.test(name) ? join(sypiHome(), "profiles", `${name}.json`) : undefined;
+}
+
+/** Read profile bytes without `stateDir()`, which creates absent directories. */
+function readProfileReadOnly(name: string): Profile | undefined {
+  const raw = readProfileRaw(name);
+  if (raw === undefined) return undefined;
+  const diagnostics = profileDiagnostics(raw, "profile");
+  if (diagnostics.some((diagnostic) => diagnostic.issue !== "unknown")) return undefined;
+  const body = { ...raw };
+  delete body["$schema"];
+  return { name, ...(body as Omit<Profile, "name">) };
+}
+
+function listProfilesReadOnly(): string[] {
+  try {
+    return readdirSync(join(sypiHome(), "profiles"))
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => name.slice(0, -".json".length))
+      .filter((name) => PROFILE_NAME_PATTERN.test(name))
+      .toSorted();
+  } catch {
+    return [];
+  }
+}
+
+function listRulesetsReadOnly(): string[] {
+  try {
+    return readdirSync(join(sypiHome(), "permissions"))
+      .filter((name) => name.endsWith(".jsonl"))
+      .map((name) => name.slice(0, -".jsonl".length))
+      .filter((name) => PROFILE_NAME_PATTERN.test(name))
+      .toSorted();
+  } catch {
+    return [];
+  }
+}
+
+function sandboxResolution(profile: Profile | undefined): SandboxResolution {
+  const raw = (profile as { sandbox?: unknown } | undefined)?.sandbox;
+  if (raw === undefined) return { kind: "off" };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { kind: "invalid", config: { mode: "shadow", approval: "never", trustedFolders: [] } };
+  }
+  const record = raw as Record<string, unknown>;
+  const validMode =
+    record["mode"] === undefined || ["off", "shadow", "enforce"].includes(record["mode"] as string);
+  const validApproval =
+    record["approval"] === undefined ||
+    ["never", "on-request", "untrusted"].includes(record["approval"] as string);
+  const validFolders =
+    record["trustedFolders"] === undefined ||
+    (Array.isArray(record["trustedFolders"]) &&
+      record["trustedFolders"].every((item) => typeof item === "string"));
+  if (!validMode || !validApproval || !validFolders) {
+    return { kind: "invalid", config: { mode: "shadow", approval: "never", trustedFolders: [] } };
+  }
+  return resolveConfig(
+    record as {
+      mode?: "off" | "shadow" | "enforce";
+      approval?: "never" | "on-request" | "untrusted";
+      trustedFolders?: string[];
+    },
+  );
 }
 
 /**
@@ -76,7 +153,7 @@ const SCRATCH_NODE_CAP = 100_000;
  * session subdirectories. Bounded by {@link SCRATCH_NODE_CAP} (size becomes a
  * floor past that); symlinks are never followed, so the walk can't escape the root.
  */
-export function measureScratch(root: string = scratchRoot()): ScratchUsage {
+export function measureScratch(root: string = join(sypiHome(), "scratch")): ScratchUsage {
   let bytes = 0;
   let visited = 0;
   let truncated = false;
@@ -134,9 +211,11 @@ export function measureScratch(root: string = scratchRoot()): ScratchUsage {
  * schema, so a bad value in a permissive block still parses and stays visible.
  */
 export function readProfileRaw(name: string): Record<string, unknown> | undefined {
+  const path = profileFile(name);
+  if (path === undefined) return undefined;
   let text: string;
   try {
-    text = readFileSync(profilePath(name), "utf8");
+    text = readFileSync(path, "utf8");
   } catch {
     return undefined;
   }
@@ -195,7 +274,7 @@ const EMPTY_CODEGRAPH_SNAPSHOT: CodegraphSnapshot = {
  * shared `core/paths` convention). Any read/shape failure yields "not present".
  */
 export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
-  const path = join(stateDir("codegraph"), `${projectSlug(cwd)}.json`);
+  const path = join(sypiHome(), "codegraph", `${projectSlug(cwd)}.json`);
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -234,16 +313,42 @@ export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
 
 export function collectConfigResources(): ConfigResources {
   return {
-    rulesets: listRulesets(),
+    rulesets: listRulesetsReadOnly(),
     themes: listThemes(),
     extensions: listInstalledExtensions(),
   };
 }
 
+/**
+ * Read-only roster/tool inspection. This reuses roster lint without seeding,
+ * writing, or changing agent routing, so `/doctor` only reports bad names.
+ */
+export function inspectRoster(
+  activeProfileName: string,
+  profileNames: readonly string[],
+  toolNames: readonly string[] | undefined,
+): RosterSnapshot {
+  const defs = loadAgentDefsFromDirs([
+    repoAgentsDir(),
+    join(sypiHome(), "subagents", "roster"),
+  ]).defs;
+  const knownTools =
+    toolNames === undefined ? undefined : new Set<string>([...BUILTIN_TOOL_NAMES, ...toolNames]);
+  const knownProfiles = new Set<string>([...profileNames, activeProfileName]);
+  const issues = [...defs.entries()]
+    .flatMap(([name, def]) =>
+      lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, activeProfileName),
+    )
+    .toSorted();
+  return { agents: defs.size, issues, toolNames };
+}
+
 /** Gather the live seams for the current working directory. Read-only. */
-export function realSeams(cwd: string): DoctorSeams {
+export function realSeams(cwd: string, toolNames?: readonly string[]): DoctorSeams {
   const activeProfileName = activeProfile(cwd);
-  const profile = readProfile(activeProfileName);
+  const profile = readProfileReadOnly(activeProfileName);
+  const profileNames = listProfilesReadOnly();
+  const extensions = listInstalledExtensions();
   return {
     now: () => Date.now(),
     auth: readAuthMap(),
@@ -254,14 +359,26 @@ export function realSeams(cwd: string): DoctorSeams {
     activeProfile: profile,
     activeProfileName,
     activeProfileRaw: readProfileRaw(activeProfileName),
-    profileNames: listProfiles(),
-    readProfileByName: readProfile,
+    profileNames,
+    readProfileByName: readProfileReadOnly,
     stateHealth: readStateHealth(),
     gate: discoverGate(cwd),
     scratch: measureScratch(),
-    configResources: collectConfigResources(),
+    configResources: {
+      ...collectConfigResources(),
+      extensions,
+    },
     codegraph: readCodegraphSnapshot(cwd),
     sandboxSupport: sandboxSupport(process.platform),
-    sandboxConfig: readSandboxConfig(cwd),
+    sandboxConfig: sandboxResolution(profile),
+    runtime: {
+      identity: "sypi",
+      version: VERSION,
+      cwd,
+      activeProfile: activeProfileName,
+      statePath: statePath(),
+    },
+    extensionNames: extensions,
+    roster: inspectRoster(activeProfileName, profileNames, toolNames),
   };
 }
