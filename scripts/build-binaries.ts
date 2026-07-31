@@ -13,6 +13,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -28,6 +29,21 @@ const VENDOR_BIN = join(PACKAGE, "vendor", "bin");
 const VENDOR_LIB = join(PACKAGE, "vendor", "lib");
 /** Staging for the search binaries, named as the runtime looks them up. */
 const EMBED_DIR = join(PACKAGE, "dist", "embedded");
+
+function readBuiltinThemes(): string {
+  const themesDir = join(PACKAGE, "src", "modes", "interactive", "theme");
+  return JSON.stringify(
+    Object.fromEntries(
+      readdirSync(themesDir)
+        .filter((file) => file.endsWith(".json") && file !== "theme-schema.json")
+        .toSorted()
+        .map((file) => {
+          const content = readFileSync(join(themesDir, file), "utf8");
+          return [JSON.parse(content).name as string, JSON.parse(content)];
+        }),
+    ),
+  );
+}
 
 /** HTML export runtime files a standalone binary must carry. */
 const EXPORT_HTML_ASSETS = [
@@ -228,14 +244,7 @@ function main(): void {
   const buildEnv: NodeJS.ProcessEnv = {
     ...process.env,
     SYPI_BUILD_PACKAGE_METADATA: JSON.stringify(packageMetadata),
-    SYPI_BUILD_DARK_THEME: readFileSync(
-      join(PACKAGE, "src", "modes", "interactive", "theme", "dark.json"),
-      "utf8",
-    ),
-    SYPI_BUILD_LIGHT_THEME: readFileSync(
-      join(PACKAGE, "src", "modes", "interactive", "theme", "light.json"),
-      "utf8",
-    ),
+    SYPI_BUILD_THEMES: readBuiltinThemes(),
   };
 
   mkdirSync(EMBED_DIR, { recursive: true });

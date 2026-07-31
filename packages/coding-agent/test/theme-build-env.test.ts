@@ -8,7 +8,7 @@ function loadThemeModule(): Promise<ThemeModule> {
 	return import("../src/modes/interactive/theme/theme.ts");
 }
 
-function readTheme(name: "dark" | "light"): string {
+function readTheme(name: string): string {
 	return readFileSync(new URL(`../src/modes/interactive/theme/${name}.json`, import.meta.url), "utf-8");
 }
 
@@ -44,6 +44,21 @@ describe("build theme environment", () => {
 
 		expect(getThemeByName("dark")?.name).toBe("embedded-dark");
 		expect(getThemeByName("light")?.name).toBe("embedded-light");
+	});
+
+	it("loads full embedded theme collections for compiled binaries", async () => {
+		vi.stubEnv(
+			"SYPI_BUILD_THEMES",
+			JSON.stringify({
+				synthryn: JSON.parse(readTheme("synthryn")),
+				"synthryn-16": JSON.parse(readTheme("synthryn-16")),
+			}),
+		);
+
+		const { getAvailableThemes, getThemeByName } = await loadThemeModule();
+
+		expect(getAvailableThemes()).toEqual(["synthryn", "synthryn-16"]);
+		expect(getThemeByName("synthryn-16")?.name).toBe("synthryn-16");
 	});
 
 	it("does not expose nonexistent paths for embedded themes", async () => {

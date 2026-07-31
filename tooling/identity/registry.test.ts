@@ -1,7 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { buildGateReport } from "./report.ts";
+import { describe, expect, it } from "vitest";
 import { IDENTITY_EXTENSION_SUFFIXES, IDENTITY_REGISTRY } from "./registry.ts";
 import { REPO_ROOT } from "./root.ts";
 import { readSamples, sampleKey } from "./samples.ts";
@@ -13,32 +12,6 @@ const fields = IDENTITY_REGISTRY.flatMap((identity) =>
 );
 
 describe("identity registry", () => {
-  it("gates repository pins without probing installed clients", () => {
-    const installed = vi.fn<() => string>(() => "installed-value");
-    const report = buildGateReport(
-      [
-        {
-          id: "fixture",
-          provider: "fixture",
-          module: "fixture.ts",
-          fields: [{ field: "client-id", presented: () => "shipped-value", installed }],
-        },
-      ],
-      {
-        "fixture/client-id": {
-          value: "recorded-value",
-          observedFrom: "fixture",
-          observedAt: "2026-01-01",
-          verified: false,
-        },
-      },
-    );
-
-    expect(installed).not.toHaveBeenCalled();
-    expect(report.hasDrift).toBe(true);
-    expect(report.rows[0]?.status).toBe("drift");
-  });
-
   it("points every entry at a module that exists", () => {
     for (const identity of IDENTITY_REGISTRY) {
       expect(existsSync(join(REPO_ROOT, identity.module)), identity.module).toBe(true);
@@ -60,11 +33,15 @@ describe("identity registry", () => {
     }
   });
 
-  it("pins every field used by the deterministic repository gate", () => {
+  it("leaves no field unchecked by both an installed probe and a record", () => {
     const samples = readSamples();
     for (const { identity, field } of fields) {
       const key = sampleKey(identity.id, field.field);
-      expect(samples[key], `${key} has no recorded observation`).toBeDefined();
+      const covered = field.installed !== undefined || samples[key] !== undefined;
+      expect(
+        covered,
+        `${key} has neither an installed-client probe nor a recorded observation`,
+      ).toBe(true);
     }
   });
 

@@ -80,9 +80,9 @@ export interface BashOperations {
 }
 
 /**
- * Create bash operations using SyPi's built-in local shell execution backend.
+ * Create bash operations using pi's built-in local shell execution backend.
  *
- * This is useful for extensions that intercept user_bash and still want SyPi's
+ * This is useful for extensions that intercept user_bash and still want pi's
  * standard local shell behavior while wrapping or rewriting commands.
  */
 export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
@@ -170,21 +170,21 @@ function resolveSpawnContext(
 	ctx: ExtensionContext | undefined,
 ): BashSpawnContext {
 	const env = { ...getShellEnv(), ...executionEnvironment };
-	delete env.SYPI_SESSION_ID;
-	delete env.SYPI_SESSION_FILE;
-	delete env.SYPI_PROVIDER;
-	delete env.SYPI_MODEL;
-	delete env.SYPI_REASONING_LEVEL;
+	delete env.PI_SESSION_ID;
+	delete env.PI_SESSION_FILE;
+	delete env.PI_PROVIDER;
+	delete env.PI_MODEL;
+	delete env.PI_REASONING_LEVEL;
 	if (exposeSessionEnvironment && ctx) {
 		const model = ctx.model;
-		env.SYPI_SESSION_ID = ctx.sessionManager.getSessionId();
+		env.PI_SESSION_ID = ctx.sessionManager.getSessionId();
 		const sessionFile = ctx.sessionManager.getSessionFile();
-		if (sessionFile) env.SYPI_SESSION_FILE = sessionFile;
+		if (sessionFile) env.PI_SESSION_FILE = sessionFile;
 		if (model) {
-			env.SYPI_PROVIDER = model.provider;
-			env.SYPI_MODEL = model.id;
+			env.PI_PROVIDER = model.provider;
+			env.PI_MODEL = model.id;
 		}
-		if (ctx.thinkingLevel) env.SYPI_REASONING_LEVEL = ctx.thinkingLevel;
+		if (ctx.thinkingLevel) env.PI_REASONING_LEVEL = ctx.thinkingLevel;
 	}
 	const baseContext: BashSpawnContext = { command, cwd, env };
 	return spawnHook ? spawnHook(baseContext) : baseContext;
@@ -197,7 +197,7 @@ export interface BashToolOptions {
 	commandPrefix?: string;
 	/** Optional explicit shell path from settings */
 	shellPath?: string;
-	/** Expose current SyPi session metadata as SYPI_* environment variables. Default: true */
+	/** Expose current Pi session metadata as PI_* environment variables. Default: true */
 	exposeSessionEnvironment?: boolean;
 	/** Hook to adjust command, cwd, or env before execution */
 	spawnHook?: BashSpawnHook;
@@ -356,7 +356,7 @@ export function createBashToolDefinition(
 		description: `Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.`,
 		promptSnippet: "Execute bash commands (ls, grep, find, etc.)",
 		promptGuidelines: exposeSessionEnvironment
-			? ["Inspect SYPI_* environment variables for current model and session details."]
+			? ["Inspect PI_* environment variables for current model and session details."]
 			: undefined,
 		parameters: bashSchema,
 		prepareExecutionArguments(args, _signal, ctx) {

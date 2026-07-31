@@ -48,4 +48,18 @@ describe("theme picker", () => {
 		expect(getAvailableThemesWithPaths()).toContainEqual({ name: "bar", path: themePath });
 		expect(getAvailableThemesWithPaths().some((theme) => theme.name === "foo")).toBe(false);
 	});
+
+	it("ships Synthryn and depth-specific themes alongside user themes", () => {
+		const names = getAvailableThemes();
+		expect(names).toEqual(
+			expect.arrayContaining([
+				"synthryn",
+				"synthryn-light",
+				"synthryn-256",
+				"synthryn-light-256",
+				"synthryn-16",
+				"synthryn-light-16",
+			]),
+		);
+	});
 });

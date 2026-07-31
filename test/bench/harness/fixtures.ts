@@ -79,9 +79,10 @@ export function piSessionEnvironment(
     if (typeof value === "string") childEnv[key] = value;
   }
   childEnv["SYPI_CODING_AGENT_DIR"] = agentDir;
-  childEnv["SYPI_CODING_AGENT"] = "true";
+  childEnv["PI_CODING_AGENT"] = "true";
+  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
   childEnv["TERM"] = "xterm-256color";
-  if (offline) childEnv["SYPI_OFFLINE"] = "1";
+  if (offline) childEnv["PI_OFFLINE"] = "1";
   return childEnv;
 }
 

@@ -2,6 +2,7 @@ import { type RgbColor, resetCapabilitiesCache, setCapabilities } from "@synthry
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	detectTerminalBackgroundFromEnv,
+	selectBuiltinTheme,
 	detectTerminalBackgroundTheme,
 	getThemeByName,
 	getThemeForRgbColor,
@@ -119,6 +120,23 @@ describe("theme detection from RGB", () => {
 	it("classifies RGB colors by luminance", () => {
 		expect(getThemeForRgbColor({ r: 8, g: 8, b: 8 })).toBe("dark");
 		expect(getThemeForRgbColor({ r: 250, g: 250, b: 250 })).toBe("light");
+	});
+});
+
+describe("shipped theme selection", () => {
+	it("selects authored depth and background variants", () => {
+		const available = [
+			"synthryn",
+			"synthryn-light",
+			"synthryn-256",
+			"synthryn-light-256",
+			"synthryn-16",
+			"synthryn-light-16",
+		];
+		expect(selectBuiltinTheme({ COLORFGBG: "15;0" }, true, available)).toBe("synthryn");
+		expect(selectBuiltinTheme({ COLORFGBG: "0;15" }, true, available)).toBe("synthryn-light");
+		expect(selectBuiltinTheme({ TERM: "xterm-256color" }, false, available)).toBe("synthryn-256");
+		expect(selectBuiltinTheme({ COLORFGBG: "0;15" }, false, available)).toBe("synthryn-light-16");
 	});
 });
 

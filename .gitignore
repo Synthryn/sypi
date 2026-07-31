@@ -43,6 +43,12 @@ docs/reference-material.md
 
 AGENTS.md
 
+# Local-only identity-review material. It must never name competitors in the
+# repository itself.
+tooling/naming/
+test/naming.test.ts
+docs/naming-carveouts.md
+
 # Benchmarks and performance measurement are internal-only: they name competing
 # harnesses in order to run them, and their results are not a shipped artifact.
 # Globbed rather than excluding the directory outright, because git never

@@ -16,7 +16,7 @@ export default mergeConfig(
 	defineConfig({
 		test: {
 			// Tests run offline by default; opt in with allowNetwork() from test/test-network-env.ts.
-			env: { SYPI_CODING_AGENT_DIR: agentDir, SYPI_OFFLINE: "1" },
+			env: { SYPI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" },
 			unstubEnvs: true,
 			server: {
 				deps: {

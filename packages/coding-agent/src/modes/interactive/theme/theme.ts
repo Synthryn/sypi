@@ -162,7 +162,8 @@ export type ThemeBg =
 	| "toolSuccessBg"
 	| "toolErrorBg";
 
-type ColorMode = "truecolor" | "256color";
+type ColorMode = "truecolor" | "256color" | "16color";
+const DEFAULT_THEME = "synthryn";
 
 // ============================================================================
 // Color Utilities
@@ -262,6 +263,10 @@ function hexTo256(hex: string): number {
 
 function fgAnsi(color: string | number, mode: ColorMode): string {
 	if (color === "") return "\x1b[39m";
+	if (mode === "16color" && typeof color === "number") {
+		if (color < 0 || color > 15) throw new Error(`16-color theme value out of range: ${color}`);
+		return `\x1b[${color < 8 ? 30 + color : 90 + color - 8}m`;
+	}
 	if (typeof color === "number") return `\x1b[38;5;${color}m`;
 	if (color.startsWith("#")) {
 		if (mode === "truecolor") {
@@ -277,6 +282,10 @@ function fgAnsi(color: string | number, mode: ColorMode): string {
 
 function bgAnsi(color: string | number, mode: ColorMode): string {
 	if (color === "") return "\x1b[49m";
+	if (mode === "16color" && typeof color === "number") {
+		if (color < 0 || color > 15) throw new Error(`16-color theme value out of range: ${color}`);
+		return `\x1b[${color < 8 ? 40 + color : 100 + color - 8}m`;
+	}
 	if (typeof color === "number") return `\x1b[48;5;${color}m`;
 	if (color.startsWith("#")) {
 		if (mode === "truecolor") {
@@ -440,27 +449,55 @@ let BUILTIN_THEMES_ARE_EMBEDDED = false;
 
 function getBuiltinThemes(): Record<string, ThemeJson> {
 	if (!BUILTIN_THEMES) {
-		const embeddedDark = process.env.SYPI_BUILD_DARK_THEME;
-		const embeddedLight = process.env.SYPI_BUILD_LIGHT_THEME;
-		const embeddedThemes = getEmbeddedBuiltinThemes(embeddedDark, embeddedLight);
+		const embeddedThemes = getEmbeddedBuiltinThemes(
+			process.env.SYPI_BUILD_THEMES,
+			process.env.SYPI_BUILD_DARK_THEME,
+			process.env.SYPI_BUILD_LIGHT_THEME,
+		);
 		if (embeddedThemes) {
 			BUILTIN_THEMES = embeddedThemes;
 			BUILTIN_THEMES_ARE_EMBEDDED = true;
 		} else {
 			const themesDir = getThemesDir();
-			BUILTIN_THEMES = {
-				dark: JSON.parse(fs.readFileSync(path.join(themesDir, "dark.json"), "utf-8")) as ThemeJson,
-				light: JSON.parse(fs.readFileSync(path.join(themesDir, "light.json"), "utf-8")) as ThemeJson,
-			};
+			BUILTIN_THEMES = Object.fromEntries(
+				fs
+					.readdirSync(themesDir)
+					.filter((file) => file.endsWith(".json") && file !== "theme-schema.json")
+					.toSorted()
+					.map((file) => {
+						const themePath = path.join(themesDir, file);
+						const themeJson = parseThemeJsonContent(themePath, fs.readFileSync(themePath, "utf-8"));
+						return [themeJson.name, themeJson];
+					}),
+			);
 		}
 	}
 	return BUILTIN_THEMES;
 }
 
 function getEmbeddedBuiltinThemes(
+	embeddedThemes: string | undefined,
 	embeddedDark: string | undefined,
 	embeddedLight: string | undefined,
 ): Record<string, ThemeJson> | undefined {
+	if (embeddedThemes !== undefined) {
+		try {
+			const parsed: unknown = JSON.parse(embeddedThemes);
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+				return undefined;
+			}
+			const themes = Object.entries(parsed).map(([name, value]) => {
+				const themeJson = parseThemeJson(`embedded theme ${name}`, value);
+				if (themeJson.name !== name) {
+					throw new Error(`Embedded theme key "${name}" does not match its name "${themeJson.name}"`);
+				}
+				return [name, themeJson] as const;
+			});
+			return themes.length === 0 ? undefined : Object.fromEntries(themes);
+		} catch {
+			return undefined;
+		}
+	}
 	if (embeddedDark === undefined || embeddedLight === undefined) {
 		return undefined;
 	}
@@ -621,7 +658,9 @@ function loadThemeJson(name: string): ThemeJson {
 }
 
 function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string): Theme {
-	const colorMode = mode ?? (getCapabilities().trueColor ? "truecolor" : "256color");
+	const colorMode =
+		mode ??
+		(getCapabilities().trueColor ? "truecolor" : (process.env.TERM ?? "").includes("256color") ? "256color" : "16color");
 	const resolvedColors = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 	const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
 	const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
@@ -814,8 +853,18 @@ export async function detectTerminalThemeForAuto({
 	return (await detectTerminalBackgroundTheme({ ui, timeoutMs, env })).theme;
 }
 
+export function selectBuiltinTheme(
+	env: NodeJS.ProcessEnv,
+	trueColor: boolean,
+	available: readonly string[] = Object.keys(getBuiltinThemes()),
+): string {
+	const base = detectTerminalBackgroundFromEnv({ env }).theme === "light" ? "synthryn-light" : DEFAULT_THEME;
+	const name = trueColor ? base : (env.TERM ?? "").includes("256color") ? `${base}-256` : `${base}-16`;
+	return available.includes(name) ? name : DEFAULT_THEME;
+}
+
 export function getDefaultTheme(): string {
-	return detectTerminalBackgroundFromEnv().theme;
+	return selectBuiltinTheme(process.env, getCapabilities().trueColor);
 }
 
 // ============================================================================
@@ -824,6 +873,11 @@ export function getDefaultTheme(): string {
 
 // Use globalThis to share theme across module loaders (tsx + jiti in dev mode)
 const THEME_KEY = Symbol.for("@synthryn/sypi-coding-agent:theme");
+// Keys from the scopes this package was published under before @synthryn/sypi-*.
+const THEME_KEYS_LEGACY: readonly symbol[] = [
+	Symbol.for("@earendil-works/pi-coding-agent:theme"),
+	Symbol.for("@mariozechner/pi-coding-agent:theme"),
+];
 
 // Export theme as a getter that reads from globalThis
 // This ensures all module instances (tsx, jiti) see the same theme
@@ -837,6 +891,9 @@ export const theme: Theme = new Proxy({} as Theme, {
 
 function setGlobalTheme(t: Theme): void {
 	(globalThis as Record<symbol, Theme>)[THEME_KEY] = t;
+	for (const key of THEME_KEYS_LEGACY) {
+		(globalThis as Record<symbol, Theme>)[key] = t;
+	}
 }
 
 let currentThemeName: string | undefined;
@@ -864,9 +921,9 @@ export function initTheme(themeName?: string, enableWatcher: boolean = false): v
 			startThemeWatcher();
 		}
 	} catch (_error) {
-		// Theme is invalid - fall back to dark theme silently
-		currentThemeName = "dark";
-		setGlobalTheme(loadTheme("dark"));
+		// Theme is invalid - fall back to the shipped default silently
+		currentThemeName = DEFAULT_THEME;
+		setGlobalTheme(loadTheme(DEFAULT_THEME));
 		// Don't start watcher for fallback theme
 	}
 }
@@ -883,9 +940,9 @@ export function setTheme(name: string, enableWatcher: boolean = false): { succes
 		}
 		return { success: true };
 	} catch (error) {
-		// Theme is invalid - fall back to dark theme
-		currentThemeName = "dark";
-		setGlobalTheme(loadTheme("dark"));
+		// Theme is invalid - fall back to the shipped default
+		currentThemeName = DEFAULT_THEME;
+		setGlobalTheme(loadTheme(DEFAULT_THEME));
 		// Don't start watcher for fallback theme
 		return {
 			success: false,
@@ -910,8 +967,8 @@ export function onThemeChange(callback: () => void): void {
 function startThemeWatcher(): void {
 	stopThemeWatcher();
 
-	// Only watch if it's a custom theme (not built-in)
-	if (!currentThemeName || currentThemeName === "dark" || currentThemeName === "light") {
+	// Only watch custom themes.
+	if (!currentThemeName || currentThemeName in getBuiltinThemes()) {
 		return;
 	}
 

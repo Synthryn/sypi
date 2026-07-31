@@ -277,7 +277,7 @@ ${chalk.bold("Options:")}
   --verbose                      Force verbose startup (overrides quietStartup setting)
   --approve, -a                  Trust project-local files for this run
   --no-approve, -na              Ignore project-local files for this run
-  --offline                      Disable startup network operations (same as SYPI_OFFLINE=1)
+  --offline                      Disable startup network operations (same as PI_OFFLINE=1)
   --third-party-notices           Print third-party notices carried by this distribution
   --help, -h                     Show this help
   --version, -v                  Show version number
@@ -387,9 +387,9 @@ ${chalk.bold("Environment Variables:")}
   AWS_REGION                       - AWS region for Amazon Bedrock (e.g., us-east-1)
   ${ENV_AGENT_DIR.padEnd(32)} - Config directory (default: ~/${CONFIG_DIR_NAME}/agent)
   ${ENV_SESSION_DIR.padEnd(32)} - Session storage directory (overridden by --session-dir)
-  SYPI_PACKAGE_DIR                 - Override package directory (for Nix/Guix store paths)
-  SYPI_OFFLINE                     - Disable startup network operations when set to 1/true/yes
-  SYPI_TELEMETRY                   - Override provider attribution headers when set to 1/true/yes or 0/false/no
+  PI_PACKAGE_DIR                   - Override package directory (for Nix/Guix store paths)
+  PI_OFFLINE                       - Disable startup network operations when set to 1/true/yes
+  PI_TELEMETRY                     - Override provider attribution headers when set to 1/true/yes or 0/false/no
 ${chalk.bold("Built-in Tool Names:")}
   read   - Read file contents
   bash   - Execute bash commands

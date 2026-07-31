@@ -35,9 +35,12 @@ whole point of a wire literal is that it is not edited casually.
 - `state.ts` holds the singleton (`<sypi>/identity-drift.json`) with the last
   run, what it found, and the cadence, plus the same session-start staleness
   probe shape the upstream watch uses.
-- `cli.ts` is the front door. `npm run identity` runs the deterministic gate
-  used by `npm run check`: it compares shipped literals with repository pins,
-  never probes installed clients, and never writes product state. The
-  operational `tsx tooling/identity/cli.ts check` command also compares any
-  installed clients and records check cadence in product state. `record` and
-  `staleness` maintain those observations.
+- `cli.ts` is the front door: `npm run identity:check`, or
+  `tsx tooling/identity/cli.ts <check|record|staleness>`. `check` exits
+  non-zero on drift only — a machine without a given client installed reports
+  what it could not confirm and still succeeds, so the run means the same
+  thing everywhere.
+
+It is deliberately not part of `npm run check`: the answer depends on which
+clients are installed, and a gate whose result changes per machine is not a
+gate.

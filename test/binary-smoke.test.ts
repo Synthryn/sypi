@@ -94,7 +94,8 @@ function session(
     childEnv["HOME"] = options.home;
     delete childEnv["SYPI_CODING_AGENT_DIR"];
   }
-  childEnv["SYPI_OFFLINE"] = "1";
+  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
+  childEnv["PI_OFFLINE"] = "1";
   const child = spawn(binary, [...args, prompt], {
     cwd: env.projectDir,
     env: childEnv,
@@ -123,7 +124,8 @@ function interactiveSession(
     if (typeof value === "string") childEnv[key] = value;
   }
   childEnv["SYPI_CODING_AGENT_DIR"] = env.agentDir;
-  childEnv["SYPI_OFFLINE"] = "1";
+  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
+  childEnv["PI_OFFLINE"] = "1";
   childEnv["TERM"] = "xterm-256color";
   Object.assign(childEnv, extraEnv);
   const binaryArgs = ["--model", "mock/mock-model", "--no-session"];

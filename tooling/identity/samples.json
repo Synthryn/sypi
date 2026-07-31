@@ -29,12 +29,6 @@
     "observedAt": "2026-07-28",
     "verified": true
   },
-  "anthropic/version-fallback": {
-    "value": "2.1.97",
-    "observedFrom": "repository fallback pin; the operational installed-client check remains authoritative",
-    "observedAt": "2026-07-31",
-    "verified": false
-  },
   "antigravity/client-id": {
     "value": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
     "observedFrom": "prior art only - the client ships closed source and nothing has ever confirmed this pair",
@@ -65,12 +59,6 @@
     "observedAt": "2026-07-29",
     "verified": false
   },
-  "gemini-cli/version-fallback": {
-    "value": "0.50.0",
-    "observedFrom": "repository fallback pin; the operational installed-client check remains authoritative",
-    "observedAt": "2026-07-31",
-    "verified": false
-  },
   "kimi-code/client-id": {
     "value": "17e5f671-d194-4dfb-9706-5516cb48c098",
     "observedFrom": "carried from the official client's login flow; no dated observation of the client itself is on record",
@@ -81,12 +69,6 @@
     "value": "kimi-code-cli/0.0.0",
     "observedFrom": "carried from the official client; no dated observation of the client itself is on record",
     "observedAt": "2026-07-29",
-    "verified": false
-  },
-  "kimi-code/version": {
-    "value": "0.26.0",
-    "observedFrom": "repository version pin; the operational installed-client check remains authoritative",
-    "observedAt": "2026-07-31",
     "verified": false
   },
   "minimax/client-id": {

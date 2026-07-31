@@ -2,12 +2,6 @@
 
 ## [Unreleased]
 
-### Changed
-
-- Renamed product-owned `PI_*` environment variables to `SYPI_*`. This is a
-  compatibility break for scripts using the inherited names; no legacy mirror
-  is exported.
-
 ### Fixed
 
 - Added a status line when the tool output expansion is toggled ([#7180](https://github.com/earendil-works/pi/issues/7180)).
