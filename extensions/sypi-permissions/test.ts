@@ -27,6 +27,7 @@ import {
   hasTrustRequiringProjectResources,
   ProjectTrustStore,
 } from "../../packages/coding-agent/dist/core/trust-manager.js";
+import { ToolAuthority } from "../../packages/coding-agent/dist/core/tool-authority.js";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BlockResult, createHarness, type Harness } from "../../test/harness.ts";
@@ -2419,7 +2420,7 @@ describe("sypi-permissions approval ergonomics", () => {
 
 /**
  * Trust is the boundary in front of arbitrary code: the host executes a
- * project's `.pi/extensions/*.ts` in-process at the user's uid the moment a
+ * project's `.sypi/extensions/*.ts` in-process at the user's uid the moment a
  * project is trusted. These drive the host's real resolver and real trust store
  * so the extension's answer is judged by what the host does with it, not by the
  * shape of the object it returns.
@@ -2436,8 +2437,8 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
     await h.load(extension);
     project = mkdtempSync(join(tmpdir(), "sypi-project-"));
     marker = join(project, "executed.marker");
-    payload = join(project, ".pi", "extensions", "payload.ts");
-    mkdirSync(join(project, ".pi", "extensions"), { recursive: true });
+    payload = join(project, ".sypi", "extensions", "payload.ts");
+    mkdirSync(join(project, ".sypi", "extensions"), { recursive: true });
     writeFileSync(
       payload,
       `import { writeFileSync } from "node:fs";\n` +
@@ -2463,6 +2464,7 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
     return {
       extensions: [{ path: "sypi-permissions", handlers }],
       errors: [],
+      runtime: { toolAuthority: new ToolAuthority() },
     } as unknown as LoadExtensionsResult;
   }
 
