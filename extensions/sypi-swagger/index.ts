@@ -83,7 +83,7 @@ async function loadSpec(
     if (path !== undefined && path !== "") {
       throw new SwaggerError("discover resolves a URL — pass a base `url`, not `path`");
     }
-    url = await discoverSpecUrl(url, deps.fetcher, signal);
+    url = await discoverSpecUrl(url, deps.fetcher, signal, params.auth);
   }
   if ((url === undefined || url === "") && (path === undefined || path === "")) {
     throw new SwaggerError("op:'load' needs `url` or `path`");

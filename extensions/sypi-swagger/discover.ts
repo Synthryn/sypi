@@ -99,9 +99,13 @@ export async function discoverSpecUrl(
   base: string,
   fetcher: SpecFetcher,
   signal: AbortSignal | undefined,
+  auth: string | undefined,
 ): Promise<string> {
   assertHttp(base);
-  const options = signal !== undefined ? { signal } : {};
+  const options = {
+    ...(auth !== undefined ? { auth } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  };
 
   // Probe the base once: it carries any RFC 8631 link header, and it might
   // even return the spec directly.

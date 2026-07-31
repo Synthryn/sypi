@@ -479,6 +479,33 @@ describe("sypi-swagger", () => {
     expect(eps.total).toBe(3);
   });
 
+  it("discover:true forwards auth to base and spec probes", async () => {
+    const calls: Array<{ url: string; auth: string | undefined }> = [];
+    const fetcher: SpecFetcher = async (url, options) => {
+      calls.push({ url, auth: options.auth });
+      if (url === "https://secure.example") {
+        return { text: "<html>login</html>" };
+      }
+      if (url === "https://secure.example/openapi.json") {
+        return { text: JSON.stringify(V3_1) };
+      }
+      throw new SwaggerError(`no route for ${url}`);
+    };
+    const h = await setupFetcher(fetcher);
+    const result = await h.callTool("swagger", {
+      op: "load",
+      url: "https://secure.example",
+      auth: "Bearer secret",
+      discover: true,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(calls).toEqual([
+      { url: "https://secure.example", auth: "Bearer secret" },
+      { url: "https://secure.example/openapi.json", auth: "Bearer secret" },
+      { url: "https://secure.example/openapi.json", auth: "Bearer secret" },
+    ]);
+  });
+
   it("discover:true honors an RFC 8631 service-desc link header", async () => {
     const fetcher = routedFetcher({
       // Base advertises the spec via a Link header, its own body is not a spec.
