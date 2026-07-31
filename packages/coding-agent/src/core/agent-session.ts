@@ -2565,6 +2565,7 @@ export class AgentSession {
 		this._extensionRunner.resetAuthoritySession();
 		await this._surfaceAuthNote();
 		await this._extensionRunner.emit(this._sessionStartEvent);
+		this._syncApplyPatchToolPolicy(this.model);
 		await this._runSessionDigest();
 		await this.extendResourcesFromExtensions(this._sessionStartEvent.reason === "reload" ? "reload" : "startup");
 	}
@@ -2998,6 +2999,7 @@ export class AgentSession {
 		if (hasBindings) {
 			await options?.beforeSessionStart?.();
 			await this._extensionRunner.emit({ type: "session_start", reason: "reload" });
+			this._syncApplyPatchToolPolicy(this.model);
 			await this._runSessionDigest();
 			await this.extendResourcesFromExtensions("reload");
 		}

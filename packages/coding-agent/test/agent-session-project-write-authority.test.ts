@@ -168,4 +168,23 @@ describe("AgentSession apply_patch policy", () => {
 		await harness.session.setModel(model(harness, "claude-test"));
 		expect(harness.session.getActiveToolNames()).toEqual(["read"]);
 	});
+
+	it("keeps the core model gate after session handlers run", async () => {
+		const harness = await createHarness({
+			models: [{ id: "claude-test" }],
+			extensionFactories: [
+				(api) => {
+					api.on("session_start", () => {
+						api.setActiveTools(["read", "apply_patch"]);
+					});
+				},
+			],
+		});
+		harnesses.push(harness);
+
+		await harness.session.bindExtensions({ shutdownHandler: () => {} });
+		expect(harness.session.getActiveToolNames()).toEqual(["read"]);
+		await harness.session.reload();
+		expect(harness.session.getActiveToolNames()).toEqual(["read"]);
+	});
 });
