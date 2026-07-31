@@ -547,6 +547,32 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	api: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
 }
 
+export type ProviderCatalogDeclaration<TApi extends Api = Api> = Omit<
+	CreateProviderOptions<TApi>,
+	"id" | "name" | "auth"
+> & {
+	envVars: readonly string[];
+};
+
+export interface ProviderAuthDeclaration {
+	name: string;
+	auth: ProviderAuth;
+}
+
+type ProviderAuthDeclarationsFor<TCatalog> = {
+	readonly [TId in keyof TCatalog]: ProviderAuthDeclaration;
+};
+
+export function defineProviderDeclarations<
+	const TCatalog extends Readonly<Record<string, ProviderCatalogDeclaration>>,
+	const TAuth extends ProviderAuthDeclarationsFor<TCatalog>,
+>(declarations: {
+	readonly catalog: TCatalog;
+	readonly auth: TAuth & Readonly<Record<Exclude<keyof TAuth, keyof TCatalog>, never>>;
+}): { readonly catalog: TCatalog; readonly auth: TAuth } {
+	return declarations;
+}
+
 /**
  * Builds a provider from parts. Built-in provider factories and models.json
  * custom providers both go through this. A single `api` streams all models;
