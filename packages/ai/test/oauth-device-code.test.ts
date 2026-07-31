@@ -122,6 +122,35 @@ describe("OAuth device-code polling", () => {
 		expect(pollTimes).toEqual([startTime, startTime + 30000]);
 	});
 
+	it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+		"falls back when initial interval is non-finite: %s",
+		async (intervalSeconds) => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date("2026-03-09T00:00:00Z"));
+			const startTime = Date.now();
+			const pollTimes: number[] = [];
+			const results = [{ status: "pending" as const }, { status: "complete" as const, value: "token" }];
+			const resultPromise = pollOAuthDeviceCodeFlow({
+				intervalSeconds,
+				expiresInSeconds: 30,
+				poll: async () => {
+					pollTimes.push(Date.now());
+					const result = results.shift();
+					if (!result) throw new Error("Unexpected extra poll");
+					return result;
+				},
+			});
+
+			await vi.advanceTimersByTimeAsync(0);
+			expect(pollTimes).toEqual([startTime]);
+			await vi.advanceTimersByTimeAsync(4999);
+			expect(pollTimes).toEqual([startTime]);
+			await vi.advanceTimersByTimeAsync(1);
+			await expect(resultPromise).resolves.toBe("token");
+			expect(pollTimes).toEqual([startTime, startTime + 5000]);
+		},
+	);
+
 	it("cancels an in-flight wait", async () => {
 		vi.useFakeTimers();
 		const controller = new AbortController();

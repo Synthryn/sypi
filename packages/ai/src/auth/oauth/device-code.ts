@@ -48,9 +48,13 @@ export async function pollOAuthDeviceCodeFlow<T>(options: OAuthDeviceCodePollOpt
 		typeof options.expiresInSeconds === "number"
 			? Date.now() + options.expiresInSeconds * 1000
 			: Number.POSITIVE_INFINITY;
+	const initialIntervalSeconds =
+		typeof options.intervalSeconds === "number" && Number.isFinite(options.intervalSeconds)
+			? options.intervalSeconds
+			: DEFAULT_POLL_INTERVAL_SECONDS;
 	let intervalMs = Math.max(
 		MINIMUM_INTERVAL_MS,
-		Math.floor((options.intervalSeconds ?? DEFAULT_POLL_INTERVAL_SECONDS) * 1000),
+		Math.floor(initialIntervalSeconds * 1000),
 	);
 
 	let slowDownResponses = 0;
