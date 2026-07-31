@@ -127,6 +127,18 @@ export interface BashSecretPreparation {
 	readonly environment: Readonly<Record<string, string>>;
 }
 
+/** Replace trusted dotenv values in shell output before it becomes model-visible. */
+export function redactBashOutput(text: string, environment: Readonly<Record<string, string>>): string {
+	const values = [...new Set(Object.values(environment).filter((value) => value !== ""))].toSorted(
+		(a, b) => b.length - a.length,
+	);
+	let redacted = text;
+	for (const value of values) {
+		redacted = redacted.replaceAll(value, `${MARKER_OPEN}${maskValue(value)}${MARKER_CLOSE}`);
+	}
+	return redacted;
+}
+
 /** Load trusted dotenv values and map their deterministic redaction markers to inert shell variables. */
 export function prepareBashSecrets(cwd: string, command: string, projectTrusted: boolean): BashSecretPreparation {
 	const environment = loadProjectEnvironment(cwd, projectTrusted);

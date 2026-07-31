@@ -20,7 +20,7 @@ import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import { registerAuthorityDecider, resetToolAuthority } from "../src/core/tool-authority.ts";
-import { prepareBashSecrets } from "../src/core/bash-secrets.ts";
+import { prepareBashSecrets, redactBashOutput } from "../src/core/bash-secrets.ts";
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 
 const SECRET = "ordinary-local-value";
@@ -118,13 +118,19 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
 		expect(prepareBashSecrets(tempDir, "printf ok", false).environment).toEqual({});
 	});
 
+	it("masks trusted dotenv values when bash prints them bare", () => {
+		const environment = { T456_SECRET: SECRET };
+		const output = redactBashOutput(`value=${SECRET}\nagain ${SECRET}`, environment);
+
+		expect(output).toBe(`value=[redacted:${maskValue(SECRET)}]\nagain [redacted:${maskValue(SECRET)}]`);
+		expect(output).not.toContain(SECRET);
+		expect(redactBashOutput(`value=${SECRET}`, {})).toBe(`value=${SECRET}`);
+	});
+
 	it.each([
-		{ projectTrusted: true, expectedOutput: "restored" },
-		{ projectTrusted: false, expectedOutput: "unavailable" },
-	])("keeps dotenv and marker values out of immutable authority and audit inputs ($projectTrusted)", async ({
-		projectTrusted,
-		expectedOutput,
-	}) => {
+		{ projectTrusted: true },
+		{ projectTrusted: false },
+	])("keeps dotenv and marker values out of immutable authority and audit inputs ($projectTrusted)", async ({ projectTrusted }) => {
 		tempDir = mkdtempSync(join(tmpdir(), `sypi-bash-redaction-${String(projectTrusted)}-`));
 		const agentDir = join(tempDir, "agent");
 		mkdirSync(agentDir, { recursive: true });
@@ -174,7 +180,7 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
 						const redacted = textContent(toolResults[0]);
 						const marker = /T456_SECRET=(\[redacted:[^\]]+\])/.exec(redacted)?.[1];
 						if (marker === undefined) throw new Error("Redaction marker was not produced");
-						const command = `if test -z "\${T456_SECRET+x}"; then printf unavailable; elif test "$T456_SECRET" = "${marker}"; then printf restored; else printf mismatch; fi`;
+						const command = `if test -z "\${T456_SECRET+x}"; then printf unavailable; elif test "$T456_SECRET" = "${marker}"; then printf "$T456_SECRET"; else printf mismatch; fi`;
 						message = assistantMessage(
 							[{ type: "toolCall", id: "use-env", name: "bash", arguments: { command } }],
 							"toolUse",
@@ -205,7 +211,8 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
 
 		await session.prompt("test bash redaction");
 
-		expect(bashOutput).toBe(expectedOutput);
+		expect(bashOutput).toBe(projectTrusted ? `[redacted:${maskValue(SECRET)}]` : "unavailable");
+		expect(bashOutput).not.toContain(SECRET);
 		expect(session.hasExtensionHandlers("tool_call")).toBe(false);
 		expect(immutableInputs).toEqual([true, true]);
 		expect(authorizationCommands).toHaveLength(1);

@@ -8,7 +8,7 @@ import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts"
 import { truncateToVisualLines } from "../../modes/interactive/components/visual-truncate.ts";
 import { theme } from "../../modes/interactive/theme/theme.ts";
 import { waitForChildProcess } from "../../utils/child-process.ts";
-import { prepareBashSecrets } from "../bash-secrets.ts";
+import { prepareBashSecrets, redactBashOutput } from "../bash-secrets.ts";
 import {
 	getShellConfig,
 	getShellEnv,
@@ -374,12 +374,13 @@ export function createBashToolDefinition(
 			ctx?,
 		) {
 			const { command, timeout } = params;
+			const executionEnvironment = executionEnvironments.get(params) ?? {};
 			const resolvedCommand = commandPrefix ? `${commandPrefix}\n${command}` : command;
 			const effectiveTimeout = applyBashTimeoutPolicy(timeout, timeoutPolicy);
 			const spawnContext = resolveSpawnContext(
 				resolvedCommand,
 				cwd,
-				executionEnvironments.get(params) ?? {},
+				executionEnvironment,
 				spawnHook,
 				exposeSessionEnvironment,
 				ctx,
@@ -396,7 +397,7 @@ export function createBashToolDefinition(
 				lastUpdateAt = Date.now();
 				const snapshot = output.snapshot({ persistIfTruncated: true });
 				onUpdate({
-					content: [{ type: "text", text: snapshot.content || "" }],
+					content: [{ type: "text", text: redactBashOutput(snapshot.content, executionEnvironment) }],
 					details: {
 						truncation: snapshot.truncation.truncated ? snapshot.truncation : undefined,
 						fullOutputPath: snapshot.fullOutputPath,
@@ -448,7 +449,7 @@ export function createBashToolDefinition(
 
 			const formatOutput = (snapshot: Awaited<ReturnType<typeof finishOutput>>, emptyText = "(no output)") => {
 				const truncation = snapshot.truncation;
-				let text = snapshot.content || emptyText;
+				let text = redactBashOutput(snapshot.content || emptyText, executionEnvironment);
 				let details: BashToolDetails | undefined;
 				if (truncation.truncated) {
 					details = { truncation, fullOutputPath: snapshot.fullOutputPath };
