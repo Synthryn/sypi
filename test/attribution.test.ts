@@ -3,10 +3,12 @@
  * both attribution files verbatim, stay a separate grant from this project's
  * own, and be listed for publication — so it cannot be silently dropped.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -65,7 +67,30 @@ function repositoryUrl(manifestPath: string): string | undefined {
   return typeof repository.url === "string" ? repository.url : undefined;
 }
 
+function packedFiles(packagePath: string, cache: string): readonly string[] {
+  const output = execFileSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", "--cache", cache],
+    { cwd: join(ROOT, packagePath), encoding: "utf8" },
+  );
+  const result: unknown = JSON.parse(output);
+  if (!Array.isArray(result) || result.length !== 1) {
+    throw new Error(`pack: expected one result for ${packagePath}`);
+  }
+  const entry = result[0];
+  if (entry === null || typeof entry !== "object" || !("files" in entry)) {
+    throw new Error(`pack: missing files for ${packagePath}`);
+  }
+  const files = entry.files;
+  if (!Array.isArray(files)) throw new Error(`pack: invalid files for ${packagePath}`);
+  return files.flatMap((file) => {
+    if (file === null || typeof file !== "object" || !("path" in file)) return [];
+    return typeof file.path === "string" ? [file.path] : [];
+  });
+}
+
 describe("attribution files", () => {
+  const packCache = mkdtempSync(join(tmpdir(), "sypi-attribution-pack-"));
   const publishedPackages = [
     "packages/agent",
     "packages/ai",
@@ -74,6 +99,10 @@ describe("attribution files", () => {
     "packages/storage/sqlite-node",
     "packages/tui",
   ];
+
+  afterAll(() => {
+    rmSync(packCache, { recursive: true, force: true });
+  });
 
   it("carries the inherited notice verbatim in LICENSE", () => {
     expect(read("LICENSE")).toContain(INHERITED_NOTICE);
@@ -104,6 +133,14 @@ describe("attribution files", () => {
     expect(publishedFiles("package.json")).toContain("THIRD-PARTY-NOTICES");
     for (const packagePath of publishedPackages) {
       expect(publishedFiles(`${packagePath}/package.json`)).toContain("THIRD-PARTY-NOTICES");
+    }
+  });
+
+  it("includes both attribution files in every offline tarball preview", () => {
+    for (const packagePath of publishedPackages) {
+      const files = packedFiles(packagePath, packCache);
+      expect(files).toContain("LICENSE");
+      expect(files).toContain("THIRD-PARTY-NOTICES");
     }
   });
 
