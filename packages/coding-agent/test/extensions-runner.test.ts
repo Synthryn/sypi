@@ -20,6 +20,8 @@ import type {
 	ExtensionActions,
 	ExtensionContextActions,
 	ExtensionUIContext,
+	ProviderAuthRequest,
+	ProviderAuthResult,
 	ProviderConfig,
 } from "../src/core/extensions/types.ts";
 import { KeybindingsManager, type KeyId } from "../src/core/keybindings.ts";
@@ -635,6 +637,126 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("context creation", () => {
+		it("keeps provider auth credential-free across the extension boundary", async () => {
+			const unavailableRunner = new ExtensionRunner(
+				[],
+				createExtensionRuntime(),
+				tempDir,
+				sessionManager,
+				modelRegistry,
+			);
+			await expect(unavailableRunner.createContext().providerAuth({ op: "catalog" })).rejects.toThrow(
+				"provider-auth: unavailable in this runtime",
+			);
+
+			let hostRequest: ProviderAuthRequest | undefined;
+			let hostCatalogRequest: ProviderAuthRequest | undefined;
+			let extensionResult: ProviderAuthResult | undefined;
+			let extensionCatalogResult: ProviderAuthResult | undefined;
+			const requestWithCredential = {
+				op: "status",
+				provider: "openai",
+				credential: "request-secret",
+			} as unknown as ProviderAuthRequest;
+			const hostResult = {
+				op: "status",
+				status: {
+					provider: "openai",
+					configured: true,
+					method: "api-key",
+					token: "host-secret",
+				},
+				token: "host-secret",
+			} as unknown as ProviderAuthResult;
+			const catalogHostResult = {
+				op: "catalog",
+				providers: [
+					{
+						provider: "openai",
+						name: "OpenAI",
+						preferredMethod: "api-key",
+						fallbackMethods: ["oauth"],
+						risk: "low",
+						token: "host-entry-secret",
+						credential: "host-entry-secret",
+					},
+				],
+				token: "host-catalog-secret",
+				credential: "host-catalog-secret",
+			} as unknown as ProviderAuthResult;
+			const runtime = createExtensionRuntime();
+			const extension = await loadExtensionFromFactory(
+				(pi) => {
+					pi.registerCommand("provider-auth", {
+						handler: async (_args, ctx) => {
+							extensionResult = await ctx.providerAuth(requestWithCredential);
+							extensionCatalogResult = await ctx.providerAuth({ op: "catalog" });
+						},
+					});
+				},
+				tempDir,
+				createEventBus(),
+				runtime,
+				"<inline:provider-auth>",
+			);
+			const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
+			runner.bindCore(extensionActions, {
+				...extensionContextActions,
+				providerAuth: async (request) => {
+					if (request.op === "catalog") {
+						hostCatalogRequest = request;
+						return catalogHostResult;
+					}
+					hostRequest = request;
+					return hostResult;
+				},
+			});
+
+			const command = runner.getCommand("provider-auth");
+			if (command === undefined) throw new Error("provider-auth test command was not registered");
+			await command.handler("", runner.createCommandContext());
+
+			expect(hostRequest).toEqual({ op: "status", provider: "openai" });
+			expect(hostRequest).not.toHaveProperty("credential");
+			if (extensionResult === undefined) throw new Error("provider-auth test returned no result");
+			expect(extensionResult).toEqual({
+				op: "status",
+				status: { provider: "openai", configured: true, method: "api-key" },
+			});
+			expect(extensionResult).not.toHaveProperty("token");
+			if (extensionResult.op !== "status") throw new Error("provider-auth test returned the wrong operation");
+			expect(extensionResult.status).not.toHaveProperty("token");
+			expect(Object.isFrozen(extensionResult)).toBe(true);
+			expect(Object.isFrozen(extensionResult.status)).toBe(true);
+
+			expect(hostCatalogRequest).toEqual({ op: "catalog" });
+			expect(hostCatalogRequest).not.toHaveProperty("credential");
+			if (extensionCatalogResult === undefined) throw new Error("provider-auth test returned no catalog result");
+			expect(extensionCatalogResult).toEqual({
+				op: "catalog",
+				providers: [
+					{
+						provider: "openai",
+						name: "OpenAI",
+						preferredMethod: "api-key",
+						fallbackMethods: ["oauth"],
+						risk: "low",
+					},
+				],
+			});
+			expect(extensionCatalogResult).not.toHaveProperty("token");
+			expect(extensionCatalogResult).not.toHaveProperty("credential");
+			if (extensionCatalogResult.op !== "catalog") throw new Error("provider-auth test returned the wrong catalog operation");
+			expect(Object.isFrozen(extensionCatalogResult)).toBe(true);
+			expect(Object.isFrozen(extensionCatalogResult.providers)).toBe(true);
+			const catalogEntry = extensionCatalogResult.providers[0];
+			if (catalogEntry === undefined) throw new Error("provider-auth test returned no catalog entry");
+			expect(catalogEntry).not.toHaveProperty("token");
+			expect(catalogEntry).not.toHaveProperty("credential");
+			expect(Object.isFrozen(catalogEntry)).toBe(true);
+			expect(Object.isFrozen(catalogEntry.fallbackMethods)).toBe(true);
+		});
+
 		it("exposes the current abort signal on ExtensionContext", async () => {
 			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 			const runner = new ExtensionRunner(result.extensions, result.runtime, tempDir, sessionManager, modelRegistry);

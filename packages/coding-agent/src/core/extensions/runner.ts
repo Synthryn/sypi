@@ -54,6 +54,12 @@ import type {
 	ProjectTrustContext,
 	ProjectTrustEvent,
 	ProjectTrustEventResult,
+	ProviderAuthCatalogEntry,
+	ProviderAuthHost,
+	ProviderAuthMethod,
+	ProviderAuthRequest,
+	ProviderAuthResult,
+	ProviderAuthStatus,
 	ProviderConfig,
 	RegisteredCommand,
 	RegisteredTool,
@@ -275,6 +281,89 @@ const noOpUIContext: ExtensionUIContext = {
 	setToolsExpanded: () => {},
 };
 
+const unavailableProviderAuthHost: ProviderAuthHost = () =>
+	Promise.reject(new Error("provider-auth: unavailable in this runtime"));
+
+const PROVIDER_AUTH_METHODS: readonly ProviderAuthMethod[] = ["oauth", "api-key", "enterprise"];
+
+const isProviderAuthMethod = (value: unknown): value is ProviderAuthMethod =>
+	typeof value === "string" && (PROVIDER_AUTH_METHODS as readonly string[]).includes(value);
+
+const requireProviderAuthString = (value: unknown, field: string): string => {
+	if (typeof value !== "string") throw new Error(`provider-auth: invalid ${field}`);
+	return value;
+};
+
+/** Project a request to only declared fields so nothing extra reaches the host. */
+const projectProviderAuthRequest = (request: ProviderAuthRequest): ProviderAuthRequest => {
+	const op = request.op;
+	switch (op) {
+		case "catalog":
+			return Object.freeze({ op: "catalog" });
+		case "status":
+			return Object.freeze({
+				op: "status",
+				provider: requireProviderAuthString(request.provider, "request provider"),
+			});
+		case "authenticate": {
+			const provider = requireProviderAuthString(request.provider, "request provider");
+			const method = request.method;
+			if (method === undefined) return Object.freeze({ op: "authenticate", provider });
+			if (!isProviderAuthMethod(method)) throw new Error("provider-auth: invalid request method");
+			return Object.freeze({ op: "authenticate", provider, method });
+		}
+		case "remove":
+			return Object.freeze({
+				op: "remove",
+				provider: requireProviderAuthString(request.provider, "request provider"),
+			});
+		default:
+			throw new Error("provider-auth: invalid request op");
+	}
+};
+
+const projectProviderAuthStatus = (status: ProviderAuthStatus): ProviderAuthStatus => {
+	const provider = requireProviderAuthString(status.provider, "result provider");
+	const configured = status.configured === true;
+	const method = status.method;
+	return Object.freeze(isProviderAuthMethod(method) ? { provider, configured, method } : { provider, configured });
+};
+
+const projectProviderAuthCatalogEntry = (entry: ProviderAuthCatalogEntry): ProviderAuthCatalogEntry => {
+	const preferredMethod = entry.preferredMethod;
+	if (!isProviderAuthMethod(preferredMethod)) throw new Error("provider-auth: invalid result method");
+	const fallbackSource: readonly unknown[] = Array.isArray(entry.fallbackMethods) ? entry.fallbackMethods : [];
+	return Object.freeze({
+		provider: requireProviderAuthString(entry.provider, "result provider"),
+		name: requireProviderAuthString(entry.name, "result name"),
+		preferredMethod,
+		fallbackMethods: Object.freeze(fallbackSource.filter(isProviderAuthMethod)),
+		risk: requireProviderAuthString(entry.risk, "result risk"),
+	});
+};
+
+/** Project a host result to only declared fields so nothing extra reaches the extension. */
+const projectProviderAuthResult = (result: ProviderAuthResult): ProviderAuthResult => {
+	const op = result.op;
+	switch (op) {
+		case "catalog":
+			return Object.freeze({
+				op: "catalog",
+				providers: Object.freeze(
+					(Array.isArray(result.providers) ? result.providers : []).map(projectProviderAuthCatalogEntry),
+				),
+			});
+		case "status":
+			return Object.freeze({ op: "status", status: projectProviderAuthStatus(result.status) });
+		case "authenticate":
+			return Object.freeze({ op: "authenticate", status: projectProviderAuthStatus(result.status) });
+		case "remove":
+			return Object.freeze({ op: "remove", status: projectProviderAuthStatus(result.status) });
+		default:
+			throw new Error("provider-auth: invalid result op");
+	}
+};
+
 export class ExtensionRunner {
 	private extensions: Extension[];
 	private runtime: ExtensionRuntime;
@@ -296,6 +385,7 @@ export class ExtensionRunner {
 	private compactFn: (options?: CompactOptions) => void = () => {};
 	private getSystemPromptFn: () => string = () => "";
 	private getSystemPromptOptionsFn: () => BuildSystemPromptOptions = () => ({ cwd: this.cwd });
+	private providerAuthHost: ProviderAuthHost = unavailableProviderAuthHost;
 	private newSessionHandler: NewSessionHandler = async () => ({ cancelled: false });
 	private forkHandler: ForkHandler = async () => ({ cancelled: false });
 	private navigateTreeHandler: NavigateTreeHandler = async () => ({ cancelled: false });
@@ -432,6 +522,7 @@ export class ExtensionRunner {
 		this.compactFn = contextActions.compact;
 		this.getSystemPromptFn = contextActions.getSystemPrompt;
 		this.getSystemPromptOptionsFn = contextActions.getSystemPromptOptions ?? (() => ({ cwd: this.cwd }));
+		this.providerAuthHost = contextActions.providerAuth ?? unavailableProviderAuthHost;
 
 		// Flush provider registrations queued during extension loading
 		for (const { name, config, extensionPath } of this.runtime.pendingProviderRegistrations) {
@@ -852,6 +943,12 @@ export class ExtensionRunner {
 			getSystemPrompt: () => {
 				runner.assertActive();
 				return runner.getSystemPromptFn();
+			},
+			providerAuth: async (request) => {
+				runner.assertActive();
+				const projectedRequest = projectProviderAuthRequest(request);
+				const hostResult = await runner.providerAuthHost(projectedRequest);
+				return projectProviderAuthResult(hostResult);
 			},
 		};
 	}
