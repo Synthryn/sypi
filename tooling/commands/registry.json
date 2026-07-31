@@ -276,7 +276,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "The live monitor must stay anchored beside streaming work while /agents is a centered board, and L15 forbids one mount doing both."
+      "why": "The live monitor stays anchored beside streaming work while /agents uses a centered board; one mount cannot serve both."
     },
     {
       "name": "budget",
@@ -300,7 +300,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Reads as a /budget subcommand and would be one, but L10 forbids an extension importing a sibling; it stays a command until the budget domain absorbs both."
+      "why": "Reads as a /budget subcommand and would be one, but extensions cannot import siblings; it stays a command until the budget domain absorbs both."
     },
     {
       "name": "review",
@@ -565,7 +565,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "The auth board for an optional integration; naming the backend is what makes it findable, and L2 permits an integration target here."
+      "why": "The auth board for an optional integration; naming the backend makes it findable."
     },
     {
       "name": "mcp",
@@ -578,7 +578,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Which servers are connected is standing state; the protocol name is the only word for it and L2 permits a protocol."
+      "why": "Which servers are connected is standing state; the protocol name is the clearest label."
     },
     {
       "name": "md",
@@ -652,13 +652,13 @@
       "domain": "tools",
       "surface": "extensions/sypi-tools",
       "dynamic": true,
-      "why": "Re-registers each host built-in under its existing name purely to attach card renderers - the one exception L9 states. The name is computed from the built-in being wrapped, so no literal exists for the scan to read."
+      "why": "Re-registers each host built-in under its existing name purely to attach card renderers. The name is computed from the built-in being wrapped."
     },
     {
       "name": "agent",
       "domain": "subagents",
       "surface": "extensions/sypi-subagents",
-      "why": "One tool for the whole subagent domain (L9). op:prune is deliberately absent - worktree cleanup is a person's job from the monitor, and a clean merge already prunes."
+      "why": "One tool serves the whole subagent domain. op:prune is deliberately absent - worktree cleanup is a person's job from the monitor, and a clean merge already prunes."
     },
     {
       "name": "apply_patch",
@@ -792,7 +792,7 @@
       "domain": "scratch",
       "optional": true,
       "surface": "extensions/sypi-scratch",
-      "why": "A throwaway workspace outside any repo, so the model has somewhere to put intermediate files (L3)."
+      "why": "A throwaway workspace outside any repo gives the model somewhere to put intermediate files."
     },
     {
       "name": "slop",
@@ -826,7 +826,7 @@
       "domain": "web",
       "optional": true,
       "surface": "extensions/sypi-web",
-      "why": "Key-free fetch that returns readable markdown; L4 forbids the alternative."
+      "why": "Key-free fetch that returns readable markdown."
     }
   ]
 }
