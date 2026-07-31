@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -326,12 +327,12 @@ describe("store detection", () => {
     expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001"]);
   });
 
-  it("falls back to a native ~/.pi store when no in-repo source exists", () => {
+  it("falls back to the SDK-owned native store when no in-repo source exists", () => {
     const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "sypi-nosrc-")) });
     const store = openStore(h.cwd);
     expect(store.mode).toBe("native");
-    // Per-repo state lives under the (temp) PI home, never the working tree.
-    expect(store.tasksDir.startsWith(h.home)).toBe(true);
+    // Per-repo state lives below the SDK's product root, never the working tree.
+    expect(store.tasksDir).toBe(join(h.home, "tasks", projectStateKey(h.cwd)));
     expect(store.tasksDir.startsWith(h.cwd)).toBe(false);
     createTask(store, { title: "native one" });
     expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001"]);

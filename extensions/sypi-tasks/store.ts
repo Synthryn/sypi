@@ -2,18 +2,18 @@
  * Task store — file backend CRUD over ordna's on-disk markdown format. Two
  * homes, auto-detected per repo: `interop` — an existing in-repo task source
  * (`.ordna/config.yaml` or a bare `tasks/` dir), read/written in place; or
- * `native` — per-repo store under `~/.pi/agent/sypi/tasks/<slug>/`. Ids
+ * `native` — per-repo store under product state. Ids
  * are prefix-agnostic (`T-`, `MEM-`, `J-`, …); new tasks use the config's
  * `idPrefix`, every existing prefix is still listed and looked up.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { projectDir } from "../../core/paths.ts";
+import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import { DEFAULT_CONFIG, findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskDoc, type TaskMeta } from "./frontmatter.ts";
 
-/** interop = an in-repo task source; native = per-repo store under `~/.pi`. */
+/** interop = an in-repo task source; native = per-repo product state. */
 export type StoreMode = "interop" | "native";
 
 export interface TaskStore {
@@ -70,7 +70,7 @@ function findBareTasksRoot(startDir: string): string | undefined {
 
 /**
  * Open the task store for `cwd`. Detection order: `.ordna/config.yaml`, else
- * a bare `tasks/` with task files, else the native store under `~/.pi`.
+ * a bare `tasks/` with task files, else the native store under product state.
  * Never throws for "no tasks" — an empty native store is a valid first run.
  */
 export function openStore(cwd: string): TaskStore {
@@ -88,7 +88,12 @@ export function openStore(cwd: string): TaskStore {
       mode: "interop",
     };
   }
-  return { root: cwd, config: DEFAULT_CONFIG, tasksDir: projectDir("tasks", cwd), mode: "native" };
+  return {
+    root: cwd,
+    config: DEFAULT_CONFIG,
+    tasksDir: projectStateDir("tasks", cwd),
+    mode: "native",
+  };
 }
 
 /** Canonical comparison key for a raw id: `PREFIX-<number>` (pad/case-agnostic). */
