@@ -51,7 +51,10 @@ describe("benchmarks stay out of CI and out of the gate", () => {
       const body = scripts[name];
       if (body === undefined) return;
       reached.push(name);
-      for (const match of body.matchAll(/npm run ([a-z0-9:_-]+)/gi)) walk(match[1] as string);
+      for (const match of body.matchAll(/npm run ([a-z0-9:_-]+)/gi)) {
+        const called = match[1];
+        if (called !== undefined) walk(called);
+      }
     };
     walk("check");
 
