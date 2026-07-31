@@ -23,6 +23,7 @@
 		"clean": "shx rm -rf dist",
 		"dev": "tsgo -p tsconfig.build.json --watch --preserveWatchOutput",
 		"build": "tsgo -p tsconfig.build.json && shx chmod +x dist/cli.js",
+		"test": "vitest --run --config ../../vitest.base.ts",
 		"prepublishOnly": "npm run clean && npm run build"
 	},
 	"keywords": [

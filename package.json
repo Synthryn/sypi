@@ -30,7 +30,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
-    "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test",
+    "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test && npm --prefix packages/storage/sqlite-node run test && npm --prefix packages/server run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
     "bench:edit": "tsx test/bench/harness/isolated.ts --check && vitest run --config vitest.edit-bench.config.ts",
     "dev:install": "tsx scripts/dev-install.ts",
