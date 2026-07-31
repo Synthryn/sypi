@@ -9,6 +9,19 @@ type GitPaths = {
 	headPath: string;
 };
 
+/** The settled native selection data a host may surface in the footer. */
+export interface NativeSelectionStatus {
+	readonly id: string;
+	readonly layer: string;
+}
+
+function nativeSelectionStatusText(reports: readonly NativeSelectionStatus[]): string | undefined {
+	const fallbacks = reports
+		.filter((report) => report.layer !== "native")
+		.map((report) => `${report.id}: fallback ${report.layer}`);
+	return fallbacks.length === 0 ? undefined : fallbacks.join(", ");
+}
+
 /**
  * Find git metadata paths by walking up from cwd.
  * Handles both regular git repos (.git is a directory) and worktrees (.git is a file).
@@ -169,6 +182,11 @@ export class FooterDataProvider {
 		} else {
 			this.coreStatuses.set(key, text);
 		}
+	}
+
+	/** Record native fallback choices supplied by the runtime. */
+	setNativeSelectionStatuses(reports: readonly NativeSelectionStatus[]): void {
+		this.setCoreStatus("native", nativeSelectionStatusText(reports));
 	}
 
 	/** Internal: clear core-owned status texts. */

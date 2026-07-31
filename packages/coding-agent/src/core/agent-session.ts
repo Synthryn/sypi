@@ -53,6 +53,7 @@ import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
 import { runSessionDigest } from "./digest.ts";
+import { EffortPreferences } from "./effort.ts";
 import { readBashTimeoutProfile, readInputFillerEnabled, readOutputCleanerEnabled } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
 import { installLoopGuard } from "./loop-guard.ts";
@@ -398,6 +399,9 @@ export class AgentSession {
 
 	private _modelRuntime: ModelRuntime;
 	private _agentDir: string;
+	private readonly _effortPreferences: EffortPreferences;
+	private _preferredThinkingLevel?: ThinkingLevel;
+	private _unsubscribeEffortPreferences?: () => void;
 	private _applyPatchPolicyInitialized = false;
 	private _applyPatchInstalledToolNames?: readonly string[];
 	private _toolResultStateStore: ToolResultStateStore;
@@ -425,6 +429,17 @@ export class AgentSession {
 		this._cwd = config.cwd;
 		this._modelRuntime = config.modelRuntime;
 		this._agentDir = config.agentDir ?? getAgentDir();
+		this._effortPreferences = new EffortPreferences({
+			cwd: this._cwd,
+			agentDir: this._agentDir,
+			projectTrusted: this.settingsManager.isProjectTrusted(),
+		});
+		this._unsubscribeEffortPreferences = this._effortPreferences.onProfileChange({
+			setThinkingLevel: (level) => {
+				this._preferredThinkingLevel = level;
+				this.setThinkingLevel(level);
+			},
+		});
 		this._toolResultStateStore = new ToolResultStateStore(this._agentDir);
 		this._extensionRunnerRef = config.extensionRunnerRef;
 		this._initialActiveToolNames = config.initialActiveToolNames;
@@ -1032,6 +1047,8 @@ export class AgentSession {
 			"This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
 		);
 		this._disconnectFromAgent();
+		this._unsubscribeEffortPreferences?.();
+		this._unsubscribeEffortPreferences = undefined;
 		this._eventListeners = [];
 		this._toolResultReadCache.clear();
 		cleanupSessionResources(this.sessionId);
@@ -1939,6 +1956,13 @@ export class AgentSession {
 		}
 	}
 
+	/** Save an explicit user choice in the active profile and apply it to this session. */
+	setPreferredThinkingLevel(level: ThinkingLevel): void {
+		this._preferredThinkingLevel = level;
+		this._effortPreferences.write(level);
+		this.setThinkingLevel(level);
+	}
+
 	/**
 	 * Cycle to next thinking level.
 	 * @returns New level, or undefined if model doesn't support thinking
@@ -1974,6 +1998,9 @@ export class AgentSession {
 	private _getThinkingLevelForModelSwitch(explicitLevel?: ThinkingLevel): ThinkingLevel {
 		if (explicitLevel !== undefined) {
 			return explicitLevel;
+		}
+		if (this._preferredThinkingLevel !== undefined) {
+			return this._preferredThinkingLevel;
 		}
 		if (!this.supportsThinking()) {
 			return this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL;
@@ -2683,7 +2710,7 @@ export class AgentSession {
 					return true;
 				},
 				getThinkingLevel: () => this.thinkingLevel,
-				setThinkingLevel: (level) => this.setThinkingLevel(level),
+				setThinkingLevel: (level) => this.setPreferredThinkingLevel(level),
 			},
 			{
 				getModel: () => this.model,

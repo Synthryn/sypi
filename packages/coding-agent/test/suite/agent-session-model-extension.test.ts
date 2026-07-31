@@ -1,9 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentTool, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import { fauxAssistantMessage, fauxToolCall, type Model, type Usage } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
+import { EffortPreferences } from "../../src/core/effort.ts";
+import { setActiveProfile } from "../../src/core/profile.ts";
 import type { BuildSystemPromptOptions, ExtensionAPI } from "../../src/index.ts";
 import { createHarness, getAssistantTexts, type Harness } from "./harness.ts";
 
@@ -98,6 +100,58 @@ describe("AgentSession model and extension characterization", () => {
 		expect(harness.session.cycleThinkingLevel()).toBe("xhigh");
 		expect(harness.session.cycleThinkingLevel()).toBe("max");
 		expect(harness.session.cycleThinkingLevel()).toBe("off");
+	});
+
+	it("persists extension thinking choices and restores them after model clamping", async () => {
+		let extensionApi: ExtensionAPI | undefined;
+		const harness = await createHarness({
+			models: [
+				{ id: "faux-1", name: "One", reasoning: true },
+				{ id: "faux-2", name: "Two", reasoning: false },
+			],
+			extensionFactories: [
+				(pi) => {
+					extensionApi = pi;
+				},
+			],
+		});
+		harnesses.push(harness);
+		const reasoningModel = harness.getModel("faux-1");
+		const plainModel = harness.getModel("faux-2");
+		if (reasoningModel === undefined || plainModel === undefined) {
+			throw new Error("expected both configured models");
+		}
+		reasoningModel.thinkingLevelMap = { xhigh: "xhigh", max: "max" };
+		if (extensionApi === undefined) throw new Error("extension API was not initialized");
+
+		extensionApi.setThinkingLevel("max");
+		expect(
+			new EffortPreferences({
+				cwd: harness.tempDir,
+				agentDir: harness.tempDir,
+				projectTrusted: false,
+			}).readStored(),
+		).toBe("max");
+
+		await harness.session.setModel(plainModel);
+		expect(harness.session.thinkingLevel).toBe("off");
+		await harness.session.setModel(reasoningModel);
+		expect(harness.session.thinkingLevel).toBe("max");
+	});
+
+	it("follows active profile effort until the session is disposed", async () => {
+		const harness = await createHarness({ models: [{ id: "faux-1", reasoning: true }] });
+		harnesses.push(harness);
+		mkdirSync(join(harness.tempDir, "profiles"), { recursive: true });
+		writeFileSync(join(harness.tempDir, "profiles", "personal.json"), '{"effort":"low"}\n');
+		writeFileSync(join(harness.tempDir, "profiles", "work.json"), '{"effort":"high"}\n');
+
+		setActiveProfile(harness.tempDir, "work");
+		expect(harness.session.thinkingLevel).toBe("high");
+
+		harness.session.dispose();
+		setActiveProfile(harness.tempDir, "personal");
+		expect(harness.session.thinkingLevel).toBe("high");
 	});
 
 	it("throws when setModel is called without configured auth", async () => {

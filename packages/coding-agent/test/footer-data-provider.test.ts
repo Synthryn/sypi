@@ -338,4 +338,23 @@ describe("FooterDataProvider core statuses", () => {
 			provider.dispose();
 		}
 	});
+
+	it("renders selected native fallbacks without importing the selector", () => {
+		const provider = new FooterDataProvider(tmpdir());
+		try {
+			provider.setNativeSelectionStatuses([
+				{ id: "sqlite", layer: "native" },
+				{ id: "sqlite-vec", layer: "pure-js" },
+			]);
+
+			expect(provider.getCoreStatuses()).toEqual(
+				new Map([["native", "sqlite-vec: fallback pure-js"]]),
+			);
+
+			provider.setNativeSelectionStatuses([{ id: "sqlite", layer: "native" }]);
+			expect(provider.getCoreStatuses()).toEqual(new Map());
+		} finally {
+			provider.dispose();
+		}
+	});
 });
