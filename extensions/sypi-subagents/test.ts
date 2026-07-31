@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -2104,6 +2105,30 @@ describe("subagents seed reconcile", () => {
     });
 
     expect(contenderNotices).toEqual(["subagents: roster seed lock unavailable — skipped seed"]);
+  });
+
+  it("does not remove a replacement lock during seed cleanup", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+    const lock = join(sypiHome(), "subagents", ".roster-seed.lock");
+    let replaced = false;
+
+    seedRoster({
+      beforeRosterUpdate: () => {
+        if (replaced) return;
+        replaced = true;
+        rmdirSync(lock);
+        mkdirSync(lock);
+      },
+    });
+
+    expect(existsSync(lock)).toBe(true);
   });
 
   it("serializes concurrent seed-hash edits without losing either update", async () => {

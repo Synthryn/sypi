@@ -116,6 +116,12 @@ function sleepSync(ms: number): void {
   Atomics.wait(sleepBuffer, 0, 0, ms);
 }
 
+function sameLock(a: Stats, b: Stats): boolean {
+  return (
+    a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.birthtimeMs === b.birthtimeMs
+  );
+}
+
 function ensureDirectory(path: string): boolean {
   try {
     const stat = lstatSync(path);
@@ -148,9 +154,11 @@ function withRosterLock<T>(
   const lock = join(parent, ".roster-seed.lock");
   const deadline = Date.now() + waitMs;
   let held = false;
+  let heldLock: Stats | undefined;
   for (;;) {
     try {
       mkdirSync(lock, { mode: 0o700 });
+      heldLock = lstatSync(lock);
       held = true;
       break;
     } catch (error) {
@@ -169,9 +177,11 @@ function withRosterLock<T>(
   try {
     return { held: true, value: body() };
   } finally {
-    if (held) {
+    if (held && heldLock !== undefined) {
       try {
-        rmdirSync(lock);
+        // Do not remove a replacement lock left by external recovery while
+        // this writer was still running.
+        if (sameLock(heldLock, lstatSync(lock))) rmdirSync(lock);
       } catch {
         // An external cleanup may have removed a crashed process's lock.
       }
