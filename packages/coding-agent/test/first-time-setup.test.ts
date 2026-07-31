@@ -3,11 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { persistFirstTimeSetup, shouldRunFirstTimeSetup } from "../src/cli/startup-ui.ts";
+import {
+	persistFirstTimeSetup,
+	resolveStartupChoiceTheme,
+	resolveStartupTheme,
+	shouldRunFirstTimeSetup,
+} from "../src/cli/startup-ui.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
 import {
 	FirstTimeSetupComponent,
 	type FirstTimeSetupResult,
@@ -320,6 +326,56 @@ describe("first-run completion settings", () => {
 			"settings changed; reload before repair",
 		);
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ theme: "external" });
+	});
+});
+
+describe("first-run startup bootstrap", () => {
+	let tempDir: string;
+	let agentDir: string;
+	let projectDir: string;
+
+	beforeEach(() => {
+		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-run-bootstrap-"));
+		agentDir = join(tempDir, "agent");
+		projectDir = join(tempDir, "project");
+		mkdirSync(projectDir, { recursive: true });
+	});
+
+	afterEach(() => {
+		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	it("seeds profile and theme before clean-state onboarding without fixture setup", () => {
+		const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
+
+		expect(bootstrap.profileName).toBe("personal");
+		expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({ activeProfile: "personal" });
+		expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
+			settings: { theme: "dark" },
+		});
+		expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
+			status: "pending",
+			defaults: { theme: "dark", shareAnalytics: false },
+		});
+		expect(resolveStartupTheme(bootstrap.settingsManager, "light")).toBe("dark");
+		expect(shouldRunFirstTimeSetup(bootstrap.settingsManager)).toBe(true);
+	});
+
+	it("keeps an existing selected profile without replacing it", () => {
+		mkdirSync(join(agentDir, "profiles"), { recursive: true });
+		writeFileSync(join(agentDir, "profiles", "work.json"), JSON.stringify({ settings: { theme: "light" } }), "utf8");
+		writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "work" }), "utf8");
+
+		const bootstrap = bootstrapStartupSettings(projectDir, agentDir);
+
+		expect(bootstrap.profileName).toBe("work");
+		expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
+			status: "pending",
+			defaults: { theme: "light", shareAnalytics: false },
+		});
+		expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
+		expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
+		expect(existsSync(join(agentDir, "profiles", "personal.json"))).toBe(false);
 	});
 });
 

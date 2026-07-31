@@ -75,11 +75,27 @@ async function loadStartupThemes(settingsManager: SettingsManager): Promise<Them
 export async function createStartupTui(settingsManager: SettingsManager): Promise<TUI> {
 	setRegisteredThemes(await loadStartupThemes(settingsManager));
 	const terminalTheme = detectTerminalBackgroundFromEnv().theme;
-	initTheme(resolveThemeSetting(settingsManager.getThemeSetting(), terminalTheme) ?? terminalTheme);
+	initTheme(resolveStartupTheme(settingsManager, terminalTheme));
 	setKeybindings(KeybindingsManager.create());
 	const ui = new TUI(new ProcessTerminal(), settingsManager.getShowHardwareCursor(), getAgentDir());
 	ui.setClearOnShrink(settingsManager.getClearOnShrink());
 	return ui;
+}
+
+/** Resolve startup color before a board mounts; terminal detection only fills an auto setting. */
+export function resolveStartupTheme(settingsManager: SettingsManager, terminalTheme: "dark" | "light"): string {
+	const firstRun = settingsManager.getFirstRunState();
+	const profileTheme = firstRun.status === "pending" ? firstRun.defaults.theme : undefined;
+	return resolveThemeSetting(settingsManager.getThemeSetting() ?? profileTheme, terminalTheme) ?? terminalTheme;
+}
+
+/** Keep a profile's light or dark choice selected when setup opens. */
+export function resolveStartupChoiceTheme(
+	settingsManager: SettingsManager,
+	terminalTheme: "dark" | "light",
+): "dark" | "light" {
+	const selectedTheme = resolveStartupTheme(settingsManager, terminalTheme);
+	return selectedTheme === "dark" || selectedTheme === "light" ? selectedTheme : terminalTheme;
 }
 
 export function startStartupTui(ui: TUI, settingsManager: SettingsManager): void {
@@ -92,7 +108,7 @@ async function applyDetectedStartupTheme(ui: TUI, settingsManager: SettingsManag
 	if (themeSetting && !parseAutoThemeSetting(themeSetting)) return;
 
 	const terminalTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
-	setTheme(resolveThemeSetting(themeSetting, terminalTheme) ?? terminalTheme);
+	setTheme(resolveStartupTheme(settingsManager, terminalTheme));
 	ui.invalidate();
 	ui.requestRender();
 }
@@ -182,9 +198,9 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 		const showSetup = async () => {
 			ui.start();
 			const detectedTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
-			setTheme(detectedTheme);
+			setTheme(resolveStartupTheme(settingsManager, detectedTheme));
 			component = new FirstTimeSetupComponent({
-				detectedTheme,
+				detectedTheme: resolveStartupChoiceTheme(settingsManager, detectedTheme),
 				motionLevel: settingsManager.getMotionLevel(),
 				onThemePreview: (themeName) => {
 					setTheme(themeName);
