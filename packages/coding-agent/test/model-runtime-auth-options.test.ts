@@ -1,7 +1,7 @@
 import { type AuthType, type CredentialStore, InMemoryCredentialStore } from "@synthryn/sypi-ai";
 import { describe, expect, it } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
-import { ModelRuntime } from "../src/core/model-runtime.ts";
+import { createModelProviderAuthHost, ModelRuntime } from "../src/core/model-runtime.ts";
 
 function authOptions(runtime: ModelRuntime, type?: AuthType) {
 	return runtime
@@ -39,6 +39,61 @@ describe("ModelRuntime auth options", () => {
 		const runtime = await ModelRuntime.create({ credentials, modelsPath: null });
 
 		expect((await runtime.getAuth("anthropic"))?.auth.apiKey).toBe("stored-key");
+	});
+
+	it("keeps provider credentials behind the opaque host operation", async () => {
+		const credentials = new InMemoryCredentialStore();
+		const runtime = await ModelRuntime.create({ credentials, modelsPath: null });
+		runtime.registerProvider("hosted", {
+			name: "Hosted",
+			baseUrl: "https://example.test/v1",
+			apiKey: "$HOSTED_API_KEY",
+			api: "openai-completions",
+			models: [testModel("hosted-model")],
+		});
+		const secret = "provider-secret";
+		const host = createModelProviderAuthHost(runtime, {
+			catalog: [
+				{
+					provider: "hosted",
+					name: "Hosted",
+					preferredMethod: "api-key",
+					fallbackMethods: ["enterprise"],
+					risk: "provider credential grants model access",
+				},
+			],
+			interaction: () => ({
+				prompt: async () => secret,
+				notify: () => {},
+			}),
+		});
+
+		const catalog = await host({ op: "catalog" });
+		if (catalog.op !== "catalog") throw new Error("provider auth catalog unavailable");
+		expect(Reflect.set(catalog.providers[0] ?? {}, "preferredMethod", "oauth")).toBe(false);
+		await expect(host({ op: "authenticate", provider: "hosted", method: "oauth" })).rejects.toThrow(
+			"provider auth: hosted does not declare oauth",
+		);
+		const authenticated = await host({ op: "authenticate", provider: "hosted" });
+		const status = await host({ op: "status", provider: "hosted" });
+
+		expect(catalog).toMatchObject({ op: "catalog", providers: [{ provider: "hosted" }] });
+		expect(authenticated).toEqual({
+			op: "authenticate",
+			status: { provider: "hosted", configured: true, method: "api-key" },
+		});
+		expect(status).toEqual({
+			op: "status",
+			status: { provider: "hosted", configured: true, method: "api-key" },
+		});
+		expect(await credentials.read("hosted")).toEqual({ type: "api_key", key: secret });
+		expect(JSON.stringify([catalog, authenticated, status])).not.toContain(secret);
+
+		expect(await host({ op: "remove", provider: "hosted" })).toEqual({
+			op: "remove",
+			status: { provider: "hosted", configured: false },
+		});
+		expect(await credentials.read("hosted")).toBeUndefined();
 	});
 
 	it("scopes provider availability reads and records refresh failures", async () => {

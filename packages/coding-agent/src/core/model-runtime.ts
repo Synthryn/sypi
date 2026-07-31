@@ -31,6 +31,12 @@ import {
 } from "@synthryn/sypi-ai";
 import * as builtinProviderCatalog from "@synthryn/sypi-ai/providers/all";
 import { getAgentDir } from "../config.ts";
+import type {
+	ProviderAuthCatalogEntry,
+	ProviderAuthHost,
+	ProviderAuthMethod,
+	ProviderAuthStatus,
+} from "../extension-api.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
 import { createAuthStorageBackend } from "./keyring-auth-storage.ts";
 import { ModelConfig } from "./model-config.ts";
@@ -75,6 +81,75 @@ export interface ModelRuntimeAuthOverrides {
 	env?: Record<string, string>;
 	/** Require this much remaining OAuth-token validity; defaults to five minutes. */
 	minOAuthValidityMs?: number;
+}
+
+export interface ModelProviderAuthHostOptions {
+	readonly catalog: readonly ProviderAuthCatalogEntry[];
+	readonly interaction: (provider: string, method: ProviderAuthMethod) => AuthInteraction | Promise<AuthInteraction>;
+}
+
+function declaredAuthMethods(entry: ProviderAuthCatalogEntry): readonly ProviderAuthMethod[] {
+	return [entry.preferredMethod, ...entry.fallbackMethods];
+}
+
+function statusMethod(entry: ProviderAuthCatalogEntry, check: AuthCheck): ProviderAuthMethod | undefined {
+	if (check.type === "oauth") return declaredAuthMethods(entry).includes("oauth") ? "oauth" : undefined;
+	if (declaredAuthMethods(entry).includes("api-key")) return "api-key";
+	return declaredAuthMethods(entry).includes("enterprise") ? "enterprise" : undefined;
+}
+
+/** Bind credential-free extension auth operations to the model runtime's owned store. */
+export function createModelProviderAuthHost(
+	runtime: Models,
+	options: ModelProviderAuthHostOptions,
+): ProviderAuthHost {
+	const catalog = Object.freeze(
+		options.catalog.map((entry) =>
+			Object.freeze({ ...entry, fallbackMethods: Object.freeze([...entry.fallbackMethods]) }),
+		),
+	);
+	const entries = new Map(catalog.map((entry) => [entry.provider, entry]));
+	if (entries.size !== catalog.length) throw new Error("provider auth: duplicate catalog provider");
+
+	const entryFor = (provider: string): ProviderAuthCatalogEntry => {
+		const entry = entries.get(provider);
+		if (entry === undefined) throw new Error(`provider auth: unknown provider ${provider}`);
+		return entry;
+	};
+
+	const readStatus = async (provider: string): Promise<ProviderAuthStatus> => {
+		const entry = entryFor(provider);
+		const check = await runtime.checkAuth(provider);
+		if (check === undefined) return { provider, configured: false };
+		const method = statusMethod(entry, check);
+		return method === undefined ? { provider, configured: true } : { provider, configured: true, method };
+	};
+
+	return async (request) => {
+		switch (request.op) {
+			case "catalog":
+				return { op: "catalog", providers: catalog };
+			case "status":
+				return { op: "status", status: await readStatus(request.provider) };
+			case "authenticate": {
+				const entry = entryFor(request.provider);
+				const method = request.method ?? entry.preferredMethod;
+				if (!declaredAuthMethods(entry).includes(method)) {
+					throw new Error(`provider auth: ${request.provider} does not declare ${method}`);
+				}
+				const interaction = await options.interaction(request.provider, method);
+				await runtime.login(request.provider, method === "oauth" ? "oauth" : "api_key", interaction);
+				return {
+					op: "authenticate",
+					status: { provider: request.provider, configured: true, method },
+				};
+			}
+			case "remove":
+				entryFor(request.provider);
+				await runtime.logout(request.provider);
+				return { op: "remove", status: { provider: request.provider, configured: false } };
+		}
+	};
 }
 
 function mergeHeaders(
