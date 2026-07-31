@@ -35,7 +35,8 @@ export function ntfyUrl(config: NtfyConfig): string | undefined {
   } catch {
     return undefined;
   }
-  if (base.protocol !== "http:" && base.protocol !== "https:") return undefined;
+  // A bearer token may accompany this request, so never permit cleartext transport.
+  if (base.protocol !== "https:") return undefined;
   const root = base.href.endsWith("/") ? base.href : `${base.href}/`;
   return `${root}${config.topic}`;
 }

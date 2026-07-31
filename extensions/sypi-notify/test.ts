@@ -169,14 +169,12 @@ describe("ntfy", () => {
   it("builds the URL from server + topic", () => {
     expect(ntfyUrl(cfg)).toBe("https://ntfy.sh/mytopic");
     expect(ntfyUrl({ ...cfg, server: "https://ntfy.sh/" })).toBe("https://ntfy.sh/mytopic");
-    expect(ntfyUrl({ ...cfg, server: "http://192.168.1.5:8080" })).toBe(
-      "http://192.168.1.5:8080/mytopic",
-    );
   });
 
-  it("refuses a bad topic or non-http server", () => {
+  it("refuses a bad topic or a non-HTTPS server", () => {
     expect(ntfyUrl({ ...cfg, topic: "bad/topic" })).toBeUndefined();
     expect(ntfyUrl({ ...cfg, server: "ftp://x" })).toBeUndefined();
+    expect(ntfyUrl({ ...cfg, server: "http://192.168.1.5:8080" })).toBeUndefined();
   });
 
   it("carries title, priority, and the passed-in bearer token in headers", () => {
