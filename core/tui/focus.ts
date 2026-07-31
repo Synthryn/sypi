@@ -39,15 +39,15 @@ const MOTION_INTENTS: ReadonlySet<Intent["kind"]> = new Set(["move", "point"]);
  * has been mounted.
  */
 export class FocusStack {
-  private readonly layers: FocusLayer[];
+  private readonly layers: Array<{ readonly layer: FocusLayer }>;
 
   constructor(base: FocusLayer = TRANSCRIPT_LAYER) {
-    this.layers = [base];
+    this.layers = [{ layer: base }];
   }
 
   get owner(): FocusLayer {
     // The base layer is never popped, so this index always resolves.
-    return this.layers[this.layers.length - 1] ?? TRANSCRIPT_LAYER;
+    return this.layers[this.layers.length - 1]?.layer ?? TRANSCRIPT_LAYER;
   }
 
   get depth(): number {
@@ -55,7 +55,7 @@ export class FocusStack {
   }
 
   ids(): readonly string[] {
-    return this.layers.map((layer) => layer.id);
+    return this.layers.map(({ layer }) => layer.id);
   }
 
   /** True when `id` currently owns input. */
@@ -69,12 +69,13 @@ export class FocusStack {
    * idempotent, so a double dispose is harmless.
    */
   push(layer: FocusLayer): () => void {
-    this.layers.push(layer);
+    const entry = { layer };
+    this.layers.push(entry);
     let popped = false;
     return (): void => {
       if (popped) return;
       popped = true;
-      const at = this.layers.indexOf(layer);
+      const at = this.layers.indexOf(entry);
       if (at > 0) this.layers.splice(at);
     };
   }

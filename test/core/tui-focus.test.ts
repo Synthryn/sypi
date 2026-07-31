@@ -46,6 +46,19 @@ describe("FocusStack ownership", () => {
     expect(stack.owner).toEqual(TRANSCRIPT_LAYER);
   });
 
+  it("restores the prior owner when one layer descriptor is mounted twice", () => {
+    const stack = new FocusStack();
+    const popOuter = stack.push(BOARD);
+    const popInner = stack.push(BOARD);
+
+    popInner();
+    expect(stack.depth).toBe(2);
+    expect(stack.owner).toBe(BOARD);
+
+    popOuter();
+    expect(stack.owner).toEqual(TRANSCRIPT_LAYER);
+  });
+
   it("pops the layers a closing surface opened above it", () => {
     const stack = new FocusStack();
     const popBoard = stack.push(BOARD);
