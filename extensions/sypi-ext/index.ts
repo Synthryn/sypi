@@ -55,10 +55,10 @@ interface Row {
 
 const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
 
-function rows(cwd: string): Row[] | undefined {
+function rows(cwd: string, projectTrusted: boolean): Row[] | undefined {
   const list = readInstallList();
   if (list === undefined) return undefined;
-  return readIndex(cwd).extensions.map((entry) => {
+  return readIndex(cwd, projectTrusted).extensions.map((entry) => {
     const source = entrySource(entry);
     return { entry, source, installed: isInstalled(list, source) };
   });
@@ -80,6 +80,7 @@ function apply(
   source: string,
   install: boolean,
   cwd: string,
+  projectTrusted: boolean,
   indexed?: IndexEntry,
 ): { message: string; ok: boolean } {
   const unshipped = install ? unshippedSourceRefusal(source) : undefined;
@@ -113,7 +114,7 @@ function apply(
   }
   // Said out loud: a gate edit the user did not ask for is one they should
   // hear about, and hearing it is what stops the whitelist case being silent.
-  const written = gateNamesFor(source, cwd)
+  const written = gateNamesFor(source, cwd, projectTrusted)
     .filter((name) => recordChoice(name, install, cwd) === "enabled")
     .toSorted();
   const enabled = written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
@@ -123,17 +124,21 @@ function apply(
 /** Resolve names through the index while passing explicit sources through unchanged. */
 function resolveTarget(
   cwd: string,
+  projectTrusted: boolean,
   argument: string,
 ): { source: string; indexed: IndexEntry | undefined } {
   if (looksLikeSource(argument)) return { source: argument, indexed: undefined };
-  const entry = readIndex(cwd).extensions.find((candidate) => candidate.name === argument);
+  const entry = readIndex(cwd, projectTrusted).extensions.find(
+    (candidate) => candidate.name === argument,
+  );
   return entry === undefined
     ? { source: argument, indexed: undefined }
     : { source: entrySource(entry), indexed: entry };
 }
 
 async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<void> {
-  const all = rows(ctx.cwd);
+  const projectTrusted = ctx.isProjectTrusted();
+  const all = rows(ctx.cwd, projectTrusted);
   if (all === undefined) {
     notify(UNREADABLE_LIST, "error");
     return;
@@ -169,7 +174,7 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
   const row = all.find((candidate) => candidate.entry.name === chosen);
   if (row === undefined) return;
   if (!row.installed && !(await confirmInstall(ctx, row.source, row.entry.requirements))) return;
-  const result = apply(row.source, !row.installed, ctx.cwd, row.entry);
+  const result = apply(row.source, !row.installed, ctx.cwd, projectTrusted, row.entry);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
 }
@@ -219,7 +224,8 @@ async function runArgument(
     notify(`ext needs something to ${verb} - name an extension or a source`, "warning");
     return;
   }
-  const resolved = resolveTarget(ctx.cwd, target);
+  const projectTrusted = ctx.isProjectTrusted();
+  const resolved = resolveTarget(ctx.cwd, projectTrusted, target);
   if (
     verb === "install" &&
     !(await confirmInstall(ctx, resolved.source, resolved.indexed?.requirements))
@@ -227,7 +233,13 @@ async function runArgument(
     notify("ext optional install cancelled", "info");
     return;
   }
-  const result = apply(resolved.source, verb === "install", ctx.cwd, resolved.indexed);
+  const result = apply(
+    resolved.source,
+    verb === "install",
+    ctx.cwd,
+    projectTrusted,
+    resolved.indexed,
+  );
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
 }
@@ -238,8 +250,8 @@ async function runArgument(
  * the bookkeeping above, and under a whitelist gate an install that lands
  * disabled with no message reads as a broken install.
  */
-export function gateWarning(cwd: string): string | undefined {
-  const { names, whitelist } = gatedOffInstalls(cwd);
+export function gateWarning(cwd: string, projectTrusted = false): string | undefined {
+  const { names, whitelist } = gatedOffInstalls(cwd, projectTrusted);
   if (names.length === 0) return undefined;
   const why = whitelist
     ? "this profile's extension whitelist does not name them"
@@ -273,7 +285,7 @@ export function registerExt(pi: ExtensionAPI): void {
   seedIndex();
   pi.on("session_start", (_payload: unknown, ctx: ExtensionContext): void => {
     scheduleTranspileSweep(ctx.cwd);
-    const warning = gateWarning(ctx.cwd);
+    const warning = gateWarning(ctx.cwd, ctx.isProjectTrusted());
     if (warning !== undefined) ctx.ui.notify(warning, "warning");
   });
   pi.registerCommand("ext", {

@@ -111,8 +111,8 @@ export function seedIndex(): void {
 }
 
 /** Load the index later-wins: bundled defaults, global state, project override. */
-export function readIndex(cwd: string): ExtensionIndex {
-  const override = projectOverrideDir(cwd);
+export function readIndex(cwd: string, projectTrusted = false): ExtensionIndex {
+  const override = projectTrusted ? projectOverrideDir(cwd) : undefined;
   const layers = [
     bundledIndexPath(),
     join(stateDir(DOMAIN), INDEX_FILE),
@@ -358,13 +358,16 @@ export function recordChoice(name: string, installed: boolean, cwd: string): Gat
  * gate is a whitelist. A whitelist is the case worth explaining: it excludes by
  * omission, so the user never wrote anything that mentions what is missing.
  */
-export function gatedOffInstalls(cwd: string): { names: string[]; whitelist: boolean } {
+export function gatedOffInstalls(
+  cwd: string,
+  projectTrusted = false,
+): { names: string[]; whitelist: boolean } {
   const gate = readProfile(activeProfile(cwd))?.extensions;
   const list = readInstallList();
   if (gate === undefined || list === undefined) return { names: [], whitelist: false };
   const names = new Set<string>();
   for (const source of list.sources) {
-    for (const name of gateNamesFor(source, cwd)) {
+    for (const name of gateNamesFor(source, cwd, projectTrusted)) {
       if (!gateAllows(gate, name)) names.add(name);
     }
   }
@@ -385,8 +388,10 @@ function gateName(entryPath: string, source: string): string {
  * package is read from disk. A fetched source is not on disk at install time,
  * so it contributes nothing here and is covered by the startup check instead.
  */
-export function gateNamesFor(source: string, cwd: string): string[] {
-  const entry = readIndex(cwd).extensions.find((candidate) => entrySource(candidate) === source);
+export function gateNamesFor(source: string, cwd: string, projectTrusted = false): string[] {
+  const entry = readIndex(cwd, projectTrusted).extensions.find(
+    (candidate) => entrySource(candidate) === source,
+  );
   if (entry !== undefined) return [entry.extension];
   if (isRemoteSource(source) || !existsSync(source)) return [];
   const declaration = readSypiExtensionManifest(source);
