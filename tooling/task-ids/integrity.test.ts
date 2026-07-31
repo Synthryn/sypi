@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { scanTaskIntegrity } from "./integrity.ts";
 
 const task = (id: string, status: string, body = ""): string =>
-  `---\nid: ${id}\ntitle: ${id}\nstatus: ${status}\ntags: []\ndepends_on: []\n---\n${body}`;
+  `---\nid: ${id}\ntitle: ${id}\nstatus: ${status}\nassignee: null\npriority: null\ntags: []\ndepends_on: []\ncreated_at: 2026-07-31\nupdated_at: 2026-07-31\n---\n${body}`;
 
 const firstFixtureId = ["T", "001"].join("-");
 const secondFixtureId = ["T", "002"].join("-");
@@ -25,6 +25,48 @@ describe("task integrity", () => {
   it("uses YAML scalars, not regexes, for the configured status", () => {
     writeFileSync(join(root, "tasks", `${firstFixtureId}.md`), task(firstFixtureId, "'done'"));
     expect(scanTaskIntegrity(root).findings).toEqual([]);
+  });
+
+  it("rejects incomplete task metadata", () => {
+    const path = join(root, "tasks", `${firstFixtureId}.md`);
+    writeFileSync(path, task(firstFixtureId, "todo").replace("title: T-001\n", ""));
+    expect(scanTaskIntegrity(root).findings).toEqual([
+      {
+        kind: "invalid-frontmatter",
+        path,
+        detail: "title: expected string",
+      },
+    ]);
+  });
+
+  it("rejects invalid task dates", () => {
+    const path = join(root, "tasks", `${firstFixtureId}.md`);
+    writeFileSync(
+      path,
+      task(firstFixtureId, "todo").replace("updated_at: 2026-07-31", "updated_at: 2026-02-30"),
+    );
+    expect(scanTaskIntegrity(root).findings).toEqual([
+      {
+        kind: "invalid-frontmatter",
+        path,
+        detail: "updated_at: expected calendar date",
+      },
+    ]);
+  });
+
+  it("requires canonical metadata and ordered task dates", () => {
+    const path = join(root, "tasks", `${firstFixtureId}.md`);
+    writeFileSync(
+      path,
+      task(firstFixtureId, "todo").replace("updated_at: 2026-07-31", "updated_at: 2026-07-30"),
+    );
+    expect(scanTaskIntegrity(root).findings).toEqual([
+      {
+        kind: "invalid-frontmatter",
+        path,
+        detail: "updated_at: must not precede created_at",
+      },
+    ]);
   });
 
   it("names a done task with an unchecked acceptance criterion", () => {

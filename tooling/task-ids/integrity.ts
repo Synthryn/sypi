@@ -8,12 +8,19 @@ const TASK_FILE = /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/u;
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
 const ACCEPTANCE = /^##[ \t]+Acceptance Criteria[ \t]*$/imu;
 const HEADING = /^#{1,6}[ \t]/mu;
+const TASK_ID = /^[A-Za-z][A-Za-z0-9]*-\d+$/u;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 type Meta = {
   readonly id: string;
+  readonly title: string;
   readonly status: string;
+  readonly assignee: string | null;
+  readonly priority: string | null;
   readonly tags: readonly string[];
   readonly dependsOn: readonly string[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
   readonly body: string;
 };
 
@@ -42,12 +49,26 @@ function string(value: unknown, field: string): string {
   return value;
 }
 
+function nullableString(value: unknown, field: string): string | null {
+  if (value === null) return null;
+  return string(value, field);
+}
+
 function strings(value: unknown, field: string): readonly string[] {
-  if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
     throw new Error(`${field}: expected string list`);
   }
   return value;
+}
+
+function date(value: unknown, field: string): string {
+  const parsed = string(value, field);
+  if (!ISO_DATE.test(parsed)) throw new Error(`${field}: expected YYYY-MM-DD`);
+  const instant = new Date(`${parsed}T00:00:00.000Z`);
+  if (Number.isNaN(instant.getTime()) || instant.toISOString().slice(0, 10) !== parsed) {
+    throw new Error(`${field}: expected calendar date`);
+  }
+  return parsed;
 }
 
 function parseTask(path: string): Meta {
@@ -57,11 +78,27 @@ function parseTask(path: string): Meta {
   const document = parseDocument(match[1]);
   if (document.errors.length > 0) throw new Error(document.errors[0]?.message ?? "invalid YAML");
   const meta = record(document.toJS(), path);
+  const id = string(meta["id"], "id");
+  if (!TASK_ID.test(id)) throw new Error("id: expected task identifier");
+  const title = string(meta["title"], "title");
+  const status = string(meta["status"], "status");
+  const assignee = nullableString(meta["assignee"], "assignee");
+  const priority = nullableString(meta["priority"], "priority");
+  const tags = strings(meta["tags"], "tags");
+  const dependsOn = strings(meta["depends_on"], "depends_on");
+  const createdAt = date(meta["created_at"], "created_at");
+  const updatedAt = date(meta["updated_at"], "updated_at");
+  if (updatedAt < createdAt) throw new Error("updated_at: must not precede created_at");
   return {
-    id: string(meta["id"], "id"),
-    status: string(meta["status"], "status"),
-    tags: strings(meta["tags"], "tags"),
-    dependsOn: strings(meta["depends_on"], "depends_on"),
+    id,
+    title,
+    status,
+    assignee,
+    priority,
+    tags,
+    dependsOn,
+    createdAt,
+    updatedAt,
     body: text.slice(match[0].length),
   };
 }
