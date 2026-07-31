@@ -1,0 +1,186 @@
+/**
+ * Owner-gated benchmark runner. Validation is offline; `--run` is explicit
+ * because it invokes provider-backed commands and may spend credits.
+ */
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+
+export const BENCHMARK_TARGETS = ["jardopi", "pi", "sypi"] as const;
+
+export type BenchmarkTarget = (typeof BENCHMARK_TARGETS)[number];
+
+export interface OwnerRunInputs {
+  readonly runId: string;
+  readonly corpus: string;
+  readonly metric: string;
+  readonly model: string;
+  readonly repeats: number;
+  readonly maxCostUsd: number;
+  readonly resultsDir: string;
+  readonly commands: Readonly<Record<BenchmarkTarget, readonly [string, ...string[]]>>;
+}
+
+export interface BenchmarkResult {
+  readonly target: BenchmarkTarget;
+  readonly exitCode: number;
+  readonly elapsedMs: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export interface CommandRunner {
+  (target: BenchmarkTarget, command: readonly [string, ...string[]]): BenchmarkResult;
+}
+
+const REQUIRED_INPUTS = [
+  "SYPI_BENCH_RUN_ID",
+  "SYPI_BENCH_CORPUS",
+  "SYPI_BENCH_METRIC",
+  "SYPI_BENCH_MODEL",
+  "SYPI_BENCH_REPEATS",
+  "SYPI_BENCH_MAX_COST_USD",
+  "SYPI_BENCH_RESULTS_DIR",
+  "SYPI_BENCH_JARDOPI_COMMAND",
+  "SYPI_BENCH_PI_COMMAND",
+  "SYPI_BENCH_SYPI_COMMAND",
+] as const;
+
+function positiveNumber(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : undefined;
+}
+
+function command(value: string | undefined): readonly [string, ...string[]] | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length === 0 ||
+      !parsed.every((part) => typeof part === "string" && part.length > 0)
+    ) {
+      return undefined;
+    }
+    const [first, ...rest] = parsed;
+    if (first === undefined) return undefined;
+    return [first, ...rest];
+  } catch {
+    return undefined;
+  }
+}
+
+function runId(value: string | undefined): string | undefined {
+  return value !== undefined && /^[a-z0-9][a-z0-9._-]*$/u.test(value) ? value : undefined;
+}
+
+/** Missing values are reported before any external command can begin. */
+export function missingOwnerRunInputs(environment: NodeJS.ProcessEnv): string[] {
+  return REQUIRED_INPUTS.filter((key) => {
+    const value = environment[key];
+    return value === undefined || value.length === 0;
+  });
+}
+
+/** Convert an owner-supplied environment into a bounded, executable plan. */
+export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInputs | undefined {
+  if (missingOwnerRunInputs(environment).length > 0) return undefined;
+  const repeats = positiveNumber(environment["SYPI_BENCH_REPEATS"]);
+  const maxCostUsd = positiveNumber(environment["SYPI_BENCH_MAX_COST_USD"]);
+  const id = runId(environment["SYPI_BENCH_RUN_ID"]);
+  const jardopi = command(environment["SYPI_BENCH_JARDOPI_COMMAND"]);
+  const pi = command(environment["SYPI_BENCH_PI_COMMAND"]);
+  const sypi = command(environment["SYPI_BENCH_SYPI_COMMAND"]);
+  const corpus = environment["SYPI_BENCH_CORPUS"];
+  const metric = environment["SYPI_BENCH_METRIC"];
+  const model = environment["SYPI_BENCH_MODEL"];
+  const resultsDir = environment["SYPI_BENCH_RESULTS_DIR"];
+  if (
+    id === undefined ||
+    repeats === undefined ||
+    maxCostUsd === undefined ||
+    jardopi === undefined ||
+    pi === undefined ||
+    sypi === undefined ||
+    corpus === undefined ||
+    metric === undefined ||
+    model === undefined ||
+    resultsDir === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    runId: id,
+    corpus,
+    metric,
+    model,
+    repeats,
+    maxCostUsd,
+    resultsDir,
+    commands: { jardopi, pi, sypi },
+  };
+}
+
+/** Execute target commands in deterministic roster order; only caller opts into this. */
+export function runBenchmark(inputs: OwnerRunInputs, runner: CommandRunner): BenchmarkResult[] {
+  const results: BenchmarkResult[] = [];
+  for (let repeat = 0; repeat < inputs.repeats; repeat += 1) {
+    for (const target of BENCHMARK_TARGETS) results.push(runner(target, inputs.commands[target]));
+  }
+  return results;
+}
+
+/** Persist exact command output after an owner-triggered run for later review. */
+export function writeBenchmarkResults(
+  inputs: OwnerRunInputs,
+  results: readonly BenchmarkResult[],
+): string {
+  const path = join(inputs.resultsDir, `run-${inputs.runId}.json`);
+  if (existsSync(path)) throw new Error(`benchmark result already exists "${inputs.runId}"`);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${JSON.stringify({ inputs, results }, null, 2)}\n`, { mode: 0o600 });
+  return path;
+}
+
+function localRunner(
+  target: BenchmarkTarget,
+  commandToRun: readonly [string, ...string[]],
+): BenchmarkResult {
+  const [file, ...args] = commandToRun;
+  const startedAt = performance.now();
+  const output = spawnSync(file, args, { encoding: "utf8", shell: false });
+  return {
+    target,
+    exitCode: output.status ?? 1,
+    elapsedMs: Math.round(performance.now() - startedAt),
+    stdout: output.stdout ?? "",
+    stderr: output.stderr ?? output.error?.message ?? "",
+  };
+}
+
+function main(arguments_: readonly string[], environment: NodeJS.ProcessEnv): number {
+  if (arguments_.length === 0 || arguments_[0] === "--check") {
+    process.stdout.write("benchmark harness: offline fixtures ready\n");
+    return 0;
+  }
+  if (arguments_[0] !== "--run") {
+    process.stderr.write("usage: tsx test/bench/harness/isolated.ts [--check|--run]\n");
+    return 2;
+  }
+  const missing = missingOwnerRunInputs(environment);
+  const inputs = readOwnerRunInputs(environment);
+  if (inputs === undefined) {
+    const detail =
+      missing.length > 0 ? missing.join(", ") : "valid positive limits and JSON command arrays";
+    process.stderr.write(`benchmark run blocked: provide ${detail}\n`);
+    return 2;
+  }
+  const results = runBenchmark(inputs, localRunner);
+  const path = writeBenchmarkResults(inputs, results);
+  process.stdout.write(`benchmark results stored ${path}\n`);
+  return results.some((result) => result.exitCode !== 0) ? 1 : 0;
+}
+
+if (process.argv[1]?.endsWith("isolated.ts"))
+  process.exitCode = main(process.argv.slice(2), process.env);

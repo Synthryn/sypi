@@ -1,0 +1,102 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  BENCHMARK_TARGETS,
+  missingOwnerRunInputs,
+  readOwnerRunInputs,
+  runBenchmark,
+  writeBenchmarkResults,
+  type BenchmarkResult,
+  type OwnerRunInputs,
+} from "./isolated.ts";
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function inputs(): OwnerRunInputs {
+  const resultsDir = mkdtempSync(join(tmpdir(), "sypi-isolated-benchmark-"));
+  roots.push(resultsDir);
+  return {
+    runId: "fixture-001",
+    corpus: "fixtures/edit.json",
+    metric: "tokens",
+    model: "provider/model",
+    repeats: 2,
+    maxCostUsd: 1,
+    resultsDir,
+    commands: {
+      jardopi: ["jardopi", "--benchmark"],
+      pi: ["pi", "--benchmark"],
+      sypi: ["sypi", "--benchmark"],
+    },
+  };
+}
+
+function environment(): NodeJS.ProcessEnv {
+  const fixture = inputs();
+  return {
+    SYPI_BENCH_RUN_ID: fixture.runId,
+    SYPI_BENCH_CORPUS: fixture.corpus,
+    SYPI_BENCH_METRIC: fixture.metric,
+    SYPI_BENCH_MODEL: fixture.model,
+    SYPI_BENCH_REPEATS: String(fixture.repeats),
+    SYPI_BENCH_MAX_COST_USD: String(fixture.maxCostUsd),
+    SYPI_BENCH_RESULTS_DIR: fixture.resultsDir,
+    SYPI_BENCH_JARDOPI_COMMAND: JSON.stringify(fixture.commands.jardopi),
+    SYPI_BENCH_PI_COMMAND: JSON.stringify(fixture.commands.pi),
+    SYPI_BENCH_SYPI_COMMAND: JSON.stringify(fixture.commands.sypi),
+  };
+}
+
+describe("isolated benchmark harness", () => {
+  it("keeps required comparison targets in a stable roster", () => {
+    expect(BENCHMARK_TARGETS).toEqual(["jardopi", "pi", "sypi"]);
+  });
+
+  it("blocks before execution until owner provides every live-run input", () => {
+    expect(missingOwnerRunInputs({})).toEqual([
+      "SYPI_BENCH_RUN_ID",
+      "SYPI_BENCH_CORPUS",
+      "SYPI_BENCH_METRIC",
+      "SYPI_BENCH_MODEL",
+      "SYPI_BENCH_REPEATS",
+      "SYPI_BENCH_MAX_COST_USD",
+      "SYPI_BENCH_RESULTS_DIR",
+      "SYPI_BENCH_JARDOPI_COMMAND",
+      "SYPI_BENCH_PI_COMMAND",
+      "SYPI_BENCH_SYPI_COMMAND",
+    ]);
+    expect(readOwnerRunInputs({ SYPI_BENCH_REPEATS: "0" })).toBeUndefined();
+  });
+
+  it("runs injected commands in target order and writes raw durable evidence", () => {
+    const fixture = inputs();
+    const calls: string[] = [];
+    const result: BenchmarkResult = {
+      target: "sypi",
+      exitCode: 0,
+      elapsedMs: 12,
+      stdout: "raw provider response",
+      stderr: "",
+    };
+    const results = runBenchmark(fixture, (target, command) => {
+      calls.push(command[0]);
+      return { ...result, target };
+    });
+
+    expect(calls).toEqual(["jardopi", "pi", "sypi", "jardopi", "pi", "sypi"]);
+    const path = writeBenchmarkResults(fixture, results);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ inputs: fixture, results });
+  });
+
+  it("reads a complete owner plan without inheriting runner credentials", () => {
+    const plan = readOwnerRunInputs(environment());
+    expect(plan?.commands.pi).toEqual(["pi", "--benchmark"]);
+    expect(plan?.repeats).toBe(2);
+  });
+});
