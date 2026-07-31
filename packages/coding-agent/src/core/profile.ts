@@ -12,7 +12,10 @@ export interface EffectiveProfileOptions {
 	readonly cwd: string;
 	readonly agentDir: string;
 	readonly projectTrusted: boolean;
+	readonly readText?: ProfileTextReader;
 }
+
+export type ProfileTextReader = (path: string) => string;
 
 export interface ProfileState {
 	readonly activeProfile?: string;
@@ -35,9 +38,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readJsonObject(path: string): Record<string, unknown> | undefined {
+const readTextFile: ProfileTextReader = (path) => readFileSync(path, "utf-8");
+
+function readJsonObject(
+	path: string,
+	readText: ProfileTextReader = readTextFile,
+): Record<string, unknown> | undefined {
 	try {
-		const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
+		const parsed: unknown = JSON.parse(readText(path));
 		return isObject(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
@@ -75,15 +83,22 @@ function notifyProfileChanges(agentDir: string): void {
 }
 
 /** Read the global profile-selection state without creating product state. */
-export function readProfileState(agentDir: string): ProfileState {
-	const activeProfile = validProfileName(readJsonObject(join(agentDir, "state.json"))?.["activeProfile"]);
+export function readProfileState(
+	agentDir: string,
+	readText: ProfileTextReader = readTextFile,
+): ProfileState {
+	const activeProfile = validProfileName(
+		readJsonObject(join(agentDir, "state.json"), readText)?.["activeProfile"],
+	);
 	return activeProfile === undefined ? {} : { activeProfile };
 }
 
 function readProjectPin(options: EffectiveProfileOptions): string | undefined {
 	if (!options.projectTrusted) return undefined;
 	try {
-		return validProfileName(readFileSync(join(options.cwd, CONFIG_DIR_NAME, PROFILE_PIN_FILE), "utf-8").trim());
+		return validProfileName(
+			(options.readText ?? readTextFile)(join(options.cwd, CONFIG_DIR_NAME, PROFILE_PIN_FILE)).trim(),
+		);
 	} catch {
 		return undefined;
 	}
@@ -91,7 +106,11 @@ function readProjectPin(options: EffectiveProfileOptions): string | undefined {
 
 /** Resolve the active name; project state is unreachable until trust is explicit. */
 export function resolveProfileName(options: EffectiveProfileOptions): string {
-	return readProjectPin(options) ?? readProfileState(options.agentDir).activeProfile ?? DEFAULT_PROFILE;
+	return (
+		readProjectPin(options) ??
+		readProfileState(options.agentDir, options.readText).activeProfile ??
+		DEFAULT_PROFILE
+	);
 }
 
 /** Subscribe to effective profile changes using the caller's fixed project-trust context. */
@@ -128,8 +147,12 @@ export function setActiveProfile(agentDir: string, name: string): void {
 	notifyProfileChanges(agentDir);
 }
 
-function profileBody(agentDir: string, name: string): Record<string, unknown> {
-	const body = readJsonObject(join(agentDir, "profiles", `${name}.json`)) ?? {};
+function profileBody(
+	agentDir: string,
+	name: string,
+	readText: ProfileTextReader | undefined,
+): Record<string, unknown> {
+	const body = readJsonObject(join(agentDir, "profiles", `${name}.json`), readText) ?? {};
 	const cleaned = { ...body };
 	delete cleaned["$schema"];
 	delete cleaned["name"];
@@ -152,9 +175,12 @@ function mergeProfileBodies(
 /** Read the active global profile and its trusted project layer. */
 export function resolveEffectiveProfile(options: EffectiveProfileOptions): EffectiveProfile {
 	const name = resolveProfileName(options);
-	const global = profileBody(options.agentDir, name);
+	const global = profileBody(options.agentDir, name, options.readText);
 	if (!options.projectTrusted) return { name, body: global };
-	const project = readJsonObject(join(options.cwd, CONFIG_DIR_NAME, PROJECT_PROFILE_FILE));
+	const project = readJsonObject(
+		join(options.cwd, CONFIG_DIR_NAME, PROJECT_PROFILE_FILE),
+		options.readText,
+	);
 	return { name, body: project === undefined ? global : mergeProfileBodies(global, project) };
 }
 

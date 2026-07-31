@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -96,6 +96,37 @@ describe("effective profile state", () => {
 			name: "work",
 			body: { theme: { name: "work", contrast: "high" }, model: "project" },
 		});
+	});
+
+	it("does not read project profile files before trust", () => {
+		setActive("personal");
+		writeProfile("personal", { theme: { name: "day", contrast: "low" }, model: "global" });
+		writeProfile("work", { theme: { name: "work" }, model: "pinned" });
+		pin("work");
+		const projectProfile = join(cwd, ".sypi", "profile.json");
+		writeFileSync(projectProfile, JSON.stringify({ theme: { contrast: "high" }, model: "project" }));
+		const reads: string[] = [];
+		const readText = (path: string): string => {
+			reads.push(path);
+			return readFileSync(path, "utf-8");
+		};
+
+		expect(resolveEffectiveProfile({ ...options(false), readText })).toEqual({
+			name: "personal",
+			body: { theme: { name: "day", contrast: "low" }, model: "global" },
+		});
+		expect(reads.filter((path) => path.startsWith(join(cwd, ".sypi")))).toEqual([]);
+
+		reads.length = 0;
+		expect(resolveEffectiveProfile({ ...options(true), readText })).toEqual({
+			name: "work",
+			body: { theme: { name: "work", contrast: "high" }, model: "project" },
+		});
+		expect(reads).toContain(join(cwd, ".sypi", "profile"));
+		expect(reads).toContain(projectProfile);
+		expect(readFileSync(join(agentDir, "profiles", "work.json"), "utf-8")).toBe(
+			JSON.stringify({ theme: { name: "work" }, model: "pinned" }),
+		);
 	});
 
 	it("rejects unsafe names and never consults legacy project state", () => {
