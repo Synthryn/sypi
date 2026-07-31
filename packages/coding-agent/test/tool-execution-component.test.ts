@@ -179,6 +179,10 @@ describe("ToolExecutionComponent parity", () => {
 	test("reuses the read renderer without changing its rendered output", () => {
 		const args = { path: "README.md" };
 		const result = { content: [{ type: "text" as const, text: "one\ntwo" }], isError: false };
+		const transferredDefinition: ReturnType<typeof createReadToolDefinition> = {
+			...createReadToolDefinition(process.cwd()),
+			...createReadToolRenderer(),
+		};
 		const builtIn = new ToolExecutionComponent(
 			"read",
 			"read-built-in",
@@ -193,7 +197,7 @@ describe("ToolExecutionComponent parity", () => {
 			"read-transferred",
 			args,
 			{},
-			{ ...createBaseToolDefinition("read"), ...createReadToolRenderer() },
+			transferredDefinition,
 			createFakeTui(),
 			process.cwd(),
 		);

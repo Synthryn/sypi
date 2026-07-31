@@ -119,6 +119,7 @@ export {
 export {
 	createWriteTool,
 	createWriteToolDefinition,
+	createWriteToolRenderer,
 	type WriteOperations,
 	type WriteToolInput,
 	type WriteToolOptions,
