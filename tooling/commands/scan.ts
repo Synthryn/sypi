@@ -343,11 +343,23 @@ export function reconcile(registry: Registry, found: Discovered): ScanResult {
       failures.push(`tool ${name}: registered in ${owner} with no entry in ${REGISTRY}`);
     }
   }
-  const declaredDynamic = registry.tools.filter((tool) => tool.dynamic).length;
-  if (found.dynamicTools.length > 0 && declaredDynamic === 0) {
-    warnings.push(
-      `${found.dynamicTools.length} registerTool site(s) name a computed tool and none is declared dynamic`,
-    );
+  const foundDynamicSurfaces = new Set(found.dynamicTools);
+  const declaredDynamicSurfaces = new Set(
+    registry.tools.filter((tool) => tool.dynamic).map((tool) => tool.surface),
+  );
+  for (const surface of foundDynamicSurfaces) {
+    if (!declaredDynamicSurfaces.has(surface)) {
+      failures.push(
+        `${surface}: registerTool names a computed tool but that surface has no dynamic registry entry`,
+      );
+    }
+  }
+  for (const tool of registry.tools.filter((entry) => entry.dynamic)) {
+    if (!foundDynamicSurfaces.has(tool.surface)) {
+      failures.push(
+        `tool ${tool.name}: declared dynamic in ${tool.surface} but that surface has no computed registerTool site`,
+      );
+    }
   }
 
   const counted = registry.commands.filter(
