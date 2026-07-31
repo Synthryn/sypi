@@ -6,6 +6,7 @@ import { type Static, Type } from "typebox";
 import { renderDiff } from "../../modes/interactive/components/diff.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { ToolDefinition } from "../extensions/types.ts";
+import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import {
 	applyEditsToNormalizedContent,
 	computeEditsDiff,
@@ -19,7 +20,11 @@ import {
 	restoreLineEndings,
 	stripBom,
 } from "./edit-diff.ts";
-import { withFileMutationQueue } from "./file-mutation-queue.ts";
+import {
+	applyPatchTransaction,
+	PatchTransactionError,
+	type PatchTransactionFs,
+} from "./patch-transaction.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { renderToolPath, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -89,6 +94,31 @@ const defaultEditOperations: EditOperations = {
 export interface EditToolOptions {
 	/** Custom operations for file editing. Default: local filesystem */
 	operations?: EditOperations;
+	/** Optional project-write authority applied inside the edit transaction */
+	projectWrite?: AuthorizeProjectWriteOptions;
+}
+
+function editAccessError(path: string, error: unknown): Error {
+	const message = error instanceof Error && "code" in error ? `Error code: ${error.code}` : String(error);
+	return new Error(`Could not edit file: ${path}. ${message}.`, { cause: error });
+}
+
+function createEditTransactionFs(operations: EditOperations, path: string): PatchTransactionFs {
+	return {
+		async exists(absolutePath) {
+			try {
+				await operations.access(absolutePath);
+				return true;
+			} catch (error: unknown) {
+				throw editAccessError(path, error);
+			}
+		},
+		read: async (absolutePath) => (await operations.readFile(absolutePath)).toString("utf-8"),
+		write: (absolutePath, content) => operations.writeFile(absolutePath, content),
+		remove: async () => {
+			throw new Error("Edit transaction cannot remove files");
+		},
+	};
 }
 
 function prepareEditArguments(input: unknown): EditToolInput {
@@ -308,57 +338,65 @@ export function createEditToolDefinition(
 		async execute(_toolCallId, input: EditToolInput, signal?: AbortSignal, _onUpdate?, _ctx?) {
 			const { path, edits } = validateEditInput(input);
 			const absolutePath = resolveToCwd(path, cwd);
+			if (signal?.aborted) throw new Error("Operation aborted");
+			try {
+				await ops.access(absolutePath);
+			} catch (error: unknown) {
+				if (signal?.aborted) throw new Error("Operation aborted", { cause: error });
+				throw editAccessError(path, error);
+			}
+			if (signal?.aborted) throw new Error("Operation aborted");
 
-			return withFileMutationQueue(absolutePath, async (canonicalPath) => {
-				// Do not reject from an abort event listener here: that would release the
-				// mutation queue while an in-flight filesystem operation may still finish.
-				// Checking signal.aborted after each await observes the same aborts while
-				// keeping the queue locked until the current operation has settled.
-				const throwIfAborted = (): void => {
-					if (signal?.aborted) throw new Error("Operation aborted");
-				};
-
-				throwIfAborted();
-
-				// Check if file exists.
-				try {
-					await ops.access(canonicalPath);
-				} catch (error: unknown) {
-					throwIfAborted();
-					const errorMessage =
-						error instanceof Error && "code" in error ? `Error code: ${error.code}` : String(error);
-					throw new Error(`Could not edit file: ${path}. ${errorMessage}.`);
-				}
-				throwIfAborted();
-
-				// Read the file.
-				const buffer = await ops.readFile(canonicalPath);
-				const rawContent = buffer.toString("utf-8");
-				throwIfAborted();
-
-				// Strip BOM before matching. The model will not include an invisible BOM in oldText.
-				const { bom, text: content } = stripBom(rawContent);
-				const originalEnding = detectLineEnding(content);
-				const normalizedContent = normalizeToLF(content);
-				const { baseContent, newContent } = applyEditsToNormalizedContent(normalizedContent, edits, path);
-				throwIfAborted();
-
-				const finalContent = bom + restoreLineEndings(newContent, originalEnding);
-				await ops.writeFile(canonicalPath, finalContent);
-				throwIfAborted();
-
-				const diffResult = generateDiffString(baseContent, newContent);
-				const patch = generateUnifiedPatch(path, baseContent, newContent);
-				return {
-					content: [
+			let details: EditToolDetails | undefined;
+			try {
+				await applyPatchTransaction(
+					[
 						{
-							type: "text",
-							text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
+							type: "update",
+							path,
+							update(rawContent) {
+								const { bom, text: content } = stripBom(rawContent);
+								const originalEnding = detectLineEnding(content);
+								const normalizedContent = normalizeToLF(content);
+								const { baseContent, newContent } = applyEditsToNormalizedContent(
+									normalizedContent,
+									edits,
+									path,
+								);
+								const diffResult = generateDiffString(baseContent, newContent);
+								details = {
+									diff: diffResult.diff,
+									patch: generateUnifiedPatch(path, baseContent, newContent),
+									firstChangedLine: diffResult.firstChangedLine,
+								};
+								return bom + restoreLineEndings(newContent, originalEnding);
+							},
 						},
 					],
-					details: { diff: diffResult.diff, patch, firstChangedLine: diffResult.firstChangedLine },
-				};
-			});
+					{
+						cwd,
+						fs: options?.operations ? createEditTransactionFs(ops, path) : undefined,
+						projectWrite: options?.projectWrite,
+						signal,
+					},
+				);
+			} catch (error) {
+				if (error instanceof PatchTransactionError && error.message === "Patch transaction aborted") {
+					throw new Error("Operation aborted", { cause: error });
+				}
+				throw error;
+			}
+			if (!details) throw new Error("Edit transaction completed without details");
+
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
+					},
+				],
+				details,
+			};
 		},
 		renderCall(args, theme, context) {
 			const component = getEditCallRenderComponent(context.state, context.lastComponent);

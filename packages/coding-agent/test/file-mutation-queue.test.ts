@@ -155,6 +155,61 @@ describe("built-in edit and write tools", () => {
 		expect(await readFile(targetPath, "utf8")).toBe("after\n");
 	});
 
+	it("authorizes edit inside the shared transaction before writing", async () => {
+		const dir = await createTempDir();
+		const filePath = join(dir, "denied-edit.txt");
+		await writeFile(filePath, "before\n", "utf8");
+		let authorizationCalls = 0;
+		const editTool = createEditTool(dir, {
+			projectWrite: {
+				authority: {
+					resolveTrust: () => ({ projectRoot: dir, projectTrusted: false }),
+					authorize: () => {
+						authorizationCalls += 1;
+						return { outcome: "reject", reason: "edit denied" };
+					},
+				},
+			},
+		});
+
+		await expect(
+			editTool.execute("edit-denied", {
+				path: filePath,
+				edits: [{ oldText: "before", newText: "after" }],
+			}),
+		).rejects.toThrow("edit denied");
+		expect(authorizationCalls).toBe(1);
+		expect(await readFile(filePath, "utf8")).toBe("before\n");
+	});
+
+	it("rolls back edit when its transaction write fails", async () => {
+		const dir = await createTempDir();
+		const filePath = join(dir, "failed-edit.txt");
+		await writeFile(filePath, "before\n", "utf8");
+		let failWrite = true;
+		const editTool = createEditTool(dir, {
+			operations: {
+				access,
+				readFile,
+				writeFile: async (path, content) => {
+					await writeFile(path, content, "utf8");
+					if (failWrite) {
+						failWrite = false;
+						throw new Error("disk full");
+					}
+				},
+			},
+		});
+
+		await expect(
+			editTool.execute("edit-failed", {
+				path: filePath,
+				edits: [{ oldText: "before", newText: "after" }],
+			}),
+		).rejects.toThrow("disk full");
+		expect(await readFile(filePath, "utf8")).toBe("before\n");
+	});
+
 	it("rejects a dangling symlink before writing through it", async () => {
 		const dir = await createTempDir();
 		const outside = join(dir, "outside");
