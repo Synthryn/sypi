@@ -14,12 +14,12 @@ import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   declarationRefusal,
   editInstallList,
+  entrySource,
   gatedOffInstalls,
   gateNamesFor,
   isInstalled,
   isRemoteSource,
   looksLikeSource,
-  productRoot,
   readIndex,
   readInstallList,
   recordChoice,
@@ -74,6 +74,16 @@ function writeRemoteIndex(): void {
   );
 }
 
+function writeLocalExtension(root: string, name: string): string {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name, pi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+  );
+  return dir;
+}
+
 describe("sypi-ext index", () => {
   beforeEach(() => {
     resetStateCache();
@@ -83,6 +93,19 @@ describe("sypi-ext index", () => {
     createHarness();
     const index = readIndex(process.cwd());
     expect(index.extensions).toEqual([]);
+  });
+
+  it("never resolves a stale bundled entry against this checkout", () => {
+    expect(() =>
+      entrySource({
+        name: "legacy",
+        extension: "sypi-legacy",
+        summary: "legacy checkout entry",
+        extensionApi: ">=0.1",
+        source: { kind: "bundled", path: "extensions/sypi-legacy" },
+        requirements: [],
+      }),
+    ).toThrow("checkout-relative source");
   });
 
   it("seeds no checkout-relative entry and leaves a user's edits alone", () => {
@@ -380,12 +403,8 @@ describe("sypi-ext command", () => {
     const h = createHarness();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    const targets = [
-      "mysql",
-      "notify",
-      "npm:sypi-mysql@0.1.0",
-      join(productRoot(), "extensions/sypi-notify"),
-    ];
+    const localNotify = writeLocalExtension(h.cwd, "sypi-notify");
+    const targets = ["mysql", "notify", "npm:sypi-mysql@0.1.0", localNotify];
     for (const target of targets) {
       const { reloads } = await runExt(h, `install ${target}`);
       expect(reloads).toBe(0);
@@ -581,10 +600,9 @@ describe("sypi-ext gate bookkeeping", () => {
   });
 
   it("names the gate entries a source contributes", () => {
-    createHarness();
-    expect(gateNamesFor(join(productRoot(), "extensions/sypi-swagger"), process.cwd())).toEqual([
-      "sypi-swagger",
-    ]);
+    const h = createHarness();
+    const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
+    expect(gateNamesFor(localSwagger, h.cwd)).toEqual(["sypi-swagger"]);
     expect(gateNamesFor("git:github.com/user/repo", process.cwd())).toEqual([]);
   });
 
@@ -659,10 +677,8 @@ describe("sypi-ext startup warning", () => {
 
   it("names an install a whitelist is hiding, and explains why", () => {
     const h = createHarness();
-    writeFileSync(
-      settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
-    );
+    const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
+    writeFileSync(settingsPath(), JSON.stringify({ packages: [localSwagger] }));
     withGate({ enabled: ["sypi-profile"] });
     expect(gatedOffInstalls(h.cwd).names).toEqual(["sypi-swagger"]);
     const warning = gateWarning(h.cwd);
@@ -672,30 +688,24 @@ describe("sypi-ext startup warning", () => {
 
   it("explains a blacklist differently, since the user named the thing", () => {
     const h = createHarness();
-    writeFileSync(
-      settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
-    );
+    const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
+    writeFileSync(settingsPath(), JSON.stringify({ packages: [localSwagger] }));
     withGate({ disabled: ["sypi-swagger"] });
     expect(gateWarning(h.cwd)).toContain("this profile disables them");
   });
 
   it("stays silent when every install is running", () => {
     const h = createHarness();
-    writeFileSync(
-      settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
-    );
+    const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
+    writeFileSync(settingsPath(), JSON.stringify({ packages: [localSwagger] }));
     withGate({ enabled: ["sypi-swagger"] });
     expect(gateWarning(h.cwd)).toBeUndefined();
   });
 
   it("warns on session start, not only on demand", async () => {
     const h = createHarness();
-    writeFileSync(
-      settingsPath(),
-      JSON.stringify({ packages: [join(productRoot(), "extensions/sypi-swagger")] }),
-    );
+    const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
+    writeFileSync(settingsPath(), JSON.stringify({ packages: [localSwagger] }));
     withGate({ enabled: ["sypi-profile"] });
     await h.load(registerExt);
     await h.emit("session_start", {});

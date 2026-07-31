@@ -70,11 +70,6 @@ const DOMAIN = "ext";
 const UNSHIPPED_NAMES = new Set(["mysql", "notify", "sypi-mysql", "sypi-notify"]);
 const UNSHIPPED_PACKAGES = new Set(["sypi-mysql", "sypi-notify"]);
 
-/** This repository's root — the anchor a bundled index entry resolves against. */
-export function productRoot(): string {
-  return fileURLToPath(new URL("../..", import.meta.url));
-}
-
 function isUnavailableEntry(entry: IndexEntry): boolean {
   // A bundled source only works from this checkout. A released install has no
   // such tree, so it must never become an offered or persisted optional.
@@ -131,9 +126,10 @@ export function readIndex(cwd: string): ExtensionIndex {
 
 /** The package-layer source string an index entry installs as. */
 export function entrySource(entry: IndexEntry): string {
-  return entry.source.kind === "bundled"
-    ? join(productRoot(), entry.source.path)
-    : entry.source.spec;
+  if (entry.source.kind === "bundled") {
+    throw new Error(`ext ${entry.name} has a checkout-relative source and is not installable`);
+  }
+  return entry.source.spec;
 }
 
 /** Is this source fetched rather than read from disk where it already sits? */
