@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const EXTENSIONS_PACKAGE = join(ROOT, "extensions");
 
 interface Run {
   readonly status: number | null;
@@ -52,18 +53,19 @@ function runDevInstall(args: readonly string[], options: { host?: boolean } = {}
 }
 
 describe("dev:install", () => {
-  it("installs this working tree, by path", () => {
+  it("installs this working tree's extensions package, by path", () => {
     const run = runDevInstall([]);
     expect(run.status, run.stderr).toBe(0);
     expect(run.argv?.[0]).toBe("install");
-    expect(run.argv?.[1]).toBe(ROOT);
-    expect(run.stdout).toContain(ROOT);
+    expect(run.argv?.[1]).toBe(EXTENSIONS_PACKAGE);
+    expect(run.stdout).toContain(EXTENSIONS_PACKAGE);
   });
 
   it("removes the same path on --remove", () => {
     const run = runDevInstall(["--remove"]);
     expect(run.status, run.stderr).toBe(0);
-    expect(run.argv).toEqual(["remove", ROOT]);
+    expect(run.argv).toEqual(["remove", EXTENSIONS_PACKAGE]);
+    expect(run.stdout).toContain(EXTENSIONS_PACKAGE);
   });
 
   it("names the remedy when no harness is installed", () => {
