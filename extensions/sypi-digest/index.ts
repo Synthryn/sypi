@@ -1,6 +1,6 @@
 /**
  * sypi-digest — on `session_start`, recap the commits that landed since the
- * last session on THIS box. The marker is per-machine because `~/.pi` isn't
+ * last session on THIS box. The marker is per-machine because product state isn't
  * synced. The digest is plain `git log` output — zero model tokens, no tool
  * on the model surface.
  */
@@ -11,7 +11,7 @@ import { projectDir } from "../../core/paths.ts";
 import { readJsonState, writeJsonState } from "../../core/state.ts";
 import { DEFAULT_DIGEST_CONFIG, type DigestConfig, readDigestConfig } from "./config.ts";
 
-/** The last-seen marker for one project on this box, under `~/.pi`. */
+/** The last-seen marker for one project on this box, under product state. */
 const DIGEST_STATE_SCHEMA = Type.Object({
   /** Full HEAD sha as of the end of the previous session on this box. */
   lastCommit: Type.String(),
@@ -25,7 +25,7 @@ export interface DigestCommit {
   subject: string;
 }
 
-/** Per-project marker path: `~/.pi/agent/sypi/digest/<slug>/state.json`. */
+/** Per-project marker path: `<state>/digest/<slug>/state.json`. */
 export function digestStatePath(cwd: string): string {
   return join(projectDir("digest", cwd), "state.json");
 }

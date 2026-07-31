@@ -2,7 +2,7 @@
  * sypi-plumber/store — the loaded table, cached out of context.
  *
  * op:'load' normalizes a blob once and persists it to
- * `~/.pi/agent/sypi/plumber/current.json` (never the repo); op:'query' and
+ * product-state `plumber/current.json` (never the repo); op:'query' and
  * op:'schema' read it back. One current table at a time — this tool exists to
  * dissect a single huge response, not to run a warehouse — so a fresh load
  * simply replaces it. A corrupt/absent file is "nothing loaded", not a crash.

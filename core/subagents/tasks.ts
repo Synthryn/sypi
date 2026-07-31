@@ -6,7 +6,7 @@
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
  * reads and writes it DIRECTLY through core paths — never a cross-extension
  * import. Source detection mirrors sypi-tasks/store.ts (`.ordna/config.yaml`
- * → bare `tasks/` → native `~/.pi/agent/sypi/tasks/<slug>/`) so both see the
+ * → bare `tasks/` → product per-project store) so both see the
  * same board, but the two share no code. Everything here is deterministic and
  * zero-LLM.
  */
@@ -166,7 +166,7 @@ function findBareTasksRoot(startDir: string): string | undefined {
 /**
  * Resolve the task board for `cwd`, in the same order sypi-tasks does:
  * `.ordna/config.yaml`, else a bare `tasks/`, else the native per-repo store
- * under `~/.pi`. Never throws — an empty native store is a valid first run.
+ * under product state. Never throws — an empty native store is a valid first run.
  */
 export function resolveTaskSource(cwd: string): TaskSource {
   const ordnaRoot = findOrdnaRoot(cwd);

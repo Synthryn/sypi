@@ -8,7 +8,7 @@
  * Dynamic client registration is the only way this extension authenticates:
  * nothing here reads a client id or secret the user had to obtain.
  *
- * All state lives under `~/.pi/agent/sypi/atlassian/`. Every network call
+ * All state lives under product-state `atlassian/`. Every network call
  * goes through an injected `fetch`, so tests run fully offline.
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

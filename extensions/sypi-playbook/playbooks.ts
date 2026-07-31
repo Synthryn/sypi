@@ -5,7 +5,7 @@
  * A playbook is a small static snippet of task-specific guidance plus a
  * deterministic trigger (path globs and/or keyword substrings) — content,
  * not agent state. Users author their own as JSON files under
- * `~/.pi/agent/sypi/playbooks/`, merged over the seed set (a user id
+ * product-state `playbooks/`, merged over the seed set (a user id
  * shadows a seed of the same id). The seed set draws from documented agent
  * failure modes: the confident-green-lie, runtime/package-manager mixing,
  * destructive-schema clobbers, git history rewrites, and secret leakage.

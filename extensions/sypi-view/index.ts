@@ -36,7 +36,6 @@ const IGNORED_DIRS = new Set([
   "build",
   "out",
   "coverage",
-  ".pi",
   ".next",
   "vendor",
 ]);

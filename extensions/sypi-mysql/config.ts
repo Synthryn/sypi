@@ -1,6 +1,6 @@
 /**
  * sypi-mysql/config — connection registry and prod table allowlist,
- * at `~/.pi/agent/sypi/mysql.json`. Passwords never live here, only in the
+ * at product-state `mysql.json`. Passwords never live here, only in the
  * credential store. An invalid config refuses everything, never a permissive default.
  */
 import { readFileSync, writeFileSync } from "node:fs";

@@ -289,7 +289,7 @@ export function repoAgentsDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "agents");
 }
 
-/** Pi-native `~/.pi/agent/agents/` — retired in favor of `rosterDir()`. Kept
+/** Retired user-agent location, kept
  *  only so callers/tests can assert it's no longer part of the load path. */
 export function userAgentsDir(): string {
   return join(agentDir(), "agents");

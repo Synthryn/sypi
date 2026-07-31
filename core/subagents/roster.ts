@@ -4,7 +4,7 @@
  *
  * Two presets ship: `personal` (default; roster table, OpenRouter-last) and
  * `work` (OpenRouter DeepSeek v4 Flash, v4 Pro for hard-tier roles). All of it
- * is editable config persisted in `~/.pi/agent/sypi/subagents.json`.
+ * is editable config persisted under product state.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
