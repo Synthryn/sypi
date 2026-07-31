@@ -2961,8 +2961,7 @@ export class InteractiveMode {
 						this.showStatus("Auto-compaction cancelled");
 					}
 				} else if (event.result) {
-					this.chatContainer.clear();
-					this.rebuildChatFromMessages();
+					// Keep rendered transcript intact; compaction only replaces model context.
 					this.addMessageToChat(
 						createCompactionSummaryMessage(
 							event.result.summary,
