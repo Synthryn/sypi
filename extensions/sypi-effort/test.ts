@@ -1,7 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
+import { sypiHome } from "../../core/paths.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import effortExtension, {
@@ -59,10 +60,8 @@ async function loadEffort(h: Harness, current = "off"): Promise<Probe> {
 }
 
 /** Write a legacy sypi-models `models.json` into the harness's temp home. */
-function writeModelsJson(h: Harness, value: unknown): void {
-  const dir = join(h.home, "sypi");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "models.json"), `${JSON.stringify(value, null, 2)}\n`);
+function writeModelsJson(value: unknown): void {
+  writeFileSync(join(sypiHome(), "models.json"), `${JSON.stringify(value, null, 2)}\n`);
 }
 
 /** Read the getArgumentCompletions the extension registered (untyped on the harness). */
@@ -187,8 +186,8 @@ describe("sypi-effort", () => {
   });
 
   it("migrates per-profile effort from legacy models.json, once and non-destructively", () => {
-    const h = createHarness();
-    writeModelsJson(h, {
+    createHarness();
+    writeModelsJson({
       work: { effort: "xhigh", favorites: [], allow: {} },
       personal: { favorites: [], allow: {} },
       broken: { effort: "nonsense" },
@@ -208,7 +207,7 @@ describe("sypi-effort", () => {
 
   it("runs the migration on first load", async () => {
     const h = createHarness();
-    writeModelsJson(h, { work: { effort: "medium", favorites: [], allow: {} } });
+    writeModelsJson({ work: { effort: "medium", favorites: [], allow: {} } });
 
     await loadEffort(h);
 
