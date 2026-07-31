@@ -4100,7 +4100,7 @@ export class InteractiveMode {
 						this.showStatus(`HTTP idle timeout: ${formatHttpIdleTimeoutMs(timeoutMs)}`);
 					},
 					onThinkingLevelChange: (level) => {
-						this.session.setThinkingLevel(level);
+						this.session.setPreferredThinkingLevel(level);
 						this.footer.invalidate();
 						this.updateEditorBorderColor();
 					},

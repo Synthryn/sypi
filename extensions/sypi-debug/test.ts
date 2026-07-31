@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { profilePath, resetExtConfigWarnings } from "../../core/profile.ts";
+import { profilePath, resetExtConfigWarnings, writeProfile } from "../../core/profile.ts";
+import { writeRuleset } from "../../core/perm-client.ts";
 import { createHarness } from "../../test/harness.ts";
+import { registerPermissions } from "../sypi-permissions/index.ts";
 import { type DapMessage, encodeMessage, MessageBuffer } from "./rpc.ts";
 import { DapClient, interpolateLogMessage, type Transport } from "./client.ts";
 import extension, {
@@ -367,6 +369,36 @@ function fakeBackend(): DebugBackend {
 }
 
 describe("debug tool", () => {
+  it("does not create the optional adapter while only queueing a breakpoint", async () => {
+    const adapter = scriptedAdapter({});
+    let connections = 0;
+    const session = new DebugSession("/proj", () => {
+      connections += 1;
+      return adapter.transport;
+    });
+
+    await expect(session.setBreakpoint("/proj/a.js", 3)).resolves.toMatchObject({ pending: true });
+    expect(connections).toBe(0);
+    session.dispose();
+  });
+
+  it("leaves launch behind the host permission gate", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    writeProfile({ name: "personal", permissions: "debug-denied" });
+    writeRuleset("debug-denied", [{ action: "deny", tool: "debug" }]);
+    registerPermissions(h.pi);
+    registerDebug(h.pi, () => fakeBackend());
+
+    const blocked = await h.runToolCall({
+      toolName: "debug",
+      toolCallId: "debug-launch",
+      input: { op: "launch", program: "a.js" },
+    });
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toContain("approval policy");
+  });
+
   it("dispatches ops through the backend", async () => {
     const h = createHarness();
     registerDebug(h.pi, () => fakeBackend());

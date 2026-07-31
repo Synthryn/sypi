@@ -232,8 +232,7 @@ function toLines(chunks: string[]): string[] {
  * transport is injectable so the session is tested against a scripted adapter.
  */
 export class DebugSession implements DebugBackend {
-  private readonly client: DapClient;
-  private readonly transport: Transport;
+  private client: DapClient | undefined;
   private readonly breakpoints = new Map<string, SourceBreakpoint[]>();
   private readonly settleWaiters: Array<() => void> = [];
   private readonly initializedWaiters: Array<() => void> = [];
@@ -248,35 +247,42 @@ export class DebugSession implements DebugBackend {
 
   constructor(
     private readonly root: string,
-    connect?: (root: string) => Transport,
-    warn?: (message: string) => void,
-  ) {
-    this.transport = (connect ?? ((r) => spawnTransport(resolveAdapter(r, warn), r)))(root);
-    this.client = new DapClient(this.transport);
-    this.client.on("initialized", () => {
+    private readonly connect: (root: string) => Transport = (r) =>
+      spawnTransport(resolveAdapter(r), r),
+  ) {}
+
+  /** Create the optional adapter connection only when a run actually starts. */
+  private connectedClient(): DapClient {
+    if (this.client !== undefined) return this.client;
+    if (this.disposed) throw new Error("debug session has ended");
+    const transport = this.connect(this.root);
+    const client = new DapClient(transport);
+    client.on("initialized", () => {
       this.initializedFired = true;
       const waiters = [...this.initializedWaiters];
       this.initializedWaiters.length = 0;
       for (const waiter of waiters) waiter();
     });
-    this.client.on("output", (body) => {
+    client.on("output", (body) => {
       const event = body as OutputEvent | null;
       if (event !== null && typeof event.output === "string") this.outputChunks.push(event.output);
     });
-    this.client.on("stopped", (body) => {
+    client.on("stopped", (body) => {
       const event = body as StoppedEvent | null;
       this.stoppedThreadId = event?.threadId;
       this.lastStopReason = event?.reason ?? "stopped";
       this.fireSettle();
     });
-    this.client.on("terminated", () => {
+    client.on("terminated", () => {
       this.markTerminated();
     });
-    this.client.on("exited", (body) => {
+    client.on("exited", (body) => {
       const event = body as ExitedEvent | null;
       if (event !== null && typeof event.exitCode === "number") this.exitCode = event.exitCode;
       this.markTerminated();
     });
+    this.client = client;
+    return client;
   }
 
   private markTerminated(): void {
@@ -327,7 +333,7 @@ export class DebugSession implements DebugBackend {
   }
 
   private async sendBreakpoints(file: string, bps: SourceBreakpoint[]): Promise<Breakpoint[]> {
-    const body = await this.client.request<SetBreakpointsBody | null>("setBreakpoints", {
+    const body = await this.connectedClient().request<SetBreakpointsBody | null>("setBreakpoints", {
       source: { path: file },
       breakpoints: bps.map((bp) => ({
         line: bp.line,
@@ -340,8 +346,9 @@ export class DebugSession implements DebugBackend {
 
   private async configure(): Promise<void> {
     for (const [file, bps] of this.breakpoints) await this.sendBreakpoints(file, bps);
-    if (this.client.supports("supportsConfigurationDoneRequest")) {
-      await this.client.request("configurationDone", {});
+    const client = this.connectedClient();
+    if (client.supports("supportsConfigurationDoneRequest")) {
+      await client.request("configurationDone", {});
     }
   }
 
@@ -356,8 +363,9 @@ export class DebugSession implements DebugBackend {
   ): Promise<StopInfo> {
     if (this.launched) throw new Error("a debug session is already active; terminate it first");
     try {
+      const client = this.connectedClient();
       const caps = await this.withDeadline(
-        this.client.request<Record<string, unknown> | null>("initialize", {
+        client.request<Record<string, unknown> | null>("initialize", {
           clientID: "sypi",
           clientName: "sypi-debug",
           adapterID: "pwa-node",
@@ -370,9 +378,9 @@ export class DebugSession implements DebugBackend {
         HANDSHAKE_MS,
         "initialize",
       );
-      this.client.setCapabilities(caps ?? {});
+      client.setCapabilities(caps ?? {});
       const settled = this.nextSettle();
-      const requestDone = this.client.request(request, args);
+      const requestDone = client.request(request, args);
       // If configuration throws we still consume the launch promise's outcome so a
       // late rejection can't surface as an unhandled rejection.
       void requestDone.catch(() => {});
@@ -450,7 +458,7 @@ export class DebugSession implements DebugBackend {
     if (threadId === undefined) throw new Error("program is not stopped; nothing to step");
     const settled = this.nextSettle();
     this.stoppedThreadId = undefined;
-    await this.client.request(STEP_COMMAND[granularity], { threadId });
+    await this.connectedClient().request(STEP_COMMAND[granularity], { threadId });
     await settled;
     return this.snapshot();
   }
@@ -459,7 +467,7 @@ export class DebugSession implements DebugBackend {
     if (this.terminated) throw new Error("debug session has ended");
     const threadId = this.stoppedThreadId;
     if (threadId === undefined) throw new Error("program is not stopped");
-    const body = await this.client.request<StackTraceBody | null>("stackTrace", {
+    const body = await this.connectedClient().request<StackTraceBody | null>("stackTrace", {
       threadId,
       startFrame: 0,
       levels: 20,
@@ -471,14 +479,16 @@ export class DebugSession implements DebugBackend {
 
   async inspect(frameIndex: number): Promise<Scope[]> {
     const frame = await this.frameAt(frameIndex);
-    const body = await this.client.request<ScopesBody | null>("scopes", { frameId: frame.id });
+    const body = await this.connectedClient().request<ScopesBody | null>("scopes", {
+      frameId: frame.id,
+    });
     const out: Scope[] = [];
     for (const scope of body?.scopes ?? []) {
       if (scope.expensive === true) {
         out.push({ name: scope.name, expensive: true, variables: [] });
         continue;
       }
-      const vars = await this.client.request<VariablesBody | null>("variables", {
+      const vars = await this.connectedClient().request<VariablesBody | null>("variables", {
         variablesReference: scope.variablesReference,
       });
       out.push({
@@ -496,7 +506,7 @@ export class DebugSession implements DebugBackend {
 
   async evaluate(expression: string, frameIndex: number): Promise<string> {
     const frame = await this.frameAt(frameIndex);
-    const body = await this.client.request<EvaluateBody | null>("evaluate", {
+    const body = await this.connectedClient().request<EvaluateBody | null>("evaluate", {
       expression,
       frameId: frame.id,
       context: "repl",
@@ -507,7 +517,7 @@ export class DebugSession implements DebugBackend {
   async terminate(): Promise<string[]> {
     if (this.launched && !this.terminated && !this.disposed) {
       try {
-        await this.client.request("disconnect", { terminateDebuggee: true });
+        await this.connectedClient().request("disconnect", { terminateDebuggee: true });
       } catch {
         // adapter may already be gone; fall through to the hard dispose below.
       }
@@ -562,7 +572,7 @@ export class DebugSession implements DebugBackend {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.client.dispose();
+    this.client?.dispose();
   }
 }
 
@@ -807,5 +817,11 @@ export function registerDebug(
 }
 
 export default function (pi: ExtensionAPI): void {
-  registerDebug(pi, (root, warn) => new DebugSession(root, undefined, warn));
+  registerDebug(
+    pi,
+    (root, warn) =>
+      new DebugSession(root, (adapterRoot) =>
+        spawnTransport(resolveAdapter(adapterRoot, warn), adapterRoot),
+      ),
+  );
 }
