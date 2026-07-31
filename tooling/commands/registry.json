@@ -94,7 +94,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "Naming a session is how a person finds it again later; the value is theirs and nothing else sets it."
+      "why": "Sets a memorable session name so a person can find it again later or replace an automatic name."
     },
     {
       "name": "session",
@@ -336,7 +336,7 @@
         "b3": true,
         "b4": true
       },
-      "why": "What is eating context is the number this whole project optimizes for; it opens a board and the model never asks."
+      "why": "Opens a detailed context-usage board so a person can see what is consuming the active model's budget."
     },
     {
       "name": "context",
