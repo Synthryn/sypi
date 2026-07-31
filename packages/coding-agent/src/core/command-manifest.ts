@@ -51,8 +51,8 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		description: "List available models",
 		cli: {
 			path: ["models"],
-			usage: "models [search]",
-			outputModes: ["text"],
+			usage: "models [search] [--provider <provider>] [--mode text|json]",
+			outputModes: ["text", "json"],
 			dispatch: { kind: "legacy", prefix: ["--list-models"] },
 		},
 	},
@@ -61,8 +61,8 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		description: "List available models",
 		cli: {
 			path: ["models", "list"],
-			usage: "models list [search]",
-			outputModes: ["text"],
+			usage: "models list [search] [--provider <provider>] [--mode text|json]",
+			outputModes: ["text", "json"],
 			dispatch: { kind: "legacy", prefix: ["--list-models"] },
 		},
 	},
@@ -82,7 +82,8 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		cli: {
 			path: ["auth"],
 			usage: "auth <command>",
-			outputModes: ["text"],
+			outputModes: ["text", "json"],
+			dispatch: { kind: "passthrough" },
 		},
 	},
 	{
@@ -109,11 +110,33 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	{
 		id: "auth.login",
 		description: "Configure provider authentication",
+		cli: {
+			path: ["auth", "login"],
+			usage: "auth login <provider> --api-key <key> [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "passthrough" },
+		},
 		slash: { name: "login", argumentHint: "<provider>" },
+	},
+	{
+		id: "auth.list",
+		description: "List stored provider authentication",
+		cli: {
+			path: ["auth", "list"],
+			usage: "auth list [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "passthrough" },
+		},
 	},
 	{
 		id: "auth.logout",
 		description: "Remove provider authentication",
+		cli: {
+			path: ["auth", "logout"],
+			usage: "auth logout <provider> [--mode text|json]",
+			outputModes: ["text", "json"],
+			dispatch: { kind: "passthrough" },
+		},
 		slash: { name: "logout" },
 	},
 	{

@@ -11,6 +11,7 @@ import { ReadStream as TtyReadStream } from "node:tty";
 import { type ImageContent, modelsAreEqual } from "@synthryn/sypi-ai";
 import chalk from "chalk";
 import { type Args, type Mode, parseArgs, printHelp } from "./cli/args.ts";
+import { runAuthCommand } from "./cli/auth.ts";
 import {
 	type CredentialPrintCommand,
 	CredentialPrintError,
@@ -189,7 +190,7 @@ function toPrintOutputMode(appMode: AppMode): Exclude<Mode, "rpc"> {
 }
 
 function isPlainRuntimeMetadataCommand(parsed: Args): boolean {
-	return !parsed.print && parsed.mode === undefined && (parsed.help === true || parsed.listModels !== undefined);
+	return !parsed.print && (parsed.help === true || parsed.listModels !== undefined);
 }
 
 function isStandaloneMetadataCommand(parsed: Args): boolean {
@@ -651,6 +652,10 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		return;
 	}
 
+	if (await runAuthCommand(args)) {
+		return;
+	}
+
 	if (await runCredentialPrintCommand(args)) {
 		return;
 	}
@@ -946,7 +951,11 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 
 	if (parsed.listModels !== undefined) {
 		const searchPattern = typeof parsed.listModels === "string" ? parsed.listModels : undefined;
-		await listModels(modelRuntime, searchPattern);
+		await listModels(modelRuntime, {
+			provider: parsed.provider,
+			searchPattern,
+			output: parsed.mode === "json" ? "json" : "text",
+		});
 		process.exit(0);
 	}
 

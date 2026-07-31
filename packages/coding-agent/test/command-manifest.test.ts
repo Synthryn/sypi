@@ -30,16 +30,18 @@ describe("command manifest", () => {
 			  "command": {
 			    "path": "models",
 			    "description": "List available models",
-			    "usage": "sypi models [search]",
+			    "usage": "sypi models [search] [--provider <provider>] [--mode text|json]",
 			    "outputModes": [
-			      "text"
+			      "text",
+			      "json"
 			    ],
 			    "subcommands": [
 			      {
 			        "name": "list",
 			        "description": "List available models",
 			        "outputModes": [
-			          "text"
+			          "text",
+			          "json"
 			        ]
 			      }
 			    ]
@@ -71,18 +73,21 @@ describe("command manifest", () => {
 			    "models",
 			    [
 			      "text",
+			      "json",
 			    ],
 			  ],
 			  [
 			    "models list",
 			    [
 			      "text",
+			      "json",
 			    ],
 			  ],
 			  [
 			    "auth",
 			    [
 			      "text",
+			      "json",
 			    ],
 			  ],
 			  [
@@ -95,6 +100,27 @@ describe("command manifest", () => {
 			    "auth print-bearer-token",
 			    [
 			      "text",
+			    ],
+			  ],
+			  [
+			    "auth login",
+			    [
+			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "auth list",
+			    [
+			      "text",
+			      "json",
+			    ],
+			  ],
+			  [
+			    "auth logout",
+			    [
+			      "text",
+			      "json",
 			    ],
 			  ],
 			  [

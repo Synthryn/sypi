@@ -26,15 +26,55 @@ function formatTokenCount(count: number): string {
 /**
  * List available models, optionally filtered by search pattern
  */
-export async function listModels(modelRuntime: ModelRuntime, searchPattern?: string): Promise<void> {
+export interface ListModelsOptions {
+	provider?: string;
+	searchPattern?: string;
+	output?: "text" | "json";
+}
+
+type ModelJson = {
+	provider: string;
+	id: string;
+	name: string;
+	api: string;
+	reasoning: boolean;
+	input: readonly ("text" | "image")[];
+	contextWindow: number;
+	maxTokens: number;
+};
+
+function stableCompare(left: string, right: string): number {
+	return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function toModelJson(model: Model<Api>): ModelJson {
+	return {
+		provider: model.provider,
+		id: model.id,
+		name: model.name,
+		api: model.api,
+		reasoning: model.reasoning,
+		input: [...model.input],
+		contextWindow: model.contextWindow,
+		maxTokens: model.maxTokens,
+	};
+}
+
+/** List available models with optional provider/search filtering and stable JSON output. */
+export async function listModels(modelRuntime: ModelRuntime, options: ListModelsOptions = {}): Promise<void> {
+	const { provider, searchPattern, output = "text" } = options;
 	const loadError = modelRuntime.getError();
 	if (loadError) {
 		console.error(chalk.yellow(`Warning: errors loading models.json:\n${loadError}`));
 	}
 
-	const models = [...(await modelRuntime.getAvailable())];
+	const models = [...(await modelRuntime.getAvailable(provider))];
 
 	if (models.length === 0) {
+		if (output === "json") {
+			process.stdout.write(`${JSON.stringify({ schemaVersion: 1, models: [] })}\n`);
+			return;
+		}
 		console.log(formatNoModelsAvailableMessage());
 		return;
 	}
@@ -52,10 +92,15 @@ export async function listModels(modelRuntime: ModelRuntime, searchPattern?: str
 
 	// Sort by provider, then by model id
 	filteredModels.sort((a, b) => {
-		const providerCmp = a.provider.localeCompare(b.provider);
+		const providerCmp = stableCompare(a.provider, b.provider);
 		if (providerCmp !== 0) return providerCmp;
-		return a.id.localeCompare(b.id);
+		return stableCompare(a.id, b.id);
 	});
+
+	if (output === "json") {
+		process.stdout.write(`${JSON.stringify({ schemaVersion: 1, models: filteredModels.map(toModelJson) })}\n`);
+		return;
+	}
 
 	// Calculate column widths
 	const rows = filteredModels.map((m) => ({
