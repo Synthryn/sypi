@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
 const fileMutationQueues = new Map<string, Promise<void>>();
@@ -22,6 +22,13 @@ export async function canonicalizeMutationPath(filePath: string): Promise<string
 			return resolve(await realpath(candidate), ...missingSegments.reverse());
 		} catch (error) {
 			if (!isMissingPathError(error)) throw error;
+			try {
+				if ((await lstat(candidate)).isSymbolicLink()) {
+					throw new Error(`Mutation target symlink cannot be resolved: ${candidate}`);
+				}
+			} catch (lstatError) {
+				if (!isMissingPathError(lstatError)) throw lstatError;
+			}
 			const parent = dirname(candidate);
 			if (parent === candidate) return resolvedPath;
 			missingSegments.push(basename(candidate));

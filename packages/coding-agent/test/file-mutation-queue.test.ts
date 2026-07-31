@@ -155,6 +155,19 @@ describe("built-in edit and write tools", () => {
 		expect(await readFile(targetPath, "utf8")).toBe("after\n");
 	});
 
+	it("rejects a dangling symlink before writing through it", async () => {
+		const dir = await createTempDir();
+		const outside = join(dir, "outside");
+		const aliasPath = join(dir, "alias.txt");
+		await symlink(join(outside, "created.txt"), aliasPath);
+		const writeTool = createWriteTool(dir);
+
+		await expect(writeTool.execute("write-dangling-symlink", { path: aliasPath, content: "escape" })).rejects.toThrow(
+			"Mutation target symlink cannot be resolved",
+		);
+		await expect(readFile(join(outside, "created.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
 	it("shares the queue between edit and write", async () => {
 		const dir = await createTempDir();
 		const filePath = join(dir, "mixed.txt");

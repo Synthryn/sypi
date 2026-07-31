@@ -283,6 +283,24 @@ describe("AgentHarness tools", () => {
 			expect(getOrThrow(await env.readTextFile("actual/new.txt"))).toBe("hello");
 		});
 
+		it("rejects a dangling symlink before writing through it", async () => {
+			const env = new NodeExecutionEnv({ cwd: createTempDir() });
+			const context = { env };
+			getOrThrow(await env.createDir("outside"));
+			await symlink("outside/missing", `${env.cwd}/link.txt`);
+
+			await expect(
+				createWriteTool().execute(
+					"write-dangling-symlink",
+					{ path: "link.txt", content: "escape" },
+					undefined,
+					undefined,
+					context,
+				),
+			).rejects.toThrow("Mutation target symlink cannot be resolved");
+			expect(getOrThrow(await env.exists("outside/missing"))).toBe(false);
+		});
+
 		it("keeps the mutation queue locked until an aborted write settles", async () => {
 			const env = new BlockingWriteExecutionEnv({ cwd: createTempDir() });
 			const tool = createWriteTool();

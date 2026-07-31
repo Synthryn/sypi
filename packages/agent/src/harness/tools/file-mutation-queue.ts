@@ -27,6 +27,13 @@ async function getMutationQueueKey(env: ExecutionEnv, path: string): Promise<str
 		if (canonicalPath.ok) return resolve(canonicalPath.value, ...missingSegments.reverse());
 		if (canonicalPath.error.code === "not_supported") return absolutePath;
 		if (canonicalPath.error.code !== "not_found") throw canonicalPath.error;
+		const info = await env.fileInfo(candidate);
+		if (info.ok && info.value.kind === "symlink") {
+			throw new Error(`Mutation target symlink cannot be resolved: ${candidate}`);
+		}
+		if (!info.ok && info.error.code !== "not_found" && info.error.code !== "not_supported") {
+			throw info.error;
+		}
 		const parent = dirname(candidate);
 		if (parent === candidate) return absolutePath;
 		missingSegments.push(basename(candidate));
