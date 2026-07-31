@@ -1,4 +1,13 @@
-import type { KeybindingsManager, OverlayHandle, TUI } from "@synthryn/sypi-tui";
+import type {
+	CancelClaim,
+	KeybindingsManager,
+	OverlayHandle,
+	PointerIntent,
+	RenderedRegion,
+	RenderContext,
+	TuiInputLayer,
+	TUI,
+} from "@synthryn/sypi-tui";
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -212,8 +221,16 @@ describe("mountFramedOverlay", () => {
 		let legend = "enter select";
 		const render = vi.fn<(width: number) => string[]>((width) => [`body ${width}`]);
 		const input = vi.fn<(data: string) => void>();
+		const typedInput = vi.fn<TuiInputLayer["handleInput"]>();
 		const invalidate = vi.fn<() => void>();
 		const dispose = vi.fn<() => void>();
+		const activate = vi.fn<(intent: PointerIntent) => void>();
+		const inputLayer: TuiInputLayer = { pointerPolicy: "full", handleInput: typedInput };
+		const cancelClaim: CancelClaim = {
+			rung: "focused-layer",
+			isActive: () => true,
+			settle: () => {},
+		};
 		const controller = mountFramedOverlay(
 			{
 				custom: async <T>(
@@ -240,7 +257,26 @@ describe("mountFramedOverlay", () => {
 			},
 			(_tui, _theme, _keybindings, done) => {
 				submit = () => done("submitted");
-				return { render, handleInput: input, invalidate, dispose, wantsKeyRelease: true };
+				return {
+					render: (width, context) => {
+						context?.publish({
+							id: "choice",
+							column: 1,
+							row: 1,
+							width: 8,
+							height: 1,
+							handlePointer: activate,
+						});
+						return render(width);
+					},
+					handleInput: input,
+					inputLayer,
+					cancelClaim,
+					pointerPolicy: "click-only",
+					invalidate,
+					dispose,
+					wantsKeyRelease: true,
+				};
 			},
 			{
 				title: "questions",
@@ -257,11 +293,32 @@ describe("mountFramedOverlay", () => {
 				? hostOptions.overlayOptions()
 				: hostOptions?.overlayOptions,
 		).toEqual({ anchor: "center", width: 56, maxHeight: "80%" });
-		expect(mounted?.render(40).join("\n")).toContain("questions");
+		const regions: Array<RenderedRegion & { readonly column: number; readonly row: number }> = [];
+		const renderContext = (rowOffset = 0, columnOffset = 0): RenderContext => ({
+			publish: (region) => {
+				regions.push({
+					...region,
+					column: columnOffset + region.column,
+					row: rowOffset + region.row,
+				});
+			},
+			offset: (rows, columns = 0) => renderContext(rowOffset + rows, columnOffset + columns),
+		});
+		expect(mounted?.render(40, renderContext()).join("\n")).toContain("questions");
 		expect(mounted?.render(40).join("\n")).toContain("enter select");
 		legend = "esc cancel";
 		expect(mounted?.render(40).join("\n")).toContain("esc cancel");
 		expect(render).toHaveBeenCalledWith(34);
+		expect(regions).toEqual([
+			expect.objectContaining({ id: "choice", column: 5, row: 3, width: 8, height: 1 }),
+		]);
+		expect(mounted?.inputLayer).toBe(inputLayer);
+		mounted?.inputLayer?.handleInput({ type: "key", data: "x" });
+		regions.at(0)?.handlePointer({ kind: "activate", column: 5, row: 3 });
+		expect(typedInput).toHaveBeenCalledWith({ type: "key", data: "x" });
+		expect(activate).toHaveBeenCalledWith({ kind: "activate", column: 5, row: 3 });
+		expect(mounted?.cancelClaim).toBe(cancelClaim);
+		expect(mounted?.pointerPolicy).toBe("click-only");
 		expect(mounted?.wantsKeyRelease).toBe(true);
 		mounted?.handleInput?.("x");
 		mounted?.invalidate();

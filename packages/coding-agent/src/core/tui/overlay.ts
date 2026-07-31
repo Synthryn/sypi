@@ -3,6 +3,7 @@ import type {
 	KeybindingsManager,
 	OverlayHandle,
 	OverlayOptions,
+	RenderContext,
 	SizeValue,
 	TUI,
 } from "@synthryn/sypi-tui";
@@ -108,14 +109,20 @@ function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOve
 	const bound = bindTheme(theme);
 	let disposed = false;
 	const framed: OverlayComponent = {
-		render(width: number): string[] {
+		render(width: number, context?: RenderContext): string[] {
 			const frameInner = Math.max(1, width - 4);
 			const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
 			const indentation = " ".repeat(CENTERED_BODY_PADDING);
 			const legend = options.legend?.(frameInner)[0];
 			return card({
 				title: span("accent", options.title),
-				body: ["", ...inner.render(contentWidth).map((line) => indentation + line), ""],
+				body: [
+					"",
+					...inner
+						.render(contentWidth, context?.offset(2, 2 + CENTERED_BODY_PADDING))
+						.map((line) => indentation + line),
+					"",
+				],
 				theme: bound,
 				...(legend === undefined || legend === "" ? {} : { hint: legend }),
 			})(width);
@@ -123,6 +130,9 @@ function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOve
 		invalidate(): void {
 			inner.invalidate();
 		},
+		...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
+		...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+		...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
 	};
 	if (inner.handleInput !== undefined) {
 		framed.handleInput = (data: string): void => {
