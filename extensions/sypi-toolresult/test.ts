@@ -7,7 +7,16 @@
  * Control bytes are built from char codes so no literal control character sits
  * in this source (glyph gate + no-control-char lint), matching sypi-inclean.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ToolResultReadCache } from "../../packages/coding-agent/src/core/tool-results.ts";
@@ -26,8 +35,10 @@ import type { TransformState } from "./registry.ts";
 import {
   existingSpillPath,
   hasTruncationNote,
+  pruneSpills,
   resetSpillThrottle,
   SPILL_MIN_CHARS,
+  SPILL_TTL_MS,
   spillOriginal,
   truncationNote,
 } from "./spill.ts";
@@ -156,6 +167,69 @@ describe("spill store", () => {
     const original = hugeDump();
     expect(spillOriginal(original)).toBe(spillOriginal(original));
     expect(spillOriginal(`${original}\nextra`)).not.toBe(spillOriginal(original));
+  });
+
+  it("prunes only expired regular spill files at the injected time", () => {
+    const h = createHarness();
+    const dir = join(h.home, "toolresult");
+    mkdirSync(join(dir, "directory.txt"), { recursive: true });
+    const stale = join(dir, "stale.txt");
+    const fresh = join(dir, "fresh.txt");
+    const unrelated = join(dir, "stale.log");
+    writeFileSync(stale, "stale");
+    writeFileSync(fresh, "fresh");
+    writeFileSync(unrelated, "unrelated");
+    const now = 2_000_000_000_000;
+    const expired = new Date(now - SPILL_TTL_MS - 1);
+    utimesSync(stale, expired, expired);
+    utimesSync(fresh, new Date(now), new Date(now));
+    utimesSync(unrelated, expired, expired);
+    utimesSync(join(dir, "directory.txt"), expired, expired);
+
+    resetSpillThrottle();
+    pruneSpills(now);
+
+    expect(existsSync(stale)).toBe(false);
+    expect(readFileSync(fresh, "utf8")).toBe("fresh");
+    expect(readFileSync(unrelated, "utf8")).toBe("unrelated");
+    expect(lstatSync(join(dir, "directory.txt")).isDirectory()).toBe(true);
+  });
+
+  it("does not unlink an expired spill symlink", () => {
+    const h = createHarness();
+    const dir = join(h.home, "toolresult");
+    mkdirSync(dir, { recursive: true });
+    const target = join(h.home, "outside.txt");
+    const link = join(dir, "linked.txt");
+    writeFileSync(target, "outside");
+    symlinkSync(target, link);
+    const now = 2_000_000_000_000;
+    const expired = new Date(now - SPILL_TTL_MS - 1);
+    utimesSync(target, expired, expired);
+
+    resetSpillThrottle();
+    pruneSpills(now);
+
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe("outside");
+  });
+
+  it("refuses a symlinked spill directory", () => {
+    const h = createHarness();
+    const outside = join(h.home, "outside");
+    const stale = join(outside, "stale.txt");
+    mkdirSync(outside);
+    writeFileSync(stale, "outside");
+    const now = 2_000_000_000_000;
+    const expired = new Date(now - SPILL_TTL_MS - 1);
+    utimesSync(stale, expired, expired);
+    symlinkSync(outside, join(h.home, "toolresult"));
+
+    resetSpillThrottle();
+    pruneSpills(now);
+
+    expect(readFileSync(stale, "utf8")).toBe("outside");
+    rmSync(join(h.home, "toolresult"));
   });
 });
 

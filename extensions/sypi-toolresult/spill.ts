@@ -7,8 +7,15 @@
  * a note without a path, never a thrown result.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  lstatSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { stateDir } from "../../core/paths.ts";
 
 /**
@@ -19,30 +26,43 @@ import { stateDir } from "../../core/paths.ts";
 export const SPILL_MIN_CHARS = 20_000;
 
 /** Spills hold raw (possibly secret-bearing) output; don't retain them forever. */
-const SPILL_TTL_MS = 24 * 60 * 60 * 1000;
+export const SPILL_TTL_MS = 24 * 60 * 60 * 1000;
 const PRUNE_THROTTLE_MS = 5 * 60 * 1000;
-let lastPruneMs = 0;
+let lastPruneMs: number | undefined;
 
-/** Evict spill files older than the TTL. Throttled so a spill-heavy session
- * doesn't re-scan the dir on every write. Best-effort: errors are ignored. */
-function pruneSpills(): void {
-  const nowMs = Date.now();
-  if (nowMs - lastPruneMs < PRUNE_THROTTLE_MS) return;
-  lastPruneMs = nowMs;
+/** Evict spill files older than the TTL. A real root and `lstat` entries keep
+ * symlinks outside deletion authority. Throttled; errors are ignored. */
+export function pruneSpills(nowMs: number = Date.now()): void {
+  if (!Number.isFinite(nowMs)) return;
+  if (
+    lastPruneMs !== undefined &&
+    nowMs >= lastPruneMs &&
+    nowMs - lastPruneMs < PRUNE_THROTTLE_MS
+  ) {
+    return;
+  }
   let dir: string;
   let names: string[];
   try {
-    dir = stateDir("toolresult");
+    const requestedDir = stateDir("toolresult");
+    if (!lstatSync(requestedDir).isDirectory()) return;
+    dir = realpathSync(requestedDir);
+    if (!lstatSync(dir).isDirectory()) return;
     names = readdirSync(dir);
   } catch {
     return;
   }
+  lastPruneMs = nowMs;
   const cutoff = nowMs - SPILL_TTL_MS;
   for (const name of names) {
     if (!name.endsWith(".txt")) continue;
     const path = join(dir, name);
     try {
-      if (statSync(path).mtimeMs < cutoff) unlinkSync(path);
+      const stat = lstatSync(path);
+      if (!stat.isFile()) continue;
+      const realPath = realpathSync(path);
+      if (dirname(realPath) !== dir) continue;
+      if (stat.mtimeMs < cutoff) unlinkSync(realPath);
     } catch {
       // vanished / unreadable, skip
     }
@@ -51,7 +71,7 @@ function pruneSpills(): void {
 
 /** Reset the prune throttle so a test's first spill sweeps the temp home. */
 export function resetSpillThrottle(): void {
-  lastPruneMs = 0;
+  lastPruneMs = undefined;
 }
 
 /**
