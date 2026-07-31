@@ -480,7 +480,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  migrateLegacyState(); // relocate pre-scope state into ~/.pi/agent/sypi/openrouter/
+  migrateLegacyState(); // relocate pre-scope state into ~/.sypi/openrouter/
   migratePinsToProfile(); // fold the side file into the active profile's openrouter.pins
 
   pi.on("before_provider_request", (event, ctx) => {
