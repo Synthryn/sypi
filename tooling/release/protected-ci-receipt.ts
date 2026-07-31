@@ -42,14 +42,14 @@ export function parseProtectedCiReceipt(source: string): ProtectedCiReceipt {
   if (keys.join("\n") !== expected.join("\n")) fail("has unexpected fields");
 
   const receipt = {
-    schema: value.schema,
-    commit: text(value.commit, "commit"),
-    ref: text(value.ref, "ref"),
-    workflow: text(value.workflow, "workflow"),
-    gate: text(value.gate, "gate"),
-    command: text(value.command, "command"),
-    url: text(value.url, "url"),
-    result: text(value.result, "result"),
+    schema: value["schema"],
+    commit: text(value["commit"], "commit"),
+    ref: text(value["ref"], "ref"),
+    workflow: text(value["workflow"], "workflow"),
+    gate: text(value["gate"], "gate"),
+    command: text(value["command"], "command"),
+    url: text(value["url"], "url"),
+    result: text(value["result"], "result"),
   };
   if (receipt.schema !== 1) fail("schema must be 1");
   if (!/^[0-9a-f]{40}$/u.test(receipt.commit)) fail("commit must be a lowercase 40-character SHA");
@@ -74,7 +74,7 @@ export function assertProtectedCiReceipt(source: string, commit: string): Protec
 
 function main(): void {
   const commit = process.argv[2];
-  const receipt = process.env.SYPI_PROTECTED_CI_RECEIPT;
+  const receipt = process.env["SYPI_PROTECTED_CI_RECEIPT"];
   if (commit === undefined || process.argv.length !== 3 || receipt === undefined) {
     fail("usage: SYPI_PROTECTED_CI_RECEIPT=<receipt.json> protected-ci-receipt.ts <release-sha>");
   }
