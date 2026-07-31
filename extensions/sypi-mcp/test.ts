@@ -7,7 +7,13 @@ import { createHarness, type Harness } from "../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";
 import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
-import { createHttpTransport, McpClient, parseSseData, spawnStdioTransport } from "./client.ts";
+import {
+  createHttpTransport,
+  McpClient,
+  parseSseData,
+  PROTOCOL_VERSION,
+  spawnStdioTransport,
+} from "./client.ts";
 import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
 import { activate, buildServerRows, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
@@ -170,6 +176,37 @@ describe("sypi-mcp McpClient", () => {
     const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
     await client.initialize();
     await expect(client.callTool("boom", {})).rejects.toThrow("tool blew up");
+  });
+
+  it("rejects an unsupported protocol version before initialized notification", async () => {
+    const decoder = new MessageDecoder();
+    let onData: ((chunk: string) => void) | undefined;
+    const methods: string[] = [];
+    const transport: McpTransport = {
+      send(frame: string): void {
+        const message = decoder.push(frame)[0];
+        if (message === undefined) return;
+        if ("method" in message && typeof message.method === "string") methods.push(message.method);
+        if (!("id" in message) || typeof message.id !== "number") return;
+        onData?.(
+          encodeMessage({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { protocolVersion: "2099-01-01" },
+          }),
+        );
+      },
+      onData(listener): void {
+        onData = listener;
+      },
+      onClose(): void {},
+      close(): void {},
+    };
+    const client = new McpClient(transport, { timeoutMs: 1000 });
+    await expect(client.initialize()).rejects.toThrow(
+      `unsupported protocol version "2099-01-01" (client supports "${PROTOCOL_VERSION}")`,
+    );
+    expect(methods).toEqual(["initialize"]);
   });
 });
 

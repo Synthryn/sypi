@@ -152,11 +152,18 @@ export class McpClient {
 
   /** Run the `initialize` handshake, then send `notifications/initialized`. */
   async initialize(): Promise<void> {
-    await this.request("initialize", {
+    const result = await this.request("initialize", {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: {},
       clientInfo: { name: this.clientName, version: this.clientVersion },
     });
+    const version = isRecord(result) ? result["protocolVersion"] : undefined;
+    if (version !== PROTOCOL_VERSION) {
+      const selected = typeof version === "string" ? `"${version}"` : "missing";
+      throw new Error(
+        `MCP server selected unsupported protocol version ${selected} (client supports "${PROTOCOL_VERSION}")`,
+      );
+    }
     this.notify("notifications/initialized", {});
   }
 
