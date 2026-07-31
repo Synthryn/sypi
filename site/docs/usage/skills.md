@@ -1,16 +1,9 @@
 # Skills
 
-`sypi-skills` uses Pi's native skills machinery, pinned to two sypi
-roots: the user root `~/.pi/agent/sypi/skills/<skill>/SKILL.md` and the
-project override `.pi/sypi/skills/<skill>/SKILL.md` (the one in-repo path
-sypi reads, and only in a trusted project).
+Skills are reusable instructions that help guide a session through a recurring
+task. Use `/skills` to see which skills are available and enable or disable a
+skill for your profile.
 
-```text
-/skills                  # interactive toggle picker (enter toggles, esc closes, /reload applies)
-/skills enable <name>    # per-skill toggle, persisted to the active profile
-/skills disable <name>
-/skills on|off           # global switch (Pi's native enableSkillCommands setting)
-```
-
-Per-skill `disable-model-invocation` still works: the skill stays out of the
-system prompt but remains invokable via `/skill:<name>`.
+Global skills live in product state. A trusted project can provide a narrow
+`.sypi` override for project-specific guidance. Review project skills before
+trusting the project, and keep credentials and private data out of skill files.
