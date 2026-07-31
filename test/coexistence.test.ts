@@ -2,7 +2,15 @@
  * Every product path resolves under its one state root. The classification
  * makes a newly exported path visible in review before it gains persistence.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,6 +31,7 @@ const SYPI_OWNED: readonly PathExport[] = [
   { name: "settingsPath", resolve: () => paths.settingsPath() },
   { name: "authPath", resolve: () => paths.authPath() },
   { name: "statePath", resolve: () => paths.statePath() },
+  { name: "benchmarkRunsDir", resolve: () => paths.benchmarkRunsDir(), creates: true },
   { name: "transpileCacheDir", resolve: () => paths.transpileCacheDir() },
   { name: "sessionSummaryCachePath", resolve: () => paths.sessionSummaryCachePath() },
   { name: "stateDir", resolve: () => paths.stateDir("logs"), creates: true },
@@ -140,6 +149,29 @@ describe("coexistence state layout", () => {
     expect(existsSync(paths.settingsPath())).toBe(false);
     expect(existsSync(paths.authPath())).toBe(false);
     expect(existsSync(paths.extensionsDir())).toBe(false);
+  });
+
+  it("leaves a populated legacy store untouched through product uninstall", () => {
+    const legacy = mkdtempSync(join(tmpdir(), "pi-legacy-state-"));
+    const sentinel = join(legacy, "agent", "settings.json");
+    const legacyState = '{"legacy":"keep"}\n';
+    try {
+      mkdirSync(join(legacy, "agent"), { recursive: true });
+      writeFileSync(sentinel, legacyState);
+      process.env["PI_CODING_AGENT_DIR"] = legacy;
+      const home = tempHome();
+      mkdirSync(home, { recursive: true });
+      writeFileSync(paths.settingsPath(), '{"theme":"dark"}\n');
+      paths.stateDir("logs");
+
+      rmSync(paths.sypiHome(), { recursive: true, force: true });
+
+      expect(readFileSync(sentinel, "utf8")).toBe(legacyState);
+      expect(readdirSync(legacy)).toEqual(["agent"]);
+      expect(existsSync(paths.sypiHome())).toBe(false);
+    } finally {
+      rmSync(legacy, { recursive: true, force: true });
+    }
   });
 
   it("keeps two product state roots separate", () => {
