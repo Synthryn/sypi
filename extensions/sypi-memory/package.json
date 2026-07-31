@@ -2,9 +2,6 @@
   "name": "sypi-memory",
   "version": "0.0.0",
   "private": true,
-  "keywords": [
-    "pi-package"
-  ],
   "license": "MIT",
   "type": "module",
   "dependencies": {

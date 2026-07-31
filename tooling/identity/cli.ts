@@ -5,12 +5,13 @@
  *
  * Usage:
  *   tsx tooling/identity/cli.ts check
+ *   tsx tooling/identity/cli.ts gate
  *   tsx tooling/identity/cli.ts record --identity anthropic --field client-id \
  *     --value "..." --from "read from the installed client 2.1.220" [--unverified]
  *   tsx tooling/identity/cli.ts staleness
  */
 import { formatRow, formatSummary, type RecordedSample } from "./check.ts";
-import { buildReport } from "./report.ts";
+import { buildGateReport, buildReport } from "./report.ts";
 import { sampleKey, writeSample } from "./samples.ts";
 import {
   DEFAULT_CADENCE_CRON,
@@ -61,6 +62,15 @@ function cmdCheck(): void {
   }
 }
 
+function cmdGate(): void {
+  const report = buildGateReport();
+  console.log(formatSummary(report));
+  for (const row of report.rows) {
+    if (row.status === "drift") console.log(formatRow(row));
+  }
+  if (report.hasDrift) process.exitCode = 1;
+}
+
 function cmdRecord(map: Map<string, string>): void {
   const identity = requireFlag(map, "identity");
   const field = requireFlag(map, "field");
@@ -92,12 +102,14 @@ function main(): void {
   switch (command) {
     case "check":
       return cmdCheck();
+    case "gate":
+      return cmdGate();
     case "record":
       return cmdRecord(map);
     case "staleness":
       return cmdStaleness();
     default:
-      console.error("usage: cli.ts <check|record|staleness> [flags]");
+      console.error("usage: cli.ts <check|gate|record|staleness> [flags]");
       process.exitCode = 1;
       return;
   }

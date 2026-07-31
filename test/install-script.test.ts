@@ -155,8 +155,7 @@ function firstRunSession(
   env["HOME"] = home;
   delete env["SYPI_CODING_AGENT_DIR"];
   env["SYPI_EXPERIMENTAL"] = "1";
-  env["PI_SKIP_VERSION_CHECK"] = "1";
-  env["PI_OFFLINE"] = "1";
+  env["SYPI_OFFLINE"] = "1";
   env["TERM"] = "xterm-256color";
   return TerminalSession.start({
     command: "/bin/sh",

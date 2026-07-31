@@ -824,11 +824,6 @@ export function getDefaultTheme(): string {
 
 // Use globalThis to share theme across module loaders (tsx + jiti in dev mode)
 const THEME_KEY = Symbol.for("@synthryn/sypi-coding-agent:theme");
-// Keys from the scopes this package was published under before @synthryn/sypi-*.
-const THEME_KEYS_LEGACY: readonly symbol[] = [
-	Symbol.for("@earendil-works/pi-coding-agent:theme"),
-	Symbol.for("@mariozechner/pi-coding-agent:theme"),
-];
 
 // Export theme as a getter that reads from globalThis
 // This ensures all module instances (tsx, jiti) see the same theme
@@ -842,9 +837,6 @@ export const theme: Theme = new Proxy({} as Theme, {
 
 function setGlobalTheme(t: Theme): void {
 	(globalThis as Record<symbol, Theme>)[THEME_KEY] = t;
-	for (const key of THEME_KEYS_LEGACY) {
-		(globalThis as Record<symbol, Theme>)[key] = t;
-	}
 }
 
 let currentThemeName: string | undefined;

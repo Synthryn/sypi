@@ -1,24 +1,18 @@
-# Pi Documentation
+# SyPi Documentation
 
-Pi is a minimal terminal coding harness. It is designed to stay small at the core while being extended through TypeScript extensions, skills, prompt templates, themes, and pi packages.
+SyPi is a minimal terminal coding harness. It is designed to stay small at the core while being extended through TypeScript extensions, skills, prompt templates, themes, and packages.
 
 ## Quick start
 
-Install Pi with npm:
+Install SyPi with npm:
 
 ```bash
 npm install -g --ignore-scripts @synthryn/sypi-coding-agent
 ```
 
-`--ignore-scripts` disables dependency lifecycle scripts during install. Pi does not require install scripts for normal npm installs.
+`--ignore-scripts` disables dependency lifecycle scripts during install. SyPi does not require install scripts for normal npm installs.
 
-On Linux or macOS, you can also use the installer:
-
-```bash
-curl -fsSL https://pi.dev/install.sh | sh
-```
-
-To uninstall pi itself, use npm for curl and npm installs:
+To uninstall SyPi, use npm:
 
 ```bash
 npm uninstall -g @synthryn/sypi-coding-agent
@@ -29,10 +23,10 @@ For pnpm, Yarn, or Bun installs, use the matching global remove command: `pnpm r
 Then run it in a project directory:
 
 ```bash
-pi
+sypi
 ```
 
-Authenticate with `/login` for subscription providers, or set an API key such as `ANTHROPIC_API_KEY` before starting pi.
+Authenticate with `/login` for subscription providers, or set an API key such as `ANTHROPIC_API_KEY` before starting SyPi.
 
 For the full first-run flow, see [Quickstart](quickstart.md).
 
