@@ -301,6 +301,50 @@ describe("AgentSession model and extension characterization", () => {
 		expect(text).toBe("finished");
 	});
 
+	it("condenses an extension-produced grep result in the final core seam", async () => {
+		const original = Array.from({ length: 300 }, (_unused, index) => `src/file.ts:${index}:match`).join(
+			"\n",
+		);
+		const grepTool: AgentTool = {
+			name: "grep",
+			label: "Grep",
+			description: "Search text",
+			parameters: Type.Object({ pattern: Type.String() }),
+			execute: async () => ({ content: [{ type: "text", text: "raw" }], details: { retained: true } }),
+		};
+		const harness = await createHarness({
+			tools: [grepTool],
+			extensionFactories: [
+				(pi) => {
+					pi.on("tool_result", () => ({
+						content: [
+							{ type: "text", text: original },
+							{ type: "image", data: "aW1hZ2U=", mimeType: "image/png" },
+						],
+					}));
+				},
+			],
+		});
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("grep", { pattern: "match" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("search");
+
+		const result = harness.session.messages.find((message) => message.role === "toolResult");
+		const text =
+			result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		expect(text).toContain("300 matches across 1 file");
+		expect(text).toContain("grep matches summarized to per-file counts");
+		expect(result?.content.map((part) => part.type)).toEqual(["text", "image"]);
+		expect(result?.content.some((part) => part.type === "image")).toBe(true);
+		expect(result?.details).toEqual({ retained: true });
+	});
+
 	it("allows extension context handlers to modify messages before the LLM call", async () => {
 		const harness = await createHarness({
 			extensionFactories: [

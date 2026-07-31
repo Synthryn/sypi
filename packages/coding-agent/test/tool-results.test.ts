@@ -5,11 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	boundToolResultText,
 	boundToolResultDetails,
+	condenseToolResult,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
 	normalizeToolResultText,
 	readToolResultLimits,
+	toolResultTruncationNote,
 	ToolResultStateStore,
 } from "../src/core/tool-results.ts";
 
@@ -81,6 +83,50 @@ describe("tool-result bounds", () => {
 	});
 });
 
+describe("tool-result condensation", () => {
+	it("summarizes oversized grep output to deterministic per-file counts", () => {
+		const text = Array.from({ length: 300 }, (_unused, index) =>
+			index % 3 === 0 ? `src/a.ts:${index}:match` : `src/b.ts:${index}:match`,
+		).join("\n");
+		const result = condenseToolResult("grep", text, false, DEFAULT_TOOL_RESULT_LIMITS);
+		expect(result).toMatchObject({ lossy: true });
+		expect(result?.text).toBe("300 matches across 2 files:\nsrc/b.ts — 200 matches\nsrc/a.ts — 100 matches");
+		expect(result?.notes).toEqual(["300 grep matches summarized to per-file counts"]);
+	});
+
+	it("leaves small and non-search output unchanged", () => {
+		expect(condenseToolResult("grep", "src/a.ts:1:match", false, DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
+		expect(condenseToolResult("bash", "x".repeat(5000), false, DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
+	});
+
+	it("does not summarize errors and accepts colon-containing paths", () => {
+		const output = "C:\\repo\\a.ts:10:match\nC:\\repo\\a.ts:11:match\n".repeat(100);
+		expect(condenseToolResult("grep", output, true, DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
+		expect(condenseToolResult("grep", output, false, DEFAULT_TOOL_RESULT_LIMITS)?.text).toContain(
+			"C:\\repo\\a.ts — 200 matches",
+		);
+	});
+
+	it("caps distinct files while retaining the total", () => {
+		const output = Array.from({ length: 150 }, (_unused, index) =>
+			`src/file-${index.toString().padStart(3, "0")}.ts:1:match`,
+		).join("\n");
+		const result = condenseToolResult("grep", output, false, {
+			...DEFAULT_TOOL_RESULT_LIMITS,
+			searchMinTokens: 1,
+		});
+		expect(result?.text).toContain("150 matches across 150 files");
+		expect(result?.text).toContain("50 more files omitted");
+		expect(result?.text).not.toContain("file-149");
+	});
+
+	it("formats an actionable recovery note", () => {
+		const note = toolResultTruncationNote("a\nb\nc", "a", ["2 lines elided"], "/tmp/result.txt");
+		expect(note).toContain("kept 1 of 3 lines");
+		expect(note).toContain("full output: /tmp/result.txt");
+	});
+});
+
 describe("tool-result private state", () => {
 	it("writes content-addressed owner-only files below agent state", () => {
 		const root = tempRoot();
@@ -92,6 +138,7 @@ describe("tool-result private state", () => {
 		expect(statSync(path ?? "").mode & 0o777).toBe(0o600);
 		expect(statSync(store.directory).mode & 0o777).toBe(0o700);
 	});
+
 });
 
 describe("tool-result session ledger", () => {

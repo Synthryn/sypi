@@ -55,6 +55,81 @@ export function estimateToolResultTokens(text: string): number {
 	return Math.ceil(text.length / 4);
 }
 
+export interface ToolResultCondensation {
+	readonly text: string;
+	readonly lossy: boolean;
+	readonly notes: readonly string[];
+}
+
+function formatBytes(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Describe one lossy rewrite and name its recovery path when one exists. */
+export function toolResultTruncationNote(
+	original: string,
+	condensed: string,
+	notes: readonly string[],
+	recoveryPath?: string,
+): string {
+	const what = notes.length === 0 ? "output truncated" : notes.join("; ");
+	const kept =
+		`kept ${condensed.split("\n").length} of ${original.split("\n").length} lines, ` +
+		`${formatBytes(Buffer.byteLength(condensed))} of ${formatBytes(Buffer.byteLength(original))}`;
+	const how =
+		recoveryPath === undefined
+			? "re-run with a narrower range or filter to see the rest"
+			: `full output: ${recoveryPath} - grep it or read a line range from that file`;
+	return `[sypi: ${what} - ${kept} - ${how}]`;
+}
+
+const SEARCH_RESULT_LINE = /^(.+?):\d+:/;
+const SEARCH_SHAPE_RATIO = 0.7;
+const SEARCH_SUMMARY_FILE_LIMIT = 100;
+
+/** Condense an oversized core grep result to deterministic per-file counts. */
+export function condenseToolResult(
+	toolName: string,
+	text: string,
+	isError: boolean,
+	limits: ToolResultLimits,
+): ToolResultCondensation | undefined {
+	if (toolName !== "grep" || isError || estimateToolResultTokens(text) <= limits.searchMinTokens) {
+		return undefined;
+	}
+	const lines = text.split("\n").filter((line) => line.length > 0);
+	if (lines.length === 0) return undefined;
+	const counts = new Map<string, number>();
+	let matched = 0;
+	for (const line of lines) {
+		const file = SEARCH_RESULT_LINE.exec(line)?.[1];
+		if (file === undefined) continue;
+		matched += 1;
+		counts.set(file, (counts.get(file) ?? 0) + 1);
+	}
+	if (matched / lines.length < SEARCH_SHAPE_RATIO) return undefined;
+	const entries = [...counts.entries()].sort((left, right) => {
+		const countOrder = right[1] - left[1];
+		if (countOrder !== 0) return countOrder;
+		return left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0;
+	});
+	const total = entries.reduce((sum, [, count]) => sum + count, 0);
+	const fileWord = entries.length === 1 ? "file" : "files";
+	const shown = entries.slice(0, SEARCH_SUMMARY_FILE_LIMIT);
+	const omitted = entries.length - shown.length;
+	const body = shown
+		.map(([file, count]) => `${file} — ${count} ${count === 1 ? "match" : "matches"}`)
+		.join("\n");
+	const remainder = omitted === 0 ? "" : `\n… ${omitted} more files omitted`;
+	return {
+		text: `${total} matches across ${entries.length} ${fileWord}:\n${body}${remainder}`,
+		lossy: true,
+		notes: [`${total} grep matches summarized to per-file counts`],
+	};
+}
+
 const ESCAPE = String.fromCharCode(0x1b);
 const BELL = String.fromCharCode(0x07);
 const CARRIAGE_RETURN = String.fromCharCode(0x0d);

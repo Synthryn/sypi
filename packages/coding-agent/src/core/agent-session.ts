@@ -125,10 +125,12 @@ import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 import {
 	boundToolResultDetails,
 	boundToolResultText,
+	condenseToolResult,
 	createToolResultSessionLedger,
 	estimateToolResultTokens,
 	normalizeToolResultText,
 	readToolResultLimits,
+	toolResultTruncationNote,
 	ToolResultStateStore,
 	type ToolResultLedgerEntry,
 	type ToolResultSessionLedger,
@@ -604,9 +606,25 @@ export class AgentSession {
 			agentDir: this._agentDir,
 			projectTrusted: this.settingsManager.isProjectTrusted(),
 		});
+		const textParts = input.content.filter((item): item is TextContent => item.type === "text");
+		const receivedText = textParts.length === 1 ? textParts[0]?.text : undefined;
+		const condensation =
+			receivedText === undefined
+				? undefined
+				: condenseToolResult(input.toolName, receivedText, input.isError, limits);
+		let condensationChanged = false;
+		const policyContent: readonly (TextContent | ImageContent)[] = (() => {
+			if (condensation === undefined || receivedText === undefined) return input.content;
+			condensationChanged = true;
+			let text = condensation.text;
+			if (condensation.lossy) {
+				text = `${text}\n${toolResultTruncationNote(receivedText, text, condensation.notes)}`;
+			}
+			return input.content.map((item) => (item === textParts[0] ? { type: "text", text } : item));
+		})();
 		let textBounded = false;
 		let textNormalized = false;
-		const content = input.content.map((item): TextContent | ImageContent => {
+		const content = policyContent.map((item): TextContent | ImageContent => {
 			if (item.type !== "text") return item;
 			const original = item.text;
 			const normalized = normalizeToolResultText(original, input.isError);
@@ -639,7 +657,7 @@ export class AgentSession {
 		return {
 			content,
 			details: boundedDetails.details,
-			changed: textNormalized || textBounded || boundedDetails.bounded,
+			changed: condensationChanged || textNormalized || textBounded || boundedDetails.bounded,
 		};
 	}
 
