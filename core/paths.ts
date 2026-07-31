@@ -7,6 +7,7 @@ import { lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { projectStateKey } from "../packages/coding-agent/src/core/state-paths.ts";
+import { normalizePath } from "../packages/coding-agent/src/utils/paths.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -21,7 +22,7 @@ export function hostCommand(): string {
 /** Product state home (`~/.sypi` or SYPI_CODING_AGENT_DIR). */
 export function agentDir(): string {
   const override = process.env["SYPI_CODING_AGENT_DIR"];
-  if (override !== undefined && override !== "") return override;
+  if (override !== undefined && override !== "") return normalizePath(override);
   return join(homedir(), ".sypi");
 }
 

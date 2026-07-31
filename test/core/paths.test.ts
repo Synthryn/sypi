@@ -43,6 +43,13 @@ describe("core/paths", () => {
     expect(existsSync(legacy)).toBe(true);
   });
 
+  it("normalizes a leading-tilde product override identically to package config", () => {
+    process.env["SYPI_CODING_AGENT_DIR"] = "~/.sypi-tilde-override";
+    const expected = join(homedir(), ".sypi-tilde-override");
+    expect(agentDir()).toBe(expected);
+    expect(getAgentDir()).toBe(expected);
+  });
+
   it("defaults to the product state directory without reading a legacy override", () => {
     delete process.env["SYPI_CODING_AGENT_DIR"];
     process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "legacy-agent-"));

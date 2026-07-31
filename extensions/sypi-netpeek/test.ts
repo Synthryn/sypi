@@ -487,6 +487,24 @@ describe("sypi-netpeek extension", () => {
     expect(firstText(all)).toContain("2 of 2 request(s)");
   });
 
+  it("uses a changed netpeek.listLimit without reloading the extension", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", netpeek: { listLimit: 1 } });
+    const fake = makeFakeCdp();
+    activate(h.pi, baseDeps(fake));
+    await h.callTool("netpeek", { op: "attach" });
+    for (const id of ["r1", "r2"]) {
+      fake.emit({
+        method: "Network.requestWillBeSent",
+        params: { requestId: id, request: { url: `https://x/${id}`, method: "GET", headers: {} } },
+      });
+    }
+    expect(firstText(await h.callTool("netpeek", { op: "list" }))).toContain("1 of 2 request(s)");
+
+    writeProfile({ name: "personal", netpeek: { listLimit: 2 } });
+    expect(firstText(await h.callTool("netpeek", { op: "list" }))).toContain("2 of 2 request(s)");
+  });
+
   it("turns a refused connection into a launch hint", async () => {
     const h = createHarness();
     const fake = makeFakeCdp();
