@@ -7,6 +7,7 @@ import {
   activeProfile,
   getProfileField,
   listProfiles,
+  profileDiagnostics,
   profileFieldCatalog,
   profilePath,
   readProfile,
@@ -250,6 +251,14 @@ describe("sypi-profile seeding (session_start)", () => {
       readProfile("economy")?.scope?.maxFiles ?? 0,
     );
     expect(new Set(bodies.map((body) => body?.description)).size).toBe(SHIPPED_PROFILES.length);
+  });
+
+  it("keeps every shipped profile inside the current profile schema", () => {
+    expect(SHIPPED_PROFILES.length).toBeGreaterThanOrEqual(2);
+    expect(SHIPPED_PROFILES.length).toBeLessThanOrEqual(5);
+    for (const name of SHIPPED_PROFILES) {
+      expect(profileDiagnostics({ name, ...bundledProfileBody(name) }, "profile")).toEqual([]);
+    }
   });
 
   it("never overwrites an existing profile or state on a later session", async () => {
