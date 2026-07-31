@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +10,7 @@ import extension, {
   isApplyPatchModel,
   nextActiveTools,
   parseApplyPatch,
+  type PatchFs,
 } from "./index.ts";
 
 const GREET = [
@@ -117,6 +118,58 @@ describe("parseApplyPatch + applyPatch (pure)", () => {
       "*** End Patch",
     ].join("\n");
     expect(() => applyPatch(parseApplyPatch(patch), { cwd: dir })).toThrow(/context not found/);
+  });
+
+  it("leaves every target unchanged when a later section cannot be prepared", () => {
+    writeFileSync(join(dir, "greet.ts"), GREET);
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: greet.ts",
+      '-  return "hi " + name;',
+      '+  return "hello " + name;',
+      "*** Update File: missing.ts",
+      "-old",
+      "+new",
+      "*** End Patch",
+    ].join("\n");
+    expect(() => applyPatch(parseApplyPatch(patch), { cwd: dir })).toThrow(/does not exist/);
+    expect(readFileSync(join(dir, "greet.ts"), "utf8")).toBe(GREET);
+  });
+
+  it("rolls back earlier targets when a filesystem write fails", () => {
+    const first = join(dir, "first.ts");
+    const second = join(dir, "second.ts");
+    writeFileSync(first, "old first\n");
+    writeFileSync(second, "old second\n");
+    let fail = true;
+    const fs: PatchFs = {
+      exists: existsSync,
+      read: (path) => readFileSync(path, "utf8"),
+      write: (path, data) => {
+        if (path === second && fail) {
+          fail = false;
+          throw new Error("ENOSPC");
+        }
+        writeFileSync(path, data);
+      },
+      remove: (path) => rmSync(path),
+      mkdirp: (path) => mkdirSync(path, { recursive: true }),
+    };
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: first.ts",
+      "-old first",
+      "+new first",
+      "*** Update File: second.ts",
+      "-old second",
+      "+new second",
+      "*** End Patch",
+    ].join("\n");
+    expect(() => applyPatch(parseApplyPatch(patch), { cwd: dir, fs })).toThrow(
+      /all targets restored/,
+    );
+    expect(readFileSync(first, "utf8")).toBe("old first\n");
+    expect(readFileSync(second, "utf8")).toBe("old second\n");
   });
 });
 

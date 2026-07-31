@@ -13,7 +13,7 @@
  * off-model, because the active set is advisory once a call is in flight.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
@@ -227,6 +227,17 @@ export interface ApplyResult {
   changes: AppliedChange[];
 }
 
+interface FileState {
+  readonly exists: boolean;
+  readonly text: string | undefined;
+}
+
+interface PreparedFile {
+  readonly abs: string;
+  readonly original: FileState;
+  next: FileState;
+}
+
 function splitLines(text: string): { lines: string[]; trailingNewline: boolean } {
   if (text === "") return { lines: [], trailingNewline: false };
   const trailingNewline = text.endsWith("\n");
@@ -285,30 +296,85 @@ function applyUpdate(original: string, op: UpdateFileOp): string {
   return result.join("\n") + (trailingNewline ? "\n" : "");
 }
 
-/** Apply a parsed patch to the filesystem. Throws ApplyPatchError on any conflict. */
+function stateMatches(fs: PatchFs, path: string, state: FileState): boolean {
+  if (fs.exists(path) !== state.exists) return false;
+  return !state.exists || fs.read(path) === state.text;
+}
+
+/** Prepare every target before mutation, rolling attempted targets back on a failed write. */
 export function applyPatch(patch: ParsedPatch, options: ApplyOptions): ApplyResult {
   const fs = options.fs ?? nodeFs;
-  const changes: AppliedChange[] = [];
+  const prepared = new Map<string, PreparedFile>();
+
+  const prepare = (path: string): PreparedFile => {
+    const abs = resolve(options.cwd, path);
+    const existing = prepared.get(abs);
+    if (existing !== undefined) return existing;
+    const exists = fs.exists(abs);
+    const original: FileState = { exists, text: exists ? fs.read(abs) : undefined };
+    const file: PreparedFile = { abs, original, next: original };
+    prepared.set(abs, file);
+    return file;
+  };
 
   for (const op of patch.ops) {
-    const abs = isAbsolute(op.path) ? op.path : join(options.cwd, op.path);
+    const file = prepare(op.path);
     if (op.type === "add") {
-      if (fs.exists(abs)) throw new ApplyPatchError(`Add File ${op.path}: already exists`);
-      fs.mkdirp(dirname(abs));
-      fs.write(abs, op.lines.length > 0 ? op.lines.join("\n") + "\n" : "");
-      changes.push({ op: "add", path: op.path });
+      if (file.next.exists) throw new ApplyPatchError(`Add File ${op.path}: already exists`);
+      file.next = { exists: true, text: op.lines.length > 0 ? op.lines.join("\n") + "\n" : "" };
     } else if (op.type === "delete") {
-      if (!fs.exists(abs)) throw new ApplyPatchError(`Delete File ${op.path}: does not exist`);
-      fs.remove(abs);
-      changes.push({ op: "delete", path: op.path });
+      if (!file.next.exists) throw new ApplyPatchError(`Delete File ${op.path}: does not exist`);
+      file.next = { exists: false, text: undefined };
     } else {
-      if (!fs.exists(abs)) throw new ApplyPatchError(`Update File ${op.path}: does not exist`);
-      fs.write(abs, applyUpdate(fs.read(abs), op));
-      changes.push({ op: "update", path: op.path });
+      if (!file.next.exists || file.next.text === undefined) {
+        throw new ApplyPatchError(`Update File ${op.path}: does not exist`);
+      }
+      file.next = { exists: true, text: applyUpdate(file.next.text, op) };
     }
   }
 
-  return { changes };
+  for (const file of prepared.values()) {
+    if (!stateMatches(fs, file.abs, file.original)) {
+      throw new ApplyPatchError(
+        `apply_patch: target changed while patch was prepared: ${file.abs}`,
+      );
+    }
+  }
+
+  const attempted: PreparedFile[] = [];
+  try {
+    for (const file of prepared.values()) {
+      attempted.push(file);
+      if (file.next.exists) {
+        fs.mkdirp(dirname(file.abs));
+        fs.write(file.abs, file.next.text ?? "");
+      } else {
+        fs.remove(file.abs);
+      }
+    }
+  } catch (error) {
+    const rollbackErrors: unknown[] = [];
+    for (const file of attempted.toReversed()) {
+      try {
+        if (file.original.exists) {
+          fs.mkdirp(dirname(file.abs));
+          fs.write(file.abs, file.original.text ?? "");
+        } else if (fs.exists(file.abs)) {
+          fs.remove(file.abs);
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    const suffix =
+      rollbackErrors.length === 0
+        ? "all targets restored"
+        : `${rollbackErrors.length} target(s) could not be restored`;
+    throw new ApplyPatchError(`apply_patch: write failed (${message}); ${suffix}`);
+  }
+
+  return { changes: patch.ops.map((op) => ({ op: op.type, path: op.path })) };
 }
 
 export interface ModelLike {
