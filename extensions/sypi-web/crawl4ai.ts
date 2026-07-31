@@ -67,7 +67,7 @@ export type Provisioner = (
 ) => Promise<void>;
 
 /** Human confirmation before downloading the optional Python package and browser. */
-export type ProvisionApproval = () => Promise<boolean>;
+export type ProvisionApproval = (paths: Crawl4aiPaths) => Promise<boolean>;
 
 function tail(text: string): string {
   const trimmed = text.trim();
@@ -319,7 +319,7 @@ export class Crawl4aiManager {
     if (this.provisioning === undefined) {
       const paths = crawl4aiPaths();
       this.provisioning = (async (): Promise<void> => {
-        if (!(await approve())) {
+        if (!(await approve(paths))) {
           throw new Error(
             "crawl4ai installation cancelled - the built-in plain web backend remains available",
           );

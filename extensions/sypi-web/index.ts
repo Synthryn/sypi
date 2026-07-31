@@ -478,12 +478,12 @@ export function registerWeb(
           (message) => {
             ctx.ui.notify(message, "info");
           },
-          () =>
+          (paths) =>
             ctx.ui.confirm(
               "install crawl4ai?",
               "Crawl4AI is optional. This downloads the Python crawl4ai package and " +
                 "Playwright Chromium (about 2-3 minutes), storing both under " +
-                "~/.sypi/web/crawl4ai. It needs Python 3 and internet access, but no " +
+                `${paths.root}. It needs Python 3 and internet access, but no ` +
                 "account or API key. Continue?",
             ),
         );
