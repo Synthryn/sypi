@@ -106,6 +106,10 @@ import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
+import type {
+	ProjectWriteAuthority,
+	ProjectWriteConsentProvider,
+} from "./project-write-authority.ts";
 import { composeSessionPrompt, readSessionPromptSwitches } from "./session-prompt.ts";
 import type { BranchSummaryEntry, CompactionEntry, SessionEntry, SessionManager } from "./session-manager.ts";
 import { CURRENT_SESSION_VERSION, getLatestCompactionEntry, type SessionHeader } from "./session-manager.ts";
@@ -258,6 +262,8 @@ export interface AgentSessionConfig {
 	extensionRunnerRef?: { current?: ExtensionRunner };
 	/** Session start event metadata emitted when extensions bind to this runtime. */
 	sessionStartEvent?: SessionStartEvent;
+	/** Optional host consent applied inside built-in edit transactions. */
+	projectWriteAuthority?: ProjectWriteConsentProvider;
 	/** Product state root used by core tool-result policy. */
 	agentDir?: string;
 }
@@ -404,6 +410,7 @@ export class AgentSession {
 
 	private _modelRuntime: ModelRuntime;
 	private _agentDir: string;
+	private readonly _projectWriteAuthority: ProjectWriteAuthority;
 	private readonly _effortPreferences: EffortPreferences;
 	private _preferredThinkingLevel?: ThinkingLevel;
 	private _unsubscribeEffortPreferences?: () => void;
@@ -434,6 +441,14 @@ export class AgentSession {
 		this._cwd = config.cwd;
 		this._modelRuntime = config.modelRuntime;
 		this._agentDir = config.agentDir ?? getAgentDir();
+		const projectWriteConsent = config.projectWriteAuthority;
+		this._projectWriteAuthority = {
+			resolveTrust: () => ({
+				projectRoot: this._cwd,
+				projectTrusted: this.settingsManager.isProjectTrusted(),
+			}),
+			authorize: (request) => projectWriteConsent?.authorize(request) ?? { outcome: "allow" },
+		};
 		this._effortPreferences = new EffortPreferences({
 			cwd: this._cwd,
 			agentDir: this._agentDir,
@@ -2926,6 +2941,7 @@ export class AgentSession {
 							projectTrusted: this.settingsManager.isProjectTrusted(),
 						}),
 					},
+					edit: { projectWrite: { authority: this._projectWriteAuthority } },
 				});
 		this._baseToolDefinitions = new Map(
 			Object.entries(baseToolDefinitions).map(([name, tool]) => [name, tool as ToolDefinition]),

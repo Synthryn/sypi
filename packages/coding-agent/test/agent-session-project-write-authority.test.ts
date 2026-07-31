@@ -2,7 +2,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type {
+	ProjectWriteAuthorityRequest,
+	ProjectWriteAuthorityVerdict,
+} from "../src/core/project-write-authority.ts";
 import { createHarness, type Harness } from "./suite/harness.ts";
 
 const UPDATE_PATCH = [
@@ -79,6 +83,52 @@ describe("AgentSession apply_patch policy", () => {
 
 		expect(seenTools).toContain("apply_patch");
 		expect(await readFile(target, "utf8")).toBe("before\n");
+	});
+
+	it("binds built-in edit to the current session trust lifecycle", async () => {
+		const requests: ProjectWriteAuthorityRequest[] = [];
+		const authorize = vi.fn<
+			(request: ProjectWriteAuthorityRequest) => ProjectWriteAuthorityVerdict
+		>((request) => {
+			requests.push(request);
+			return request.projectTrusted
+				? { outcome: "allow" }
+				: { outcome: "reject", reason: "edit requires trusted project" };
+		});
+		const harness = await createHarness({ projectWriteAuthority: { authorize } });
+		harnesses.push(harness);
+		harness.settingsManager.setProjectTrusted(false);
+		const target = join(harness.tempDir, "edit-target.txt");
+		await writeFile(target, "before\n");
+		const edit = harness.session.getToolDefinition("edit");
+		if (!edit) throw new Error("missing core edit tool");
+
+		await expect(
+			edit.execute(
+				"edit-untrusted",
+				{ path: target, edits: [{ oldText: "before", newText: "after" }] },
+				undefined,
+				undefined,
+				undefined as never,
+			),
+		).rejects.toThrow("edit requires trusted project");
+		expect(await readFile(target, "utf8")).toBe("before\n");
+
+		harness.settingsManager.setProjectTrusted(true);
+		await edit.execute(
+			"edit-trusted",
+			{ path: target, edits: [{ oldText: "before", newText: "after" }] },
+			undefined,
+			undefined,
+			undefined as never,
+		);
+
+		expect(await readFile(target, "utf8")).toBe("after\n");
+		expect(requests.map((request) => request.projectTrusted)).toEqual([false, true]);
+		expect(requests[1]).toMatchObject({
+			projectRoot: harness.tempDir,
+			relativePath: "edit-target.txt",
+		});
 	});
 
 	it("tracks model selection without widening a tool set changed elsewhere", async () => {
