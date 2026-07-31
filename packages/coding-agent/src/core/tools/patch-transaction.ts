@@ -185,6 +185,24 @@ async function restoreMutation(prepared: PreparedMutation, fs: PatchTransactionF
 	if (await fs.exists(prepared.absolutePath)) await fs.remove(prepared.absolutePath);
 }
 
+async function verifySnapshots(prepared: readonly PreparedMutation[], fs: PatchTransactionFs): Promise<void> {
+	for (const item of prepared) {
+		const exists = await fs.exists(item.absolutePath);
+		if (exists !== item.snapshot.exists) {
+			throw new PatchTransactionError(
+				`Patch target changed while the transaction was being prepared: ${item.mutation.path}`,
+			);
+		}
+		if (!exists) continue;
+		const content = await fs.read(item.absolutePath);
+		if (content !== item.snapshot.content) {
+			throw new PatchTransactionError(
+				`Patch target changed while the transaction was being prepared: ${item.mutation.path}`,
+			);
+		}
+	}
+}
+
 /**
  * Validate and prepare every file before mutation, then apply the set while all
  * target queues are held. A failed write, delete, or abort restores every
@@ -215,6 +233,8 @@ export async function applyPatchTransaction(
 			prepared.push(await prepareMutation(mutation, target, fs));
 			throwIfAborted(options.signal);
 		}
+		await verifySnapshots(prepared, fs);
+		throwIfAborted(options.signal);
 
 		const attempted: PreparedMutation[] = [];
 		try {

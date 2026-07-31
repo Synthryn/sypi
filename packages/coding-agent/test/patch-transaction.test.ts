@@ -59,6 +59,50 @@ describe("applyPatchTransaction", () => {
 		await expect(readFile(join(cwd, "new.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
+	it("refuses a concurrent change after preparation without mutating any target", async () => {
+		const cwd = await tempDir();
+		const canonicalCwd = await realpath(cwd);
+		const firstPath = join(canonicalCwd, "a.txt");
+		const secondPath = join(canonicalCwd, "b.txt");
+		const files = new Map<string, string>([
+			[firstPath, "a0"],
+			[secondPath, "b0"],
+		]);
+		let firstReads = 0;
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (path) => files.has(path),
+			read: async (path) => {
+				if (path === firstPath && ++firstReads === 2) files.set(firstPath, "external");
+				return files.get(path) ?? "";
+			},
+			write: async (path, content) => {
+				writes.push(path);
+				files.set(path, content);
+			},
+			remove: async (path) => {
+				files.delete(path);
+			},
+		};
+
+		await expect(
+			applyPatchTransaction(
+				[
+					{ type: "update", path: "a.txt", update: () => "a1" },
+					{ type: "update", path: "b.txt", update: () => "b1" },
+				],
+				{ cwd, fs },
+			),
+		).rejects.toThrow("a.txt");
+		expect(writes).toEqual([]);
+		expect(files).toEqual(
+			new Map([
+				[firstPath, "external"],
+				[secondPath, "b0"],
+			]),
+		);
+	});
+
 	it("runs project authorization inside the transaction before mutation", async () => {
 		const cwd = await tempDir();
 		const path = join(cwd, "blocked.txt");

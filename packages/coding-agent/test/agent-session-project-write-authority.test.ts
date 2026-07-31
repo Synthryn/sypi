@@ -1,6 +1,18 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "./suite/harness.ts";
+
+const UPDATE_PATCH = [
+	"*** Begin Patch",
+	"*** Update File: target.txt",
+	"@@",
+	"-before",
+	"+after",
+	"*** End Patch",
+].join("\n");
 
 function model(harness: Harness, id: string) {
 	const found = harness.getModel(id);
@@ -36,6 +48,37 @@ describe("AgentSession apply_patch policy", () => {
 
 		expect(blocked.session.getToolDefinition("apply_patch")).toBeUndefined();
 		expect(excluded.session.getToolDefinition("apply_patch")).toBeUndefined();
+	});
+
+	it("routes apply_patch through the normal tool-call policy", async () => {
+		const seenTools: string[] = [];
+		const harness = await createHarness({
+			models: [{ id: "codex-test" }],
+			extensionFactories: [
+				(pi) => {
+					pi.on("tool_call", async (event) => {
+						seenTools.push(event.toolName);
+						return event.toolName === "apply_patch"
+							? { block: true, reason: "write denied by profile policy" }
+							: undefined;
+					});
+				},
+			],
+		});
+		harnesses.push(harness);
+		const target = join(harness.tempDir, "target.txt");
+		await writeFile(target, "before\n");
+		harness.setResponses([
+			fauxAssistantMessage(fauxToolCall("apply_patch", { patch: UPDATE_PATCH }), {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("denied"),
+		]);
+
+		await harness.session.prompt("update target");
+
+		expect(seenTools).toContain("apply_patch");
+		expect(await readFile(target, "utf8")).toBe("before\n");
 	});
 
 	it("tracks model selection without widening a tool set changed elsewhere", async () => {
