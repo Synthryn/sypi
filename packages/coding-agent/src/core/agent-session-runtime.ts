@@ -79,6 +79,7 @@ export class AgentSessionRuntime {
 	private readonly createRuntime: CreateAgentSessionRuntimeFactory;
 	private _diagnostics: AgentSessionRuntimeDiagnostic[];
 	private _modelFallbackMessage?: string;
+	private disposal?: Promise<void>;
 
 	constructor(
 		_session: AgentSession,
@@ -396,6 +397,11 @@ export class AgentSessionRuntime {
 	}
 
 	async dispose(): Promise<void> {
+		this.disposal ??= this.disposeCurrent();
+		await this.disposal;
+	}
+
+	private async disposeCurrent(): Promise<void> {
 		await emitSessionShutdownEvent(this.session.extensionRunner, {
 			type: "session_shutdown",
 			reason: "quit",

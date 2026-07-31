@@ -180,6 +180,19 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 		expect(events).toEqual([{ type: "session_before_switch", reason: "new", targetSessionFile: undefined }]);
 	});
 
+	it("emits one shutdown when disposal is requested more than once", async () => {
+		const events: RecordedSessionEvent[] = [];
+		const { runtimeHost } = await createRuntimeHost((pi) => {
+			pi.on("session_shutdown", (event) => {
+				events.push(event);
+			});
+		});
+
+		await Promise.all([runtimeHost.dispose(), runtimeHost.dispose()]);
+
+		expect(events).toEqual([{ type: "session_shutdown", reason: "quit" }]);
+	});
+
 	it("runs beforeSessionInvalidate after session_shutdown and before rebindSession", async () => {
 		const phases: string[] = [];
 		const { runtimeHost } = await createRuntimeHost((pi) => {
