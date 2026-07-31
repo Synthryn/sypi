@@ -11,6 +11,8 @@ site/site/
 
 # Local tool files. Backstop only; do not create these in repository work.
 tasks/
+# Local planning ledger; kept task-local rather than shipped documentation.
+tasks/core-absorption-ledger.md
 .ordna/
 .agent/
 .agents/
