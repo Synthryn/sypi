@@ -5,6 +5,7 @@
  */
 import {
   closeSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -12,6 +13,7 @@ import {
   rmdirSync,
   rmSync,
   writeFileSync,
+  type Stats,
 } from "node:fs";
 import { dirname } from "node:path";
 import type { Static, TSchema } from "typebox";
@@ -123,6 +125,12 @@ function sleepSync(ms: number): void {
   Atomics.wait(sleepBuffer, 0, 0, ms);
 }
 
+function sameLock(a: Stats, b: Stats): boolean {
+  return (
+    a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.birthtimeMs === b.birthtimeMs
+  );
+}
+
 /**
  * Run `body` while holding a `mkdir`-based lock on `path` (atomic
  * create-or-fail across processes). Contention fails closed: age cannot
@@ -133,9 +141,11 @@ function withLock<T>(path: string, body: () => T): T {
   mkdirSync(dirname(lock), { recursive: true });
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   let held = false;
+  let heldLock: Stats | undefined;
   for (;;) {
     try {
       mkdirSync(lock);
+      heldLock = lstatSync(lock);
       held = true;
       break;
     } catch (error) {
@@ -149,9 +159,11 @@ function withLock<T>(path: string, body: () => T): T {
   try {
     return body();
   } finally {
-    if (held) {
+    if (held && heldLock !== undefined) {
       try {
-        rmdirSync(lock);
+        // Do not remove a replacement lock left by external recovery while
+        // this writer was still running.
+        if (sameLock(heldLock, lstatSync(lock))) rmdirSync(lock);
       } catch {
         // External cleanup may have removed a crashed process's lock.
       }

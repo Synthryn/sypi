@@ -41,6 +41,11 @@ export interface TaskTarget {
   root?: string;
 }
 
+export interface MaterializeTasksOptions {
+  /** Deterministic check-to-create race seam; production callers omit it. */
+  readonly beforeCreate?: (path: string) => void;
+}
+
 /** Any task-shaped filename: `<prefix>-<n>.md`, prefix agnostic (T-/MEM-/J-…). */
 const TASK_FILE = /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/;
 
@@ -314,11 +319,30 @@ function nextId(target: TaskTarget): string {
   return `${idPrefix}-${String(max + 1).padStart(zeroPad, "0")}`;
 }
 
+function isErrorCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+/** Create one task leaf without following or replacing an existing entry. */
+function createTask(path: string, text: string): boolean {
+  try {
+    writeFileSync(path, text, { flag: "wx" });
+    return true;
+  } catch (error) {
+    if (isErrorCode(error, "EEXIST")) return false;
+    throw error;
+  }
+}
+
 /**
  * Write one task per title, returning the ids created. Each write re-scans for
  * the next id so consecutive creates never collide.
  */
-export function materializeTasks(cwd: string, titles: readonly string[]): string[] {
+export function materializeTasks(
+  cwd: string,
+  titles: readonly string[],
+  options: MaterializeTasksOptions = {},
+): string[] {
   const target = resolveTaskTarget(cwd);
   const status = target.config.statuses[0] ?? "todo";
   const today = utcToday();
@@ -327,13 +351,20 @@ export function materializeTasks(cwd: string, titles: readonly string[]): string
   if (target.root !== undefined) resolveTasksDir(target.root, relative(target.root, target.dir));
   const ids: string[] = [];
   for (const title of titles) {
-    const id = nextId(target);
-    if (!VALID_ID.test(id)) {
-      throw new Error(`invalid task id "${id}" — must be PREFIX-NUMBER (e.g. T-001)`);
+    for (;;) {
+      const id = nextId(target);
+      if (!VALID_ID.test(id)) {
+        throw new Error(`invalid task id "${id}" — must be PREFIX-NUMBER (e.g. T-001)`);
+      }
+      if (target.root !== undefined)
+        resolveTasksDir(target.root, relative(target.root, target.dir));
+      const path = join(target.dir, `${id}.md`);
+      options.beforeCreate?.(path);
+      if (createTask(path, serializeTask(id, title, status, today))) {
+        ids.push(id);
+        break;
+      }
     }
-    if (target.root !== undefined) resolveTasksDir(target.root, relative(target.root, target.dir));
-    writeFileSync(join(target.dir, `${id}.md`), serializeTask(id, title, status, today));
-    ids.push(id);
   }
   return ids;
 }

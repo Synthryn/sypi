@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -186,6 +187,19 @@ describe("core/state writeJsonState / updateJsonState", () => {
       clock.mockRestore();
     }
     expect(existsSync(path)).toBe(false);
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it("does not remove a replacement lock during owner cleanup", () => {
+    const path = join(home, "replaced-lock.json");
+    const lock = `${path}.lock`;
+
+    updateJsonState(path, V_SCHEMA, { v: 0 }, () => {
+      rmdirSync(lock);
+      mkdirSync(lock);
+      return { v: 1 };
+    });
+
     expect(existsSync(lock)).toBe(true);
   });
 });
