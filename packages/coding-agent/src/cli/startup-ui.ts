@@ -5,7 +5,7 @@ import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.
 import { KeybindingsManager } from "../core/keybindings.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
-import { SettingsManager } from "../core/settings-manager.ts";
+import { type FirstRunCompletion, SettingsManager } from "../core/settings-manager.ts";
 import { ExtensionInputComponent } from "../modes/interactive/components/extension-input.ts";
 import { ExtensionSelectorComponent } from "../modes/interactive/components/extension-selector.ts";
 import {
@@ -211,16 +211,19 @@ async function clearStartupTui(ui: TUI): Promise<void> {
 	await new Promise((resolve) => setTimeout(resolve, 25));
 }
 
-/**
- * Resume defers pending setup; replay reopens a completed or skipped flow.
- * Malformed receipts remain owned by the explicit repair path.
- */
 export type FirstTimeSetupLaunch = "fresh" | "resume" | "replay";
 
-export function shouldRunFirstTimeSetup(
+export type FirstRunStartupAction =
+	| { readonly kind: "defer" }
+	| { readonly kind: "setup" }
+	| { readonly kind: "confirm-replay"; readonly completion: FirstRunCompletion }
+	| { readonly kind: "repair"; readonly error: Error };
+
+/** Classify first-run startup before any project-scoped resource can load. */
+export function firstRunStartupAction(
 	settingsManager: SettingsManager,
 	launch: FirstTimeSetupLaunch = "fresh",
-): boolean {
+): FirstRunStartupAction {
 	if (
 		!isOfficialDistribution({
 			packageName: PACKAGE_NAME,
@@ -228,11 +231,22 @@ export function shouldRunFirstTimeSetup(
 			configDirName: CONFIG_DIR_NAME,
 		})
 	) {
-		return false;
+		return { kind: "defer" };
 	}
+	if (launch === "resume") return { kind: "defer" };
 	const state = settingsManager.getFirstRunState();
-	if (state.status === "repair" || launch === "resume") return false;
-	return launch === "replay" || state.status === "pending";
+	if (state.status === "repair") return { kind: "repair", error: state.error };
+	if (state.status === "pending") return { kind: "setup" };
+	return launch === "replay"
+		? { kind: "confirm-replay", completion: state.completion }
+		: { kind: "defer" };
+}
+
+export function shouldRunFirstTimeSetup(
+	settingsManager: SettingsManager,
+	launch: FirstTimeSetupLaunch = "fresh",
+): boolean {
+	return firstRunStartupAction(settingsManager, launch).kind !== "defer";
 }
 
 export async function showStartupSelector<T>(
@@ -267,16 +281,60 @@ export async function showStartupSelector<T>(
 }
 
 export interface ShowFirstTimeSetupOptions {
+	readonly launch?: FirstTimeSetupLaunch;
 	readonly providerRoute?: FirstRunProviderRoute;
 	readonly copyText?: (text: string) => Promise<void>;
 	readonly openUrl?: BrowserLauncher;
+	readonly confirmReplay?: (completion: FirstRunCompletion) => Promise<boolean>;
 }
 
-/** Show the first-time setup dialog and persist the result. */
+export type FirstTimeSetupExit = "continue" | "exit";
+
+async function confirmFirstRunReplay(
+	settingsManager: SettingsManager,
+	completion: FirstRunCompletion,
+): Promise<boolean> {
+	const outcome = completion.outcome === "skipped" ? "skip" : "completed setup";
+	return (
+		(await showStartupSelector(settingsManager, `replay ${outcome}?`, [
+			{ label: "replay setup", value: true },
+			{ label: "keep current choices", value: false },
+		])) ?? false
+	);
+}
+
+async function showFirstRunRepair(
+	settingsManager: SettingsManager,
+	error: Error,
+	options: ShowFirstTimeSetupOptions,
+): Promise<FirstTimeSetupExit> {
+	const action = await showStartupSelector(settingsManager, `setup repair\n${error.message}`, [
+		{ label: "repair settings and exit", value: "repair" as const },
+		{ label: "retry reading settings", value: "retry" as const },
+		{ label: "exit", value: "exit" as const },
+	]);
+	if (action !== "retry") return "exit";
+	await settingsManager.reload();
+	const next = firstRunStartupAction(settingsManager, "fresh");
+	if (next.kind === "setup") return showFirstTimeSetup(settingsManager, options);
+	if (next.kind === "repair") return showFirstRunRepair(settingsManager, next.error, options);
+	return "continue";
+}
+
+/** Show first-run setup without mutating settings until a confirmed submission. */
 export async function showFirstTimeSetup(
 	settingsManager: SettingsManager,
 	options: ShowFirstTimeSetupOptions = {},
-): Promise<void> {
+): Promise<FirstTimeSetupExit> {
+	const launch = options.launch ?? "fresh";
+	const action = firstRunStartupAction(settingsManager, launch);
+	if (action.kind === "defer") return "continue";
+	if (action.kind === "repair") return showFirstRunRepair(settingsManager, action.error, options);
+	if (action.kind === "confirm-replay") {
+		const confirmed = await (options.confirmReplay?.(action.completion) ??
+			confirmFirstRunReplay(settingsManager, action.completion));
+		if (!confirmed) return "continue";
+	}
 	const ui = await createStartupTui(settingsManager);
 	return new Promise((resolve) => {
 		let settled = false;
@@ -293,7 +351,7 @@ export async function showFirstTimeSetup(
 			component?.dispose();
 			await clearStartupTui(ui);
 			ui.stop();
-			resolve();
+			resolve("continue");
 		};
 
 		const showSetup = async () => {

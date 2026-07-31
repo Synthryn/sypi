@@ -89,11 +89,22 @@ export type PackageSource =
 
 export type FirstRunOutcome = "completed" | "skipped";
 
+/** SyPi-owned first-run scene revision persisted with each new receipt. */
+export const FIRST_RUN_SCENE_REVISION = 1;
+
+/** Answers confirmed by the user in a completed first-run scene. */
+export interface FirstRunAnswers {
+	readonly theme: string;
+	readonly shareAnalytics: boolean;
+	readonly modelSelection?: FirstRunModelSelection;
+}
+
 /** The durable receipt from the core first-run setup. */
 export interface FirstRunCompletion {
 	readonly completedAt: number;
-	readonly revision?: 1;
+	readonly sceneRevision?: typeof FIRST_RUN_SCENE_REVISION;
 	readonly outcome?: FirstRunOutcome;
+	readonly answers?: FirstRunAnswers;
 }
 
 export interface FirstRunDefaults {
@@ -112,8 +123,27 @@ export type FirstRunState =
 	| { readonly status: "complete"; readonly completion: FirstRunCompletion }
 	| { readonly status: "repair"; readonly error: Error };
 
+function isNonBlankString(value: unknown): value is string {
+	return typeof value === "string" && value.trim() !== "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFirstRunModelSelection(value: unknown): value is FirstRunModelSelection {
+	if (!isRecord(value)) return false;
+	return isNonBlankString(value.provider) && isNonBlankString(value.model);
+}
+
+function isFirstRunAnswers(value: unknown): value is FirstRunAnswers {
+	if (!isRecord(value)) return false;
+	if (!isNonBlankString(value.theme) || typeof value.shareAnalytics !== "boolean") return false;
+	return !("modelSelection" in value) || isFirstRunModelSelection(value.modelSelection);
+}
+
 function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
-	if (typeof value !== "object" || value === null || !("completedAt" in value)) return false;
+	if (!isRecord(value) || !("completedAt" in value)) return false;
 	if (
 		typeof value.completedAt !== "number" ||
 		!Number.isSafeInteger(value.completedAt) ||
@@ -121,8 +151,52 @@ function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
 	) {
 		return false;
 	}
-	if ("revision" in value && value.revision !== 1) return false;
-	return !("outcome" in value) || value.outcome === "completed" || value.outcome === "skipped";
+	if ("sceneRevision" in value && value.sceneRevision !== FIRST_RUN_SCENE_REVISION) return false;
+	if ("revision" in value && value.revision !== FIRST_RUN_SCENE_REVISION) return false;
+	if ("outcome" in value && value.outcome !== "completed" && value.outcome !== "skipped") {
+		return false;
+	}
+	if ("answers" in value && !isFirstRunAnswers(value.answers)) return false;
+	return !(value.outcome === "skipped" && "answers" in value);
+}
+
+function firstRunModelSelectionFromSettings(settings: Settings): FirstRunModelSelection | undefined {
+	if (!isNonBlankString(settings.defaultProvider) || !isNonBlankString(settings.defaultModel)) {
+		return undefined;
+	}
+	return { provider: settings.defaultProvider, model: settings.defaultModel };
+}
+
+function createFirstRunAnswers(
+	theme: string,
+	shareAnalytics: boolean,
+	modelSelection?: FirstRunModelSelection,
+): FirstRunAnswers {
+	return {
+		theme,
+		shareAnalytics,
+		...(modelSelection === undefined ? {} : { modelSelection }),
+	};
+}
+
+function createCompletedFirstRunReceipt(
+	completedAt: number,
+	answers: FirstRunAnswers,
+): FirstRunCompletion {
+	return {
+		completedAt,
+		sceneRevision: FIRST_RUN_SCENE_REVISION,
+		outcome: "completed",
+		answers,
+	};
+}
+
+function createSkippedFirstRunReceipt(completedAt: number): FirstRunCompletion {
+	return {
+		completedAt,
+		sceneRevision: FIRST_RUN_SCENE_REVISION,
+		outcome: "skipped",
+	};
 }
 
 export interface Settings {
@@ -515,6 +589,24 @@ export class SettingsManager {
 				};
 			}
 			delete retrySettings.maxDelayMs;
+		}
+
+		const firstRun = settings.firstRun;
+		if (isFirstRunCompletion(firstRun) && isRecord(firstRun)) {
+			const receipt: Record<string, unknown> = { ...firstRun };
+			if (receipt.sceneRevision === undefined && receipt.revision === FIRST_RUN_SCENE_REVISION) {
+				receipt.sceneRevision = FIRST_RUN_SCENE_REVISION;
+				delete receipt.revision;
+			}
+			const outcome = receipt.outcome ?? "completed";
+			if (outcome === "completed" && receipt.answers === undefined && isNonBlankString(settings.theme)) {
+				receipt.answers = createFirstRunAnswers(
+					settings.theme,
+					settings.enableAnalytics === true,
+					firstRunModelSelectionFromSettings(settings as Settings),
+				);
+			}
+			settings.firstRun = receipt;
 		}
 
 		return settings as Settings;
@@ -1064,7 +1156,7 @@ export class SettingsManager {
 		if (this.firstRunRepairError()) return undefined;
 		const completion = this.globalSettings.firstRun;
 		if (!isFirstRunCompletion(completion)) return undefined;
-		return { ...completion };
+		return structuredClone(completion);
 	}
 
 	getFirstRunState(): FirstRunState {
@@ -1118,9 +1210,12 @@ export class SettingsManager {
 		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
 			throw new Error("First-run completion timestamp must be a non-negative safe integer");
 		}
+		if (!isNonBlankString(theme)) {
+			throw new Error("First-run completion theme must be a non-empty string");
+		}
 		if (
 			modelSelection !== undefined &&
-			(modelSelection.provider.trim() === "" || modelSelection.model.trim() === "")
+			!isFirstRunModelSelection(modelSelection)
 		) {
 			throw new Error("First-run model selection requires a provider and model");
 		}
@@ -1138,7 +1233,10 @@ export class SettingsManager {
 			this.markModified("defaultProvider");
 			this.markModified("defaultModel");
 		}
-		this.globalSettings.firstRun = { completedAt, revision: 1, outcome: "completed" };
+		this.globalSettings.firstRun = createCompletedFirstRunReceipt(
+			completedAt,
+			createFirstRunAnswers(theme, shareAnalytics, modelSelection),
+		);
 		this.markModified("firstRun");
 		this.save();
 	}
@@ -1149,7 +1247,7 @@ export class SettingsManager {
 		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
 			throw new Error("First-run completion timestamp must be a non-negative safe integer");
 		}
-		this.globalSettings.firstRun = { completedAt, revision: 1, outcome: "skipped" };
+		this.globalSettings.firstRun = createSkippedFirstRunReceipt(completedAt);
 		this.markModified("firstRun");
 		this.save();
 	}
@@ -1191,7 +1289,14 @@ export class SettingsManager {
 			if (shareAnalytics && !repaired.trackingId) {
 				repaired.trackingId = randomUUID();
 			}
-			repaired.firstRun = { completedAt, revision: 1, outcome: "completed" };
+			repaired.firstRun = createCompletedFirstRunReceipt(
+				completedAt,
+				createFirstRunAnswers(
+					theme,
+					shareAnalytics,
+					firstRunModelSelectionFromSettings(repaired),
+				),
+			);
 			return JSON.stringify(repaired, null, 2);
 		});
 		if (!repaired) throw new Error("settings: repair did not produce global settings");

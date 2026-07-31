@@ -697,8 +697,11 @@ export async function main(args: string[], options?: MainOptions) {
 		parsed.listModels === undefined &&
 		shouldRunFirstTimeSetup(startupSettingsManager, onboardingLaunch)
 	) {
-		await showFirstTimeSetup(startupSettingsManager);
+		const firstRunExit = await showFirstTimeSetup(startupSettingsManager, {
+			launch: onboardingLaunch,
+		});
 		time("firstTimeSetup");
+		if (firstRunExit === "exit") process.exit(0);
 	}
 
 	// Decide the final runtime cwd before creating cwd-bound runtime services.

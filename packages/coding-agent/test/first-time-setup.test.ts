@@ -102,10 +102,10 @@ describe("shouldRunFirstTimeSetup", () => {
 		expect(shouldRunFirstTimeSetup(settingsManager(), "replay")).toBe(true);
 	});
 
-	it("defers malformed first-run state to repair", () => {
+	it("routes malformed first-run state to repair", () => {
 		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: -1 } }), "utf-8");
 
-		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
 	});
 });
 
@@ -186,12 +186,18 @@ describe("first-run completion settings", () => {
 			defaultModel: "mock/model",
 			theme: "dark",
 			enableAnalytics: false,
-			firstRun: { completedAt: 123, revision: 1, outcome: "completed" },
+			firstRun: {
+				completedAt: 123,
+				sceneRevision: 1,
+				outcome: "completed",
+				answers: { theme: "dark", shareAnalytics: false },
+			},
 		});
 		expect(manager.getFirstRunCompletion()).toEqual({
 			completedAt: 123,
-			revision: 1,
+			sceneRevision: 1,
 			outcome: "completed",
+			answers: { theme: "dark", shareAnalytics: false },
 		});
 	});
 
@@ -237,7 +243,7 @@ describe("first-run completion settings", () => {
 
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
 			defaultModel: "mock/model",
-			firstRun: { completedAt: 321, revision: 1, outcome: "skipped" },
+			firstRun: { completedAt: 321, sceneRevision: 1, outcome: "skipped" },
 		});
 	});
 
@@ -265,7 +271,12 @@ describe("first-run completion settings", () => {
 			defaultModel: "mock/model",
 			theme: "dark",
 			enableAnalytics: false,
-			firstRun: { completedAt: 123, revision: 1, outcome: "completed" },
+			firstRun: {
+				completedAt: 123,
+				sceneRevision: 1,
+				outcome: "completed",
+				answers: { theme: "dark", shareAnalytics: false },
+			},
 		});
 	});
 
@@ -285,13 +296,23 @@ describe("first-run completion settings", () => {
 		await manager.repairFirstRun({ defaultModel: "mock/model" }, "dark", false, 123);
 		expect(manager.getFirstRunState()).toEqual({
 			status: "complete",
-			completion: { completedAt: 123, revision: 1, outcome: "completed" },
+			completion: {
+				completedAt: 123,
+				sceneRevision: 1,
+				outcome: "completed",
+				answers: { theme: "dark", shareAnalytics: false },
+			},
 		});
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({
 			defaultModel: "mock/model",
 			theme: "dark",
 			enableAnalytics: false,
-			firstRun: { completedAt: 123, revision: 1, outcome: "completed" },
+			firstRun: {
+				completedAt: 123,
+				sceneRevision: 1,
+				outcome: "completed",
+				answers: { theme: "dark", shareAnalytics: false },
+			},
 		});
 	});
 
