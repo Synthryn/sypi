@@ -150,6 +150,21 @@ function reportDiagnostics(diagnostics: readonly AgentSessionRuntimeDiagnostic[]
 	}
 }
 
+function reportCliDiagnostics(parsed: Args): boolean {
+	for (const diagnostic of parsed.diagnostics) {
+		const color = diagnostic.type === "error" ? chalk.red : chalk.yellow;
+		console.error(color(`${diagnostic.type === "error" ? "Error" : "Warning"}: ${diagnostic.message}`));
+	}
+	return parsed.diagnostics.some((diagnostic) => diagnostic.type === "error");
+}
+
+const DEFERRED_ROOT_COMMANDS = new Set(["install", "remove", "uninstall", "update", "list", "config", "auth"]);
+
+function isDeferredRootCommand(args: readonly string[]): boolean {
+	const command = args[0];
+	return command !== undefined && DEFERRED_ROOT_COMMANDS.has(command);
+}
+
 function isTruthyEnvFlag(value: string | undefined): boolean {
 	if (!value) return false;
 	return value === "1" || value.toLowerCase() === "true" || value.toLowerCase() === "yes";
@@ -572,7 +587,7 @@ export interface MainOptions {
 	getNativeSelectionStatuses?: NativeSelectionStatusProvider;
 }
 
-export async function main(args: string[], options?: MainOptions) {
+export async function main(args: string[], options?: MainOptions): Promise<void> {
 	resetTimings();
 	const parsed = parseArgs(args);
 
@@ -588,6 +603,15 @@ export async function main(args: string[], options?: MainOptions) {
 			return;
 		}
 		printHelp();
+		return;
+	}
+
+	if (
+		!isDeferredRootCommand(args) &&
+		parsed.diagnostics.some((diagnostic) => diagnostic.type === "error")
+	) {
+		reportCliDiagnostics(parsed);
+		process.exitCode = 2;
 		return;
 	}
 
@@ -619,12 +643,9 @@ export async function main(args: string[], options?: MainOptions) {
 	}
 
 	if (parsed.diagnostics.length > 0) {
-		for (const d of parsed.diagnostics) {
-			const color = d.type === "error" ? chalk.red : chalk.yellow;
-			console.error(color(`${d.type === "error" ? "Error" : "Warning"}: ${d.message}`));
-		}
-		if (parsed.diagnostics.some((d) => d.type === "error")) {
-			process.exit(1);
+		if (reportCliDiagnostics(parsed)) {
+			process.exitCode = 2;
+			return;
 		}
 	}
 	time("parseArgs");

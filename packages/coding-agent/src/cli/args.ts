@@ -59,136 +59,361 @@ export interface Args {
 
 const VALID_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
+const REQUIRED_VALUE_OPTIONS = [
+	"--provider",
+	"--model",
+	"--api-key",
+	"--system-prompt",
+	"--append-system-prompt",
+	"--mode",
+	"--name",
+	"--session",
+	"--session-id",
+	"--fork",
+	"--session-dir",
+	"--models",
+	"--tools",
+	"--exclude-tools",
+	"--thinking",
+	"--export",
+	"--extension",
+	"--skill",
+	"--prompt-template",
+	"--theme",
+] as const;
+
+type RequiredValueOption = (typeof REQUIRED_VALUE_OPTIONS)[number];
+
+const OPTION_VALUE_REQUIRED: ReadonlySet<string> = new Set(REQUIRED_VALUE_OPTIONS);
+
+const KNOWN_OPTION_TOKENS = new Set([
+	...OPTION_VALUE_REQUIRED,
+	"--help",
+	"-h",
+	"--version",
+	"-v",
+	"--third-party-notices",
+	"--continue",
+	"-c",
+	"--resume",
+	"-r",
+	"--setup",
+	"-n",
+	"--no-session",
+	"--no-tools",
+	"-nt",
+	"--no-builtin-tools",
+	"-nbt",
+	"-t",
+	"-xt",
+	"--print",
+	"-p",
+	"-e",
+	"--no-extensions",
+	"-ne",
+	"--no-skills",
+	"-ns",
+	"--no-prompt-templates",
+	"-np",
+	"--no-themes",
+	"--no-context-files",
+	"-nc",
+	"--list-models",
+	"--verbose",
+	"--approve",
+	"-a",
+	"--no-approve",
+	"-na",
+	"--offline",
+]);
+
+class NormalizedArguments extends Array<string> {
+	readonly inlineValueIndexes = new Set<number>();
+}
+
+function normalizeLongOptionAssignments(args: readonly string[]): NormalizedArguments {
+	const normalized = new NormalizedArguments();
+	let positionalOnly = false;
+	for (const arg of args) {
+		if (positionalOnly) {
+			normalized.push(arg);
+			continue;
+		}
+		if (arg === "--") {
+			positionalOnly = true;
+			normalized.push(arg);
+			continue;
+		}
+		const equalsIndex = arg.indexOf("=");
+		const option = equalsIndex > 2 ? arg.slice(0, equalsIndex) : undefined;
+		if (option !== undefined && OPTION_VALUE_REQUIRED.has(option)) {
+			normalized.push(option);
+			normalized.inlineValueIndexes.add(normalized.length);
+			normalized.push(arg.slice(equalsIndex + 1));
+			continue;
+		}
+		normalized.push(arg);
+	}
+	return normalized;
+}
+
+function readRequiredValue(
+	args: NormalizedArguments,
+	index: number,
+	option: string,
+	diagnostics: Args["diagnostics"],
+): string | undefined {
+	const valueIndex = index + 1;
+	const value = args[valueIndex];
+	const isFollowingOption =
+		!args.inlineValueIndexes.has(valueIndex) &&
+		(value === "--" || (value !== undefined && (value.startsWith("--") || KNOWN_OPTION_TOKENS.has(value))));
+	if (value === undefined || value.length === 0 || isFollowingOption) {
+		diagnostics.push({ type: "error", message: `${option} requires a value` });
+		return undefined;
+	}
+	return value;
+}
+
+function canonicalRequiredValueOption(option: string): RequiredValueOption | undefined {
+	switch (option) {
+		case "-n":
+			return "--name";
+		case "-t":
+			return "--tools";
+		case "-xt":
+			return "--exclude-tools";
+		case "-e":
+			return "--extension";
+		default:
+			return REQUIRED_VALUE_OPTIONS.find((known) => known === option);
+	}
+}
+
+function applyRequiredValue(result: Args, option: RequiredValueOption, value: string): void {
+	switch (option) {
+		case "--provider":
+			result.provider = value;
+			break;
+		case "--model":
+			result.model = value;
+			break;
+		case "--api-key":
+			result.apiKey = value;
+			break;
+		case "--system-prompt":
+			result.systemPrompt = value;
+			break;
+		case "--append-system-prompt":
+			result.appendSystemPrompt = [...(result.appendSystemPrompt ?? []), value];
+			break;
+		case "--mode":
+			if (value === "text" || value === "json" || value === "rpc") {
+				result.mode = value;
+			} else {
+				result.diagnostics.push({
+					type: "error",
+					message: `--mode must be one of text, json, rpc; received "${value}"`,
+				});
+			}
+			break;
+		case "--name":
+			result.name = value;
+			break;
+		case "--session":
+			result.session = value;
+			break;
+		case "--session-id":
+			result.sessionId = value;
+			break;
+		case "--fork":
+			result.fork = value;
+			break;
+		case "--session-dir":
+			result.sessionDir = value;
+			break;
+		case "--models":
+			result.models = value.split(",").map((entry) => entry.trim());
+			break;
+		case "--tools":
+			result.tools = value
+				.split(",")
+				.map((entry) => entry.trim())
+				.filter((name) => name.length > 0);
+			break;
+		case "--exclude-tools":
+			result.excludeTools = value
+				.split(",")
+				.map((entry) => entry.trim())
+				.filter((name) => name.length > 0);
+			break;
+		case "--thinking":
+			if (isValidThinkingLevel(value)) {
+				result.thinking = value;
+			} else {
+				result.diagnostics.push({
+					type: "error",
+					message: `--thinking must be one of ${VALID_THINKING_LEVELS.join(", ")}; received "${value}"`,
+				});
+			}
+			break;
+		case "--export":
+			result.export = value;
+			break;
+		case "--extension":
+			result.extensions = [...(result.extensions ?? []), value];
+			break;
+		case "--skill":
+			result.skills = [...(result.skills ?? []), value];
+			break;
+		case "--prompt-template":
+			result.promptTemplates = [...(result.promptTemplates ?? []), value];
+			break;
+		case "--theme":
+			result.themes = [...(result.themes ?? []), value];
+			break;
+	}
+}
+
+function appendConflictingFlagDiagnostics(result: Args, seen: ReadonlySet<string>): void {
+	const sessionFlags = ["--session", "--continue", "--resume", "--fork"].filter((flag) => seen.has(flag));
+	if (sessionFlags.length > 1) {
+		result.diagnostics.push({
+			type: "error",
+			message: `${sessionFlags.join(", ")} cannot be combined`,
+		});
+	}
+
+	const sessionIdConflicts = ["--session", "--continue", "--resume"].filter((flag) => seen.has(flag));
+	if (seen.has("--session-id") && sessionIdConflicts.length > 0) {
+		result.diagnostics.push({
+			type: "error",
+			message: `--session-id cannot be combined with ${sessionIdConflicts.join(", ")}`,
+		});
+	}
+
+	const noSessionConflicts = ["--session", "--continue", "--resume", "--fork"].filter((flag) => seen.has(flag));
+	if (seen.has("--no-session") && noSessionConflicts.length > 0) {
+		result.diagnostics.push({
+			type: "error",
+			message: `--no-session cannot be combined with ${noSessionConflicts.join(", ")}`,
+		});
+	}
+
+	if (seen.has("--approve") && seen.has("--no-approve")) {
+		result.diagnostics.push({ type: "error", message: "--approve cannot be combined with --no-approve" });
+	}
+}
+
 export function isValidThinkingLevel(level: string): level is ThinkingLevel {
 	return VALID_THINKING_LEVELS.includes(level as ThinkingLevel);
 }
 
 export function parseArgs(args: string[]): Args {
+	const normalizedArgs = normalizeLongOptionAssignments(args);
 	const result: Args = {
 		messages: [],
 		fileArgs: [],
 		unknownFlags: new Map(),
 		diagnostics: [],
 	};
+	const seen = new Set<string>();
+	let positionalOnly = false;
 
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
+	for (let i = 0; i < normalizedArgs.length; i++) {
+		const arg = normalizedArgs[i];
+		if (arg === undefined) continue;
+
+		if (positionalOnly) {
+			result.messages.push(arg);
+			continue;
+		}
+		if (arg === "--") {
+			positionalOnly = true;
+			continue;
+		}
+		const requiredOption = canonicalRequiredValueOption(arg);
+		if (requiredOption !== undefined) {
+			seen.add(requiredOption);
+			const value = readRequiredValue(normalizedArgs, i, requiredOption, result.diagnostics);
+			if (value !== undefined) {
+				applyRequiredValue(result, requiredOption, value);
+				i++;
+			}
+			continue;
+		}
 
 		if (arg === "--help" || arg === "-h") {
+			seen.add("--help");
 			result.help = true;
 		} else if (arg === "--version" || arg === "-v") {
+			seen.add("--version");
 			result.version = true;
 		} else if (arg === "--third-party-notices") {
+			seen.add("--third-party-notices");
 			result.thirdPartyNotices = true;
-		} else if (arg === "--mode" && i + 1 < args.length) {
-			const mode = args[++i];
-			if (mode === "text" || mode === "json" || mode === "rpc") {
-				result.mode = mode;
-			}
 		} else if (arg === "--continue" || arg === "-c") {
+			seen.add("--continue");
 			result.continue = true;
 		} else if (arg === "--resume" || arg === "-r") {
+			seen.add("--resume");
 			result.resume = true;
 		} else if (arg === "--setup") {
+			seen.add("--setup");
 			result.setup = true;
-		} else if (arg === "--provider" && i + 1 < args.length) {
-			result.provider = args[++i];
-		} else if (arg === "--model" && i + 1 < args.length) {
-			result.model = args[++i];
-		} else if (arg === "--api-key" && i + 1 < args.length) {
-			result.apiKey = args[++i];
-		} else if (arg === "--system-prompt" && i + 1 < args.length) {
-			result.systemPrompt = args[++i];
-		} else if (arg === "--append-system-prompt" && i + 1 < args.length) {
-			result.appendSystemPrompt = result.appendSystemPrompt ?? [];
-			result.appendSystemPrompt.push(args[++i]);
-		} else if (arg === "--name" || arg === "-n") {
-			if (i + 1 < args.length) {
-				result.name = args[++i];
-			} else {
-				result.diagnostics.push({ type: "error", message: "--name requires a value" });
-			}
 		} else if (arg === "--no-session") {
+			seen.add("--no-session");
 			result.noSession = true;
-		} else if (arg === "--session" && i + 1 < args.length) {
-			result.session = args[++i];
-		} else if (arg === "--session-id" && i + 1 < args.length) {
-			result.sessionId = args[++i];
-		} else if (arg === "--fork" && i + 1 < args.length) {
-			result.fork = args[++i];
-		} else if (arg === "--session-dir" && i + 1 < args.length) {
-			result.sessionDir = args[++i];
-		} else if (arg === "--models" && i + 1 < args.length) {
-			result.models = args[++i].split(",").map((s) => s.trim());
 		} else if (arg === "--no-tools" || arg === "-nt") {
+			seen.add("--no-tools");
 			result.noTools = true;
 		} else if (arg === "--no-builtin-tools" || arg === "-nbt") {
+			seen.add("--no-builtin-tools");
 			result.noBuiltinTools = true;
-		} else if ((arg === "--tools" || arg === "-t") && i + 1 < args.length) {
-			result.tools = args[++i]
-				.split(",")
-				.map((s) => s.trim())
-				.filter((name) => name.length > 0);
-		} else if ((arg === "--exclude-tools" || arg === "-xt") && i + 1 < args.length) {
-			result.excludeTools = args[++i]
-				.split(",")
-				.map((s) => s.trim())
-				.filter((name) => name.length > 0);
-		} else if (arg === "--thinking" && i + 1 < args.length) {
-			const level = args[++i];
-			if (isValidThinkingLevel(level)) {
-				result.thinking = level;
-			} else {
-				result.diagnostics.push({
-					type: "warning",
-					message: `Invalid thinking level "${level}". Valid values: ${VALID_THINKING_LEVELS.join(", ")}`,
-				});
-			}
 		} else if (arg === "--print" || arg === "-p") {
+			seen.add("--print");
 			result.print = true;
-			const next = args[i + 1];
+			const next = normalizedArgs[i + 1];
 			if (next !== undefined && !next.startsWith("@") && (!next.startsWith("-") || next.startsWith("---"))) {
 				result.messages.push(next);
 				i++;
 			}
-		} else if (arg === "--export" && i + 1 < args.length) {
-			result.export = args[++i];
-		} else if ((arg === "--extension" || arg === "-e") && i + 1 < args.length) {
-			result.extensions = result.extensions ?? [];
-			result.extensions.push(args[++i]);
 		} else if (arg === "--no-extensions" || arg === "-ne") {
+			seen.add("--no-extensions");
 			result.noExtensions = true;
-		} else if (arg === "--skill" && i + 1 < args.length) {
-			result.skills = result.skills ?? [];
-			result.skills.push(args[++i]);
-		} else if (arg === "--prompt-template" && i + 1 < args.length) {
-			result.promptTemplates = result.promptTemplates ?? [];
-			result.promptTemplates.push(args[++i]);
-		} else if (arg === "--theme" && i + 1 < args.length) {
-			result.themes = result.themes ?? [];
-			result.themes.push(args[++i]);
 		} else if (arg === "--no-skills" || arg === "-ns") {
+			seen.add("--no-skills");
 			result.noSkills = true;
 		} else if (arg === "--no-prompt-templates" || arg === "-np") {
+			seen.add("--no-prompt-templates");
 			result.noPromptTemplates = true;
 		} else if (arg === "--no-themes") {
+			seen.add("--no-themes");
 			result.noThemes = true;
 		} else if (arg === "--no-context-files" || arg === "-nc") {
+			seen.add("--no-context-files");
 			result.noContextFiles = true;
 		} else if (arg === "--list-models") {
+			seen.add("--list-models");
 			// Check if next arg is a search pattern (not a flag or file arg)
-			if (i + 1 < args.length && !args[i + 1].startsWith("-") && !args[i + 1].startsWith("@")) {
-				result.listModels = args[++i];
+			const next = normalizedArgs[i + 1];
+			if (next !== undefined && !next.startsWith("-") && !next.startsWith("@")) {
+				result.listModels = next;
+				i++;
 			} else {
 				result.listModels = true;
 			}
 		} else if (arg === "--verbose") {
+			seen.add("--verbose");
 			result.verbose = true;
 		} else if (arg === "--approve" || arg === "-a") {
+			seen.add("--approve");
 			result.projectTrustOverride = true;
 		} else if (arg === "--no-approve" || arg === "-na") {
+			seen.add("--no-approve");
 			result.projectTrustOverride = false;
 		} else if (arg === "--offline") {
+			seen.add("--offline");
 			result.offline = true;
 		} else if (arg.startsWith("@")) {
 			result.fileArgs.push(arg.slice(1)); // Remove @ prefix
@@ -198,7 +423,7 @@ export function parseArgs(args: string[]): Args {
 				result.unknownFlags.set(arg.slice(2, eqIndex), arg.slice(eqIndex + 1));
 			} else {
 				const flagName = arg.slice(2);
-				const next = args[i + 1];
+				const next = normalizedArgs[i + 1];
 				if (next !== undefined && !next.startsWith("-") && !next.startsWith("@")) {
 					result.unknownFlags.set(flagName, next);
 					i++;
@@ -212,6 +437,8 @@ export function parseArgs(args: string[]): Args {
 			result.messages.push(arg);
 		}
 	}
+
+	appendConflictingFlagDiagnostics(result, seen);
 
 	return result;
 }
@@ -286,6 +513,7 @@ ${chalk.bold("Options:")}
   --third-party-notices           Print third-party notices carried by this distribution
   --help, -h                     Show this help
   --version, -v                  Show version number
+  --                             Treat every remaining argument as a literal message
 
 Extensions can register additional flags (e.g., --plan from plan-mode extension).${extensionFlagsText}
 

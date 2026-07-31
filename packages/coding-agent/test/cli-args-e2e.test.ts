@@ -1,0 +1,96 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ENV_AGENT_DIR } from "../src/config.ts";
+
+const CLI_PATH = resolve(__dirname, "../src/cli.ts");
+const tempDirs: string[] = [];
+
+afterEach(() => {
+	for (const dir of tempDirs.splice(0)) {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+async function runCli(args: readonly string[]): Promise<{
+	stdout: string;
+	stderr: string;
+	code: number | null;
+	agentDir: string;
+}> {
+	const root = mkdtempSync(join(tmpdir(), "sypi-cli-args-"));
+	tempDirs.push(root);
+	const agentDir = join(root, "state");
+	const result = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolveResult, reject) => {
+		const child = spawn(process.execPath, [CLI_PATH, ...args], {
+			cwd: root,
+			env: {
+				...process.env,
+				[ENV_AGENT_DIR]: agentDir,
+				SYPI_OFFLINE: "1",
+				TSX_TSCONFIG_PATH: resolve(__dirname, "../../../tsconfig.json"),
+			},
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+
+		let stdout = "";
+		let stderr = "";
+		child.stdout.on("data", (chunk: Buffer) => {
+			stdout += chunk.toString();
+		});
+		child.stderr.on("data", (chunk: Buffer) => {
+			stderr += chunk.toString();
+		});
+		child.on("error", reject);
+		child.on("close", (code) => resolveResult({ stdout, stderr, code }));
+	});
+	return { ...result, agentDir };
+}
+
+describe("strict CLI argument exits", () => {
+	it.each([
+		["interactive", ["--model"], "Error: --model requires a value\n"],
+		[
+			"print",
+			["--print", "--mode", "invalid"],
+			'Error: --mode must be one of text, json, rpc; received "invalid"\n',
+		],
+		["JSON", ["--mode", "json", "-z"], "Error: Unknown option: -z\n"],
+	] as const)("returns a usage exit before %s startup", async (_name, args, expectedError) => {
+		const result = await runCli(args);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toBe(expectedError);
+		expect(existsSync(result.agentDir)).toBe(false);
+	});
+
+	it("prints help without creating state", async () => {
+		const result = await runCli(["--help", "--approve"]);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toContain("Usage:");
+		expect(result.stderr).toBe("");
+		expect(existsSync(result.agentDir)).toBe(false);
+	});
+
+	it("rejects unregistered extension-style long options", async () => {
+		const result = await runCli([
+			"--mode",
+			"json",
+			"--no-session",
+			"--no-extensions",
+			"--no-skills",
+			"--no-prompt-templates",
+			"--no-themes",
+			"--no-context-files",
+			"--unregistered-option",
+		]);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toBe("Error: Unknown option: --unregistered-option\n");
+	});
+});

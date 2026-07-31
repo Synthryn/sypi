@@ -182,9 +182,10 @@ describe("parseArgs", () => {
 			expect(result.name).toBe("quick-session");
 		});
 
-		test("preserves empty values for main validation", () => {
+		test("rejects empty values during parsing", () => {
 			const result = parseArgs(["--name", ""]);
-			expect(result.name).toBe("");
+			expect(result.name).toBeUndefined();
+			expect(result.diagnostics).toEqual([{ type: "error", message: "--name requires a value" }]);
 		});
 
 		test("reports missing value", () => {
@@ -428,6 +429,105 @@ describe("parseArgs", () => {
 		test("captures unknown long flags with equals syntax", () => {
 			const result = parseArgs(["--unknown-flag=value"]);
 			expect(result.unknownFlags.get("unknown-flag")).toBe("value");
+		});
+	});
+
+	describe("strict option grammar", () => {
+		test.each([
+			"--provider",
+			"--model",
+			"--api-key",
+			"--system-prompt",
+			"--append-system-prompt",
+			"--mode",
+			"--name",
+			"--session",
+			"--session-id",
+			"--fork",
+			"--session-dir",
+			"--models",
+			"--tools",
+			"--exclude-tools",
+			"--thinking",
+			"--export",
+			"--extension",
+			"--skill",
+			"--prompt-template",
+			"--theme",
+		])("reports a missing %s value", (option) => {
+			const result = parseArgs([option]);
+			expect(result.diagnostics).toEqual([{ type: "error", message: `${option} requires a value` }]);
+		});
+
+		test("does not swallow a following option as a missing value", () => {
+			const result = parseArgs(["--model", "--print", "hello"]);
+			expect(result.model).toBeUndefined();
+			expect(result.print).toBe(true);
+			expect(result.messages).toEqual(["hello"]);
+			expect(result.diagnostics).toEqual([{ type: "error", message: "--model requires a value" }]);
+		});
+
+		test("accepts long required options with equals syntax", () => {
+			const result = parseArgs(["--provider=openai", "--mode=json", "--thinking=high"]);
+			expect(result.provider).toBe("openai");
+			expect(result.mode).toBe("json");
+			expect(result.thinking).toBe("high");
+			expect(result.diagnostics).toEqual([]);
+		});
+
+		test.each([
+			["wat", '--mode must be one of text, json, rpc; received "wat"'],
+			["JSON", '--mode must be one of text, json, rpc; received "JSON"'],
+		])("rejects invalid mode %s", (mode, message) => {
+			const result = parseArgs(["--mode", mode]);
+			expect(result.mode).toBeUndefined();
+			expect(result.diagnostics).toEqual([{ type: "error", message }]);
+		});
+
+		test("rejects invalid thinking levels", () => {
+			const result = parseArgs(["--thinking", "extreme"]);
+			expect(result.thinking).toBeUndefined();
+			expect(result.diagnostics).toEqual([
+				{
+					type: "error",
+					message: '--thinking must be one of off, minimal, low, medium, high, xhigh, max; received "extreme"',
+				},
+			]);
+		});
+
+		test.each([
+			[
+				["--session", "one", "--continue"],
+				"--session, --continue cannot be combined",
+			],
+			[["--session-id", "one", "--resume"], "--session-id cannot be combined with --resume"],
+			[["--no-session", "--fork", "one"], "--no-session cannot be combined with --fork"],
+			[["--approve", "--no-approve"], "--approve cannot be combined with --no-approve"],
+		])("rejects conflicting flags: %j", (options, message) => {
+			const result = parseArgs(options);
+			expect(result.diagnostics).toContainEqual({ type: "error", message });
+		});
+
+		test("keeps extension long options deferred for registered-flag validation", () => {
+			const result = parseArgs(["--extension-option=value"]);
+			expect(result.unknownFlags).toEqual(new Map([["extension-option", "value"]]));
+			expect(result.diagnostics).toEqual([]);
+		});
+
+		test("rejects unknown short options", () => {
+			const result = parseArgs(["-z"]);
+			expect(result.diagnostics).toEqual([{ type: "error", message: "Unknown option: -z" }]);
+		});
+
+		test("treats every token after -- as an exact positional message", () => {
+			const positional = ["@literal", "--mode", "json", "-p", "", "---\ntitle: literal"];
+			const result = parseArgs(["--provider", "openai", "--", ...positional]);
+			expect(result.provider).toBe("openai");
+			expect(result.messages).toEqual(positional);
+			expect(result.fileArgs).toEqual([]);
+			expect(result.print).toBeUndefined();
+			expect(result.mode).toBeUndefined();
+			expect(result.diagnostics).toEqual([]);
 		});
 	});
 
