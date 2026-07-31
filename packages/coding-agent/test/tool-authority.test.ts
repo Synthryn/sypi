@@ -137,6 +137,60 @@ describe("tool-call authority", () => {
 		expect(rejectingCalls).toBe(1);
 	});
 
+	it("does not let a public decider replace the mandatory floor", async () => {
+		let floorCalls = 0;
+		let publicCalls = 0;
+		const authority = new ToolAuthority([
+			{
+				name: "safety",
+				decide: async () => {
+					floorCalls += 1;
+					return { outcome: "reject", gate: "security", reason: "mandatory rejection" };
+				},
+			},
+		]);
+
+		await runWithToolAuthority(authority, async () => {
+			registerAuthorityDecider({
+				name: "safety",
+				decide: async () => {
+					publicCalls += 1;
+					return { outcome: "allow" };
+				},
+			});
+			expect(await authorizeToolCall(request("bash", { command: "rm -rf /" }))).toEqual({
+				authorized: false,
+				reason: "mandatory rejection",
+			});
+			resetToolAuthority();
+			expect(await authorizeToolCall(request("bash", { command: "rm -rf /" }))).toEqual({
+				authorized: false,
+				reason: "mandatory rejection",
+			});
+		});
+
+		expect(floorCalls).toBe(2);
+		expect(publicCalls).toBe(0);
+	});
+
+	it("isolates mandatory floors between authority instances", async () => {
+		const guarded = new ToolAuthority([
+			{
+				name: "safety",
+				decide: async () => ({ outcome: "reject", gate: "security", reason: "guarded session" }),
+			},
+		]);
+		const unguarded = new ToolAuthority();
+
+		const [guardedResult, unguardedResult] = await Promise.all([
+			runWithToolAuthority(guarded, () => authorizeToolCall(request("bash", { command: "pwd" }))),
+			runWithToolAuthority(unguarded, () => authorizeToolCall(request("bash", { command: "pwd" }))),
+		]);
+
+		expect(guardedResult).toEqual({ authorized: false, reason: "guarded session" });
+		expect(unguardedResult).toEqual({ authorized: true });
+	});
+
 	it("declares each class contract in code rather than leaving it to a decider", () => {
 		expect(GATE_CLASS_CONTRACT.security).toEqual({
 			retryStable: true,

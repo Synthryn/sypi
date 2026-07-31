@@ -55,6 +55,7 @@ import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-not
 import { runSessionDigest } from "./digest.ts";
 import { readBashTimeoutProfile, readInputFillerEnabled, readOutputCleanerEnabled } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
+import { installLoopGuard } from "./loop-guard.ts";
 import { cleanAssistantContent } from "./output-clean.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
@@ -2843,6 +2844,11 @@ export class AgentSession {
 			this.sessionManager,
 			new ModelRegistry(this._modelRuntime),
 		);
+		installLoopGuard(extensionsResult.runtime.toolAuthority, {
+			agentDir: this._agentDir,
+			getSessionEntries: () => this.sessionManager.getEntries(),
+			isUsingOAuth: (provider) => this._modelRuntime.isUsingOAuth(provider),
+		});
 		const previousExtensionRunner = this._extensionRunner;
 		previousExtensionRunner?.invalidate();
 		this._extensionRunner = nextExtensionRunner;

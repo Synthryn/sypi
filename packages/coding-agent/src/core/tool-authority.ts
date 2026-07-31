@@ -159,6 +159,7 @@ function parseCeiling(raw: string): AuthorityCeiling | undefined {
 }
 
 interface AuthorityState {
+	readonly mandatoryFloor: AuthorityDecider[];
 	readonly deciders: AuthorityDecider[];
 	readonly ledger: Map<string, LedgerEntry>;
 	bypass: boolean;
@@ -176,8 +177,13 @@ function stateOf(authority: ToolAuthority): AuthorityState {
 
 /** Session-owned tool authority. Deciders and mutable decisions never cross instances. */
 export class ToolAuthority {
-	constructor() {
+	/**
+	 * Mandatory policy is supplied only while the host constructs the authority. It is kept apart
+	 * from the replaceable public policy registry, so an extension cannot shadow it by name.
+	 */
+	constructor(mandatoryFloor: readonly AuthorityDecider[] = []) {
 		authorityStates.set(this, {
+			mandatoryFloor: [...mandatoryFloor],
 			deciders: [],
 			ledger: new Map(),
 			bypass: false,
@@ -204,6 +210,13 @@ export class ToolAuthority {
 
 	resetSession(): void {
 		const state = stateOf(this);
+		for (const group of [state.mandatoryFloor, state.deciders]) {
+			for (const decider of group) {
+				if ("resetSession" in decider && typeof decider.resetSession === "function") {
+					decider.resetSession();
+				}
+			}
+		}
 		state.ledger.clear();
 		state.bypass = false;
 		state.sessionPosture = "suggest";
@@ -271,6 +284,14 @@ export class ToolAuthority {
 	authorize(request: AuthorityRequest): Promise<AuthorityDecision> {
 		return authorizeWith(this, request);
 	}
+}
+
+/** Install host-owned policy that public extension registration cannot replace or reorder. */
+export function registerMandatoryAuthorityDecider(authority: ToolAuthority, decider: AuthorityDecider): void {
+	const floor = stateOf(authority).mandatoryFloor;
+	const existing = floor.findIndex((candidate) => candidate.name === decider.name);
+	if (existing === -1) floor.push(decider);
+	else floor[existing] = decider;
 }
 
 const authorityContext = new AsyncLocalStorage<ToolAuthority>();
@@ -412,26 +433,28 @@ async function authorizeWith(authority: ToolAuthority, request: AuthorityRequest
 		}
 	}
 
-	for (const decider of state.deciders) {
-		let verdict: AuthorityVerdict;
-		try {
-			verdict = await decider.decide(request);
-		} catch (error) {
-			// A decider that fails has not said yes. Its own failure text is the reason, so a broken
-			// policy source is visible rather than silently permissive.
-			const message = error instanceof Error ? error.message : String(error);
-			const text = `sypi authority: the "${decider.name}" policy source failed - ${message}. Tell the user; the call was not run.`;
-			state.ledger.set(key, { gate: "correctness", decider: decider.name, reason: text });
-			auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "correctness", decider: decider.name, detail, reason: text });
+	for (const group of [state.mandatoryFloor, state.deciders]) {
+		for (const decider of group) {
+			let verdict: AuthorityVerdict;
+			try {
+				verdict = await decider.decide(request);
+			} catch (error) {
+				// A decider that fails has not said yes. Its own failure text is the reason, so a broken
+				// policy source is visible rather than silently permissive.
+				const message = error instanceof Error ? error.message : String(error);
+				const text = `sypi authority: the "${decider.name}" policy source failed - ${message}. Tell the user; the call was not run.`;
+				state.ledger.set(key, { gate: "correctness", decider: decider.name, reason: text });
+				auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "correctness", decider: decider.name, detail, reason: text });
+				return { authorized: false, reason: text };
+			}
+			if (verdict.outcome === "allow") continue;
+			const text = rejectionText(verdict.reason, verdict.remedy);
+			if (verdict.gate !== "security" || verdict.transient !== true) {
+				state.ledger.set(key, { gate: verdict.gate, decider: decider.name, reason: text });
+			}
+			auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: verdict.gate, decider: decider.name, detail, reason: text });
 			return { authorized: false, reason: text };
 		}
-		if (verdict.outcome === "allow") continue;
-		const text = rejectionText(verdict.reason, verdict.remedy);
-		if (verdict.gate !== "security" || verdict.transient !== true) {
-			state.ledger.set(key, { gate: verdict.gate, decider: decider.name, reason: text });
-		}
-		auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: verdict.gate, decider: decider.name, detail, reason: text });
-		return { authorized: false, reason: text };
 	}
 
 	auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "allow", detail });
