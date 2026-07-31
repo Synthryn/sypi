@@ -1,6 +1,6 @@
 /**
  * sypi-scratch — a per-session throwaway workspace outside any repo:
- * `~/.pi/agent/sypi/scratch/<session>/`. A `scratch` tool
+ * `~/.sypi/scratch/<session>/`. A `scratch` tool
  * (op: path|write|read|list|clear) resolves strictly under that dir (escapes
  * rejected); a `context` hook surfaces the path once per session so plain
  * Read/Write/Bash work there too. `session_shutdown` wipes the dir (unless

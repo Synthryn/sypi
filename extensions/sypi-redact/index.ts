@@ -182,7 +182,7 @@ function stringArray(value: unknown): string[] {
 }
 
 /**
- * Load the optional allowlist from `~/.pi/agent/sypi/redact-allowlist.json`
+ * Load the optional allowlist from `~/.sypi/redact-allowlist.json`
  * (global, never the repo; read-only, never created). Absent or malformed
  * config yields an empty allowlist so redaction fails safe (nothing suppressed).
  */

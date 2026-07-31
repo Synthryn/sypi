@@ -828,7 +828,7 @@ async function deleteProfile(name: string, ctx: ExtensionCommandContext): Promis
   // still wins — say so rather than letting the next session fall back silently.
   if (activeProfile(ctx.cwd) === name) {
     ctx.ui.notify(
-      `profile: this project still pins "${name}" — edit .pi/sypi/profile to change it`,
+      `profile: this project still pins "${name}" — edit .sypi/profile to change it`,
       "warning",
     );
   }

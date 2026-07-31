@@ -5,7 +5,7 @@
  * auto-retrieves the top-k relevant notes each turn and prepends them, bounded
  * to top-k, never the whole store. Facts are namespaced by project slug (with a
  * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
- * single sqlite-vec file under `~/.pi/agent/sypi/memory/`. Nothing is ever
+ * single sqlite-vec file under `~/.sypi/memory/`. Nothing is ever
  * written into the user's repo. The store/embedder are injected so the
  * whole surface is testable without a model download. A human-facing `/memory`
  * command (bare = list recent · `<query>` = search · `forget <id>` = delete)

@@ -3,7 +3,7 @@
  *
  * Pi persists provider credentials in its own `auth.json`, but sypi keeps
  * the authoritative copy of the Claude Pro/Max tokens under
- * `~/.pi/agent/sypi/anthropic-oauth/tokens.json` with `0600` permissions.
+ * `~/.sypi/anthropic-oauth/tokens.json` with `0600` permissions.
  * Written atomically on every login and refresh; never logged.
  */
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";

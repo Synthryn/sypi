@@ -11,7 +11,7 @@
  * string normalize + a sha256 + a Map push at `tool_result`, and a Map lookup at
  * `tool_call`. Pairing + persistence happen once, at a session boundary, alongside
  * the capture pass that already runs there. Lessons live in a single JSON file
- * under `~/.pi/agent/sypi/memory/`, a distinct record type, so existing
+ * under `~/.sypi/memory/`, a distinct record type, so existing
  * vector facts are untouched.
  *
  * The store file is treated as untrusted: malformed/off-shape entries are dropped

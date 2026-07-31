@@ -1,7 +1,7 @@
 /**
  * sypi-scheduler/store — schedule persistence and the single-runner lock.
  *
- * All state is global under `~/.pi/agent/sypi/scheduler/`: schedules in
+ * All state is global under `~/.sypi/scheduler/`: schedules in
  * `schedules.json`, the runner lock in `runner.lock`, both through core's
  * crash-safe atomic `readJsonState`/`updateJsonState`. The lock record carries
  * the holder's pid and a heartbeat; a candidate takes over when it's empty,

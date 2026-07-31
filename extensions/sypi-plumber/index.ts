@@ -3,7 +3,7 @@
  * the rows you asked for.
  *
  * Ingests a blob once into an in-memory relational view cached under
- * `~/.pi` (never the repo, never context), then runs a small deterministic
+ * `~/.sypi` (never the repo, never context), then runs a small deterministic
  * SQL subset over it and returns the compact result set — the source never
  * enters context, only the queried rows do. One tool, behaviors behind `op:`.
  * Dependency-free: the parser and engine are hand-rolled, bounded (see
