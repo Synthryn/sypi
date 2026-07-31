@@ -26,10 +26,23 @@ describe("native hosted evidence workflow", () => {
   });
 
   it("uploads all runtime reports even after a failing probe", () => {
+    const artifact = workflow.indexOf("run host artifact from an empty install directory");
+    const reports = workflow.indexOf("report per runtime");
+
+    expect(reports).toBeGreaterThan(artifact);
     expect(workflow).toContain("continue-on-error: true");
     expect(workflow).toContain("natives-node.json");
     expect(workflow).toContain("natives-bun.json");
     expect(workflow).toContain("natives-compiled.json");
+    expect(workflow).toContain("npx tsx tooling/natives/probe.ts");
+    expect(workflow).toContain("bun tooling/natives/probe.ts");
+    expect(workflow).toContain('bun build --compile --external=cpu-features "$GITHUB_WORKSPACE/tooling/natives/probe.ts"');
     expect(workflow).toContain("if: always()");
+  });
+
+  it("keeps every release platform in the native host matrix", () => {
+    expect(workflow).toContain('"ubuntu-latest","macos-latest","windows-latest"');
+    expect(workflow).toContain("runs-on: ${{ matrix.os }}");
+    expect(workflow).toContain('BUN_VERSION: "1.3.14"');
   });
 });

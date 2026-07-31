@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assertCompiledBinaryManifest } from "../tooling/release/compiled-binary-manifest.ts";
 import { TerminalSession } from "./bench/harness/driver.ts";
 import { mockModels, seedAgentDir, type AgentEnv } from "./bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "./bench/harness/mock-model.ts";
@@ -140,6 +141,10 @@ function interactiveSession(
 }
 
 describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () => {
+  it.skipIf(!RELEASE_SMOKE)("matches the release artifact manifest before functional smoke", () => {
+    expect(() => assertCompiledBinaryManifest(DIST, PACKAGE_VERSION)).not.toThrow();
+  });
+
   let mock: MockModel;
   let env: AgentEnv;
 
