@@ -56,6 +56,36 @@ export interface PiSessionOptions {
 
 const liveSessions = new Set<TerminalSession>();
 
+const INHERITED_ENVIRONMENT_KEYS = [
+  "LANG",
+  "LC_ALL",
+  "PATH",
+  "SystemRoot",
+  "ComSpec",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+] as const;
+
+/** Build child environment without exposing credentials from the test runner. */
+export function piSessionEnvironment(
+  agentDir: string,
+  offline: boolean,
+  environment: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const childEnv: Record<string, string> = {};
+  for (const key of INHERITED_ENVIRONMENT_KEYS) {
+    const value = environment[key];
+    if (typeof value === "string") childEnv[key] = value;
+  }
+  childEnv["SYPI_CODING_AGENT_DIR"] = agentDir;
+  childEnv["PI_CODING_AGENT"] = "true";
+  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
+  childEnv["TERM"] = "xterm-256color";
+  if (offline) childEnv["PI_OFFLINE"] = "1";
+  return childEnv;
+}
+
 /** A `models.json` document pointing a provider at the local mock server. */
 export function mockModels(baseUrl: string): unknown {
   return {
@@ -124,21 +154,11 @@ export async function startPiSession(
   env: AgentEnv,
   options: PiSessionOptions,
 ): Promise<TerminalSession> {
-  const childEnv: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (typeof value === "string") childEnv[key] = value;
-  }
-  childEnv["SYPI_CODING_AGENT_DIR"] = env.agentDir;
-  childEnv["PI_CODING_AGENT"] = "true";
-  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
-  childEnv["TERM"] = "xterm-256color";
-  if (options.offline === true) childEnv["PI_OFFLINE"] = "1";
-
   const session = await TerminalSession.start({
     command: process.execPath,
     args: [PI_CLI, "--model", options.model, "--no-session"],
     cwd: env.projectDir,
-    env: childEnv,
+    env: piSessionEnvironment(env.agentDir, options.offline === true),
     spawnTimeoutMs: 25_000,
   });
   liveSessions.add(session);
