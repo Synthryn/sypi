@@ -14,7 +14,8 @@
 		"dist/**/*",
 		"native/win32/prebuilds/**/*.node",
 		"native/darwin/prebuilds/**/*.node",
-		"README.md"
+		"README.md",
+		"THIRD-PARTY-NOTICES"
 	],
 	"keywords": [
 		"tui",

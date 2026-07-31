@@ -66,6 +66,15 @@ function repositoryUrl(manifestPath: string): string | undefined {
 }
 
 describe("attribution files", () => {
+  const publishedPackages = [
+    "packages/agent",
+    "packages/ai",
+    "packages/coding-agent",
+    "packages/server",
+    "packages/storage/sqlite-node",
+    "packages/tui",
+  ];
+
   it("carries the inherited notice verbatim in LICENSE", () => {
     expect(read("LICENSE")).toContain(INHERITED_NOTICE);
   });
@@ -74,10 +83,13 @@ describe("attribution files", () => {
     expect(read("THIRD-PARTY-NOTICES")).toContain(INHERITED_NOTICE);
   });
 
-  it("keeps the published package's copy byte-identical to the root notice", () => {
-    // npm's `files` list cannot reach above the package root, so the package
-    // carries its own copy; identical bytes keep the two from drifting.
-    expect(read("packages/coding-agent/THIRD-PARTY-NOTICES")).toBe(read("THIRD-PARTY-NOTICES"));
+  it("keeps every published package's attribution copies byte-identical", () => {
+    for (const packagePath of publishedPackages) {
+      // npm's `files` list cannot reach above the package root, so each package
+      // carries its own copies; identical bytes keep the notices from drifting.
+      expect(read(`${packagePath}/LICENSE`)).toBe(read("LICENSE"));
+      expect(read(`${packagePath}/THIRD-PARTY-NOTICES`)).toBe(read("THIRD-PARTY-NOTICES"));
+    }
   });
 
   it("keeps the two grants separate, not merged into one notice", () => {
@@ -88,23 +100,18 @@ describe("attribution files", () => {
     expect(license).toContain("Copyright (c) 2026 Synthryn");
   });
 
-  it("lists the notice file for publication in both manifests", () => {
+  it("lists the third-party notice file for publication in every manifest", () => {
     expect(publishedFiles("package.json")).toContain("THIRD-PARTY-NOTICES");
-    expect(publishedFiles("packages/coding-agent/package.json")).toContain("THIRD-PARTY-NOTICES");
+    for (const packagePath of publishedPackages) {
+      expect(publishedFiles(`${packagePath}/package.json`)).toContain("THIRD-PARTY-NOTICES");
+    }
   });
 
   it("uses the SyPi identity in published package metadata", () => {
-    const manifests = [
-      "packages/agent/package.json",
-      "packages/ai/package.json",
-      "packages/coding-agent/package.json",
-      "packages/server/package.json",
-      "packages/storage/sqlite-node/package.json",
-      "packages/tui/package.json",
-    ];
-    for (const manifest of manifests) {
-      expect(author(manifest)).toBe("Synthryn");
-      expect(repositoryUrl(manifest)).toBe("git+https://github.com/jardo5/sypi.git");
+    for (const packagePath of publishedPackages) {
+      const manifestPath = `${packagePath}/package.json`;
+      expect(author(manifestPath)).toBe("Synthryn");
+      expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/jardo5/sypi.git");
     }
   });
 });
