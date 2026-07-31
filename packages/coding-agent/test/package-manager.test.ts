@@ -1242,6 +1242,10 @@ Content`,
 			const extensionDir = join(projectDir, "local-extension");
 			const extensionPath = join(extensionDir, "extensions", "index.ts");
 			mkdirSync(join(extensionDir, "extensions"), { recursive: true });
+			writeFileSync(
+				join(extensionDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["extensions/index.ts"] } }),
+			);
 			writeFileSync(extensionPath, "export default function() {}");
 
 			const installer = new DefaultPackageManager({
@@ -1261,6 +1265,43 @@ Content`,
 			});
 			const resolved = await reloaded.resolve();
 			expect(resolved.extensions.some((resource) => resource.path === extensionPath && resource.enabled)).toBe(true);
+		});
+
+		it.each([
+			["a malformed extension manifest", { sypi: { extensions: ["index.ts"] } }],
+			["an escaping manifest entry", { sypi: { extensionApi: "0.1", extensions: ["../outside.ts"] } }],
+		])("refuses %s before persisting its source", async (_label, packageJson) => {
+			const extensionDir = join(tempDir, ".sypi", "untrusted-extension");
+			mkdirSync(extensionDir, { recursive: true });
+			writeFileSync(join(extensionDir, "package.json"), JSON.stringify(packageJson));
+			writeFileSync(join(extensionDir, "index.ts"), "export default function() {}");
+			const persisted = vi.spyOn(settingsManager, "setProjectPackages");
+
+			await expect(packageManager.installAndPersist("./.sypi/untrusted-extension", { local: true })).rejects.toThrow(
+				"invalid sypi.extensionApi",
+			);
+
+			expect(persisted).not.toHaveBeenCalled();
+			expect(settingsManager.getProjectSettings().packages).toBeUndefined();
+		});
+
+		it("refuses a symlinked manifest entry outside its package root before persistence", async () => {
+			const extensionDir = join(tempDir, ".sypi", "linked-extension");
+			const outside = join(tempDir, "outside.ts");
+			mkdirSync(extensionDir, { recursive: true });
+			writeFileSync(outside, "export default function() {}");
+			symlinkSync(outside, join(extensionDir, "index.ts"));
+			writeFileSync(
+				join(extensionDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["index.ts"] } }),
+			);
+			const persisted = vi.spyOn(settingsManager, "setProjectPackages");
+
+			await expect(packageManager.installAndPersist("./.sypi/linked-extension", { local: true })).rejects.toThrow(
+				"outside its package root",
+			);
+
+			expect(persisted).not.toHaveBeenCalled();
 		});
 
 		it("should store global local packages relative to agent settings base", () => {

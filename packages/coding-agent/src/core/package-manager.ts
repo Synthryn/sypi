@@ -1,6 +1,16 @@
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 
 function getEnv(): NodeJS.ProcessEnv {
@@ -33,6 +43,8 @@ import { spawnProcess, spawnProcessSync } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, markPathIgnoredByCloudSync, resolvePath } from "../utils/paths.ts";
 import { isStdoutTakenOver } from "./output-guard.ts";
+import { extensionApiRefusal } from "./extension-api-gate.ts";
+import { parseSypiPackageManifest, type SypiExtensionManifest } from "./package-manifest.ts";
 import { readExtensionGate } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 
@@ -1018,7 +1030,66 @@ export class DefaultPackageManager implements PackageManager {
 
 	async installAndPersist(source: string, options?: { local?: boolean }): Promise<void> {
 		await this.install(source, options);
+		this.preflightInstalledExtension(source, options?.local ? "project" : "user");
 		this.addSourceToSettings(source, options);
+	}
+
+	/**
+	 * Refuse an installed package before recording it in settings. Manifest paths
+	 * may name symlinks, so syntactic manifest validation alone cannot establish
+	 * that the package owns the files it declares.
+	 */
+	private preflightInstalledExtension(source: string, scope: InstalledSourceScope): void {
+		const parsedSource = this.parseSource(source);
+		const packageRoot =
+			parsedSource.type === "local"
+				? this.resolvePath(parsedSource.path)
+				: this.getInstalledPath(source, scope);
+		if (!packageRoot) {
+			throw new Error(`Unable to inspect installed extension: ${source}`);
+		}
+		const packageJsonPath = join(packageRoot, "package.json");
+		let parsed: ReturnType<typeof parseSypiPackageManifest>;
+		try {
+			parsed = parseSypiPackageManifest(readFileSync(packageJsonPath, "utf-8"));
+		} catch {
+			throw new Error(`${source} has an invalid sypi.extensionApi declaration - set a supported major.minor range`);
+		}
+		if (parsed.status === "invalid") {
+			throw new Error(`${source} has an invalid sypi.extensionApi declaration - set a supported major.minor range`);
+		}
+		if (parsed.status === "absent" || parsed.manifest.kind !== "extension") {
+			throw new Error(`${source} does not declare sypi.extensionApi - update the extension package for this build`);
+		}
+
+		const manifest = parsed.manifest;
+		const refusal = extensionApiRefusal(join(packageRoot, "index.ts"), source);
+		if (refusal !== undefined) throw new Error(refusal);
+		this.assertManifestEntriesOwned(packageRoot, manifest);
+	}
+
+	private assertManifestEntriesOwned(packageRoot: string, manifest: SypiExtensionManifest): void {
+		const owner = realpathSync(packageRoot);
+		const entries = [
+			...manifest.extensions,
+			...(manifest.skills ?? []),
+			...(manifest.prompts ?? []),
+			...(manifest.themes ?? []),
+		];
+		for (const entry of entries) {
+			const pattern = entry.startsWith("!") ? entry.slice(1) : entry;
+			const matches = hasGlobPattern(pattern)
+				? globSync(pattern, { cwd: packageRoot, absolute: true, dot: false, nodir: false })
+				: [resolve(packageRoot, pattern)];
+			for (const match of matches) {
+				if (!existsSync(match)) continue;
+				const relativeToOwner = relative(owner, realpathSync(match));
+				if (relativeToOwner === "" || (!relativeToOwner.startsWith(`..${sep}`) && relativeToOwner !== "..")) {
+					continue;
+				}
+				throw new Error(`${packageRoot} declares an entry outside its package root: ${entry}`);
+			}
+		}
 	}
 
 	async remove(source: string, options?: { local?: boolean }): Promise<void> {
