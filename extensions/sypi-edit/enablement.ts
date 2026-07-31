@@ -2,8 +2,12 @@
  * Which edit kinds may ship. Reads benchmark results archived outside any
  * repository and enables a kind only when the newest result naming it is green
  * on the model the caller requires; anything else stays disabled, with no
- * enabled-with-a-warning state. Never starts a run. Rationale: DESIGN.md §4.
+ * enabled-with-a-warning state. A later commit remains covered only when it
+ * descends from the measured commit and changes none of {@link MEASURED_EDIT_PATHS};
+ * the archived commit is never re-stamped. Never starts a run. Rationale:
+ * DESIGN.md §4.
  */
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
@@ -67,13 +71,53 @@ export interface KindDisabled {
 
 export type KindStatus = KindEnabled | KindDisabled;
 
+/**
+ * Git pathspec for code whose behavior the per-kind measurement covers. The
+ * domain-wide positive path catches newly added implementation files; gate,
+ * tests, and prose cannot affect measured edit behavior and are excluded.
+ */
+export const MEASURED_EDIT_PATHS = [
+  "extensions/sypi-edit",
+  ":(exclude)extensions/sypi-edit/enablement.ts",
+  ":(exclude)extensions/sypi-edit/test.ts",
+  ":(exclude)extensions/sypi-edit/DESIGN.md",
+  ":(exclude)extensions/sypi-edit/README.md",
+] as const;
+
 export interface ShipPolicy {
   /** The model a result must have been taken on; a result from another is ignored. */
   readonly model: string;
-  /** The commit being shipped; a result from another authorises nothing. */
+  /** Commit being shipped; an unchanged measured-path descendant remains covered. */
   readonly commit: string;
+  /** Repository containing both commits; defaults to the current directory. */
+  readonly cwd?: string;
   /** Where results are archived; defaults to {@link resultsDir}. */
   readonly dir?: string;
+}
+
+/**
+ * Exact commit matches are current. A later commit is current only when it is
+ * a descendant and its measured implementation diff is empty. Missing Git,
+ * unknown commits, divergent history, and diff errors all fail closed.
+ */
+export function measurementCommitApplies(
+  measuredCommit: string,
+  currentCommit: string,
+  cwd: string = process.cwd(),
+): boolean {
+  if (measuredCommit === currentCommit) return true;
+  const ancestor = spawnSync(
+    "git",
+    ["merge-base", "--is-ancestor", measuredCommit, currentCommit],
+    { cwd, stdio: "ignore" },
+  );
+  if (ancestor.error !== undefined || ancestor.status !== 0) return false;
+  const unchanged = spawnSync(
+    "git",
+    ["diff", "--quiet", `${measuredCommit}..${currentCommit}`, "--", ...MEASURED_EDIT_PATHS],
+    { cwd, stdio: "ignore" },
+  );
+  return unchanged.error === undefined && unchanged.status === 0;
 }
 
 /** Canonical archive home: a resource collection under the domain's state dir. */
@@ -170,7 +214,7 @@ function decideKind(
     if (result.model !== policy.model) {
       return { kind, enabled: false, blocked: "other-model", stamp, measured };
     }
-    if (result.commit !== policy.commit) {
+    if (!measurementCommitApplies(result.commit, policy.commit, policy.cwd)) {
       return { kind, enabled: false, blocked: "stale-commit", stamp, measured };
     }
     if (!isGreen(measured)) {
@@ -215,7 +259,10 @@ function blockedLine(status: KindDisabled, policy: ShipPolicy): string {
     return `  ${status.kind} disabled - measured on ${stamp.model}, not ${policy.model}`;
   }
   if (status.blocked === "stale-commit") {
-    return `  ${status.kind} disabled - measured at commit ${stamp.commit}, not ${policy.commit}`;
+    return (
+      `  ${status.kind} disabled - commit ${policy.commit} is not a descendant of ` +
+      `${stamp.commit} with unchanged measured edit paths`
+    );
   }
   return (
     `  ${status.kind} disabled - ${measured.success} of ${measured.cases} cases correct, ` +

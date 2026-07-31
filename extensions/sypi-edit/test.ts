@@ -15,6 +15,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Value } from "typebox/value";
@@ -47,6 +48,7 @@ import {
   type Enablement,
   enablementLines,
   isGreen,
+  measurementCommitApplies,
   type KindResult,
   type KindStatus,
   readArchive,
@@ -1555,6 +1557,54 @@ describe("edit kind enablement", () => {
     const stale = enablement({ model: MODEL, dir: archive, commit: "9999999" });
     expect(stale.enabled).toEqual([]);
     expect(statusOf(stale, "anchor")).toMatchObject({ blocked: "stale-commit" });
+  });
+
+  it("keeps the measured commit across irrelevant descendants and expires source changes", () => {
+    const repo = mkdtempSync(join(tmpdir(), "sypi-edit-freshness-"));
+    const git = (args: string[]): string =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    try {
+      mkdirSync(join(repo, "extensions", "sypi-edit"), { recursive: true });
+      writeFileSync(join(repo, "extensions", "sypi-edit", "schema.ts"), "export const v = 1;\n");
+      writeFileSync(join(repo, "README.md"), "one\n");
+      git(["init", "--quiet"]);
+      git(["config", "user.name", "Test"]);
+      git(["config", "user.email", "test@example.invalid"]);
+      git(["add", "."]);
+      git(["commit", "--quiet", "-m", "base"]);
+      const measuredCommit = git(["rev-parse", "HEAD"]);
+      record("run-a.json", stamped({ anchor: green() }, { commit: measuredCommit }));
+
+      writeFileSync(join(repo, "README.md"), "two\n");
+      git(["add", "README.md"]);
+      git(["commit", "--quiet", "-m", "docs"]);
+      const irrelevantCommit = git(["rev-parse", "HEAD"]);
+      expect(measurementCommitApplies(measuredCommit, irrelevantCommit, repo)).toBe(true);
+      const current = enablement({
+        model: MODEL,
+        commit: irrelevantCommit,
+        cwd: repo,
+        dir: archive,
+      });
+      expect(statusOf(current, "anchor")).toMatchObject({
+        enabled: true,
+        stamp: { commit: measuredCommit },
+      });
+
+      writeFileSync(join(repo, "extensions", "sypi-edit", "schema.ts"), "export const v = 2;\n");
+      git(["add", "extensions/sypi-edit/schema.ts"]);
+      git(["commit", "--quiet", "-m", "source"]);
+      const relevantCommit = git(["rev-parse", "HEAD"]);
+      expect(measurementCommitApplies(measuredCommit, relevantCommit, repo)).toBe(false);
+      expect(
+        statusOf(
+          enablement({ model: MODEL, commit: relevantCommit, cwd: repo, dir: archive }),
+          "anchor",
+        ),
+      ).toMatchObject({ enabled: false, blocked: "stale-commit" });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("authorises nothing from a result that cannot say what it measured", () => {
