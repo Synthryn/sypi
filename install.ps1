@@ -91,6 +91,9 @@ try {
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $destination = Join-Path $InstallDir 'sypi.exe'
+    if (Test-Path -LiteralPath $destination -PathType Container) {
+        Stop-Install "$destination is a directory - move it before installing"
+    }
     $stage = Join-Path $InstallDir ".sypi.$([System.Guid]::NewGuid().ToString('N')).exe"
     Copy-Item -Path $archive -Destination $stage
 

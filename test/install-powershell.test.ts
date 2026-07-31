@@ -1,7 +1,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -162,6 +171,25 @@ describe.skipIf(POWERSHELL === undefined)("install.ps1", () => {
       expect(readdirSync(installDir)).toEqual(["sypi.exe"]);
     } finally {
       await release.close();
+    }
+  });
+
+  it("refuses a directory at the binary destination without staging a binary", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-directory-"));
+    const destination = join(clean, "sypi.exe");
+    const marker = join(destination, "keep");
+    mkdirSync(destination);
+    writeFileSync(marker, "unchanged");
+    const release = await startRelease(GOOD_BINARY);
+    try {
+      const run = await install(release.url, clean, GOOD_VERSION);
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toContain("is a directory");
+      expect(readFileSync(marker, "utf8")).toBe("unchanged");
+      expect(readdirSync(clean)).toEqual(["sypi.exe"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
     }
   });
 
