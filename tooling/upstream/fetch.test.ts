@@ -1,30 +1,12 @@
 /**
  * `fetchLiveChangelog`/`loadChangelog` are exercised against a stubbed global
- * `fetch` — no real network. `readVendoredChangelog` reads this
- * checkout's actual vendored copy, which the repo always carries.
+ * `fetch` — no real network.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  fetchLiveChangelog,
-  loadChangelog,
-  readVendoredChangelog,
-  vendoredChangelogPath,
-} from "./fetch.ts";
+import { fetchLiveChangelog, loadChangelog } from "./fetch.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-describe("readVendoredChangelog", () => {
-  it("reads this checkout's vendored CHANGELOG.md", () => {
-    const text = readVendoredChangelog();
-    expect(text).toBeDefined();
-    expect(text).toContain("##");
-  });
-
-  it("points at packages/coding-agent/CHANGELOG.md", () => {
-    expect(vendoredChangelogPath()).toMatch(/packages\/coding-agent\/CHANGELOG\.md$/);
-  });
 });
 
 describe("fetchLiveChangelog", () => {
@@ -36,17 +18,17 @@ describe("fetchLiveChangelog", () => {
     expect(await fetchLiveChangelog("earendil-works/pi")).toBe("## [1.0.0]");
   });
 
-  it("returns undefined on a non-200", async () => {
+  it("throws on a non-200", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: false, text: () => Promise.resolve("") }),
+      vi.fn().mockResolvedValue({ ok: false, status: 404, text: () => Promise.resolve("") }),
     );
-    expect(await fetchLiveChangelog("earendil-works/pi")).toBeUndefined();
+    await expect(fetchLiveChangelog("earendil-works/pi")).rejects.toThrow("HTTP 404");
   });
 
-  it("returns undefined rather than throwing when fetch rejects (offline)", async () => {
+  it("throws when fetch rejects", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("getaddrinfo ENOTFOUND")));
-    expect(await fetchLiveChangelog("earendil-works/pi")).toBeUndefined();
+    await expect(fetchLiveChangelog("earendil-works/pi")).rejects.toThrow("getaddrinfo ENOTFOUND");
   });
 });
 
@@ -60,10 +42,8 @@ describe("loadChangelog", () => {
     expect(loaded).toEqual({ text: "live text", source: "live" });
   });
 
-  it("falls back to the vendored copy when the live fetch fails", async () => {
+  it("throws rather than falling back to the vendored copy", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    const loaded = await loadChangelog("earendil-works/pi");
-    expect(loaded?.source).toBe("vendored");
-    expect(loaded?.text).toBe(readVendoredChangelog());
+    await expect(loadChangelog("earendil-works/pi")).rejects.toThrow("offline");
   });
 });

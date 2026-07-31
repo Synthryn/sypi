@@ -359,12 +359,17 @@ describe("FooterDataProvider core statuses", () => {
 	});
 
 	it("reads settled native selections from the host callback during construction", () => {
-		const getNativeSelectionStatuses = vi.fn(() => [
+		const settledReports = [
 			{ id: "sqlite", layer: "native" },
 			{ id: "sqlite-vec", layer: "pure-js" },
-		]);
+		];
+		const getNativeSelectionStatuses = vi.fn(() => settledReports);
 		const provider = new FooterDataProvider(tmpdir(), getNativeSelectionStatuses);
 		try {
+			expect(getNativeSelectionStatuses).toHaveBeenCalledOnce();
+			expect(provider.getCoreStatuses()).toEqual(new Map([["native", "sqlite-vec: fallback pure-js"]]));
+
+			settledReports[1] = { id: "sqlite-vec", layer: "native" };
 			expect(getNativeSelectionStatuses).toHaveBeenCalledOnce();
 			expect(provider.getCoreStatuses()).toEqual(new Map([["native", "sqlite-vec: fallback pure-js"]]));
 		} finally {

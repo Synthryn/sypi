@@ -4,14 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { deriveSourceRepo } from "./repo.ts";
 
-function manifest(url: string): string {
-  return JSON.stringify({ repository: { type: "git", url } });
-}
-
-function writeManifest(root: string, relPath: string, url: string): void {
-  const full = join(root, relPath);
+function writeBaseline(root: string, text: string): void {
+  const full = join(root, "packages", "UPSTREAM.md");
   mkdirSync(join(full, ".."), { recursive: true });
-  writeFileSync(full, manifest(url));
+  writeFileSync(full, text);
 }
 
 describe("deriveSourceRepo", () => {
@@ -21,79 +17,24 @@ describe("deriveSourceRepo", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("derives owner/repo from a vendored manifest's repository.url", () => {
+  it("derives owner/repo from the vendoring baseline", () => {
     root = mkdtempSync(join(tmpdir(), "upstream-repo-"));
-    writeManifest(
-      root,
-      "packages/coding-agent/package.json",
-      "git+https://github.com/earendil-works/pi.git",
-    );
+    writeBaseline(root, "- Source repository: `earendil-works/pi`\n");
     expect(deriveSourceRepo(root)?.slug).toBe("earendil-works/pi");
   });
 
-  it("agrees across every vendored manifest that names the same slug", () => {
-    root = mkdtempSync(join(tmpdir(), "upstream-repo-"));
-    writeManifest(
-      root,
-      "packages/coding-agent/package.json",
-      "git+https://github.com/earendil-works/pi.git",
-    );
-    writeManifest(
-      root,
-      "packages/agent/package.json",
-      "git+https://github.com/earendil-works/pi.git",
-    );
-    const derived = deriveSourceRepo(root);
-    expect(derived?.slug).toBe("earendil-works/pi");
-    expect(derived?.agreeing.toSorted()).toEqual(
-      ["packages/agent/package.json", "packages/coding-agent/package.json"].toSorted(),
-    );
-    expect(derived?.disagreeing).toEqual([]);
-  });
-
-  it("picks the majority slug and reports the disagreeing manifest — a stale re-vendor, not a crash", () => {
-    root = mkdtempSync(join(tmpdir(), "upstream-repo-"));
-    writeManifest(
-      root,
-      "packages/coding-agent/package.json",
-      "git+https://github.com/earendil-works/pi.git",
-    );
-    writeManifest(
-      root,
-      "packages/agent/package.json",
-      "git+https://github.com/earendil-works/pi.git",
-    );
-    writeManifest(root, "packages/ai/package.json", "git+https://github.com/badlogic/pi-mono.git");
-    const derived = deriveSourceRepo(root);
-    expect(derived?.slug).toBe("earendil-works/pi");
-    expect(derived?.disagreeing).toEqual(["packages/ai/package.json"]);
-  });
-
-  it("returns undefined when no vendored manifest exists yet (pre-vendor checkout)", () => {
+  it("returns undefined when the vendoring baseline is absent", () => {
     root = mkdtempSync(join(tmpdir(), "upstream-repo-"));
     expect(deriveSourceRepo(root)).toBeUndefined();
   });
 
-  it("skips a malformed manifest instead of throwing", () => {
+  it("returns undefined for a baseline without a source repository", () => {
     root = mkdtempSync(join(tmpdir(), "upstream-repo-"));
-    const full = join(root, "packages/coding-agent/package.json");
-    mkdirSync(join(full, ".."), { recursive: true });
-    writeFileSync(full, "{ not json");
-    writeManifest(
-      root,
-      "packages/agent/package.json",
-      "git+https://github.com/earendil-works/pi.git",
-    );
-    expect(deriveSourceRepo(root)?.slug).toBe("earendil-works/pi");
+    writeBaseline(root, "# Upstream baseline\n");
+    expect(deriveSourceRepo(root)).toBeUndefined();
   });
 
-  it("skips a non-GitHub repository.url rather than guessing", () => {
-    root = mkdtempSync(join(tmpdir(), "upstream-repo-"));
-    writeManifest(
-      root,
-      "packages/coding-agent/package.json",
-      "git+https://gitlab.com/somewhere/else.git",
-    );
-    expect(deriveSourceRepo(root)).toBeUndefined();
+  it("pins the resolved slug to this checkout's UPSTREAM.md baseline", () => {
+    expect(deriveSourceRepo()?.slug).toBe("earendil-works/pi");
   });
 });

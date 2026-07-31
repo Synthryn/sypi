@@ -48,6 +48,27 @@ export interface FramedOverlayOptions<T> {
 	readonly viewport?: () => OverlayViewport;
 }
 
+export type BoardRoute = "overlay" | "dialog" | "headless";
+
+export interface BoardRuntime {
+	readonly hasUI: boolean;
+	readonly mode: string;
+}
+
+export interface RunBoardOptions<T> {
+	readonly runtime: BoardRuntime;
+	readonly host: OverlayHost;
+	readonly factory: OverlayFactory<T>;
+	readonly frame: FramedOverlayOptions<T>;
+	readonly dialog: () => Promise<T>;
+	readonly headless: () => T | Promise<T>;
+}
+
+export interface BoardRun<T> {
+	readonly route: BoardRoute;
+	readonly value: T;
+}
+
 const CENTERED_WIDTH_CAP = 90;
 const CENTERED_WIDTH_FRACTION = 0.7;
 const CENTERED_MIN_WIDTH = 40;
@@ -226,5 +247,19 @@ export function mountFramedOverlay<T>(
 			cancelRequested = true;
 			active?.cancel();
 		},
+	};
+}
+
+/** Route a board through framed TUI, dialog, or headless presentation. */
+export async function runBoard<T>(options: RunBoardOptions<T>): Promise<BoardRun<T>> {
+	if (!options.runtime.hasUI) {
+		return { route: "headless", value: await options.headless() };
+	}
+	if (options.runtime.mode !== "tui") {
+		return { route: "dialog", value: await options.dialog() };
+	}
+	return {
+		route: "overlay",
+		value: await mountFramedOverlay(options.host, options.factory, options.frame).result,
 	};
 }

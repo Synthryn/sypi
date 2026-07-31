@@ -13,15 +13,14 @@ on every row regardless of `decision` — a "no" is written the same as a
 "yes". `review.ts`'s `unrecordedCandidates` is the visibility mechanism: a
 triaged bullet with no matching row stays on that list until someone decides.
 
-- `repo.ts` re-derives upstream's `owner/repo` slug each run from the
-  vendored packages' `repository.url` fields — never a hardcoded literal, the
-  slug has moved twice already.
+- `repo.ts` derives upstream's `owner/repo` slug from the vendoring baseline
+  in `packages/UPSTREAM.md`. Fork manifests are not a source of truth because
+  their repository fields are rewritten on every vendor pass.
 - `changelog.ts` parses upstream's `## [x.y.z]` / `### Heading` / `- bullet`
   CHANGELOG shape and diffs versions against the last-reviewed one.
-- `fetch.ts` is the one network-touching seam: prefers a live fetch of
-  upstream's real changelog, falls back to the vendored local copy
-  (`packages/coding-agent/CHANGELOG.md`, current only as of the last
-  re-vendor) when offline.
+- `fetch.ts` is the one network-touching seam: it loads upstream's live
+  changelog and reports any fetch failure. It never substitutes the vendored
+  local copy, which is current only as of the last vendor pass.
 - `state.ts` holds the singleton pointer (`<sypi>/upstream-watch.json`) and
   the per-version decision-row files (`<sypi>/upstream-watch/<version>.json`),
   using the shared state layout.

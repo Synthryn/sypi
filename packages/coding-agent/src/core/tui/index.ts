@@ -16,6 +16,9 @@ export {
 	centeredOverlayMaxHeight,
 	centeredOverlayOptions,
 	centeredOverlayWidth,
+	type BoardRoute,
+	type BoardRun,
+	type BoardRuntime,
 	type FramedOverlayOptions,
 	mountFramedOverlay,
 	mountOverlay,
@@ -25,6 +28,8 @@ export {
 	type OverlayHost,
 	type OverlayHostOptions,
 	type OverlayViewport,
+	runBoard,
+	type RunBoardOptions,
 } from "./overlay.ts";
 export {
 	type LineBuilder,

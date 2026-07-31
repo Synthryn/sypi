@@ -53,15 +53,7 @@ function requireFlag(map: Map<string, string>, key: string): string {
 function requireRepo(): string {
   const derived = deriveSourceRepo();
   if (derived === undefined) {
-    throw new Error(
-      "upstream-watch cli: could not derive upstream's repo slug from packages/*/package.json",
-    );
-  }
-  if (derived.disagreeing.length > 0) {
-    console.error(
-      `upstream-watch cli: WARNING vendored manifests disagree on repo slug — using "${derived.slug}" ` +
-        `(${derived.agreeing.join(", ")}); disagreeing: ${derived.disagreeing.join(", ")}`,
-    );
+    throw new Error("upstream-watch cli: could not read upstream source from packages/UPSTREAM.md");
   }
   return derived.slug;
 }
@@ -69,13 +61,10 @@ function requireRepo(): string {
 async function cmdDeriveRepo(): Promise<void> {
   const derived = deriveSourceRepo();
   if (derived === undefined) {
-    console.log("no repo slug derivable — packages/*/package.json absent or unreadable");
+    console.log("no repo slug derivable — packages/UPSTREAM.md absent or unreadable");
     return;
   }
   console.log(derived.slug);
-  if (derived.disagreeing.length > 0) {
-    console.error(`WARNING: disagreeing manifests: ${derived.disagreeing.join(", ")}`);
-  }
 }
 
 async function cmdFetch(): Promise<void> {
@@ -83,12 +72,6 @@ async function cmdFetch(): Promise<void> {
   const state = readUpstreamState();
   const lastReviewed = state?.lastReviewedVersion ?? "0.0.0";
   const loaded = await loadChangelog(repoSlug);
-  if (loaded === undefined) {
-    console.log(
-      `no changelog available (network unreachable and no vendored copy found for ${repoSlug})`,
-    );
-    return;
-  }
   const entries = versionsSince(parseChangelog(loaded.text), lastReviewed);
   if (entries.length === 0) {
     console.log(`up to date — nothing newer than ${lastReviewed} (source: ${loaded.source})`);
@@ -116,9 +99,6 @@ async function cmdPending(map: Map<string, string>): Promise<void> {
   // is idempotent; the caller is expected to have run `fetch` first.
   const repoSlug = requireRepo();
   const loaded = await loadChangelog(repoSlug);
-  if (loaded === undefined) {
-    throw new Error("upstream-watch cli: no changelog source available to recompute candidates");
-  }
   const entry = parseChangelog(loaded.text).find((candidate) => candidate.version === version);
   if (entry === undefined) {
     console.log(`no changelog entry for ${version}`);

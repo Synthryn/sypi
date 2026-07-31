@@ -2,6 +2,8 @@
 
 Vendored from `@earendil-works/pi-coding-agent` (Pi) monorepo, version 0.82.1.
 
+- Source repository: `earendil-works/pi`
+
 - Upstream commit: `027a5847901b5dde30270abaa1041046cd2b4b55`
 - Upstream commit date: 2026-07-28 18:51:44 +0200
 - Upstream commit subject: feat(ai): add per-request fetch injection

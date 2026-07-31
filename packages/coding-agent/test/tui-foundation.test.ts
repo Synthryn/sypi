@@ -14,6 +14,7 @@ import {
 	mountFramedOverlay,
 	mountOverlay,
 	renderStyledText,
+	runBoard,
 	span,
 	styledWidth,
 	tuiComponent,
@@ -38,6 +39,11 @@ const identityTheme: BoundTheme = {
 	bg: (_color, text) => text,
 	bold: (text) => text,
 };
+
+const emptyBoardFactory: OverlayFactory<string> = () => ({
+	render: () => [],
+	invalidate: () => {},
+});
 
 describe("styled text", () => {
 	it("renders nested foreground and background roles without changing visible width", () => {
@@ -338,6 +344,66 @@ describe("mountFramedOverlay", () => {
 		expect(await controller.result).toBe("cancelled");
 		expect(customCalls).toBe(1);
 		expect(cancelValue).toHaveBeenCalledOnce();
+	});
+});
+
+describe("runBoard", () => {
+	it("keeps overlay, dialog, and headless presentation parity", async () => {
+		const overlay = vi.fn<() => void>();
+		const dialog = vi.fn<() => Promise<string>>(async () => "dialog value");
+		const headless = vi.fn<() => string>(() => "headless value");
+		const host = {
+			custom: async <T>(
+				_factory: OverlayFactory<T>,
+				_options?: OverlayHostOptions & { overlay?: boolean },
+			): Promise<T> => {
+				overlay();
+				return "overlay value" as T;
+			},
+		};
+		const frame = { title: "questions", cancelValue: () => "cancelled" };
+
+		await expect(
+			runBoard({
+				runtime: { hasUI: true, mode: "tui" },
+				host,
+				factory: emptyBoardFactory,
+				frame,
+				dialog,
+				headless,
+			}),
+		).resolves.toEqual({ route: "overlay", value: "overlay value" });
+		expect(overlay).toHaveBeenCalledOnce();
+		expect(dialog).not.toHaveBeenCalled();
+		expect(headless).not.toHaveBeenCalled();
+
+		await expect(
+			runBoard({
+				runtime: { hasUI: true, mode: "rpc" },
+				host,
+				factory: emptyBoardFactory,
+				frame,
+				dialog,
+				headless,
+			}),
+		).resolves.toEqual({ route: "dialog", value: "dialog value" });
+		expect(overlay).toHaveBeenCalledOnce();
+		expect(dialog).toHaveBeenCalledOnce();
+		expect(headless).not.toHaveBeenCalled();
+
+		await expect(
+			runBoard({
+				runtime: { hasUI: false, mode: "tui" },
+				host,
+				factory: emptyBoardFactory,
+				frame,
+				dialog,
+				headless,
+			}),
+		).resolves.toEqual({ route: "headless", value: "headless value" });
+		expect(overlay).toHaveBeenCalledOnce();
+		expect(dialog).toHaveBeenCalledOnce();
+		expect(headless).toHaveBeenCalledOnce();
 	});
 });
 
