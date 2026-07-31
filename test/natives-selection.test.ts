@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   degradationNotice,
   NATIVE_DEPENDENCIES,
+  nativeSelectionReports,
   resetNativeSelections,
   selectNative,
   type NativeProbe,
@@ -81,6 +82,7 @@ describe("core/natives selection", () => {
     const selection = await selectNative("sqlite", async () => {
       throw new Error("adapter failed");
     });
+
     expect(selection.available).toBe(false);
     expect(selection.probe).toEqual({
       id: "sqlite",
@@ -91,6 +93,39 @@ describe("core/natives selection", () => {
     expect(selection.notice).toBe(
       "natives: on-disk stores unavailable - stores that need a database refuse to open",
     );
+  });
+
+  it("reports the layer selected by an actual request without another probe", async () => {
+    let calls = 0;
+    await selectNative("sqlite-vec", async () => {
+      calls += 1;
+      return {
+        id: "sqlite-vec",
+        status: "degraded",
+        exercised: "the injected adapter",
+        detail: "vec0 is absent",
+      };
+    });
+
+    expect(calls).toBe(1);
+    expect(nativeSelectionReports()).toEqual([
+      {
+        id: "sqlite-vec",
+        status: "degraded",
+        layer: "pure-js",
+        detail: "vec0 is absent",
+      },
+    ]);
+    expect(calls).toBe(1);
+  });
+
+  it("forgets diagnostics with the selection cache", async () => {
+    await selectNative("sqlite", async () => result("ok"));
+    expect(nativeSelectionReports()).toHaveLength(1);
+
+    resetNativeSelections();
+
+    expect(nativeSelectionReports()).toEqual([]);
   });
 
   it("refuses an unregistered id", () => {

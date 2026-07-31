@@ -581,6 +581,27 @@ export interface NativeSelection {
 }
 
 const selections = new Map<string, Promise<NativeSelection>>();
+const observedSelections = new Map<string, NativeSelection>();
+
+/** A settled runtime choice, for a diagnostics surface that must not re-probe. */
+export interface NativeSelectionReport {
+  readonly id: string;
+  readonly status: ProbeStatus;
+  /** The real dependency, or the declared fallback layer that answered. */
+  readonly layer: "native" | FallbackStrategy;
+  readonly detail?: string;
+}
+
+function observeSelection(
+  id: string,
+  selection: Promise<NativeSelection>,
+): Promise<NativeSelection> {
+  void selection.then((settled) => {
+    observedSelections.set(id, settled);
+    return undefined;
+  });
+  return selection;
+}
 
 function runSelection(id: string, runProbe: NativeProbeRunner): Promise<NativeSelection> {
   return (async (): Promise<NativeSelection> => {
@@ -609,16 +630,37 @@ export function selectNative(
   if (nativeDependency(id) === undefined) {
     throw new Error(`no native dependency is registered as '${id}'`);
   }
-  if (runProbe !== probeNative) return runSelection(id, runProbe);
+  if (runProbe !== probeNative) return observeSelection(id, runSelection(id, runProbe));
   let selection = selections.get(id);
   if (selection === undefined) {
     selection = runSelection(id, probeNative);
     selections.set(id, selection);
   }
-  return selection;
+  return observeSelection(id, selection);
+}
+
+/**
+ * Runtime fallback choices already made in this process, in declaration order.
+ * This never triggers a probe: diagnostics must report the layer that actually
+ * answered a request, not change process capabilities by asking again.
+ */
+export function nativeSelectionReports(): readonly NativeSelectionReport[] {
+  const reports: NativeSelectionReport[] = [];
+  for (const dependency of NATIVE_DEPENDENCIES) {
+    const selection = observedSelections.get(dependency.id);
+    if (selection === undefined) continue;
+    reports.push({
+      id: dependency.id,
+      status: selection.probe.status,
+      layer: selection.available ? "native" : dependency.fallback,
+      ...(selection.probe.detail === undefined ? {} : { detail: selection.probe.detail }),
+    });
+  }
+  return reports;
 }
 
 /** Forget remembered selections, so tests can re-probe under changed conditions. */
 export function resetNativeSelections(): void {
   selections.clear();
+  observedSelections.clear();
 }
