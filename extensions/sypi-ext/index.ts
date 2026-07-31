@@ -30,6 +30,7 @@ import {
   gatedOffInstalls,
   gateNamesFor,
   type IndexEntry,
+  type ExtensionRequirement,
   isInstalled,
   isRemoteSource,
   looksLikeSource,
@@ -164,16 +165,34 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
 
   const row = all.find((candidate) => candidate.entry.name === chosen);
   if (row === undefined) return;
-  if (!row.installed && !(await confirmInstall(ctx, row.source))) return;
+  if (!row.installed && !(await confirmInstall(ctx, row.source, row.entry.requirements))) return;
   const result = apply(row.source, !row.installed, ctx.cwd, row.entry);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
 }
 
-async function confirmInstall(ctx: ExtensionCommandContext, source: string): Promise<boolean> {
+export function requirementDisclosure(
+  source: string,
+  requirements: readonly ExtensionRequirement[] | undefined,
+): string {
+  if (requirements === undefined) {
+    return `No catalog metadata is available for ${source}, so its external requirements are unknown. It will run with your user privileges.`;
+  }
+  const declared =
+    requirements.length === 0
+      ? "none declared"
+      : requirements.map(({ kind, name }) => `${kind}: ${name}`).join(", ");
+  return `Declared external requirements: ${declared}. It will run with your user privileges.`;
+}
+
+async function confirmInstall(
+  ctx: ExtensionCommandContext,
+  source: string,
+  requirements?: readonly ExtensionRequirement[],
+): Promise<boolean> {
   return ctx.ui.confirm(
     "install optional extension",
-    `Add ${source} to your extension settings? Remote sources may download and run third-party code.`,
+    `Add ${source} to your extension settings? Remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
   );
 }
 
@@ -198,7 +217,10 @@ async function runArgument(
     return;
   }
   const resolved = resolveTarget(ctx.cwd, target);
-  if (verb === "install" && !(await confirmInstall(ctx, resolved.source))) {
+  if (
+    verb === "install" &&
+    !(await confirmInstall(ctx, resolved.source, resolved.indexed?.requirements))
+  ) {
     notify("ext optional install cancelled", "info");
     return;
   }

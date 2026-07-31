@@ -25,7 +25,7 @@ import {
   recordChoice,
   seedIndex,
 } from "./catalog.ts";
-import { gateWarning, registerExt, transpileCacheMb } from "./index.ts";
+import { gateWarning, registerExt, requirementDisclosure, transpileCacheMb } from "./index.ts";
 
 /** Run `/ext` with a scripted command ctx: `reload` stubbed and counted. */
 async function runExt(h: Harness, args: string, overlay?: string): Promise<{ reloads: number }> {
@@ -67,6 +67,7 @@ function writeRemoteIndex(): void {
           summary: "a packaged optional extension",
           extensionApi: ">=0.1",
           source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
+          requirements: [],
         },
       ],
     }),
@@ -108,6 +109,7 @@ describe("sypi-ext index", () => {
             summary: "an entry only the global copy knows",
             extensionApi: ">=0.1",
             source: { kind: "remote", spec: "git:example.invalid/user/repo" },
+            requirements: [],
           },
         ],
       }),
@@ -130,6 +132,7 @@ describe("sypi-ext index", () => {
             summary: "legacy identity",
             extensionApi: ">=0.1",
             source: { kind: "bundled", path: "extensions/sypi-mysql" },
+            requirements: [],
           },
           {
             name: "renamed",
@@ -137,6 +140,7 @@ describe("sypi-ext index", () => {
             summary: "legacy source",
             extensionApi: ">=0.1",
             source: { kind: "bundled", path: "extensions/sypi-notify" },
+            requirements: [],
           },
           {
             name: "extra",
@@ -144,6 +148,7 @@ describe("sypi-ext index", () => {
             summary: "checkout-relative",
             extensionApi: ">=0.1",
             source: { kind: "bundled", path: "extensions/sypi-extra" },
+            requirements: [],
           },
           {
             name: "published",
@@ -151,6 +156,7 @@ describe("sypi-ext index", () => {
             summary: "installable",
             extensionApi: ">=0.1",
             source: { kind: "remote", spec: "npm:sypi-published@0.2.0" },
+            requirements: [],
           },
         ],
       }),
@@ -163,6 +169,55 @@ describe("sypi-ext index", () => {
     mkdirSync(join(sypiHome(), "ext"), { recursive: true });
     writeFileSync(join(sypiHome(), "ext", "index.json"), "{ not json");
     expect(readIndex(h.cwd).extensions).toEqual([]);
+  });
+
+  it("rejects a legacy index entry without explicit requirements", () => {
+    const h = createHarness();
+    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
+    writeFileSync(
+      join(sypiHome(), "ext", "index.json"),
+      JSON.stringify({
+        version: 1,
+        extensions: [
+          {
+            name: "legacy",
+            extension: "sypi-legacy",
+            summary: "missing disclosure",
+            extensionApi: ">=0.1",
+            source: { kind: "remote", spec: "npm:sypi-legacy@0.2.0" },
+          },
+        ],
+      }),
+    );
+    expect(readIndex(h.cwd).extensions).toEqual([]);
+  });
+
+  it("accepts every supported requirement kind", () => {
+    const h = createHarness();
+    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
+    writeFileSync(
+      join(sypiHome(), "ext", "index.json"),
+      JSON.stringify({
+        version: 1,
+        extensions: [
+          {
+            name: "requirements",
+            extension: "sypi-requirements",
+            summary: "declared requirements",
+            extensionApi: ">=0.1",
+            source: { kind: "remote", spec: "npm:sypi-requirements@0.2.0" },
+            requirements: [
+              { kind: "external-account", name: "example account" },
+              { kind: "api-key", name: "EXAMPLE_API_KEY" },
+              { kind: "token", name: "access token" },
+              { kind: "password", name: "database password" },
+              { kind: "system-tool", name: "git" },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(readIndex(h.cwd).extensions[0]?.requirements).toHaveLength(5);
   });
 });
 
@@ -179,6 +234,14 @@ describe("sypi-ext source parsing", () => {
     expect(looksLikeSource("./local")).toBe(true);
     expect(looksLikeSource("/abs/local")).toBe(true);
     expect(looksLikeSource("mysql")).toBe(false);
+  });
+
+  it("discloses declared and unknown requirements before install", () => {
+    expect(requirementDisclosure("npm:example@1", [])).toContain("none declared");
+    expect(
+      requirementDisclosure("npm:example@1", [{ kind: "api-key", name: "EXAMPLE_API_KEY" }]),
+    ).toContain("api-key: EXAMPLE_API_KEY");
+    expect(requirementDisclosure("./local", undefined)).toContain("requirements are unknown");
   });
 });
 
@@ -356,6 +419,7 @@ describe("sypi-ext command", () => {
             summary: "must not intercept a direct source",
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future-npm" },
+            requirements: [],
           },
           {
             name: urlSource,
@@ -363,6 +427,7 @@ describe("sypi-ext command", () => {
             summary: "must not intercept a direct source",
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future-url" },
+            requirements: [],
           },
         ],
       }),
@@ -395,6 +460,7 @@ describe("sypi-ext command", () => {
             summary: "must not intercept a direct source",
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future-local" },
+            requirements: [],
           },
         ],
       }),
@@ -420,6 +486,7 @@ describe("sypi-ext command", () => {
             summary: "requires a future API",
             extensionApi: ">=99.0",
             source: { kind: "remote", spec: "git:example.invalid/future" },
+            requirements: [],
           },
         ],
       }),

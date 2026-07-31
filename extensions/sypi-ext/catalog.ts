@@ -31,12 +31,26 @@ const SourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal("remote"), spec: Type.String() }),
 ]);
 
+const RequirementKindSchema = Type.Union([
+  Type.Literal("external-account"),
+  Type.Literal("api-key"),
+  Type.Literal("token"),
+  Type.Literal("password"),
+  Type.Literal("system-tool"),
+]);
+
+const RequirementSchema = Type.Object({
+  kind: RequirementKindSchema,
+  name: Type.String({ minLength: 1, pattern: "\\S" }),
+});
+
 const EntrySchema = Type.Object({
   name: Type.String(),
   extension: Type.String(),
   summary: Type.String(),
   extensionApi: Type.String(),
   source: SourceSchema,
+  requirements: Type.Array(RequirementSchema),
 });
 
 const IndexSchema = Type.Object({
@@ -46,6 +60,7 @@ const IndexSchema = Type.Object({
 
 export type IndexEntry = Static<typeof EntrySchema>;
 export type ExtensionIndex = Static<typeof IndexSchema>;
+export type ExtensionRequirement = Static<typeof RequirementSchema>;
 
 /** Source specs the package layer accepts verbatim; anything else is a path. */
 const SOURCE_SCHEME = /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/u;
