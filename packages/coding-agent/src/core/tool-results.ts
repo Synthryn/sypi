@@ -283,6 +283,46 @@ export function condenseMysqlToolResult(
 	};
 }
 
+const OPENAPI_METHODS = new Set(["get", "put", "post", "delete", "patch", "head", "options", "trace"]);
+
+/** Reduce an oversized OpenAPI document to the endpoint names it exposes. */
+export function condenseSwaggerToolResult(
+	toolName: string,
+	text: string,
+	limits: ToolResultLimits,
+): ToolResultCondensation | undefined {
+	if (toolName !== "swagger" || estimateToolResultTokens(text) <= limits.condenserMinTokens) {
+		return undefined;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+	const paths = (parsed as Record<string, unknown>)["paths"];
+	if (typeof paths !== "object" || paths === null || Array.isArray(paths)) return undefined;
+	const endpoints: string[] = [];
+	for (const [route, operations] of Object.entries(paths)) {
+		if (typeof operations !== "object" || operations === null || Array.isArray(operations)) continue;
+		for (const [method, operation] of Object.entries(operations)) {
+			if (!OPENAPI_METHODS.has(method.toLowerCase())) continue;
+			const label =
+				typeof operation === "object" && operation !== null && !Array.isArray(operation)
+					? (operation as Record<string, unknown>)["summary"] ??
+						(operation as Record<string, unknown>)["operationId"]
+					: undefined;
+			const suffix = typeof label === "string" && label !== "" ? ` — ${label}` : "";
+			endpoints.push(`${method.toUpperCase()} ${route}${suffix}`);
+		}
+	}
+	if (endpoints.length === 0) return undefined;
+	const condensed = `OpenAPI endpoints (${endpoints.length}):\n${endpoints.join("\n")}`;
+	if (condensed.length >= text.length) return undefined;
+	return { text: condensed, lossy: true, notes: [`swagger spec condensed to ${endpoints.length} endpoints`] };
+}
+
 const ESCAPE = String.fromCharCode(0x1b);
 const BELL = String.fromCharCode(0x07);
 const CARRIAGE_RETURN = String.fromCharCode(0x0d);

@@ -9,6 +9,7 @@ import {
 	condenseToolResult,
 	condenseWebToolResult,
 	condenseMysqlToolResult,
+	condenseSwaggerToolResult,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
@@ -168,6 +169,22 @@ describe("tool-result condensation", () => {
 		expect(result?.text).toContain('"rowCount": 30');
 		expect(result?.text).toContain('"_elided": "28 of 30 rows elided"');
 		expect(result?.notes).toEqual(["mysql result trimmed to first 2 of 30 rows"]);
+	});
+
+	it("reduces an oversized OpenAPI result to its endpoint list", () => {
+		const text = JSON.stringify({
+			paths: {
+				"/pets": { get: { summary: "List pets" }, parameters: [{ name: "ignored" }] },
+				"/pets/{id}": { delete: { operationId: "deletePet" } },
+			},
+			padding: "x".repeat(1000),
+		});
+		const result = condenseSwaggerToolResult("swagger", text, {
+			...DEFAULT_TOOL_RESULT_LIMITS,
+			condenserMinTokens: 1,
+		});
+		expect(result?.text).toBe("OpenAPI endpoints (2):\nGET /pets — List pets\nDELETE /pets/{id} — deletePet");
+		expect(result?.notes).toEqual(["swagger spec condensed to 2 endpoints"]);
 	});
 });
 
