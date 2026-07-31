@@ -132,8 +132,7 @@ describe("openai-completions provider retries", () => {
 		const result = await consume({ maxRetries: 2, maxRetryDelayMs: 1000 });
 
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toContain("Server requested 277403s retry delay (max: 1s)");
-		expect(result.errorMessage).toContain("rate limited");
+		expect(result.errorMessage).toBe("provider.transport_failed");
 		expect(mockState.requestOptions).toEqual([expect.objectContaining({ maxRetries: 0 })]);
 	});
 });

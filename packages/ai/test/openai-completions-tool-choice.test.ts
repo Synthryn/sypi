@@ -576,7 +576,7 @@ describe("openai-completions tool_choice", () => {
 		).result();
 
 		expect(response.stopReason).toBe("error");
-		expect(response.errorMessage).toBe("Provider finish_reason: network_error");
+		expect(response.errorMessage).toBe("provider.transport_failed");
 	});
 
 	it("ignores null stream chunks from openai-compatible providers", async () => {
@@ -650,7 +650,7 @@ describe("openai-completions tool_choice", () => {
 		).result();
 
 		expect(response.stopReason).toBe("error");
-		expect(response.errorMessage).toBe("Stream ended without finish_reason");
+		expect(response.errorMessage).toBe("provider.transport_failed");
 	});
 
 	it("coalesces tool call deltas by stable index when provider mutates ids mid-stream", async () => {

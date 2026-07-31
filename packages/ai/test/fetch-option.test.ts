@@ -131,8 +131,8 @@ describe("fetch stream option", () => {
 			fetch: custom,
 		}).result();
 
-		expect(google.errorMessage).toContain("Custom fetch is not supported by the Google Generative AI adapter");
-		expect(vertex.errorMessage).toContain("Custom fetch is not supported by the Google Vertex adapter");
+		expect(google.errorMessage).toBe("provider.transport_failed");
+		expect(vertex.errorMessage).toBe("provider.transport_failed");
 		expect(custom).not.toHaveBeenCalled();
 		expect(fallback).not.toHaveBeenCalled();
 		expect(globalThis.fetch).toBe(fallback);

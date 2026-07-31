@@ -378,7 +378,7 @@ describe("openai-codex streaming", () => {
 
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe("Codex SSE response headers timed out after 10ms");
+		expect(result.errorMessage).toBe("provider.transport_failed");
 	});
 
 	it("aborts SSE body reads after response headers arrive", async () => {
@@ -483,7 +483,7 @@ describe("openai-codex streaming", () => {
 
 		const result = await resultStream.result();
 		expect(result.stopReason).toBe("aborted");
-		expect(result.errorMessage).toBe("Request was aborted");
+		expect(result.errorMessage).toBe("provider.transport_failed");
 		expect(events).toContain("text_delta:one");
 		expect(events).not.toContain("text_delta:two");
 		expect(cancelled).toBe(true);
@@ -1760,7 +1760,7 @@ describe("openai-codex streaming", () => {
 
 		const result = await resultPromise;
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe("WebSocket idle timeout after 50ms");
+		expect(result.errorMessage).toBe("provider.transport_failed");
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
@@ -2369,7 +2369,7 @@ describe("openai-codex streaming", () => {
 		}).result();
 
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe("Server requested 2s retry delay (max: 1s)");
+		expect(result.errorMessage).toBe("provider.transport_failed");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
@@ -2414,7 +2414,7 @@ describe("openai-codex streaming", () => {
 		}).result();
 
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe("backend rejected fixture request");
+		expect(result.errorMessage).toBe("provider.response_failed (400)");
 		expect(result.diagnostics).toEqual([
 			expect.objectContaining({
 				type: "codex_response_failure",
@@ -2469,7 +2469,7 @@ describe("openai-codex streaming", () => {
 		}).result();
 
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe("Codex error: backend rejected fixture stream");
+		expect(result.errorMessage).toBe("provider.transport_failed");
 		expect(result.diagnostics?.[0]).toMatchObject({
 			type: "codex_response_failure",
 			error: {

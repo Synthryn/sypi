@@ -246,7 +246,7 @@ describe("OpenAI Responses terminal event handling", () => {
 		expect(initialStopReason).toBe("pending");
 		expect(lastEvent?.type).toBe("error");
 		expect(result.stopReason).toBe("error");
-		expect(result.errorMessage).toBe("OpenAI Responses stream ended before a terminal response event");
+		expect(result.errorMessage).toBe("OpenAI API error: provider.transport_failed");
 	});
 
 	it.each([

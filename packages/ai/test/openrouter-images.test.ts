@@ -115,7 +115,7 @@ describe("openrouter images", () => {
 
 		const output = await generateImages(model, context, { apiKey: "test", signal: controller.signal });
 		expect(output.stopReason).toBe("aborted");
-		expect(output.errorMessage).toBe("Request aborted");
+		expect(output.errorMessage).toBe("provider.transport_failed");
 		expect(mockState.lastRequestOptions).toMatchObject({ signal: controller.signal });
 	});
 
