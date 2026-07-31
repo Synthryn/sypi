@@ -118,6 +118,7 @@ describe("core/tui/shell mount", () => {
     });
     expect(writes).toEqual([MOUSE_TRACKING_ON]);
     expect(handler?.("\x1b[<0;1;1M")).toEqual({ consume: true });
+    expect(handler?.("\x1b[<0;1M")).toBeUndefined();
     expect(handler?.("j")).toBeUndefined();
     mount.dispose();
     expect(handler).toBeUndefined();

@@ -18,7 +18,7 @@ import type { Component } from "@synthryn/sypi-tui";
 import type { AbortReceipt } from "../../abort.ts";
 import type { Fg } from "../../card.ts";
 import type { PointerPolicy } from "../focus.ts";
-import type { MouseTerminal, TerminalInputRegistrar } from "../mouse.ts";
+import { parseSgrMouse, type MouseTerminal, type TerminalInputRegistrar } from "../mouse.ts";
 import { ShellHost } from "./overlay.ts";
 import { InputRouter, type RouterOutcome } from "./router.ts";
 import { ListSurface } from "./surface.ts";
@@ -148,7 +148,7 @@ export function mountSurface(surface: ListSurface, options: ShellMountOptions = 
   // Only mouse reports are claimed from the raw stream; keys still reach the
   // editor, and arrive here through the component's own `handleInput`.
   const claimMouse = (data: string): boolean => {
-    if (disposed || !data.startsWith(MOUSE_PREFIX)) return false;
+    if (disposed || !data.startsWith(MOUSE_PREFIX) || parseSgrMouse(data) === null) return false;
     pump(data);
     return true;
   };
