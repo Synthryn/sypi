@@ -1,13 +1,5 @@
-// Per-tier provider regression for issues/provider-error-body-passthrough.
-//
-// Routes a 403-with-body error through the real provider catch path for one
-// representative per tier (Success Criterion 7): a body-blind text provider
-// (openai-completions), a status-only provider (openai-responses), and a
-// body-blind Bedrock provider. Each asserts the resulting errorMessage carries
-// both the HTTP status and the body reason. The image-provider tier is covered
-// by provider-error-body-passthrough.test.ts; the already-correct happy path
-// (no double body / no duplicated status) is asserted via the shared helper in
-// error-body.test.ts.
+// Per-tier provider bridge regression. SDK bodies must not cross provider API
+// boundaries; retained output is local category plus HTTP status.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { streamSimple as streamSimpleBedrock } from "../src/api/bedrock-converse-stream.ts";
@@ -132,24 +124,20 @@ async function drainResult(stream: {
 	return stream.result();
 }
 
-describe("provider error body passthrough (per-tier regression)", () => {
+describe("provider diagnostic bridge (per-tier regression)", () => {
 	beforeEach(() => {
 		openaiMock.parsedBody = { error: "blocked by gateway WAF" };
 	});
 
-	it("openai-completions (body-blind text) surfaces status + body", async () => {
+	it("openai-completions retains local category and status only", async () => {
 		const output = await drainResult(streamOpenAICompletions(completionsModel, context, { apiKey: "test" }));
 
 		expect(output.stopReason).toBe("error");
-		expect(output.errorMessage).toContain("403");
-		expect(output.errorMessage).toContain("blocked by gateway WAF");
-		expect(output.errorMessage).not.toBe("403 status code (no body)");
+		expect(output.errorMessage).toBe("provider.response_failed (403)");
+		expect(output.errorMessage).not.toContain("blocked by gateway WAF");
 	});
 
-	it("openai-completions does not double-print the OpenRouter metadata.raw extra", async () => {
-		// OpenRouter returns the extra reason under error.error.metadata.raw, which
-		// is part of the parsed body normalizeProviderError already surfaces. The
-		// manual append must not duplicate it.
+	it("openai-completions drops OpenRouter metadata.raw", async () => {
 		openaiMock.parsedBody = {
 			message: "Provider returned error",
 			code: 403,
@@ -158,20 +146,19 @@ describe("provider error body passthrough (per-tier regression)", () => {
 
 		const output = await drainResult(streamOpenAICompletions(completionsModel, context, { apiKey: "test" }));
 
-		expect(output.errorMessage).toContain("upstream WAF blocked policy XYZ");
-		const occurrences = output.errorMessage?.match(/upstream WAF blocked policy XYZ/g) ?? [];
-		expect(occurrences).toHaveLength(1);
+		expect(output.errorMessage).toBe("provider.response_failed (403)");
+		expect(output.errorMessage).not.toContain("upstream WAF blocked policy XYZ");
 	});
 
-	it("openai-responses (status-only) keeps the prefix and surfaces the body", async () => {
+	it("openai-responses keeps local prefix and drops body", async () => {
 		const output = await drainResult(streamOpenAIResponses(responsesModel, context, { apiKey: "test" }));
 
 		expect(output.stopReason).toBe("error");
-		expect(output.errorMessage).toContain("OpenAI API error (403)");
-		expect(output.errorMessage).toContain("blocked by gateway WAF");
+		expect(output.errorMessage).toBe("OpenAI API error: provider.response_failed (403)");
+		expect(output.errorMessage).not.toContain("blocked by gateway WAF");
 	});
 
-	it("bedrock (body-blind) surfaces the gateway body instead of Unknown: UnknownError", async () => {
+	it("bedrock retains stable response diagnostic", async () => {
 		bedrockMock.sendError = Object.assign(new Error("UnknownError"), {
 			name: "UnknownError",
 			$metadata: { httpStatusCode: 403 },
@@ -182,12 +169,11 @@ describe("provider error body passthrough (per-tier regression)", () => {
 		const output = await drainResult(streamSimpleBedrock(model, { messages: context.messages }, {}));
 
 		expect(output.stopReason).toBe("error");
-		expect(output.errorMessage).toContain("403");
-		expect(output.errorMessage).toContain("blocked by gateway WAF");
-		expect(output.errorMessage).not.toContain("Unknown: UnknownError");
+		expect(output.errorMessage).toBe("provider.response_failed (403)");
+		expect(output.errorMessage).not.toContain("blocked by gateway WAF");
 	});
 
-	it("bedrock preserves the SDK validation message when the response body is a stream", async () => {
+	it("bedrock drops SDK validation text when the response body is a stream", async () => {
 		bedrockMock.sendError = Object.assign(
 			new Error(
 				"Invocation of model ID anthropic.claude-opus-5 with on-demand throughput isn't supported. Retry with an inference profile.",
@@ -206,8 +192,7 @@ describe("provider error body passthrough (per-tier regression)", () => {
 		const output = await drainResult(streamSimpleBedrock(model, { messages: context.messages }, {}));
 
 		expect(output.stopReason).toBe("error");
-		expect(output.errorMessage).toContain("on-demand throughput isn't supported");
-		expect(output.errorMessage).toContain("inference profile");
-		expect(output.errorMessage).not.toContain("_readableState");
+		expect(output.errorMessage).toBe("provider.response_failed (400)");
+		expect(output.errorMessage).not.toContain("on-demand throughput");
 	});
 });

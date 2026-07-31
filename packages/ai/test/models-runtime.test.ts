@@ -607,7 +607,7 @@ describe("Models runtime", () => {
 		await expect(oauthModels.getAuth("p1")).rejects.toMatchObject({ code: "auth" });
 	});
 
-	it("keeps the underlying reason in wrapped oauth refresh errors", async () => {
+	it("maps wrapped oauth refresh errors through content-free provider diagnostics", async () => {
 		const credentials = new InMemoryCredentialStore();
 		await credentials.modify("p1", async () => ({ type: "oauth", access: "old", refresh: "r", expires: 0 }));
 		const models = createModels({ credentials });
@@ -624,9 +624,7 @@ describe("Models runtime", () => {
 			}),
 		);
 
-		await expect(models.getAuth("p1")).rejects.toThrow(
-			"OAuth refresh failed for p1: token refresh failed (400): invalid_grant",
-		);
+		await expect(models.getAuth("p1")).rejects.toThrow("OAuth refresh failed for p1: provider.transport_failed");
 	});
 
 	it("wraps api-key auth failures in ModelsError", async () => {

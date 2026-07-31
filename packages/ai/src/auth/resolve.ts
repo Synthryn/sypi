@@ -1,5 +1,5 @@
 import type { ProviderEnv } from "../types.ts";
-import { formatThrownValue } from "../utils/diagnostics.ts";
+import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import type {
 	ApiKeyAuth,
 	ApiKeyCredential,
@@ -31,12 +31,10 @@ export class ModelsError extends Error {
 	}
 }
 
-/** Callers surface `error.message` only, so keep the underlying reason in it. */
+/** Keep credential and provider payloads out of host-visible model errors. */
 function withCauseDetail(message: string, cause: unknown): string {
 	if (cause === undefined || cause === null) return message;
-	const detail = formatThrownValue(cause).trim();
-	if (!detail || message.includes(detail)) return message;
-	return `${message}: ${detail}`;
+	return `${message}: ${formatProviderError(normalizeProviderError(cause))}`;
 }
 
 /**

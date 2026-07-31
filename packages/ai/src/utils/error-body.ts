@@ -1,132 +1,45 @@
-// Shared normalization for provider HTTP error objects.
-//
-// Endpoints behind a proxy / gateway may return a non-2xx response whose body
-// the provider SDK cannot fold into `error.message`. The SDK error object still
-// carries the HTTP status and the raw/parsed body, but under SDK-specific field
-// names. Provider catch blocks that read only `error.message` therefore drop
-// the body and surface opaque messages like `"403 status code (no body)"` or
-// collapse to `"Unknown: UnknownError"`.
-//
-// `normalizeProviderError` probes the known SDK field shapes (Mistral,
-// `openai`, `@google/genai`, AWS Bedrock) and returns a struct each provider
-// composes into its display string. The `messageCarriesBody` flag captures the
-// Anthropic / `@google/genai` happy path where the SDK already folded the body
-// into the message, so providers can preserve it without double-printing.
+import { createProviderDiagnostic, type ProviderDiagnostic } from "./diagnostics.ts";
 
-export const MAX_PROVIDER_ERROR_BODY_CHARS = 4000;
-
+/** Content-free view of an SDK failure. Remote bodies and messages never cross this boundary. */
 export interface NormalizedProviderError {
-	/** HTTP status code, when one could be extracted from the SDK error object. */
 	status?: number;
-	/** Raw HTTP body reason, already trimmed and truncated to the cap. */
-	body?: string;
-	/** `error.message`, or `safeJsonStringify(error)` for a non-`Error` throw. */
-	message: string;
-	/** True when `message` already contains the body (no separate body to add). */
-	messageCarriesBody: boolean;
+	diagnostic: ProviderDiagnostic;
 }
 
-type SdkErrorShape = Error & {
+type SdkErrorShape = {
 	statusCode?: unknown;
 	status?: unknown;
-	body?: unknown;
-	error?: unknown;
 	$metadata?: { httpStatusCode?: unknown };
-	$response?: { statusCode?: unknown; body?: unknown };
+	$response?: { statusCode?: unknown };
 };
 
+/**
+ * Read only scalar HTTP status fields. Do not inspect SDK messages, bodies, or
+ * serialized thrown values: each can contain provider request or response data.
+ */
 export function normalizeProviderError(error: unknown): NormalizedProviderError {
-	if (!(error instanceof Error)) {
-		return { message: safeJsonStringify(error), messageCarriesBody: false };
-	}
-
-	const sdkError = error as SdkErrorShape;
-	const status = extractStatus(sdkError);
-	const body = extractBody(sdkError);
-	const messageCarriesBody = body === undefined || error.message.includes(body);
-
+	const status = extractStatus(error);
 	return {
-		status,
-		body,
-		message: error.message,
-		messageCarriesBody,
-	} satisfies NormalizedProviderError;
+		...(status === undefined ? {} : { status }),
+		diagnostic: createProviderDiagnostic(status === undefined ? "transport" : "response", { status }),
+	};
 }
 
-/**
- * Probe the HTTP status, first numeric hit wins, in SDK-field order:
- * `statusCode` (Mistral) → `status` (`openai`, `@google/genai`) →
- * `$metadata.httpStatusCode` (Bedrock) → `$response.statusCode` (Bedrock).
- */
-function extractStatus(error: SdkErrorShape): number | undefined {
-	if (typeof error.statusCode === "number") return error.statusCode;
-	if (typeof error.status === "number") return error.status;
-	if (typeof error.$metadata?.httpStatusCode === "number") return error.$metadata.httpStatusCode;
-	if (typeof error.$response?.statusCode === "number") return error.$response.statusCode;
+function extractStatus(error: unknown): number | undefined {
+	if (typeof error !== "object" || error === null || Array.isArray(error)) return undefined;
+	const sdkError = error as SdkErrorShape;
+	return firstHttpStatus(sdkError.statusCode, sdkError.status, sdkError.$metadata?.httpStatusCode, sdkError.$response?.statusCode);
+}
+
+function firstHttpStatus(...values: readonly unknown[]): number | undefined {
+	for (const value of values) {
+		if (typeof value === "number" && Number.isSafeInteger(value) && value >= 100 && value <= 599) return value;
+	}
 	return undefined;
 }
 
-/**
- * Probe the raw body reason, first usable hit wins, in SDK-field order:
- * `body` string (Mistral) → `error` parsed JSON body object (`openai` SDK's
- * `this.error`) → `$response.body` (Bedrock). Empty objects and unread response
- * streams are treated as no body so they do not surface as `"{}"` or serialized
- * stream internals. The chosen body is truncated to the cap.
- */
-function extractBody(error: SdkErrorShape): string | undefined {
-	const bodyText = pickBodyText(error);
-	if (bodyText === undefined) return undefined;
-	const trimmed = bodyText.trim();
-	if (trimmed.length === 0) return undefined;
-	return truncateErrorText(trimmed, MAX_PROVIDER_ERROR_BODY_CHARS);
-}
-
-function pickBodyText(error: SdkErrorShape): string | undefined {
-	if (typeof error.body === "string") return error.body;
-	if (isNonEmptyObject(error.error)) return safeJsonStringify(error.error);
-	const responseBody = error.$response?.body;
-	if (typeof responseBody === "string") return responseBody;
-	if (isReadableStreamLike(responseBody)) return undefined;
-	if (isNonEmptyObject(responseBody)) return safeJsonStringify(responseBody);
-	return undefined;
-}
-
-function isReadableStreamLike(value: unknown): boolean {
-	return typeof value === "object" && value !== null && "pipe" in value && typeof value.pipe === "function";
-}
-
-function isNonEmptyObject(value: unknown): boolean {
-	return typeof value === "object" && value !== null && Object.keys(value).length > 0;
-}
-
-/**
- * Compose a display string from a normalized error. When the message already
- * carries the body (Anthropic / `@google/genai` happy path) or no body/status
- * was extracted, the message is returned unchanged. Otherwise the status and
- * body are surfaced, with an optional provider prefix.
- *
- * - no prefix: `"<status>: <body>"`
- * - prefix:    `"<prefix> (<status>): <body>"`
- */
+/** Stable native-provider diagnostic. Prefixes are local adapter names only. */
 export function formatProviderError(norm: NormalizedProviderError, prefix?: string): string {
-	if (norm.messageCarriesBody || norm.status === undefined || norm.body === undefined) {
-		return prefix !== undefined && norm.status !== undefined
-			? `${prefix} (${norm.status}): ${norm.message}`
-			: norm.message;
-	}
-	return prefix !== undefined ? `${prefix} (${norm.status}): ${norm.body}` : `${norm.status}: ${norm.body}`;
-}
-
-export function truncateErrorText(text: string, maxChars: number): string {
-	if (text.length <= maxChars) return text;
-	return `${text.slice(0, maxChars)}... [truncated ${text.length - maxChars} chars]`;
-}
-
-export function safeJsonStringify(value: unknown): string {
-	try {
-		const serialized = JSON.stringify(value);
-		return serialized === undefined ? String(value) : serialized;
-	} catch {
-		return String(value);
-	}
+	const status = norm.status === undefined ? "" : ` (${norm.status})`;
+	return `${prefix === undefined ? "" : `${prefix}: `}${norm.diagnostic.code}${status}`;
 }

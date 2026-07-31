@@ -1,16 +1,5 @@
-// Regression test for issues/provider-error-body-passthrough
-//
-// When an endpoint behind a proxy / gateway returns a non-2xx response with a
-// body the SDK cannot fold into its message, the provider catch block drops the
-// body. The openai SDK's APIError keeps the parsed body on `error.error` and
-// produces `"<status> status code (no body)"` as the message, so a body-blind
-// catch (`error.message` only) surfaces the opaque message and hides the real
-// reason the gateway returned.
-//
-// This test routes a 403-with-body APIError through the OpenRouter image
-// provider (one of the body-blind providers) and asserts the resulting
-// errorMessage contains both the status and the body reason. It is EXPECTED TO
-// FAIL until the provider catch blocks read the SDK error body.
+// Provider failures retain only local category and HTTP status. Remote bodies
+// can contain request credentials and must not cross into assistant messages.
 
 import { describe, expect, it, vi } from "vitest";
 import { generateImages } from "../src/images.ts";
@@ -50,8 +39,8 @@ vi.mock("openai", () => {
 	return { default: FakeOpenAI };
 });
 
-describe("provider error body passthrough", () => {
-	it("surfaces the HTTP body reason instead of the opaque SDK message (openrouter images)", async () => {
+describe("provider diagnostic bridge", () => {
+	it("does not surface OpenRouter error bodies", async () => {
 		const model: ImagesModel<"openrouter-images"> = {
 			id: "black-forest-labs/flux.2-pro",
 			name: "FLUX.2 Pro",
@@ -69,10 +58,7 @@ describe("provider error body passthrough", () => {
 		const output = await generateImages(model, context, { apiKey: "test" });
 
 		expect(output.stopReason).toBe("error");
-		// The status should be surfaced.
-		expect(output.errorMessage).toContain("403");
-		// The body reason must not be swallowed by the opaque SDK message.
-		expect(output.errorMessage).toContain("blocked by gateway WAF");
-		expect(output.errorMessage).not.toBe("403 status code (no body)");
+		expect(output.errorMessage).toBe("provider.response_failed (403)");
+		expect(output.errorMessage).not.toContain("blocked by gateway WAF");
 	});
 });

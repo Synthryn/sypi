@@ -47,7 +47,7 @@ import type {
 	ToolCall,
 	ToolResultMessage,
 } from "../types.ts";
-import { normalizeProviderError } from "../utils/error-body.ts";
+import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { parseStreamingJson } from "../utils/json-parse.ts";
@@ -331,13 +331,6 @@ const BEDROCK_ERROR_PREFIXES: Record<string, string> = {
 };
 
 /**
- * Some models reject the account/profile's configured Bedrock data retention mode
- * (e.g. "data retention mode 'default' is not available for this model"). Point
- * users at the AWS docs explaining how to configure a supported mode.
- */
-const BEDROCK_DATA_RETENTION_DOCS_URL = "https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html";
-
-/**
  * Format a Bedrock error with a human-readable prefix.
  * AWS SDK exceptions (both from `client.send()` and from stream event items)
  * extend BedrockRuntimeServiceException. We map the `.name` to a stable
@@ -346,21 +339,12 @@ const BEDROCK_DATA_RETENTION_DOCS_URL = "https://docs.aws.amazon.com/bedrock/lat
  */
 function formatBedrockError(error: unknown): string {
 	const norm = normalizeProviderError(error);
-	// Surface the raw HTTP body (with status) when the SDK did not fold it into
-	// the message; otherwise fall back to the message. This is what stops a
-	// gateway 403 from collapsing to `Unknown: UnknownError`.
-	const core =
-		!norm.messageCarriesBody && norm.status !== undefined && norm.body !== undefined
-			? `${norm.status}: ${norm.body}`
-			: norm.message;
-	const dataRetentionHint = /data retention mode/i.test(core)
-		? ` See ${BEDROCK_DATA_RETENTION_DOCS_URL} for supported data retention modes.`
-		: "";
+	const core = formatProviderError(norm);
 	if (error instanceof BedrockRuntimeServiceException) {
-		const prefix = BEDROCK_ERROR_PREFIXES[error.name] ?? error.name;
-		return `${prefix}: ${core}${dataRetentionHint}`;
+		const prefix = BEDROCK_ERROR_PREFIXES[error.name] ?? "Provider response failed";
+		return `${prefix}: ${core}`;
 	}
-	return `${core}${dataRetentionHint}`;
+	return core;
 }
 
 /**
