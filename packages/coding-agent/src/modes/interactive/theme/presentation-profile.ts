@@ -289,13 +289,38 @@ export function presentationGlyphs(profile: PresentationGlyphProfile): Presentat
 	return GLYPHS[profile];
 }
 
+/** Resolve a selected glyph to its portable fallback when terminal support is absent. */
+export function resolvePresentationGlyph(
+	profile: PresentationGlyphProfile,
+	role: PresentationRole,
+	capabilities: Pick<TerminalPresentationCapabilities, "unicode" | "enhancedGlyphs">,
+): string {
+	const glyph = presentationGlyphs(profile)[role];
+	if (profile === "portable") return glyph.glyph;
+	if (!capabilities.unicode || (profile === "enhanced" && !capabilities.enhancedGlyphs)) {
+		return glyph.fallback;
+	}
+	return glyph.glyph;
+}
+
 /** Semantic state always exposes a textual and border cue in addition to its color. */
-export function presentationSemanticCues(profile: PresentationGlyphProfile): PresentationSemanticCues {
+export function presentationSemanticCues(
+	profile: PresentationGlyphProfile,
+	capabilities: Pick<TerminalPresentationCapabilities, "unicode" | "enhancedGlyphs"> = {
+		unicode: true,
+		enhancedGlyphs: true,
+	},
+): PresentationSemanticCues {
 	const glyphs = presentationGlyphs(profile);
 	return Object.fromEntries(
 		PRESENTATION_ROLES.map((role) => [
 			role,
-			{ text: CUE_TEXT[role], position: "prefix", border: CUE_BORDER[role], glyph: glyphs[role] },
+			{
+				text: CUE_TEXT[role],
+				position: "prefix",
+				border: CUE_BORDER[role],
+				glyph: { ...glyphs[role], glyph: resolvePresentationGlyph(profile, role, capabilities) },
+			},
 		]),
 	) as PresentationSemanticCues;
 }
