@@ -281,6 +281,10 @@ export function streamProxy(model: Model<Api>, context: Context, options: ProxyS
 							const event = processProxyEvent(proxyEvent, partial, toolJson);
 							if (event) {
 								stream.push(event);
+								if (event.type === "done" || event.type === "error") {
+									await reader.cancel("Proxy stream terminated");
+									return;
+								}
 							}
 						}
 					}
@@ -293,6 +297,7 @@ export function streamProxy(model: Model<Api>, context: Context, options: ProxyS
 
 			stream.end();
 		} catch (error) {
+			if (partial.stopReason !== "pending") return;
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			const reason = options.signal?.aborted ? "aborted" : "error";
 			partial.stopReason = reason;

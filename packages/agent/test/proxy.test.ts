@@ -47,6 +47,40 @@ async function collectProxyBody(body: string): Promise<AssistantMessageEvent[]> 
 	);
 }
 
+async function collectOpenEvents(
+	events: unknown[],
+): Promise<{ events: AssistantMessageEvent[]; cancel: ReturnType<typeof vi.fn> }> {
+	const cancel = vi.fn();
+	const encoded = new TextEncoder().encode(
+		events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+	);
+	let sent = false;
+	const body = new ReadableStream<Uint8Array>(
+		{
+			pull(controller) {
+				if (sent) {
+					controller.close();
+					return;
+				}
+				sent = true;
+				controller.enqueue(encoded);
+			},
+			cancel,
+		},
+		{ highWaterMark: 0 },
+	);
+	vi.stubGlobal("fetch", vi.fn(async () => new Response(body)));
+	return {
+		events: await collectStream(
+			streamProxy(model, context, {
+				authToken: "relay-token",
+				proxyUrl: "https://relay.example",
+			}),
+		),
+		cancel,
+	};
+}
+
 async function collectStream(stream: ReturnType<typeof streamProxy>): Promise<AssistantMessageEvent[]> {
 	const received: AssistantMessageEvent[] = [];
 	for await (const event of stream) {
@@ -125,6 +159,37 @@ describe("streamProxy relay protocol", () => {
 		if (failure?.type !== "error") throw new Error("Expected error event");
 		expect(failure.error.errorMessage).toBe("Invalid proxy event");
 		expect(failure.error.errorMessage).not.toContain("relay-token");
+	});
+
+	it("stops and cancels the response reader after done", async () => {
+		const result = await collectOpenEvents([
+			{ type: "text_start", contentIndex: 0 },
+			{ type: "text_delta", contentIndex: 0, delta: "before" },
+			{ type: "done", reason: "stop", usage },
+			{ type: "text_delta", contentIndex: 0, delta: "after" },
+		]);
+
+		expect(result.events.map((event) => event.type)).toEqual(["text_start", "text_delta", "done"]);
+		const terminal = result.events.at(-1);
+		if (terminal?.type !== "done") throw new Error("Expected done event");
+		expect(terminal.message.content).toEqual([{ type: "text", text: "before" }]);
+		expect(result.cancel).toHaveBeenCalledWith("Proxy stream terminated");
+	});
+
+	it("stops and cancels the response reader after relay error", async () => {
+		const result = await collectOpenEvents([
+			{ type: "text_start", contentIndex: 0 },
+			{ type: "text_delta", contentIndex: 0, delta: "before" },
+			{ type: "error", reason: "error", errorMessage: "relay failed", usage },
+			{ type: "text_delta", contentIndex: 0, delta: "after" },
+		]);
+
+		expect(result.events.map((event) => event.type)).toEqual(["text_start", "text_delta", "error"]);
+		const terminal = result.events.at(-1);
+		if (terminal?.type !== "error") throw new Error("Expected error event");
+		expect(terminal.error.content).toEqual([{ type: "text", text: "before" }]);
+		expect(terminal.error.errorMessage).toBe("relay failed");
+		expect(result.cancel).toHaveBeenCalledWith("Proxy stream terminated");
 	});
 
 	it("cancels the active response reader when aborted", async () => {
