@@ -1,6 +1,5 @@
 import { ProcessTerminal, setKeybindings, TUI } from "@synthryn/sypi-tui";
-import { existsSync } from "fs";
-import { APP_NAME, CONFIG_DIR_NAME, ENV_AGENT_DIR, getAgentDir, getSettingsPath, PACKAGE_NAME } from "../config.ts";
+import { APP_NAME, CONFIG_DIR_NAME, ENV_AGENT_DIR, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { areExperimentalFeaturesEnabled } from "../core/experimental.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
@@ -110,9 +109,12 @@ async function clearStartupTui(ui: TUI): Promise<void> {
  * - this is the official product distribution
  * - experimental features are enabled (`SYPI_EXPERIMENTAL=1`)
  * - the default agent directory is used (no custom agent dir override)
- * - setup was not completed before (settings.json does not exist)
+ * - first-run settings are pending
+ *
+ * A malformed first-run receipt must enter the explicit repair path, not
+ * reopen setup or silently suppress it.
  */
-export function shouldRunFirstTimeSetup(settingsPath: string = getSettingsPath()): boolean {
+export function shouldRunFirstTimeSetup(settingsManager: SettingsManager): boolean {
 	if (
 		!isOfficialDistribution({
 			packageName: PACKAGE_NAME,
@@ -128,7 +130,7 @@ export function shouldRunFirstTimeSetup(settingsPath: string = getSettingsPath()
 	if (process.env[ENV_AGENT_DIR]) {
 		return false;
 	}
-	return !existsSync(settingsPath);
+	return settingsManager.getFirstRunState().status === "pending";
 }
 
 export async function showStartupSelector<T>(

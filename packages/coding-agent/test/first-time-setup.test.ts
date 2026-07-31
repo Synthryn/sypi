@@ -19,10 +19,13 @@ describe("shouldRunFirstTimeSetup", () => {
 	const originalAgentDir = process.env[ENV_AGENT_DIR];
 	let tempDir: string;
 	let settingsPath: string;
+	let projectDir: string;
 
 	beforeEach(() => {
 		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-time-setup-"));
 		settingsPath = join(tempDir, "settings.json");
+		projectDir = join(tempDir, "project");
+		mkdirSync(projectDir, { recursive: true });
 		process.env.SYPI_EXPERIMENTAL = "1";
 		delete process.env[ENV_AGENT_DIR];
 	});
@@ -41,26 +44,42 @@ describe("shouldRunFirstTimeSetup", () => {
 		}
 	});
 
-	it("returns true when experimental, default agent dir, and no settings.json", () => {
-		expect(shouldRunFirstTimeSetup(settingsPath)).toBe(true);
+	function settingsManager(): SettingsManager {
+		return SettingsManager.create(projectDir, tempDir);
+	}
+
+	it("returns true when experimental, default agent dir, and first-run settings are pending", () => {
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
 	});
 
 	it("returns false when experimental features are disabled", () => {
 		delete process.env.SYPI_EXPERIMENTAL;
 
-		expect(shouldRunFirstTimeSetup(settingsPath)).toBe(false);
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
 	});
 
 	it("returns false when a custom agent dir is set", () => {
 		process.env[ENV_AGENT_DIR] = tempDir;
 
-		expect(shouldRunFirstTimeSetup(settingsPath)).toBe(false);
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
 	});
 
-	it("returns false when settings.json already exists", () => {
-		writeFileSync(settingsPath, "{}", "utf-8");
+	it("runs when settings exist but first-run settings remain pending", () => {
+		writeFileSync(settingsPath, JSON.stringify({ defaultModel: "mock/model" }), "utf-8");
 
-		expect(shouldRunFirstTimeSetup(settingsPath)).toBe(false);
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(true);
+	});
+
+	it("returns false when first-run setup completed", () => {
+		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: 123 } }), "utf-8");
+
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
+	});
+
+	it("defers malformed first-run state to repair", () => {
+		writeFileSync(settingsPath, JSON.stringify({ firstRun: { completedAt: -1 } }), "utf-8");
+
+		expect(shouldRunFirstTimeSetup(settingsManager())).toBe(false);
 	});
 });
 

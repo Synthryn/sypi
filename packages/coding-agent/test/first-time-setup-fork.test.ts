@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,15 +12,17 @@ vi.mock("../src/config.ts", async (importOriginal) => {
 });
 
 import { shouldRunFirstTimeSetup } from "../src/cli/startup-ui.ts";
+import { SettingsManager } from "../src/core/settings-manager.ts";
 
 describe("shouldRunFirstTimeSetup in forked distributions", () => {
 	const originalSypiExperimental = process.env.SYPI_EXPERIMENTAL;
 	let tempDir: string;
-	let settingsPath: string;
+	let projectDir: string;
 
 	beforeEach(() => {
 		tempDir = mkdtempSync(join(tmpdir(), "sypi-first-time-setup-fork-"));
-		settingsPath = join(tempDir, "settings.json");
+		projectDir = join(tempDir, "project");
+		mkdirSync(projectDir, { recursive: true });
 		process.env.SYPI_EXPERIMENTAL = "1";
 	});
 
@@ -34,6 +36,6 @@ describe("shouldRunFirstTimeSetup in forked distributions", () => {
 	});
 
 	it("returns false for a forked package", () => {
-		expect(shouldRunFirstTimeSetup(settingsPath)).toBe(false);
+		expect(shouldRunFirstTimeSetup(SettingsManager.create(projectDir, tempDir))).toBe(false);
 	});
 });
