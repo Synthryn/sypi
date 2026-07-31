@@ -43,7 +43,9 @@ export const SEED_EDITED = "edited";
 const LOCK_WAIT_MS = 2_000;
 const LOCK_RETRY_MS = 15;
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
-const PLATFORM_NOFOLLOW = (constants as Partial<Record<"O_NOFOLLOW", number>>).O_NOFOLLOW;
+const platformNoFollow = (constants as Partial<Record<"O_NOFOLLOW", number>>).O_NOFOLLOW;
+const PLATFORM_NOFOLLOW =
+  platformNoFollow === undefined || platformNoFollow === 0 ? undefined : platformNoFollow;
 
 interface FilePolicy {
   readonly noFollow: number | undefined;
@@ -69,7 +71,7 @@ export interface SeedRosterOptions {
   readonly beforeRosterUpdate?: (path: string) => void;
   /** Deterministic lock-contention seam. Production callers leave this absent. */
   readonly lockWaitMs?: number;
-  /** `null` exercises platforms where Node exposes no `O_NOFOLLOW`. */
+  /** `null` exercises unavailable `O_NOFOLLOW`; numeric inputs are ignored. */
   readonly noFollow?: number | null;
 }
 
@@ -441,7 +443,7 @@ export function seedRoster(options: SeedRosterOptions = {}): string[] {
   if (paths === undefined)
     return ["subagents: roster parent is not a private directory — skipped seed"];
   const policy: FilePolicy = {
-    noFollow: options.noFollow === null ? undefined : (options.noFollow ?? PLATFORM_NOFOLLOW),
+    noFollow: options.noFollow === null ? undefined : PLATFORM_NOFOLLOW,
   };
   const result = withRosterLock(
     paths.parent,

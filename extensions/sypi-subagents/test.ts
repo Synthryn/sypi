@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -2048,6 +2049,29 @@ describe("subagents seed reconcile", () => {
 
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(readFileSync(target, "utf8")).toBe(sentinel);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("ignores an untrusted numeric no-follow override", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const moved = join(sypiHome(), "moved-reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+    seedRoster({
+      noFollow: 0,
+      beforeRosterUpdate: (candidate: string) => {
+        renameSync(candidate, moved);
+        symlinkSync(moved, candidate);
+      },
+    });
+
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(moved, "utf8")).toBe(old);
     expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
   });
 
