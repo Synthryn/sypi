@@ -5,6 +5,7 @@
  * the "no previous release" degradation both live in the CLI.
  */
 import type { Problem, SpecManifest } from "./manifest.ts";
+import type { PublishedPackage } from "../release/published-packages.ts";
 
 export interface Version {
   readonly major: bigint;
@@ -309,6 +310,88 @@ export interface WorkspacePackage {
   readonly version: string;
   readonly isPrivate: boolean;
   readonly deps: Readonly<Record<string, string>>;
+}
+
+const PACKAGE_ROW = /^\|\s*`([^`]+)`\s*\|/gmu;
+
+function listedPackageNames(doc: string): readonly string[] {
+  return Array.from(doc.matchAll(PACKAGE_ROW), (match) => match[1]).filter(
+    (name): name is string => name !== undefined,
+  );
+}
+
+function setProblems(
+  scope: string,
+  label: string,
+  expected: readonly string[],
+  actual: readonly string[],
+): Problem[] {
+  const expectedSet = new Set(expected);
+  const actualSet = new Set(actual);
+  const missing = [...expectedSet].filter((value) => !actualSet.has(value)).toSorted();
+  const extra = [...actualSet].filter((value) => !expectedSet.has(value)).toSorted();
+  if (
+    missing.length === 0 &&
+    extra.length === 0 &&
+    expected.length === expectedSet.size &&
+    actual.length === actualSet.size
+  )
+    return [];
+  const detail = [
+    ...(missing.length > 0 ? [`missing ${missing.join(", ")}`] : []),
+    ...(extra.length > 0 ? [`unexpected ${extra.join(", ")}`] : []),
+    ...(expected.length !== expectedSet.size ? ["duplicate release inventory entry"] : []),
+    ...(actual.length !== actualSet.size ? [`duplicate ${label} entry`] : []),
+  ];
+  return [{ scope, message: `${label} disagrees with release inventory: ${detail.join("; ")}` }];
+}
+
+/**
+ * The release inventory, workspace manifests, and published-packages spec
+ * describe one set. Checking them together prevents a package from becoming
+ * installable without lockstep publication, or documented without publication.
+ */
+export function checkPublishedPackageContract(
+  releasePackages: readonly PublishedPackage[],
+  packages: readonly WorkspacePackage[],
+  packagesSpec: string,
+): Problem[] {
+  const problems: Problem[] = [];
+  const scope = "published-packages";
+  const byPath = new Map(packages.map((pkg) => [pkg.path.replace(/\/package\.json$/u, ""), pkg]));
+  const listed = releasePackages.map((pkg) => pkg.name);
+  const publishable = packages.filter((pkg) => !pkg.isPrivate).map((pkg) => pkg.name);
+
+  problems.push(...setProblems(scope, "workspace publishable package set", publishable, listed));
+  problems.push(
+    ...setProblems(
+      scope,
+      "spec/packages.md published package table",
+      listed,
+      listedPackageNames(packagesSpec),
+    ),
+  );
+
+  for (const released of releasePackages) {
+    const pkg = byPath.get(released.path);
+    if (pkg === undefined) {
+      problems.push({
+        scope,
+        message: `release inventory path ${released.path} is not a workspace package`,
+      });
+    } else if (pkg.name !== released.name) {
+      problems.push({
+        scope,
+        message: `release inventory names ${released.path} as ${released.name}, manifest names it ${pkg.name}`,
+      });
+    } else if (pkg.isPrivate) {
+      problems.push({
+        scope,
+        message: `release inventory includes private package ${released.name}`,
+      });
+    }
+  }
+  return problems;
 }
 
 /**

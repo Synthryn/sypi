@@ -6,7 +6,7 @@
  * point of the file.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { reachableReleaseTags, selectPreviousReleaseTag } from "../scripts/check-spec.ts";
 import {
   bumpBetween,
+  checkPublishedPackageContract,
   checkLockstep,
   compareRelease,
   parseVersion,
@@ -398,6 +399,59 @@ describe("package lockstep", () => {
   it("requires a private package to stay at 0.0.0", () => {
     const out = checkLockstep("0.1.0", [pkg({ isPrivate: true })]);
     expect(out.map((p) => p.message).join()).toMatch(/stay at 0\.0\.0/u);
+  });
+});
+
+describe("published package contract", () => {
+  const published = [{ path: "packages/a", name: "@scope/a" }];
+  const spec =
+    "| Package | Entry points | Binary |\n| --- | --- | --- |\n| `@scope/a` | `.` | - |\n";
+
+  it("accepts matching release inventory, workspace manifests, and spec table", () => {
+    expect(
+      checkPublishedPackageContract(
+        published,
+        [pkg({ path: "packages/a/package.json", name: "@scope/a" })],
+        spec,
+      ),
+    ).toEqual([]);
+  });
+
+  it("rejects a publishable workspace package omitted from release inventory", () => {
+    const extra = pkg({ name: "@scope/b", path: "packages/b/package.json" });
+    const problems = checkPublishedPackageContract(
+      published,
+      [pkg({ path: "packages/a/package.json", name: "@scope/a" }), extra],
+      spec,
+    );
+    expect(problems.map((problem) => problem.message).join("\n")).toMatch(
+      /workspace publishable package set/u,
+    );
+  });
+
+  it("rejects a spec table that omits a released package", () => {
+    const problems = checkPublishedPackageContract(
+      published,
+      [pkg({ path: "packages/a/package.json", name: "@scope/a" })],
+      "# Published packages\n",
+    );
+    expect(problems.map((problem) => problem.message).join("\n")).toMatch(
+      /spec\/packages\.md published package table/u,
+    );
+  });
+
+  it("rejects a duplicate package row in the spec table", () => {
+    const problems = checkPublishedPackageContract(
+      published,
+      [pkg({ path: "packages/a/package.json", name: "@scope/a" })],
+      `${spec}| \`@scope/a\` | \`.\` | - |\n`,
+    );
+    expect(problems.map((problem) => problem.message).join("\n")).toMatch(/duplicate/u);
+  });
+
+  it("makes release publishing use the verified inventory", () => {
+    const workflow = readFileSync(join(ROOT, ".github", "workflows", "release.yml"), "utf8");
+    expect(workflow).toContain("npx tsx scripts/publish-packages.ts");
   });
 });
 

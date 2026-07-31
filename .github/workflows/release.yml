@@ -235,14 +235,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:packages
-      # Lockstep, in dependency order, so a published package never resolves an
-      # internal pin that is not on the registry yet.
+      # Release inventory owns exact dependency order and is checked against
+      # workspace manifests and spec/packages.md by npm run spec:check.
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          for package in tui ai agent storage/sqlite-node coding-agent server; do
-            npm publish --workspace "packages/$package" --access public
-          done
+        run: npx tsx scripts/publish-packages.ts
 
   tap:
     name: update the Homebrew tap

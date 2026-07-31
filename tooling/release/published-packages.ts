@@ -1,0 +1,16 @@
+/** Packages released together under the product version. */
+export interface PublishedPackage {
+  readonly path: string;
+  readonly name: string;
+}
+
+/** Publish order follows exact internal dependency edges. */
+export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
+  { path: "packages/tui", name: "@synthryn/sypi-tui" },
+  { path: "packages/ai", name: "@synthryn/sypi-ai" },
+  { path: "packages/agent", name: "@synthryn/sypi-agent-core" },
+  { path: "packages/storage/sqlite-node", name: "@synthryn/sypi-storage-sqlite-node" },
+  { path: "packages/coding-agent", name: "@synthryn/sypi-coding-agent" },
+  { path: "packages/server", name: "@synthryn/sypi-server" },
+  { path: "packages/theme-pack-ember", name: "@synthryn/sypi-theme-pack-ember" },
+];

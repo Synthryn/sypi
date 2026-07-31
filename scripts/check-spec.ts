@@ -12,12 +12,14 @@ import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   compareRelease,
+  checkPublishedPackageContract,
   checkLockstep,
   formatVersion,
   parseVersion,
   twoPart,
   type WorkspacePackage,
 } from "../tooling/spec/compare.ts";
+import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
 import {
   checkCoverage,
   checkEditorialChains,
@@ -43,6 +45,7 @@ const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 /** The package SDK's runtime extension-API version, checked against the manifest. */
 const LOADER_GATE_PATH = "packages/coding-agent/src/extension-api.ts";
 const LOADER_VERSION = /EXTENSION_API_VERSION\s*=\s*"([^"]*)"/u;
+const PACKAGES_SPEC_PATH = "spec/packages.md";
 
 function loaderExtensionApiVersion(): string | undefined {
   try {
@@ -273,7 +276,15 @@ function main(): void {
   problems.push(...checkHashFreshness(ROOT, manifest, onDisk));
   problems.push(...checkEditorialChains(manifest));
   problems.push(...checkAgreement(manifest, productVersion));
-  problems.push(...checkLockstep(productVersion, collectWorkspacePackages(rootPkg)));
+  const packages = collectWorkspacePackages(rootPkg);
+  problems.push(...checkLockstep(productVersion, packages));
+  problems.push(
+    ...checkPublishedPackageContract(
+      PUBLISHED_PACKAGES,
+      packages,
+      readFileSync(join(ROOT, PACKAGES_SPEC_PATH), "utf8"),
+    ),
+  );
 
   const previous = findPreviousRelease(productVersion);
   if (previous.kind === "absent") {

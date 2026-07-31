@@ -31,6 +31,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
+| `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |
 | `@synthryn/sypi-tui`                 | package root                                                     | -             |
 
 Every binary carries this project's name. None is the name of the tree it
