@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BENCHMARK_TARGETS,
@@ -13,6 +14,7 @@ import {
 } from "./isolated.ts";
 
 const roots: string[] = [];
+const ROOT = join(fileURLToPath(new URL("../../..", import.meta.url)));
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -54,6 +56,16 @@ function environment(): NodeJS.ProcessEnv {
 }
 
 describe("isolated benchmark harness", () => {
+  it("wires the edit benchmark command through offline harness validation", () => {
+    const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      readonly scripts: Readonly<Record<string, string>>;
+    };
+
+    expect(manifest.scripts["bench:edit"]).toBe(
+      "tsx test/bench/harness/isolated.ts --check && vitest run --config vitest.edit-bench.config.ts",
+    );
+  });
+
   it("keeps required comparison targets in a stable roster", () => {
     expect(BENCHMARK_TARGETS).toEqual(["jardopi", "pi", "sypi"]);
   });
