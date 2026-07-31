@@ -71,7 +71,7 @@ describe("SettingsManager", () => {
 			// User adds custom settings externally
 			const currentSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
 			currentSettings.shellPath = "/bin/zsh";
-			currentSettings.extensions = ["/path/to/extension.ts"];
+			currentSettings.packages = ["/path/to/extension-package"];
 			writeFileSync(settingsPath, JSON.stringify(currentSettings, null, 2));
 
 			// User changes theme
@@ -81,7 +81,7 @@ describe("SettingsManager", () => {
 			// Verify all settings preserved
 			const savedSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
 			expect(savedSettings.shellPath).toBe("/bin/zsh");
-			expect(savedSettings.extensions).toEqual(["/path/to/extension.ts"]);
+			expect(savedSettings.packages).toEqual(["/path/to/extension-package"]);
 			expect(savedSettings.theme).toBe("light");
 		});
 
@@ -112,7 +112,7 @@ describe("SettingsManager", () => {
 	});
 
 	describe("packages migration", () => {
-		it("should keep local-only extensions in extensions array", () => {
+		it("should migrate legacy extension paths into package sources", () => {
 			const settingsPath = join(agentDir, "settings.json");
 			writeFileSync(
 				settingsPath,
@@ -123,8 +123,20 @@ describe("SettingsManager", () => {
 
 			const manager = SettingsManager.create(projectDir, agentDir);
 
+			expect(manager.getPackages()).toEqual(["/local/ext.ts", "./relative/ext.ts"]);
+			expect(manager.getExtensionPaths()).toEqual([]);
+		});
+
+		it("should refuse legacy extension filter patterns", () => {
+			const settingsPath = join(agentDir, "settings.json");
+			writeFileSync(settingsPath, JSON.stringify({ extensions: ["extensions", "-extensions/disabled.ts"] }));
+
+			const manager = SettingsManager.create(projectDir, agentDir);
+
 			expect(manager.getPackages()).toEqual([]);
-			expect(manager.getExtensionPaths()).toEqual(["/local/ext.ts", "./relative/ext.ts"]);
+			expect(manager.drainErrors()[0]?.error.message).toContain(
+				"install the extension package and use its profile gate",
+			);
 		});
 
 		it("should handle packages with filtering objects", () => {
@@ -181,7 +193,7 @@ describe("SettingsManager", () => {
 			await manager.reload();
 
 			expect(manager.getTheme()).toBe("light");
-			expect(manager.getExtensionPaths()).toEqual(["/after.ts"]);
+			expect(manager.getPackages()).toEqual(["/after.ts"]);
 			expect(manager.getDefaultModel()).toBe("claude-sonnet");
 		});
 

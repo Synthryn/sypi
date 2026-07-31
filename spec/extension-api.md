@@ -163,6 +163,13 @@ disagrees with what the index carries routes around it and nothing breaks.
 The extension set is resolved at load time only, so an install or a removal
 takes effect on the next load.
 
+Legacy top-level `extensions` settings are migrated into same-scope `packages`
+sources when every entry is a plain source string. Legacy include, exclude, or
+force patterns have no package-safe equivalent and are refused with a remedy to
+install the package and use its profile gate. User and project
+`extensions/` directories are not scanned. Their contents remain inert until
+the owning package is configured through `packages`.
+
 ### Installing and the profile gate
 
 The installed set and the profile gate (section 2) answer different
@@ -230,6 +237,12 @@ Until that migration closes, three enumerated implementation exceptions remain:
   contract until the optional-package port moves it and removes those imports
 - the bundled index may resolve those transitional optionals by checkout path;
   it changes to versioned package sources as each optional becomes publishable
+
+Two development-only loading seams remain outside installed state: an explicit
+temporary `--extension` source and an in-process extension factory supplied by
+the embedding SDK. Neither is discovered, persisted, or treated as installed;
+file-backed entries still pass the owning-package compatibility gate. These
+seams exist for package development and host tests, not user configuration.
 
 No new domain may use an exception. None is a public compatibility promise, and
 all three disappear with the root runtime manifest in the final cleanup.

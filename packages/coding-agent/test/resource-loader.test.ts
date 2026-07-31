@@ -164,7 +164,7 @@ Project skill`,
 			expect(theme?.sourcePath).toBe(projectThemePath);
 		});
 
-		it("should load symlinked user and project extensions once", async () => {
+		it("should ignore symlinked legacy extension discovery directories", async () => {
 			const sharedExtDir = join(tempDir, "shared-extensions");
 			mkdirSync(sharedExtDir, { recursive: true });
 			writeFileSync(
@@ -186,12 +186,8 @@ Project skill`,
 			await loader.reload();
 
 			const extensionsResult = loader.getExtensions();
-			expect(extensionsResult.extensions).toHaveLength(1);
+			expect(extensionsResult.extensions).toHaveLength(0);
 			expect(extensionsResult.errors).toEqual([]);
-
-			// mergePaths processes project paths before user paths, so the project
-			// alias is the canonical survivor.
-			expect(extensionsResult.extensions[0].path).toBe(join(cwd, ".sypi", "extensions", "shared.ts"));
 		});
 
 		it("should load user extensions before trust and reuse them after trust resolves", async () => {
@@ -199,6 +195,14 @@ Project skill`,
 			const projectExtDir = join(cwd, ".sypi", "extensions");
 			mkdirSync(userExtDir, { recursive: true });
 			mkdirSync(projectExtDir, { recursive: true });
+			writeFileSync(
+				join(userExtDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["user.ts"] } }),
+			);
+			writeFileSync(
+				join(projectExtDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["project.ts"] } }),
+			);
 			const loadCountKey = `__piTrustPreloadCount_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 			const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
 
@@ -223,7 +227,10 @@ export default function(pi) {
 }`,
 			);
 
-			const loader = new DefaultResourceLoader({ cwd, agentDir });
+			const settingsManager = SettingsManager.inMemory({ packages: [userExtDir] });
+			settingsManager.setProjectPackages([projectExtDir]);
+			await settingsManager.flush();
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
 			await loader.reload({
 				resolveProjectTrust: async ({ extensionsResult }) => {
 					expect(extensionsResult.extensions.map((extension) => extension.path)).toEqual([
@@ -246,6 +253,14 @@ export default function(pi) {
 			const projectExtDir = join(cwd, ".sypi", "extensions");
 			mkdirSync(userExtDir, { recursive: true });
 			mkdirSync(projectExtDir, { recursive: true });
+			writeFileSync(
+				join(userExtDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["user.ts"] } }),
+			);
+			writeFileSync(
+				join(projectExtDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["project.ts"] } }),
+			);
 
 			writeFileSync(
 				join(projectExtDir, "project.ts"),
@@ -275,7 +290,10 @@ export default function(pi) {
 }`,
 			);
 
-			const loader = new DefaultResourceLoader({ cwd, agentDir });
+			const settingsManager = SettingsManager.inMemory({ packages: [userExtDir] });
+			settingsManager.setProjectPackages([projectExtDir]);
+			await settingsManager.flush();
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
 			await loader.reload();
 
 			const extensionsResult = loader.getExtensions();
@@ -309,7 +327,6 @@ export default function(pi) {
 
 		it("should honor overrides for auto-discovered resources", async () => {
 			const settingsManager = SettingsManager.inMemory();
-			settingsManager.setExtensionPaths(["-extensions/disabled.ts"]);
 			settingsManager.setSkillPaths(["-skills/skip-skill"]);
 			settingsManager.setPromptTemplatePaths(["-prompts/skip.md"]);
 			settingsManager.setThemePaths(["-themes/skip.json"]);
@@ -752,6 +769,14 @@ Content`,
 			const ext2Dir = join(agentDir, "extensions", "ext2");
 			mkdirSync(ext1Dir, { recursive: true });
 			mkdirSync(ext2Dir, { recursive: true });
+			writeFileSync(
+				join(ext1Dir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+			);
+			writeFileSync(
+				join(ext2Dir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+			);
 
 			writeFileSync(
 				join(ext1Dir, "index.ts"),
@@ -783,7 +808,8 @@ export default function(pi: ExtensionAPI) {
 }`,
 			);
 
-			const loader = new DefaultResourceLoader({ cwd, agentDir });
+			const settingsManager = SettingsManager.inMemory({ packages: [ext1Dir, ext2Dir] });
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
 			await loader.reload();
 
 			const { errors } = loader.getExtensions();
@@ -793,6 +819,10 @@ export default function(pi: ExtensionAPI) {
 		it("should prefer explicit CLI extensions over discovered extensions when commands and tools conflict", async () => {
 			const globalExtDir = join(agentDir, "extensions");
 			mkdirSync(globalExtDir, { recursive: true });
+			writeFileSync(
+				join(globalExtDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["global.ts"] } }),
+			);
 			const explicitExtPath = join(tempDir, "explicit-extension.ts");
 
 			writeFileSync(
@@ -833,9 +863,11 @@ export default function(pi: ExtensionAPI) {
 }`,
 			);
 
+			const settingsManager = SettingsManager.inMemory({ packages: [globalExtDir] });
 			const loader = new DefaultResourceLoader({
 				cwd,
 				agentDir,
+				settingsManager,
 				additionalExtensionPaths: [explicitExtPath],
 			});
 			await loader.reload();

@@ -71,7 +71,7 @@ describe("SettingsManager - External Edit Preservation", () => {
 		expect(savedSettings.theme).toBe("light");
 	});
 
-	it("should preserve file changes to extensions array when changing unrelated setting", async () => {
+	it("should migrate externally changed legacy extensions when changing unrelated setting", async () => {
 		const settingsPath = join(agentDir, "settings.json");
 
 		writeFileSync(
@@ -95,8 +95,8 @@ describe("SettingsManager - External Edit Preservation", () => {
 
 		const savedSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
 
-		// With the fix, extensions should be preserved (not reverted to startup value)
-		expect(savedSettings.extensions).toEqual(["/new/extension.ts"]);
+		expect(savedSettings.extensions).toBeUndefined();
+		expect(savedSettings.packages).toEqual(["/new/extension.ts"]);
 	});
 
 	it("should preserve external project settings changes when updating unrelated project field", async () => {
@@ -115,12 +115,13 @@ describe("SettingsManager - External Edit Preservation", () => {
 		currentProjectSettings.prompts = ["./new-prompt.md"];
 		writeFileSync(projectSettingsPath, JSON.stringify(currentProjectSettings, null, 2));
 
-		manager.setProjectExtensionPaths(["./updated-extension.ts"]);
+		manager.setProjectPackages(["./updated-extension-package"]);
 		await manager.flush();
 
 		const savedProjectSettings = JSON.parse(readFileSync(projectSettingsPath, "utf-8"));
 		expect(savedProjectSettings.prompts).toEqual(["./new-prompt.md"]);
-		expect(savedProjectSettings.extensions).toEqual(["./updated-extension.ts"]);
+		expect(savedProjectSettings.extensions).toBeUndefined();
+		expect(savedProjectSettings.packages).toEqual(["./updated-extension-package"]);
 	});
 
 	it("should let in-memory project changes override external changes for the same project field", async () => {
@@ -138,10 +139,11 @@ describe("SettingsManager - External Edit Preservation", () => {
 		currentProjectSettings.extensions = ["./external-extension.ts"];
 		writeFileSync(projectSettingsPath, JSON.stringify(currentProjectSettings, null, 2));
 
-		manager.setProjectExtensionPaths(["./in-memory-extension.ts"]);
+		manager.setProjectPackages(["./in-memory-extension-package"]);
 		await manager.flush();
 
 		const savedProjectSettings = JSON.parse(readFileSync(projectSettingsPath, "utf-8"));
-		expect(savedProjectSettings.extensions).toEqual(["./in-memory-extension.ts"]);
+		expect(savedProjectSettings.extensions).toBeUndefined();
+		expect(savedProjectSettings.packages).toEqual(["./in-memory-extension-package"]);
 	});
 });

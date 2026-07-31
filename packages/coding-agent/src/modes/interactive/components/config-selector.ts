@@ -24,6 +24,7 @@ import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
 
 type ResourceType = "extensions" | "skills" | "prompts" | "themes";
+type TopLevelResourceType = Exclude<ResourceType, "extensions">;
 type ConfigWriteScope = "global" | "project";
 type SettingsScope = "user" | "project";
 type ProjectOverrideState = "inherit" | "load" | "unload";
@@ -530,11 +531,12 @@ class ResourceList implements Component, Focusable {
 	}
 
 	private toggleTopLevelResource(item: ResourceItem, enabled: boolean): void {
+		if (item.resourceType === "extensions") return;
 		const scope = item.metadata.scope as "user" | "project";
 		const settings =
 			scope === "project" ? this.settingsManager.getProjectSettings() : this.settingsManager.getGlobalSettings();
 
-		const arrayKey = item.resourceType as "extensions" | "skills" | "prompts" | "themes";
+		const arrayKey = item.resourceType;
 		const current = (settings[arrayKey] ?? []) as string[];
 
 		// Generate pattern for this resource
@@ -555,9 +557,7 @@ class ResourceList implements Component, Focusable {
 		}
 
 		if (scope === "project") {
-			if (arrayKey === "extensions") {
-				this.settingsManager.setProjectExtensionPaths(updated);
-			} else if (arrayKey === "skills") {
+			if (arrayKey === "skills") {
 				this.settingsManager.setProjectSkillPaths(updated);
 			} else if (arrayKey === "prompts") {
 				this.settingsManager.setProjectPromptTemplatePaths(updated);
@@ -565,9 +565,7 @@ class ResourceList implements Component, Focusable {
 				this.settingsManager.setProjectThemePaths(updated);
 			}
 		} else {
-			if (arrayKey === "extensions") {
-				this.settingsManager.setExtensionPaths(updated);
-			} else if (arrayKey === "skills") {
+			if (arrayKey === "skills") {
 				this.settingsManager.setSkillPaths(updated);
 			} else if (arrayKey === "prompts") {
 				this.settingsManager.setPromptTemplatePaths(updated);
@@ -669,6 +667,7 @@ class ResourceList implements Component, Focusable {
 	}
 
 	private setProjectTopLevelOverride(item: ResourceItem, state: ProjectOverrideState): boolean {
+		if (item.resourceType === "extensions") return false;
 		const current = (this.settingsManager.getProjectSettings()[item.resourceType] ?? []) as string[];
 		const pattern = this.isInheritedGlobalItem(item) ? item.path : this.getResourcePatternForScope(item, "project");
 		const patterns = this.getTopLevelOverridePatterns(item, "project");
@@ -686,9 +685,8 @@ class ResourceList implements Component, Focusable {
 		return true;
 	}
 
-	private setProjectTopLevelPaths(key: ResourceType, paths: string[]): void {
-		if (key === "extensions") this.settingsManager.setProjectExtensionPaths(paths);
-		else if (key === "skills") this.settingsManager.setProjectSkillPaths(paths);
+	private setProjectTopLevelPaths(key: TopLevelResourceType, paths: string[]): void {
+		if (key === "skills") this.settingsManager.setProjectSkillPaths(paths);
 		else if (key === "prompts") this.settingsManager.setProjectPromptTemplatePaths(paths);
 		else this.settingsManager.setProjectThemePaths(paths);
 	}
@@ -739,6 +737,7 @@ class ResourceList implements Component, Focusable {
 	private getProjectOverrideState(item: ResourceItem): ProjectOverrideState {
 		if (this.writeScope !== "project") return "inherit";
 		if (item.metadata.origin === "top-level") {
+			if (item.resourceType === "extensions") return "inherit";
 			return this.getOverrideStateFromEntries(
 				(this.settingsManager.getProjectSettings()[item.resourceType] ?? []) as string[],
 				this.getTopLevelOverridePatterns(item, "project"),

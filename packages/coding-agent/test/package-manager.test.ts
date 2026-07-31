@@ -220,15 +220,15 @@ describe("DefaultPackageManager", () => {
 			);
 		});
 
-		it("should resolve local extension paths from settings", async () => {
+		it("should refuse new legacy extension settings writes", () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });
 			const extPath = join(extDir, "my-extension.ts");
 			writeFileSync(extPath, "export default function() {}");
-			settingsManager.setExtensionPaths(["extensions/my-extension.ts"]);
-
-			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => r.path === extPath && r.enabled)).toBe(true);
+			expect(() => settingsManager.setExtensionPaths(["extensions/my-extension.ts"])).toThrow(
+				"add extension package sources to packages",
+			);
+			expect(extPath).toBe(join(agentDir, "extensions", "my-extension.ts"));
 		});
 
 		it("should resolve skill paths from settings", async () => {
@@ -267,16 +267,16 @@ Content`,
 			expect(result.skills.some((r) => r.path === skillFile && r.enabled)).toBe(true);
 		});
 
-		it("should resolve project paths relative to .sypi", async () => {
+		it("should refuse new project legacy extension settings writes", () => {
 			const extDir = join(tempDir, ".sypi", "extensions");
 			mkdirSync(extDir, { recursive: true });
 			const extPath = join(extDir, "project-ext.ts");
 			writeFileSync(extPath, "export default function() {}");
 
-			settingsManager.setProjectExtensionPaths(["extensions/project-ext.ts"]);
-
-			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => r.path === extPath && r.enabled)).toBe(true);
+			expect(() => settingsManager.setProjectExtensionPaths(["extensions/project-ext.ts"])).toThrow(
+				"add extension package sources to packages",
+			);
+			expect(extPath).toBe(join(tempDir, ".sypi", "extensions", "project-ext.ts"));
 		});
 
 		it("should auto-discover user prompts with overrides", async () => {
@@ -338,7 +338,7 @@ Content`,
 					prompts: result.prompts.length,
 					themes: result.themes.length,
 				}).toEqual({
-					extensions: 1,
+					extensions: 0,
 					skills: 1,
 					prompts: 1,
 					themes: 1,
@@ -346,7 +346,6 @@ Content`,
 
 				// Project auto-discovered has higher precedence than user auto-discovered,
 				// so the surviving entry should be scoped to project.
-				expect(result.extensions[0].metadata.scope).toBe("project");
 				expect(result.skills[0].metadata.scope).toBe("project");
 				expect(result.prompts[0].metadata.scope).toBe("project");
 				expect(result.themes[0].metadata.scope).toBe("project");
@@ -371,7 +370,7 @@ Content`,
 			expect(result.prompts.some((r) => r.path === promptPath && !r.enabled)).toBe(true);
 		});
 
-		it("should resolve directory with package.json sypi.extensions in extensions setting", async () => {
+		it("should resolve directory with package.json sypi.extensions in packages setting", async () => {
 			// Create a package with sypi.extensions in package.json
 			const pkgDir = join(tempDir, "my-extensions-pkg");
 			mkdirSync(join(pkgDir, "extensions"), { recursive: true });
@@ -389,8 +388,7 @@ Content`,
 			writeFileSync(join(pkgDir, "extensions", "cost.ts"), "export default function() {}");
 			writeFileSync(join(pkgDir, "extensions", "helper.ts"), "export const x = 1;"); // Not in manifest, shouldn't be loaded
 
-			// Add the directory to extensions setting (not packages setting)
-			settingsManager.setExtensionPaths([pkgDir]);
+			settingsManager.setPackages([pkgDir]);
 
 			const result = await packageManager.resolve();
 
@@ -2002,17 +2000,15 @@ Content`,
 	});
 
 	describe("pattern filtering in top-level arrays", () => {
-		it("should exclude extensions with ! pattern", async () => {
+		it("should refuse extension patterns in top-level settings", () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });
 			writeFileSync(join(extDir, "keep.ts"), "export default function() {}");
 			writeFileSync(join(extDir, "remove.ts"), "export default function() {}");
 
-			settingsManager.setExtensionPaths(["extensions", "!**/remove.ts"]);
-
-			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => isEnabled(r, "keep.ts"))).toBe(true);
-			expect(result.extensions.some((r) => isDisabled(r, "remove.ts"))).toBe(true);
+			expect(() => settingsManager.setExtensionPaths(["extensions", "!**/remove.ts"])).toThrow(
+				"add extension package sources to packages",
+			);
 		});
 
 		it("should filter themes with glob patterns", async () => {
@@ -2063,16 +2059,14 @@ Content`,
 			expect(result.skills.some((r) => isDisabled(r, "bad-skill", "includes"))).toBe(true);
 		});
 
-		it("should work without patterns (backward compatible)", async () => {
+		it("should not auto-discover extension directories", async () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });
 			const extPath = join(extDir, "my-ext.ts");
 			writeFileSync(extPath, "export default function() {}");
 
-			settingsManager.setExtensionPaths(["extensions/my-ext.ts"]);
-
 			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => r.path === extPath && r.enabled)).toBe(true);
+			expect(result.extensions.some((r) => r.path === extPath)).toBe(false);
 		});
 	});
 
@@ -2330,7 +2324,7 @@ Content`,
 	});
 
 	describe("force-include patterns", () => {
-		it("should force-include extensions with + pattern after exclusion", async () => {
+		it("should refuse force-include patterns in legacy extension settings", () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });
 			writeFileSync(join(extDir, "keep.ts"), "export default function() {}");
@@ -2338,12 +2332,9 @@ Content`,
 			writeFileSync(join(extDir, "force-back.ts"), "export default function() {}");
 
 			// Exclude all, then force-include one back
-			settingsManager.setExtensionPaths(["extensions", "!extensions/*.ts", "+extensions/force-back.ts"]);
-
-			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => isDisabled(r, "keep.ts"))).toBe(true);
-			expect(result.extensions.some((r) => isDisabled(r, "excluded.ts"))).toBe(true);
-			expect(result.extensions.some((r) => isEnabled(r, "force-back.ts"))).toBe(true);
+			expect(() =>
+				settingsManager.setExtensionPaths(["extensions", "!extensions/*.ts", "+extensions/force-back.ts"]),
+			).toThrow("add extension package sources to packages");
 		});
 
 		it("should force-include overrides exclude in package filters", async () => {
@@ -2394,18 +2385,16 @@ Content`,
 			expect(result.skills.some((r) => isEnabled(r, "skill-c", "includes"))).toBe(true);
 		});
 
-		it("should force-include after specific exclusion", async () => {
+		it("should refuse mixed extension override patterns in top-level settings", () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });
 			writeFileSync(join(extDir, "a.ts"), "export default function() {}");
 			writeFileSync(join(extDir, "b.ts"), "export default function() {}");
 
 			// Specifically exclude b.ts, then force it back
-			settingsManager.setExtensionPaths(["extensions", "!extensions/b.ts", "+extensions/b.ts"]);
-
-			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => isEnabled(r, "a.ts"))).toBe(true);
-			expect(result.extensions.some((r) => isEnabled(r, "b.ts"))).toBe(true);
+			expect(() =>
+				settingsManager.setExtensionPaths(["extensions", "!extensions/b.ts", "+extensions/b.ts"]),
+			).toThrow("add extension package sources to packages");
 		});
 
 		it("should handle force-include in manifest patterns", async () => {
@@ -2463,17 +2452,15 @@ Content`,
 	});
 
 	describe("force-exclude patterns", () => {
-		it("should force-exclude top-level resources", async () => {
+		it("should refuse force-exclude patterns in top-level extension settings", () => {
 			const extDir = join(agentDir, "extensions");
 			mkdirSync(extDir, { recursive: true });
 			writeFileSync(join(extDir, "alpha.ts"), "export default function() {}");
 			writeFileSync(join(extDir, "beta.ts"), "export default function() {}");
 
-			settingsManager.setExtensionPaths(["extensions", "+extensions/alpha.ts", "-extensions/alpha.ts"]);
-
-			const result = await packageManager.resolve();
-			expect(result.extensions.some((r) => isDisabled(r, "alpha.ts"))).toBe(true);
-			expect(result.extensions.some((r) => isEnabled(r, "beta.ts"))).toBe(true);
+			expect(() =>
+				settingsManager.setExtensionPaths(["extensions", "+extensions/alpha.ts", "-extensions/alpha.ts"]),
+			).toThrow("add extension package sources to packages");
 		});
 
 		it("should force-exclude in package filters", async () => {

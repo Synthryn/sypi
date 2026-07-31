@@ -227,7 +227,6 @@ export interface Settings {
 	trackingId?: string; // analytics tracking identifier, generated when analytics is enabled
 	firstRun?: FirstRunCompletion;
 	packages?: PackageSource[]; // Array of npm/git package sources (string or object with filtering)
-	extensions?: string[]; // Array of local extension file paths or directories
 	skills?: string[]; // Array of local skill file paths or directories
 	prompts?: string[]; // Array of local prompt template paths or directories
 	themes?: string[]; // Array of local theme file paths or directories
@@ -528,6 +527,36 @@ export class SettingsManager {
 
 	/** Migrate old settings format to new format */
 	private static migrateSettings(settings: Record<string, unknown>): Settings {
+		if (Object.hasOwn(settings, "extensions")) {
+			const legacyExtensions = settings.extensions;
+			if (!Array.isArray(legacyExtensions)) {
+				throw new Error("extensions settings must migrate to package sources in packages");
+			}
+
+			const packages = Array.isArray(settings.packages) ? [...settings.packages] : [];
+			for (const entry of legacyExtensions) {
+				if (
+					typeof entry !== "string" ||
+					entry.length === 0 ||
+					entry.startsWith("+") ||
+					entry.startsWith("-") ||
+					entry.startsWith("!")
+				) {
+					throw new Error(
+						"extensions settings contain an unsupported path or pattern - install the extension package and use its profile gate",
+					);
+				}
+				const alreadyConfigured = packages.some(
+					(candidate) =>
+						candidate === entry ||
+						(isRecord(candidate) && typeof candidate.source === "string" && candidate.source === entry),
+				);
+				if (!alreadyConfigured) packages.push(entry);
+			}
+			settings.packages = packages;
+			delete settings.extensions;
+		}
+
 		// Migrate queueMode -> steeringMode
 		if ("queueMode" in settings && !("steeringMode" in settings)) {
 			settings.steeringMode = settings.queueMode;
@@ -1330,19 +1359,15 @@ export class SettingsManager {
 	}
 
 	getExtensionPaths(): string[] {
-		return [...(this.settings.extensions ?? [])];
+		return [];
 	}
 
-	setExtensionPaths(paths: string[]): void {
-		this.globalSettings.extensions = paths;
-		this.markModified("extensions");
-		this.save();
+	setExtensionPaths(_paths: string[]): never {
+		throw new Error("extensions settings are no longer supported - add extension package sources to packages");
 	}
 
-	setProjectExtensionPaths(paths: string[]): void {
-		this.updateProjectSettings("extensions", (settings) => {
-			settings.extensions = paths;
-		});
+	setProjectExtensionPaths(_paths: string[]): never {
+		throw new Error("extensions settings are no longer supported - add extension package sources to packages");
 	}
 
 	getSkillPaths(): string[] {

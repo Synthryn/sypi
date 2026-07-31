@@ -20,6 +20,7 @@ import { SettingsManager } from "../src/core/settings-manager.ts";
 
 let agentDir: string;
 let cwd: string;
+let installedPackages: string[];
 
 beforeEach(() => {
 	const root = mkdtempSync(join(tmpdir(), "pi-profile-gate-"));
@@ -27,6 +28,7 @@ beforeEach(() => {
 	cwd = join(root, "project");
 	mkdirSync(agentDir, { recursive: true });
 	mkdirSync(cwd, { recursive: true });
+	installedPackages = [];
 });
 
 afterEach(() => {
@@ -349,6 +351,12 @@ describe("resolve() applies the profile gate before import", () => {
 		mkdirSync(dir, { recursive: true });
 		const path = join(dir, "index.ts");
 		writeFileSync(path, "export default function () {}\n");
+		writeFileSync(
+			join(dir, "package.json"),
+			JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+		);
+		installedPackages.push(dir);
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: installedPackages }));
 		return path;
 	}
 
