@@ -11,9 +11,14 @@ const CREDENTIAL_INGRESS_SOURCES = [
   "extensions/sypi-notify/index.ts",
   "extensions/sypi-diagnostics/index.ts",
 ] as const;
+type CredentialIngressSource = (typeof CREDENTIAL_INGRESS_SOURCES)[number];
 const CREDENTIAL_INGRESS_EXTENSIONS = new Set(
   CREDENTIAL_INGRESS_SOURCES.map((source) => basename(dirname(source))),
 );
+
+function isCredentialIngressSource(source: string): source is CredentialIngressSource {
+  return CREDENTIAL_INGRESS_SOURCES.some((candidate) => candidate === source);
+}
 
 interface ExtensionManifest {
   readonly extensions?: unknown;
@@ -60,7 +65,7 @@ describe("credential-ingress shipped surface", () => {
     const shipped = productExtensions();
     const catalog = catalogEntries();
 
-    expect(shipped.filter((source) => CREDENTIAL_INGRESS_SOURCES.includes(source))).toEqual([]);
+    expect(shipped.filter(isCredentialIngressSource)).toEqual([]);
     expect(
       catalog.filter(
         (entry) =>

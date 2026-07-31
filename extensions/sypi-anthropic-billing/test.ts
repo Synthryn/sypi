@@ -468,6 +468,47 @@ describe("declared login compiled by core/provider-auth", () => {
     });
   });
 
+  it("preserves the manual-paste race and 0600 store through the compiled login", async () => {
+    const h = createHarness();
+    const seen: RecordedFetch[] = [];
+    let finishWait: ((value: string | null) => void) | undefined;
+    const wait = new Promise<string | null>((resolve) => {
+      finishWait = resolve;
+    });
+    let canceled = false;
+    const oauth = buildAnthropicOAuth({
+      ...transport({}),
+      fetchImpl: scriptedFetch(
+        [{ status: 200, body: { access_token: OAT, refresh_token: "rt-1", expires_in: 60 } }],
+        seen,
+      ),
+      openCallbackServer: () =>
+        Promise.resolve({
+          redirectUri: "http://localhost:53692/callback",
+          wait: () => wait,
+          cancel: () => {
+            canceled = true;
+            finishWait?.(null);
+          },
+        }),
+    });
+
+    const result = await oauth.login({
+      onAuth: () => {},
+      onPrompt: () => Promise.reject(new Error("fallback prompt should not be needed")),
+      onManualCodeInput: () => Promise.resolve(`pastedcode#${EXPECTED_STATE}`),
+    });
+
+    expect(canceled).toBe(true);
+    expect(bodyOf(seen[0] ?? { url: "", init: {} })).toMatchObject({
+      code: "pastedcode",
+      redirect_uri: "http://localhost:53692/callback",
+    });
+    expect(tokensPath().startsWith(h.home)).toBe(true);
+    expect(loadTokens()).toEqual(result);
+    expect(statSync(tokensPath()).mode & 0o777).toBe(0o600);
+  });
+
   it("refreshes through the compiled trio, keeping the grace window", async () => {
     const oauth = buildAnthropicOAuth({
       ...transport({ persist: () => {} }),
