@@ -479,6 +479,9 @@ function processProxyEvent(
 		}
 
 		case "done":
+			if (toolJson.size > 0) {
+				throw new Error("Invalid proxy tool arguments");
+			}
 			partial.stopReason = proxyEvent.reason;
 			partial.usage = proxyEvent.usage;
 			return { type: "done", reason: proxyEvent.reason, message: partial };
