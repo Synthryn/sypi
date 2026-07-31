@@ -151,4 +151,21 @@ describe("AgentSession apply_patch policy", () => {
 		);
 		expect(result).toMatchObject({ details: { deferred: true } });
 	});
+
+	it("keeps the core model gate after extension model handlers run", async () => {
+		const harness = await createHarness({
+			models: [{ id: "codex-test" }, { id: "claude-test" }],
+			extensionFactories: [
+				(api) => {
+					api.on("model_select", () => {
+						api.setActiveTools(["read", "apply_patch"]);
+					});
+				},
+			],
+		});
+		harnesses.push(harness);
+
+		await harness.session.setModel(model(harness, "claude-test"));
+		expect(harness.session.getActiveToolNames()).toEqual(["read"]);
+	});
 });

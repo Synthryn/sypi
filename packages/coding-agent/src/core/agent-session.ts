@@ -1858,6 +1858,10 @@ export class AgentSession {
 			previousModel,
 			source,
 		});
+		// Extensions can replace the active set while handling model_select. Recheck
+		// core-owned model gates after they return so they cannot re-enable a tool
+		// the selected model is not allowed to use.
+		this._syncApplyPatchToolPolicy(nextModel);
 	}
 
 	/**
