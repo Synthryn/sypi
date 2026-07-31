@@ -3,9 +3,14 @@
 // Autocomplete support
 export {
 	type AutocompleteItem,
+	type AutocompleteRequestSnapshot,
 	type AutocompleteProvider,
 	type AutocompleteSuggestions,
 	CombinedAutocompleteProvider,
+	isAutocompleteItemDisabled,
+	type PaletteCandidate,
+	type PaletteCandidateKind,
+	type PaletteSlashCommand,
 	type SlashCommand,
 } from "./autocomplete.ts";
 // Components
@@ -28,7 +33,7 @@ export { Spacer } from "./components/spacer.ts";
 export { Text } from "./components/text.ts";
 export { TruncatedText } from "./components/truncated-text.ts";
 // Editor component interface (for custom editors)
-export type { EditorComponent } from "./editor-component.ts";
+export type { EditorComponent, EditorDraftSnapshot, EditorPasteReference } from "./editor-component.ts";
 // Focused input authority
 export {
 	decodePointerInput,

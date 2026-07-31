@@ -13,13 +13,14 @@ import type { AssistantMessage, ImageContent, Message, Model } from "@synthryn/s
 import type {
 	AutocompleteItem,
 	AutocompleteProvider,
+	EditorDraftSnapshot,
 	EditorComponent,
 	Keybinding,
 	KeyId,
 	MarkdownTheme,
 	OverlayHandle,
 	OverlayOptions,
-	SlashCommand,
+	PaletteSlashCommand,
 } from "@synthryn/sypi-tui";
 import {
 	CombinedAutocompleteProvider,
@@ -103,6 +104,7 @@ import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BorderedLoader } from "./components/bordered-loader.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
 import { CompactionSummaryMessageComponent } from "./components/compaction-summary-message.ts";
+import { ComposerEditor } from "./components/composer-editor.ts";
 import { CustomEditor } from "./components/custom-editor.ts";
 import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
@@ -469,7 +471,7 @@ export class InteractiveMode {
 		setKeybindings(this.keybindings);
 		const editorPaddingX = this.settingsManager.getEditorPaddingX();
 		const autocompleteMaxVisible = this.settingsManager.getAutocompleteMaxVisible();
-		this.defaultEditor = new CustomEditor(this.ui, getEditorTheme(), this.keybindings, {
+		this.defaultEditor = new ComposerEditor(this.ui, getEditorTheme(), this.keybindings, {
 			paddingX: editorPaddingX,
 			autocompleteMaxVisible,
 		});
@@ -522,14 +524,6 @@ export class InteractiveMode {
 		return scopePrefix;
 	}
 
-	private prefixAutocompleteDescription(description: string | undefined, sourceInfo?: SourceInfo): string | undefined {
-		const sourceTag = this.getAutocompleteSourceTag(sourceInfo);
-		if (!sourceTag) {
-			return description;
-		}
-		return description ? `[${sourceTag}] ${description}` : `[${sourceTag}]`;
-	}
-
 	private getBuiltInCommandConflictDiagnostics(extensionRunner: ExtensionRunner): ResourceDiagnostic[] {
 		const builtinNames = new Set(BUILTIN_SLASH_COMMANDS.map((command) => command.name));
 		return extensionRunner
@@ -547,13 +541,19 @@ export class InteractiveMode {
 
 	private createBaseAutocompleteProvider(): AutocompleteProvider {
 		// Define commands for autocomplete
-		const slashCommands: SlashCommand[] = BUILTIN_SLASH_COMMANDS.map((command) => ({
-			name: command.name,
-			description: command.description,
-			...(command.argumentHint && { argumentHint: command.argumentHint }),
+		const slashCommands: PaletteSlashCommand[] = BUILTIN_SLASH_COMMANDS.map((command) => ({
+			candidate: {
+				kind: "command",
+				id: `core:${command.name}`,
+				displayLabel: command.name,
+				invocationText: command.name,
+				source: "core",
+				...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+				...(command.description ? { inlineHint: command.description } : {}),
+			},
 		}));
 
-		const modelCommand = slashCommands.find((command) => command.name === "model");
+		const modelCommand = slashCommands.find((command) => command.candidate.invocationText === "model");
 		if (modelCommand) {
 			modelCommand.getArgumentCompletions = async (prefix: string): Promise<AutocompleteItem[] | null> => {
 				// Get available models (scoped or from registry)
@@ -580,7 +580,7 @@ export class InteractiveMode {
 			};
 		}
 
-		const loginCommand = slashCommands.find((command) => command.name === "login");
+		const loginCommand = slashCommands.find((command) => command.candidate.invocationText === "login");
 		if (loginCommand) {
 			loginCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
 				const providers = getLoginProviderCompletionOptions(this.getLoginProviderOptions());
@@ -593,33 +593,53 @@ export class InteractiveMode {
 		}
 
 		// Convert prompt templates to SlashCommand format for autocomplete
-		const templateCommands: SlashCommand[] = this.session.promptTemplates.map((cmd) => ({
-			name: cmd.name,
-			description: this.prefixAutocompleteDescription(cmd.description, cmd.sourceInfo),
-			...(cmd.argumentHint && { argumentHint: cmd.argumentHint }),
+		const templateCommands: PaletteSlashCommand[] = this.session.promptTemplates.map((cmd) => ({
+			candidate: {
+				kind: "command",
+				id: `template:${cmd.name}`,
+				displayLabel: cmd.name,
+				invocationText: cmd.name,
+				source: this.getAutocompleteSourceTag(cmd.sourceInfo) ?? "template",
+				...(cmd.argumentHint ? { argumentHint: cmd.argumentHint } : {}),
+				...(cmd.description ? { inlineHint: cmd.description } : {}),
+			},
 		}));
 
 		// Convert extension commands to SlashCommand format
-		const builtinCommandNames = new Set(slashCommands.map((c) => c.name));
-		const extensionCommands: SlashCommand[] = this.session.extensionRunner
+		const builtinCommandNames = new Set(slashCommands.map((command) => command.candidate.invocationText));
+		const extensionCommands: PaletteSlashCommand[] = this.session.extensionRunner
 			.getRegisteredCommands()
 			.filter((cmd) => !builtinCommandNames.has(cmd.name))
 			.map((cmd) => ({
-				name: cmd.invocationName,
-				description: this.prefixAutocompleteDescription(cmd.description, cmd.sourceInfo),
+				candidate: {
+					kind: "extension",
+					id: `extension:${cmd.sourceInfo.path}:${cmd.invocationName}`,
+					displayLabel: cmd.invocationName,
+					invocationText: cmd.invocationName,
+					source: this.getAutocompleteSourceTag(cmd.sourceInfo) ?? "extension",
+					...(cmd.disabled ? { disabled: true } : {}),
+					...(cmd.disabledRemedy ? { disabledRemedy: cmd.disabledRemedy } : {}),
+					...(cmd.description ? { inlineHint: cmd.description } : {}),
+				},
 				getArgumentCompletions: cmd.getArgumentCompletions,
 			}));
 
 		// Build skill commands from session.skills (if enabled)
 		this.skillCommands.clear();
-		const skillCommandList: SlashCommand[] = [];
+		const skillCommandList: PaletteSlashCommand[] = [];
 		if (this.settingsManager.getEnableSkillCommands()) {
 			for (const skill of this.session.resourceLoader.getSkills().skills) {
 				const commandName = `skill:${skill.name}`;
 				this.skillCommands.set(commandName, skill.filePath);
 				skillCommandList.push({
-					name: commandName,
-					description: this.prefixAutocompleteDescription(skill.description, skill.sourceInfo),
+					candidate: {
+						kind: "extension",
+						id: `skill:${skill.filePath}`,
+						displayLabel: commandName,
+						invocationText: commandName,
+						source: this.getAutocompleteSourceTag(skill.sourceInfo) ?? "skill",
+						...(skill.description ? { inlineHint: skill.description } : {}),
+					},
 				});
 			}
 		}
@@ -2224,69 +2244,78 @@ export class InteractiveMode {
 	 * Pass undefined to restore the default editor.
 	 */
 	private setCustomEditorComponent(factory: EditorFactory | undefined): void {
-		this.editorComponentFactory = factory;
+		const previousEditor = this.editor;
+		const draft = this.captureEditorDraft(previousEditor);
+		let nextEditor: EditorComponent;
 
-		// Save text from current editor before switching
-		const currentText = this.editor.getText();
-
-		this.editorContainer.clear();
-
-		if (factory) {
-			// Create the custom editor with tui, theme, and keybindings
-			const newEditor = factory(this.ui, getEditorTheme(), this.keybindings);
-
-			// Wire up callbacks from the default editor
-			newEditor.onSubmit = this.defaultEditor.onSubmit;
-			newEditor.onChange = this.defaultEditor.onChange;
-
-			// Copy text from previous editor
-			newEditor.setText(currentText);
-
-			// Copy appearance settings if supported
-			if (newEditor.borderColor !== undefined) {
-				newEditor.borderColor = this.defaultEditor.borderColor;
+		try {
+			if (factory) {
+				nextEditor = factory(this.ui, getEditorTheme(), this.keybindings);
+				this.configureReplacementEditor(nextEditor, draft);
+			} else {
+				this.restoreEditorDraft(this.defaultEditor, draft);
+				nextEditor = this.defaultEditor;
 			}
-			if (newEditor.setPaddingX !== undefined) {
-				newEditor.setPaddingX(this.defaultEditor.getPaddingX());
-			}
-
-			// Set autocomplete if supported
-			if (newEditor.setAutocompleteProvider && this.autocompleteProvider) {
-				newEditor.setAutocompleteProvider(this.autocompleteProvider);
-			}
-
-			// If extending CustomEditor, copy app-level handlers
-			// Use duck typing since instanceof fails across jiti module boundaries
-			const customEditor = newEditor as unknown as Record<string, unknown>;
-			if ("actionHandlers" in customEditor && customEditor.actionHandlers instanceof Map) {
-				if (!customEditor.onEscape) {
-					customEditor.onEscape = () => this.defaultEditor.onEscape?.();
-				}
-				if (!customEditor.onCtrlD) {
-					customEditor.onCtrlD = () => this.defaultEditor.onCtrlD?.();
-				}
-				if (!customEditor.onPasteImage) {
-					customEditor.onPasteImage = () => this.defaultEditor.onPasteImage?.();
-				}
-				if (!customEditor.onExtensionShortcut) {
-					customEditor.onExtensionShortcut = (data: string) => this.defaultEditor.onExtensionShortcut?.(data);
-				}
-				// Copy action handlers (clear, suspend, model switching, etc.)
-				for (const [action, handler] of this.defaultEditor.actionHandlers) {
-					(customEditor.actionHandlers as Map<string, () => void>).set(action, handler);
-				}
-			}
-
-			this.editor = newEditor;
-		} else {
-			// Restore default editor with text from custom editor
-			this.defaultEditor.setText(currentText);
-			this.editor = this.defaultEditor;
+		} catch (error) {
+			this.showWarning(error instanceof Error ? error.message : "composer: editor replacement failed");
+			return;
 		}
 
-		this.editorContainer.addChild(this.editor as Component);
-		this.ui.setFocus(this.editor as Component);
+		this.editorComponentFactory = factory;
+		this.editor = nextEditor;
+		this.editorContainer.clear();
+		this.editorContainer.addChild(nextEditor as Component);
+		this.ui.setFocus(nextEditor as Component);
+		if (previousEditor !== nextEditor) previousEditor.dispose?.();
 		this.ui.requestRender();
+	}
+
+	private captureEditorDraft(editor: EditorComponent): EditorDraftSnapshot {
+		const snapshot = editor.captureDraftSnapshot?.();
+		if (snapshot !== undefined) return snapshot;
+		const text = editor.getText();
+		return Object.freeze({
+			text,
+			expandedText: editor.getExpandedText?.() ?? text,
+			cursor: Object.freeze({ line: 0, col: text.length }),
+			pasteReferences: Object.freeze([]),
+		});
+	}
+
+	private restoreEditorDraft(editor: EditorComponent, snapshot: EditorDraftSnapshot): void {
+		const onChange = editor.onChange;
+		editor.onChange = undefined;
+		try {
+			if (editor.restoreDraftSnapshot) {
+				editor.restoreDraftSnapshot(snapshot);
+			} else {
+				editor.setText(snapshot.expandedText);
+			}
+		} finally {
+			editor.onChange = onChange;
+		}
+	}
+
+	private configureReplacementEditor(editor: EditorComponent, draft: EditorDraftSnapshot): void {
+		this.restoreEditorDraft(editor, draft);
+		editor.onSubmit = this.defaultEditor.onSubmit;
+		editor.onChange = this.defaultEditor.onChange;
+		if (editor.borderColor !== undefined) editor.borderColor = this.defaultEditor.borderColor;
+		editor.setPaddingX?.(this.defaultEditor.getPaddingX());
+		editor.setAutocompleteMaxVisible?.(this.defaultEditor.getAutocompleteMaxVisible());
+		if (this.autocompleteProvider) editor.setAutocompleteProvider?.(this.autocompleteProvider);
+
+		const customEditor = editor as unknown as Record<string, unknown>;
+		if (!("actionHandlers" in customEditor) || !(customEditor.actionHandlers instanceof Map)) return;
+		if (!customEditor.onEscape) customEditor.onEscape = () => this.defaultEditor.onEscape?.();
+		if (!customEditor.onCtrlD) customEditor.onCtrlD = () => this.defaultEditor.onCtrlD?.();
+		if (!customEditor.onPasteImage) customEditor.onPasteImage = () => this.defaultEditor.onPasteImage?.();
+		if (!customEditor.onExtensionShortcut) {
+			customEditor.onExtensionShortcut = (data: string) => this.defaultEditor.onExtensionShortcut?.(data);
+		}
+		for (const [action, handler] of this.defaultEditor.actionHandlers) {
+			(customEditor.actionHandlers as Map<string, () => void>).set(action, handler);
+		}
 	}
 
 	/**

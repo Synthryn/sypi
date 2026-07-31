@@ -477,6 +477,13 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 				value: "anthropic",
 				label: "anthropic",
 				description: "Anthropic · subscription/API key",
+				candidate: {
+					kind: "argument",
+					id: "argument:login:anthropic",
+					displayLabel: "anthropic",
+					invocationText: "anthropic",
+					source: "core",
+				},
 			},
 		]);
 	});

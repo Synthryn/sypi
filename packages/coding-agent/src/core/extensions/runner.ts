@@ -895,6 +895,8 @@ export class ExtensionRunner {
 			if (!rules.disabled.has(command.name)) return command;
 			return {
 				...command,
+				disabled: true,
+				disabledRemedy: "remove it from commands.disabled",
 				handler: async (_args, ctx) => {
 					ctx.ui.notify(
 						`command: /${command.invocationName} disabled — remove it from commands.disabled`,

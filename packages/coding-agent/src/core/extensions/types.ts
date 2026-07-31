@@ -1223,6 +1223,8 @@ export interface RegisteredCommand {
 
 export interface ResolvedCommand extends RegisteredCommand {
 	invocationName: string;
+	disabled?: boolean;
+	disabledRemedy?: string;
 }
 
 // ============================================================================

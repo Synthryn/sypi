@@ -1,6 +1,18 @@
 import type { AutocompleteProvider } from "./autocomplete.ts";
 import type { Component } from "./tui.ts";
 
+export interface EditorPasteReference {
+	readonly id: number;
+	readonly content: string;
+}
+
+export interface EditorDraftSnapshot {
+	readonly text: string;
+	readonly expandedText: string;
+	readonly cursor: Readonly<{ line: number; col: number }>;
+	readonly pasteReferences: readonly EditorPasteReference[];
+}
+
 /**
  * Interface for custom editor components.
  *
@@ -52,6 +64,12 @@ export interface EditorComponent extends Component {
 	 */
 	getExpandedText?(): string;
 
+	/** Capture a typed draft for a transactional editor replacement. */
+	captureDraftSnapshot?(): EditorDraftSnapshot;
+
+	/** Restore a draft captured from another editor. */
+	restoreDraftSnapshot?(snapshot: EditorDraftSnapshot): void;
+
 	// =========================================================================
 	// Autocomplete support (optional)
 	// =========================================================================
@@ -71,4 +89,7 @@ export interface EditorComponent extends Component {
 
 	/** Set max visible items in autocomplete dropdown */
 	setAutocompleteMaxVisible?(maxVisible: number): void;
+
+	/** Stop pending work before a replaced editor leaves the active surface. */
+	dispose?(): void;
 }

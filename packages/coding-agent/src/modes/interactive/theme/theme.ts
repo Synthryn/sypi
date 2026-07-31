@@ -1353,6 +1353,11 @@ export function getEditorTheme(): EditorTheme {
 	return {
 		borderColor: (text: string) => theme.fg("borderMuted", text),
 		selectList: getSelectListTheme(),
+		composer: {
+			frame: (text: string) => theme.fg("borderAccent", text),
+			label: (text: string) => theme.fg("accent", text),
+			hint: (text: string) => theme.fg("muted", text),
+		},
 	};
 }
 

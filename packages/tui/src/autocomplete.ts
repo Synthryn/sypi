@@ -220,17 +220,52 @@ export interface AutocompleteItem {
 	value: string;
 	label: string;
 	description?: string;
+	/** Typed palette metadata. Legacy completion providers may omit this. */
+	candidate?: PaletteCandidate;
 }
 
 type Awaitable<T> = T | Promise<T>;
 
-export interface SlashCommand {
+export type PaletteCandidateKind = "command" | "argument" | "path" | "reference" | "extension";
+
+interface PaletteCandidateBase {
+	readonly id: string;
+	readonly displayLabel: string;
+	readonly invocationText: string;
+	readonly source: string;
+	readonly disabled?: boolean;
+	readonly disabledRemedy?: string;
+	readonly argumentHint?: string;
+	readonly inlineHint?: string;
+}
+
+export type PaletteCandidate =
+	| (PaletteCandidateBase & { readonly kind: "command" })
+	| (PaletteCandidateBase & { readonly kind: "argument" })
+	| (PaletteCandidateBase & { readonly kind: "path" })
+	| (PaletteCandidateBase & { readonly kind: "reference" })
+	| (PaletteCandidateBase & { readonly kind: "extension" });
+
+export interface PaletteSlashCommand {
+	readonly candidate: Extract<PaletteCandidate, { readonly kind: "command" | "extension" }>;
+	getArgumentCompletions?(argumentPrefix: string): Awaitable<AutocompleteItem[] | null>;
+}
+
+export interface LegacySlashCommand {
 	name: string;
 	description?: string;
 	argumentHint?: string;
 	// Function to get argument completions for this command
 	// Returns null if no argument completion is available
 	getArgumentCompletions?(argumentPrefix: string): Awaitable<AutocompleteItem[] | null>;
+}
+
+export type SlashCommand = PaletteSlashCommand | LegacySlashCommand;
+
+export interface AutocompleteRequestSnapshot {
+	readonly text: string;
+	readonly lines: readonly string[];
+	readonly cursor: Readonly<{ line: number; col: number }>;
 }
 
 export interface AutocompleteSuggestions {
@@ -245,10 +280,10 @@ export interface AutocompleteProvider {
 	// Get autocomplete suggestions for current text/cursor position
 	// Returns null if no suggestions available
 	getSuggestions(
-		lines: string[],
+		lines: readonly string[],
 		cursorLine: number,
 		cursorCol: number,
-		options: { signal: AbortSignal; force?: boolean },
+		options: { signal: AbortSignal; force?: boolean; snapshot?: AutocompleteRequestSnapshot },
 	): Promise<AutocompleteSuggestions | null>;
 
 	// Apply the selected item
@@ -269,6 +304,47 @@ export interface AutocompleteProvider {
 	shouldTriggerFileCompletion?(lines: string[], cursorLine: number, cursorCol: number): boolean;
 }
 
+export function isAutocompleteItemDisabled(item: AutocompleteItem): boolean {
+	return item.candidate?.disabled === true;
+}
+
+function commandCandidate(command: SlashCommand | AutocompleteItem): PaletteCandidate | undefined {
+	if ("candidate" in command && command.candidate !== undefined) {
+		return command.candidate;
+	}
+	if ("name" in command) {
+		return {
+			kind: "command",
+			id: `legacy-command:${command.name}`,
+			displayLabel: command.name,
+			invocationText: command.name,
+			source: "core",
+			...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+			...(command.description ? { inlineHint: command.description } : {}),
+		};
+	}
+	return undefined;
+}
+
+function asAutocompleteItem(candidate: PaletteCandidate): AutocompleteItem {
+	const hints = [candidate.argumentHint, candidate.inlineHint].filter((hint): hint is string => hint !== undefined);
+	const disabledHint = candidate.disabled
+		? `disabled${candidate.disabledRemedy ? `: ${candidate.disabledRemedy}` : ""}`
+		: undefined;
+	const description = [`[${candidate.source}]`, ...hints, disabledHint].filter((hint): hint is string => hint !== undefined).join(" ");
+	return {
+		value: candidate.invocationText,
+		label: candidate.disabled ? `${candidate.displayLabel} [disabled]` : candidate.displayLabel,
+		...(description ? { description } : {}),
+		candidate,
+	};
+}
+
+function lastArgumentToken(text: string): string {
+	const match = /(?:^|\s)([^\s]*)$/.exec(text);
+	return match?.[1] ?? "";
+}
+
 // Combined provider that handles both slash commands and file paths
 export class CombinedAutocompleteProvider implements AutocompleteProvider {
 	private commands: (SlashCommand | AutocompleteItem)[];
@@ -282,7 +358,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 	}
 
 	async getSuggestions(
-		lines: string[],
+		lines: readonly string[],
 		cursorLine: number,
 		cursorCol: number,
 		options: { signal: AbortSignal; force?: boolean },
@@ -300,47 +376,36 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 			if (suggestions.length === 0) return null;
 
 			return {
-				items: suggestions,
+				items: suggestions.map((item) => this.withPathCandidate(item, "reference")),
 				prefix: atPrefix,
 			};
 		}
 
-		if (!options.force && textBeforeCursor.startsWith("/")) {
-			const spaceIndex = textBeforeCursor.indexOf(" ");
+		const slashCommandMatch = /^(\s*)\/([^\s]*)$/.exec(textBeforeCursor);
+		if (!options.force && slashCommandMatch) {
+			const prefix = slashCommandMatch[2] ?? "";
+			const commandItems = this.commands
+				.map(commandCandidate)
+				.filter((candidate): candidate is PaletteCandidate => candidate !== undefined);
 
-			if (spaceIndex === -1) {
-				const prefix = textBeforeCursor.slice(1);
-				const commandItems = this.commands.map((cmd) => {
-					const name = "name" in cmd ? cmd.name : cmd.value;
-					const hint = "argumentHint" in cmd && cmd.argumentHint ? cmd.argumentHint : undefined;
-					const desc = cmd.description ?? "";
-					const fullDesc = hint ? (desc ? `${hint} — ${desc}` : hint) : desc;
-					return {
-						name,
-						label: name,
-						description: fullDesc || undefined,
-					};
-				});
+			const filtered = fuzzyFilter(commandItems, prefix, (item) => item.invocationText).map(asAutocompleteItem);
 
-				const filtered = fuzzyFilter(commandItems, prefix, (item) => item.name).map((item) => ({
-					value: item.name,
-					label: item.label,
-					...(item.description && { description: item.description }),
-				}));
+			if (filtered.length === 0) return null;
 
-				if (filtered.length === 0) return null;
+			return {
+				items: filtered,
+				prefix: `/${prefix}`,
+			};
+		}
 
-				return {
-					items: filtered,
-					prefix: textBeforeCursor,
-				};
-			}
-
-			const commandName = textBeforeCursor.slice(1, spaceIndex);
-			const argumentText = textBeforeCursor.slice(spaceIndex + 1);
+		const slashArgumentMatch = /^(\s*)\/([^\s]+)\s+(.*)$/.exec(textBeforeCursor);
+		if (!options.force && slashArgumentMatch) {
+			const commandName = slashArgumentMatch[2] ?? "";
+			const argumentText = lastArgumentToken(slashArgumentMatch[3] ?? "");
 
 			const command = this.commands.find((cmd) => {
-				const name = "name" in cmd ? cmd.name : cmd.value;
+				const candidate = commandCandidate(cmd);
+				const name = candidate?.invocationText;
 				return name === commandName;
 			});
 			if (!command || !("getArgumentCompletions" in command) || !command.getArgumentCompletions) {
@@ -353,7 +418,16 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 			}
 
 			return {
-				items: argumentSuggestions,
+				items: argumentSuggestions.map((item) => ({
+					...item,
+					candidate: item.candidate ?? {
+						kind: "argument" as const,
+						id: `argument:${commandName}:${item.value}`,
+						displayLabel: item.label,
+						invocationText: item.value,
+						source: "core",
+					},
+				})),
 				prefix: argumentText,
 			};
 		}
@@ -367,8 +441,21 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		if (suggestions.length === 0) return null;
 
 		return {
-			items: suggestions,
+			items: suggestions.map((item) => this.withPathCandidate(item, "path")),
 			prefix: pathMatch,
+		};
+	}
+
+	private withPathCandidate(item: AutocompleteItem, kind: "path" | "reference"): AutocompleteItem {
+		return {
+			...item,
+			candidate: item.candidate ?? {
+				kind,
+				id: `${kind}:${item.value}`,
+				displayLabel: item.label,
+				invocationText: item.value,
+				source: kind === "reference" ? "workspace" : "filesystem",
+			},
 		};
 	}
 
@@ -390,17 +477,21 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 
 		// Check if we're completing a slash command (prefix starts with "/" but NOT a file path)
 		// Slash commands are at the start of the line and don't contain path separators after the first /
-		const isSlashCommand = prefix.startsWith("/") && beforePrefix.trim() === "" && !prefix.slice(1).includes("/");
+		const isSlashCommand =
+			(item.candidate?.kind === "command" || item.candidate?.kind === "extension") &&
+			prefix.startsWith("/") &&
+			beforePrefix.trim() === "" &&
+			!prefix.slice(1).includes("/");
 		if (isSlashCommand) {
-			// This is a command name completion
-			const newLine = `${beforePrefix}/${item.value} ${adjustedAfterCursor}`;
+			const separator = adjustedAfterCursor.length === 0 ? " " : "";
+			const newLine = `${beforePrefix}/${item.value}${separator}${adjustedAfterCursor}`;
 			const newLines = [...lines];
 			newLines[cursorLine] = newLine;
 
 			return {
 				lines: newLines,
 				cursorLine,
-				cursorCol: beforePrefix.length + item.value.length + 2, // +2 for "/" and space
+				cursorCol: beforePrefix.length + item.value.length + 1 + separator.length,
 			};
 		}
 
@@ -772,7 +863,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 	}
 
 	// Check if we should trigger file completion (called on Tab key)
-	shouldTriggerFileCompletion(lines: string[], cursorLine: number, cursorCol: number): boolean {
+	shouldTriggerFileCompletion(lines: readonly string[], cursorLine: number, cursorCol: number): boolean {
 		const currentLine = lines[cursorLine] || "";
 		const textBeforeCursor = currentLine.slice(0, cursorCol);
 

@@ -1,4 +1,11 @@
-import type { AutocompleteProvider, AutocompleteSuggestions } from "../autocomplete.ts";
+import {
+	isAutocompleteItemDisabled,
+	type AutocompleteItem,
+	type AutocompleteProvider,
+	type AutocompleteRequestSnapshot,
+	type AutocompleteSuggestions,
+} from "../autocomplete.ts";
+import type { EditorDraftSnapshot } from "../editor-component.ts";
 import { getKeybindings } from "../keybindings.ts";
 import { decodePrintableKey, matchesKey } from "../keys.ts";
 import { KillRing } from "../kill-ring.ts";
@@ -228,6 +235,11 @@ interface LayoutLine {
 export interface EditorTheme {
 	borderColor: (str: string) => string;
 	selectList: SelectListTheme;
+	composer?: {
+		frame: (text: string) => string;
+		label: (text: string) => string;
+		hint: (text: string) => string;
+	};
 }
 
 export interface EditorOptions {
@@ -304,6 +316,7 @@ export class Editor implements Component, Focusable {
 	private autocompleteRequestTask: Promise<void> = Promise.resolve();
 	private autocompleteStartToken: number = 0;
 	private autocompleteRequestId: number = 0;
+	private isDisposed: boolean = false;
 
 	// Paste tracking for large pastes
 	private pastes: Map<number, string> = new Map();
@@ -387,6 +400,7 @@ export class Editor implements Component, Focusable {
 	}
 
 	setAutocompleteProvider(provider: AutocompleteProvider): void {
+		if (this.isDisposed) return;
 		this.cancelAutocomplete();
 		this.autocompleteProvider = provider;
 		this.setAutocompleteTriggerCharacters(provider.triggerCharacters ?? []);
@@ -480,6 +494,7 @@ export class Editor implements Component, Focusable {
 	}
 
 	render(width: number): string[] {
+		if (this.isDisposed) return [];
 		const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
 		const paddingX = Math.min(this.paddingX, maxPadding);
 		const contentWidth = Math.max(1, width - paddingX * 2);
@@ -601,7 +616,18 @@ export class Editor implements Component, Focusable {
 	}
 
 	handleInput(data: string): void {
+		if (this.isDisposed) return;
 		const kb = getKeybindings();
+		const isAutocompleteNavigation =
+			this.autocompleteState !== null &&
+			(kb.matches(data, "tui.select.cancel") ||
+				kb.matches(data, "tui.select.up") ||
+				kb.matches(data, "tui.select.down") ||
+				kb.matches(data, "tui.input.tab") ||
+				kb.matches(data, "tui.select.confirm"));
+		if (!isAutocompleteNavigation) {
+			this.cancelAutocompleteRequest();
+		}
 
 		// Handle character jump mode (awaiting next character to jump to)
 		if (this.jumpMode !== null) {
@@ -674,8 +700,9 @@ export class Editor implements Component, Focusable {
 			}
 
 			if (kb.matches(data, "tui.input.tab")) {
-				const selected = this.autocompleteList.getSelectedItem();
-				if (selected && this.autocompleteProvider) {
+				const selected = this.autocompleteList.getSelectedItem() as AutocompleteItem | undefined;
+				if (selected && isAutocompleteItemDisabled(selected)) return;
+				if (selected && this.autocompleteProvider && !isAutocompleteItemDisabled(selected)) {
 					this.pushUndoSnapshot();
 					this.lastAction = null;
 					const result = this.autocompleteProvider.applyCompletion(
@@ -695,8 +722,9 @@ export class Editor implements Component, Focusable {
 			}
 
 			if (kb.matches(data, "tui.select.confirm")) {
-				const selected = this.autocompleteList.getSelectedItem();
-				if (selected && this.autocompleteProvider) {
+				const selected = this.autocompleteList.getSelectedItem() as AutocompleteItem | undefined;
+				if (selected && isAutocompleteItemDisabled(selected)) return;
+				if (selected && this.autocompleteProvider && !isAutocompleteItemDisabled(selected)) {
 					this.pushUndoSnapshot();
 					this.lastAction = null;
 					const result = this.autocompleteProvider.applyCompletion(
@@ -710,9 +738,14 @@ export class Editor implements Component, Focusable {
 					this.state.cursorLine = result.cursorLine;
 					this.setCursorCol(result.cursorCol);
 
-					if (this.autocompletePrefix.startsWith("/")) {
+					const acceptedCommand =
+						selected.candidate?.kind === "command" || selected.candidate?.kind === "extension"
+							? `/${selected.candidate.invocationText}`
+							: undefined;
+					if (acceptedCommand !== undefined) {
 						this.cancelAutocomplete();
-						// Fall through to submit
+						this.submitAcceptedCommand(acceptedCommand);
+						return;
 					} else {
 						this.cancelAutocomplete();
 						if (this.onChange) this.onChange(this.getText());
@@ -999,6 +1032,39 @@ export class Editor implements Component, Focusable {
 		return this.expandPasteMarkers(this.state.lines.join("\n"));
 	}
 
+	captureDraftSnapshot(): EditorDraftSnapshot {
+		return Object.freeze({
+			text: this.getText(),
+			expandedText: this.getExpandedText(),
+			cursor: Object.freeze({ line: this.state.cursorLine, col: this.state.cursorCol }),
+			pasteReferences: Object.freeze(
+				[...this.pastes.entries()].map(([id, content]) => Object.freeze({ id, content })),
+			),
+		});
+	}
+
+	restoreDraftSnapshot(snapshot: EditorDraftSnapshot): void {
+		if (this.isDisposed) return;
+		this.cancelAutocomplete();
+		this.lastAction = null;
+		this.exitHistoryBrowsing();
+		const text = this.normalizeText(snapshot.text);
+		const lines = text.split("\n");
+		const pastes = new Map<number, string>();
+		for (const reference of snapshot.pasteReferences) {
+			if (Number.isInteger(reference.id) && reference.id > 0 && !pastes.has(reference.id)) {
+				pastes.set(reference.id, reference.content);
+			}
+		}
+		const cursorLine = Math.max(0, Math.min(snapshot.cursor.line, lines.length - 1));
+		const cursorCol = Math.max(0, Math.min(snapshot.cursor.col, lines[cursorLine]?.length ?? 0));
+		this.state = { lines, cursorLine, cursorCol };
+		this.pastes = pastes;
+		this.pasteCounter = Math.max(0, ...pastes.keys());
+		this.scrollOffset = 0;
+		if (this.onChange) this.onChange(this.getText());
+	}
+
 	getLines(): string[] {
 		return [...this.state.lines];
 	}
@@ -1260,6 +1326,11 @@ export class Editor implements Component, Focusable {
 	private submitValue(): void {
 		this.cancelAutocomplete();
 		const result = this.expandPasteMarkers(this.state.lines.join("\n")).trim();
+		this.submitAcceptedCommand(result);
+	}
+
+	private submitAcceptedCommand(value: string): void {
+		if (this.isDisposed) return;
 
 		this.state = { lines: [""], cursorLine: 0, cursorCol: 0 };
 		this.pastes.clear();
@@ -1270,7 +1341,7 @@ export class Editor implements Component, Focusable {
 		this.lastAction = null;
 
 		if (this.onChange) this.onChange("");
-		if (this.onSubmit) this.onSubmit(result);
+		if (this.onSubmit) this.onSubmit(value);
 	}
 
 	private handleBackspace(): void {
@@ -2200,18 +2271,16 @@ export class Editor implements Component, Focusable {
 		const previousTask = this.autocompleteRequestTask;
 		this.autocompleteRequestTask = (async () => {
 			await previousTask;
-			if (startToken !== this.autocompleteStartToken || !this.autocompleteProvider) {
+			if (this.isDisposed || startToken !== this.autocompleteStartToken || !this.autocompleteProvider) {
 				return;
 			}
 
 			const controller = new AbortController();
 			this.autocompleteAbort = controller;
 			const requestId = ++this.autocompleteRequestId;
-			const snapshotText = this.getText();
-			const snapshotLine = this.state.cursorLine;
-			const snapshotCol = this.state.cursorCol;
+			const snapshot = this.createAutocompleteSnapshot();
 
-			await this.runAutocompleteRequest(requestId, controller, snapshotText, snapshotLine, snapshotCol, options);
+			await this.runAutocompleteRequest(requestId, controller, snapshot, options);
 		})();
 		await this.autocompleteRequestTask;
 	}
@@ -2242,21 +2311,27 @@ export class Editor implements Component, Focusable {
 	private async runAutocompleteRequest(
 		requestId: number,
 		controller: AbortController,
-		snapshotText: string,
-		snapshotLine: number,
-		snapshotCol: number,
+		snapshot: AutocompleteRequestSnapshot,
 		options: { force: boolean; explicitTab: boolean },
 	): Promise<void> {
 		if (!this.autocompleteProvider) return;
 
-		const suggestions = await this.autocompleteProvider.getSuggestions(
-			this.state.lines,
-			this.state.cursorLine,
-			this.state.cursorCol,
-			{ signal: controller.signal, force: options.force },
-		);
+		let suggestions: AutocompleteSuggestions | null;
+		try {
+			suggestions = await this.autocompleteProvider.getSuggestions(snapshot.lines, snapshot.cursor.line, snapshot.cursor.col, {
+				signal: controller.signal,
+				force: options.force,
+				snapshot,
+			});
+		} catch {
+			if (this.isAutocompleteRequestCurrent(requestId, controller, snapshot)) {
+				this.clearAutocompleteUi();
+				this.tui.requestRender();
+			}
+			return;
+		}
 
-		if (!this.isAutocompleteRequestCurrent(requestId, controller, snapshotText, snapshotLine, snapshotCol)) {
+		if (!this.isAutocompleteRequestCurrent(requestId, controller, snapshot)) {
 			return;
 		}
 
@@ -2294,17 +2369,22 @@ export class Editor implements Component, Focusable {
 	private isAutocompleteRequestCurrent(
 		requestId: number,
 		controller: AbortController,
-		snapshotText: string,
-		snapshotLine: number,
-		snapshotCol: number,
+		snapshot: AutocompleteRequestSnapshot,
 	): boolean {
 		return (
+			!this.isDisposed &&
 			!controller.signal.aborted &&
 			requestId === this.autocompleteRequestId &&
-			this.getText() === snapshotText &&
-			this.state.cursorLine === snapshotLine &&
-			this.state.cursorCol === snapshotCol
+			this.getText() === snapshot.text &&
+			this.state.cursorLine === snapshot.cursor.line &&
+			this.state.cursorCol === snapshot.cursor.col
 		);
+	}
+
+	private createAutocompleteSnapshot(): AutocompleteRequestSnapshot {
+		const lines = Object.freeze([...this.state.lines]);
+		const cursor = Object.freeze({ line: this.state.cursorLine, col: this.state.cursorCol });
+		return Object.freeze({ text: lines.join("\n"), lines, cursor });
 	}
 
 	private applyAutocompleteSuggestions(suggestions: AutocompleteSuggestions, state: "regular" | "force"): void {
@@ -2342,6 +2422,12 @@ export class Editor implements Component, Focusable {
 
 	public isShowingAutocomplete(): boolean {
 		return this.autocompleteState !== null;
+	}
+
+	dispose(): void {
+		if (this.isDisposed) return;
+		this.isDisposed = true;
+		this.cancelAutocomplete();
 	}
 
 	private updateAutocomplete(): void {
