@@ -9,7 +9,7 @@
  * `loadAllDefs` then layers the three sources into what a spawn actually sees.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AgentDef,
@@ -115,7 +115,27 @@ export function seedRoster(): string[] {
     const key = `${id}.md`;
     const dst = join(rosterDir(), key);
     const bundledHash = sha256(bundled);
-    if (!existsSync(dst)) {
+    let exists = false;
+    try {
+      const stat = lstatSync(dst);
+      if (stat.isSymbolicLink()) {
+        // User-owned links must never make a seed read from or write outside
+        // the roster, including when the target is broken.
+        hashes[key] = SEED_EDITED;
+        dirty = true;
+        continue;
+      }
+      exists = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // An inaccessible entry is user-owned state. Keep it rather than
+        // treating an inspection failure as permission to replace it.
+        hashes[key] = SEED_EDITED;
+        dirty = true;
+        continue;
+      }
+    }
+    if (!exists) {
       writeFileSync(dst, bundled);
       hashes[key] = bundledHash;
       dirty = true;

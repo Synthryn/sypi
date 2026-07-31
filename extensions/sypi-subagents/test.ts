@@ -1658,6 +1658,20 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
   });
 
+  it("keeps a broken roster symlink without creating its target", () => {
+    createHarness();
+    mkdirSync(rosterDir(), { recursive: true });
+    const target = join(sypiHome(), "outside-roster.md");
+    const path = join(rosterDir(), "reviewer.md");
+    symlinkSync(target, path);
+
+    seedRoster();
+
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
   it("is idempotent across two session_start emissions — no change, no error", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
