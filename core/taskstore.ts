@@ -11,7 +11,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
@@ -38,6 +37,8 @@ export interface TaskTarget {
   /** Absolute path of the directory task files are written into. */
   dir: string;
   config: TaskConfig;
+  /** Project root, when this target is an in-repository task directory. */
+  root?: string;
 }
 
 /** Any task-shaped filename: `<prefix>-<n>.md`, prefix agnostic (T-/MEM-/J-…). */
@@ -97,18 +98,11 @@ function resolveTasksDir(root: string, tasksDir: string): string {
   ) {
     throw new Error(`ordna tasksDir must be a nonempty relative path below the project root`);
   }
-  const realRoot = realpathSync(root);
   let current = root;
   for (const segment of relativePath.split(sep)) {
     current = join(current, segment);
     if (!existsSync(current)) break;
-    if (!lstatSync(current).isSymbolicLink()) continue;
-    const targetRelative = relative(realRoot, realpathSync(current));
-    if (
-      targetRelative === ".." ||
-      targetRelative.startsWith(`..${sep}`) ||
-      isAbsolute(targetRelative)
-    ) {
+    if (lstatSync(current).isSymbolicLink()) {
       throw new Error(`ordna tasksDir must be a nonempty relative path below the project root`);
     }
   }
@@ -202,11 +196,11 @@ export function resolveTaskTarget(cwd: string): TaskTarget {
   const ordnaRoot = findOrdnaRoot(cwd);
   if (ordnaRoot !== undefined) {
     const config = readOrdnaConfig(ordnaRoot);
-    return { dir: resolveTasksDir(ordnaRoot, config.tasksDir), config };
+    return { dir: resolveTasksDir(ordnaRoot, config.tasksDir), config, root: ordnaRoot };
   }
   const bareRoot = findBareTasksRoot(cwd);
   if (bareRoot !== undefined) {
-    return { dir: join(bareRoot, "tasks"), config: DEFAULT_CONFIG };
+    return { dir: join(bareRoot, "tasks"), config: DEFAULT_CONFIG, root: bareRoot };
   }
   return { dir: projectDir("tasks", cwd), config: DEFAULT_CONFIG };
 }
@@ -328,13 +322,16 @@ export function materializeTasks(cwd: string, titles: readonly string[]): string
   const target = resolveTaskTarget(cwd);
   const status = target.config.statuses[0] ?? "todo";
   const today = utcToday();
+  if (target.root !== undefined) resolveTasksDir(target.root, relative(target.root, target.dir));
   mkdirSync(target.dir, { recursive: true });
+  if (target.root !== undefined) resolveTasksDir(target.root, relative(target.root, target.dir));
   const ids: string[] = [];
   for (const title of titles) {
     const id = nextId(target);
     if (!VALID_ID.test(id)) {
       throw new Error(`invalid task id "${id}" — must be PREFIX-NUMBER (e.g. T-001)`);
     }
+    if (target.root !== undefined) resolveTasksDir(target.root, relative(target.root, target.dir));
     writeFileSync(join(target.dir, `${id}.md`), serializeTask(id, title, status, today));
     ids.push(id);
   }

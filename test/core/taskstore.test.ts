@@ -1,7 +1,7 @@
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { resolveTaskTarget } from "../../core/taskstore.ts";
+import { materializeTasks, resolveTaskTarget } from "../../core/taskstore.ts";
 import { createHarness } from "../harness.ts";
 
 function writeOrdnaConfig(cwd: string, value: string): void {
@@ -27,7 +27,21 @@ describe("core taskstore config", () => {
     expect(resolveTaskTarget(h.cwd).dir).toBe(join(h.cwd, "null"));
   });
 
-  it("rejects a task directory symlinked outside the project", () => {
+  it("rejects a task directory symlink, even when its target is inside the project", () => {
+    const h = createHarness();
+    const actual = join(h.cwd, "actual-tasks");
+    mkdirSync(actual);
+    try {
+      symlinkSync(actual, join(h.cwd, "linked-tasks"), "dir");
+      writeOrdnaConfig(h.cwd, "linked-tasks");
+
+      expect(() => resolveTaskTarget(h.cwd)).toThrow(/tasksDir must be a nonempty relative path/);
+    } finally {
+      rmSync(join(h.cwd, "linked-tasks"), { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an external task symlink before task materialization writes through it", () => {
     const h = createHarness();
     const outside = `${h.cwd}-outside`;
     mkdirSync(outside);
@@ -35,7 +49,10 @@ describe("core taskstore config", () => {
       symlinkSync(outside, join(h.cwd, "linked-tasks"), "dir");
       writeOrdnaConfig(h.cwd, "linked-tasks");
 
-      expect(() => resolveTaskTarget(h.cwd)).toThrow(/tasksDir must be a nonempty relative path/);
+      expect(() => materializeTasks(h.cwd, ["must stay in project"])).toThrow(
+        /tasksDir must be a nonempty relative path/,
+      );
+      expect(existsSync(join(outside, "T-001.md"))).toBe(false);
     } finally {
       rmSync(join(h.cwd, "linked-tasks"), { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });

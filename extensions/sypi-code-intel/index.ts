@@ -7,7 +7,7 @@
  * running server.
  */
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
@@ -388,6 +388,7 @@ function spawnTransport(command: string, args: string[], cwd: string): Transport
 }
 
 const realIO: FileIO = {
+  realpath: (path) => realpathSync(path),
   read: (path) => readFileSync(path, "utf8"),
   write: (path, content) => {
     writeFileSync(path, content);
@@ -520,7 +521,7 @@ export class SpawnBackend implements CodeIntelBackend {
   async rename(path: string, position: Position, newName: string): Promise<string[]> {
     const edit = await this.renameEdit(path, position, newName);
     if (edit === null) return [];
-    return applyWorkspaceEdit(edit, this.io);
+    return applyWorkspaceEdit(edit, this.root, this.io);
   }
 
   async renamePreview(path: string, position: Position, newName: string): Promise<RenamePreview> {
@@ -578,10 +579,11 @@ export class SpawnBackend implements CodeIntelBackend {
     if (action.edit === undefined) {
       return { title: action.title, changed: [], applied: false };
     }
+    const changed = applyWorkspaceEdit(action.edit, this.root, this.io);
     return {
       title: action.title,
-      changed: applyWorkspaceEdit(action.edit, this.io),
-      applied: true,
+      changed,
+      applied: changed.length > 0,
     };
   }
 

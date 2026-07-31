@@ -62,6 +62,7 @@ describe("code-intel edits", () => {
       ["/proj/b.ts", 'import { oldName } from "./a";\n'],
     ]);
     const io: FileIO = {
+      realpath: (p) => p,
       read: (p) => files.get(p) ?? "",
       write: (p, c) => {
         files.set(p, c);
@@ -89,7 +90,7 @@ describe("code-intel edits", () => {
         },
       ],
     };
-    const changed = applyWorkspaceEdit(edit, io);
+    const changed = applyWorkspaceEdit(edit, "/proj", io);
     expect(changed).toEqual(["/proj/a.ts", "/proj/b.ts"]);
     expect(files.get("/proj/a.ts")).toBe("export const newName = 1;\n");
     expect(files.get("/proj/b.ts")).toBe('import { newName } from "./a";\n');
@@ -98,6 +99,7 @@ describe("code-intel edits", () => {
   it("refuses malformed and non-file workspace edits before writing", () => {
     const writes: string[] = [];
     const io: FileIO = {
+      realpath: (path) => path,
       read: () => "const oldName = 1;\n",
       write: (path) => {
         writes.push(path);
@@ -109,15 +111,49 @@ describe("code-intel edits", () => {
     };
 
     expect(
-      applyWorkspaceEdit({ changes: { "https://example.test/a.ts": [validEdit] } }, io),
+      applyWorkspaceEdit({ changes: { "https://example.test/a.ts": [validEdit] } }, "/proj", io),
     ).toEqual([]);
     expect(
       applyWorkspaceEdit(
         { changes: { [pathToUri("/proj/a.ts")]: [{ ...validEdit, newText: 1 }] } },
+        "/proj",
         io,
       ),
     ).toEqual([]);
     expect(writes).toEqual([]);
+  });
+
+  it("refuses traversal and symlink escapes before writing an in-root edit", () => {
+    const files = new Map([["/proj/a.ts", "const oldName = 1;\n"]]);
+    const writes: string[] = [];
+    const io: FileIO = {
+      realpath: (path) => (path === "/proj/link.ts" ? "/outside/secret.ts" : path),
+      read: (path) => files.get(path) ?? "",
+      write: (path, content) => {
+        writes.push(path);
+        files.set(path, content);
+      },
+    };
+    const edit = {
+      changes: {
+        [pathToUri("/proj/a.ts")]: [
+          {
+            range: { start: { line: 0, character: 6 }, end: { line: 0, character: 13 } },
+            newText: "newName",
+          },
+        ],
+        [pathToUri("/proj/link.ts")]: [
+          {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+            newText: "unsafe",
+          },
+        ],
+      },
+    };
+
+    expect(applyWorkspaceEdit(edit, "/proj", io)).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("/proj/a.ts")).toBe("const oldName = 1;\n");
   });
 
   it("roundtrips uri<->path and formats locations", () => {
@@ -168,6 +204,7 @@ function scriptedServer(
 /** In-memory FileIO over a path→content map (throws on unknown reads). */
 function mapIO(files: Map<string, string>): FileIO {
   return {
+    realpath: (p) => p,
     read: (p) => {
       const content = files.get(p);
       if (content === undefined) throw new Error(`no file ${p}`);
@@ -484,6 +521,37 @@ describe("code-intel LSP verbs (real SpawnBackend, scripted server)", () => {
     const applied = await backend.applyCodeAction("/proj/a.ts", zeroRange, 0);
     expect(applied.applied).toBe(true);
     expect(files.get("/proj/a.ts")).toBe("const value = 1;\n");
+  });
+
+  it("reports a code action refused by workspace containment as not applied", async () => {
+    const files = new Map([
+      ["/proj/a.ts", "let value = 1;\n"],
+      ["/outside.ts", "private\n"],
+    ]);
+    const edit: WorkspaceEdit = {
+      changes: {
+        [pathToUri("/outside.ts")]: [
+          {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 7 } },
+            newText: "exposed",
+          },
+        ],
+      },
+    };
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { codeActionProvider: true },
+          { "textDocument/codeAction": () => [{ title: "Unsafe edit", edit }] },
+        ),
+      mapIO(files),
+    );
+
+    const result = await backend.applyCodeAction("/proj/a.ts", zeroRange, 0);
+
+    expect(result).toEqual({ title: "Unsafe edit", changed: [], applied: false });
+    expect(files.get("/outside.ts")).toBe("private\n");
   });
 
   it("resolves a code action that lacks an inline edit before applying", async () => {

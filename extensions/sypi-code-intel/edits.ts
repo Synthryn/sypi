@@ -4,6 +4,7 @@
  * Edits are sorted so earlier ones don't shift later offsets. Never touches the
  * disk — callers supply read/write — so it's testable without a language server.
  */
+import { isAbsolute, relative, sep } from "node:path";
 
 export interface Position {
   line: number;
@@ -27,7 +28,12 @@ export interface Location {
 
 export interface WorkspaceEdit {
   changes?: Record<string, TextEdit[]>;
-  documentChanges?: Array<{ textDocument: { uri: string }; edits: TextEdit[] }>;
+  documentChanges?: TextDocumentChange[];
+}
+
+export interface TextDocumentChange {
+  textDocument: { uri: string };
+  edits: TextEdit[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,9 +74,7 @@ function isFileUri(value: unknown): value is string {
   }
 }
 
-function isTextDocumentChange(
-  value: unknown,
-): value is NonNullable<WorkspaceEdit["documentChanges"]>[number] {
+function isTextDocumentChange(value: unknown): value is TextDocumentChange {
   if (!isRecord(value) || !isRecord(value["textDocument"])) return false;
   return (
     isFileUri(value["textDocument"]["uri"]) &&
@@ -152,15 +156,41 @@ export function applyTextEdits(content: string, edits: readonly TextEdit[]): str
 }
 
 export interface FileIO {
+  realpath(path: string): string;
   read(path: string): string;
   write(path: string, content: string): void;
 }
 
-/** Apply a WorkspaceEdit to disk via injected IO; returns changed paths. */
-export function applyWorkspaceEdit(edit: unknown, io: FileIO): string[] {
-  const changed: string[] = [];
+function isContained(root: string, target: string): boolean {
+  const fromRoot = relative(root, target);
+  return (
+    fromRoot === "" ||
+    (fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot))
+  );
+}
+
+/** Apply a WorkspaceEdit to files contained by `root`; returns changed canonical paths. */
+export function applyWorkspaceEdit(edit: unknown, root: string, io: FileIO): string[] {
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = io.realpath(root);
+  } catch {
+    return [];
+  }
+  const targets: Array<{ path: string; edits: TextEdit[] }> = [];
   for (const [uri, edits] of editsByUri(edit)) {
-    const path = uriToPath(uri);
+    let path: string;
+    try {
+      path = io.realpath(uriToPath(uri));
+    } catch {
+      return [];
+    }
+    if (!isContained(canonicalRoot, path)) return [];
+    targets.push({ path, edits });
+  }
+
+  const changed: string[] = [];
+  for (const { path, edits } of targets) {
     let content: string;
     try {
       content = io.read(path);
