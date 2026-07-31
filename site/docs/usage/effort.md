@@ -1,12 +1,12 @@
-# Effort (Thinking Level)
+# Effort
 
-`sypi-effort` sets which of Pi's seven thinking levels (`off`, `minimal`,
-`low`, `medium`, `high`, `xhigh`, `max`) is active, persisted per profile.
+`/effort` chooses how much reasoning the active model uses. Pick a lower level
+for quick routine work and a higher level for complex planning or debugging.
 
 ```text
-/effort            # picker - lists levels the current model supports, current preselected
-/effort <level>    # set + persist
+/effort
+/effort <level>
 ```
 
-The saved level re-applies on session start, on profile change, and after a
-model change (re-clamped to the new model's capabilities).
+The choice is saved with the active profile and is adjusted when a model does
+not support the selected level.

@@ -1,15 +1,14 @@
 # Memory
 
-`sypi-memory` is local vector memory: one `memory` tool
-(`op: add|search|forget`) plus a `context` hook that auto-retrieves the
-top-k relevant notes each turn. Notes are embedded with bge-small-en-v1.5 and
-stored in a `sqlite-vec` file at `~/.pi/agent/sypi/memory/memory.db`,
-keyed by a per-project namespace plus a shared `global` bucket.
+Memory stores useful notes outside your repository and can retrieve relevant
+ones while you work. Use it for durable preferences, project context, and facts
+you want available later; do not store credentials or sensitive content.
 
 ```text
-/memory              # list most recent notes
-/memory <query>      # semantic search
-/memory forget <id>  # delete a note
+/memory
+/memory <query>
+/memory forget <id>
 ```
 
-`op:add` takes `scope: "project" | "global"` (project-local by default).
+Notes can be scoped to the current project or kept globally. Review and remove
+notes you no longer want retained.
