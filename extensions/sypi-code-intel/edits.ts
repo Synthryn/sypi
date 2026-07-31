@@ -30,6 +30,73 @@ export interface WorkspaceEdit {
   documentChanges?: Array<{ textDocument: { uri: string }; edits: TextEdit[] }>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPosition(value: unknown): value is Position {
+  if (!isRecord(value)) return false;
+  const { line, character } = value;
+  return (
+    typeof line === "number" &&
+    Number.isSafeInteger(line) &&
+    line >= 0 &&
+    typeof character === "number" &&
+    Number.isSafeInteger(character) &&
+    character >= 0
+  );
+}
+
+function isRange(value: unknown): value is Range {
+  if (!isRecord(value) || !isPosition(value["start"]) || !isPosition(value["end"])) return false;
+  const { start, end } = value;
+  return start.line < end.line || (start.line === end.line && start.character <= end.character);
+}
+
+function isTextEdit(value: unknown): value is TextEdit {
+  return isRecord(value) && isRange(value["range"]) && typeof value["newText"] === "string";
+}
+
+function isFileUri(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    decodeURIComponent(url.pathname);
+    return url.protocol === "file:" && url.hostname === "" && url.pathname.startsWith("/");
+  } catch {
+    return false;
+  }
+}
+
+function isTextDocumentChange(
+  value: unknown,
+): value is NonNullable<WorkspaceEdit["documentChanges"]>[number] {
+  if (!isRecord(value) || !isRecord(value["textDocument"])) return false;
+  return (
+    isFileUri(value["textDocument"]["uri"]) &&
+    Array.isArray(value["edits"]) &&
+    value["edits"].every(isTextEdit)
+  );
+}
+
+/** Runtime gate for untrusted language-server WorkspaceEdit responses. */
+export function isWorkspaceEdit(value: unknown): value is WorkspaceEdit {
+  if (!isRecord(value)) return false;
+  const changes = value["changes"];
+  const documentChanges = value["documentChanges"];
+  if (changes === undefined && documentChanges === undefined) return false;
+  if (changes !== undefined && documentChanges !== undefined) return false;
+  if (changes !== undefined) {
+    return (
+      isRecord(changes) &&
+      Object.entries(changes).every(
+        ([uri, edits]) => isFileUri(uri) && Array.isArray(edits) && edits.every(isTextEdit),
+      )
+    );
+  }
+  return Array.isArray(documentChanges) && documentChanges.every(isTextDocumentChange);
+}
+
 /** `file:///a/b.ts` → `/a/b.ts` (decoded). Non-file URIs pass through. */
 export function uriToPath(uri: string): string {
   if (!uri.startsWith("file://")) return uri;
@@ -42,8 +109,9 @@ export function pathToUri(path: string): string {
   return `file://${normalized.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-export function editsByUri(edit: WorkspaceEdit): Map<string, TextEdit[]> {
+export function editsByUri(edit: unknown): Map<string, TextEdit[]> {
   const out = new Map<string, TextEdit[]>();
+  if (!isWorkspaceEdit(edit)) return out;
   if (edit.changes !== undefined) {
     for (const [uri, edits] of Object.entries(edit.changes)) out.set(uri, [...edits]);
   }
@@ -89,7 +157,7 @@ export interface FileIO {
 }
 
 /** Apply a WorkspaceEdit to disk via injected IO; returns changed paths. */
-export function applyWorkspaceEdit(edit: WorkspaceEdit, io: FileIO): string[] {
+export function applyWorkspaceEdit(edit: unknown, io: FileIO): string[] {
   const changed: string[] = [];
   for (const [uri, edits] of editsByUri(edit)) {
     const path = uriToPath(uri);

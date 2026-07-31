@@ -95,6 +95,31 @@ describe("code-intel edits", () => {
     expect(files.get("/proj/b.ts")).toBe('import { newName } from "./a";\n');
   });
 
+  it("refuses malformed and non-file workspace edits before writing", () => {
+    const writes: string[] = [];
+    const io: FileIO = {
+      read: () => "const oldName = 1;\n",
+      write: (path) => {
+        writes.push(path);
+      },
+    };
+    const validEdit = {
+      range: { start: { line: 0, character: 6 }, end: { line: 0, character: 13 } },
+      newText: "newName",
+    };
+
+    expect(
+      applyWorkspaceEdit({ changes: { "https://example.test/a.ts": [validEdit] } }, io),
+    ).toEqual([]);
+    expect(
+      applyWorkspaceEdit(
+        { changes: { [pathToUri("/proj/a.ts")]: [{ ...validEdit, newText: 1 }] } },
+        io,
+      ),
+    ).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
   it("roundtrips uri<->path and formats locations", () => {
     expect(uriToPath(pathToUri("/a/b c.ts"))).toBe("/a/b c.ts");
     expect(
