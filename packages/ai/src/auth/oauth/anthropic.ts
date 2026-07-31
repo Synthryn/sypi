@@ -187,6 +187,40 @@ async function postJson(url: string, body: Record<string, string | number>): Pro
 	return responseBody;
 }
 
+type TokenOperation = "exchange" | "refresh";
+
+function parseTokenResponse(responseBody: string, operation: TokenOperation): {
+	accessToken: string;
+	refreshToken: string;
+	expiresIn: number;
+} {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(responseBody);
+	} catch {
+		throw new Error(`Anthropic token ${operation} returned invalid JSON`);
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new Error(`Anthropic token ${operation} response missing fields`);
+	}
+	const record = parsed as Record<string, unknown>;
+	const accessToken = record["access_token"];
+	const refreshToken = record["refresh_token"];
+	const expiresIn = record["expires_in"];
+	if (
+		typeof accessToken !== "string" ||
+		accessToken === "" ||
+		typeof refreshToken !== "string" ||
+		refreshToken === "" ||
+		typeof expiresIn !== "number" ||
+		!Number.isFinite(expiresIn) ||
+		expiresIn <= 0
+	) {
+		throw new Error(`Anthropic token ${operation} response missing fields`);
+	}
+	return { accessToken, refreshToken, expiresIn };
+}
+
 async function exchangeAuthorizationCode(
 	code: string,
 	state: string,
@@ -209,20 +243,13 @@ async function exchangeAuthorizationCode(
 		);
 	}
 
-	let tokenData: { access_token: string; refresh_token: string; expires_in: number };
-	try {
-		tokenData = JSON.parse(responseBody) as { access_token: string; refresh_token: string; expires_in: number };
-	} catch (error) {
-		throw new Error(
-			`Token exchange returned invalid JSON. url=${TOKEN_URL}; body=${responseBody}; details=${formatErrorDetails(error)}`,
-		);
-	}
+	const tokenData = parseTokenResponse(responseBody, "exchange");
 
 	return {
 		type: "oauth",
-		refresh: tokenData.refresh_token,
-		access: tokenData.access_token,
-		expires: Date.now() + tokenData.expires_in * 1000 - 5 * 60 * 1000,
+		refresh: tokenData.refreshToken,
+		access: tokenData.accessToken,
+		expires: Date.now() + tokenData.expiresIn * 1000 - 5 * 60 * 1000,
 	};
 }
 
@@ -317,25 +344,13 @@ async function refreshAnthropicToken(refreshToken: string): Promise<OAuthCredent
 		throw new Error(`Anthropic token refresh request failed. url=${TOKEN_URL}; details=${formatErrorDetails(error)}`);
 	}
 
-	let data: { access_token: string; refresh_token: string; expires_in: number; scope?: string };
-	try {
-		data = JSON.parse(responseBody) as {
-			access_token: string;
-			refresh_token: string;
-			expires_in: number;
-			scope?: string;
-		};
-	} catch (error) {
-		throw new Error(
-			`Anthropic token refresh returned invalid JSON. url=${TOKEN_URL}; body=${responseBody}; details=${formatErrorDetails(error)}`,
-		);
-	}
+	const data = parseTokenResponse(responseBody, "refresh");
 
 	return {
 		type: "oauth",
-		refresh: data.refresh_token,
-		access: data.access_token,
-		expires: Date.now() + data.expires_in * 1000 - 5 * 60 * 1000,
+		refresh: data.refreshToken,
+		access: data.accessToken,
+		expires: Date.now() + data.expiresIn * 1000 - 5 * 60 * 1000,
 	};
 }
 

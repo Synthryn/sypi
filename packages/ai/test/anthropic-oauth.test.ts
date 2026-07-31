@@ -101,6 +101,29 @@ describe.sequential("Anthropic OAuth", () => {
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		["malformed JSON", "credential-sentinel{", "returned invalid JSON"],
+		[
+			"missing fields",
+			JSON.stringify({ access_token: "credential-sentinel", expires_in: 3600 }),
+			"response missing fields",
+		],
+	])("rejects %s token responses without reflecting credentials", async (_name, body, expected) => {
+		vi.stubGlobal("fetch", vi.fn(async () => new Response(body)));
+
+		const failure: unknown = await anthropicOAuth
+			.refresh({ type: "oauth", access: "old-access", refresh: "old-refresh", expires: 0 })
+			.then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+		expect(failure).toBeInstanceOf(Error);
+		if (!(failure instanceof Error)) throw new Error("Expected refresh failure");
+		expect(failure.message).toContain(expected);
+		expect(failure.message).not.toContain("credential-sentinel");
+	});
+
 	it("anthropicOAuth.login resolves through the manual_code prompt and aborts it after settling", async () => {
 		const fetchMock = vi.fn(async (input: unknown): Promise<Response> => {
 			const url = typeof input === "string" ? input : String(input);
