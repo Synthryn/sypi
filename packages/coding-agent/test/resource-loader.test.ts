@@ -24,9 +24,12 @@ describe("DefaultResourceLoader", () => {
 		cwd = join(tempDir, "project");
 		mkdirSync(agentDir, { recursive: true });
 		mkdirSync(cwd, { recursive: true });
-		writeFileSync(join(tempDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
-		writeFileSync(join(agentDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
-		writeFileSync(join(cwd, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
+		const manifest = JSON.stringify({
+			sypi: { extensionApi: ">=0.1", extensions: ["**/*.ts"] },
+		});
+		writeFileSync(join(tempDir, "package.json"), manifest);
+		writeFileSync(join(agentDir, "package.json"), manifest);
+		writeFileSync(join(cwd, "package.json"), manifest);
 	});
 
 	afterEach(() => {

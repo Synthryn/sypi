@@ -40,7 +40,10 @@ describe("ExtensionRunner", () => {
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-runner-test-"));
 		extensionsDir = path.join(tempDir, "extensions");
 		fs.mkdirSync(extensionsDir);
-		fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
+		fs.writeFileSync(
+			path.join(tempDir, "package.json"),
+			JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["**/*.ts"] } }),
+		);
 		sessionManager = SessionManager.inMemory();
 		const authStorage = AuthStorage.create(path.join(tempDir, "auth.json"));
 		modelRegistry = await createModelRegistry(authStorage);

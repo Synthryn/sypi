@@ -44,6 +44,16 @@ describe("package commands", () => {
 		};
 	}
 
+	function writeValidExtensionPackage(root: string): void {
+		const extensionsDir = join(root, "extensions");
+		mkdirSync(extensionsDir, { recursive: true });
+		writeFileSync(join(extensionsDir, "index.ts"), "export default function extension() {}\n");
+		writeFileSync(
+			join(root, "package.json"),
+			JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["extensions/index.ts"] } }),
+		);
+	}
+
 	beforeEach(() => {
 		allowNetwork();
 		tempDir = join(tmpdir(), `pi-package-commands-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -53,6 +63,7 @@ describe("package commands", () => {
 		mkdirSync(agentDir, { recursive: true });
 		mkdirSync(projectDir, { recursive: true });
 		mkdirSync(packageDir, { recursive: true });
+		writeValidExtensionPackage(packageDir);
 
 		originalCwd = process.cwd();
 		originalAgentDir = process.env[ENV_AGENT_DIR];
@@ -88,6 +99,7 @@ describe("package commands", () => {
 	it("should persist global relative local package paths relative to settings.json", async () => {
 		const relativePkgDir = join(projectDir, "packages", "local-package");
 		mkdirSync(relativePkgDir, { recursive: true });
+		writeValidExtensionPackage(relativePkgDir);
 
 		await main(["install", "--accept-requirements", "./packages/local-package"]);
 
