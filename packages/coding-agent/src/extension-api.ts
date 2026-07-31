@@ -139,3 +139,36 @@ export interface UsageSnapshotOptions {
 }
 
 export type UsageSnapshotReader = (options?: UsageSnapshotOptions) => Promise<UsageSnapshot>;
+
+export type ProviderAuthMethod = "oauth" | "api-key" | "enterprise";
+
+/** Credential-free declaration from the host's canonical provider catalog. */
+export interface ProviderAuthCatalogEntry {
+	readonly provider: string;
+	readonly name: string;
+	readonly preferredMethod: ProviderAuthMethod;
+	readonly fallbackMethods: readonly ProviderAuthMethod[];
+	readonly risk: string;
+}
+
+/** Credential state safe to expose outside the host. */
+export interface ProviderAuthStatus {
+	readonly provider: string;
+	readonly configured: boolean;
+	readonly method?: ProviderAuthMethod;
+}
+
+export type ProviderAuthRequest =
+	| { readonly op: "catalog" }
+	| { readonly op: "status"; readonly provider: string }
+	| { readonly op: "authenticate"; readonly provider: string; readonly method?: ProviderAuthMethod }
+	| { readonly op: "remove"; readonly provider: string };
+
+export type ProviderAuthResult =
+	| { readonly op: "catalog"; readonly providers: readonly ProviderAuthCatalogEntry[] }
+	| { readonly op: "status"; readonly status: ProviderAuthStatus }
+	| { readonly op: "authenticate"; readonly status: ProviderAuthStatus }
+	| { readonly op: "remove"; readonly status: ProviderAuthStatus };
+
+/** Host-executed provider authentication; credentials never cross this boundary. */
+export type ProviderAuthHost = (request: ProviderAuthRequest) => Promise<ProviderAuthResult>;

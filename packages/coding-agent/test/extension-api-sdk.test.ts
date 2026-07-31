@@ -11,6 +11,7 @@ import {
 	satisfiesExtensionApi,
 	type OverlayFactory,
 	type OverlayHost,
+	type ProviderAuthHost,
 	type SypiExtensionManifest,
 	type UsageSnapshotReader,
 } from "../src/extension-api.ts";
@@ -49,6 +50,41 @@ const readSdkUsage: UsageSnapshotReader = async (options) => ({
 	criticalAt: 90,
 	freshnessMs: 600_000,
 });
+
+const hostCredential = "host-secret";
+const providerAuthHost: ProviderAuthHost = async (request) => {
+	switch (request.op) {
+		case "catalog":
+			return {
+				op: "catalog",
+				providers: [
+					{
+						provider: "provider",
+						name: "Provider",
+						preferredMethod: "oauth",
+						fallbackMethods: ["api-key", "enterprise"],
+						risk: "provider approval required",
+					},
+				],
+			};
+		case "status":
+			return {
+				op: "status",
+				status: { provider: request.provider, configured: hostCredential.length > 0, method: "oauth" },
+			};
+		case "authenticate":
+			return {
+				op: "authenticate",
+				status: {
+					provider: request.provider,
+					configured: true,
+					method: request.method ?? "oauth",
+				},
+			};
+		case "remove":
+			return { op: "remove", status: { provider: request.provider, configured: false } };
+	}
+};
 
 describe("extension api sdk", () => {
 	const roots: string[] = [];
@@ -102,5 +138,32 @@ describe("extension api sdk", () => {
 			kind: "window",
 			utilization: 42,
 		});
+	});
+
+	it("exposes provider authentication as an opaque host operation", async () => {
+		const catalog = await providerAuthHost({ op: "catalog" });
+		const authenticated = await providerAuthHost({
+			op: "authenticate",
+			provider: "provider",
+			method: "api-key",
+		});
+
+		expect(catalog).toEqual({
+			op: "catalog",
+			providers: [
+				{
+					provider: "provider",
+					name: "Provider",
+					preferredMethod: "oauth",
+					fallbackMethods: ["api-key", "enterprise"],
+					risk: "provider approval required",
+				},
+			],
+		});
+		expect(authenticated).toEqual({
+			op: "authenticate",
+			status: { provider: "provider", configured: true, method: "api-key" },
+		});
+		expect(JSON.stringify([catalog, authenticated])).not.toContain(hostCredential);
 	});
 });
