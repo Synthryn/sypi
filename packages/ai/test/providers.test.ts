@@ -8,6 +8,7 @@ import { amazonBedrockProvider } from "../src/providers/amazon-bedrock.ts";
 import { anthropicProvider } from "../src/providers/anthropic.ts";
 import { cloudflareAIGatewayProvider } from "../src/providers/cloudflare-ai-gateway.ts";
 import { cloudflareWorkersAIProvider } from "../src/providers/cloudflare-workers-ai.ts";
+import { cerebrasProvider } from "../src/providers/cerebras.ts";
 import { fauxAssistantMessage, fauxProvider } from "../src/providers/faux.ts";
 import { googleVertexProvider } from "../src/providers/google-vertex.ts";
 import type { Api, Context, Model, ProviderStreams } from "../src/types.ts";
@@ -23,6 +24,18 @@ function fakeAuthContext(env: Record<string, string>, files: string[] = []): Aut
 const context: Context = { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] };
 
 describe("builtin providers", () => {
+	it("builds Cerebras from paired catalog and auth declarations", async () => {
+		const provider = cerebrasProvider();
+		const models = createModels({ authContext: fakeAuthContext({ CEREBRAS_API_KEY: "cerebras-key" }) });
+		models.setProvider(provider);
+
+		expect(provider.id).toBe("cerebras");
+		expect(provider.name).toBe("Cerebras");
+		expect(provider.baseUrl).toBe("https://api.cerebras.ai/v1");
+		expect(provider.getModels().every((model) => model.provider === "cerebras")).toBe(true);
+		expect((await models.getAuth("cerebras"))?.auth.apiKey).toBe("cerebras-key");
+	});
+
 	it("builtinModels registers every builtin provider with models", async () => {
 		const models = builtinModels();
 		const providers = models.getProviders();
