@@ -24,6 +24,7 @@
     "vendor:binaries": "tsx scripts/fetch-vendor-binaries.ts",
     "vendor:libraries": "tsx scripts/vendor-sqlite-library.ts",
     "natives": "tsx tooling/natives/probe.ts",
+    "tasks:report": "tsx tooling/board-report.ts",
     "acceptance:natives": "vitest run --config vitest.natives.config.ts",
     "build:packages": "npm --prefix packages/tui run build && npm --prefix packages/ai run build:offline && npm --prefix packages/agent run build && npm --prefix packages/storage/sqlite-node run build && npm --prefix packages/coding-agent run build && npm --prefix packages/server run build",
     "start": "npm run build:packages && node packages/coding-agent/dist/cli.js -e ./extensions",
