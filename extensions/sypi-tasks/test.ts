@@ -225,9 +225,11 @@ describe("yaml subset", () => {
 });
 
 describe("task board SDK boundary", () => {
-  it("uses public TUI width helpers rather than the core re-export", () => {
+  it("uses public theme and TUI helpers rather than core representations", () => {
     const source = readFileSync(new URL("./board.ts", import.meta.url), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent"');
     expect(source).toContain('from "@synthryn/sypi-tui"');
+    expect(source).not.toContain('from "../../core/markdown.ts"');
     expect(source).not.toContain('from "../../core/width.ts"');
   });
 });

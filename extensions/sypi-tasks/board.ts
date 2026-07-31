@@ -4,8 +4,8 @@
  * task (blocked tasks held out until dependencies clear). `renderKanban` is
  * pure (theme injected), so it tests headless with an identity style.
  */
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
-import type { MdColor } from "../../core/markdown.ts";
 import { rowBudget } from "../../core/tui/board.ts";
 import { rule as ruleLine } from "../../core/tui/frame.ts";
 import type { TaskDoc } from "./frontmatter.ts";
@@ -18,7 +18,7 @@ function clampLines(lines: readonly string[], width: number): string[] {
 
 /** The slice of Pi's `Theme` the board paints with (Theme satisfies it structurally). */
 export interface BoardStyle {
-  fg(color: MdColor, text: string): string;
+  fg(color: ThemeColor, text: string): string;
   bold(text: string): string;
 }
 
