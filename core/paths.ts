@@ -70,6 +70,11 @@ export function stateDir(sub: string): string {
   return dir;
 }
 
+/** Owner-local raw benchmark artifacts; never written into a repository. */
+export function benchmarkRunsDir(): string {
+  return stateDir("benchmarks");
+}
+
 /** Per-project state subdir, created on demand: `<home>/<sub>/<slug>`. */
 export function projectDir(sub: string, cwd: string): string {
   const dir = join(sypiHome(), sub, projectSlug(cwd));
