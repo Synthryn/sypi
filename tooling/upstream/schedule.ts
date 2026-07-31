@@ -2,7 +2,7 @@
  * Session-start wiring seam the scheduler extension reads: detect this fork's
  * checkout, describe the weekly-review cron seed (written only when absent),
  * and hand over the staleness probe. The prompt never carries the
- * upstream slug — the cli re-derives it from the vendored manifests each run.
+ * upstream slug — the cli re-derives it from the vendoring baseline each run.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
