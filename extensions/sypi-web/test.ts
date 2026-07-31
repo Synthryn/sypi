@@ -19,6 +19,7 @@ import {
   baseHeaders,
   DEFAULT_MAX_CHARS,
   fetchPage,
+  MAX_FETCH_BYTES,
   type PageResult,
   USER_AGENT,
 } from "./content.ts";
@@ -352,6 +353,15 @@ describe("sypi-web fetch pipeline", () => {
     const { io } = fakeIO({ "https://site.example/gone": { status: 404, body: "nope" } });
     await expect(fetchPage("https://site.example/gone", DEFAULT_MAX_CHARS, io)).rejects.toThrow(
       "HTTP 404",
+    );
+  });
+
+  it("refuses an oversized streamed response before buffering", async () => {
+    const { io } = fakeIO({
+      "https://site.example/huge": { body: new Uint8Array(MAX_FETCH_BYTES + 1) },
+    });
+    await expect(fetchPage("https://site.example/huge", DEFAULT_MAX_CHARS, io)).rejects.toThrow(
+      `response too large (> ${MAX_FETCH_BYTES} byte cap)`,
     );
   });
 });

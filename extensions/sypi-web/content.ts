@@ -54,6 +54,36 @@ function stripNonContent(html: string): string {
     .replace(/<(nav|footer|header|aside|form|svg|noscript)[\s\S]*?<\/\1>/gi, "");
 }
 
+async function readBodyCapped(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const declared = response.headers.get("content-length");
+  if (declared !== null && Number(declared) > maxBytes) {
+    throw new Error(`response too large (${declared} bytes > ${maxBytes} cap)`);
+  }
+  const body = response.body;
+  if (body === null) return new Uint8Array();
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value === undefined) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error(`response too large (> ${maxBytes} byte cap)`);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function htmlToBody(html: string, url: string): Promise<{ title?: string; body: string }> {
   try {
     // Readability is ~65ms to evaluate and only an HTML fetch ever needs it, so
@@ -92,10 +122,7 @@ export async function fetchPage(
   if (response.status >= 400) {
     throw new Error(`HTTP ${response.status} fetching ${finalUrl}`);
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_FETCH_BYTES) {
-    throw new Error(`response too large (${bytes.byteLength} bytes > ${MAX_FETCH_BYTES} cap)`);
-  }
+  const bytes = await readBodyCapped(response, MAX_FETCH_BYTES);
   const headerType = (response.headers.get("content-type") ?? "").toLowerCase();
   const kind = sniffKind(headerType, bytes);
 
