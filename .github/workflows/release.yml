@@ -16,6 +16,10 @@ on:
         description: "Push the rendered formula to the Homebrew tap"
         type: boolean
         default: false
+      protected_ci_receipt:
+        description: "Protected CI green-gate receipt JSON"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -50,6 +54,9 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
       - run: npm run check
+      - env:
+          SYPI_PROTECTED_CI_RECEIPT: ${{ inputs.protected_ci_receipt }}
+        run: npx tsx tooling/release/protected-ci-receipt.ts "$GITHUB_SHA"
 
       # The version a release is named after and the version its binaries
       # report have to be one thing, so the tag is checked against the manifest
