@@ -42,14 +42,14 @@ describe("core/usage", () => {
   // agent home — otherwise the suite would write to the developer's real state.
   let previousHome: string | undefined;
   beforeEach(() => {
-    previousHome = process.env["PI_CODING_AGENT_DIR"];
-    process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "sypi-usage-"));
+    previousHome = process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["SYPI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "sypi-usage-"));
     clearUsageCache();
     resetStateCache();
   });
   afterEach(() => {
-    if (previousHome === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-    else process.env["PI_CODING_AGENT_DIR"] = previousHome;
+    if (previousHome === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+    else process.env["SYPI_CODING_AGENT_DIR"] = previousHome;
     resetStateCache();
   });
 
