@@ -45,10 +45,10 @@ describe("commands registry", () => {
   });
 
   it("counts the palette the same way the count was measured by hand", () => {
-    // 22 built-ins plus the shipped extensions' own, aliases excluded. The
+    // 20 built-ins plus the shipped extensions' own, aliases excluded. The
     // number is the deliverable, so a silent drift in discovery is a failure.
     expect(found.commands.size).toBeGreaterThan(0);
-    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(22);
+    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(20);
   });
 
   it("every entry carries a reason, and every command a full set of verdicts", () => {

@@ -109,18 +109,6 @@
       "why": "Reads out where this session stands - a surface, asked for by a person."
     },
     {
-      "name": "changelog",
-      "kind": "command",
-      "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "What changed under them between versions; no other surface carries it."
-    },
-    {
       "name": "hotkeys",
       "kind": "command",
       "surface": "builtin",
