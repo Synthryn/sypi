@@ -1,11 +1,11 @@
 # sypi-tasks
 
-Native markdown task store, in-pi — repo-agnostic, so orchestration features work in any repo without adopting ordna. One `tasks` tool (`op: list|show|create|move|assign|commit|reconcile`) plus one command: bare `/tasks` opens the editable board — a **centered** two-pane card (Convention-A): the task list on the left, the hovered task's detail (title, status, priority, assignee, tags, deps, a body preview) on the right so editing has context, collapsing to a vertical stack on narrow terminals. Keys: enter show, `c` create with title+priority, `e` inline field edit (title/description/priority/tags/status/assignee via anchored submenus + input), `m` move via a status picker, `a` assign. `/tasks board` renders the themed read-only Kanban, and the other subcommands keep the flag grammar. `/board` remains only as a back-compat stub that points at `/tasks`.
+Native markdown task store — repo-agnostic, so orchestration features work in any repo without adopting ordna. One `tasks` tool (`op: list|show|create|move|assign|commit|reconcile`) plus one command: bare `/tasks` opens the editable board — a **centered** two-pane card (Convention-A): the task list on the left, the hovered task's detail (title, status, priority, assignee, tags, deps, a body preview) on the right so editing has context, collapsing to a vertical stack on narrow terminals. Keys: enter show, `c` create with title+priority, `e` inline field edit (title/description/priority/tags/status/assignee via anchored submenus + input), `m` move via a status picker, `a` assign. `/tasks board` renders the themed read-only Kanban, and the other subcommands keep the flag grammar. `/board` remains only as a back-compat stub that points at `/tasks`.
 
 **Store detection (`store.ts`), per repo, never forced into the tree:**
 
 1. **interop** — an existing in-repo source: `.ordna/config.yaml` at or above the session cwd (its config drives statuses / `idPrefix` / zero-pad), or a bare `tasks/` dir holding task-shaped files (default config). Read and written in place, byte-compatible with ordna so an existing ordna repo opens unchanged. The repository’s own `tasks/` directory is gitignored.
-2. **native** — no in-repo source → a per-repo store under `~/.pi/agent/sypi/tasks/<slug>/`. The working tree is never touched.
+2. **native** — no in-repo source → a per-repo store under `~/.sypi/tasks/<basename>-<8hex sha256>/`. The working tree is never touched.
 
 **Prefix-agnostic ids.** `T-`, `MEM-`, `J-…` all list, parse, and look up (case- and zero-pad-insensitive); new tasks created by the tool take the config's `idPrefix`, but every existing prefix is honored — the system never assumes `T-NNN`.
 
