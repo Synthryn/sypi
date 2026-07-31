@@ -20,7 +20,6 @@ import { activityLine } from "../../core/tui/activity.ts";
 import { boardWithSeparator } from "../../core/tui/board.ts";
 import { card } from "../../core/tui/card.ts";
 import { tuiComponent } from "../../core/tui/component.ts";
-import { Collapsible, FocusRing, focusRingComponent } from "../../core/tui/collapsible.ts";
 import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../core/tui/density.ts";
 import { diffBody } from "../../core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../core/tui/event.ts";
@@ -34,7 +33,6 @@ import { progressList } from "../../core/tui/progress.ts";
 import { scrollRegion } from "../../core/tui/scroll.ts";
 import { createSegmentBar } from "../../core/tui/segment.ts";
 import { ListSurface } from "../../core/tui/shell/surface.ts";
-import { Transcript } from "../../core/tui/shell/transcript.ts";
 import { span } from "../../core/tui/span.ts";
 import { dottedLeaders, table } from "../../core/tui/table.ts";
 import { Tabs } from "../../core/tui/tabs.ts";
@@ -57,17 +55,9 @@ const HOSTILE_WIDTHS = [1, 2, 8, FLOOR - 1] as const;
 const fg: Fg = (_role, text) => text;
 
 /** Long enough that nothing fits without a deliberate decision. */
-const LONG = "core/tui/shell/transcript.ts and then some more text";
+const LONG = "a long terminal line and then some more text";
 
 type Surface = readonly [name: string, build: (width: number) => readonly string[]];
-
-function collapsibleRing(): FocusRing {
-  const items = [
-    new Collapsible({ header: span("accent", LONG), detail: () => [LONG], fg }, true),
-    new Collapsible({ header: "second", summary: [LONG], detail: () => [LONG], fg }),
-  ];
-  return new FocusRing(items, { fg });
-}
 
 function listSurface(empty: boolean): ListSurface {
   const surface = new ListSurface({
@@ -85,13 +75,6 @@ function listSurface(empty: boolean): ListSurface {
     ]);
   }
   return surface;
-}
-
-function transcript(): Transcript {
-  const log = new Transcript({ fg, now: () => 0 });
-  log.append({ id: "1", role: "user", title: LONG, summary: [LONG] });
-  log.append({ id: "2", role: "tool", title: "bash", detail: () => [LONG] });
-  return log;
 }
 
 function segmentBar(): (width: number) => string[] {
@@ -161,8 +144,6 @@ const SURFACES: readonly Surface[] = [
   // vstack composes; each child renders at the full width and owns its own fit.
   ["vstack", vstack([card({ title: LONG, fg }), rule()])],
   ["box", box(() => [LONG], { padding: { left: 2, right: 2 }, align: "center" })],
-  ["focusRing", (width) => focusRingComponent(collapsibleRing()).render(width)],
-  ["collapsible", (width) => collapsibleRing().render(width)],
   ["diffBody", (width) => diffBody(DIFF, "x.ts", width, fg)],
   [
     "scrollRegion",
@@ -172,8 +153,6 @@ const SURFACES: readonly Surface[] = [
   ["tabs", (width) => tabs().render(width)],
   ["listSurface", (width) => listSurface(false).render(width)],
   ["listSurface (empty)", (width) => listSurface(true).render(width)],
-  ["transcript inline", (width) => transcript().inline().render(width)],
-  ["transcript overlay", (width) => transcript().overlay({ budget: 8 }).render(width)],
   [
     "board",
     (width) =>

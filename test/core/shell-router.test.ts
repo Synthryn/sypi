@@ -10,7 +10,6 @@ import { KEY_DOWN, KEY_ESC } from "../../core/tui/event.ts";
 import { FocusStack } from "../../core/tui/focus.ts";
 import { InputRouter, type RouterHost } from "../../core/tui/shell/router.ts";
 import { ListSurface } from "../../core/tui/shell/surface.ts";
-import { Transcript } from "../../core/tui/shell/transcript.ts";
 
 const fg: Fg = (_role, text) => text;
 
@@ -206,41 +205,5 @@ describe("core/tui/shell router with the real abort tree", () => {
     expect(outcome.kind).toBe("abort");
     expect(stopped.toSorted()).toEqual(["bash", "request", "reviewer"]);
     expect(session.liveCount()).toBe(0);
-  });
-});
-
-describe("core/tui/shell router over the transcript", () => {
-  it("never delivers a pointer inline, and delivers it once the overlay owns focus", async () => {
-    const transcript = new Transcript({ fg, now: () => 0 });
-    for (let i = 0; i < 5; i++) {
-      transcript.append({ id: String(i), role: "assistant", title: `turn ${i}` });
-    }
-    const inline = transcript.inline();
-    const overlay = transcript.overlay();
-    const stack = new FocusStack(inline.layer);
-    let owner = inline;
-    const router = new InputRouter({
-      stack,
-      surface: () => owner,
-      liveCount: () => 0,
-      abort: () =>
-        Promise.resolve({
-          cancelled: { request: 0, tool: 0, subagent: 0, stream: 0, timer: 0 },
-          failures: [],
-          total: 0,
-          clean: true,
-        }),
-      editor: () => ({ bashMode: false, editorEmpty: true }),
-      doubleEscapeAction: () => "none",
-      now: () => 0,
-    });
-
-    inline.render(60);
-    expect((await router.feed(wheel(0))).kind).toBe("dropped");
-
-    stack.push(overlay.layer);
-    owner = overlay;
-    overlay.render(60);
-    expect((await router.feed(wheel(0))).kind).toBe("handled");
   });
 });

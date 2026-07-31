@@ -14,7 +14,13 @@ import {
   type ExecLike,
 } from "./crawl4ai.ts";
 import { capChars, decodeEntities, htmlToMarkdown } from "./markdown.ts";
-import { assertUrlAllowed, guardedFetch, MAX_REDIRECTS, SsrfError, type WebIO } from "./ssrf.ts";
+import {
+  assertUrlAllowed,
+  guardedFetch,
+  MAX_REDIRECTS,
+  SsrfError,
+  type WebIO,
+} from "../../core/ssrf.ts";
 import {
   baseHeaders,
   DEFAULT_MAX_CHARS,

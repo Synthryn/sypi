@@ -253,6 +253,11 @@ describe("StdinBuffer", () => {
 	});
 
 	describe("Mouse Events", () => {
+		it("does not frame unsupported X10 mouse reports", () => {
+			processInput("\x1b[Mabc");
+			assert.deepStrictEqual(emittedSequences, ["\x1b[M", "a", "b", "c"]);
+		});
+
 		it("should handle mouse press event", () => {
 			processInput("\x1b[<0;10;5M");
 			assert.deepStrictEqual(emittedSequences, ["\x1b[<0;10;5M"]);
@@ -281,21 +286,6 @@ describe("StdinBuffer", () => {
 			assert.deepStrictEqual(emittedSequences, ["\x1b[<35;1;1m", "\x1b[<35;2;2m", "\x1b[<35;3;3m"]);
 		});
 
-		it("should handle old-style mouse sequence (ESC[M + 3 bytes)", () => {
-			processInput("\x1b[M abc");
-			assert.deepStrictEqual(emittedSequences, ["\x1b[M ab", "c"]);
-		});
-
-		it("should buffer incomplete old-style mouse sequence", () => {
-			processInput("\x1b[M");
-			assert.strictEqual(buffer.getBuffer(), "\x1b[M");
-
-			processInput(" a");
-			assert.strictEqual(buffer.getBuffer(), "\x1b[M a");
-
-			processInput("b");
-			assert.deepStrictEqual(emittedSequences, ["\x1b[M ab"]);
-		});
 	});
 
 	describe("Edge Cases", () => {

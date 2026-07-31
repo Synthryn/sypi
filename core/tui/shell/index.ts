@@ -7,4 +7,3 @@ export * from "./mount.ts";
 export * from "./overlay.ts";
 export * from "./router.ts";
 export * from "./surface.ts";
-export * from "./transcript.ts";

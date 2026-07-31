@@ -21,12 +21,10 @@ export * from "./motion.ts";
 export * from "./mouse.ts";
 export * from "./shell/index.ts";
 export * from "./span.ts";
-export * from "./toast.ts";
 export * from "./wrap.ts";
 export { sliceByColumn } from "@synthryn/sypi-tui";
 
 // Heavy components — types only (free); values via allowlisted deep import.
-export type * from "./collapsible.ts";
 export type * from "./diff.ts";
 export type * from "./form.ts";
 export type * from "./progress.ts";

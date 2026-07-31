@@ -22,7 +22,7 @@
  */
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SearchItem } from "./search.ts";
-import type { WebIO } from "./ssrf.ts";
+import type { WebIO } from "../../core/ssrf.ts";
 
 /** What the host knows about the active model's credential, narrowed for this leg. */
 export interface NativeSearchAccess {

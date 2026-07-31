@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { stateDir } from "../../core/paths.ts";
 import { fetchPage, type PageResult } from "./content.ts";
 import { crawl4aiFetchPage, type Crawl4aiManager } from "./crawl4ai.ts";
-import type { WebIO } from "./ssrf.ts";
+import type { WebIO } from "../../core/ssrf.ts";
 
 /** Lowercased substrings that mark a JS-gated or challenge/anti-bot page. */
 export const CHALLENGE_MARKERS: readonly string[] = [

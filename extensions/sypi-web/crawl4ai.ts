@@ -13,7 +13,7 @@ import { agentDir } from "../../core/paths.ts";
 import type { PageResult } from "./content.ts";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
 import { DDG_ENDPOINT, parseDdgHtml, type SearchItem } from "./search.ts";
-import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "./ssrf.ts";
+import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "../../core/ssrf.ts";
 
 // ---------------------------------------------------------------------------
 // Paths + installed check (all under global state, never a repo)

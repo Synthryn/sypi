@@ -13,7 +13,7 @@
  */
 import { baseHeaders } from "./content.ts";
 import { decodeEntities } from "./markdown.ts";
-import { guardedFetch, type WebIO } from "./ssrf.ts";
+import { guardedFetch, type WebIO } from "../../core/ssrf.ts";
 import { CHALLENGE_MARKERS } from "./tiered.ts";
 
 export interface SearchItem {

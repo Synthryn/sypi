@@ -29,7 +29,7 @@ import {
   type SearchItem,
 } from "./search.ts";
 import { mapSite, type SiteMap } from "./sitemap.ts";
-import { defaultIO, type WebIO } from "./ssrf.ts";
+import { defaultIO, type WebIO } from "../../core/ssrf.ts";
 import { tieredFetch } from "./tiered.ts";
 
 export type FetchBackendName = "plain" | "crawl4ai";

@@ -5,7 +5,7 @@
  */
 import { extractText } from "unpdf";
 import { capChars, decodeEntities, htmlToMarkdown, squeezeText } from "./markdown.ts";
-import { guardedFetch, type WebIO } from "./ssrf.ts";
+import { guardedFetch, type WebIO } from "../../core/ssrf.ts";
 
 /**
  * Honest identity: this string truthfully names the tool. It never

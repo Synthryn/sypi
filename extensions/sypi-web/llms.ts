@@ -7,7 +7,7 @@
 import { baseHeaders, MAX_FETCH_BYTES, readBodyCapped } from "./content.ts";
 import type { PageResult } from "./content.ts";
 import { capChars, squeezeText } from "./markdown.ts";
-import { guardedFetch, type WebIO } from "./ssrf.ts";
+import { guardedFetch, type WebIO } from "../../core/ssrf.ts";
 
 /** True when a fetched URL points at a site root (`/`), where llms.txt lives. */
 export function isRootUrl(rawUrl: string): boolean {

@@ -6,7 +6,7 @@
  */
 import { baseHeaders } from "./content.ts";
 import { decodeEntities } from "./markdown.ts";
-import { guardedFetch, type WebIO } from "./ssrf.ts";
+import { guardedFetch, type WebIO } from "../../core/ssrf.ts";
 
 function isHttpUrl(candidate: string): boolean {
   return candidate.startsWith("http://") || candidate.startsWith("https://");
