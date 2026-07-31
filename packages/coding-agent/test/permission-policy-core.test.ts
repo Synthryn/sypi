@@ -4,6 +4,10 @@ import {
 	normalize as normalizeCompatibilityCommand,
 } from "../../../extensions/sypi-permissions/guard.ts";
 import {
+	inspectCommand as inspectPublicCommand,
+	normalize as normalizePublicCommand,
+} from "@synthryn/sypi-coding-agent";
+import {
 	evaluate as evaluateCompatibilityRules,
 	ruleMatches as compatibilityRuleMatches,
 } from "../../../core/perm-client.ts";
@@ -24,12 +28,12 @@ describe("core permission policy ownership", () => {
 		expect(evaluate(rules, { tool: "read", path: "README.md" })).toBe("ask");
 	});
 
-	it("keeps the extension guard import as a reference to package core", () => {
-		expect(inspectCompatibilityCommand).toBe(inspectCommand);
-		expect(normalizeCompatibilityCommand).toBe(normalize);
-		expect(inspectCommand("rm -rf /", {}).map((hit) => hit.id)).toContain(
+	it("exposes the extension guard through the package seam", () => {
+		expect(inspectCompatibilityCommand).toBe(inspectPublicCommand);
+		expect(normalizeCompatibilityCommand).toBe(normalizePublicCommand);
+		expect(inspectPublicCommand("rm -rf /", {}).map((hit) => hit.id)).toContain(
 			"rm-recursive-force",
 		);
-		expect(inspectCommand("rm -rf ./dist", {})).toEqual([]);
+		expect(inspectPublicCommand("rm -rf ./dist", {})).toEqual([]);
 	});
 });

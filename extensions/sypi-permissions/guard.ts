@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  isGuardConfig,
-  type GuardConfig,
-} from "../../packages/coding-agent/src/core/permission-command-guard.ts";
+import { isGuardConfig, type GuardConfig } from "@synthryn/sypi-coding-agent";
 import { stateDir } from "../../core/paths.ts";
 
-export * from "../../packages/coding-agent/src/core/permission-command-guard.ts";
+export * from "@synthryn/sypi-coding-agent";
 
 /** Guard config file for a ruleset: `sypi/permissions/<ruleset>.guard.json`. */
 export function guardConfigPath(ruleset: string): string {
