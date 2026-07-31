@@ -1,7 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { resetExtConfigWarnings } from "../../core/profile.ts";
+import { profilePath, resetExtConfigWarnings } from "../../core/profile.ts";
 import { providerAuthSpec } from "../../core/provider-auth.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
@@ -19,11 +18,9 @@ import extension, {
   tokenUrl,
 } from "./index.ts";
 
-/** Write a `providers` block into the harness home's active ("personal") profile. */
-function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
-  const dir = join(home, "sypi", "profiles");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
+/** Write a `providers` block into the active ("personal") profile. */
+function writeProvidersProfile(providers: Record<string, unknown>): void {
+  writeFileSync(profilePath("personal"), JSON.stringify({ providers }), "utf8");
 }
 
 interface SeenRequest {
@@ -108,11 +105,11 @@ describe("sypi-minimax-oauth", () => {
   });
 
   it("resolves the API host from the profile, with the env as an override", () => {
-    const h = createHarness();
+    createHarness();
     // No profile, no env → region defaults (empty host).
     expect(resolveMinimaxHost()).toBe("");
     // A profile host is honored as the base and selects the region.
-    writeProvidersProfile(h.home, { minimax: { host: "https://api.minimaxi.com" } });
+    writeProvidersProfile({ minimax: { host: "https://api.minimaxi.com" } });
     expect(resolveMinimaxHost()).toBe("https://api.minimaxi.com");
     expect(resolveRegion(resolveMinimaxHost())).toBe("cn");
     // The env var overrides the profile base when set.
@@ -121,9 +118,9 @@ describe("sypi-minimax-oauth", () => {
   });
 
   it("warns and falls back to the region default on a mistyped host", () => {
-    const h = createHarness();
+    createHarness();
     resetExtConfigWarnings();
-    writeProvidersProfile(h.home, { minimax: { host: 42 } });
+    writeProvidersProfile({ minimax: { host: 42 } });
     const warned: string[] = [];
     expect(resolveMinimaxHost(undefined, (message) => warned.push(message))).toBe("");
     expect(warned).toHaveLength(1);
@@ -133,7 +130,7 @@ describe("sypi-minimax-oauth", () => {
   it("surfaces a mistyped host to the user once at session start", async () => {
     const h = createHarness();
     resetExtConfigWarnings();
-    writeProvidersProfile(h.home, { minimax: { host: 42 } });
+    writeProvidersProfile({ minimax: { host: 42 } });
     await h.load(extension);
     await h.emit("session_start", {});
     const warning = h.notifications.find((n) => n.message.includes("providers.minimax.host"));
