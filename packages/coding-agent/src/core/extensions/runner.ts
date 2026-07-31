@@ -339,6 +339,7 @@ export class ExtensionRunner {
 		if (cached !== undefined) return cached;
 		const definition = tool.definition;
 		const prepareArguments = definition.prepareArguments;
+		const prepareExecutionArguments = definition.prepareExecutionArguments;
 		const renderCall = definition.renderCall;
 		const renderResult = definition.renderResult;
 		const wrapped: RegisteredTool = {
@@ -347,6 +348,9 @@ export class ExtensionRunner {
 				...definition,
 				execute: this.bindAuthority(definition.execute),
 				...(prepareArguments === undefined ? {} : { prepareArguments: this.bindAuthority(prepareArguments) }),
+				...(prepareExecutionArguments === undefined
+					? {}
+					: { prepareExecutionArguments: this.bindAuthority(prepareExecutionArguments) }),
 				...(renderCall === undefined ? {} : { renderCall: this.bindAuthority(renderCall) }),
 				...(renderResult === undefined ? {} : { renderResult: this.bindAuthority(renderResult) }),
 			},

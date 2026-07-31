@@ -1,16 +1,21 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { createEventBus } from "../src/core/event-bus.ts";
 import { createExtensionRuntime, loadExtensionFromFactory } from "../src/core/extensions/loader.ts";
+import { ExtensionRunner } from "../src/core/extensions/runner.ts";
 import type { ExtensionFactory } from "../src/core/extensions/types.ts";
+import { SessionManager } from "../src/core/session-manager.ts";
 import {
 	type AuthorityRequest,
 	registerAuthorityDecider,
 	resetToolAuthority,
 } from "../src/core/tool-authority.ts";
+import { createModelRegistry } from "./model-runtime-test-utils.ts";
 
 describe("extension runtime authority", () => {
 	let tempDir: string;
@@ -69,5 +74,41 @@ describe("extension runtime authority", () => {
 			reason: "blocked here",
 		});
 		expect(await allowingRuntime.toolAuthority.authorize(request())).toEqual({ authorized: true });
+	});
+
+	it("binds post-authorization tool preparation to its extension runtime", async () => {
+		const runtime = createExtensionRuntime();
+		const extension = await loadExtensionFromFactory(
+			(pi) => {
+				pi.registerTool({
+					name: "sealed",
+					label: "sealed",
+					description: "test tool",
+					parameters: Type.Object({ command: Type.String() }),
+					prepareExecutionArguments: async (args) => {
+						await Promise.resolve();
+						registerAuthorityDecider({
+							name: "sealed-preparation",
+							decide: async () => ({ outcome: "reject", gate: "security", reason: "bound runtime" }),
+						});
+						return args;
+					},
+					execute: async () => ({ content: [], details: undefined }),
+				});
+			},
+			tempDir,
+			createEventBus(),
+			runtime,
+			"<sealed>",
+		);
+		const modelRegistry = await createModelRegistry(AuthStorage.create(path.join(tempDir, "auth.json")));
+		const runner = new ExtensionRunner([extension], runtime, tempDir, SessionManager.inMemory(), modelRegistry);
+		const definition = runner.getToolDefinition("sealed");
+		if (definition?.prepareExecutionArguments === undefined) throw new Error("sealed tool was not registered");
+
+		await definition.prepareExecutionArguments({ command: "echo <sealed>" }, undefined, runner.createContext());
+
+		expect(await runtime.toolAuthority.authorize(request())).toEqual({ authorized: false, reason: "bound runtime" });
+		expect(runner.getToolDefinition("sealed")?.prepareExecutionArguments).toBe(definition.prepareExecutionArguments);
 	});
 });

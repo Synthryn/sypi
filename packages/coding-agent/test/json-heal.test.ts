@@ -6,7 +6,10 @@ import {
 	healToolArguments,
 	parseLenientJson,
 } from "../src/core/json-heal.ts";
-import { wrapToolDefinition } from "../src/core/tools/tool-definition-wrapper.ts";
+import {
+	createToolDefinitionFromAgentTool,
+	wrapToolDefinition,
+} from "../src/core/tools/tool-definition-wrapper.ts";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -54,6 +57,26 @@ describe("tool argument JSON healing", () => {
 		});
 		expect(tool.prepareArguments?.({ changes: "[{path:' src/a.ts '}]" })).toEqual({
 			changes: [{ path: "src/a.ts" }],
+		});
+	});
+
+	it("preserves post-authorization preparation through tool wrappers", async () => {
+		const tool = wrapToolDefinition({
+			name: "shell",
+			label: "shell",
+			description: "test tool",
+			parameters: Type.Object({ command: Type.String() }),
+			prepareExecutionArguments: (args) => ({ command: args.command.replace("<sealed>", "restored") }),
+			execute: async () => ({ content: [], details: undefined }),
+		});
+
+		expect(await tool.prepareExecutionArguments?.({ command: "echo <sealed>" })).toEqual({
+			command: "echo restored",
+		});
+		const reverseWrapped = createToolDefinitionFromAgentTool(tool).prepareExecutionArguments;
+		if (reverseWrapped === undefined) throw new Error("execution preparation was not preserved");
+		expect(await Reflect.apply(reverseWrapped, undefined, [{ command: "echo <sealed>" }, undefined, undefined])).toEqual({
+			command: "echo restored",
 		});
 	});
 

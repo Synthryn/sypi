@@ -468,6 +468,13 @@ export interface ToolDefinition<TParams extends TSchema = TSchema, TDetails = un
 	/** Optional compatibility shim to prepare raw tool call arguments before schema validation. Must return an object conforming to TParams. */
 	prepareArguments?: (args: unknown) => Static<TParams>;
 
+	/** Restore execution-only values after authorization without changing the audited arguments. */
+	prepareExecutionArguments?: (
+		args: Static<TParams>,
+		signal: AbortSignal | undefined,
+		ctx: ExtensionContext,
+	) => Static<TParams> | Promise<Static<TParams>>;
+
 	/**
 	 * Per-tool execution mode override.
 	 * - "sequential": this tool must execute one at a time with other tool calls.

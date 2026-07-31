@@ -17,6 +17,7 @@ export function wrapToolDefinition<TDetails = unknown>(
 	definition: ToolDefinition<any, TDetails>,
 	ctxFactory?: () => ExtensionContext,
 ): AgentTool<any, TDetails> {
+	const prepareExecutionArguments = definition.prepareExecutionArguments;
 	return {
 		name: definition.name,
 		label: definition.label,
@@ -24,6 +25,12 @@ export function wrapToolDefinition<TDetails = unknown>(
 		parameters: definition.parameters,
 		constrainedSampling: definition.constrainedSampling,
 		prepareArguments: prepareToolArguments(definition),
+		...(prepareExecutionArguments === undefined
+			? {}
+			: {
+					prepareExecutionArguments: (args, signal) =>
+						prepareExecutionArguments(args, signal, ctxFactory?.() as ExtensionContext),
+				}),
 		executionMode: definition.executionMode,
 		execute: (toolCallId, params, signal, onUpdate, ctx?: ExtensionContext) =>
 			definition.execute(toolCallId, params, signal, onUpdate, ctx ?? (ctxFactory?.() as ExtensionContext)),
@@ -45,6 +52,7 @@ export function wrapToolDefinitions(
  * provides plain AgentTool overrides that do not include prompt metadata or renderers.
  */
 export function createToolDefinitionFromAgentTool(tool: AgentTool<any>): ToolDefinition<any, unknown> {
+	const prepareExecutionArguments = tool.prepareExecutionArguments;
 	return {
 		name: tool.name,
 		label: tool.label,
@@ -52,6 +60,11 @@ export function createToolDefinitionFromAgentTool(tool: AgentTool<any>): ToolDef
 		parameters: tool.parameters as any,
 		constrainedSampling: tool.constrainedSampling,
 		prepareArguments: tool.prepareArguments,
+		...(prepareExecutionArguments === undefined
+			? {}
+			: {
+					prepareExecutionArguments: (args, signal) => prepareExecutionArguments(args, signal),
+				}),
 		executionMode: tool.executionMode,
 		execute: async (toolCallId, params, signal, onUpdate) => tool.execute(toolCallId, params, signal, onUpdate),
 	};
