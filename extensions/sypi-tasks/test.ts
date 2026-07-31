@@ -224,6 +224,14 @@ describe("yaml subset", () => {
   });
 });
 
+describe("task board SDK boundary", () => {
+  it("uses public TUI width helpers rather than the core re-export", () => {
+    const source = readFileSync(new URL("./board.ts", import.meta.url), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-tui"');
+    expect(source).not.toContain('from "../../core/width.ts"');
+  });
+});
+
 describe("frontmatter round-trip", () => {
   it.each([
     ["plain", FIXTURE_PLAIN],
