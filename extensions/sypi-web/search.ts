@@ -82,7 +82,13 @@ function resolveDdgHref(href: string): string | undefined {
   if (url.hostname.endsWith("duckduckgo.com")) {
     if (url.pathname.includes("y.js")) return undefined; // ad redirect
     const uddg = url.searchParams.get("uddg");
-    return uddg === null ? undefined : uddg;
+    if (uddg === null) return undefined;
+    try {
+      const target = new URL(uddg);
+      return target.protocol === "http:" || target.protocol === "https:" ? uddg : undefined;
+    } catch {
+      return undefined;
+    }
   }
   return absolute;
 }

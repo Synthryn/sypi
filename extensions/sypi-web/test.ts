@@ -374,6 +374,13 @@ describe("sypi-web search", () => {
     expect(parseDdgHtml("<html>anomaly page</html>", 5)).toHaveLength(0);
   });
 
+  it("drops DDG redirects to non-http schemes", () => {
+    const html =
+      '<a class="result__a" href="https://duckduckgo.com/l/?uddg=file%3A%2F%2F%2Fetc%2Fpasswd">' +
+      "Local file</a>";
+    expect(parseDdgHtml(html, 5)).toEqual([]);
+  });
+
   it("queries a local SearXNG instance when selected", async () => {
     const { io, requests } = fakeIO({
       "http://127.0.0.1:8888/search?q=pi+agent&format=json": {
