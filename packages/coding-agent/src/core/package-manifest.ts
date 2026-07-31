@@ -55,6 +55,7 @@ export type SypiManifestIssue =
   | "invalid-json"
   | "invalid-package"
   | "invalid-sypi"
+  | "legacy-namespace"
   | "mixed-kinds"
   | "missing-extension-api"
   | "missing-extensions"
@@ -78,6 +79,7 @@ export type SypiManifestResult =
 const OPTIONAL_KEYS = ["extensionApi", "extensions", "skills", "prompts", "themes"] as const;
 const RESOURCE_KEYS = ["skills", "prompts", "themes"] as const;
 const ENTRY_KEYS = ["extensions", ...RESOURCE_KEYS] as const;
+const LEGACY_NAMESPACE_KEYS = ["pi", "sypiConfig"] as const;
 const URI_SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -121,7 +123,11 @@ export function parseSypiPackageManifest(serialized: string): SypiManifestResult
 
   if (!isRecord(parsed)) return { status: "invalid", issue: "invalid-package" };
   const packageJson: Readonly<Record<string, unknown>> = parsed;
-  if (!Object.hasOwn(packageJson, "sypi")) return { status: "absent", packageJson };
+  if (!Object.hasOwn(packageJson, "sypi")) {
+    return LEGACY_NAMESPACE_KEYS.some((key) => Object.hasOwn(packageJson, key))
+      ? { status: "invalid", issue: "legacy-namespace" }
+      : { status: "absent", packageJson };
+  }
 
   const manifest = packageJson["sypi"];
   if (!isRecord(manifest)) return { status: "invalid", issue: "invalid-sypi" };

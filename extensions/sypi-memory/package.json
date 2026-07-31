@@ -16,7 +16,7 @@
     "@synthryn/sypi-tui": "*",
     "typebox": "*"
   },
-  "pi": {
+  "sypi": {
     "extensionApi": ">=0.1",
     "extensions": [
       "index.ts"

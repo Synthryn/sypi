@@ -44,7 +44,11 @@ import { type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, markPathIgnoredByCloudSync, resolvePath } from "../utils/paths.ts";
 import { isStdoutTakenOver } from "./output-guard.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
-import { parseSypiPackageManifest, type SypiExtensionManifest } from "./package-manifest.ts";
+import {
+	parseSypiPackageManifest,
+	type SypiExtensionManifest,
+	type SypiPackageManifest,
+} from "./package-manifest.ts";
 import { readExtensionGate } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 
@@ -166,13 +170,6 @@ interface NpmUpdateTarget extends ConfiguredUpdateSource {
 
 interface GitUpdateTarget extends ConfiguredUpdateSource {
 	parsed: GitSource;
-}
-
-interface PiManifest {
-	extensions?: string[];
-	skills?: string[];
-	prompts?: string[];
-	themes?: string[];
 }
 
 interface ResourceAccumulator {
@@ -546,21 +543,49 @@ function collectAutoThemeEntries(dir: string): string[] {
 	return entries;
 }
 
-function readPiManifestFile(packageJsonPath: string): PiManifest | null {
+function readSypiManifestFile(packageJsonPath: string): SypiPackageManifest | null {
 	try {
-		const content = readFileSync(packageJsonPath, "utf-8");
-		const pkg = JSON.parse(content) as { pi?: PiManifest };
-		return pkg.pi ?? null;
+		const parsed = parseSypiPackageManifest(readFileSync(packageJsonPath, "utf-8"));
+		return parsed.status === "valid" ? parsed.manifest : null;
 	} catch {
 		return null;
+	}
+}
+
+function manifestEntries(
+	manifest: SypiPackageManifest,
+	resourceType: ResourceType,
+): string[] | undefined {
+	if (manifest.kind === "product") return undefined;
+	if (manifest.kind === "extension") {
+		switch (resourceType) {
+			case "extensions":
+				return manifest.extensions;
+			case "skills":
+				return manifest.skills;
+			case "prompts":
+				return manifest.prompts;
+			case "themes":
+				return manifest.themes;
+		}
+	}
+	switch (resourceType) {
+		case "extensions":
+			return undefined;
+		case "skills":
+			return manifest.skills;
+		case "prompts":
+			return manifest.prompts;
+		case "themes":
+			return manifest.themes;
 	}
 }
 
 function resolveExtensionEntries(dir: string): string[] | null {
 	const packageJsonPath = join(dir, "package.json");
 	if (existsSync(packageJsonPath)) {
-		const manifest = readPiManifestFile(packageJsonPath);
-		if (manifest?.extensions?.length) {
+		const manifest = readSypiManifestFile(packageJsonPath);
+		if (manifest?.kind === "extension" && manifest.extensions.length > 0) {
 			const entries: string[] = [];
 			for (const extPath of manifest.extensions) {
 				const resolvedExtPath = resolve(dir, extPath);
@@ -2180,10 +2205,10 @@ export class DefaultPackageManager implements PackageManager {
 			return true;
 		}
 
-		const manifest = this.readPiManifest(packageRoot);
+		const manifest = this.readSypiManifest(packageRoot);
 		if (manifest) {
 			for (const resourceType of RESOURCE_TYPES) {
-				const entries = manifest[resourceType as keyof PiManifest];
+				const entries = manifestEntries(manifest, resourceType);
 				this.addManifestEntries(
 					entries,
 					packageRoot,
@@ -2216,8 +2241,8 @@ export class DefaultPackageManager implements PackageManager {
 		target: Map<string, { metadata: PathMetadata; enabled: boolean }>,
 		metadata: PathMetadata,
 	): void {
-		const manifest = this.readPiManifest(packageRoot);
-		const entries = manifest?.[resourceType as keyof PiManifest];
+		const manifest = this.readSypiManifest(packageRoot);
+		const entries = manifest === null ? undefined : manifestEntries(manifest, resourceType);
 		if (entries) {
 			this.addManifestEntries(entries, packageRoot, resourceType, target, metadata);
 			return;
@@ -2285,8 +2310,8 @@ export class DefaultPackageManager implements PackageManager {
 		packageRoot: string,
 		resourceType: ResourceType,
 	): { allFiles: string[]; enabledByManifest: Set<string> } {
-		const manifest = this.readPiManifest(packageRoot);
-		const entries = manifest?.[resourceType as keyof PiManifest];
+		const manifest = this.readSypiManifest(packageRoot);
+		const entries = manifest === null ? undefined : manifestEntries(manifest, resourceType);
 		if (entries && entries.length > 0) {
 			const allFiles = this.collectFilesFromManifestEntries(entries, packageRoot, resourceType);
 			const manifestPatterns = entries.filter(isOverridePattern);
@@ -2303,16 +2328,15 @@ export class DefaultPackageManager implements PackageManager {
 		return { allFiles, enabledByManifest: new Set(allFiles) };
 	}
 
-	private readPiManifest(packageRoot: string): PiManifest | null {
+	private readSypiManifest(packageRoot: string): SypiPackageManifest | null {
 		const packageJsonPath = join(packageRoot, "package.json");
 		if (!existsSync(packageJsonPath)) {
 			return null;
 		}
 
 		try {
-			const content = readFileSync(packageJsonPath, "utf-8");
-			const pkg = JSON.parse(content) as { pi?: PiManifest };
-			return pkg.pi ?? null;
+			const parsed = parseSypiPackageManifest(readFileSync(packageJsonPath, "utf-8"));
+			return parsed.status === "valid" ? parsed.manifest : null;
 		} catch {
 			return null;
 		}

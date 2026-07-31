@@ -15,7 +15,7 @@
     "@synthryn/sypi-coding-agent": "*",
     "typebox": "*"
   },
-  "pi": {
+  "sypi": {
     "extensionApi": ">=0.1",
     "extensions": [
       "index.ts"

@@ -10,7 +10,7 @@
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "*"
   },
-  "pi": {
+  "sypi": {
     "extensionApi": ">=0.1",
     "extensions": [
       "index.ts"

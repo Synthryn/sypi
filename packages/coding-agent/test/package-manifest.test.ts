@@ -57,10 +57,17 @@ describe("sypi package manifest", () => {
     },
   );
 
-  it("treats every other package namespace as absent", () => {
+  it("treats an unrelated package namespace as absent", () => {
     const result = parse({ name: "generic", notSypi: { extensions: ["index.ts"] } });
 
     expect(result).toMatchObject({ status: "absent" });
+  });
+
+  it.each(["pi", "sypiConfig"])("refuses the legacy %s namespace", (namespace) => {
+    expect(parse({ [namespace]: { extensions: ["index.ts"] } })).toEqual({
+      status: "invalid",
+      issue: "legacy-namespace",
+    });
   });
 
   it.each(["{", "null", "[]"])("refuses invalid package JSON: %s", (serialized) => {

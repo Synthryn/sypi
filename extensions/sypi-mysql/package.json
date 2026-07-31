@@ -18,5 +18,11 @@
     "@synthryn/sypi-coding-agent": "*",
     "@synthryn/sypi-tui": "*",
     "typebox": "*"
+  },
+  "sypi": {
+    "extensionApi": ">=0.1",
+    "extensions": [
+      "index.ts"
+    ]
   }
 }

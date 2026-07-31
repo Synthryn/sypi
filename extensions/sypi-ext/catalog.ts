@@ -12,6 +12,10 @@ import { fileURLToPath } from "node:url";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import {
+  parseSypiPackageManifest,
+  type SypiExtensionManifest,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import {
   activeProfile,
   gateAllows,
   readProfile,
@@ -237,16 +241,23 @@ export function editInstallList(source: string, add: boolean): ListEdit | undefi
   return add ? "added" : "removed";
 }
 
-function readPiManifest(dir: string): Record<string, unknown> | undefined {
+type SypiExtensionDeclaration =
+  | { readonly status: "declared"; readonly manifest: SypiExtensionManifest }
+  | { readonly status: "missing" }
+  | { readonly status: "invalid" }
+  | { readonly status: "unreadable" };
+
+function readSypiExtensionManifest(dir: string): SypiExtensionDeclaration {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    const pi =
-      typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, unknown>)["pi"]
-        : undefined;
-    return typeof pi === "object" && pi !== null ? (pi as Record<string, unknown>) : {};
+    const parsed = parseSypiPackageManifest(readFileSync(join(dir, "package.json"), "utf8"));
+    if (parsed.status === "invalid") {
+      return { status: parsed.issue === "missing-extension-api" ? "missing" : "invalid" };
+    }
+    return parsed.status === "valid" && parsed.manifest.kind === "extension"
+      ? { status: "declared", manifest: parsed.manifest }
+      : { status: "missing" };
   } catch {
-    return undefined;
+    return { status: "unreadable" };
   }
 }
 
@@ -281,13 +292,20 @@ export function declarationRefusal(dir: string, indexedRange?: string): string |
   const unshipped = unshippedSourceRefusal(dir);
   if (unshipped !== undefined) return unshipped;
   if (!existsSync(join(dir, "package.json"))) {
-    return `${dir} has no package.json - an installable extension carries one declaring "pi": { "extensionApi": "<range>" }`;
+    return `${dir} has no package.json - an installable extension carries one declaring "sypi": { "extensionApi": "<range>" }`;
   }
-  const pi = readPiManifest(dir);
-  if (pi === undefined) return `${dir} has an unreadable package.json - fix it before installing`;
-  const declared = pi["extensionApi"];
-  if (typeof declared !== "string" || declared.trim() === "") {
-    return `${dir} declares no extension-api range - add "extensionApi": "<range>" to its pi manifest`;
+  const manifest = readSypiExtensionManifest(dir);
+  if (manifest.status === "unreadable")
+    return `${dir} has an unreadable package.json - fix it before installing`;
+  if (manifest.status === "missing") {
+    return `${dir} declares no extension-api range - add "extensionApi": "<range>" to its sypi manifest`;
+  }
+  if (manifest.status === "invalid") {
+    return `${dir} has an invalid sypi package manifest - define extensionApi and a non-empty extensions array`;
+  }
+  const declared = manifest.manifest.extensionApi;
+  if (declared.trim() === "") {
+    return `${dir} declares no extension-api range - add "extensionApi": "<range>" to its sypi manifest`;
   }
   if (!isValidExtensionApiRange(declared)) {
     return `${dir} has an invalid extension-api range ${declared} - use major.minor comparators`;
@@ -297,14 +315,6 @@ export function declarationRefusal(dir: string, indexedRange?: string): string |
   }
   if (indexedRange !== undefined && declared !== indexedRange) {
     return `${dir} declares extension api ${declared} but the index says ${indexedRange} - update the index or package so they agree`;
-  }
-  const entries = pi["extensions"];
-  if (
-    !Array.isArray(entries) ||
-    entries.length === 0 ||
-    !entries.every((entry) => typeof entry === "string" && entry.trim() !== "")
-  ) {
-    return `${dir} declares no usable pi.extensions entries - add at least one extension module`;
   }
   return undefined;
 }
@@ -381,13 +391,8 @@ export function gateNamesFor(source: string, cwd: string): string[] {
   const entry = readIndex(cwd).extensions.find((candidate) => entrySource(candidate) === source);
   if (entry !== undefined) return [entry.extension];
   if (isRemoteSource(source) || !existsSync(source)) return [];
-  const declared = readPiManifest(source)?.["extensions"];
-  if (!Array.isArray(declared)) return [];
-  return [
-    ...new Set(
-      declared
-        .filter((p): p is string => typeof p === "string")
-        .map((entryPath) => gateName(entryPath, source)),
-    ),
-  ];
+  const declaration = readSypiExtensionManifest(source);
+  if (declaration.status !== "declared") return [];
+  const declared = declaration.manifest.extensions;
+  return [...new Set(declared.map((entryPath) => gateName(entryPath, source)))];
 }

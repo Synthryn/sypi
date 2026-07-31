@@ -79,7 +79,7 @@ function writeLocalExtension(root: string, name: string): string {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "package.json"),
-    JSON.stringify({ name, pi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+    JSON.stringify({ name, sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
   );
   return dir;
 }
@@ -310,7 +310,10 @@ describe("sypi-ext declaration", () => {
     const h = createHarness();
     const dir = join(h.home, "undeclared");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", pi: { extensions: [] } }));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", sypi: { extensions: [] } }),
+    );
     expect(declarationRefusal(dir)).toContain('add "extensionApi"');
   });
 
@@ -327,7 +330,7 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", pi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
     );
     expect(declarationRefusal(dir)).toBeUndefined();
   });
@@ -338,12 +341,15 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", pi: { extensionApi: "roughly 0.1", extensions: [] } }),
+      JSON.stringify({
+        name: "x",
+        sypi: { extensionApi: "roughly 0.1", extensions: ["index.ts"] },
+      }),
     );
     expect(declarationRefusal(dir)).toContain("invalid extension-api range roughly 0.1");
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", pi: { extensionApi: ">=99.0", extensions: [] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: ">=99.0", extensions: ["index.ts"] } }),
     );
     expect(declarationRefusal(dir)).toContain("but this build is 0.1");
   });
@@ -354,7 +360,7 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", pi: { extensionApi: "0.1", extensions: [] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: "0.1", extensions: ["index.ts"] } }),
     );
     expect(declarationRefusal(dir, ">=0.1")).toContain("the index says >=0.1");
   });
@@ -365,9 +371,9 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", pi: { extensionApi: "0.1", extensions: [] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: "0.1", extensions: [] } }),
     );
-    expect(declarationRefusal(dir)).toContain("no usable pi.extensions entries");
+    expect(declarationRefusal(dir)).toContain("invalid sypi package manifest");
   });
 });
 
@@ -464,7 +470,7 @@ describe("sypi-ext command", () => {
     mkdirSync(source, { recursive: true });
     writeFileSync(
       join(source, "package.json"),
-      JSON.stringify({ name: "local", pi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+      JSON.stringify({ name: "local", sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
     );
     const indexDir = join(sypiHome(), "ext");
     mkdirSync(indexDir, { recursive: true });
