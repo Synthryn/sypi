@@ -107,7 +107,6 @@
       "extensions/sypi-onboarding/index.ts",
       "extensions/sypi-openrouter/index.ts",
       "extensions/sypi-osc/index.ts",
-      "extensions/sypi-outclean/index.ts",
       "extensions/sypi-permissions/index.ts",
       "extensions/sypi-plan/index.ts",
       "extensions/sypi-playbook/index.ts",
