@@ -22,17 +22,16 @@ import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 
 // mtime-keyed read cache, shared by readProfile here and loadRuleset in perm-client.
 
-/** One cache slot: the parsed value and the file identity (mtime + ctime + size) it came from. */
+/** One cache slot: the parsed value and its mtime + size identity. */
 export interface MtimeEntry<V> {
   mtimeMs: number;
-  ctimeMs: number;
   size: number;
   value: V;
 }
 
 /**
  * Read + parse a file through an mtime-keyed cache; `parse` runs only when
- * (mtime, ctime, size) changed. A stat/read/parse failure drops the entry and
+ * (mtime, size) changed. A stat/read/parse failure drops the entry and
  * passes its error to `fallback`.
  */
 export function readFileMtimeCached<V>(
@@ -42,24 +41,17 @@ export function readFileMtimeCached<V>(
   fallback: (error: unknown) => V,
 ): V {
   let mtimeMs: number;
-  let ctimeMs: number;
   let size: number;
   try {
     const stat = statSync(path);
     mtimeMs = stat.mtimeMs;
-    ctimeMs = stat.ctimeMs;
     size = stat.size;
   } catch (error) {
     cache.delete(path);
     return fallback(error);
   }
   const hit = cache.get(path);
-  if (
-    hit !== undefined &&
-    hit.mtimeMs === mtimeMs &&
-    hit.ctimeMs === ctimeMs &&
-    hit.size === size
-  ) {
+  if (hit !== undefined && hit.mtimeMs === mtimeMs && hit.size === size) {
     return hit.value;
   }
   let value: V;
@@ -69,7 +61,7 @@ export function readFileMtimeCached<V>(
     cache.delete(path);
     return fallback(error);
   }
-  cache.set(path, { mtimeMs, ctimeMs, size, value });
+  cache.set(path, { mtimeMs, size, value });
   return value;
 }
 
@@ -1054,24 +1046,17 @@ export function readState(): SypiState {
   const path = statePath();
   syncStateCache(path);
   let mtimeMs: number;
-  let ctimeMs: number;
   let size: number;
   try {
     const stat = statSync(path);
     mtimeMs = stat.mtimeMs;
-    ctimeMs = stat.ctimeMs;
     size = stat.size;
   } catch {
     // Absent (first run) or a transient stat error — the last good, else empty.
     return lastGoodState ?? {};
   }
   // Unchanged file: serve the cached parse without a read (the hot path).
-  if (
-    stateCache !== undefined &&
-    stateCache.mtimeMs === mtimeMs &&
-    stateCache.ctimeMs === ctimeMs &&
-    stateCache.size === size
-  ) {
+  if (stateCache !== undefined && stateCache.mtimeMs === mtimeMs && stateCache.size === size) {
     return stateCache.value;
   }
   let raw: string;
@@ -1085,7 +1070,7 @@ export function readState(): SypiState {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) {
       lastGoodState = parsed as SypiState;
-      stateCache = { mtimeMs, ctimeMs, size, value: lastGoodState };
+      stateCache = { mtimeMs, size, value: lastGoodState };
       return lastGoodState;
     }
   } catch {

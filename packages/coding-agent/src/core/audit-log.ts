@@ -106,9 +106,9 @@ export type AuditRecord =
 	  })
 	| (AuditBase & { readonly kind: "posture"; readonly change: string; readonly from: string; readonly to: string });
 
-/** `<agent>/sypi/audit/audit.jsonl`. Pinned to `core/paths` by a test. */
+/** `<agent>/audit/audit.jsonl`. Pinned to `core/paths` by a test. */
 export function auditLogPath(): string {
-	return join(getAgentDir(), "sypi", AUDIT_LOG_DIR, AUDIT_LOG_FILE);
+	return join(getAgentDir(), AUDIT_LOG_DIR, AUDIT_LOG_FILE);
 }
 
 let execCalls = 0;
