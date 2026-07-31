@@ -899,6 +899,24 @@
       },
       "description": "session auto-naming (sypi-sessions)"
     },
+    "checkpoint": {
+      "type": "object",
+      "properties": {
+        "listLimit": {
+          "type": "number",
+          "description": "recent checkpoints addressable by list index (default 20)"
+        },
+        "reviewDiffLines": {
+          "type": "number",
+          "description": "line budget for a model-facing branch diff (default 400)"
+        },
+        "execOutputClamp": {
+          "type": "number",
+          "description": "characters kept from failed shadow-git output (default 500)"
+        }
+      },
+      "description": "checkpoint history and branch review (sypi-checkpoint)"
+    },
     "toolresult": {
       "type": "object",
       "properties": {

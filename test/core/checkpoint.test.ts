@@ -188,6 +188,12 @@ describe("shadowGitError", () => {
     const message = shadowGitError("add -A", fakeResult({ code: 1, stderr: huge })).message;
     expect(message.length).toBeLessThan(700);
   });
+
+  it("accepts a configured shadow-git output clamp", () => {
+    const message = shadowGitError("add -A", fakeResult({ stderr: "x".repeat(200) }), 20).message;
+    expect(message).toContain(`${"x".repeat(20)}…`);
+    expect(message).not.toContain("x".repeat(21));
+  });
 });
 
 describe("hasEmbeddedRepoWarning", () => {

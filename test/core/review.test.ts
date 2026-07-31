@@ -252,6 +252,13 @@ describe("budgetDiff", () => {
     expect(out).not.toContain("+only.txt line 499");
   });
 
+  it("honors a configured diff line budget", () => {
+    const out = budgetDiff(fileSection("only.txt", 50), "main", "feature", 12);
+    expect(out.split("\n")).toHaveLength(13);
+    expect(out).toContain("line(s) hidden");
+    expect(out).not.toContain("+only.txt line 49");
+  });
+
   it("falls back to the unscoped command when the diff has no file headers", () => {
     const diff = Array.from({ length: 450 }, (_, i) => `line ${i}`).join("\n");
     const out = budgetDiff(diff, "main", "feature");

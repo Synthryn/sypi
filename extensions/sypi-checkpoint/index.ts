@@ -31,6 +31,7 @@ import {
   validateTicket,
 } from "../../core/review.ts";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
+import { readCheckpointConfig } from "./config.ts";
 
 const ENTRY_TYPE = "sypi.checkpoint";
 /** Tools whose successful results auto-snapshot the tree. */
@@ -226,6 +227,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       cwd,
       base: resolved.base,
       compare: resolved.compare,
+      reviewDiffLines: readCheckpointConfig(cwd, ctx.isProjectTrusted()).reviewDiffLines,
       ...(ticket !== undefined ? { ticket } : {}),
     });
     if (prepared.kind === "refused") {
@@ -265,11 +267,14 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
   const run: CommandRunner = (command, args) => pi.exec(command, args);
   /** One store per cwd: each shadow repo needs its own serialization chain. */
   const stores = new Map<string, CheckpointStore>();
-  const storeFor = (cwd: string): CheckpointStore => {
-    const existing = stores.get(cwd);
+  const storeFor = (ctx: ExtensionContext): CheckpointStore => {
+    const existing = stores.get(ctx.cwd);
     if (existing !== undefined) return existing;
-    const created = new CheckpointStore(run, cwd);
-    stores.set(cwd, created);
+    const created = new CheckpointStore(run, ctx.cwd, () => {
+      const config = readCheckpointConfig(ctx.cwd, ctx.isProjectTrusted());
+      return { listLimit: config.listLimit, execOutputClamp: config.execOutputClamp };
+    });
+    stores.set(ctx.cwd, created);
     return created;
   };
 
@@ -282,7 +287,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     trigger: string,
     entryId?: string,
   ): Promise<SnapshotOutcome> => {
-    const outcome = await storeFor(ctx.cwd).snapshot(trigger);
+    const outcome = await storeFor(ctx).snapshot(trigger);
     if (outcome.kind === "committed") {
       const mappedId = entryId ?? lastEntryId(ctx);
       pi.appendEntry(ENTRY_TYPE, {
@@ -329,7 +334,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
       "when stash/checkout/reset are permission-blocked.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const store = storeFor(ctx.cwd);
+      const store = storeFor(ctx);
       try {
         if (params.op === "snapshot") {
           if (params.label !== undefined) {
@@ -413,8 +418,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     if (!canSnapshot(ctx.cwd)) return undefined;
     try {
       const outcome = await snapshot(ctx, "turn start");
-      preTurnCommit =
-        outcome.kind === "committed" ? outcome.commit : await storeFor(ctx.cwd).head();
+      preTurnCommit = outcome.kind === "committed" ? outcome.commit : await storeFor(ctx).head();
     } catch {
       // A snapshot is a safety net, never a gate on the turn.
     }
@@ -448,7 +452,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
         return;
       }
       try {
-        const files = await storeFor(ctx.cwd).restoreFiles(preTurnCommit);
+        const files = await storeFor(ctx).restoreFiles(preTurnCommit);
         ctx.ui.notify(
           `undo: reverted files to pre-turn ${preTurnCommit.slice(0, 7)} ` +
             `(${files} file(s) changed) — conversation not rewound`,

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { projectDir } from "../../core/paths.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
@@ -68,6 +69,16 @@ describe("sypi-checkpoint", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^0 {2}[0-9a-f]{7,} {2}checkpoint \(manual\)$/);
     expect(lines[1]).toMatch(/^1 {2}[0-9a-f]{7,} {2}checkpoint \(manual\)$/);
+  });
+
+  it("honors checkpoint.listLimit from the active profile", async () => {
+    writeProfile({ name: "personal", checkpoint: { listLimit: 1 } });
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "two\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+
+    const result = await h.callTool("checkpoint", { op: "list" });
+    expect((result.content[0]?.text ?? "").split("\n")).toHaveLength(1);
   });
 
   it("restore mode:files reverts the working tree by commit id and by index", async () => {

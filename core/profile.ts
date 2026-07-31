@@ -530,6 +530,16 @@ const PROFILE_FIELDS = {
       { description: "session auto-naming (sypi-sessions)" },
     ),
   ),
+  checkpoint: Type.Optional(
+    Type.Object(
+      {
+        listLimit: optNum("recent checkpoints addressable by list index (default 20)"),
+        reviewDiffLines: optNum("line budget for a model-facing branch diff (default 400)"),
+        execOutputClamp: optNum("characters kept from failed shadow-git output (default 500)"),
+      },
+      { description: "checkpoint history and branch review (sypi-checkpoint)" },
+    ),
+  ),
   toolresult: Type.Optional(
     Type.Object(
       {

@@ -101,12 +101,17 @@ function splitDiffSections(diff: string): DiffSection[] {
  * small files stay whole, large ones truncate with a per-file fetch hint.
  * Every file's header always survives, even if that overruns the budget.
  */
-export function budgetDiff(diff: string, base: string, compare: string): string {
-  if (diff.split("\n").length <= DIFF_LINE_BUDGET) return diff;
+export function budgetDiff(
+  diff: string,
+  base: string,
+  compare: string,
+  lineBudget = DIFF_LINE_BUDGET,
+): string {
+  if (diff.split("\n").length <= lineBudget) return diff;
   const sections = splitDiffSections(diff);
   const shownBySection = new Map<DiffSection, string[]>();
   const order = sections.toSorted((a, b) => a.lines.length - b.lines.length);
-  let remaining = DIFF_LINE_BUDGET;
+  let remaining = lineBudget;
   let left = order.length;
   for (const section of order) {
     const share = Math.max(Math.floor(remaining / left), SECTION_MIN_LINES);
@@ -171,6 +176,7 @@ export interface ReviewRequestInput {
   base: string;
   compare: string;
   ticket?: string;
+  reviewDiffLines?: number;
 }
 
 /**
@@ -190,7 +196,12 @@ export async function prepareReview(input: ReviewRequestInput): Promise<ReviewPr
     kind: "ready",
     base,
     compare,
-    request: buildReviewRequest(base, compare, budgetDiff(body, base, compare), input.ticket),
+    request: buildReviewRequest(
+      base,
+      compare,
+      budgetDiff(body, base, compare, input.reviewDiffLines),
+      input.ticket,
+    ),
   };
 }
 

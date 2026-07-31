@@ -16,6 +16,16 @@ export const CHECKPOINT_LIST_LIMIT = 20;
 /** Max chars of stdout/stderr kept in a shadow-git failure message. */
 const EXEC_OUTPUT_CLAMP = 500;
 
+export interface CheckpointStoreConfig {
+  listLimit: number;
+  execOutputClamp: number;
+}
+
+const DEFAULT_STORE_CONFIG: CheckpointStoreConfig = {
+  listLimit: CHECKPOINT_LIST_LIMIT,
+  execOutputClamp: EXEC_OUTPUT_CLAMP,
+};
+
 /** Substring git prints (usually to stderr, version-dependent) when `add -A`
  * stages a nested repo's `.git` boundary as a gitlink. */
 const EMBEDDED_REPO_MARKER = "embedded git repositor";
@@ -92,9 +102,9 @@ export function parseCheckpointRow(line: string): CheckpointRow {
 }
 
 /** Trim and clamp exec output to a sane length for an error message. */
-function clampOutput(text: string): string {
+function clampOutput(text: string, limit: number): string {
   const trimmed = text.trim();
-  return trimmed.length > EXEC_OUTPUT_CLAMP ? `${trimmed.slice(0, EXEC_OUTPUT_CLAMP)}…` : trimmed;
+  return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed;
 }
 
 /**
@@ -104,9 +114,13 @@ function clampOutput(text: string): string {
  * repository" often land on stdout, not stderr, so either stream alone can
  * be misleading or blank.
  */
-export function shadowGitError(subcommand: string, result: CommandResult): Error {
-  const stdout = clampOutput(result.stdout);
-  const stderr = clampOutput(result.stderr);
+export function shadowGitError(
+  subcommand: string,
+  result: CommandResult,
+  outputClamp = EXEC_OUTPUT_CLAMP,
+): Error {
+  const stdout = clampOutput(result.stdout, outputClamp);
+  const stderr = clampOutput(result.stderr, outputClamp);
   return new Error(
     `shadow ${subcommand} failed (exit ${result.code}, ` +
       `stdout: ${stdout === "" ? "(empty)" : stdout}, ` +
@@ -137,11 +151,17 @@ export function hasGitlinkEntries(porcelainV2: string): boolean {
 export class CheckpointStore {
   readonly #run: CommandRunner;
   readonly #cwd: string;
+  readonly #config: () => CheckpointStoreConfig;
   #chain: Promise<unknown> = Promise.resolve();
 
-  constructor(run: CommandRunner, cwd: string) {
+  constructor(
+    run: CommandRunner,
+    cwd: string,
+    config: () => CheckpointStoreConfig = () => DEFAULT_STORE_CONFIG,
+  ) {
     this.#run = run;
     this.#cwd = cwd;
+    this.#config = config;
   }
 
   /** All shadow-repo git runs: git-dir = shadow dir, work-tree (and -C) = project cwd. */
@@ -171,7 +191,7 @@ export class CheckpointStore {
       this.#cwd,
       "init",
     ]);
-    if (init.code !== 0) throw shadowGitError("init", init);
+    if (init.code !== 0) throw shadowGitError("init", init, this.#config().execOutputClamp);
     return shadow;
   }
 
@@ -185,7 +205,7 @@ export class CheckpointStore {
   snapshot(trigger: string): Promise<SnapshotOutcome> {
     return this.#serialize(async (): Promise<SnapshotOutcome> => {
       const add = await this.#git(["add", "-A"]);
-      if (add.code !== 0) throw shadowGitError("add -A", add);
+      if (add.code !== 0) throw shadowGitError("add -A", add, this.#config().execOutputClamp);
       const status = await this.#git(["status", "--porcelain=v2"]);
       if (hasEmbeddedRepoWarning(add) || hasGitlinkEntries(status.stdout)) {
         throw new Error(NESTED_REPO_MESSAGE);
@@ -201,7 +221,7 @@ export class CheckpointStore {
         "-m",
         `checkpoint (${trigger})`,
       ]);
-      if (commit.code !== 0) throw shadowGitError("commit", commit);
+      if (commit.code !== 0) throw shadowGitError("commit", commit, this.#config().execOutputClamp);
       const head = await this.#git(["rev-parse", "HEAD"]);
       return { kind: "committed", commit: head.stdout.trim(), files };
     });
@@ -209,7 +229,7 @@ export class CheckpointStore {
 
   /** Recent checkpoints, newest first. `%D` carries the bookmark decorations. */
   async list(): Promise<CheckpointRow[]> {
-    const log = await this.#git(["log", "--format=%h%x09%s%x09%D", `-${CHECKPOINT_LIST_LIMIT}`]);
+    const log = await this.#git(["log", "--format=%h%x09%s%x09%D", `-${this.#config().listLimit}`]);
     if (log.code !== 0 || log.stdout.trim() === "") return [];
     return log.stdout.trim().split("\n").map(parseCheckpointRow);
   }
@@ -224,14 +244,14 @@ export class CheckpointStore {
   label(name: string, commit: string): Promise<void> {
     return this.#serialize(async (): Promise<void> => {
       const tag = await this.#git(["tag", "-f", name, commit]);
-      if (tag.code !== 0) throw shadowGitError("tag", tag);
+      if (tag.code !== 0) throw shadowGitError("tag", tag, this.#config().execOutputClamp);
     });
   }
 
   /** Resolve a ref (list index, bookmark, or commit id) to a full commit hash. */
   async resolveRef(ref: string): Promise<string | undefined> {
     if (/^\d+$/.test(ref)) {
-      const log = await this.#git(["log", "--format=%H", `-${CHECKPOINT_LIST_LIMIT}`]);
+      const log = await this.#git(["log", "--format=%H", `-${this.#config().listLimit}`]);
       if (log.code !== 0) return undefined;
       return log.stdout.trim().split("\n")[Number(ref)];
     }
@@ -245,7 +265,8 @@ export class CheckpointStore {
       const diff = await this.#git(["diff", "--name-only", commit]);
       const files = diff.stdout.trim() === "" ? 0 : diff.stdout.trim().split("\n").length;
       const checkout = await this.#git(["checkout", commit, "--", "."]);
-      if (checkout.code !== 0) throw shadowGitError("checkout", checkout);
+      if (checkout.code !== 0)
+        throw shadowGitError("checkout", checkout, this.#config().execOutputClamp);
       return files;
     });
   }
