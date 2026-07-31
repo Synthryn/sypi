@@ -38,13 +38,8 @@ import { homedir } from "node:os";
 // Re-export symbols this extension's tests import from here, sourced from
 // core/tui/diff.ts and core/toolcard.ts.
 export { diffBody, frameCard, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
-export {
-  type CardInput,
-  formatDuration,
-  readDurationMs,
-  resultText,
-  stampStart,
-} from "../../core/toolcard.ts";
+export { type CardInput, readDurationMs, resultText, stampStart } from "../../core/toolcard.ts";
+export { formatDuration } from "@synthryn/sypi-coding-agent";
 export { type Fg } from "../../core/card.ts";
 
 // ── palette + glyphs ─────────────────────────────────────────────────────────
