@@ -7,6 +7,7 @@ import {
 	boundToolResultDetails,
 	condenseOversizedToolResult,
 	condenseToolResult,
+	condenseWebToolResult,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
@@ -139,6 +140,17 @@ describe("tool-result condensation", () => {
 		expect(result?.text).toContain("line 799");
 		expect(result?.notes).toEqual(["739 of 800 lines elided"]);
 		expect(condenseOversizedToolResult("read", text)).toBeUndefined();
+	});
+
+	it("normalizes oversized web whitespace without a lossy recovery note", () => {
+		const text = `${"useful content  \n\n\n".repeat(400)}done  `;
+		const result = condenseWebToolResult("web", text, DEFAULT_TOOL_RESULT_LIMITS);
+		expect(result).toEqual({
+			text: `${"useful content\n\n".repeat(400)}done`,
+			lossy: false,
+			notes: [],
+		});
+		expect(condenseWebToolResult("web", "short\n\n\ntext", DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
 	});
 });
 

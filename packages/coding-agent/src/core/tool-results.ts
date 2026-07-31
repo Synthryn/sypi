@@ -221,6 +221,29 @@ export function condenseOversizedToolResult(
 	return { text: condensed, lossy: true, notes: ["oversized output truncated"] };
 }
 
+/** Collapse insignificant whitespace in an oversized web result without loss. */
+export function condenseWebToolResult(
+	toolName: string,
+	text: string,
+	limits: ToolResultLimits,
+): ToolResultCondensation | undefined {
+	if (toolName !== "web" || estimateToolResultTokens(text) <= limits.webMinTokens) return undefined;
+	const lines: string[] = [];
+	let blanks = 0;
+	for (const raw of text.split("\n")) {
+		const line = raw.replace(/[ \t]+$/, "");
+		if (line === "") {
+			blanks += 1;
+			if (blanks > 1) continue;
+		} else {
+			blanks = 0;
+		}
+		lines.push(line);
+	}
+	const condensed = lines.join("\n");
+	return condensed === text ? undefined : { text: condensed, lossy: false, notes: [] };
+}
+
 const ESCAPE = String.fromCharCode(0x1b);
 const BELL = String.fromCharCode(0x07);
 const CARRIAGE_RETURN = String.fromCharCode(0x0d);

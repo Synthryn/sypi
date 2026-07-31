@@ -128,6 +128,7 @@ import {
 	boundToolResultText,
 	condenseOversizedToolResult,
 	condenseToolResult,
+	condenseWebToolResult,
 	createToolResultSessionLedger,
 	estimateToolResultTokens,
 	normalizeToolResultText,
@@ -636,6 +637,7 @@ export class AgentSession {
 			condensationText === undefined
 				? undefined
 				: condenseToolResult(input.toolName, condensationText, input.isError, limits) ??
+					condenseWebToolResult(input.toolName, condensationText, limits) ??
 					condenseOversizedToolResult(input.toolName, condensationText);
 		let condensationChanged = false;
 		const policyContent: readonly (TextContent | ImageContent)[] = (() => {
