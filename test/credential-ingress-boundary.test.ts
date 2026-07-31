@@ -9,7 +9,6 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CREDENTIAL_INGRESS_SOURCES = [
   "extensions/sypi-mysql/index.ts",
   "extensions/sypi-notify/index.ts",
-  "extensions/sypi-diagnostics/index.ts",
 ] as const;
 type CredentialIngressSource = (typeof CREDENTIAL_INGRESS_SOURCES)[number];
 const CREDENTIAL_INGRESS_EXTENSIONS = new Set(
