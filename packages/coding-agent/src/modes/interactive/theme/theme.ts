@@ -463,8 +463,8 @@ function getBuiltinThemes(): Record<string, ThemeJson> {
 				fs
 					.readdirSync(themesDir)
 					.filter((file) => file.endsWith(".json") && file !== "theme-schema.json")
-					.toSorted()
-					.map((file) => {
+					.sort()
+					.map((file: string) => {
 						const themePath = path.join(themesDir, file);
 						const themeJson = parseThemeJsonContent(themePath, fs.readFileSync(themePath, "utf-8"));
 						return [themeJson.name, themeJson];
