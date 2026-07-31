@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { createHarness } from "../../test/harness.ts";
 import { writeProfile, type Profile } from "../../core/profile.ts";
 import {
@@ -1178,6 +1180,7 @@ describe("sypi-web crawl4ai", () => {
     expect(provisionCalls).toBe(0);
     expect(procs).toHaveLength(0);
     expect(h.notifications).toHaveLength(0);
+    expect(existsSync(join(h.home, "web"))).toBe(false);
     expect(h.confirmations).toEqual([
       {
         title: "install crawl4ai?",

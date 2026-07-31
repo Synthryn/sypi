@@ -9,7 +9,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/paths.ts";
+import { agentDir } from "../../core/paths.ts";
 import type { PageResult } from "./content.ts";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
 import { DDG_ENDPOINT, parseDdgHtml, type SearchItem } from "./search.ts";
@@ -32,7 +32,8 @@ export interface Crawl4aiPaths {
 }
 
 export function crawl4aiPaths(): Crawl4aiPaths {
-  const root = join(stateDir("web"), "crawl4ai");
+  // Path discovery is used before the consent prompt, so it must not create state.
+  const root = join(agentDir(), "web", "crawl4ai");
   const venv = join(root, "venv");
   return {
     root,
