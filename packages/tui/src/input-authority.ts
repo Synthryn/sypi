@@ -1,4 +1,5 @@
 import { isKeyRelease } from "./keys.ts";
+import type { CancelClaim } from "./cancel-resolver.ts";
 
 const SGR_POINTER_PREFIX = "\x1b[<";
 const SGR_POINTER_REPORT = /^(\d+);(\d+);(\d+)([Mm])$/;
@@ -45,6 +46,7 @@ export interface TuiInputLayer {
 
 /** Minimum component shape needed by the input authority. */
 export interface TuiInputOwner {
+	readonly cancelClaim?: CancelClaim;
 	readonly inputLayer?: TuiInputLayer;
 	readonly wantsKeyRelease?: boolean;
 	handleInput?(data: string): void;

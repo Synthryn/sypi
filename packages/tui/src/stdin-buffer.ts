@@ -280,6 +280,7 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
 	}
 
 	public process(data: string | Buffer): void {
+		const bufferedStandaloneEscape = this.buffer === ESC;
 		// Clear any pending timeout
 		if (this.timeout) {
 			clearTimeout(this.timeout);
@@ -298,6 +299,16 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
 			}
 		} else {
 			str = data;
+		}
+
+		// Two separately delivered Escape presses are two gestures even when the
+		// second arrives before the ambiguity timeout. A single ESC ESC chunk stays
+		// a legacy Ctrl+Alt+[ chord.
+		if (bufferedStandaloneEscape && str === ESC) {
+			this.buffer = "";
+			this.emitDataSequence(ESC);
+			this.emitDataSequence(ESC);
+			return;
 		}
 
 		if (str.length === 0 && this.buffer.length === 0) {

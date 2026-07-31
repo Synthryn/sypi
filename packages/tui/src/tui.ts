@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { performance } from "node:perf_hooks";
+import { type CancelClaim, type CancelGesture, CancelResolver } from "./cancel-resolver.ts";
 import {
 	acceptsPointer,
 	decodePointerInput,
@@ -83,6 +84,9 @@ export interface Component {
 	 * Optional handler for keyboard input when component has focus
 	 */
 	handleInput?(data: string): void;
+
+	/** Active semantic cancellation owned by this focused component. */
+	readonly cancelClaim?: CancelClaim;
 
 	/** Typed keyboard and pointer adapter used when this component owns focus. */
 	readonly inputLayer?: TuiInputLayer;
@@ -345,6 +349,8 @@ export interface OverlayOptions {
 	nonCapturing?: boolean;
 	/** Terminal pointer mode for this overlay; centered overlays default to click-only. */
 	pointerPolicy?: PointerPolicy;
+	/** Components allowed to receive semantic cancellation on this overlay's behalf. */
+	focusDescendants?: readonly Component[];
 }
 
 /** Options for {@link OverlayHandle.unfocus}. */
@@ -449,6 +455,8 @@ export class TUI extends Container {
 	private previousWidth = 0;
 	private previousHeight = 0;
 	private readonly inputAuthority = new InputAuthority<Component>();
+	private readonly cancelResolver = new CancelResolver();
+	private cancelKeyMatcher: ((data: string) => boolean) | undefined;
 	private pointerRegions: readonly PublishedPointerRegion[] = [];
 	private pointerCoverage: readonly PointerCoverage[] = [];
 	private pointerRegionsWidth = 0;
@@ -519,6 +527,61 @@ export class TUI extends Container {
 	 */
 	setClearOnShrink(enabled: boolean): void {
 		this.clearOnShrink = enabled;
+	}
+
+	setCancelKeyMatcher(matcher: ((data: string) => boolean) | undefined): void {
+		this.cancelKeyMatcher = matcher;
+	}
+
+	registerCancelClaim(claim: CancelClaim): () => void {
+		return this.cancelResolver.register(claim);
+	}
+
+	resolveCancel(gesture: CancelGesture, focusedFallback?: () => void): boolean {
+		return (
+			this.cancelResolver.resolve(gesture, this.getContextCancelClaims(focusedFallback)).status === "settled"
+		);
+	}
+
+	private getContextCancelClaims(focusedFallback?: () => void): readonly CancelClaim[] {
+		const claims: CancelClaim[] = [];
+		const seen = new Set<CancelClaim>();
+		const visit = (component: Component): void => {
+			const claim = component.cancelClaim;
+			if (claim?.rung === "request" && !seen.has(claim)) {
+				seen.add(claim);
+				claims.push(claim);
+			}
+			if (component instanceof Container) {
+				for (const child of component.children) visit(child);
+			}
+		};
+		for (const child of this.children) visit(child);
+		for (const overlay of this.overlayStack) visit(overlay.component);
+		const focusedClaim = this.getFocusedCancelClaim();
+		if (focusedClaim !== undefined && !seen.has(focusedClaim)) claims.push(focusedClaim);
+		if (focusedClaim === undefined && focusedFallback !== undefined) {
+			claims.push({ rung: "focused-layer", isActive: () => true, settle: focusedFallback });
+		}
+		return claims;
+	}
+
+	private getFocusedCancelClaim(): CancelClaim | undefined {
+		const owner = this.inputAuthority.owner;
+		const topVisible = this.getTopmostVisibleOverlay();
+		if (topVisible === undefined) return owner?.cancelClaim;
+		if (owner === topVisible.component || (owner !== null && topVisible.options?.focusDescendants?.includes(owner))) {
+			return owner.cancelClaim ?? topVisible.component.cancelClaim;
+		}
+		return topVisible.component.cancelClaim;
+	}
+
+	private dispatchKeyToComponent(component: Component, data: string): void {
+		if (component.inputLayer !== undefined) {
+			component.inputLayer.handleInput({ type: "key", data });
+			return;
+		}
+		component.handleInput?.(data);
 	}
 
 	setFocus(component: Component | null): void {
@@ -870,6 +933,17 @@ export class TUI extends Container {
 		}
 		const intent = this.toPointerIntent(event, region);
 		if (intent === undefined) return "filtered";
+		if (
+			intent.kind === "dismiss" &&
+			this.resolveCancel({
+				kind: "pointer",
+				data: event.data,
+				column: event.column,
+				row: event.row,
+			}, () => region.handlePointer(intent))
+		) {
+			return "delivered";
+		}
 		region.handlePointer(intent);
 		return "delivered";
 	}
@@ -1028,6 +1102,8 @@ export class TUI extends Container {
 		disposeComponents(mounted, new Set<Component>(), failures);
 
 		this.inputListeners.clear();
+		this.cancelResolver.clear();
+		this.cancelKeyMatcher = undefined;
 		this.terminalColorSchemeListeners.clear();
 		this.onDebug = undefined;
 		if (restoreTerminal) this.restoreTerminal(failures);
@@ -1229,6 +1305,20 @@ export class TUI extends Container {
 					this.setFocus(restoreState.resume.target);
 				}
 			}
+		}
+
+		const cancelOverlay = this.getTopmostVisibleOverlay();
+		const legacyOverlayCancel =
+			cancelOverlay !== undefined && this.getFocusedCancelClaim() === undefined
+				? () => this.dispatchKeyToComponent(cancelOverlay.component, data)
+				: undefined;
+		if (
+			this.cancelKeyMatcher?.(data) &&
+			this.resolveCancel({ kind: "keyboard", data }, legacyOverlayCancel)
+		) {
+			this.syncPointerTracking();
+			this.requestRender();
+			return;
 		}
 
 		if (data.startsWith("\x1b[<")) {

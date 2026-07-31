@@ -34,6 +34,13 @@ export { Text } from "./components/text.ts";
 export { TruncatedText } from "./components/truncated-text.ts";
 // Editor component interface (for custom editors)
 export type { EditorComponent, EditorDraftSnapshot, EditorPasteReference } from "./editor-component.ts";
+export {
+	type CancelClaim,
+	type CancelGesture,
+	type CancelResolution,
+	CancelResolver,
+	type CancelRung,
+} from "./cancel-resolver.ts";
 // Focused input authority
 export {
 	decodePointerInput,

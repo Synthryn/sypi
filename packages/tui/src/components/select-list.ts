@@ -1,4 +1,5 @@
 import { getKeybindings } from "../keybindings.ts";
+import type { CancelClaim } from "../cancel-resolver.ts";
 import type { TuiInputEvent, TuiInputLayer } from "../input-authority.ts";
 import type { PointerIntent, RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
@@ -53,6 +54,7 @@ export class SelectList implements Component {
 	public onCancel?: () => void;
 	public onSelectionChange?: (item: SelectItem) => void;
 	readonly inputLayer: TuiInputLayer;
+	readonly cancelClaim: CancelClaim;
 
 	constructor(items: SelectItem[], maxVisible: number, theme: SelectListTheme, layout: SelectListLayoutOptions = {}) {
 		this.items = items;
@@ -63,6 +65,11 @@ export class SelectList implements Component {
 		this.inputLayer = {
 			pointerPolicy: "full",
 			handleInput: (event) => this.handleTypedInput(event),
+		};
+		this.cancelClaim = {
+			rung: "focused-layer",
+			isActive: () => this.onCancel !== undefined,
+			settle: () => this.onCancel?.(),
 		};
 	}
 

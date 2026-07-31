@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import * as path from "node:path";
-import { type AutocompleteProvider, CombinedAutocompleteProvider } from "@synthryn/sypi-tui";
+import { type AutocompleteProvider, type CancelClaim, CombinedAutocompleteProvider } from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { type Component, Container, type Focusable, TUI } from "../../tui/src/tui.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
@@ -114,6 +114,75 @@ describe("InteractiveMode.showStatus", () => {
 		// adds spacer + text
 		expect(fakeThis.chatContainer.children).toHaveLength(5);
 		expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
+	});
+});
+
+describe("InteractiveMode cancellation claims", () => {
+	test("registers live work, shell mode, and empty-editor navigation behind one matcher", () => {
+		type CancellationContext = {
+			readonly session: {
+				isStreaming: boolean;
+				isBashRunning: boolean;
+				isCompacting: boolean;
+			};
+			readonly settingsManager: { getDoubleEscapeAction(): "tree" };
+			readonly ui: {
+				setCancelKeyMatcher(next: (data: string) => boolean): void;
+				registerCancelClaim(claim: CancelClaim): () => void;
+			};
+			readonly keybindings: { matches(data: string, action: string): boolean };
+			readonly defaultEditor: { onEscape(): void };
+			readonly editor: { getText(): string };
+			isBashMode: boolean;
+			readonly retryEscapeHandler: undefined;
+		};
+		type CancellationPrivate = {
+			configureCancellation(this: CancellationContext): void;
+		};
+		const claims: CancelClaim[] = [];
+		let matcher: ((data: string) => boolean) | undefined;
+		const onEscape = vi.fn();
+		const session = {
+			isStreaming: false,
+			isBashRunning: false,
+			isCompacting: false,
+			settingsManager: { getDoubleEscapeAction: () => "tree" },
+		};
+		const context: CancellationContext = {
+			session,
+			settingsManager: session.settingsManager,
+			ui: {
+				setCancelKeyMatcher: (next: (data: string) => boolean) => {
+					matcher = next;
+				},
+				registerCancelClaim: (claim: CancelClaim) => {
+					claims.push(claim);
+					return () => {};
+				},
+			},
+			keybindings: { matches: (data: string, action: string) => action === "app.interrupt" && data === "cancel" },
+			defaultEditor: { onEscape },
+			editor: { getText: () => "" },
+			isBashMode: false,
+			retryEscapeHandler: undefined,
+		};
+
+		const privatePrototype = InteractiveMode.prototype as unknown as CancellationPrivate;
+		privatePrototype.configureCancellation.call(context);
+		expect(matcher?.("cancel")).toBe(true);
+		expect(claims.map((claim) => claim.rung)).toEqual(["live-operation", "shell-mode", "navigation"]);
+
+		const live = claims[0];
+		const shell = claims[1];
+		const navigation = claims[2];
+		expect(live?.isActive()).toBe(false);
+		session.isStreaming = true;
+		expect(live?.isActive()).toBe(true);
+		live?.settle({ kind: "keyboard", data: "cancel" });
+		context.isBashMode = true;
+		expect(shell?.isActive()).toBe(true);
+		expect(navigation?.isActive()).toBe(true);
+		expect(onEscape).toHaveBeenCalledTimes(1);
 	});
 });
 

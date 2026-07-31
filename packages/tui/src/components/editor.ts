@@ -5,6 +5,7 @@ import {
 	type AutocompleteRequestSnapshot,
 	type AutocompleteSuggestions,
 } from "../autocomplete.ts";
+import type { CancelClaim } from "../cancel-resolver.ts";
 import type { EditorDraftSnapshot } from "../editor-component.ts";
 import { getKeybindings } from "../keybindings.ts";
 import { decodePrintableKey, matchesKey } from "../keys.ts";
@@ -316,6 +317,7 @@ export class Editor implements Component, Focusable {
 	private autocompleteAbort?: AbortController;
 	private autocompleteDebounceTimer?: ReturnType<typeof setTimeout>;
 	private autocompleteRequestTask: Promise<void> = Promise.resolve();
+	private autocompleteRequestPending: boolean = false;
 	private autocompleteStartToken: number = 0;
 	private autocompleteRequestId: number = 0;
 	private isDisposed: boolean = false;
@@ -357,6 +359,7 @@ export class Editor implements Component, Focusable {
 	public onChange?: (text: string) => void;
 	public disableSubmit: boolean = false;
 	readonly inputLayer: TuiInputLayer;
+	readonly cancelClaim: CancelClaim;
 
 	constructor(tui: TUI, theme: EditorTheme, options: EditorOptions = {}) {
 		this.tui = tui;
@@ -372,6 +375,11 @@ export class Editor implements Component, Focusable {
 				return editor.autocompleteState === null ? "none" : "full";
 			},
 			handleInput: (event) => this.handleTypedInput(event),
+		};
+		this.cancelClaim = {
+			rung: "request",
+			isActive: () => this.autocompleteRequestPending || this.autocompleteState !== null,
+			settle: () => this.cancelAutocomplete(),
 		};
 	}
 
@@ -2252,6 +2260,7 @@ export class Editor implements Component, Focusable {
 		}
 
 		this.cancelAutocompleteRequest();
+		this.autocompleteRequestPending = true;
 		const startToken = ++this.autocompleteStartToken;
 
 		const debounceMs = this.getAutocompleteDebounceMs(options);
@@ -2327,6 +2336,8 @@ export class Editor implements Component, Focusable {
 			});
 		} catch {
 			if (this.isAutocompleteRequestCurrent(requestId, controller, snapshot)) {
+				this.autocompleteAbort = undefined;
+				this.autocompleteRequestPending = false;
 				this.clearAutocompleteUi();
 				this.tui.requestRender();
 			}
@@ -2338,6 +2349,7 @@ export class Editor implements Component, Focusable {
 		}
 
 		this.autocompleteAbort = undefined;
+		this.autocompleteRequestPending = false;
 
 		if (!suggestions || !Array.isArray(suggestions.items) || suggestions.items.length === 0) {
 			this.cancelAutocomplete();
@@ -2405,6 +2417,7 @@ export class Editor implements Component, Focusable {
 
 	private cancelAutocompleteRequest(): void {
 		this.autocompleteStartToken += 1;
+		this.autocompleteRequestPending = false;
 		if (this.autocompleteDebounceTimer) {
 			clearTimeout(this.autocompleteDebounceTimer);
 			this.autocompleteDebounceTimer = undefined;

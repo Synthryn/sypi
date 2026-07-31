@@ -218,6 +218,12 @@ describe("StdinBuffer", () => {
 			assert.deepStrictEqual(emittedSequences, ["\x1b\x1b"]);
 		});
 
+		it("emits two fast Escape chunks as two gestures", () => {
+			processInput("\x1b");
+			processInput("\x1b");
+			assert.deepStrictEqual(emittedSequences, ["\x1b", "\x1b"]);
+		});
+
 		it("should handle plain characters mixed with Kitty sequences", () => {
 			// Plain 'a' followed by Kitty release
 			processInput("a\x1b[97;1:3u");

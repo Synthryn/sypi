@@ -319,6 +319,8 @@ export interface InteractiveModeOptions {
 	initialMessages?: string[];
 	/** Force verbose startup (overrides quietStartup setting) */
 	verbose?: boolean;
+	/** Injected clock for deterministic input gesture tests. */
+	now?: () => number;
 }
 
 export class InteractiveMode {
@@ -430,6 +432,7 @@ export class InteractiveMode {
 	private autoTrustOnReloadCwd: string | undefined;
 	private themeController: InteractiveThemeController;
 	private readonly motion: MotionRuntime;
+	private readonly now: () => number;
 
 	// Convenience accessors
 	private get session(): AgentSession {
@@ -456,6 +459,7 @@ export class InteractiveMode {
 			await this.rebindCurrentSession({ renderBeforeBind: true });
 		});
 		this.version = VERSION;
+		this.now = options.now ?? Date.now;
 		this.motion = new MotionRuntime(this.settingsManager.getMotionLevel());
 		Loader.setDefaultMotion(this.motion.loader(LOADER_MOTION));
 		this.ui = new TUI(new ProcessTerminal(), this.settingsManager.getShowHardwareCursor(), getAgentDir());
@@ -478,6 +482,7 @@ export class InteractiveMode {
 		this.editor = this.defaultEditor;
 		this.editorContainer = new Container();
 		this.editorContainer.addChild(this.editor as Component);
+		this.configureCancellation();
 		this.footerDataProvider = new FooterDataProvider(
 			this.sessionManager.getCwd(),
 			options.getNativeSelectionStatuses,
@@ -497,6 +502,30 @@ export class InteractiveMode {
 			(message) => this.showError(message),
 			() => this.updateEditorBorderColor(),
 		);
+	}
+
+	private configureCancellation(): void {
+		this.ui.setCancelKeyMatcher((data) => this.keybindings.matches(data, "app.interrupt"));
+		this.ui.registerCancelClaim({
+			rung: "live-operation",
+			isActive: () =>
+				this.session.isStreaming ||
+				this.session.isBashRunning ||
+				this.session.isCompacting ||
+				this.retryEscapeHandler !== undefined,
+			settle: () => this.defaultEditor.onEscape?.(),
+		});
+		this.ui.registerCancelClaim({
+			rung: "shell-mode",
+			isActive: () => this.isBashMode,
+			settle: () => this.defaultEditor.onEscape?.(),
+		});
+		this.ui.registerCancelClaim({
+			rung: "navigation",
+			isActive: () =>
+				!this.editor.getText().trim() && this.settingsManager.getDoubleEscapeAction() !== "none",
+			settle: () => this.defaultEditor.onEscape?.(),
+		});
 	}
 
 	private getAutocompleteSourceTag(sourceInfo?: SourceInfo): string | undefined {
@@ -2451,7 +2480,7 @@ export class InteractiveMode {
 				// Double-escape with empty editor triggers /tree, /fork, or nothing based on setting
 				const action = this.settingsManager.getDoubleEscapeAction();
 				if (action !== "none") {
-					const now = Date.now();
+					const now = this.now();
 					if (now - this.lastEscapeTime < 500) {
 						if (action === "tree") {
 							this.showTreeSelector();
@@ -3399,7 +3428,7 @@ export class InteractiveMode {
 	// =========================================================================
 
 	private handleCtrlC(): void {
-		const now = Date.now();
+		const now = this.now();
 		if (now - this.lastSigintTime < 500) {
 			void this.shutdown();
 		} else {
