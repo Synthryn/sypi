@@ -133,6 +133,14 @@ describe("green gate", () => {
     expect(workflow).toMatch(/^      - run: npm run check$/mu);
   });
 
+  it("runs the credentialless gate on pull requests and protected branch pushes only", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(workflow).toMatch(/^  pull_request:\n  push:\n    branches: \[dev, master\]$/mu);
+    expect(workflow).not.toContain("npm publish");
+    expect(workflow).not.toContain("git push");
+    expect(workflow).not.toContain("contents: write");
+  });
+
   it("fails closed when the required check job is skipped or cancelled", () => {
     const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     expect(workflow).toMatch(
