@@ -1,14 +1,21 @@
+import { spawn } from "node:child_process";
+import type { AuthInteraction } from "@synthryn/sypi-ai";
 import { ProcessTerminal, setKeybindings, TUI } from "@synthryn/sypi-tui";
 import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
+import { ModelRuntime } from "../core/model-runtime.ts";
 import { DefaultPackageManager, type ResolvedResource } from "../core/package-manager.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 import { ExtensionInputComponent } from "../modes/interactive/components/extension-input.ts";
 import { ExtensionSelectorComponent } from "../modes/interactive/components/extension-selector.ts";
 import {
 	FirstTimeSetupComponent,
+	type FirstRunAuthorization,
+	type FirstRunProviderCatalog,
+	type FirstRunProviderRoute,
 	type FirstTimeSetupResult,
 } from "../modes/interactive/components/first-time-setup.ts";
+import { copyToClipboard } from "../utils/clipboard.ts";
 import {
 	detectTerminalBackgroundFromEnv,
 	detectTerminalThemeForAuto,
@@ -25,13 +32,92 @@ const OFFICIAL_PACKAGE_NAME = "@synthryn/sypi-coding-agent";
 const OFFICIAL_APP_NAME = "sypi";
 const OFFICIAL_CONFIG_DIR_NAME = ".sypi";
 
+type BrowserLauncher = (url: string) => Promise<void>;
+
+function firstRunCatalog(runtime: ModelRuntime): FirstRunProviderCatalog {
+	const availableProviders = new Set(runtime.getAvailableSnapshot().map((model) => model.provider));
+	return {
+		providers: runtime.getProviders().map((provider) => {
+			const authorization: FirstRunAuthorization | undefined = provider.auth.oauth
+				? "oauth"
+				: provider.auth.apiKey?.login
+					? "api_key"
+					: undefined;
+			return {
+				id: provider.id,
+				name: provider.name,
+				configured: availableProviders.has(provider.id),
+				authorization,
+				models: runtime.getModels(provider.id).map((model) => ({ provider: model.provider, model: model.id })),
+			};
+		}),
+	};
+}
+
+function createModelRuntimeFirstRunRoute(runtime: ModelRuntime): FirstRunProviderRoute {
+	return {
+		async catalog(allowNetwork) {
+			const refreshed = await runtime.refresh({ allowNetwork });
+			if (allowNetwork && refreshed.errors.size > 0) {
+				throw new Error("provider: optional catalog discovery failed");
+			}
+			return firstRunCatalog(runtime);
+		},
+		async authorize(provider, interaction: AuthInteraction) {
+			const candidate = runtime.getProvider(provider);
+			if (candidate === undefined) throw new Error(`provider: ${provider} is unavailable`);
+			const type = candidate.auth.oauth
+				? "oauth"
+				: candidate.auth.apiKey?.login
+					? "api_key"
+					: undefined;
+			if (type === undefined)
+				throw new Error(`provider: ${candidate.name} has no interactive authorization`);
+			await runtime.login(provider, type, interaction);
+		},
+	};
+}
+
+async function createFirstRunProviderRoute(): Promise<FirstRunProviderRoute> {
+	const runtime = await ModelRuntime.create({ allowModelNetwork: false });
+	return createModelRuntimeFirstRunRoute(runtime);
+}
+
+function launchBrowser(url: string): Promise<void> {
+	const [command, args]: readonly [string, readonly string[]] =
+		process.platform === "darwin"
+			? ["open", [url]]
+			: process.platform === "win32"
+				? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+				: ["xdg-open", [url]];
+	return new Promise((resolve, reject) => {
+		const child = spawn(command, args, { stdio: "ignore", detached: true });
+		child.once("error", reject);
+		child.once("spawn", () => {
+			child.unref();
+			resolve();
+		});
+	});
+}
+
+function unavailableFirstRunProviderRoute(message: string): FirstRunProviderRoute {
+	return {
+		catalog: async () => ({ providers: [] }),
+		authorize: async () => Promise.reject(new Error(message)),
+	};
+}
+
 interface DistributionMetadata {
 	packageName: string;
 	appName: string;
 	configDirName: string;
 }
 
-function isOfficialDistribution({ packageName, appName, configDirName }: DistributionMetadata): boolean {
+function isOfficialDistribution({
+	packageName,
+	appName,
+	configDirName,
+}: DistributionMetadata): boolean {
 	return (
 		packageName === OFFICIAL_PACKAGE_NAME &&
 		appName === OFFICIAL_APP_NAME &&
@@ -83,10 +169,16 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
 }
 
 /** Resolve startup color before a board mounts; terminal detection only fills an auto setting. */
-export function resolveStartupTheme(settingsManager: SettingsManager, terminalTheme: "dark" | "light"): string {
+export function resolveStartupTheme(
+	settingsManager: SettingsManager,
+	terminalTheme: "dark" | "light",
+): string {
 	const firstRun = settingsManager.getFirstRunState();
 	const profileTheme = firstRun.status === "pending" ? firstRun.defaults.theme : undefined;
-	return resolveThemeSetting(settingsManager.getThemeSetting() ?? profileTheme, terminalTheme) ?? terminalTheme;
+	return (
+		resolveThemeSetting(settingsManager.getThemeSetting() ?? profileTheme, terminalTheme) ??
+		terminalTheme
+	);
 }
 
 /** Keep a profile's light or dark choice selected when setup opens. */
@@ -174,8 +266,17 @@ export async function showStartupSelector<T>(
 	});
 }
 
-/** Show the first-time setup dialog and persist the result */
-export async function showFirstTimeSetup(settingsManager: SettingsManager): Promise<void> {
+export interface ShowFirstTimeSetupOptions {
+	readonly providerRoute?: FirstRunProviderRoute;
+	readonly copyText?: (text: string) => Promise<void>;
+	readonly openUrl?: BrowserLauncher;
+}
+
+/** Show the first-time setup dialog and persist the result. */
+export async function showFirstTimeSetup(
+	settingsManager: SettingsManager,
+	options: ShowFirstTimeSetupOptions = {},
+): Promise<void> {
 	const ui = await createStartupTui(settingsManager);
 	return new Promise((resolve) => {
 		let settled = false;
@@ -199,9 +300,23 @@ export async function showFirstTimeSetup(settingsManager: SettingsManager): Prom
 			ui.start();
 			const detectedTheme = await detectTerminalThemeForAuto({ ui, timeoutMs: 100 });
 			setTheme(resolveStartupTheme(settingsManager, detectedTheme));
+			let providerRoute = options.providerRoute;
+			if (providerRoute === undefined) {
+				try {
+					providerRoute = await createFirstRunProviderRoute();
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					providerRoute = unavailableFirstRunProviderRoute(
+						`provider: bundled catalog unavailable: ${message}`,
+					);
+				}
+			}
 			component = new FirstTimeSetupComponent({
 				detectedTheme: resolveStartupChoiceTheme(settingsManager, detectedTheme),
 				motionLevel: settingsManager.getMotionLevel(),
+				providerRoute,
+				copyText: options.copyText ?? copyToClipboard,
+				openUrl: options.openUrl ?? launchBrowser,
 				onThemePreview: (themeName) => {
 					setTheme(themeName);
 					ui.requestRender();
@@ -228,7 +343,12 @@ export function persistFirstTimeSetup(
 		settingsManager.skipFirstRun(now());
 		return;
 	}
-	settingsManager.completeFirstRun(result.theme, result.shareAnalytics, now());
+	settingsManager.completeFirstRun(
+		result.theme,
+		result.shareAnalytics,
+		now(),
+		result.modelSelection,
+	);
 }
 
 export async function showStartupInput(

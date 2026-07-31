@@ -101,6 +101,12 @@ export interface FirstRunDefaults {
 	readonly shareAnalytics: boolean;
 }
 
+/** A verified provider/model pair selected during first-run setup. */
+export interface FirstRunModelSelection {
+	readonly provider: string;
+	readonly model: string;
+}
+
 export type FirstRunState =
 	| { readonly status: "pending"; readonly defaults: FirstRunDefaults }
 	| { readonly status: "complete"; readonly completion: FirstRunCompletion }
@@ -108,7 +114,11 @@ export type FirstRunState =
 
 function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
 	if (typeof value !== "object" || value === null || !("completedAt" in value)) return false;
-	if (typeof value.completedAt !== "number" || !Number.isSafeInteger(value.completedAt) || value.completedAt < 0) {
+	if (
+		typeof value.completedAt !== "number" ||
+		!Number.isSafeInteger(value.completedAt) ||
+		value.completedAt < 0
+	) {
 		return false;
 	}
 	if ("revision" in value && value.revision !== 1) return false;
@@ -358,7 +368,10 @@ export class SettingsManager {
 	}
 
 	/** Create a SettingsManager from an arbitrary storage backend */
-	static fromStorage(storage: SettingsStorage, options: SettingsManagerCreateOptions = {}): SettingsManager {
+	static fromStorage(
+		storage: SettingsStorage,
+		options: SettingsManagerCreateOptions = {},
+	): SettingsManager {
 		const projectTrusted = options.projectTrusted ?? true;
 		const profileSettings = options.scopedSettingsReader?.("settings");
 		const profileTheme = profileSettings?.["theme"];
@@ -389,14 +402,23 @@ export class SettingsManager {
 	}
 
 	/** Create an in-memory SettingsManager (no file I/O) */
-	static inMemory(settings: Partial<Settings> = {}, options: SettingsManagerCreateOptions = {}): SettingsManager {
+	static inMemory(
+		settings: Partial<Settings> = {},
+		options: SettingsManagerCreateOptions = {},
+	): SettingsManager {
 		const storage = new InMemorySettingsStorage();
-		const initialSettings = SettingsManager.migrateSettings(structuredClone(settings) as Record<string, unknown>);
+		const initialSettings = SettingsManager.migrateSettings(
+			structuredClone(settings) as Record<string, unknown>,
+		);
 		storage.withLock("global", () => JSON.stringify(initialSettings, null, 2));
 		return SettingsManager.fromStorage(storage, options);
 	}
 
-	private static loadFromStorage(storage: SettingsStorage, scope: SettingsScope, projectTrusted = true): Settings {
+	private static loadFromStorage(
+		storage: SettingsStorage,
+		scope: SettingsScope,
+		projectTrusted = true,
+	): Settings {
 		if (scope === "project" && !projectTrusted) {
 			return {};
 		}
@@ -420,7 +442,10 @@ export class SettingsManager {
 		projectTrusted = true,
 	): { settings: Settings; error: Error | null } {
 		try {
-			return { settings: SettingsManager.loadFromStorage(storage, scope, projectTrusted), error: null };
+			return {
+				settings: SettingsManager.loadFromStorage(storage, scope, projectTrusted),
+				error: null,
+			};
 		} catch (error) {
 			return { settings: {}, error: error as Error };
 		}
@@ -451,10 +476,16 @@ export class SettingsManager {
 				enableSkillCommands?: boolean;
 				customDirectories?: unknown;
 			};
-			if (skillsSettings.enableSkillCommands !== undefined && settings.enableSkillCommands === undefined) {
+			if (
+				skillsSettings.enableSkillCommands !== undefined &&
+				settings.enableSkillCommands === undefined
+			) {
 				settings.enableSkillCommands = skillsSettings.enableSkillCommands;
 			}
-			if (Array.isArray(skillsSettings.customDirectories) && skillsSettings.customDirectories.length > 0) {
+			if (
+				Array.isArray(skillsSettings.customDirectories) &&
+				skillsSettings.customDirectories.length > 0
+			) {
 				settings.skills = skillsSettings.customDirectories;
 			} else {
 				delete settings.skills;
@@ -475,7 +506,8 @@ export class SettingsManager {
 					: undefined;
 			if (
 				typeof retrySettings.maxDelayMs === "number" &&
-				(providerSettings?.maxRetryDelayMs === undefined || providerSettings?.maxRetryDelayMs === null)
+				(providerSettings?.maxRetryDelayMs === undefined ||
+					providerSettings?.maxRetryDelayMs === null)
 			) {
 				retrySettings.provider = {
 					...(providerSettings ?? {}),
@@ -541,7 +573,11 @@ export class SettingsManager {
 		this.modifiedProjectFields.clear();
 		this.modifiedProjectNestedFields.clear();
 
-		const projectLoad = SettingsManager.tryLoadFromStorage(this.storage, "project", this.projectTrusted);
+		const projectLoad = SettingsManager.tryLoadFromStorage(
+			this.storage,
+			"project",
+			this.projectTrusted,
+		);
 		if (!projectLoad.error) {
 			this.projectSettings = projectLoad.settings;
 			this.projectSettingsLoadError = null;
@@ -616,7 +652,9 @@ export class SettingsManager {
 			});
 	}
 
-	private cloneModifiedNestedFields(source: Map<keyof Settings, Set<string>>): Map<keyof Settings, Set<string>> {
+	private cloneModifiedNestedFields(
+		source: Map<keyof Settings, Set<string>>,
+	): Map<keyof Settings, Set<string>> {
 		const snapshot = new Map<keyof Settings, Set<string>>();
 		for (const [key, value] of source.entries()) {
 			snapshot.set(key, new Set(value));
@@ -667,7 +705,12 @@ export class SettingsManager {
 		const modifiedNestedFields = this.cloneModifiedNestedFields(this.modifiedNestedFields);
 
 		this.enqueueWrite("global", () => {
-			this.persistScopedSettings("global", snapshotGlobalSettings, modifiedFields, modifiedNestedFields);
+			this.persistScopedSettings(
+				"global",
+				snapshotGlobalSettings,
+				modifiedFields,
+				modifiedNestedFields,
+			);
 		});
 	}
 
@@ -684,7 +727,12 @@ export class SettingsManager {
 		const modifiedFields = new Set(this.modifiedProjectFields);
 		const modifiedNestedFields = this.cloneModifiedNestedFields(this.modifiedProjectNestedFields);
 		this.enqueueWrite("project", () => {
-			this.persistScopedSettings("project", snapshotProjectSettings, modifiedFields, modifiedNestedFields);
+			this.persistScopedSettings(
+				"project",
+				snapshotProjectSettings,
+				modifiedFields,
+				modifiedNestedFields,
+			);
 		});
 	}
 
@@ -780,7 +828,9 @@ export class SettingsManager {
 		return theme?.includes("/") ? undefined : theme;
 	}
 
-	getMotionLevel(environment: Readonly<Record<string, string | undefined>> = process.env): MotionLevel {
+	getMotionLevel(
+		environment: Readonly<Record<string, string | undefined>> = process.env,
+	): MotionLevel {
 		return resolveMotionLevel(this.settings.ui?.motion, environment);
 	}
 
@@ -872,7 +922,10 @@ export class SettingsManager {
 	}
 
 	getHttpIdleTimeoutMs(): number {
-		return parseTimeoutSetting(this.settings.httpIdleTimeoutMs, "httpIdleTimeoutMs") ?? DEFAULT_HTTP_IDLE_TIMEOUT_MS;
+		return (
+			parseTimeoutSetting(this.settings.httpIdleTimeoutMs, "httpIdleTimeoutMs") ??
+			DEFAULT_HTTP_IDLE_TIMEOUT_MS
+		);
 	}
 
 	setHttpIdleTimeoutMs(timeoutMs: number): void {
@@ -893,7 +946,10 @@ export class SettingsManager {
 	}
 
 	getWebSocketConnectTimeoutMs(): number | undefined {
-		return parseTimeoutSetting(this.settings.websocketConnectTimeoutMs, "websocketConnectTimeoutMs");
+		return parseTimeoutSetting(
+			this.settings.websocketConnectTimeoutMs,
+			"websocketConnectTimeoutMs",
+		);
 	}
 
 	getHideThinkingBlock(): boolean {
@@ -1026,7 +1082,10 @@ export class SettingsManager {
 				`settings: repair malformed global settings before continuing: ${this.globalSettingsLoadError.message}`,
 			);
 		}
-		if (this.globalSettings.firstRun !== undefined && !isFirstRunCompletion(this.globalSettings.firstRun)) {
+		if (
+			this.globalSettings.firstRun !== undefined &&
+			!isFirstRunCompletion(this.globalSettings.firstRun)
+		) {
 			return new Error("settings: repair malformed first-run completion before continuing");
 		}
 		return undefined;
@@ -1048,11 +1107,22 @@ export class SettingsManager {
 	}
 
 	/** Persist accepted first-run answers through one global settings write. */
-	completeFirstRun(theme: string, shareAnalytics: boolean, completedAt: number): void {
+	completeFirstRun(
+		theme: string,
+		shareAnalytics: boolean,
+		completedAt: number,
+		modelSelection?: FirstRunModelSelection,
+	): void {
 		const repairError = this.firstRunRepairError();
 		if (repairError) throw repairError;
 		if (!Number.isSafeInteger(completedAt) || completedAt < 0) {
 			throw new Error("First-run completion timestamp must be a non-negative safe integer");
+		}
+		if (
+			modelSelection !== undefined &&
+			(modelSelection.provider.trim() === "" || modelSelection.model.trim() === "")
+		) {
+			throw new Error("First-run model selection requires a provider and model");
 		}
 		this.globalSettings.theme = theme;
 		this.markModified("theme");
@@ -1061,6 +1131,12 @@ export class SettingsManager {
 		if (shareAnalytics && !this.globalSettings.trackingId) {
 			this.globalSettings.trackingId = randomUUID();
 			this.markModified("trackingId");
+		}
+		if (modelSelection !== undefined) {
+			this.globalSettings.defaultProvider = modelSelection.provider;
+			this.globalSettings.defaultModel = modelSelection.model;
+			this.markModified("defaultProvider");
+			this.markModified("defaultModel");
 		}
 		this.globalSettings.firstRun = { completedAt, revision: 1, outcome: "completed" };
 		this.markModified("firstRun");
@@ -1099,7 +1175,9 @@ export class SettingsManager {
 			}
 			let currentSettings: Settings | undefined;
 			try {
-				currentSettings = SettingsManager.migrateSettings(JSON.parse(current) as Record<string, unknown>);
+				currentSettings = SettingsManager.migrateSettings(
+					JSON.parse(current) as Record<string, unknown>,
+				);
 			} catch {
 				currentSettings = undefined;
 			}
