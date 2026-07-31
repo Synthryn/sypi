@@ -376,6 +376,66 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     }
   });
 
+  it.each(BINARIES)("%s loads an external package through the public extension API", (binary) => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-external-sdk-"));
+    const installDir = join(root, "install");
+    const packageDir = join(root, "external-package");
+    const projectDir = join(root, "project");
+    const stateDir = join(root, "state");
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    const entry = join(packageDir, "index.js");
+    try {
+      mkdirSync(installDir);
+      mkdirSync(packageDir);
+      mkdirSync(projectDir);
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      writeFileSync(
+        join(packageDir, "package.json"),
+        `${JSON.stringify({
+          name: "external-sdk-proof",
+          private: true,
+          type: "module",
+          sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.js"] },
+        })}\n`,
+        "utf8",
+      );
+      writeFileSync(
+        entry,
+        [
+          'import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";',
+          "export default function (api) {",
+          '  api.registerFlag("external-sdk-proof", {',
+          "    description: `public-sdk-${EXTENSION_API_VERSION}`,",
+          '    type: "boolean",',
+          "  });",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+
+      const probe = spawnSync(installed, ["--extension", entry, "--help", "load-proof"], {
+        cwd: projectDir,
+        encoding: "utf8",
+        timeout: 60_000,
+        env: {
+          HOME: root,
+          PATH: process.env["PATH"],
+          SYPI_CODING_AGENT_DIR: stateDir,
+          SYPI_OFFLINE: "1",
+        },
+      });
+
+      expect(probe.status).toBe(0);
+      expect(probe.stderr).toBe("");
+      expect(probe.stdout).toContain("--external-sdk-proof");
+      expect(probe.stdout).toContain("public-sdk-0.1");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(BINARIES)("%s gives provider guidance with no files beside it", (binary) => {
     const installDir = mkdtempSync(join(tmpdir(), "sypi-provider-guidance-"));
     const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
