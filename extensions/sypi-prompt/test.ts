@@ -1,8 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import {
+  composeSystemPrompt,
+  DEFAULT_SWITCHES,
+  PROMPT_PREFIX_TOKEN_BUDGET,
+} from "../../core/prompt.ts";
 import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../../core/style.ts";
+import { estimateTokens, tokenizerFamily, worstCaseTokens } from "../../core/tokens.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
+
+const PREFIX_MEASUREMENTS = [
+  { modelId: "claude-fable-5", family: "claude", estimate: 706, worstCase: 954 },
+  { modelId: "gpt-5.6-terra", family: "o200k", estimate: 693, worstCase: 901 },
+] as const;
 
 describe("sypi-prompt", () => {
   let h: Harness;
@@ -71,4 +82,21 @@ describe("sypi-prompt", () => {
     })) as Array<unknown>;
     expect(result).toEqual([]);
   });
+
+  it.each(PREFIX_MEASUREMENTS)(
+    "keeps the all-enabled $modelId prefix inside its measured budget",
+    ({ modelId, family, estimate, worstCase }) => {
+      const prompt = composeSystemPrompt("", modelId, { ...DEFAULT_SWITCHES, docs: true });
+      const measuredFamily = tokenizerFamily(modelId);
+      const measuredEstimate = estimateTokens(prompt, measuredFamily);
+      const measuredWorstCase = worstCaseTokens(measuredEstimate, measuredFamily);
+
+      expect({
+        family: measuredFamily,
+        estimate: measuredEstimate,
+        worstCase: measuredWorstCase,
+      }).toEqual({ family, estimate, worstCase });
+      expect(measuredWorstCase).toBeLessThanOrEqual(PROMPT_PREFIX_TOKEN_BUDGET);
+    },
+  );
 });
