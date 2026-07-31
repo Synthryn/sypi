@@ -1,8 +1,8 @@
 [project]
 
 site_name = "sypi"
-site_description = "Docs for sypi: installing, configuring, and using the personal Pi coding-agent extension pack."
-site_author = "Jarod Schupp"
+site_description = "Install, configure, and use sypi."
+site_author = "Synthryn"
 site_url = "https://jardo5.github.io/sypi/"
 repo_url = "https://github.com/jardo5/sypi"
 repo_name = "jardo5/sypi"

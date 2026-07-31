@@ -1,34 +1,26 @@
 # sypi
 
-sypi is a personal coding-agent setup: a hard fork of an upstream
-coding-agent monorepo, vendored straight into this repo with no upstream
-remote, plus 69 independent extensions of my own built on top and declared
-under the `pi.extensions` key in the package's `package.json`.
-
-The core rule behind the extensions: never install or import someone
-else's ready-made extension. Every feature here — memory, LSP,
-permissions, subagents, OAuth logins, the statusline — is rebuilt from
-scratch, on the platform's own APIs (`pi.registerTool`, `ctx.ui.*`, native
-OAuth helpers). Reading another extension's source for ideas is fine;
-depending on it is not — the vendored core is the one exception, credited
-under its own license rather than reimplemented.
+sypi is a coding agent for working with software from your terminal. It can
+inspect a project, make changes, run tools with your approval, and keep the
+configuration for different kinds of work separate.
 
 ## Where to start
 
-- **[Installation](getting-started/installation.md)** — clone the repo and
-  build it; there is nothing separate to install first.
-- **[Profiles](concepts/profiles.md)** — the one concept that determines
-  everything else: which extensions load, which model runs, which
-  permissions apply.
-- **[Extensions reference](reference/extensions.md)** — what each of the 69
-  extensions does.
+- **[Installation](getting-started/installation.md)** — choose a release,
+  package, or source install, then start `sypi`.
+- **[Profiles](concepts/profiles.md)** — set the model, permissions, and
+  preferences for a personal or project context.
+- **[Permissions](concepts/permissions.md)** — understand when sypi asks
+  before it runs a tool and what those approvals cover.
+- **[Extensions](reference/extensions.md)** — browse optional capabilities and
+  their setup requirements.
 
-## License
+## Everyday use
 
-MIT throughout — the vendored core keeps the permissive license it arrived
-under, and everything built on top of it in this repo is MIT as well.
+Open sypi in a project and describe the result you want. It will show proposed
+tool calls for approval when needed. Use profiles to switch between contexts,
+and use the health check when a provider, extension, or local dependency needs
+attention.
 
-That is one license but two grants, under different copyright holders, and
-[`LICENSE`](https://github.com/jardo5/sypi/blob/dev/LICENSE) carries both
-notices separately. Reuse anything here on the usual MIT terms; keep both
-notices with it.
+Need a deeper reference? Browse the navigation for security, themes, skills,
+MCP servers, subagents, and extension authoring.
