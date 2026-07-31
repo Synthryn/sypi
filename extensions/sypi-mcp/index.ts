@@ -25,6 +25,7 @@ import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts
 import type {
   HttpTransportConfig,
   McpClientOptions,
+  McpPromptDefinition,
   McpToolCallResult,
   McpToolDefinition,
   McpTransport,
@@ -38,6 +39,7 @@ export interface McpDeps {
   /** Open a streamable-http transport; defaults to `createHttpTransport`. */
   spawnHttp?: (config: HttpTransportConfig) => McpTransport;
   timeoutMs?: number;
+  startupGateMs?: number;
 }
 
 /** A spawnable stdio server (`command` + `args`). */
@@ -61,6 +63,14 @@ interface Connection {
   server: string;
   /** The server's `tools/list` result, held here for op:list/op:schema/op:call. */
   tools: McpToolDefinition[];
+  prompts: McpPromptDefinition[];
+  resources: Array<{ uri: string; name: string; description?: string; mimeType?: string }>;
+  resourceTemplates: Array<{
+    uriTemplate: string;
+    name: string;
+    description?: string;
+    mimeType?: string;
+  }>;
   client: McpClient;
   /** Transport kind of the connected server (surfaced as a `/mcp` column). */
   transport?: ServerConfig["transport"];
@@ -92,6 +102,7 @@ interface McpState {
   connections: Connection[];
   inactive: InactiveServer[];
   failed: FailedServer[];
+  deferred: string[];
 }
 
 type ToolResult = {
@@ -230,12 +241,21 @@ function warnOnOutputDrift(
 
 /** `op:call` arguments ride as a free-form object; the server validates them. */
 const MCP_PARAMETERS = Type.Object({
-  op: Type.Union([Type.Literal("list"), Type.Literal("schema"), Type.Literal("call")], {
-    description:
-      "list: every connected server's tools · schema: one tool's description + input schema · " +
-      "call: invoke one tool",
-  }),
-  server: Type.Optional(Type.String({ description: "server name (op:schema, op:call)" })),
+  op: Type.Union(
+    [
+      Type.Literal("list"),
+      Type.Literal("schema"),
+      Type.Literal("call"),
+      Type.Literal("resources"),
+      Type.Literal("read"),
+    ],
+    {
+      description: "list tools; schema/call tool; resources list; read resource",
+    },
+  ),
+  server: Type.Optional(
+    Type.String({ description: "server name (op:schema, op:call, op:resources, op:read)" }),
+  ),
   tool: Type.Optional(
     Type.String({ description: "tool name on that server (op:schema, op:call)" }),
   ),
@@ -248,13 +268,15 @@ const MCP_PARAMETERS = Type.Object({
       },
     ),
   ),
+  uri: Type.Optional(Type.String({ description: "resource URI (op:read)" })),
 });
 
 interface McpOpParams {
-  op: "list" | "schema" | "call";
+  op: "list" | "schema" | "call" | "resources" | "read";
   server?: string;
   tool?: string;
   params?: object;
+  uri?: string;
 }
 
 function ok(text: string): ToolResult {
@@ -281,9 +303,14 @@ function runList(state: McpState): ToolResult {
   for (const server of state.failed.toSorted((a, b) => a.server.localeCompare(b.server))) {
     lines.push(`${server.server}: unavailable — ${server.error}`);
   }
+  for (const server of state.deferred.toSorted()) lines.push(`${server}: deferred — connecting`);
   if (lines.length === 0) return ok("no mcp servers connected");
-  lines.push("", "fetch op:schema (server + tool) before a tool's first op:call");
+  lines.push("", "fetch op:schema before a tool's first op:call; op:resources lists MCP resources");
   return ok(lines.join("\n"));
+}
+
+function findConnection(state: McpState, serverName: string): Connection | undefined {
+  return state.connections.find((connection) => connection.server === serverName);
 }
 
 type FoundTool =
@@ -315,6 +342,37 @@ async function runOp(
 ): Promise<ToolResult> {
   if (params.op === "list") return runList(state);
   const serverName = params.server ?? "";
+  if (params.op === "resources") {
+    if (serverName === "")
+      return fail("mcp: op:resources requires server - op:list shows connected servers");
+    const connection = findConnection(state, serverName);
+    if (connection === undefined)
+      return fail(`mcp: unknown server "${serverName}" - op:list shows connected servers`);
+    return ok(
+      JSON.stringify(
+        {
+          server: serverName,
+          resources: connection.resources,
+          resourceTemplates: connection.resourceTemplates,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+  if (params.op === "read") {
+    if (serverName === "" || params.uri === undefined || params.uri === "") {
+      return fail("mcp: op:read requires server and uri - op:resources shows resource URIs");
+    }
+    const connection = findConnection(state, serverName);
+    if (connection === undefined)
+      return fail(`mcp: unknown server "${serverName}" - op:list shows connected servers`);
+    try {
+      return ok(JSON.stringify(await connection.client.readResource(params.uri), null, 2));
+    } catch (error) {
+      return fail(`mcp ${serverName} resource read failed: ${describeError(error)}`);
+    }
+  }
   const toolName = params.tool ?? "";
   if (serverName === "" || toolName === "") {
     return fail(`mcp: op:${params.op} requires server and tool - op:list shows them`);
@@ -349,6 +407,84 @@ async function runOp(
   }
 }
 
+function promptCommandName(server: string, prompt: string): string {
+  return `mcp:${server}:${prompt}`;
+}
+
+function promptArguments(
+  definition: McpPromptDefinition,
+  raw: string,
+): Record<string, string> | undefined {
+  const values = raw.trim() === "" ? [] : raw.trim().split(/\s+/);
+  const required = definition.arguments.filter((argument) => argument.required).length;
+  if (values.length < required || values.length > definition.arguments.length) return undefined;
+  return Object.fromEntries(
+    definition.arguments
+      .slice(0, values.length)
+      .map((argument, index) => [argument.name, values[index] ?? ""]),
+  );
+}
+
+function promptText(result: Awaited<ReturnType<McpClient["getPrompt"]>>): string {
+  const text = result.messages.flatMap((message) => {
+    if (!isRecord(message.content) || typeof message.content["text"] !== "string") return [];
+    return [`${message.role}: ${message.content["text"]}`];
+  });
+  return text.join("\n\n");
+}
+
+function registerPromptCommands(
+  pi: ExtensionAPI,
+  state: McpState,
+  registered: Set<string>,
+  server: string,
+  prompts: readonly McpPromptDefinition[],
+): void {
+  for (const prompt of prompts) {
+    const name = promptCommandName(server, prompt.name);
+    if (registered.has(name)) continue;
+    registered.add(name);
+    pi.registerCommand(name, {
+      description: prompt.description ?? `MCP prompt from ${server}`,
+      handler: async (raw, ctx): Promise<void> => {
+        const connection = findConnection(state, server);
+        const current = connection?.prompts.find((entry) => entry.name === prompt.name);
+        if (connection === undefined || current === undefined) {
+          ctx.ui.notify(
+            `mcp: prompt ${server}/${prompt.name} unavailable - reconnect server`,
+            "warning",
+          );
+          return;
+        }
+        const args = promptArguments(current, raw);
+        if (args === undefined) {
+          const hint = current.arguments
+            .map((argument) => (argument.required ? `<${argument.name}>` : `[${argument.name}]`))
+            .join(" ");
+          ctx.ui.notify(
+            `mcp: prompt ${server}/${prompt.name} expects ${hint || "no arguments"}`,
+            "warning",
+          );
+          return;
+        }
+        try {
+          const text = promptText(await connection.client.getPrompt(current.name, args));
+          if (text === "") {
+            ctx.ui.notify(`mcp: prompt ${server}/${prompt.name} returned no text`, "warning");
+            return;
+          }
+          pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
+        } catch (error) {
+          ctx.ui.notify(
+            `mcp: prompt ${server}/${prompt.name} failed: ${describeError(error)}`,
+            "warning",
+          );
+        }
+      },
+    });
+  }
+}
+
 /**
  * Register the single model-facing `mcp` tool. Its definition is constant size
  * no matter how many servers or tools are connected — per-tool schemas ride in
@@ -361,10 +497,7 @@ function registerMcpTool(pi: ExtensionAPI, state: McpState): void {
     name: "mcp",
     label: "MCP",
     description:
-      "Tools from external MCP servers, loaded on demand. op:list surveys every connected " +
-      "server's tools; op:schema (server+tool) returns one tool's description and input JSON " +
-      "schema; op:call (server+tool+params) invokes it. Fetch a tool's schema before its " +
-      "first call.",
+      "External MCP tools and resources. op:list, schema, call, resources, read. Fetch schema before call.",
     parameters: MCP_PARAMETERS,
     ...toolCardRenderers(
       "mcp",
@@ -402,6 +535,7 @@ async function connectOneServer(
   deps: McpDeps,
   state: McpState,
   server: ServerConfig,
+  onPrompts: (server: string, prompts: readonly McpPromptDefinition[]) => void,
 ): Promise<void> {
   try {
     const clientOptions: McpClientOptions = {};
@@ -409,16 +543,27 @@ async function connectOneServer(
     const client = new McpClient(openTransport(deps, server), clientOptions);
     await client.initialize();
     const tools = await client.listTools();
+    const [prompts, resources, resourceTemplates] = await Promise.all([
+      client.supportsPrompts ? client.listPrompts() : Promise.resolve([]),
+      client.supportsResources ? client.listResources() : Promise.resolve([]),
+      client.supportsResources ? client.listResourceTemplates() : Promise.resolve([]),
+    ]);
     state.connections.push({
       server: server.name,
       tools,
+      prompts,
+      resources,
+      resourceTemplates,
       client,
       transport: server.transport,
     });
+    onPrompts(server.name, prompts);
   } catch (error) {
     const message = describeError(error);
     state.failed.push({ server: server.name, error: message, transport: server.transport });
     ctx.ui.notify(`mcp: server "${server.name}" unavailable — ${message}`, "warning");
+  } finally {
+    state.deferred = state.deferred.filter((name) => name !== server.name);
   }
 }
 
@@ -427,14 +572,26 @@ async function connectServers(
   deps: McpDeps,
   state: McpState,
   ensureTool: () => void,
+  onPrompts: (server: string, prompts: readonly McpPromptDefinition[]) => void,
 ): Promise<void> {
   const activeName = activeProfile(ctx.cwd);
   const { active, inactive } = classifyServers(readProfile(activeName), activeName);
   state.profileName = activeName;
   state.inactive = inactive;
   if (active.length > 0) ensureTool();
-  for (const server of active) {
-    await connectOneServer(ctx, deps, state, server);
+  const pending = active.map((server) => connectOneServer(ctx, deps, state, server, onPrompts));
+  const finished = Promise.all(pending).then(() => true);
+  const gate = new Promise<false>((resolve) =>
+    setTimeout(() => resolve(false), deps.startupGateMs ?? 250),
+  );
+  if (!(await Promise.race([finished, gate]))) {
+    state.deferred = active
+      .filter(
+        (server) =>
+          !state.connections.some((connection) => connection.server === server.name) &&
+          !state.failed.some((failed) => failed.server === server.name),
+      )
+      .map((server) => server.name);
   }
 }
 
@@ -448,6 +605,7 @@ async function reconnectOne(
   deps: McpDeps,
   state: McpState,
   ensureTool: () => void,
+  onPrompts: (server: string, prompts: readonly McpPromptDefinition[]) => void,
   name: string,
 ): Promise<void> {
   const existing = state.connections.find((conn) => conn.server === name);
@@ -465,7 +623,7 @@ async function reconnectOne(
     return;
   }
   ensureTool();
-  await connectOneServer(ctx, deps, state, classified.config);
+  await connectOneServer(ctx, deps, state, classified.config, onPrompts);
 }
 
 /** One-line explanation of why a configured server is inactive. */
@@ -609,6 +767,7 @@ async function runAddFlow(
   deps: McpDeps,
   state: McpState,
   ensureTool: () => void,
+  onPrompts: (server: string, prompts: readonly McpPromptDefinition[]) => void,
 ): Promise<boolean> {
   const existing = new Set(Object.keys(readProfile(activeProfile(ctx.cwd))?.mcp ?? {}));
   const nameStep: FormStep = {
@@ -671,7 +830,7 @@ async function runAddFlow(
       ? { url: (second.values["url"] ?? "").trim() }
       : stdioConfig(second.values["command"] ?? "");
   addServerToProfile(ctx.cwd, name, config);
-  await reconnectOne(ctx, deps, state, ensureTool, name);
+  await reconnectOne(ctx, deps, state, ensureTool, onPrompts, name);
   ctx.ui.notify(`mcp: added ${name}`, "info");
   return true;
 }
@@ -705,7 +864,13 @@ async function runRemoveFlow(ctx: ExtensionContext, state: McpState, name: strin
  * exposes `/mcp`, and closes clients on shutdown.
  */
 export function activate(pi: ExtensionAPI, deps: McpDeps): void {
-  const state: McpState = { profileName: "", connections: [], inactive: [], failed: [] };
+  const state: McpState = {
+    profileName: "",
+    connections: [],
+    inactive: [],
+    failed: [],
+    deferred: [],
+  };
   let started = false;
   // Registered on demand (first spawnable server), at most once — Pi exposes
   // no unregister seam, and the tool reads `state` live, so it stays correct
@@ -716,11 +881,15 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     toolRegistered = true;
     registerMcpTool(pi, state);
   };
+  const registeredPromptCommands = new Set<string>();
+  const onPrompts = (server: string, prompts: readonly McpPromptDefinition[]): void => {
+    registerPromptCommands(pi, state, registeredPromptCommands, server, prompts);
+  };
 
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     if (started) return;
     started = true;
-    await connectServers(ctx, deps, state, ensureTool);
+    await connectServers(ctx, deps, state, ensureTool, onPrompts);
   });
 
   // `/mcp` is a board: one row per configured server (active/inactive/failed).
@@ -739,7 +908,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           // Empty state is never a dead-end board — go straight to the add flow.
           const profileName = state.profileName || activeProfile(ctx.cwd);
           ctx.ui.notify(`mcp: no servers in profile "${profileName}" — adding one`, "info");
-          if (!(await runAddFlow(ctx, deps, state, ensureTool))) return;
+          if (!(await runAddFlow(ctx, deps, state, ensureTool, onPrompts))) return;
           continue;
         }
         // A centered floating overlay wide enough for the `name · transport ·
@@ -763,14 +932,14 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
         );
         if (action === undefined) return;
         if (action.kind === "add") {
-          await runAddFlow(ctx, deps, state, ensureTool);
+          await runAddFlow(ctx, deps, state, ensureTool, onPrompts);
           continue;
         }
         if (action.kind === "remove") {
           await runRemoveFlow(ctx, state, action.name);
           continue;
         }
-        await reconnectOne(ctx, deps, state, ensureTool, action.name);
+        await reconnectOne(ctx, deps, state, ensureTool, onPrompts, action.name);
       }
     },
   });
@@ -780,6 +949,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     state.connections = [];
     state.inactive = [];
     state.failed = [];
+    state.deferred = [];
     state.profileName = "";
     started = false;
   });

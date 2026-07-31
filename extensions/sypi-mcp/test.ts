@@ -31,7 +31,7 @@ function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
       id,
       result: {
         protocolVersion: "2024-11-05",
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, prompts: {}, resources: {} },
         serverInfo: { name: "stub", version: "1.0.0" },
       },
     };
@@ -53,6 +53,51 @@ function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
           },
         ],
       },
+    };
+  }
+  if (message.method === "prompts/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        prompts: [
+          {
+            name: "review",
+            description: "reviews code",
+            arguments: [{ name: "path", required: true }],
+          },
+        ],
+      },
+    };
+  }
+  if (message.method === "prompts/get") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        messages: [{ role: "user", content: { type: "text", text: "review src/app.ts" } }],
+      },
+    };
+  }
+  if (message.method === "resources/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: { resources: [{ uri: "file:///guide", name: "guide", mimeType: "text/plain" }] },
+    };
+  }
+  if (message.method === "resources/templates/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: { resourceTemplates: [{ uriTemplate: "file:///{name}", name: "named file" }] },
+    };
+  }
+  if (message.method === "resources/read") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: { contents: [{ uri: "file:///guide", mimeType: "text/plain", text: "guide text" }] },
     };
   }
   if (message.method === "tools/call") {
@@ -123,6 +168,10 @@ async function startSession(h: Harness): Promise<void> {
 
 function failingSpawn(): never {
   throw new Error("spawn nope ENOENT");
+}
+
+function silentServer(): McpTransport {
+  return { send(): void {}, onData(): void {}, onClose(): void {}, close(): void {} };
 }
 
 describe("sypi-mcp rpc codec", () => {
@@ -356,6 +405,40 @@ describe("sypi-mcp extension", () => {
     const text = result.content[0]?.text ?? "";
     expect(text).toContain("stub (1 tool(s)):");
     expect(text).toContain("echo — echoes text back");
+  });
+
+  it("defers a slow server behind startup gate", async () => {
+    writeProfile({ name: "personal", mcp: { slow: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: silentServer, timeoutMs: 1000, startupGateMs: 0 });
+    await startSession(h);
+
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain("slow: deferred — connecting");
+    await h.emit("session_shutdown", { type: "session_shutdown" });
+  });
+
+  it("registers MCP prompts as slash commands without adding model tools", async () => {
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
+    expect(h.commands.has("mcp:stub:review")).toBe(true);
+    await h.runCommand("mcp:stub:review", "src/app.ts");
+    expect(h.sentMessages.at(-1)?.content).toBe("user: review src/app.ts");
+  });
+
+  it("lists and reads MCP resources through existing mcp tool ops", async () => {
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const listed = await h.callTool("mcp", { op: "resources", server: "stub" });
+    expect(listed.content[0]?.text).toContain("file:///guide");
+    expect(listed.content[0]?.text).toContain("file:///{name}");
+    const read = await h.callTool("mcp", { op: "read", server: "stub", uri: "file:///guide" });
+    expect(read.content[0]?.text).toContain("guide text");
   });
 
   it("surfaces nothing when the server is disabled in the profile", async () => {
@@ -705,10 +788,18 @@ describe("sypi-mcp buildServerRows", () => {
     const state = {
       profileName: "personal",
       connections: [
-        { server: "zeta", tools: [{ name: "a" }, { name: "b" }, { name: "c" }], client },
+        {
+          server: "zeta",
+          tools: [{ name: "a" }, { name: "b" }, { name: "c" }],
+          prompts: [],
+          resources: [],
+          resourceTemplates: [],
+          client,
+        },
       ],
       inactive: [{ name: "alpha", reason: { kind: "disabled" as const } }],
       failed: [{ server: "middle", error: "boom: connection refused" }],
+      deferred: [],
     };
     const rows = buildServerRows(state);
     expect(rows.map((r) => r.name)).toEqual(["alpha", "middle", "zeta"]);

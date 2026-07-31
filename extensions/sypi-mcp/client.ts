@@ -65,6 +65,38 @@ export interface McpToolCallResult {
   structuredContent?: unknown;
 }
 
+/** A prompt advertised by an MCP server. */
+export interface McpPromptDefinition {
+  name: string;
+  description?: string;
+  arguments: Array<{ name: string; description?: string; required: boolean }>;
+}
+
+/** A resource advertised by an MCP server. */
+export interface McpResourceDefinition {
+  uri: string;
+  name: string;
+  description?: string;
+  mimeType?: string;
+}
+
+/** A resource-template advertised by an MCP server. */
+export interface McpResourceTemplateDefinition {
+  uriTemplate: string;
+  name: string;
+  description?: string;
+  mimeType?: string;
+}
+
+export interface McpPromptResult {
+  description?: string;
+  messages: Array<{ role: string; content: unknown }>;
+}
+
+export interface McpResourceReadResult {
+  contents: unknown[];
+}
+
 /** Error carrying a JSON-RPC error code from an MCP server. */
 export class McpError extends Error {
   readonly code: number;
@@ -107,6 +139,93 @@ function extractTools(result: unknown): McpToolDefinition[] {
   return tools;
 }
 
+function extractPrompts(result: unknown): McpPromptDefinition[] {
+  if (!isRecord(result) || !Array.isArray(result["prompts"])) return [];
+  const prompts: McpPromptDefinition[] = [];
+  for (const entry of result["prompts"]) {
+    if (!isRecord(entry) || typeof entry["name"] !== "string" || entry["name"] === "") continue;
+    const args: McpPromptDefinition["arguments"] = [];
+    if (Array.isArray(entry["arguments"])) {
+      for (const argument of entry["arguments"]) {
+        if (!isRecord(argument) || typeof argument["name"] !== "string" || argument["name"] === "")
+          continue;
+        args.push({
+          name: argument["name"],
+          ...(typeof argument["description"] === "string"
+            ? { description: argument["description"] }
+            : {}),
+          required: argument["required"] === true,
+        });
+      }
+    }
+    prompts.push({
+      name: entry["name"],
+      ...(typeof entry["description"] === "string" ? { description: entry["description"] } : {}),
+      arguments: args,
+    });
+  }
+  return prompts;
+}
+
+function extractResources(result: unknown): McpResourceDefinition[] {
+  if (!isRecord(result) || !Array.isArray(result["resources"])) return [];
+  const resources: McpResourceDefinition[] = [];
+  for (const entry of result["resources"]) {
+    if (!isRecord(entry) || typeof entry["uri"] !== "string" || typeof entry["name"] !== "string")
+      continue;
+    resources.push({
+      uri: entry["uri"],
+      name: entry["name"],
+      ...(typeof entry["description"] === "string" ? { description: entry["description"] } : {}),
+      ...(typeof entry["mimeType"] === "string" ? { mimeType: entry["mimeType"] } : {}),
+    });
+  }
+  return resources;
+}
+
+function extractResourceTemplates(result: unknown): McpResourceTemplateDefinition[] {
+  if (!isRecord(result) || !Array.isArray(result["resourceTemplates"])) return [];
+  const templates: McpResourceTemplateDefinition[] = [];
+  for (const entry of result["resourceTemplates"]) {
+    if (
+      !isRecord(entry) ||
+      typeof entry["uriTemplate"] !== "string" ||
+      typeof entry["name"] !== "string"
+    )
+      continue;
+    templates.push({
+      uriTemplate: entry["uriTemplate"],
+      name: entry["name"],
+      ...(typeof entry["description"] === "string" ? { description: entry["description"] } : {}),
+      ...(typeof entry["mimeType"] === "string" ? { mimeType: entry["mimeType"] } : {}),
+    });
+  }
+  return templates;
+}
+
+function extractPrompt(result: unknown): McpPromptResult {
+  if (!isRecord(result) || !Array.isArray(result["messages"])) return { messages: [] };
+  const messages: McpPromptResult["messages"] = [];
+  for (const message of result["messages"]) {
+    if (
+      !isRecord(message) ||
+      typeof message["role"] !== "string" ||
+      message["content"] === undefined
+    )
+      continue;
+    messages.push({ role: message["role"], content: message["content"] });
+  }
+  return {
+    ...(typeof result["description"] === "string" ? { description: result["description"] } : {}),
+    messages,
+  };
+}
+
+function extractResourceRead(result: unknown): McpResourceReadResult {
+  if (!isRecord(result) || !Array.isArray(result["contents"])) return { contents: [] };
+  return { contents: result["contents"] };
+}
+
 function extractCallResult(result: unknown): McpToolCallResult {
   const blocks: McpContentBlock[] = [];
   let isError = false;
@@ -136,6 +255,7 @@ export class McpClient {
   private readonly timeoutMs: number;
   private nextId = 1;
   private closed = false;
+  private serverCapabilities: Record<string, unknown> = {};
 
   constructor(transport: McpTransport, options?: McpClientOptions) {
     this.transport = transport;
@@ -165,11 +285,56 @@ export class McpClient {
         `MCP server selected unsupported protocol version ${selected} (client supports "${PROTOCOL_VERSION}")`,
       );
     }
+    this.serverCapabilities =
+      isRecord(result) && isRecord(result["capabilities"]) ? result["capabilities"] : {};
     this.notify("notifications/initialized", {});
+  }
+
+  get supportsPrompts(): boolean {
+    return isRecord(this.serverCapabilities["prompts"]);
+  }
+
+  get supportsResources(): boolean {
+    return isRecord(this.serverCapabilities["resources"]);
   }
 
   async listTools(): Promise<McpToolDefinition[]> {
     return extractTools(await this.request("tools/list", {}));
+  }
+
+  async listPrompts(): Promise<McpPromptDefinition[]> {
+    try {
+      return extractPrompts(await this.request("prompts/list", {}));
+    } catch (error) {
+      if (error instanceof McpError && error.code === -32601) return [];
+      throw error;
+    }
+  }
+
+  async getPrompt(name: string, args: Record<string, string>): Promise<McpPromptResult> {
+    return extractPrompt(await this.request("prompts/get", { name, arguments: args }));
+  }
+
+  async listResources(): Promise<McpResourceDefinition[]> {
+    try {
+      return extractResources(await this.request("resources/list", {}));
+    } catch (error) {
+      if (error instanceof McpError && error.code === -32601) return [];
+      throw error;
+    }
+  }
+
+  async listResourceTemplates(): Promise<McpResourceTemplateDefinition[]> {
+    try {
+      return extractResourceTemplates(await this.request("resources/templates/list", {}));
+    } catch (error) {
+      if (error instanceof McpError && error.code === -32601) return [];
+      throw error;
+    }
+  }
+
+  async readResource(uri: string): Promise<McpResourceReadResult> {
+    return extractResourceRead(await this.request("resources/read", { uri }));
   }
 
   async callTool(name: string, args: unknown): Promise<McpToolCallResult> {
