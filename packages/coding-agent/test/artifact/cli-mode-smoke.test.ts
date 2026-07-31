@@ -1,0 +1,248 @@
+/**
+ * Release artifacts must keep every public CLI route usable without ambient
+ * provider credentials. A local mock is the only model boundary in this test.
+ */
+import { spawn, spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
+import { mockModels, seedAgentDir, type AgentEnv } from "../../../../test/bench/harness/fixtures.ts";
+import { startMockModel, type MockModel } from "../../../../test/bench/harness/mock-model.ts";
+
+const HERE = new URL(".", import.meta.url);
+const PACKAGE_ROOT = fileURLToPath(new URL("../..", HERE));
+const REPOSITORY_NODE_MODULES = join(PACKAGE_ROOT, "..", "..", "node_modules");
+const HOST_BINARY = join(
+	PACKAGE_ROOT,
+	"dist",
+	`sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
+);
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const RELEASE_SMOKE = process.env.SYPI_RELEASE_SMOKE === "1";
+
+interface Artifact {
+	readonly name: "packed npm" | "compiled binary";
+	readonly command: string;
+	readonly prefix: readonly string[];
+	cleanup(): void;
+}
+
+interface Run {
+	readonly code: number | null;
+	readonly stdout: string;
+	readonly stderr: string;
+}
+
+function packNpmArtifact(): Artifact {
+	const root = mkdtempSync(join(tmpdir(), "sypi-cli-modes-npm-"));
+	const npmCache = join(root, "npm-cache");
+	try {
+		const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", root], {
+			cwd: PACKAGE_ROOT,
+			encoding: "utf8",
+			env: { ...process.env, npm_config_cache: npmCache },
+			timeout: 60_000,
+		});
+		if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
+		const report: unknown = JSON.parse(packed.stdout);
+		if (!Array.isArray(report) || report.length !== 1) throw new Error("npm pack did not report one artifact");
+		const entry = report[0];
+		if (
+			typeof entry !== "object" ||
+			entry === null ||
+			!("filename" in entry) ||
+			typeof entry.filename !== "string"
+		) {
+			throw new Error("npm pack reported an invalid artifact");
+		}
+		const unpacked = join(root, "unpacked");
+		mkdirSync(unpacked);
+		const extracted = spawnSync("tar", ["-xzf", join(root, entry.filename), "-C", unpacked], {
+			encoding: "utf8",
+			timeout: 60_000,
+		});
+		if (extracted.status !== 0) throw new Error(`npm archive extraction failed: ${extracted.stderr.trim()}`);
+		symlinkSync(
+			REPOSITORY_NODE_MODULES,
+			join(unpacked, "node_modules"),
+			process.platform === "win32" ? "junction" : "dir",
+		);
+		const cli = join(unpacked, "package", "dist", "cli.js");
+		if (!existsSync(cli)) throw new Error("packed npm artifact is missing its CLI");
+		return { name: "packed npm", command: process.execPath, prefix: [cli], cleanup: () => rmSync(root, { recursive: true, force: true }) };
+	} catch (error: unknown) {
+		rmSync(root, { recursive: true, force: true });
+		throw error;
+	}
+}
+
+function binaryArtifact(): Artifact | undefined {
+	if (!existsSync(HOST_BINARY)) return undefined;
+	return { name: "compiled binary", command: HOST_BINARY, prefix: [], cleanup: () => undefined };
+}
+
+function noCredentialEnvironment(agentDir?: string): Record<string, string> {
+	const path = process.env.PATH;
+	if (path === undefined) throw new Error("PATH is required for artifact smoke tests");
+	const env: Record<string, string> = {
+		LANG: "C.UTF-8",
+		LC_ALL: "C.UTF-8",
+		PATH: path,
+		SYPI_OFFLINE: "1",
+		TERM: "xterm-256color",
+	};
+	if (agentDir !== undefined) env.SYPI_CODING_AGENT_DIR = agentDir;
+	return env;
+}
+
+function run(artifact: Artifact, args: readonly string[], cwd: string, agentDir?: string): Promise<Run> {
+	const child = spawn(artifact.command, [...artifact.prefix, ...args], {
+		cwd,
+		env: noCredentialEnvironment(agentDir),
+	});
+	let stdout = "";
+	let stderr = "";
+	child.stdout.setEncoding("utf8");
+	child.stderr.setEncoding("utf8");
+	child.stdout.on("data", (chunk: string) => (stdout += chunk));
+	child.stderr.on("data", (chunk: string) => (stderr += chunk));
+	child.stdin.end();
+	return new Promise((resolve, reject) => {
+		child.on("error", reject);
+		child.on("close", (code) => resolve({ code, stdout, stderr }));
+	});
+}
+
+function writeSession(sessionDir: string, cwd: string): string {
+	mkdirSync(sessionDir, { recursive: true });
+	const path = join(sessionDir, "source-session.jsonl");
+	writeFileSync(
+		path,
+		`${JSON.stringify({ type: "session", version: 3, id: "source-session", timestamp: "2026-01-01T00:00:00.000Z", cwd })}\n`,
+		"utf8",
+	);
+	return path;
+}
+
+function sessionFileExists(sessionDir: string, id: string): boolean {
+	if (!existsSync(sessionDir)) return false;
+	for (const name of readdirSync(sessionDir)) {
+		if (!name.endsWith(".jsonl")) continue;
+		const firstLine = readFileSync(join(sessionDir, name), "utf8").split("\n", 1)[0];
+		if (firstLine.includes(`\"id\":\"${id}\"`)) return true;
+	}
+	return false;
+}
+
+async function interactiveResume(artifact: Artifact, env: AgentEnv, sessionDir: string): Promise<void> {
+	const terminal = await TerminalSession.start({
+		command: artifact.command,
+		args: [...artifact.prefix, "--resume", "--session-dir", sessionDir, "--model", "mock/mock-model"],
+		cwd: env.projectDir,
+		env: noCredentialEnvironment(env.agentDir),
+		spawnTimeoutMs: 25_000,
+	});
+	try {
+		await terminal.waitForText("source-session", { timeoutMs: 25_000 });
+		terminal.press("enter");
+		await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
+		expect(terminal.hasExited).toBe(false);
+	} finally {
+		await terminal.dispose();
+	}
+}
+
+let mock: MockModel;
+let packed: Artifact;
+let binary: Artifact | undefined;
+
+beforeAll(async () => {
+	mock = await startMockModel(() => ({ text: "artifact-mode-ok", stopReason: "end_turn" }));
+	packed = packNpmArtifact();
+	binary = binaryArtifact();
+});
+
+afterAll(async () => {
+	packed?.cleanup();
+	await mock.close();
+});
+
+describe("packed and compiled CLI modes", () => {
+	it("requires host binary during release artifact smoke", () => {
+		if (RELEASE_SMOKE) expect(binary).toBeDefined();
+	});
+
+	it("keeps help, print, JSON, resume, and fork credentialless", async () => {
+		const artifacts = [packed, ...(binary === undefined ? [] : [binary])];
+		for (const artifact of artifacts) {
+			const help = await run(artifact, ["--help"], PACKAGE_ROOT);
+			expect(help.code, `${artifact.name} help stderr: ${help.stderr}`).toBe(0);
+			expect(help.stdout).toContain("Usage:\n  sypi [options]");
+
+			const env = seedAgentDir({
+				extensions: [],
+				models: mockModels(mock.url),
+				profile: { name: "personal", model: "mock/mock-model" },
+			});
+			const sessionDir = join(env.agentDir, "artifact-sessions");
+			try {
+				const text = await run(
+					artifact,
+					["--print", "--no-session", "--model", "mock/mock-model", "print proof"],
+					env.projectDir,
+					env.agentDir,
+				);
+				expect(text.code, `${artifact.name} print stderr: ${text.stderr}`).toBe(0);
+				expect(text.stdout).toContain("artifact-mode-ok");
+
+				const json = await run(
+					artifact,
+					["--mode", "json", "--no-session", "--model", "mock/mock-model", "json proof"],
+					env.projectDir,
+					env.agentDir,
+				);
+				expect(json.code, `${artifact.name} JSON stderr: ${json.stderr}`).toBe(0);
+				expect(json.stdout).toContain('"type":"message_end"');
+				expect(json.stdout).toContain("artifact-mode-ok");
+
+				const source = writeSession(sessionDir, env.projectDir);
+				const fork = await run(
+					artifact,
+					[
+						"--fork",
+						source,
+						"--session-dir",
+						sessionDir,
+						"--session-id",
+						"forked-session",
+						"--print",
+						"--model",
+						"mock/mock-model",
+						"fork proof",
+					],
+					env.projectDir,
+					env.agentDir,
+				);
+				expect(fork.code, `${artifact.name} fork stderr: ${fork.stderr}`).toBe(0);
+				expect(fork.stdout).toContain("artifact-mode-ok");
+				expect(sessionFileExists(sessionDir, "forked-session")).toBe(true);
+
+				await interactiveResume(artifact, env, sessionDir);
+			} finally {
+				env.cleanup();
+			}
+		}
+	});
+});
