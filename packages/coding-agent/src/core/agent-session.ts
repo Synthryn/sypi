@@ -648,12 +648,21 @@ export class AgentSession {
 					condenseWebToolResult(input.toolName, condensationText, limits) ??
 					condenseOversizedToolResult(input.toolName, condensationText);
 		let condensationChanged = false;
+		let condensationSpillPath: string | undefined;
 		const policyContent: readonly (TextContent | ImageContent)[] = (() => {
 			if (condensation === undefined || condensationText === undefined) return input.content;
 			condensationChanged = true;
 			let text = condensation.text;
 			if (condensation.lossy) {
-				text = `${text}\n${toolResultTruncationNote(condensationText, text, condensation.notes)}`;
+				if (Buffer.byteLength(condensationText, "utf8") > limits.hardResultBytes) {
+					condensationSpillPath = this._toolResultStateStore.write(condensationText);
+				}
+				text = `${text}\n${toolResultTruncationNote(
+					condensationText,
+					text,
+					condensation.notes,
+					condensationSpillPath,
+				)}`;
 			}
 			return input.content
 				.filter((item) => item.type !== "text" || item === textParts[0])

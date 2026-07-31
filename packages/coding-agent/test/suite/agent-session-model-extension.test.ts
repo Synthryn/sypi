@@ -326,6 +326,35 @@ describe("AgentSession model and extension characterization", () => {
 		]);
 	});
 
+	it("spills the original before a generic final condensation", async () => {
+		const huge = "x".repeat(200_000);
+		const echoTool: AgentTool = {
+			name: "echo",
+			label: "Echo",
+			description: "Echo text back",
+			parameters: Type.Object({ text: Type.String() }),
+			execute: async () => ({ content: [{ type: "text", text: huge }], details: undefined }),
+		};
+		const harness = await createHarness({ tools: [echoTool] });
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("echo", { text: "hello" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("hi");
+
+		const result = harness.session.messages.find((message) => message.role === "toolResult");
+		const text =
+			result?.role === "toolResult"
+				? result.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text
+				: undefined;
+		expect(text).toContain("full output:");
+		const spillDir = join(harness.tempDir, "toolresult");
+		const [spillName] = readdirSync(spillDir);
+		expect(readFileSync(join(spillDir, spillName ?? ""), "utf8")).toBe(huge);
+	});
+
 	it("normalizes tool results without an installed extension", async () => {
 		const escape = String.fromCharCode(0x1b);
 		const echoTool: AgentTool = {
