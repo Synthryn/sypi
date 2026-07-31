@@ -26,6 +26,7 @@ import {
 import { agentDir } from "../../core/paths.ts";
 import { profilePath } from "../../core/profile.ts";
 import { resetExtConfigWarnings } from "../../core/profile.ts";
+import { discoverProviderModels } from "../../core/provider-discovery.ts";
 import { createHarness } from "../harness.ts";
 
 function reader(
@@ -44,6 +45,67 @@ const bundled: CatalogEntry[] = [{ provider: "anthropic", id: "claude-shipped" }
 const indexed: CatalogEntry[] = [{ provider: "anthropic", id: "claude-fresh" }];
 const publicIndexed: CatalogEntry[] = [{ provider: "anthropic", id: "claude-newest" }];
 const custom: CatalogEntry[] = [{ provider: "local", id: "mine" }];
+
+describe("provider discovery", () => {
+  beforeEach(() => {
+    createHarness();
+  });
+
+  it("reads authenticated OpenAI-compatible model lists", async () => {
+    const calls: Array<{ url: string; authorization: string | null }> = [];
+    const entries = await discoverProviderModels({
+      provider: "local",
+      baseUrl: "https://provider.test/v1/",
+      apiKey: "secret",
+      fetch: async (input, init) => {
+        calls.push({
+          url: String(input),
+          authorization: new Headers(init?.headers).get("authorization"),
+        });
+        return new Response(JSON.stringify({ data: [{ id: "new" }, { id: 7 }] }), { status: 200 });
+      },
+    });
+    expect(entries).toEqual([{ provider: "local", id: "new" }]);
+    expect(calls).toEqual([
+      { url: "https://provider.test/v1/models", authorization: "Bearer secret" },
+    ]);
+  });
+
+  it("skips unauthenticated providers without a request", async () => {
+    let requested = false;
+    await expect(
+      discoverProviderModels({
+        provider: "local",
+        baseUrl: "https://provider.test/v1",
+        fetch: async () => {
+          requested = true;
+          return new Response("{}", { status: 200 });
+        },
+      }),
+    ).resolves.toEqual([]);
+    expect(requested).toBe(false);
+  });
+
+  it("gives provider discovery precedence over remote indexes", async () => {
+    selectPrimaryIndex();
+    const result = await resolveModel("local/new", {
+      providerDiscovery: {
+        provider: "local",
+        baseUrl: "https://provider.test/v1",
+        apiKey: "secret",
+        fetch: async () => new Response(JSON.stringify({ data: [{ id: "new" }] }), { status: 200 }),
+      },
+      read: reader({ index: [{ provider: "local", id: "new" }] }),
+    });
+    expect(result).toMatchObject({ found: true, source: "provider" });
+    expect(result.consulted.map((source) => source.id)).toEqual([
+      "bundled",
+      "index",
+      "custom",
+      "provider",
+    ]);
+  });
+});
 
 describe("catalog order", () => {
   it("declares the shipped snapshot first and the user's own file last", () => {

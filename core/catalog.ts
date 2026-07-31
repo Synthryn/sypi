@@ -2,17 +2,17 @@
  * sypi-core/catalog — resolving a model reference against more than one
  * catalog, in a declared order, so a miss can say where it looked.
  *
- * Every source is read from disk, so resolution never waits on the network.
- * The shipped snapshot is the offline floor and is always consulted; the
- * published index and models.dev index are alternate sources a profile turns
- * on; the user's own definitions always win. Later sources answer over earlier
- * ones.
+ * Static sources are read from disk, so default resolution never waits on the
+ * network. Authenticated provider discovery is an explicit caller-supplied
+ * source. The shipped snapshot is the offline floor; later sources answer over
+ * earlier ones.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
+import { discoverProviderModels, type ProviderDiscoveryOptions } from "./provider-discovery.ts";
 import { agentDir } from "./paths.ts";
 import {
   readExtConfig,
@@ -21,7 +21,7 @@ import {
   type ReadExtConfigOptions,
 } from "./profile.ts";
 
-export type CatalogSourceId = "bundled" | "index" | "models-dev" | "custom";
+export type CatalogSourceId = "provider" | "bundled" | "index" | "models-dev" | "custom";
 
 export interface CatalogSourceInfo {
   readonly id: CatalogSourceId;
@@ -246,12 +246,14 @@ function readCustom(): readonly CatalogEntry[] {
 export const diskCatalogReader: CatalogReader = async (source) => {
   if (source === "bundled") return readBundled();
   if (source === "index") return readIndex();
-  return source === "models-dev" ? readModelsDevIndex() : readCustom();
+  if (source === "models-dev") return readModelsDevIndex();
+  return source === "custom" ? readCustom() : [];
 };
 
 export interface ResolveModelOptions {
   readonly cwd?: string;
   readonly read?: CatalogReader;
+  readonly providerDiscovery?: ProviderDiscoveryOptions;
 }
 
 /** Resolve a reference under the active profile's catalog setting. */
@@ -260,10 +262,15 @@ export async function resolveModel(
   options: ResolveModelOptions = {},
 ): Promise<CatalogResolution> {
   const mode = catalogMode({ block: catalogConfigBlock(options.cwd) });
-  const resolution = await resolveModelReference(
+  const providerDiscovery = options.providerDiscovery;
+  const read = options.read ?? diskCatalogReader;
+  if (providerDiscovery === undefined) {
+    return resolveModelReference(reference, activeCatalogSources(mode), read);
+  }
+  return resolveModelReference(
     reference,
-    activeCatalogSources(mode),
-    options.read ?? diskCatalogReader,
+    [...activeCatalogSources(mode), "provider"],
+    async (source) =>
+      source === "provider" ? discoverProviderModels(providerDiscovery) : read(source),
   );
-  return resolution;
 }
