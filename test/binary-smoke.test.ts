@@ -77,6 +77,16 @@ interface SessionOptions {
   readonly home?: string;
 }
 
+interface FirstRunSession {
+  readonly home: string;
+  readonly terminal: TerminalSession;
+}
+
+interface PackedNpmArtifact {
+  readonly root: string;
+  readonly cli: string;
+}
+
 function session(
   binary: string,
   env: AgentEnv,
@@ -138,6 +148,101 @@ function interactiveSession(
     env: childEnv,
     spawnTimeoutMs: 25_000,
   });
+}
+
+/** Start a compiled artifact with no state directory or override. */
+async function firstRunSession(
+  commandPath: string,
+  commandArgs: readonly string[],
+): Promise<FirstRunSession> {
+  const home = mkdtempSync(join(tmpdir(), "sypi-first-run-home-"));
+  const projectDir = join(home, "project");
+  mkdirSync(projectDir, { recursive: true });
+  const childEnv: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") childEnv[key] = value;
+  }
+  childEnv["HOME"] = home;
+  childEnv["SYPI_EXPERIMENTAL"] = "1";
+  childEnv["SYPI_OFFLINE"] = "1";
+  childEnv["TERM"] = "xterm-256color";
+  delete childEnv["SYPI_CODING_AGENT_DIR"];
+  const command = process.platform === "win32" ? commandPath : "/bin/sh";
+  const args =
+    process.platform === "win32"
+      ? commandArgs
+      : ["-c", 'exec "$@"', "sypi", commandPath, ...commandArgs];
+  try {
+    const terminal = await TerminalSession.start({
+      command,
+      args,
+      cwd: projectDir,
+      env: childEnv,
+      spawnTimeoutMs: 25_000,
+    });
+    return { home, terminal };
+  } catch (error: unknown) {
+    rmSync(home, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function packNpmArtifact(): PackedNpmArtifact {
+  const root = mkdtempSync(join(tmpdir(), "sypi-npm-artifact-"));
+  const packageDir = join(ROOT, "packages", "coding-agent");
+  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  try {
+    const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", root], {
+      cwd: packageDir,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
+    const report: unknown = JSON.parse(packed.stdout);
+    if (!Array.isArray(report) || report.length !== 1)
+      throw new Error("npm pack did not report one artifact");
+    const entry = report[0];
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      !("filename" in entry) ||
+      typeof entry.filename !== "string"
+    ) {
+      throw new Error("npm pack reported an invalid artifact");
+    }
+    const archive = join(root, entry.filename);
+    writeFileSync(join(root, "package.json"), '{"private":true}\n', "utf8");
+    const installed = spawnSync(
+      npm,
+      [
+        "install",
+        "--offline",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "--package-lock=false",
+        archive,
+      ],
+      { cwd: root, encoding: "utf8", timeout: 60_000 },
+    );
+    if (installed.status !== 0) throw new Error(`npm install failed: ${installed.stderr.trim()}`);
+    const cli = join(root, "node_modules", "@synthryn", "sypi-coding-agent", "dist", "cli.js");
+    if (!existsSync(cli)) throw new Error("packed npm artifact is missing its CLI");
+    return { root, cli };
+  } catch (error: unknown) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function waitForSettings(path: string, timeoutMs = 25_000): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    if (Date.now() > deadline)
+      throw new Error(`settings artifact not written within ${timeoutMs}ms: ${path}`);
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () => {
@@ -383,6 +488,27 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     }
   });
 
+  it.each(BINARIES)("%s completes first-run setup from a clean default state", async (binary) => {
+    const firstRun = await firstRunSession(binary, ["--no-session"]);
+    const settings = join(firstRun.home, ".sypi", "settings.json");
+    try {
+      expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
+      await firstRun.terminal.waitForText("Pick a theme.", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("Opt-in to anonymous usage data sharing?", {
+        timeoutMs: 25_000,
+      });
+      firstRun.terminal.press("enter");
+
+      const receipt = await waitForSettings(settings);
+      expect(receipt["enableAnalytics"]).toBe(false);
+      expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
+    } finally {
+      await firstRun.terminal.dispose();
+      rmSync(firstRun.home, { recursive: true, force: true });
+    }
+  });
+
   it.each(BINARIES)(
     "%s renders its embedded announcement image with no files beside it",
     async (binary) => {
@@ -406,6 +532,31 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       }
     },
   );
+});
+
+describe("packed npm artifact", () => {
+  it("completes first-run setup from a clean default state", async () => {
+    const artifact = packNpmArtifact();
+    const firstRun = await firstRunSession(process.execPath, [artifact.cli, "--no-session"]);
+    const settings = join(firstRun.home, ".sypi", "settings.json");
+    try {
+      expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
+      await firstRun.terminal.waitForText("Pick a theme.", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("Opt-in to anonymous usage data sharing?", {
+        timeoutMs: 25_000,
+      });
+      firstRun.terminal.press("enter");
+
+      const receipt = await waitForSettings(settings);
+      expect(receipt["enableAnalytics"]).toBe(false);
+      expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
+    } finally {
+      await firstRun.terminal.dispose();
+      rmSync(firstRun.home, { recursive: true, force: true });
+      rmSync(artifact.root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("PTY test harness", () => {
