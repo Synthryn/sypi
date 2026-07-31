@@ -74,6 +74,22 @@ describe("core taskstore config", () => {
     }
   });
 
+  it("does not adopt a bare task root from a linked task file", () => {
+    const h = createHarness();
+    const outside = mkdtempSync(join(tmpdir(), "sypi-bare-task-outside-"));
+    const tasks = join(h.cwd, "tasks");
+    const target = join(outside, "T-001.md");
+    mkdirSync(tasks);
+    writeFileSync(target, "---\nid: T-001\nstatus: todo\n---\nexternal\n");
+    symlinkSync(target, join(tasks, "T-001.md"));
+
+    try {
+      expect(resolveTaskTarget(h.cwd).root).toBeUndefined();
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("allocates distinct leaves for concurrent materializers", async () => {
     const h = createHarness();
     writeOrdnaConfig(h.cwd, "tasks");

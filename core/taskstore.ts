@@ -172,7 +172,10 @@ function hasTaskFiles(dir: string): boolean {
     if (!existsSync(dir)) return false;
     for (const name of readdirSync(dir)) {
       if (!TASK_FILE.test(name)) continue;
-      const text = readFileSync(join(dir, name), "utf8");
+      const path = join(dir, name);
+      const stat = lstatSync(path);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) continue;
+      const text = readFileSync(path, "utf8");
       if (!text.startsWith("---\n")) continue;
       const end = text.indexOf("\n---\n", 3);
       if (end < 0) continue;
