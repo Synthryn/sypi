@@ -76,7 +76,7 @@ describe("AgentSession apply_patch policy", () => {
 
 	it("does not let an extension replace the core tool", async () => {
 		const harness = await createHarness({
-			models: [{ id: "codex-test" }],
+			models: [{ id: "codex-test" }, { id: "claude-test" }],
 			extensionFactories: [
 				(api) => {
 					api.registerTool({
@@ -97,5 +97,15 @@ describe("AgentSession apply_patch policy", () => {
 		const tool = harness.session.getToolDefinition("apply_patch");
 		if (!tool) throw new Error("missing core apply_patch tool");
 		expect(tool.label).toBe("apply_patch");
+
+		await harness.session.setModel(model(harness, "claude-test"));
+		const result = await tool.execute(
+			"patch-duplicate",
+			{ patch: "invalid" },
+			undefined,
+			undefined,
+			undefined as never,
+		);
+		expect(result).toMatchObject({ details: { deferred: true } });
 	});
 });
