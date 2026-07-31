@@ -189,18 +189,33 @@ export function applyWorkspaceEdit(edit: unknown, root: string, io: FileIO): str
     targets.push({ path, edits });
   }
 
-  const changed: string[] = [];
+  const prepared: Array<{ path: string; original: string; updated: string }> = [];
   for (const { path, edits } of targets) {
-    let content: string;
     try {
-      content = io.read(path);
+      const original = io.read(path);
+      prepared.push({ path, original, updated: applyTextEdits(original, edits) });
     } catch {
-      continue;
+      return [];
     }
-    io.write(path, applyTextEdits(content, edits));
-    changed.push(path);
   }
-  return changed.toSorted();
+
+  const written: Array<{ path: string; original: string }> = [];
+  try {
+    for (const { path, original, updated } of prepared) {
+      io.write(path, updated);
+      written.push({ path, original });
+    }
+  } catch {
+    for (const { path, original } of written.toReversed()) {
+      try {
+        io.write(path, original);
+      } catch {
+        // The caller still gets a refusal; preserve every rollback attempt.
+      }
+    }
+    return [];
+  }
+  return prepared.map(({ path }) => path).toSorted();
 }
 
 /** Render an LSP Location as `path:line:col` (1-based for humans). */

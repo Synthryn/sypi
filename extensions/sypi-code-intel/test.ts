@@ -156,6 +156,41 @@ describe("code-intel edits", () => {
     expect(files.get("/proj/a.ts")).toBe("const oldName = 1;\n");
   });
 
+  it("rolls back every earlier file when a multi-file workspace edit write fails", () => {
+    const files = new Map([
+      ["/proj/a.ts", "const a = 1;\n"],
+      ["/proj/b.ts", "const b = 1;\n"],
+    ]);
+    const io: FileIO = {
+      realpath: (path) => path,
+      read: (path) => files.get(path) ?? "",
+      write: (path, content) => {
+        if (path === "/proj/b.ts") throw new Error("disk full");
+        files.set(path, content);
+      },
+    };
+    const edit: WorkspaceEdit = {
+      changes: {
+        [pathToUri("/proj/a.ts")]: [
+          {
+            range: { start: { line: 0, character: 10 }, end: { line: 0, character: 11 } },
+            newText: "2",
+          },
+        ],
+        [pathToUri("/proj/b.ts")]: [
+          {
+            range: { start: { line: 0, character: 10 }, end: { line: 0, character: 11 } },
+            newText: "2",
+          },
+        ],
+      },
+    };
+
+    expect(applyWorkspaceEdit(edit, "/proj", io)).toEqual([]);
+    expect(files.get("/proj/a.ts")).toBe("const a = 1;\n");
+    expect(files.get("/proj/b.ts")).toBe("const b = 1;\n");
+  });
+
   it("roundtrips uri<->path and formats locations", () => {
     expect(uriToPath(pathToUri("/a/b c.ts"))).toBe("/a/b c.ts");
     expect(
@@ -255,6 +290,47 @@ describe("code-intel LspClient", () => {
     });
     const diags = await client.waitForDiagnostics(uri, 50);
     expect(diags[0]?.message).toBe("boom");
+  });
+
+  it("answers reverse applyEdit only after the injected edit path succeeds", async () => {
+    const sent: JsonRpcMessage[] = [];
+    const { transport, push } = fakeTransport((message) => {
+      sent.push(message);
+      return undefined;
+    });
+    let finish: ((applied: boolean) => void) | undefined;
+    const client = new LspClient(
+      transport,
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    push({ id: 91, method: "workspace/applyEdit", params: { edit: { changes: {} } } });
+    expect(sent).toEqual([]);
+
+    finish?.(true);
+    await vi.waitFor(() => {
+      expect(sent).toContainEqual({ id: 91, result: { applied: true } });
+    });
+
+    const refused: JsonRpcMessage[] = [];
+    const withoutHandler = fakeTransport((message) => {
+      refused.push(message);
+      return undefined;
+    });
+    void new LspClient(withoutHandler.transport);
+    withoutHandler.push({ id: 92, method: "workspace/applyEdit", params: { edit: {} } });
+    await vi.waitFor(() => {
+      expect(refused).toContainEqual({
+        id: 92,
+        result: {
+          applied: false,
+          failureReason: "workspace edit is unsupported or malformed",
+        },
+      });
+    });
+    client.dispose();
   });
 
   it("removes a diagnostic waiter when its timeout expires", async () => {
