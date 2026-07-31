@@ -36,7 +36,9 @@ describe("native hosted evidence workflow", () => {
     expect(workflow).toContain("natives-compiled.json");
     expect(workflow).toContain("npx tsx tooling/natives/probe.ts");
     expect(workflow).toContain("bun tooling/natives/probe.ts");
-    expect(workflow).toContain('bun build --compile --external=cpu-features "$GITHUB_WORKSPACE/tooling/natives/probe.ts"');
+    expect(workflow).toContain(
+      'bun build --compile --external=cpu-features "$GITHUB_WORKSPACE/tooling/natives/probe.ts"',
+    );
     expect(workflow).toContain("if: always()");
   });
 
