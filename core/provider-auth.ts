@@ -61,10 +61,9 @@ export function withIdentityHeaders(
 ): typeof fetch {
   if (identity === undefined) return fetchImpl;
   return async (input, init) => {
-    const headers = new Headers(input instanceof Request ? input.headers : undefined);
-    if (init?.headers !== undefined) {
-      for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
-    }
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
     for (const [name, value] of Object.entries(resolveIdentity(identity))) {
       if (!headers.has(name)) headers.set(name, value);
     }
