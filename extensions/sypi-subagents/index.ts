@@ -61,7 +61,7 @@ import {
   lintAgentDef,
   loadAgentDefsFromDirs,
   loadAllDefs,
-  markRosterFileEdited,
+  rewriteRosterFileEdited,
   type MergeResult,
   mergeWorktreeReal,
   noteExhaustion,
@@ -390,7 +390,7 @@ export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): Tools
   const known = knownToolSet(pi);
   return {
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
-    markEdited: markRosterFileEdited,
+    writeEdited: rewriteRosterFileEdited,
     pickTools: (options, checked, scope) =>
       mountBoard<ToolsPickResult>(
         ctx,

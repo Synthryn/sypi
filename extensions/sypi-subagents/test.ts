@@ -1,7 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -102,6 +104,7 @@ import {
   resolveTaskSource,
   resolveTools,
   rewriteToolsFrontmatter,
+  rewriteRosterFileEdited,
   ROLE_IDS,
   rosterAgentDefs,
   rosterDir,
@@ -1672,6 +1675,21 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
   });
 
+  it("fails closed when rosterDir() itself is a symlink", () => {
+    createHarness();
+    const parent = join(sypiHome(), "subagents");
+    const outside = join(sypiHome(), "outside-roster");
+    mkdirSync(parent);
+    mkdirSync(outside);
+    symlinkSync(outside, join(parent, "roster"));
+
+    const notices = seedRoster();
+
+    expect(notices).toContain("subagents: roster path is not a private directory — skipped seed");
+    expect(existsSync(join(outside, "reviewer.md"))).toBe(false);
+    expect(existsSync(join(outside, ".seed-hashes.json"))).toBe(false);
+  });
+
   it("is idempotent across two session_start emissions — no change, no error", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
@@ -1886,6 +1904,180 @@ describe("subagents seed reconcile", () => {
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(old); // never clobbered
     expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("keeps a symlinked seed-hash sidecar and its external target byte-identical", () => {
+    createHarness();
+    seedRoster();
+    const outside = join(sypiHome(), "outside-hashes.json");
+    const sentinel = '{"outside":true}\n';
+    writeFileSync(outside, sentinel);
+    unlinkSync(sidecarPath());
+    symlinkSync(outside, sidecarPath());
+    unlinkSync(join(rosterDir(), "reviewer.md"));
+
+    const notices = seedRoster();
+
+    expect(readFileSync(outside, "utf8")).toBe(sentinel);
+    expect(lstatSync(sidecarPath()).isSymbolicLink()).toBe(true);
+    expect(notices).toContain(
+      "subagents: kept linked or changed .seed-hashes.json — hashes not updated",
+    );
+  });
+
+  it("keeps a hardlinked seed-hash sidecar and its external target byte-identical", () => {
+    createHarness();
+    seedRoster();
+    const outside = join(sypiHome(), "outside-hashes.json");
+    const sentinel = '{"outside":true}\n';
+    writeFileSync(outside, sentinel);
+    unlinkSync(sidecarPath());
+    linkSync(outside, sidecarPath());
+    unlinkSync(join(rosterDir(), "reviewer.md"));
+
+    expect(() => seedRoster()).not.toThrow();
+    expect(readFileSync(outside, "utf8")).toBe(sentinel);
+    expect(lstatSync(sidecarPath()).nlink).toBe(2);
+  });
+
+  it("marks a hardlinked roster entry edited without changing its external inode", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const outside = join(sypiHome(), "outside-reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    writeFileSync(outside, old);
+    unlinkSync(path);
+    linkSync(outside, path);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+
+    seedRoster();
+
+    expect(readFileSync(outside, "utf8")).toBe(old);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("records a read-only current seed as bundled rather than edited", () => {
+    if (process.platform === "win32") return;
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    unlinkSync(sidecarPath());
+    chmodSync(path, 0o444);
+
+    seedRoster();
+
+    expect(readSidecar()["reviewer.md"]).toBe(seedHash(bundledDef("reviewer")));
+  });
+
+  it("keeps a read-only prior seed and its truthful recorded hash when update cannot open it", () => {
+    if (process.platform === "win32") return;
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+    chmodSync(path, 0o444);
+
+    const notices = seedRoster();
+
+    expect(readFileSync(path, "utf8")).toBe(old);
+    expect(readSidecar()["reviewer.md"]).toBe(seedHash(old));
+    expect(notices).toContain("subagents: kept read-only reviewer.md — bundled update not applied");
+  });
+
+  it("fails closed for replacement when O_NOFOLLOW is unavailable", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+    const sidecarBefore = readFileSync(sidecarPath(), "utf8");
+
+    seedRoster({ noFollow: null });
+
+    expect(readFileSync(path, "utf8")).toBe(old);
+    expect(readFileSync(sidecarPath(), "utf8")).toBe(sidecarBefore);
+  });
+
+  it("preserves a same-inode edit made after hashing but before update open", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    const edit = "---\nname: reviewer\ndescription: my edit\n---\nmy body";
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+
+    seedRoster({ beforeRosterUpdate: (candidate) => writeFileSync(candidate, edit) });
+
+    expect(readFileSync(path, "utf8")).toBe(edit);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("preserves a symlink swapped in after hashing without touching its target", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const target = join(sypiHome(), "outside-reviewer.md");
+    const old = "---\nname: reviewer\ndescription: older seed\n---\nolder body";
+    const sentinel = "outside stays unchanged";
+    writeFileSync(path, old);
+    writeFileSync(target, sentinel);
+    const sidecar = readSidecar();
+    sidecar["reviewer.md"] = seedHash(old);
+    writeSidecar(sidecar);
+
+    seedRoster({
+      beforeRosterUpdate: (candidate) => {
+        unlinkSync(candidate);
+        symlinkSync(target, candidate);
+      },
+    });
+
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe(sentinel);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("serializes concurrent seed-hash edits without losing either update", async () => {
+    createHarness();
+    seedRoster();
+    const moduleUrl = new URL("../../core/subagents/seed.ts", import.meta.url).href;
+    const run = (fileName: string): Promise<void> =>
+      new Promise((resolve, reject) => {
+        const source = `import { markRosterFileEdited } from ${JSON.stringify(moduleUrl)}; markRosterFileEdited(${JSON.stringify(fileName)});`;
+        const child = spawn(process.execPath, ["--import", "tsx", "--eval", source], {
+          cwd: process.cwd(),
+          env: { SYPI_CODING_AGENT_DIR: sypiHome() },
+          stdio: ["ignore", "ignore", "pipe"],
+        });
+        let stderr = "";
+        child.stderr.setEncoding("utf8");
+        child.stderr.on("data", (chunk: string) => {
+          stderr += chunk;
+        });
+        child.on("error", reject);
+        child.on("exit", (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`seed child exited ${String(code)}: ${stderr}`));
+        });
+      });
+
+    await Promise.all([run("first.md"), run("second.md")]);
+
+    expect(readSidecar()["first.md"]).toBe(SEED_EDITED);
+    expect(readSidecar()["second.md"]).toBe(SEED_EDITED);
   });
 });
 
@@ -3167,7 +3359,14 @@ describe("editRole tools row", () => {
     const editor: ToolsEditor = {
       knownTools: KNOWN,
       pickTools: async () => save([...KNOWN]),
-      markEdited: (fileName) => marked.push(fileName),
+      writeEdited: (fileName, rewrite) => {
+        const path = join(rosterDir(), fileName);
+        const next = rewrite(readFileSync(path, "utf8"));
+        if (next === undefined) return false;
+        writeFileSync(path, next);
+        marked.push(fileName);
+        return true;
+      },
       ...overrides,
     };
     return { editor, marked };
@@ -3238,12 +3437,12 @@ describe("editRole tools row", () => {
     expect(marked).toEqual([]);
   });
 
-  it("a real markEdited anchors the file so seedRoster never clobbers the edit", async () => {
+  it("a real serialized rewrite anchors the file so seedRoster never clobbers the edit", async () => {
     const h = createHarness();
     seedRoster();
     const { editor } = toolsEditor({
       pickTools: async () => save(["read"]), // quick.md ships read, edit, apply_patch — a real change
-      markEdited: markRosterFileEdited,
+      writeEdited: rewriteRosterFileEdited,
     });
     h.queueCustom("tools");
     await editRole(h.ctx, "personal", "quick", editor);

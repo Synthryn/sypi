@@ -20,7 +20,7 @@
  * file's frontmatter (map- vs flat-form per `rewriteToolsFrontmatter`) and
  * marked hand-edited in the seed sidecar so reconcile never clobbers it.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
@@ -121,7 +121,7 @@ export type ToolsPickResult =
  * primitives + seed sidecar live. `knownTools` is the offered toggle set (live
  * registry ∪ builtins); `pickTools` runs the toggle picker (pre-checked from
  * `checked`, its title/hint naming `scope`) and resolves a `ToolsPickResult`;
- * `markEdited` anchors the file in the seed sidecar after a write. Absent = the
+ * `writeEdited` serializes the rewrite with seed reconciliation. Absent = the
  * `tools` row is hidden (the legacy `editRoster` path + tests that don't drive
  * tools).
  */
@@ -132,7 +132,7 @@ export interface ToolsEditor {
     checked: readonly string[],
     scope: ToolsPickScope,
   ) => Promise<ToolsPickResult>;
-  markEdited: (fileName: string) => void;
+  writeEdited: (fileName: string, rewrite: (current: string) => string | undefined) => boolean;
 }
 
 /** Do two tool lists hold the same names (order-independent)? */
@@ -214,8 +214,14 @@ async function editRoleTools(
       ctx.ui.notify(`roster: ${fileName} could not be rewritten — left untouched`, "error");
       return;
     }
-    writeFileSync(path, next);
-    editor.markEdited(fileName);
+    if (
+      !editor.writeEdited(fileName, (latest) =>
+        rewriteToolsFrontmatter(latest, scopeProfile, chosen),
+      )
+    ) {
+      ctx.ui.notify(`roster: ${fileName} could not be rewritten — left untouched`, "error");
+      return;
+    }
     ctx.ui.notify(
       `roster: ${roleId} tools -> ${chosen.length === 0 ? "(none)" : chosen.join(", ")} (${scopeLabel})`,
       "info",
