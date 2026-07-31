@@ -14,10 +14,9 @@ describe("bench harness session environment", () => {
       PATH: "/safe/bin",
       LANG: "C",
       SYPI_CODING_AGENT_DIR: "/tmp/agent",
-      PI_CODING_AGENT: "true",
-      PI_SKIP_VERSION_CHECK: "1",
+      SYPI_CODING_AGENT: "true",
       TERM: "xterm-256color",
-      PI_OFFLINE: "1",
+      SYPI_OFFLINE: "1",
     });
   });
 });
