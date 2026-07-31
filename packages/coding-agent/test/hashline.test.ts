@@ -64,6 +64,34 @@ describe("hashline engine", () => {
 		).toThrow("would split the code fence");
 	});
 
+	it("leaves files unchanged when transaction validation refuses an edit", async () => {
+		const cwd = await tempDir();
+		const ambiguousPath = join(cwd, "ambiguous.ts");
+		const ambiguous = "  target\n    target\n";
+		await writeFile(ambiguousPath, ambiguous);
+		await expect(
+			applyHashlineEdit({ op: "delete", path: ambiguousPath, anchor: "target" }, { cwd }),
+		).rejects.toThrow("2 lines match ignoring whitespace");
+		expect(await readFile(ambiguousPath, "utf8")).toBe(ambiguous);
+
+		const markdownPath = join(cwd, "fixture.md");
+		const markdown = "  section\n```ts\nconst value = 1;\n```\nafter\n";
+		await writeFile(markdownPath, markdown);
+		await expect(
+			applyHashlineEdit(
+				{
+					op: "replace",
+					path: markdownPath,
+					anchor: "section",
+					endAnchor: "```ts",
+					text: "section",
+				},
+				{ cwd },
+			),
+		).rejects.toThrow("would split the code fence");
+		expect(await readFile(markdownPath, "utf8")).toBe(markdown);
+	});
+
 	it("aborts before writing", async () => {
 		const cwd = await tempDir();
 		const path = join(cwd, "fixture.ts");
