@@ -7,9 +7,9 @@
 import type { Problem, SpecManifest } from "./manifest.ts";
 
 export interface Version {
-  readonly major: number;
-  readonly minor: number;
-  readonly patch: number;
+  readonly major: bigint;
+  readonly minor: bigint;
+  readonly patch: bigint;
 }
 
 /** Ordered: a larger step subsumes a smaller one. */
@@ -33,7 +33,13 @@ export function parseVersion(text: string): Version {
   if (m === null) {
     throw new SpecVersionError(`not a plain major.minor.patch version: ${JSON.stringify(text)}`);
   }
-  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) };
+  const major = m[1];
+  const minor = m[2];
+  const patch = m[3];
+  if (major === undefined || minor === undefined || patch === undefined) {
+    throw new SpecVersionError(`not a plain major.minor.patch version: ${JSON.stringify(text)}`);
+  }
+  return { major: BigInt(major), minor: BigInt(minor), patch: BigInt(patch) };
 }
 
 export function formatVersion(v: Version): string {
@@ -94,6 +100,35 @@ export interface SpecDelta {
   readonly bumped: readonly RevisionBump[];
   readonly silent: readonly SilentHashChange[];
   readonly extensionApiChanged: boolean;
+  readonly extensionApiBump: BumpKind;
+}
+
+function extensionApiBumpBetween(prev: string, next: string): BumpKind {
+  const parse = (value: string): readonly [major: bigint, minor: bigint] => {
+    const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.exec(value);
+    if (match === null) throw new SpecVersionError(`not a plain major.minor version: ${value}`);
+    const major = match[1];
+    const minor = match[2];
+    if (major === undefined || minor === undefined) {
+      throw new SpecVersionError(`not a plain major.minor version: ${value}`);
+    }
+    return [BigInt(major), BigInt(minor)];
+  };
+  const before = parse(prev);
+  const after = parse(next);
+  if (after[0] !== before[0]) {
+    if (after[0] < before[0]) {
+      throw new SpecVersionError(`extension API went backwards: ${prev} -> ${next}`);
+    }
+    return "major";
+  }
+  if (after[1] !== before[1]) {
+    if (after[1] < before[1]) {
+      throw new SpecVersionError(`extension API went backwards: ${prev} -> ${next}`);
+    }
+    return "minor";
+  }
+  return "none";
 }
 
 export function diffManifests(prev: SpecManifest, next: SpecManifest): SpecDelta {
@@ -118,12 +153,14 @@ export function diffManifests(prev: SpecManifest, next: SpecManifest): SpecDelta
     if (next.files[file] === undefined) removed.push(file);
   }
 
+  const extensionApiBump = extensionApiBumpBetween(prev.extensionApi, next.extensionApi);
   return {
     added: added.toSorted(),
     removed: removed.toSorted(),
     bumped,
     silent,
-    extensionApiChanged: prev.extensionApi !== next.extensionApi,
+    extensionApiChanged: extensionApiBump !== "none",
+    extensionApiBump,
   };
 }
 
@@ -140,11 +177,12 @@ export function specChanged(delta: SpecDelta): boolean {
  * Smallest release step the spec delta demands. Removing a file is breaking:
  * a contract a downstream relies on stopped being published.
  */
-export function requiredBump(delta: SpecDelta, prevMajor: number): BumpKind {
+export function requiredBump(delta: SpecDelta, prevMajor: bigint): BumpKind {
+  if (delta.extensionApiBump === "major") return "major";
   const breaking = delta.removed.length > 0 || delta.bumped.some((b) => b.compat === "breaking");
   if (breaking) {
-    // During 0.x a breaking spec change may land at a minor (L5).
-    return prevMajor === 0 ? "minor" : "major";
+    // During 0.x a breaking spec change may land at a minor.
+    return prevMajor === 0n ? "minor" : "major";
   }
   if (delta.added.length > 0 || delta.bumped.length > 0 || delta.extensionApiChanged) {
     return "minor";
@@ -179,6 +217,15 @@ export function compareRelease(
   const scope = "release";
   const from = formatVersion(prevVersion);
   const to = formatVersion(nextVersion);
+
+  for (const change of delta.bumped) {
+    if (change.to < change.from) {
+      problems.push({
+        scope,
+        message: `spec/${change.file} revision went backwards r${change.from}->r${change.to} - revisions only increase`,
+      });
+    }
+  }
 
   if (specChanged(delta) && BUMP_RANK[actual] <= BUMP_RANK.patch) {
     problems.push({

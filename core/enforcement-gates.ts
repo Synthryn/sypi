@@ -139,6 +139,19 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "a project write authority's denial is a consent boundary, so retrying the operation must not turn that decision into an advisory warning",
   },
 
+  // --- sypi-ast-edit: project trust before mutation -----------------------
+  {
+    id: "ast-edit.project-write-authorization",
+    domain: "sypi-ast-edit",
+    source: "extensions/sypi-ast-edit/index.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "security",
+    rationale:
+      "project trust is a user consent boundary, so retrying must not soften the refusal into advisory behavior",
+    remedy: ["trust it, then retry"],
+  },
+
   // --- sypi-permissions: the approval policy source ------------------------
   // Every refusal here is security. The posture depends on it: an approval
   // decision that could be re-litigated by retrying, or that went advisory

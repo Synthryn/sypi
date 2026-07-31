@@ -568,21 +568,6 @@
       "why": "The auth board for an optional integration; naming the backend is what makes it findable, and L2 permits an integration target here."
     },
     {
-      "name": "diagnostics",
-      "kind": "scheduled",
-      "optional": true,
-      "surface": "extensions/sypi-diagnostics",
-      "bar": {
-        "b1": true,
-        "b2": false,
-        "b3": true,
-        "b4": true
-      },
-      "why": "A second read-only health surface beside /doctor; a user with something broken should not have to know which of two words to try.",
-      "instead": "/doctor",
-      "expires": "extension triage - the two surfaces merge or one is cut"
-    },
-    {
       "name": "mcp",
       "kind": "command",
       "optional": true,
