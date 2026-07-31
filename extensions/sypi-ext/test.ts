@@ -101,7 +101,7 @@ describe("sypi-ext index", () => {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
         integrity:
-          "sha512-Hmoyhs01A4/y6rP8XyA/GBCf5JC8qSgVvM1cutPPP4jrXvWbem1qV2RjTlmzXUtNrLqN777TCimIVAqvZ+Fpyw==",
+          "sha512-Hc+Ye9WPKmmUHVeXJvqEvo4UoEDUmpA/KNLyE7sNIxTQ+b07pGjQhfPtG5cCn/DiUP/47Lmo00PFnooq1SlReQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,

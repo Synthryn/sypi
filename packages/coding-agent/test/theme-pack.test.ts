@@ -42,7 +42,7 @@ describe("optional Ember theme pack", () => {
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
-        integrity: "sha512-Hmoyhs01A4/y6rP8XyA/GBCf5JC8qSgVvM1cutPPP4jrXvWbem1qV2RjTlmzXUtNrLqN777TCimIVAqvZ+Fpyw==",
+        integrity: "sha512-Hc+Ye9WPKmmUHVeXJvqEvo4UoEDUmpA/KNLyE7sNIxTQ+b07pGjQhfPtG5cCn/DiUP/47Lmo00PFnooq1SlReQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -56,7 +56,12 @@ describe("optional Ember theme pack", () => {
       files: Array<{ path: string }>;
       integrity: string;
     }>;
-    expect(packed[0]?.files.map((file) => file.path).sort()).toEqual(["index.js", "package.json", "themes/ember.json"]);
+    expect(packed[0]?.files.map((file) => file.path).sort()).toEqual([
+      "gallery.json",
+      "index.js",
+      "package.json",
+      "themes/ember.json",
+    ]);
     expect(packed[0]?.integrity).toBe(entry?.source.integrity);
     expect(readFileSync(join(PACK_ROOT, "index.js"), "utf8")).not.toContain("core/");
   });

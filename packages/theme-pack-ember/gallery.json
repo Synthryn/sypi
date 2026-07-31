@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "themes": [
+    {
+      "name": "ember",
+      "label": "Ember",
+      "file": "themes/ember.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "pair": null,
+      "accessibility": {
+        "backgrounds": ["#000000", "#303030"],
+        "contrast": "pending-profile-audit",
+        "colorVision": "pending-profile-audit",
+        "nonColorCues": ["fixture-label", "fixture-position"]
+      },
+      "previewFixture": "ember-default"
+    }
+  ],
+  "previewFixtures": [
+    {
+      "id": "ember-default",
+      "theme": "ember",
+      "viewport": {
+        "columns": 20,
+        "rows": 7
+      },
+      "regions": [
+        { "id": "title", "role": "mdHeading", "kind": "foreground" },
+        { "id": "selection", "role": "selectedBg", "kind": "background" },
+        { "id": "success", "role": "success", "kind": "foreground" },
+        { "id": "warning", "role": "warning", "kind": "foreground" },
+        { "id": "error", "role": "error", "kind": "foreground" },
+        { "id": "diff-added", "role": "toolDiffAdded", "kind": "foreground" },
+        { "id": "diff-removed", "role": "toolDiffRemoved", "kind": "foreground" }
+      ]
+    }
+  ]
+}
