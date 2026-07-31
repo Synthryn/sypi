@@ -59,4 +59,3 @@ test/bench/*
 !test/bench/harness/
 vitest.bench.config.ts
 Dockerfile.bench
-test/no-benchmarks-in-ci.test.ts
