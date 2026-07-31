@@ -7,8 +7,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
+import type { ContextAppendAdmission } from "../src/core/context-append.ts";
 import {
 	createExtensionRuntime,
 	discoverAndLoadExtensions,
@@ -29,6 +31,7 @@ import type { ModelRegistry } from "../src/core/model-registry.ts";
 import type { ScopedModel } from "../src/core/model-resolver.ts";
 import { createEventBus } from "../src/core/event-bus.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
+import type { TelemetryRecorder } from "../src/core/telemetry-projection.ts";
 import { setSessionPosture } from "../src/core/tool-authority.ts";
 
 describe("ExtensionRunner", () => {
@@ -80,6 +83,138 @@ describe("ExtensionRunner", () => {
 		];
 
 		expect(await runner.emitContext(messages)).toEqual([]);
+	});
+
+	it("admits only metadata-bearing context additions and commits accepted content", async () => {
+		const runtime = createExtensionRuntime();
+		const extension = await loadExtensionFromFactory(
+			(pi) => {
+				pi.on("context", (event) => ({
+					messages: [{ role: "user", content: "legacy", timestamp: 2 }, ...event.messages],
+					contextAppends: [
+						{
+							id: "memory:recall",
+							source: "memory",
+							kind: "memory",
+							content: { role: "user", content: "accepted", timestamp: 1 },
+							required: false,
+							value: 4,
+							worstCaseTokens: 8,
+						},
+					],
+				}));
+			},
+			tempDir,
+			createEventBus(),
+			runtime,
+			"<inline:context-append>",
+		);
+		const reserve = vi.fn<ContextAppendAdmission["reserve"]>(() => ({ reserved: true }));
+		const commit = vi.fn<ContextAppendAdmission["commit"]>();
+		const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
+		runner.bindContextAppendAdmission({ reserve, commit });
+
+		const original: AgentMessage = { role: "user", content: "original", timestamp: 3 };
+		expect(await runner.emitContext([original])).toMatchObject([
+			{ role: "user", content: "accepted" },
+			{ role: "user", content: "legacy" },
+			{ role: "user", content: "original" },
+		]);
+		expect(reserve).toHaveBeenCalledOnce();
+		expect(Object.isFrozen(reserve.mock.calls[0]?.[0])).toBe(true);
+		expect(commit).toHaveBeenCalledOnce();
+		expect(commit.mock.calls[0]?.[0]).toMatchObject({ id: "memory:recall" });
+	});
+
+	it("omits optional refused additions and fails closed for required refusal", async () => {
+		const required = { current: false };
+		const runtime = createExtensionRuntime();
+		const extension = await loadExtensionFromFactory(
+			(pi) => {
+				pi.on("context", () => ({
+					contextAppends: [
+						{
+							id: "memory:blocked",
+							source: "memory",
+							kind: "memory",
+							content: { role: "user", content: "blocked", timestamp: 1 },
+							required: required.current,
+							value: 1,
+							worstCaseTokens: 2,
+						},
+					],
+				}));
+			},
+			tempDir,
+			createEventBus(),
+			runtime,
+			"<inline:context-refusal>",
+		);
+		const commit = vi.fn<ContextAppendAdmission["commit"]>();
+		const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
+		runner.bindContextAppendAdmission({
+			reserve: () => ({ reserved: false, reason: "conversation budget exhausted" }),
+			commit,
+		});
+		const original: AgentMessage = { role: "user", content: "original", timestamp: 2 };
+
+		expect(await runner.emitContext([original])).toEqual([original]);
+		expect(commit).not.toHaveBeenCalled();
+		required.current = true;
+		await expect(runner.emitContext([original])).rejects.toThrow(
+			"context append refused: conversation budget exhausted",
+		);
+		expect(commit).not.toHaveBeenCalled();
+	});
+
+	it("reports only command, tool, and error telemetry signals", async () => {
+		const runtime = createExtensionRuntime();
+		const extension = await loadExtensionFromFactory(
+			(pi) => {
+				pi.registerCommand("profile", { handler: async () => {} });
+				pi.registerTool({
+					name: "memory",
+					label: "memory",
+					description: "test tool",
+					parameters: Type.Object({}),
+					execute: async () => ({ content: [{ type: "text", text: "ok" }], details: {} }),
+				});
+			},
+			tempDir,
+			createEventBus(),
+			runtime,
+			"<inline:telemetry>",
+		);
+		const record = vi.fn<TelemetryRecorder["record"]>(() => "recorded");
+		const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
+		runner.bindTelemetryRecorder({ record });
+
+		const command = runner.getCommand("profile");
+		if (command === undefined) throw new Error("profile command was not registered");
+		await command.handler("private argument", runner.createCommandContext());
+		const tool = runner.getAllRegisteredTools()[0];
+		if (tool === undefined) throw new Error("memory tool was not registered");
+		await tool.definition.execute(
+			"call-1",
+			{ private: "argument" },
+			new AbortController().signal,
+			() => {},
+			runner.createContext(),
+		);
+		runner.emitError({
+			extensionPath: "/private/project/extension.ts",
+			event: "context",
+			error: "prompt and secret",
+			stack: "Error: prompt and secret",
+		});
+
+		expect(record.mock.calls).toEqual([
+			[{ kind: "command", name: "profile", count: 1 }],
+			[{ kind: "tool", name: "memory", count: 1 }],
+			[{ kind: "error", code: "extension.context", stack: "Error: prompt and secret" }],
+		]);
+		expect(JSON.stringify(record.mock.calls)).not.toContain("private argument");
+		expect(JSON.stringify(record.mock.calls)).not.toContain("/private/project");
 	});
 
 	const providerModelConfig: ProviderConfig = {

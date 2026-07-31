@@ -69,6 +69,18 @@ export interface TelemetryProjector {
   project(signal: unknown): TelemetryProjection | undefined;
 }
 
+export type TelemetryRecordResult = "disabled" | "rejected" | "recorded" | "failed";
+
+export interface TelemetryRecorder {
+  record(signal: unknown): TelemetryRecordResult;
+}
+
+export interface TelemetryRecorderOptions {
+  readonly consent: () => boolean;
+  readonly projector: TelemetryProjector;
+  readonly capture: (projection: TelemetryProjection) => void;
+}
+
 const APPROVED_NAME = /^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+){0,5}$/u;
 const SOURCE_SEGMENT = /^[A-Za-z0-9_.-]+$/u;
 const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -187,6 +199,22 @@ export function createTelemetryProjector(
         event: `sypi.${value.kind}`,
         properties: { name: value.name, count: value.count },
       });
+    },
+  });
+}
+
+export function createTelemetryRecorder(options: TelemetryRecorderOptions): TelemetryRecorder {
+  return Object.freeze({
+    record(signal: unknown): TelemetryRecordResult {
+      if (!options.consent()) return "disabled";
+      const projection = options.projector.project(signal);
+      if (projection === undefined) return "rejected";
+      try {
+        options.capture(projection);
+        return "recorded";
+      } catch {
+        return "failed";
+      }
     },
   });
 }

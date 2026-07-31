@@ -74,6 +74,10 @@ export {
 	type ProjectWriteAuthorityVerdict,
 	type ProjectWriteTrust,
 } from "./core/project-write-authority.ts";
+export type {
+	ContextAppendCandidate,
+	ContextAppendKind,
+} from "./core/context-append.ts";
 
 export type {
 	ExtensionAPI,

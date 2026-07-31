@@ -8,6 +8,11 @@ import type { KeyId } from "@synthryn/sypi-tui";
 import { getAgentDir } from "../../config.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
+import {
+	type ContextAppendAdmission,
+	ContextAppendCoordinator,
+	type ContextAppendReservation,
+} from "../context-append.ts";
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { ScopedModel } from "../model-resolver.ts";
@@ -15,6 +20,7 @@ import { applyCommandRules, readCommandRules } from "../profile.ts";
 import { isUserHookEvent, readUserHooks, UserHookDispatcher, type UserHookEvent } from "../user-hooks.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
+import type { TelemetryRecorder } from "../telemetry-projection.ts";
 import {
 	runWithToolAuthority,
 	type AuthorityDecision,
@@ -364,6 +370,37 @@ const projectProviderAuthResult = (result: ProviderAuthResult): ProviderAuthResu
 	}
 };
 
+function retainContextAppends(
+	reservations: readonly ContextAppendReservation[],
+	messages: readonly AgentMessage[],
+): ContextAppendReservation[] {
+	let retained = [...reservations];
+	while (true) {
+		const combined = [...retained.map((reservation) => reservation.candidate.content), ...messages];
+		const toolCalls = new Set<string>();
+		const toolResults = new Set<string>();
+		for (const message of combined) {
+			if (message.role === "assistant") {
+				for (const part of message.content) {
+					if (part.type === "toolCall") toolCalls.add(part.id);
+				}
+			} else if (message.role === "toolResult") {
+				toolResults.add(message.toolCallId);
+			}
+		}
+
+		const next = retained.filter(({ candidate }) => {
+			const message = candidate.content;
+			if (message.role === "toolResult") return toolCalls.has(message.toolCallId);
+			if (message.role !== "assistant") return true;
+			if (message.content.length === 0) return false;
+			return message.content.every((part) => part.type !== "toolCall" || toolResults.has(part.id));
+		});
+		if (next.length === retained.length) return retained;
+		retained = next;
+	}
+}
+
 export class ExtensionRunner {
 	private extensions: Extension[];
 	private runtime: ExtensionRuntime;
@@ -386,6 +423,8 @@ export class ExtensionRunner {
 	private getSystemPromptFn: () => string = () => "";
 	private getSystemPromptOptionsFn: () => BuildSystemPromptOptions = () => ({ cwd: this.cwd });
 	private providerAuthHost: ProviderAuthHost = unavailableProviderAuthHost;
+	private contextAppendCoordinator = new ContextAppendCoordinator();
+	private telemetryRecorder: TelemetryRecorder | undefined;
 	private newSessionHandler: NewSessionHandler = async () => ({ cancelled: false });
 	private forkHandler: ForkHandler = async () => ({ cancelled: false });
 	private navigateTreeHandler: NavigateTreeHandler = async () => ({ cancelled: false });
@@ -396,6 +435,7 @@ export class ExtensionRunner {
 	private commandDiagnostics: ResourceDiagnostic[] = [];
 	private staleMessage: string | undefined;
 	private authorityCallbacks = new WeakMap<object, object>();
+	private usageCallbacks = new WeakMap<object, Map<string, object>>();
 	private authorityTools = new WeakMap<RegisteredTool, RegisteredTool>();
 	private authorityShortcuts = new WeakMap<ExtensionShortcut, ExtensionShortcut>();
 	private readonly userHooks: UserHookDispatcher;
@@ -440,6 +480,25 @@ export class ExtensionRunner {
 		return wrapped;
 	}
 
+	private bindUsage<TArgs extends unknown[], TResult>(
+		kind: "tool" | "command",
+		name: string,
+		callback: (...args: TArgs) => TResult,
+	): (...args: TArgs) => TResult {
+		const key = `${kind}\0${name}`;
+		const cached = this.usageCallbacks.get(callback)?.get(key);
+		if (cached !== undefined) return cached as (...args: TArgs) => TResult;
+		const authorized = this.bindAuthority(callback);
+		const wrapped = (...args: TArgs): TResult => {
+			this.telemetryRecorder?.record({ kind, name, count: 1 });
+			return authorized(...args);
+		};
+		const callbacks = this.usageCallbacks.get(callback) ?? new Map<string, object>();
+		callbacks.set(key, wrapped);
+		this.usageCallbacks.set(callback, callbacks);
+		return wrapped;
+	}
+
 	private bindRegisteredTool(tool: RegisteredTool): RegisteredTool {
 		const cached = this.authorityTools.get(tool);
 		if (cached !== undefined) return cached;
@@ -452,7 +511,7 @@ export class ExtensionRunner {
 			...tool,
 			definition: {
 				...definition,
-				execute: this.bindAuthority(definition.execute),
+				execute: this.bindUsage("tool", definition.name, definition.execute),
 				...(prepareArguments === undefined ? {} : { prepareArguments: this.bindAuthority(prepareArguments) }),
 				...(prepareExecutionArguments === undefined
 					? {}
@@ -477,11 +536,19 @@ export class ExtensionRunner {
 		const getArgumentCompletions = command.getArgumentCompletions;
 		return {
 			...command,
-			handler: this.bindAuthority(command.handler),
+			handler: this.bindUsage("command", command.name, command.handler),
 			...(getArgumentCompletions === undefined
 				? {}
 				: { getArgumentCompletions: this.bindAuthority(getArgumentCompletions) }),
 		};
+	}
+
+	bindContextAppendAdmission(admission?: ContextAppendAdmission): void {
+		this.contextAppendCoordinator = new ContextAppendCoordinator(admission);
+	}
+
+	bindTelemetryRecorder(recorder?: TelemetryRecorder): void {
+		this.telemetryRecorder = recorder;
 	}
 
 	bindCore(
@@ -743,6 +810,11 @@ export class ExtensionRunner {
 	}
 
 	emitError(error: ExtensionError): void {
+		this.telemetryRecorder?.record({
+			kind: "error",
+			code: `extension.${error.event}`,
+			stack: error.stack,
+		});
 		for (const listener of this.errorListeners) {
 			listener(error);
 		}
@@ -1194,6 +1266,7 @@ export class ExtensionRunner {
 	async emitContext(messages: AgentMessage[]): Promise<AgentMessage[]> {
 		const ctx = this.createContext();
 		let currentMessages = structuredClone(messages);
+		const contextAppends: ContextEventResult["contextAppends"][] = [];
 
 		for (const ext of this.extensions) {
 			const handlers = ext.handlers.get("context");
@@ -1204,8 +1277,10 @@ export class ExtensionRunner {
 					const event: ContextEvent = { type: "context", messages: currentMessages };
 					const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () => handler(event, ctx));
 
-					if (handlerResult && (handlerResult as ContextEventResult).messages) {
-						currentMessages = (handlerResult as ContextEventResult).messages!;
+					if (handlerResult) {
+						const result = handlerResult as ContextEventResult;
+						if (result.messages) currentMessages = result.messages;
+						if (result.contextAppends) contextAppends.push(result.contextAppends);
 					}
 				} catch (err) {
 					const message = err instanceof Error ? err.message : String(err);
@@ -1220,7 +1295,27 @@ export class ExtensionRunner {
 			}
 		}
 
-		return sanitizeToolPairs(currentMessages);
+		const reservations: ContextAppendReservation[] = [];
+		for (const candidates of contextAppends) {
+			if (candidates === undefined) continue;
+			for (const candidate of candidates) {
+				const required = candidate.required === true;
+				const offered = await this.contextAppendCoordinator.offer(candidate);
+				if (!offered.reserved) {
+					if (required) throw new Error(`context append refused: ${offered.reason}`);
+					continue;
+				}
+				reservations.push(offered.reservation);
+			}
+		}
+
+		const retained = retainContextAppends(reservations, currentMessages);
+		const result = sanitizeToolPairs([
+			...retained.map((reservation) => reservation.candidate.content),
+			...currentMessages,
+		]);
+		for (const reservation of retained) await this.contextAppendCoordinator.commit(reservation);
+		return result;
 	}
 
 	async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {

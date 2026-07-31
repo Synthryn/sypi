@@ -48,6 +48,7 @@ import type { Static, TSchema } from "typebox";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { BashResult } from "../bash-executor.ts";
 import type { CompactionPreparation, CompactionResult } from "../compaction/index.ts";
+import type { ContextAppendCandidate } from "../context-append.ts";
 import type { EventBus } from "../event-bus.ts";
 import type { ExecOptions, ExecResult } from "../exec.ts";
 import type { ReadonlyFooterDataProvider } from "../footer-data-provider.ts";
@@ -1115,6 +1116,8 @@ export type ExtensionEvent =
 
 export interface ContextEventResult {
 	messages?: AgentMessage[];
+	/** Admission-controlled additions prepended after legacy context transforms finish. */
+	contextAppends?: readonly ContextAppendCandidate[];
 }
 
 export type BeforeProviderRequestEventResult = unknown;

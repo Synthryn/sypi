@@ -2,7 +2,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
   createTelemetryProjector,
+  createTelemetryRecorder,
   projectTelemetryStack,
+  type TelemetryProjection,
 } from "../src/core/telemetry-projection.ts";
 
 const HOSTILE = {
@@ -169,5 +171,31 @@ describe("telemetry projection", () => {
 
   it("does not treat the stack message line as a frame", () => {
     expect(projectTelemetryStack(`Error: ${HOSTILE.prompt}`)).toEqual([]);
+  });
+
+  it("checks live consent before projection and reports capture failure", () => {
+    let consent = false;
+    const capture = vi.fn<(projection: TelemetryProjection) => void>();
+    const recorder = createTelemetryRecorder({
+      consent: () => consent,
+      projector: projector(),
+      capture,
+    });
+
+    expect(recorder.record({ kind: "tool", name: "bash", count: 1 })).toBe("disabled");
+    expect(capture).not.toHaveBeenCalled();
+    consent = true;
+    expect(recorder.record({ kind: "tool", name: HOSTILE.project, count: 1 })).toBe("rejected");
+    expect(recorder.record({ kind: "tool", name: "bash", count: 1 })).toBe("recorded");
+    expect(capture).toHaveBeenCalledOnce();
+
+    const failed = createTelemetryRecorder({
+      consent: () => true,
+      projector: projector(),
+      capture: () => {
+        throw new Error("transport unavailable");
+      },
+    });
+    expect(failed.record({ kind: "tool", name: "bash", count: 1 })).toBe("failed");
   });
 });
