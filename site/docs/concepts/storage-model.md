@@ -39,7 +39,7 @@ A tunable value lives at the tier matching how it varies:
   Profile schema, not a new file.
 - A **standalone global `<state>/<domain>.json`** when it's user-tunable but
   not profile-scoped, registry-shaped, holds live selection state, or needs
-  `0600`/keyring protection.
+  `0600` or OS keyring protection.
 - A **hardcoded constant** only when the behavior is invariant.
 
 ## Seeding

@@ -52,5 +52,5 @@ Enforced in code, not just convention:
   `<file>:<line> — <severity> — <problem> → <fix>` per finding (most severe
   first, or "no findings"), then `VERDICT: approve | needs-work`.
 
-For the `/agents` picker, background spawning, and `/ultracode`, see
+For the `/agents` picker, background spawning, and `/agents ultra`, see
 [Using Subagents](../usage/using-subagents.md).

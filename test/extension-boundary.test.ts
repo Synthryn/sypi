@@ -2,7 +2,15 @@
  * The core/optional boundary and the extension-API range refusal, asserted
  * against the shipped manifest rather than described in prose.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +20,9 @@ import {
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
+import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
+import { BUILTIN_SLASH_COMMANDS } from "../packages/coding-agent/src/core/slash-commands.ts";
+import { loadRegistry } from "../tooling/commands/scan.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -77,6 +88,44 @@ const index = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json
   extensions: IndexEntry[];
 };
 
+const PUBLIC_OPTIONAL_COMMANDS = [
+  ["atlassian", "atlassian"],
+  ["mcp", "mcp"],
+  ["memory", "memory"],
+  ["skills", "skills"],
+] as const;
+
+function markdownFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return markdownFiles(path);
+    return entry.isFile() && entry.name.endsWith(".md") ? [path] : [];
+  });
+}
+
+function documentedSlashCommands(): string[] {
+  const files = [join(ROOT, "README.md"), ...markdownFiles(join(ROOT, "site/docs"))];
+  const commands = new Set<string>();
+  for (const file of files) {
+    let fenced = false;
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (line.startsWith("```")) {
+        fenced = !fenced;
+        continue;
+      }
+      if (fenced) {
+        const command = /^\s*\/([a-z][a-z0-9-]*)\b/u.exec(line)?.[1];
+        if (command !== undefined) commands.add(command);
+      }
+      for (const match of line.matchAll(/`\/([a-z][a-z0-9-]*)\b/gu)) {
+        const command = match[1];
+        if (command !== undefined) commands.add(command);
+      }
+    }
+  }
+  return [...commands].toSorted();
+}
+
 const temporary: string[] = [];
 
 function tempDir(): string {
@@ -118,6 +167,42 @@ describe("the product manifest", () => {
     if (!isProductManifest(productManifest)) return;
     expect("extensionApi" in productManifest).toBe(false);
     expect("extensions" in productManifest).toBe(false);
+  });
+});
+
+describe("advertised command contracts", () => {
+  const registry = loadRegistry(ROOT);
+
+  it("keeps the built-in slash table aligned with the command registry", () => {
+    const registered = BUILTIN_SLASH_COMMANDS.map((command) => command.name).toSorted();
+    const declared = registry.commands
+      .filter((command) => command.surface === "builtin" && command.kind !== "rejected")
+      .map((command) => command.name)
+      .toSorted();
+    expect(registered).toEqual(declared);
+  });
+
+  it("parses documented CLI examples", () => {
+    expect(parseArgs(["--model", "provider/model"]).model).toBe("provider/model");
+    expect(parseArgs(["--version"]).version).toBe(true);
+    expect(parseArgs(["--tools", "read,bash"]).tools).toEqual(["read", "bash"]);
+  });
+
+  it("does not advertise a slash command without a shipped or optional route", () => {
+    const available = new Set([
+      ...BUILTIN_SLASH_COMMANDS.map((command) => command.name),
+      ...registry.commands
+        .filter(
+          (command) =>
+            command.surface.startsWith("extensions/") &&
+            command.optional !== true &&
+            command.kind !== "rejected",
+        )
+        .map((command) => command.name),
+      ...PUBLIC_OPTIONAL_COMMANDS.map(([command]) => command),
+    ]);
+    const missing = documentedSlashCommands().filter((command) => !available.has(command));
+    expect(missing).toEqual([]);
   });
 });
 
@@ -314,6 +399,19 @@ describe("an optional extension installed by path", () => {
     expect(result.errors).toEqual([]);
     expect(result.extensions).toHaveLength(1);
   });
+
+  it.each(PUBLIC_OPTIONAL_COMMANDS)(
+    "registers public /%s after optional package %s loads",
+    async (command, packageName) => {
+      const entry = index.extensions.find((candidate) => candidate.name === packageName);
+      expect(entry?.source.kind).toBe("bundled");
+      const dir = join(ROOT, entry?.source.path ?? "");
+      const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
+      expect(result.errors).toEqual([]);
+      const registered = result.extensions.flatMap((extension) => [...extension.commands.keys()]);
+      expect(registered).toContain(command);
+    },
+  );
 });
 
 const EXPECTED_COMMAND_COUNT = 25;
@@ -321,6 +419,7 @@ const EXPECTED_TOOL_COUNT = 21;
 
 describe("the compatibility extension manifest", () => {
   const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
+  const registry = loadRegistry(ROOT);
 
   it("loads the declared feature surface with its live command and tool totals", async () => {
     expect(isOptionalManifest(compatibilityManifest)).toBe(true);
@@ -339,5 +438,18 @@ describe("the compatibility extension manifest", () => {
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);
     expect(commandTotal).toBe(EXPECTED_COMMAND_COUNT);
+    const registeredCommands = result.extensions
+      .flatMap((extension) => [...extension.commands.keys()])
+      .toSorted();
+    const declaredCommands = registry.commands
+      .filter(
+        (command) =>
+          command.surface.startsWith("extensions/") &&
+          command.optional !== true &&
+          command.kind !== "rejected",
+      )
+      .map((command) => command.name)
+      .toSorted();
+    expect(registeredCommands).toEqual(declaredCommands);
   }, 120_000);
 });

@@ -31,7 +31,7 @@ pill (`(idle) N agents`, `(needs approval)`). Non-interactive contexts (no
 TUI) print the active agent and the roster table instead of opening the
 picker.
 
-## `/ultracode`
+## `/agents ultra`
 
 A session-scoped orchestration toggle (default **off**, resets every
 session). While on, a system-prompt directive steers the main model to
@@ -40,5 +40,5 @@ parallel spawns for independent work, an implement-then-review chain for
 hard/risky work — staying inline only for trivial turns. Thinking level is
 bumped to `xhigh` while on and restored on toggle off.
 
-- `/ultracode` — toggle
-- `/ultracode on|off|status` — explicit
+- `/agents ultra` — toggle
+- `/agents ultra on|off|status` — explicit

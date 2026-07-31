@@ -6,6 +6,9 @@
 SDK, no npm deps. Every call passes the stored `cloudId` and returns compact
 summaries, never raw JSON.
 
+Install this optional package first with `/ext install atlassian`. Its
+`/atlassian` command is available after the package reloads.
+
 - Jira: `jira_search` (JQL), `get_issue`, `create_issue`, `update_issue`,
   `transition`, `comment`.
 - Confluence: `confluence_search` (CQL), `get_page`, `create_page`,
