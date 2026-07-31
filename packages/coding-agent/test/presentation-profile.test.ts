@@ -1,0 +1,177 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	COLOR_VISION_FILTERS,
+	PRESENTATION_COLOR_DEPTHS,
+	PRESENTATION_GLYPH_PROFILES,
+	PRESENTATION_ROLES,
+	PresentationProfileController,
+	PresentationProfileStore,
+	presentationAccessibilityFacts,
+	presentationGlyphs,
+	presentationSemanticCues,
+	recommendPresentationProfile,
+	renderPresentationProfileSummary,
+	type PresentationPalette,
+	type PresentationSelection,
+} from "../src/modes/interactive/theme/presentation-profile.ts";
+
+let root: string;
+let agentDir: string;
+let cwd: string;
+
+const selection: PresentationSelection = {
+	glyphs: "enhanced",
+	colorDepth: "truecolor",
+	motion: "none",
+	contrast: "high",
+	colorVision: "deuteranopia",
+};
+
+const accessiblePalette: PresentationPalette = {
+	focus: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	selection: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	success: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	warning: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	error: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	"diff-added": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	"diff-removed": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+};
+
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), "sypi-presentation-profile-"));
+	agentDir = join(root, "state");
+	cwd = join(root, "project");
+	mkdirSync(join(agentDir, "profiles"), { recursive: true });
+	mkdirSync(cwd, { recursive: true });
+	writeFileSync(join(agentDir, "profiles", "personal.json"), "{}\n");
+});
+
+afterEach(() => {
+	rmSync(root, { recursive: true, force: true });
+});
+
+function store(): PresentationProfileStore {
+	return new PresentationProfileStore({ cwd, agentDir, projectTrusted: false });
+}
+
+describe("presentation glyph profiles", () => {
+	it("provides visible fallback cues for every semantic state", () => {
+		for (const profile of PRESENTATION_GLYPH_PROFILES) {
+			const glyphs = presentationGlyphs(profile);
+			const cues = presentationSemanticCues(profile);
+			for (const role of PRESENTATION_ROLES) {
+				expect(glyphs[role].glyph.length).toBeGreaterThan(0);
+				expect(glyphs[role].fallback).toMatch(/^[ -~]$/u);
+				expect(cues[role]).toMatchObject({ text: expect.any(String), position: "prefix" });
+				expect(cues[role].border.length).toBeGreaterThan(0);
+			}
+		}
+	});
+});
+
+describe("presentation accessibility facts", () => {
+	it("checks every role after truecolor, 256-color, and 16-color resolution", () => {
+		for (const colorVision of COLOR_VISION_FILTERS) {
+			const facts = presentationAccessibilityFacts({ ...selection, colorVision }, accessiblePalette);
+			expect(facts.map((fact) => fact.depth)).toEqual(PRESENTATION_COLOR_DEPTHS);
+			for (const fact of facts) {
+				expect(fact.passed).toBe(true);
+				expect(fact.roles.map((role) => role.role)).toEqual(PRESENTATION_ROLES);
+				expect(fact.roles.every((role) => role.cue.text.length > 0 && role.cue.border.length > 0)).toBe(true);
+			}
+		}
+	});
+
+	it("reports contrast failures without allowing color-only semantic states", () => {
+		const inaccessible: PresentationPalette = {
+			...accessiblePalette,
+			error: { foreground: { red: 16, green: 16, blue: 16 }, background: { red: 0, green: 0, blue: 0 } },
+		};
+		const facts = presentationAccessibilityFacts(selection, inaccessible);
+		expect(facts.some((fact) => fact.roles.some((role) => role.role === "error" && !role.passed))).toBe(true);
+	});
+});
+
+describe("presentation profile state", () => {
+	it("recommends from terminal capabilities without persisting a selection", () => {
+		const recommendation = recommendPresentationProfile({
+			colorDepth: "256color",
+			unicode: true,
+			enhancedGlyphs: false,
+			reducedMotion: true,
+		});
+		expect(recommendation.selection).toEqual({
+			glyphs: "unicode",
+			colorDepth: "256color",
+			motion: "reduced",
+			contrast: "standard",
+			colorVision: "none",
+		});
+		expect(existsSync(store().path)).toBe(false);
+	});
+
+	it("accepts only accessible choices and restores accepted per-profile state", () => {
+		const profileStore = store();
+		const controller = new PresentationProfileController(profileStore, {
+			colorDepth: "16color",
+			unicode: false,
+			enhancedGlyphs: false,
+			reducedMotion: true,
+		});
+		controller.open();
+		expect(controller.accept(selection, accessiblePalette).every((fact) => fact.passed)).toBe(true);
+		expect(profileStore.readStored()).toEqual(selection);
+		expect(store().resolve()).toEqual(selection);
+	});
+
+	it("keeps settings unchanged on cancel, invalid acceptance, load failure, and disposal", () => {
+		const profileStore = store();
+		profileStore.write(selection);
+		const original = readFileSync(profileStore.path, "utf-8");
+		const controller = new PresentationProfileController(profileStore, {
+			colorDepth: "truecolor",
+			unicode: true,
+			enhancedGlyphs: true,
+			reducedMotion: false,
+		});
+		controller.open();
+		controller.cancel();
+		expect(readFileSync(profileStore.path, "utf-8")).toBe(original);
+		expect(() => controller.accept(selection, {
+			...accessiblePalette,
+			focus: { foreground: { red: 0, green: 0, blue: 0 }, background: { red: 0, green: 0, blue: 0 } },
+		})).toThrow("presentation accessibility failed");
+		expect(readFileSync(profileStore.path, "utf-8")).toBe(original);
+		controller.dispose();
+		expect(readFileSync(profileStore.path, "utf-8")).toBe(original);
+
+		writeFileSync(profileStore.path, '{"version":1,"profiles":"invalid","migrations":{}}\n');
+		const failed = new PresentationProfileController(store(), {
+			colorDepth: "truecolor",
+			unicode: true,
+			enhancedGlyphs: true,
+			reducedMotion: false,
+		}).open();
+		expect(failed.loadError).toBeInstanceOf(Error);
+		expect(readFileSync(profileStore.path, "utf-8")).toBe('{"version":1,"profiles":"invalid","migrations":{}}\n');
+	});
+});
+
+describe("presentation summary", () => {
+	it("keeps current choice, recommendation, facts, acceptance, and cancellation visible at 20 columns", () => {
+		const profileStore = store();
+		const controller = new PresentationProfileController(profileStore, {
+			colorDepth: "truecolor",
+			unicode: true,
+			enhancedGlyphs: true,
+			reducedMotion: false,
+		});
+		const state = controller.open();
+		const lines = renderPresentationProfileSummary(state, presentationAccessibilityFacts(selection, accessiblePalette), 20);
+		expect(lines).toEqual(expect.arrayContaining(["current portable", "recommend enhanced", "a11y checked", "enter accept", "esc cancel"]));
+		expect(lines.every((line) => line.length <= 20)).toBe(true);
+	});
+});
