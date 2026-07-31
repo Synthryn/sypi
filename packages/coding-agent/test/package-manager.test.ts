@@ -1290,6 +1290,23 @@ Content`,
 			await expect(packageManager.install("npm:left-pad")).rejects.toThrow("outside package install root");
 			expect(runCommandSpy).not.toHaveBeenCalled();
 		});
+
+		it.skipIf(process.platform === "win32")(
+			"should refuse a symlinked npm manifest before package-manager mutation",
+			async () => {
+				const npmRoot = join(agentDir, "npm");
+				const outside = join(tempDir, "outside-package.json");
+				mkdirSync(npmRoot, { recursive: true });
+				writeFileSync(outside, "{\"name\":\"sentinel\"}\n");
+				symlinkSync(outside, join(npmRoot, "package.json"));
+				const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+				const runCommandSpy = vi.spyOn(managerWithInternals, "runCommand").mockResolvedValue(undefined);
+
+				await expect(packageManager.install("npm:left-pad")).rejects.toThrow("outside package install root");
+				expect(runCommandSpy).not.toHaveBeenCalled();
+				expect(readFileSync(outside, "utf8")).toBe("{\"name\":\"sentinel\"}\n");
+			},
+		);
 	});
 
 	describe("temporary install paths", () => {

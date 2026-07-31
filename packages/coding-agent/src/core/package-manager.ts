@@ -2080,12 +2080,13 @@ export class DefaultPackageManager implements PackageManager {
 	}
 
 	private ensureNpmProject(installRoot: string): void {
+		const packageJsonPath = join(installRoot, "package.json");
+		assertManagedPath(installRoot, packageJsonPath);
 		if (!existsSync(installRoot)) {
 			mkdirSync(installRoot, { recursive: true });
 		}
 		markPathIgnoredByCloudSync(installRoot);
 		this.ensureGitIgnore(installRoot);
-		const packageJsonPath = join(installRoot, "package.json");
 		if (!existsSync(packageJsonPath)) {
 			const pkgJson = { name: "pi-extensions", private: true };
 			writeFileSync(packageJsonPath, JSON.stringify(pkgJson, null, 2), "utf-8");
