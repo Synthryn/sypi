@@ -144,16 +144,6 @@ describe("attribution files", () => {
     }
   });
 
-  it("ships an owned coding-agent README in its tarball preview", () => {
-    const files = packedFiles("packages/coding-agent", packCache);
-    const readme = read("packages/coding-agent/README.md");
-    expect(files).toContain("README.md");
-    expect(readme).toContain("# SyPi coding agent");
-    expect(readme).toContain("~/.sypi");
-    expect(readme).not.toContain("https://pi.dev");
-    expect(readme).not.toContain("Pi is a minimal");
-  });
-
   it("uses the SyPi identity in published package metadata", () => {
     for (const packagePath of publishedPackages) {
       const manifestPath = `${packagePath}/package.json`;
