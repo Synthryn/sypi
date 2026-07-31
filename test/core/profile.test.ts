@@ -387,20 +387,21 @@ describe("core/profile mtime-cache", () => {
     resetProfileWatch();
   });
 
-  it("caches a validated profile until the file changes on disk", () => {
+  it("serves an unchanged profile from cache but re-reads when its file identity changes", () => {
     createHarness();
     resetProfileWatch();
     const path = profilePath("p");
-    // Equal-length bodies + a fixed ms-precision mtime so the frozen (mtime,size)
-    // key reproduces exactly (APFS keeps sub-ms mtimes utimesSync would round).
+    // Equal-length bodies + a fixed ms-precision mtime isolate ctime as the
+    // identity change (APFS keeps sub-ms mtimes utimesSync would round).
     const frozen = new Date(1_700_000_000_000);
     writeFileSync(path, '{"model":"aaa"}\n');
     utimesSync(path, frozen, frozen);
     expect(readProfile("p")?.model).toBe("aaa"); // reads + caches at `frozen`
+    expect(readProfile("p")?.model).toBe("aaa"); // unchanged cache hit
 
     writeFileSync(path, '{"model":"bbb"}\n');
-    utimesSync(path, frozen, frozen); // freeze key → a hit must serve the old parse
-    expect(readProfile("p")?.model).toBe("aaa"); // no re-read on the hot path
+    utimesSync(path, frozen, frozen); // restored mtime + size; ctime identifies the rewrite
+    expect(readProfile("p")?.model).toBe("bbb");
 
     const later = new Date(frozen.getTime() + 2000);
     writeFileSync(path, '{"model":"ccc"}\n');
