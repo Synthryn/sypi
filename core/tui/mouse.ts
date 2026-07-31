@@ -38,8 +38,19 @@ export function parseSgrMouse(data: string): SgrMouseEvent | null {
   const [, rawButton, rawCol, rawRow, suffix] = match;
   if (rawButton === undefined || rawCol === undefined || rawRow === undefined) return null;
   const button = Number(rawButton);
-  const col = Number(rawCol) - 1;
-  const row = Number(rawRow) - 1;
+  const wireCol = Number(rawCol);
+  const wireRow = Number(rawRow);
+  if (
+    !Number.isSafeInteger(button) ||
+    !Number.isSafeInteger(wireCol) ||
+    !Number.isSafeInteger(wireRow) ||
+    wireCol <= 0 ||
+    wireRow <= 0
+  ) {
+    return null;
+  }
+  const col = wireCol - 1;
+  const row = wireRow - 1;
   const release = suffix === "m";
   const wheel = (button & 64) !== 0 ? ((button & 1) !== 0 ? 1 : -1) : null;
   const motion = (button & 32) !== 0 && wheel === null;

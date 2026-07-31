@@ -26,6 +26,12 @@ describe("parseSgrMouse", () => {
     expect(parseSgrMouse("\x1b[<a;5;3M")).toBeNull(); // non-numeric button
   });
 
+  it("rejects non-positive or unsafe wire coordinates", () => {
+    expect(parseSgrMouse("\x1b[<0;0;1M")).toBeNull();
+    expect(parseSgrMouse("\x1b[<0;1;0M")).toBeNull();
+    expect(parseSgrMouse("\x1b[<0;9007199254740993;1M")).toBeNull();
+  });
+
   it("decodes a left-button press with 0-based coordinates", () => {
     const event = parseSgrMouse("\x1b[<0;5;3M");
     expect(event).toEqual<SgrMouseEvent>({
