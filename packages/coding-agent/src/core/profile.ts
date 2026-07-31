@@ -188,6 +188,11 @@ export function readInputFillerEnabled(options: EffectiveProfileOptions): boolea
 	return readProfileBlock(options, "inclean")?.["filler"] !== false;
 }
 
+/** Output prose rewriting is opt-in because persisted assistant text is user-visible state. */
+export function readOutputCleanerEnabled(options: EffectiveProfileOptions): boolean {
+	return readProfileBlock(options, "outclean")?.["prose"] === true;
+}
+
 interface ToggleGate {
 	readonly enabled?: readonly string[];
 	readonly disabled?: readonly string[];

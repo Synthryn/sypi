@@ -8,6 +8,7 @@ import {
 	readExtensionGate,
 	readBashTimeoutProfile,
 	readInputFillerEnabled,
+	readOutputCleanerEnabled,
 	readProfileBlock,
 	readProfileState,
 	resolveEffectiveProfile,
@@ -136,6 +137,17 @@ describe("input cleaning profile", () => {
 		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ inclean: { filler: true } }));
 		expect(readInputFillerEnabled(options())).toBe(false);
 		expect(readInputFillerEnabled(options(true))).toBe(true);
+	});
+});
+
+describe("output cleaning profile", () => {
+	it("requires an explicit trusted profile setting", () => {
+		writeProfile("personal", { outclean: { prose: true } });
+		expect(readOutputCleanerEnabled(options())).toBe(true);
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ outclean: { prose: false } }));
+		expect(readOutputCleanerEnabled(options())).toBe(true);
+		expect(readOutputCleanerEnabled(options(true))).toBe(false);
 	});
 });
 

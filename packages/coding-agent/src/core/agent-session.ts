@@ -53,8 +53,9 @@ import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
 import { runSessionDigest } from "./digest.ts";
-import { readBashTimeoutProfile, readInputFillerEnabled } from "./profile.ts";
+import { readBashTimeoutProfile, readInputFillerEnabled, readOutputCleanerEnabled } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
+import { cleanAssistantContent } from "./output-clean.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
 	type CompactionResult,
@@ -833,6 +834,22 @@ export class AgentSession {
 		Object.assign(targetRecord, replacement);
 	}
 
+	private _cleanAssistantOutput(message: AgentMessage): void {
+		if (message.role !== "assistant") return;
+		if (
+			!readOutputCleanerEnabled({
+				cwd: this._cwd,
+				agentDir: this._agentDir,
+				projectTrusted: this.settingsManager.isProjectTrusted(),
+			})
+		) {
+			return;
+		}
+		const content = cleanAssistantContent(message.content);
+		if (content === undefined) return;
+		this._replaceMessageInPlace(message, { ...message, content } as AgentMessage);
+	}
+
 	/** Emit extension events based on agent events */
 	private async _emitExtensionEvent(event: AgentEvent): Promise<void> {
 		if (event.type === "agent_start") {
@@ -888,6 +905,7 @@ export class AgentSession {
 						: replacement;
 				this._replaceMessageInPlace(event.message, normalized);
 			}
+			this._cleanAssistantOutput(event.message);
 		} else if (event.type === "tool_execution_start") {
 			const extensionEvent: ToolExecutionStartEvent = {
 				type: "tool_execution_start",
