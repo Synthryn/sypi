@@ -107,6 +107,36 @@ describe("hashline engine", () => {
 		expect(await readFile(path, "utf8")).toBe("alpha\n");
 	});
 
+	it("rolls back when the signal aborts after writing", async () => {
+		const cwd = await tempDir();
+		const path = join(await realpath(cwd), "fixture.ts");
+		const files = new Map([[path, "alpha\n"]]);
+		const controller = new AbortController();
+		let firstWrite = true;
+		const fs: PatchTransactionFs = {
+			exists: async (target) => files.has(target),
+			read: async (target) => files.get(target) ?? "",
+			write: async (target, content) => {
+				files.set(target, content);
+				if (firstWrite) {
+					firstWrite = false;
+					controller.abort();
+				}
+			},
+			remove: async (target) => {
+				files.delete(target);
+			},
+		};
+
+		await expect(
+			applyHashlineEdit(
+				{ op: "replace", path, anchor: "alpha", text: "changed" },
+				{ cwd, fs, signal: controller.signal },
+			),
+		).rejects.toThrow("aborted");
+		expect(files.get(path)).toBe("alpha\n");
+	});
+
 	it("rolls back when the transaction write fails", async () => {
 		const cwd = await tempDir();
 		const path = join(await realpath(cwd), "fixture.ts");
