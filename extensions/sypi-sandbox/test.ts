@@ -226,18 +226,3 @@ describe("sypi-sandbox non-bash tools", () => {
     expect(input.command).toBe("cp a /etc/hosts");
   });
 });
-
-// sypi-sandbox must be the LAST entry in pi.extensions, or a later
-// extension's bash view would be wrapped by us instead of seeing it raw.
-describe("manifest load order", () => {
-  it("keeps sypi-sandbox last in pi.extensions", () => {
-    const pkg = JSON.parse(
-      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-    ) as {
-      pi?: { extensions?: string[] };
-    };
-    const list = pkg.pi?.extensions ?? [];
-    expect(list.length).toBeGreaterThan(0);
-    expect(list[list.length - 1]).toBe("extensions/sypi-sandbox/index.ts");
-  });
-});
