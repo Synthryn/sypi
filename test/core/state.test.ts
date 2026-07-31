@@ -1,11 +1,21 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Type } from "typebox";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readJsonState,
   resetStateCache,
@@ -25,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetStateCache();
+  rmSync(home, { recursive: true, force: true });
 });
 
 describe("core/state readJsonState", () => {
@@ -120,6 +131,62 @@ describe("core/state writeJsonState / updateJsonState", () => {
     updateJsonState(path, RECORD_SCHEMA, {}, (cur) => ({ ...cur, a: 1 }));
     updateJsonState(path, RECORD_SCHEMA, {}, (cur) => ({ ...cur, b: 2 }));
     expect(readJsonState(path, RECORD_SCHEMA, {})).toEqual({ a: 1, b: 2 });
+  });
+
+  it("refuses a linked staging path without touching its external target", () => {
+    const path = join(home, "linked.json");
+    const timestamp = 1_000;
+    const temporary = `${path}.${process.pid}.${timestamp}.tmp`;
+    const outside = join(home, "outside.json");
+    const sentinel = "outside stays unchanged";
+    writeFileSync(outside, sentinel);
+    symlinkSync(outside, temporary);
+
+    const clock = vi.spyOn(Date, "now").mockReturnValue(timestamp);
+    try {
+      expect(() => writeJsonState(path, { v: 1 })).toThrow("EEXIST");
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(readFileSync(outside, "utf8")).toBe(sentinel);
+    expect(lstatSync(temporary).isSymbolicLink()).toBe(true);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("leaves a crash-left staging file alone and retries through a fresh leaf", () => {
+    const path = join(home, "crashed.json");
+    const staleTimestamp = 1_000;
+    const stale = `${path}.${process.pid}.${staleTimestamp}.tmp`;
+    writeFileSync(stale, "crash residue");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(staleTimestamp + 1);
+    try {
+      writeJsonState(path, { v: 1 });
+      writeJsonState(path, { v: 2 });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(readFileSync(stale, "utf8")).toBe("crash residue");
+    expect(readJsonState(path, V_SCHEMA, { v: 0 })).toEqual({ v: 2 });
+  });
+
+  it("never steals an old live lock or writes without one", () => {
+    const path = join(home, "locked.json");
+    const lock = `${path}.lock`;
+    mkdirSync(lock);
+    const now = Date.now();
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockReturnValueOnce(now)
+      .mockReturnValue(now + 2_001);
+    try {
+      expect(() => writeJsonState(path, { v: 1 })).toThrow("state lock remained held");
+    } finally {
+      clock.mockRestore();
+    }
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(lock)).toBe(true);
   });
 });
 

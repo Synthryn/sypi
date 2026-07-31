@@ -3,7 +3,16 @@
  * reuses the last-known-good on a corrupt read instead of silently resetting;
  * `updateJsonState` locks (`mkdir`, dependency-free) around read-modify-write.
  */
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
@@ -116,8 +125,8 @@ function sleepSync(ms: number): void {
 
 /**
  * Run `body` while holding a `mkdir`-based lock on `path` (atomic
- * create-or-fail across processes). A stale lock from a crashed holder is
- * reclaimed after `LOCK_TIMEOUT_MS`, never a permanent deadlock.
+ * create-or-fail across processes). Contention fails closed: age cannot
+ * distinguish a crashed process from a paused live writer.
  */
 function withLock<T>(path: string, body: () => T): T {
   const lock = `${path}.lock`;
@@ -131,17 +140,9 @@ function withLock<T>(path: string, body: () => T): T {
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      // Reclaim a stale lock instead of spinning forever — a real
-      // read-modify-write body never holds longer than the timeout.
-      try {
-        if (Date.now() - lstatSync(lock).mtimeMs > LOCK_TIMEOUT_MS) {
-          rmdirSync(lock);
-          continue; // retry immediately
-        }
-      } catch {
-        continue; // lock vanished between attempt and stat — retry
+      if (Date.now() >= deadline) {
+        throw new Error(`state lock remained held: ${lock}`, { cause: error });
       }
-      if (Date.now() >= deadline) break; // genuinely over-contended — proceed unlocked
       sleepSync(LOCK_RETRY_MS);
     }
   }
@@ -152,7 +153,7 @@ function withLock<T>(path: string, body: () => T): T {
       try {
         rmdirSync(lock);
       } catch {
-        // lock already removed — nothing to release
+        // External cleanup may have removed a crashed process's lock.
       }
     }
   }
@@ -162,13 +163,24 @@ function withLock<T>(path: string, body: () => T): T {
 const STATE_MODE = 0o600;
 
 function writeAtomic(path: string, value: unknown): void {
-  const tmp = `${path}.${process.pid}.tmp`;
-  // The mode rides on the temp file, and `rename` carries that inode over the
-  // destination — so an existing file created at default umask is tightened too.
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: STATE_MODE });
-  renameSync(tmp, path);
-  lastGood.set(path, value);
-  notifiedCorrupt.delete(path);
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  let fd: number | undefined;
+  let created = false;
+  try {
+    // A fresh exclusive leaf refuses a linked staging path; an older crash-left
+    // leaf is never opened, reused, or allowed to block a later write.
+    fd = openSync(tmp, "wx", STATE_MODE);
+    created = true;
+    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(tmp, path);
+    lastGood.set(path, value);
+    notifiedCorrupt.delete(path);
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+    if (created) rmSync(tmp, { force: true });
+  }
 }
 
 /**
