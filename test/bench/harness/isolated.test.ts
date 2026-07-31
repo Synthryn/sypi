@@ -56,14 +56,12 @@ function environment(): NodeJS.ProcessEnv {
 }
 
 describe("isolated benchmark harness", () => {
-  it("wires the edit benchmark command through offline harness validation", () => {
+  it("keeps benchmark execution out of tracked package scripts", () => {
     const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       readonly scripts: Readonly<Record<string, string>>;
     };
 
-    expect(manifest.scripts["bench:edit"]).toBe(
-      "tsx test/bench/harness/isolated.ts --check && vitest run --config vitest.edit-bench.config.ts",
-    );
+    expect(Object.keys(manifest.scripts).filter((name) => name.includes("bench"))).toEqual([]);
   });
 
   it("keeps required comparison targets in a stable roster", () => {

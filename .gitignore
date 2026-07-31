@@ -47,8 +47,8 @@ AGENTS.md
 # harnesses in order to run them, and their results are not a shipped artifact.
 # Globbed rather than excluding the directory outright, because git never
 # descends into an excluded directory and the harness negation below would
-# never be read. The harness itself is infrastructure a contributor needs to
-# run the tracked binary smoke test, and names no competitor.
+# never be read. The tracked harness validates owner-gated inputs offline;
+# live runs require explicit owner inputs and retain results outside this tree.
 test/bench/*
 !test/bench/harness/
 vitest.bench.config.ts
