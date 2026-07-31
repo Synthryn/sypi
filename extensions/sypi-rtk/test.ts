@@ -6,7 +6,7 @@ import { createHarness } from "../../test/harness.ts";
 import sypiRtk, { execWithRtkFallback, resetRtkProbe, transformCommand } from "./index.ts";
 
 function bypassLogPath(home: string): string {
-  return join(home, "sypi", "logs", "rtk-bypass.log");
+  return join(home, "logs", "rtk-bypass.log");
 }
 
 describe("sypi-rtk", () => {
