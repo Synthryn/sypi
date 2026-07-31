@@ -3,6 +3,7 @@
  * Hand-rolled, zero deps, scoped to common blocks. Paints only through
  * theme tokens, never hardcoded colors; never throws (falls back to plain text).
  */
+import { visibleWidth } from "./width.ts";
 
 /** Theme tokens the markdown renderer paints with (a subset of Pi's ThemeColor). */
 export type MdColor =
@@ -474,15 +475,31 @@ export function parseMarkdown(source: string): MdBlock[] {
 
 // ── wrapping & painting ──────────────────────────────────────────────────────
 
-function hardSlice(text: string, width: number): string[] {
-  const w = Math.max(1, width);
-  if (text.length <= w) return [text];
-  const out: string[] = [];
-  for (let j = 0; j < text.length; j += w) out.push(text.slice(j, j + w));
+/** Longest source prefix occupying no more than `width` display columns. */
+function sliceToWidth(text: string, width: number): string {
+  let out = "";
+  for (const character of text) {
+    if (visibleWidth(out + character) > width) break;
+    out += character;
+  }
   return out;
 }
 
-/** Word-wrap spans to `width` columns (plain-length based), preserving styles. */
+function hardSlice(text: string, width: number): string[] {
+  const w = Math.max(1, width);
+  if (visibleWidth(text) <= w) return [text];
+  const out: string[] = [];
+  let rest = text;
+  while (rest !== "") {
+    const piece = sliceToWidth(rest, w);
+    if (piece === "") break;
+    out.push(piece);
+    rest = rest.slice(piece.length);
+  }
+  return out;
+}
+
+/** Word-wrap spans to `width` display columns, preserving styles. */
 export function wrapSpans(spans: readonly MdSpan[], width: number): MdSpan[][] {
   const w = Math.max(1, width);
   const lines: MdSpan[][] = [];
@@ -509,11 +526,12 @@ export function wrapSpans(spans: readonly MdSpan[], width: number): MdSpan[][] {
       }
       let word = token;
       while (word.length > 0) {
-        if (len > 0 && len + word.length > w) newline();
+        if (len > 0 && len + visibleWidth(word) > w) newline();
         const room = w - len;
-        const piece = word.length <= room ? word : word.slice(0, Math.max(1, room));
+        const piece = visibleWidth(word) <= room ? word : sliceToWidth(word, room);
+        if (piece === "") break;
         push(span, piece);
-        len += piece.length;
+        len += visibleWidth(piece);
         word = word.slice(piece.length);
         if (word.length > 0) newline();
       }
@@ -544,20 +562,21 @@ export function paintSpans(spans: readonly MdSpan[], style: MdStyle, base: MdCol
   return spans.map((span) => paintSpan(span, style, base)).join("");
 }
 
-function plainLen(spans: readonly MdSpan[]): number {
-  return spans.reduce((sum, span) => sum + span.text.length, 0);
+function displayWidth(spans: readonly MdSpan[]): number {
+  return spans.reduce((sum, span) => sum + visibleWidth(span.text), 0);
 }
 
 function truncateSpans(spans: readonly MdSpan[], max: number): MdSpan[] {
-  if (plainLen(spans) <= max) return spans.map((span) => ({ ...span }));
+  if (displayWidth(spans) <= max) return spans.map((span) => ({ ...span }));
   const out: MdSpan[] = [];
   let len = 0;
   for (const span of spans) {
     const room = max - 1 - len;
     if (room <= 0) break;
-    const piece = span.text.slice(0, room);
+    const piece = sliceToWidth(span.text, room);
+    if (piece === "") break;
     out.push({ ...span, text: piece });
-    len += piece.length;
+    len += visibleWidth(piece);
     if (piece.length < span.text.length) break;
   }
   out.push({ text: "…" });
@@ -602,8 +621,8 @@ function renderTableBlock(
   const columns = block.header.length;
   if (columns === 0) return [];
   const widths = block.header.map((headerCell, column) => {
-    let max = plainLen(headerCell);
-    for (const row of block.rows) max = Math.max(max, plainLen(row[column] ?? []));
+    let max = displayWidth(headerCell);
+    for (const row of block.rows) max = Math.max(max, displayWidth(row[column] ?? []));
     return Math.max(1, max);
   });
   const overhead = 3 * columns + 1;
@@ -619,7 +638,7 @@ function renderTableBlock(
     const painted = widths.map((cellWidth, column) => {
       const spans = truncateSpans(cells[column] ?? [], cellWidth);
       const styled = header ? spans.map((span) => ({ ...span, bold: true })) : spans;
-      const pad = " ".repeat(Math.max(0, cellWidth - plainLen(spans)));
+      const pad = " ".repeat(Math.max(0, cellWidth - displayWidth(spans)));
       return paintSpans(styled, style, base) + pad;
     });
     return border("│ ") + painted.join(border(" │ ")) + border(" │");
