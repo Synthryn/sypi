@@ -24,6 +24,10 @@ export interface BashExecutorOptions {
 	onChunk?: (chunk: string) => void;
 	/** AbortSignal for cancellation */
 	signal?: AbortSignal;
+	/** Apply program-aware output minimization after retaining a raw capture. */
+	minimizeOutput?: boolean;
+	/** Existing session-owned directory for retained raw captures. */
+	rawOutputDirectory?: string;
 }
 
 export interface BashResult {
@@ -37,6 +41,49 @@ export interface BashResult {
 	truncated: boolean;
 	/** Path to temp file containing full output (if output exceeded truncation threshold) */
 	fullOutputPath?: string;
+}
+
+type BashProgram = "vitest" | "jest" | "npm" | "bun" | "tsc" | "oxlint" | "git";
+
+const PROGRAMS = new Set<BashProgram>(["vitest", "jest", "npm", "bun", "tsc", "oxlint", "git"]);
+const TEST_DETAIL = /(?:\bFAIL\b|\bError\b|\bAssertion\b|Expected:|Received:|\bTest Files\b|^\s*Tests\b|^\s*Duration\b|\bSnapshot\b)/i;
+const DIAGNOSTIC_DETAIL = /\b(?:error|warning|fail(?:ed|ing)?|TS\d+|oxlint)\b/i;
+const CODE_FRAME = /^\s*(?:\d+\s*[|:]|[>|^~])/;
+const GIT_PROGRESS = /^(?:Enumerating objects|Counting objects|Compressing objects|Writing objects|Receiving objects|Resolving deltas):/;
+
+function commandProgram(command: string): BashProgram | undefined {
+	const tokens = command.trim().split(/\s+/);
+	for (const token of tokens) {
+		const name = token.split("/").at(-1)?.replace(/\.cmd$/i, "");
+		if (name !== undefined && PROGRAMS.has(name as BashProgram)) return name as BashProgram;
+	}
+	return undefined;
+}
+
+function retainProgramLines(program: BashProgram, lines: readonly string[]): string[] {
+	if (program === "git") return lines.filter((line) => !GIT_PROGRESS.test(line));
+	if (program === "tsc" || program === "oxlint") {
+		return lines.filter((line) => DIAGNOSTIC_DETAIL.test(line) || CODE_FRAME.test(line));
+	}
+	return lines.filter((line) => TEST_DETAIL.test(line) || CODE_FRAME.test(line));
+}
+
+function minimizeBashOutput(command: string, output: string): { program: BashProgram; output: string } | undefined {
+	const program = commandProgram(command);
+	if (program === undefined) return undefined;
+	const lines = output.split("\n");
+	if (lines.length < 8) return undefined;
+	const retained = retainProgramLines(program, lines).filter((line, index, source) => line !== "" || source[index - 1] !== "");
+	if (retained.length === 0) {
+		if (program === "tsc" || program === "oxlint") retained.push(`${program} completed without diagnostics`);
+		else retained.push(`${program} completed`);
+	}
+	const minimized = retained.join("\n");
+	return minimized.length * 4 <= output.length * 3 ? { program, output: minimized } : undefined;
+}
+
+function minimizationNotice(program: BashProgram, rawOutputPath: string): string {
+	return `\n\n[SyPi minimized ${program} output; raw capture: ${rawOutputPath}; retrieve with \`sed -n '1,240p' ${rawOutputPath}\`]`;
 }
 
 // ============================================================================
@@ -67,7 +114,7 @@ export async function executeBashWithOperations(
 			return;
 		}
 		const id = randomBytes(8).toString("hex");
-		tempFilePath = join(tmpdir(), `pi-bash-${id}.log`);
+		tempFilePath = join(options?.rawOutputDirectory ?? tmpdir(), `sypi-bash-${id}.log`);
 		tempFileStream = createWriteStream(tempFilePath);
 		// Without a listener a stream error is an unhandled event, which is fatal.
 		tempFileStream.on("error", () => {
@@ -117,7 +164,8 @@ export async function executeBashWithOperations(
 		outputChunks.push(text);
 		outputBytes += text.length;
 		while (outputBytes > maxOutputBytes && outputChunks.length > 1) {
-			const removed = outputChunks.shift()!;
+			const removed = outputChunks.shift();
+			if (removed === undefined) break;
 			outputBytes -= removed.length;
 		}
 
@@ -135,17 +183,25 @@ export async function executeBashWithOperations(
 
 		const fullOutput = outputChunks.join("");
 		const truncationResult = truncateTail(fullOutput);
-		if (truncationResult.truncated) {
+		const minimized = options?.minimizeOutput ? minimizeBashOutput(command, fullOutput) : undefined;
+		if (truncationResult.truncated || minimized !== undefined) {
 			ensureTempFile();
 		}
 		const fullOutputPath = await finishTempFile();
 		const cancelled = options?.signal?.aborted ?? false;
+		const appliedMinimization = minimized !== undefined && fullOutputPath !== undefined;
+		const output =
+			appliedMinimization
+				? `${minimized.output}${minimizationNotice(minimized.program, fullOutputPath)}`
+				: truncationResult.truncated
+					? truncationResult.content
+					: fullOutput;
 
 		return {
-			output: truncationResult.truncated ? truncationResult.content : fullOutput,
+			output,
 			exitCode: cancelled ? undefined : (result.exitCode ?? undefined),
 			cancelled,
-			truncated: truncationResult.truncated,
+			truncated: truncationResult.truncated || appliedMinimization,
 			fullOutputPath,
 		};
 	} catch (err) {
