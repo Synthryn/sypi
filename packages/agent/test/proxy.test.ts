@@ -50,10 +50,14 @@ async function collectProxyBody(body: string): Promise<AssistantMessageEvent[]> 
 async function collectOpenEvents(
 	events: unknown[],
 ): Promise<{ events: AssistantMessageEvent[]; cancel: ReturnType<typeof vi.fn> }> {
+	return collectOpenBody(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+}
+
+async function collectOpenBody(
+	data: string,
+): Promise<{ events: AssistantMessageEvent[]; cancel: ReturnType<typeof vi.fn> }> {
 	const cancel = vi.fn();
-	const encoded = new TextEncoder().encode(
-		events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
-	);
+	const encoded = new TextEncoder().encode(data);
 	let sent = false;
 	const body = new ReadableStream<Uint8Array>(
 		{
@@ -152,13 +156,14 @@ describe("streamProxy relay protocol", () => {
 	});
 
 	it("reports malformed JSON without reflecting relay data", async () => {
-		const events = await collectProxyBody('data: {"secret":"relay-token",oops}\n\n');
+		const result = await collectOpenBody('data: {"secret":"relay-token",oops}\n\n');
 
-		const failure = events[0];
+		const failure = result.events[0];
 		expect(failure?.type).toBe("error");
 		if (failure?.type !== "error") throw new Error("Expected error event");
 		expect(failure.error.errorMessage).toBe("Invalid proxy event");
 		expect(failure.error.errorMessage).not.toContain("relay-token");
+		expect(result.cancel).toHaveBeenCalledWith("Proxy stream failed");
 	});
 
 	it("resolves a premature EOF as a terminal error", async () => {

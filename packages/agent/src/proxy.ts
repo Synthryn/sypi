@@ -298,6 +298,9 @@ export function streamProxy(model: Model<Api>, context: Context, options: ProxyS
 			throw new Error("Proxy stream ended before terminal event");
 		} catch (error) {
 			if (partial.stopReason !== "pending") return;
+			if (reader) {
+				void reader.cancel("Proxy stream failed").catch(() => {});
+			}
 			const errorMessage = error instanceof Error ? error.message : String(error);
 			const reason = options.signal?.aborted ? "aborted" : "error";
 			partial.stopReason = reason;
