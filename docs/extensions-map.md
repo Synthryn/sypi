@@ -1,15 +1,19 @@
 # Extensions map
 
-Per-extension reference for the sypi extension set. The authoritative install
-list is the `pi.extensions` array in [`package.json`](../package.json); this file
-maps each shipped extension to the shared-core modules it imports, its runtime npm
-dependencies, and what it does.
+Per-extension reference for the sypi extension set.
+[`extensions/package.json`](../extensions/package.json) is a compatibility
+manifest: it explicitly loads the 52 package-less transitional extensions by
+default and supplies their >=0.1 API declaration. 15 package-owned directories
+have nearest own manifests; of those 15, 13 are optional catalog entries, and
+sypi-mysql and sypi-notify are de-published test sources. sypi-edit has no
+index and remains scheduled for split-core absorption. Five source directories
+were removed after absorption/unshipped decisions: sypi-bash-timeout,
+sypi-diagnostics, sypi-inclean, sypi-jsonheal, sypi-outclean. Of the original
+73 directories: 52 transitional + 15 package-owned + 1 (sypi-edit) + 5 removed
+= 73. This file maps each shipped extension to the shared-core modules it
+imports, its runtime npm dependencies, and what it does.
 
-Of the 73 extension directories, 57 are registered in the runtime manifest and
-ship by default, 14 more are opt-in installs listed in the `sypi-ext` catalog,
-and two are deliberately registered nowhere: diagnostics, whose client is inert
-until a product-owned immutable relay exists, and the edit domain, whose registration its own design
-note defers to a later pass. Every extension imports only `sypi-core` - the single
+Every extension imports only `sypi-core` - the single
 shared library - and never another extension, so the only build dependency any of
 them has is on core; there is no inter-extension order to track. Runtime npm deps
 install with the rest of the monorepo. The vendored core packages (`@synthryn/sypi-*`,
@@ -29,7 +33,6 @@ the extension is dependency-free.
 | sypi-ast-edit          | -                                                                                     | -                                   | Structural code search and rewrite via ast-grep as one `ast_edit` tool (search, preview, apply).                                                                                          |
 | sypi-atlassian         | board, oauth-code, oauth-device, paths, profile, width                                | -                                   | Jira + Confluence as one `atlassian` tool over Atlassian's hosted MCP server, with an auth board.                                                                                         |
 | sypi-authnote          | llm-child                                                                             | -                                   | Surfaces which providers are actually authenticated on this machine at session start.                                                                                                     |
-| sypi-bash-timeout      | profile                                                                               | -                                   | Gives every bash call a default timeout when none is set and caps over-long ones.                                                                                                         |
 | sypi-budget            | board, profile, session-usage, tokens                                                 | -                                   | `/budget` board: preflight admission control, the cumulative window, and prompt-cache state.                                                                                              |
 | sypi-cacheaudit        | profile                                                                               | -                                   | Deterministic, zero-LLM audit flagging volatile content in the prompt-cache stable prefix.                                                                                                |
 | sypi-checkpoint        | board, checkpoint, git, review, toolcard                                              | -                                   | Shadow-repo safety net: snapshots after each successful write/edit/bash, with restore.                                                                                                    |
@@ -45,8 +48,6 @@ the extension is dependency-free.
 | sypi-goal              | -                                                                                     | -                                   | One persistent goal + continuation loop (`goal` write/read/clear), no todo list.                                                                                                          |
 | sypi-google-oauth      | oauth-code, profile, provider-auth                                                    | -                                   | Declares Gemini CLI and Antigravity subscription logins; provisional, never run against a live account.                                                                                   |
 | sypi-hashline          | -                                                                                     | -                                   | The one edit tool: content-hash-anchored edits, each line carrying a stable 8-hex anchor.                                                                                                 |
-| sypi-inclean           | profile                                                                               | -                                   | Cleans the outgoing user message on Pi's `input` event: ANSI-strip plus optional filler removal.                                                                                          |
-| sypi-jsonheal          | -                                                                                     | -                                   | Heals malformed tool-argument JSON at the `tool_call` seam so bad arguments skip a retry turn.                                                                                            |
 | sypi-kimi-oauth        | paths, profile, provider-auth                                                         | -                                   | Adds Kimi subscription OAuth by declaring a provider-auth spec and re-registering the provider.                                                                                           |
 | sypi-loopguard         | profile, session-usage                                                                | -                                   | Catches runaway repetition before it burns budget: two deterministic `tool_call` guards.                                                                                                  |
 | sypi-mcp               | board, paths, profile, state, width                                                   | -                                   | One generic MCP client, connecting to the servers listed in the active profile.                                                                                                           |
@@ -55,7 +56,6 @@ the extension is dependency-free.
 | sypi-netpeek           | secrets                                                                               | -                                   | Reads the browser's Network tab directly, so you stop pasting cURL and response bodies into chat.                                                                                         |
 | sypi-openrouter        | board, paths, profile                                                                 | -                                   | Per-model OpenRouter provider pinning: force a specific upstream provider for a given model.                                                                                              |
 | sypi-osc               | profile                                                                               | -                                   | Terminal-native polish behind profile toggles: three OSC escape families, zero model tokens.                                                                                              |
-| sypi-outclean          | profile                                                                               | -                                   | Compresses the model's own prose output to save input tokens.                                                                                                                             |
 | sypi-permissions       | board, paths, perm-client, profile, secrets                                           | -                                   | Conditional allow/deny engine: a `tool_call` gate over the active profile's JSONL ruleset.                                                                                                |
 | sypi-plan              | board, plan, toolcard, tui/form                                                       | -                                   | Editable plan preview that becomes the task list (Pi has no native `/plan`).                                                                                                              |
 | sypi-playbook          | paths, profile                                                                        | -                                   | Playbook injection: small static task-specific snippets injected only on a deterministic trigger.                                                                                         |
