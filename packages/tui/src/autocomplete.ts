@@ -331,7 +331,8 @@ function asAutocompleteItem(candidate: PaletteCandidate): AutocompleteItem {
 	const disabledHint = candidate.disabled
 		? `disabled${candidate.disabledRemedy ? `: ${candidate.disabledRemedy}` : ""}`
 		: undefined;
-	const description = [`[${candidate.source}]`, ...hints, disabledHint].filter((hint): hint is string => hint !== undefined).join(" ");
+	const sourceHint = candidate.kind === "command" || candidate.kind === "extension" ? undefined : `[${candidate.source}]`;
+	const description = [sourceHint, ...hints, disabledHint].filter((hint): hint is string => hint !== undefined).join(" ");
 	return {
 		value: candidate.invocationText,
 		label: candidate.disabled ? `${candidate.displayLabel} [disabled]` : candidate.displayLabel,

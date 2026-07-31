@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it, test } from "node:test";
-import { CombinedAutocompleteProvider } from "../src/autocomplete.ts";
+import { type PaletteSlashCommand, CombinedAutocompleteProvider } from "../src/autocomplete.ts";
 
 const resolveFdPath = (): string | null => {
 	const command = process.platform === "win32" ? "where" : "which";
@@ -55,6 +55,41 @@ const getSuggestions = (
 ) => provider.getSuggestions(lines, cursorLine, cursorCol, { signal: new AbortController().signal, force });
 
 describe("CombinedAutocompleteProvider", () => {
+	it("renders built-in and extension command rows without source markers", async () => {
+		const commands: PaletteSlashCommand[] = [
+			{
+				candidate: {
+					kind: "command",
+					id: "core:help",
+					displayLabel: "help",
+					invocationText: "help",
+					source: "core",
+					inlineHint: "show help",
+				},
+			},
+			{
+				candidate: {
+					kind: "extension",
+					id: "extension:temporary:deploy",
+					displayLabel: "deploy",
+					invocationText: "deploy",
+					source: "t",
+					inlineHint: "ship app",
+				},
+			},
+		];
+		const provider = new CombinedAutocompleteProvider(commands, "/tmp");
+		const result = await getSuggestions(provider, ["/"], 0, 1);
+
+		assert.deepStrictEqual(
+			result?.items.map(({ label, description }) => ({ label, description })),
+			[
+				{ label: "help", description: "show help" },
+				{ label: "deploy", description: "ship app" },
+			],
+		);
+	});
+
 	describe("extractPathPrefix", () => {
 		it("extracts / from 'hey /' when forced", async () => {
 			const provider = new CombinedAutocompleteProvider([], "/tmp");
