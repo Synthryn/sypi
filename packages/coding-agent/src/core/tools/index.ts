@@ -78,6 +78,7 @@ export {
 export {
 	createFindTool,
 	createFindToolDefinition,
+	createFindToolRenderer,
 	type FindOperations,
 	type FindToolDetails,
 	type FindToolInput,

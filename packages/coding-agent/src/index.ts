@@ -591,6 +591,7 @@ export {
 	canonicalizeMutationPath,
 	createEditToolDefinition,
 	createFindToolDefinition,
+	createFindToolRenderer,
 	createGrepToolDefinition,
 	createHashlineTool,
 	createHashlineToolDefinition,
