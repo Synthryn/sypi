@@ -37,13 +37,13 @@ export {
 	type AgentSessionConfig,
 	type AgentSessionEvent,
 	type AgentSessionEventListener,
-	type ContextRuntimeSnapshot,
 	type ModelCycleResult,
 	type ParsedSkillBlock,
 	type PromptOptions,
 	parseSkillBlock,
 	type SessionStats,
 } from "./core/agent-session.ts";
+export type { ContextRuntimeSnapshot } from "./core/context-runtime-snapshot.ts";
 export {
 	AUDIT_LOG_DIR,
 	AUDIT_LOG_FILE,

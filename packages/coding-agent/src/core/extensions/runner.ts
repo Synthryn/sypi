@@ -7,7 +7,7 @@ import type { ImageContent, Model, Provider, ProviderHeaders } from "@synthryn/s
 import type { KeyId } from "@synthryn/sypi-tui";
 import { getAgentDir } from "../../config.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
-import type { ContextRuntimeSnapshot } from "../agent-session.ts";
+import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
 import {
 	type ContextAppendAdmission,

@@ -50,6 +50,7 @@ import {
   streamSimple,
 } from "@synthryn/sypi-ai/compat";
 import { getAgentDir } from "../config.ts";
+import type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
@@ -322,12 +323,7 @@ export interface AgentSessionConfig {
 	agentDir?: string;
 }
 
-/** Immutable provider-bound context captured for the active request. */
-export interface ContextRuntimeSnapshot {
-	readonly systemPrompt: string;
-	readonly systemPromptOptions: BuildSystemPromptOptions;
-	readonly messages: readonly AgentMessage[];
-}
+export type { ContextRuntimeSnapshot } from "./context-runtime-snapshot.ts";
 
 function freezeContextRuntimeValue<T>(value: T, seen = new WeakSet<object>()): T {
 	if (value === null || typeof value !== "object" || seen.has(value)) return value;

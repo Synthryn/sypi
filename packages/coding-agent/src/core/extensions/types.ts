@@ -46,7 +46,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import type { Static, TSchema } from "typebox";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
-import type { ContextRuntimeSnapshot } from "../agent-session.ts";
+import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
 import type { BashResult } from "../bash-executor.ts";
 import type { CompactionPreparation, CompactionResult } from "../compaction/index.ts";
 import type { ContextAppendCandidate } from "../context-append.ts";
