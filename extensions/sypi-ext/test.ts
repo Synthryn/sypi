@@ -90,6 +90,8 @@ const OFFICIAL_NAMES = [
   "ast-edit",
   "cacheaudit",
   "hashline",
+  "codegraph",
+  "goal",
   "loopguard",
   "redact",
   "osc",
@@ -100,6 +102,7 @@ const OFFICIAL_NAMES = [
   "digest",
   "drift",
   "stdin",
+  "tracker",
 ];
 
 describe("sypi-ext index", () => {
@@ -110,7 +113,7 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(15);
+    expect(index.extensions).toHaveLength(OFFICIAL_NAMES.length);
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
@@ -151,6 +154,19 @@ describe("sypi-ext index", () => {
         spec: "npm:@synthryn/sypi-hashline@0.2.0",
         integrity:
           "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "codegraph")).toMatchObject({
+      name: "codegraph",
+      extension: "@synthryn/sypi-codegraph",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-codegraph@0.2.0",
+        integrity:
+          "sha512-wk0Vv9MyfKNSAVlFo9nJdi0P6GW7h408MIUwL+jMK5E9gYKvN365ahNHtyxXvj8rPPOLKs/l+OPGksHPNakQ3A==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -234,23 +250,7 @@ describe("sypi-ext index", () => {
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toMatchObject({
       version: 1,
-      extensions: [
-        { name: "ember", official: true },
-        { name: "notify", official: true },
-        { name: "ast-edit", official: true },
-        { name: "cacheaudit", official: true },
-        { name: "hashline", official: true },
-        { name: "loopguard", official: true },
-        { name: "redact", official: true },
-        { name: "osc", official: true },
-        { name: "scratch", official: true },
-        { name: "slashguard", official: true },
-        { name: "playbook", official: true },
-        { name: "telemetry", official: true },
-        { name: "digest", official: true },
-        { name: "drift", official: true },
-        { name: "stdin", official: true },
-      ],
+      extensions: OFFICIAL_NAMES.map((name) => ({ name, official: true })),
     });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
     seedIndex();

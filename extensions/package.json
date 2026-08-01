@@ -13,7 +13,6 @@
       "sypi-authnote/index.ts",
       "sypi-budget/index.ts",
       "sypi-checkpoint/index.ts",
-      "sypi-codegraph/index.ts",
       "sypi-compaction/index.ts",
       "sypi-context/index.ts",
       "sypi-debug/index.ts",

@@ -91,6 +91,19 @@
       "requirements": []
     },
     {
+      "name": "codegraph",
+      "extension": "@synthryn/sypi-codegraph",
+      "summary": "local TypeScript and JavaScript structural code graph",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-codegraph@0.2.0",
+        "integrity": "sha512-wk0Vv9MyfKNSAVlFo9nJdi0P6GW7h408MIUwL+jMK5E9gYKvN365ahNHtyxXvj8rPPOLKs/l+OPGksHPNakQ3A=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "goal",
       "extension": "@synthryn/sypi-goal",
       "summary": "one active persistent goal with bounded continuation backstops",
