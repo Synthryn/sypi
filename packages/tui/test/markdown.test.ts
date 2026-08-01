@@ -552,6 +552,40 @@ describe("Markdown component", () => {
 			}
 		});
 
+		it("falls back to wrapped source when table borders cannot fit", () => {
+			const markdown = new Markdown(
+				`| A | B | C |
+| --- | --- | --- |
+| 1 | 2 | 3 |`,
+				0,
+				0,
+				defaultMarkdownTheme,
+			);
+
+			const lines = markdown.render(10).map((line) => stripAnsi(line).trimEnd());
+
+			assert.ok(lines.every((line) => line.length <= 10));
+			assert.ok(lines.some((line) => line.includes("|")));
+			assert.ok(lines.every((line) => !line.includes("┌") && !line.includes("│")));
+		});
+
+		it("keeps completed table lines stable while streaming another row", () => {
+			const initial = `| Name | Age |
+| --- | --- |
+| Alice | 30 |`;
+			const markdown = new Markdown(
+				initial,
+				0,
+				0,
+				defaultMarkdownTheme,
+			);
+			const before = markdown.render(32).map(stripAnsi);
+			markdown.setText(`${initial}\n| Bob | 25 |`);
+			const after = markdown.render(32).map(stripAnsi);
+
+			assert.deepStrictEqual(after.slice(0, before.length - 1), before.slice(0, -1));
+		});
+
 		it("should render table correctly when it fits naturally", () => {
 			const markdown = new Markdown(
 				`| A | B |
