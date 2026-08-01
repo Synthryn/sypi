@@ -10,7 +10,7 @@ import {
   tokenizerFamily,
   UNKNOWN_MODEL_BOUND,
   worstCaseTokens,
-} from "../../core/tokens.ts";
+} from "@synthryn/sypi-ai";
 import { createHarness } from "../../test/harness.ts";
 import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
 import {

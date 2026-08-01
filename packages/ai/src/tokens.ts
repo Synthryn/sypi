@@ -1,5 +1,5 @@
 /**
- * sypi-core/tokens — the one token count in the repository.
+ * Shared token accounting for every SyPi package.
  *
  * Three tiers, best first. A provider-reported count is exact but arrives with
  * the response, so it can reconcile and report and never gate an injection. A

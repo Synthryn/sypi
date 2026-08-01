@@ -26,7 +26,7 @@ import {
   type TokenCount,
   type TokenizerFamily,
   worstCaseTokens,
-} from "../../core/tokens.ts";
+} from "@synthryn/sypi-ai";
 import { type BudgetState, buildBudgetBoard, reportText } from "./board.ts";
 import { type BreakpointPlan, planBreakpoints, type RequestShape } from "./breakpoints.ts";
 import { ConversationLedger, planPrefix, type PrefixPlan, type ResidentItem } from "./budget.ts";

@@ -10,7 +10,7 @@
  * answer to where the tokens went and "this one tool's parameter schema costs
  * 2.1k of it" is.
  */
-import { estimateTokens, type TokenizerFamily, worstCaseTokens } from "../../core/tokens.ts";
+import { estimateTokens, type TokenizerFamily, worstCaseTokens } from "@synthryn/sypi-ai";
 import type { BudgetSource, SourcePart } from "./budget.ts";
 
 /** The slice of a registered tool that costs prefix tokens on every request. */

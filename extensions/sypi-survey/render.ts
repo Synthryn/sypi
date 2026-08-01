@@ -7,7 +7,7 @@
  * tail. If even one repo line will not fit, nothing is injected at all rather
  * than a mangled half-block.
  */
-import { estimateTokens } from "../../core/tokens.ts";
+import { estimateTokens } from "@synthryn/sypi-ai";
 import type { RepoSurvey, SurveyData, Toolchain, TreeEntry } from "./survey.ts";
 
 /** Opening tag; also the dedup marker the context hook looks for. */

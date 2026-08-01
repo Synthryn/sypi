@@ -8,7 +8,7 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { resolveProfile } from "../../core/profile.ts";
-import { TOKENIZER_FAMILIES, type TokenizerFamily } from "../../core/tokens.ts";
+import { TOKENIZER_FAMILIES, type TokenizerFamily } from "@synthryn/sypi-ai";
 import { DEFAULT_BREAKPOINT_LIMIT } from "./breakpoints.ts";
 
 /** When a cache-state receipt is surfaced as it happens. */

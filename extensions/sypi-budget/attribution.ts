@@ -14,7 +14,7 @@
  * the largest row in almost every session and is also the one row nobody can
  * remove, so ranking on raw size would name it every time and be useless.
  */
-import { PREFIX_AGGREGATE_BOUND } from "../../core/tokens.ts";
+import { PREFIX_AGGREGATE_BOUND } from "@synthryn/sypi-ai";
 import type { BudgetSource, PrefixPlan } from "./budget.ts";
 
 /** One attributed line of the prefix, at whatever granularity it was declared. */
