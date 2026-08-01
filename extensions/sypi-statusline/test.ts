@@ -13,7 +13,7 @@ import {
 import { boardWithSeparator, resetOpenBoards } from "../../core/tui/board.ts";
 import { cacheHitPercent, type SessionTotals } from "@synthryn/sypi-coding-agent";
 import { clampLines, visibleWidth } from "../../core/width.ts";
-import { contextFillLevel, contextFillPercent } from "../../core/context-fill.ts";
+import { contextFillLevel, contextFillPercent } from "@synthryn/sypi-coding-agent";
 import { declaredActivities, liveActivities } from "../../core/tui/activity.ts";
 import { profilePath, resetExtConfigWarnings, writeState } from "../../core/profile.ts";
 import {

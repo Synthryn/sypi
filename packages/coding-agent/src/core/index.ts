@@ -161,6 +161,14 @@ export {
 	type CheckpointSessionEntryData,
 } from "./checkpoint-session.ts";
 export {
+	CONTEXT_RED_PCT,
+	CONTEXT_WARN_PCT,
+	contextFillLevel,
+	contextFillPercent,
+	type ContextFillLevel,
+	type ContextUsageLike,
+} from "./context-fill.ts";
+export {
 	digestStatePath,
 	formatDigest,
 	readDigestConfig,

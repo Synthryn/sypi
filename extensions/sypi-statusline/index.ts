@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import {
+  contextFillLevel,
   usageSurfaceFromSnapshot,
   type ExtensionAPI,
   type ExtensionContext,
@@ -14,7 +15,6 @@ import {
 import { boundTheme } from "../../core/tui/span.ts";
 import { cacheHitPercent, createSessionFold, createTpsTracker } from "../../core/session-usage.ts";
 import { clampLines, visibleWidth } from "../../core/width.ts";
-import { contextFillLevel } from "../../core/context-fill.ts";
 import { fillMeter } from "../../core/tui/meter.ts";
 import { openBoardCount } from "../../core/tui/board.ts";
 import { sypiHome, stateDir } from "../../core/paths.ts";

@@ -194,6 +194,14 @@ export {
 	type CheckpointSessionEntryData,
 } from "./core/checkpoint-session.ts";
 export {
+	CONTEXT_RED_PCT,
+	CONTEXT_WARN_PCT,
+	contextFillLevel,
+	contextFillPercent,
+	type ContextFillLevel,
+	type ContextUsageLike,
+} from "./core/context-fill.ts";
+export {
 	assistantUsageMessage,
 	cacheHitPercent,
 	sessionCost,
