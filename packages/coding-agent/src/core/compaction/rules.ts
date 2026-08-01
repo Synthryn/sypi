@@ -203,6 +203,8 @@ export function readCompactionRules(agentDir: string): { file: CompactionRulesFi
 export interface CompactionCut {
 	/** False when the active profile turns automatic compaction off. */
 	readonly enabled: boolean;
+	/** Whether automatic compaction may first switch to a larger authenticated model. */
+	readonly promote: boolean;
 	/** Cut for a model and window, or undefined to leave it to the host reserve rule. */
 	cutTokens(contextWindow: number, modelId: string): number | undefined;
 }
@@ -214,6 +216,7 @@ export interface CompactionCut {
 export function readCompactionCut(cwd: string, agentDir: string, projectTrusted: boolean): CompactionCut {
 	const profile = readProfileBlock({ cwd, agentDir, projectTrusted }, "compaction");
 	const autoCompact = profile?.["autoCompact"];
+	const promote = profile?.["promote"];
 	const threshold = profile?.["threshold"];
 	const fallback =
 		typeof threshold === "number" && Number.isFinite(threshold) && threshold > 0 && threshold <= 1
@@ -222,6 +225,7 @@ export function readCompactionCut(cwd: string, agentDir: string, projectTrusted:
 	const { rules } = readCompactionRules(agentDir).file;
 	return {
 		enabled: autoCompact !== false,
+		promote: promote !== false,
 		cutTokens(contextWindow: number, modelId: string): number | undefined {
 			return ruleCutTokens(contextWindow, resolveCompactionRule(rules, modelId), fallback);
 		},

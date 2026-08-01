@@ -211,6 +211,12 @@ export type AgentSessionEvent =
       followUp: readonly string[];
     }
   | { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
+  | {
+      type: "compaction_promotion";
+      reason: "threshold" | "overflow";
+      previousModel: Model<any>;
+      model: Model<any>;
+    }
   | { type: "entry_appended"; entry: SessionEntry }
   | { type: "session_info_changed"; name: string | undefined }
   | { type: "thinking_level_changed"; level: ThinkingLevel }
@@ -2527,6 +2533,9 @@ export class AgentSession {
         return false;
       }
 
+      const promotion = await this._promoteForCompaction(reason);
+      if (promotion) return true;
+
       let apiKey: string | undefined;
       let headers: Record<string, string> | undefined;
       let env: Record<string, string> | undefined;
@@ -2693,6 +2702,33 @@ export class AgentSession {
     } finally {
       this._autoCompactionAbortController = undefined;
     }
+  }
+
+  /** Switch to the smallest authenticated model with a strictly larger context window. */
+  private async _promoteForCompaction(reason: "overflow" | "threshold"): Promise<boolean> {
+    const current = this.model;
+    if (!current) return false;
+    const cut = readCompactionCut(
+      this._cwd,
+      getAgentDir(),
+      this.settingsManager.isProjectTrusted(),
+    );
+    if (!cut.promote) return false;
+    const candidates = (await this._modelRuntime.getAvailable())
+      .filter((model) => (model.contextWindow ?? 0) > (current.contextWindow ?? 0))
+      .toSorted(
+        (left, right) =>
+          (left.contextWindow ?? 0) - (right.contextWindow ?? 0) ||
+          left.provider.localeCompare(right.provider) ||
+          left.id.localeCompare(right.id),
+      );
+    for (const model of candidates) {
+      if (!(await this._modelRuntime.checkAuth(model.provider))) continue;
+      await this.setModel(model);
+      this._emit({ type: "compaction_promotion", reason, previousModel: current, model });
+      return true;
+    }
+    return false;
   }
 
   /**

@@ -103,6 +103,10 @@
           "type": "boolean",
           "description": "auto-compact as context nears the model's cut point"
         },
+        "promote": {
+          "type": "boolean",
+          "description": "try an authenticated larger-context model before automatic compaction"
+        },
         "truncateToolResults": {
           "type": "boolean",
           "description": "smart-prune stale or oversized tool output"

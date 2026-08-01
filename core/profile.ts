@@ -169,6 +169,7 @@ const PROFILE_FIELDS = {
     Type.Object(
       {
         autoCompact: optBool("auto-compact as context nears the model's cut point"),
+        promote: optBool("try an authenticated larger-context model before automatic compaction"),
         truncateToolResults: optBool("smart-prune stale or oversized tool output"),
         threshold: optNum("context fraction that triggers compaction"),
         maxToolResultChars: optNum("per-tool-result character cap before truncation"),

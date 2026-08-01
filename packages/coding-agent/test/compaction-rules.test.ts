@@ -115,6 +115,7 @@ describe("the resolved cut", () => {
 	it("defaults to the code fraction with no profile and no rules", () => {
 		const cut = readCompactionCut(cwd, agentDir, false);
 		expect(cut.enabled).toBe(true);
+		expect(cut.promote).toBe(true);
 		expect(cut.cutTokens(100_000, "any-model")).toBe(100_000 * DEFAULT_CUT_FRACTION);
 	});
 
@@ -136,5 +137,12 @@ describe("the resolved cut", () => {
 	it("reports the profile switching auto-compaction off", () => {
 		writeProfile({ compaction: { autoCompact: false } });
 		expect(readCompactionCut(cwd, agentDir, false).enabled).toBe(false);
+	});
+
+	it("lets a profile disable promotion while retaining compaction", () => {
+		writeProfile({ compaction: { promote: false } });
+		const cut = readCompactionCut(cwd, agentDir, false);
+		expect(cut.enabled).toBe(true);
+		expect(cut.promote).toBe(false);
 	});
 });

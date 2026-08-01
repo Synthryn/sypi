@@ -11,6 +11,7 @@ import { createHarness, type Harness } from "./harness.ts";
 type SessionWithCompactionInternals = {
 	_checkCompaction: (assistantMessage: AssistantMessage, skipAbortedCheck?: boolean) => Promise<boolean>;
 	_runAutoCompaction: (reason: "overflow" | "threshold", willRetry: boolean) => Promise<boolean>;
+	_promoteForCompaction: (reason: "overflow" | "threshold") => Promise<boolean>;
 };
 
 function createUsage(totalTokens: number) {
@@ -94,6 +95,34 @@ describe("AgentSession compaction characterization", () => {
 		while (harnesses.length > 0) {
 			harnesses.pop()?.cleanup();
 		}
+	});
+
+	it("promotes to a larger authenticated model before automatic compaction", async () => {
+		const harness = await createHarness({
+			models: [
+				{ id: "small", contextWindow: 100 },
+				{ id: "large", contextWindow: 200 },
+			],
+		});
+		harnesses.push(harness);
+		const internals = harness.session as unknown as SessionWithCompactionInternals;
+
+		await expect(internals._runAutoCompaction("threshold", false)).resolves.toBe(true);
+		expect(harness.session.model?.id).toBe("large");
+		expect(harness.eventsOfType("compaction_promotion")).toMatchObject([
+			{ reason: "threshold", previousModel: { id: "small" }, model: { id: "large" } },
+		]);
+		expect(harness.eventsOfType("compaction_start")).toEqual([]);
+	});
+
+	it("falls back when no larger authenticated model exists", async () => {
+		const harness = await createHarness({ models: [{ id: "small", contextWindow: 100 }] });
+		harnesses.push(harness);
+		const internals = harness.session as unknown as SessionWithCompactionInternals;
+
+		await expect(internals._promoteForCompaction("overflow")).resolves.toBe(false);
+		expect(harness.session.model?.id).toBe("small");
+		expect(harness.eventsOfType("compaction_promotion")).toEqual([]);
 	});
 
 	it("manually compacts using an extension-provided summary", async () => {

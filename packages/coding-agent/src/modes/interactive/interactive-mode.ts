@@ -3232,6 +3232,13 @@ export class InteractiveMode {
 				break;
 			}
 
+			case "compaction_promotion": {
+				this.showStatus(
+					`compaction: promoted ${event.previousModel.provider}/${event.previousModel.id} to ${event.model.provider}/${event.model.id}`,
+				);
+				break;
+			}
+
 			case "compaction_end": {
 				if (this.settingsManager.getShowTerminalProgress()) {
 					this.ui.terminal.setProgress(false);
