@@ -157,14 +157,7 @@
       "category": "integration-target",
       "reason": "an edit-format adapter and the subagent roster select on the model family that requires the freeform patch envelope; the family name is the routing key, not a harness reference",
       "match": ["codex"],
-      "surfaces": [
-        "core/prompt.ts",
-        "core/subagents/**",
-        "extensions/sypi-statusline/tempo.ts",
-        "extensions/sypi-subagents/**",
-        "site/docs/reference/extensions.md",
-        "site/docs/reference/subagent-routing.md"
-      ]
+      "surfaces": ["core/subagents/**", "extensions/sypi-statusline/tempo.ts"]
     },
     {
       "name": "agent-multiplexer-integration",

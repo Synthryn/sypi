@@ -231,6 +231,12 @@ describe("naming scan", () => {
     ]);
   });
 
+  it("keeps live carve-outs tight enough for the shipped scan", () => {
+    const registry = loadRegistry(ROOT);
+    const { used } = scanTree(ROOT, registry);
+    expect(advisoryDebtFailures(registry, deadPermits(registry, used))).toEqual([]);
+  });
+
   it("finds nothing to suppress when no withheld token appears", () => {
     const { findings, used } = scanText(FIXTURE, "core/example.ts", "a line with no names in it");
     expect(findings).toEqual([]);

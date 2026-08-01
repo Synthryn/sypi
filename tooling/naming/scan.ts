@@ -29,7 +29,7 @@ const SYSTEM_PROMPT = /^packages\/coding-agent\/src\/core\/system-prompt\.ts$/u;
 
 /** Authored package surfaces that can print, prompt, hint, or document product identity. */
 const PACKAGE_USER_SURFACE =
-  /^packages\/(?:[^/]+\/)*(?:src\/.*\.(?:ts|tsx|mjs|js)|README\.md|docs\/.*\.md)$/u;
+  /^packages\/(?:[^/]+\/)*(?:src\/.*\.(?:ts|tsx|mjs|js|json)|README\.md|docs\/.*\.md)$/u;
 
 /** Legacy product identity that must not survive on a shipped package surface. */
 const LEGACY_PACKAGE_IDENTITY =
