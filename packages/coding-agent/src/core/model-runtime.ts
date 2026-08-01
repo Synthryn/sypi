@@ -37,8 +37,6 @@ import type {
 	ProviderAuthMethod,
 	ProviderAuthStatus,
 } from "../extension-api.ts";
-import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
-import { createAuthStorageBackend } from "./keyring-auth-storage.ts";
 import { ModelConfig } from "./model-config.ts";
 import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
 import {
@@ -52,6 +50,7 @@ import {
 	validateExtensionProvider,
 } from "./provider-composer.ts";
 import { withRemoteCatalog } from "./remote-catalog-provider.ts";
+import { createProtectedAuthStore } from "./protected-auth-store.ts";
 import { RuntimeCredentials } from "./runtime-credentials.ts";
 
 interface ModelRuntimeSnapshot {
@@ -63,7 +62,7 @@ interface ModelRuntimeSnapshot {
 }
 
 export interface CreateModelRuntimeOptions {
-	/** Credential storage. Defaults to the file at authPath. */
+	/** Credential storage. Defaults to SyPi's protected local store. */
 	credentials?: CredentialStore;
 	authPath?: string;
 	modelsPath?: string | null;
@@ -209,9 +208,8 @@ export class ModelRuntime implements Models {
 	}
 
 	static async create(options: CreateModelRuntimeOptions = {}): Promise<ModelRuntime> {
-		const authPath = options.authPath ?? join(getAgentDir(), "auth.json");
 		const credentials = new RuntimeCredentials(
-			options.credentials ?? DefaultAuthStorage.fromStorage(createAuthStorageBackend(authPath)),
+			options.credentials ?? (await createProtectedAuthStore(options.authPath)),
 		);
 		const modelsPath =
 			options.modelsPath === null ? undefined : (options.modelsPath ?? join(getAgentDir(), "models.json"));

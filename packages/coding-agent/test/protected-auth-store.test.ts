@@ -9,8 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { PROTECTED_AUTH_DATABASE, ProtectedAuthStore } from "../src/core/protected-auth-store.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	createProtectedAuthStore,
+	PROTECTED_AUTH_DATABASE,
+	ProtectedAuthStore,
+} from "../src/core/protected-auth-store.ts";
 
 const roots: string[] = [];
 
@@ -22,6 +26,7 @@ function tempRoot(): string {
 
 afterEach(() => {
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	vi.unstubAllEnvs();
 });
 
 function apiKey(key: string): { readonly type: "api_key"; readonly key: string } {
@@ -80,5 +85,23 @@ describe("protected local auth store", () => {
 		} finally {
 			store.close();
 		}
+	});
+
+	it("selects SQLite for the default state path and retains explicit host paths as files", async () => {
+		const agentDir = join(tempRoot(), "state");
+		vi.stubEnv("SYPI_CODING_AGENT_DIR", agentDir);
+		const defaultStore = await createProtectedAuthStore();
+		try {
+			expect(defaultStore).toBeInstanceOf(ProtectedAuthStore);
+			await defaultStore.modify("anthropic", async () => apiKey("key-2"));
+			expect(existsSync(join(agentDir, PROTECTED_AUTH_DATABASE))).toBe(true);
+		} finally {
+			if (defaultStore instanceof ProtectedAuthStore) defaultStore.close();
+		}
+
+		const hostPath = join(tempRoot(), "host-auth.json");
+		const hostStore = await createProtectedAuthStore(hostPath);
+		await hostStore.modify("anthropic", async () => apiKey("key-3"));
+		expect(JSON.parse(readFileSync(hostPath, "utf-8"))).toEqual({ anthropic: apiKey("key-3") });
 	});
 });

@@ -2,6 +2,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@synthryn/sypi-ai";
 import { getAgentDir } from "../config.ts";
+import { normalizePath } from "../utils/paths.ts";
+import { AuthStorage } from "./auth-storage.ts";
 
 interface SqliteStatement {
 	run(...values: readonly string[]): void;
@@ -186,4 +188,22 @@ export class ProtectedAuthStore implements CredentialStore {
 	close(): void {
 		this.database.close();
 	}
+}
+
+/** Prefer SQLite for the current SyPi state root; explicit test and host paths stay file-backed. */
+export async function createProtectedAuthStore(authPath?: string): Promise<CredentialStore> {
+	const agentDir = getAgentDir();
+	const defaultPath = join(agentDir, "auth.json");
+	if (authPath !== undefined && normalizePath(authPath) !== normalizePath(defaultPath)) {
+		return AuthStorage.create(authPath);
+	}
+	try {
+		return await ProtectedAuthStore.open(agentDir);
+	} catch (error) {
+		return protectedFileFallback(defaultPath, error);
+	}
+}
+
+function protectedFileFallback(authPath: string, _error: unknown): CredentialStore {
+	return AuthStorage.create(authPath);
 }
