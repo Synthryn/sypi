@@ -16,7 +16,7 @@ import {
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { ScopedModel } from "../model-resolver.ts";
-import { applyCommandRules, readCommandRules } from "../profile.ts";
+import { applyCommandRules, createScopedSettingsReader, readCommandRules } from "../profile.ts";
 import { isUserHookEvent, readUserHooks, UserHookDispatcher, type UserHookEvent } from "../user-hooks.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
@@ -407,6 +407,7 @@ export class ExtensionRunner {
 	private uiContext: ExtensionUIContext;
 	private mode: ExtensionMode = "print";
 	private cwd: string;
+	private readonly agentDir: string;
 	private sessionManager: SessionManager;
 	private modelRegistry: ModelRegistry;
 	private errorListeners: Set<ExtensionErrorListener> = new Set();
@@ -446,11 +447,13 @@ export class ExtensionRunner {
 		cwd: string,
 		sessionManager: SessionManager,
 		modelRegistry: ModelRegistry,
+		agentDir: string = getAgentDir(),
 	) {
 		this.extensions = extensions;
 		this.runtime = runtime;
 		this.uiContext = noOpUIContext;
 		this.cwd = cwd;
+		this.agentDir = agentDir;
 		this.sessionManager = sessionManager;
 		this.modelRegistry = modelRegistry;
 		this.userHooks = new UserHookDispatcher(
@@ -991,6 +994,14 @@ export class ExtensionRunner {
 			isProjectTrusted: () => {
 				runner.assertActive();
 				return runner.isProjectTrustedFn();
+			},
+			readScopedSettings: (name) => {
+				runner.assertActive();
+				return createScopedSettingsReader({
+					cwd: runner.cwd,
+					agentDir: runner.agentDir,
+					projectTrusted: runner.isProjectTrustedFn(),
+				})(name);
 			},
 			get signal() {
 				runner.assertActive();

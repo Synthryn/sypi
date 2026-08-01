@@ -370,6 +370,8 @@ export interface ExtensionContext {
 	isIdle(): boolean;
 	/** Whether project-local trust is active for this context. */
 	isProjectTrusted(): boolean;
+	/** Read one block from the active global profile and its trusted project layer. */
+	readScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
 	/** The current abort signal, or undefined when the agent is not streaming. */
 	signal: AbortSignal | undefined;
 	/** Abort the current agent operation */

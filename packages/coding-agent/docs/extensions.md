@@ -968,6 +968,10 @@ Returns whether project-local trust is active for the current session context. T
 
 Use this before reading project-local extension configuration that should only be honored for trusted projects.
 
+### ctx.readScopedSettings(name)
+
+Reads one object-valued block from the active global profile and its trusted project layer. The host owns the working directory, state root, active profile, precedence, and project-trust decision. The method returns only the requested block or `undefined`; it does not expose raw profile documents or a mutation API.
+
 ### ctx.sessionManager
 
 Read-only access to session state. See [Session Format](session-format.md) for the full SessionManager API and entry types.

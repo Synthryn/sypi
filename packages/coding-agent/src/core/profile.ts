@@ -265,7 +265,9 @@ export function readProfileBlock(
 	options: EffectiveProfileOptions,
 	key: string,
 ): Record<string, unknown> | undefined {
-	const block = resolveEffectiveProfile(options).body[key];
+	const body = resolveEffectiveProfile(options).body;
+	if (!Object.hasOwn(body, key)) return undefined;
+	const block = body[key];
 	return isObject(block) ? block : undefined;
 }
 

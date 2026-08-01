@@ -34,6 +34,12 @@ import { SessionManager } from "../src/core/session-manager.ts";
 import type { TelemetryRecorder } from "../src/core/telemetry-projection.ts";
 import { setSessionPosture } from "../src/core/tool-authority.ts";
 
+function writeRunnerProfile(agentDir: string, body: unknown): void {
+	const profilesDir = path.join(agentDir, "profiles");
+	fs.mkdirSync(profilesDir, { recursive: true });
+	fs.writeFileSync(path.join(profilesDir, "personal.json"), JSON.stringify(body));
+}
+
 describe("ExtensionRunner", () => {
 	let tempDir: string;
 	let extensionsDir: string;
@@ -292,6 +298,79 @@ describe("ExtensionRunner", () => {
 			const scoped = [{ model: { id: "scoped-test" }, thinkingLevel: "high" }] as unknown as ScopedModel[];
 			runner.bindCore(extensionActions, { ...extensionContextActions, getScopedModels: () => scoped });
 			expect(runner.createContext().scopedModels).toBe(scoped);
+		});
+	});
+
+	describe("scoped settings", () => {
+		function writeProjectProfile(body: unknown): void {
+			const projectStateDir = path.join(tempDir, ".sypi");
+			fs.mkdirSync(projectStateDir, { recursive: true });
+			fs.writeFileSync(path.join(projectStateDir, "profile.json"), JSON.stringify(body));
+		}
+
+		async function contextWithSettings(projectTrusted: boolean) {
+			const agentDir = path.join(tempDir, "state");
+			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir,
+				sessionManager,
+				modelRegistry,
+				agentDir,
+			);
+			runner.bindCore(extensionActions, {
+				...extensionContextActions,
+				isProjectTrusted: () => projectTrusted,
+			});
+			return { agentDir, context: runner.createContext() };
+		}
+
+		it("reads one named block from the host state root", async () => {
+			const { agentDir, context } = await contextWithSettings(false);
+			writeRunnerProfile(agentDir, { notify: { enabled: true } });
+
+			expect(context.readScopedSettings("notify")).toEqual({ enabled: true });
+		});
+
+		it("layers a trusted project block over the global block", async () => {
+			const { agentDir, context } = await contextWithSettings(true);
+			writeRunnerProfile(agentDir, { notify: { source: "global", inherited: true } });
+			writeProjectProfile({ notify: { source: "project" } });
+
+			expect(context.readScopedSettings("notify")).toEqual({ source: "project", inherited: true });
+		});
+
+		it("excludes an untrusted project block", async () => {
+			const { agentDir, context } = await contextWithSettings(false);
+			writeRunnerProfile(agentDir, { notify: { source: "global" } });
+			writeProjectProfile({ notify: { source: "project" } });
+
+			expect(context.readScopedSettings("notify")).toEqual({ source: "global" });
+		});
+
+		it("returns undefined for malformed profiles and non-object blocks", async () => {
+			const { agentDir, context } = await contextWithSettings(false);
+			const profilesDir = path.join(agentDir, "profiles");
+			fs.mkdirSync(profilesDir, { recursive: true });
+			fs.writeFileSync(path.join(profilesDir, "personal.json"), "{ truncated");
+
+			expect(context.readScopedSettings("notify")).toBeUndefined();
+			writeRunnerProfile(agentDir, { notify: "invalid" });
+			expect(context.readScopedSettings("notify")).toBeUndefined();
+		});
+
+		it("returns only the requested block", async () => {
+			const { agentDir, context } = await contextWithSettings(false);
+			writeRunnerProfile(agentDir, {
+				notify: { enabled: true },
+				sibling: { secret: true },
+			});
+
+			const notify = context.readScopedSettings("notify");
+			expect(notify).toEqual({ enabled: true });
+			expect(notify).not.toHaveProperty("sibling");
+			expect(context.readScopedSettings("__proto__")).toBeUndefined();
 		});
 	});
 

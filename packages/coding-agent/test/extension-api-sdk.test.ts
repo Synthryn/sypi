@@ -9,6 +9,7 @@ import {
 	projectStateDir,
 	projectStateKey,
 	satisfiesExtensionApi,
+	type ExtensionContext,
 	type OverlayFactory,
 	type OverlayHost,
 	type ProviderAuthHost,
@@ -86,6 +87,9 @@ const providerAuthHost: ProviderAuthHost = async (request) => {
 	}
 };
 
+const sdkScopedSettingsReader: ExtensionContext["readScopedSettings"] = (name) =>
+	name === "notify" ? { enabled: true } : undefined;
+
 describe("extension api sdk", () => {
 	const roots: string[] = [];
 	const originalStateDir = process.env["SYPI_CODING_AGENT_DIR"];
@@ -116,6 +120,11 @@ describe("extension api sdk", () => {
 		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, ">=0.1 <2.0")).toBe(true);
 		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "~0.1")).toBe(false);
 		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "0.1.0")).toBe(false);
+	});
+
+	it("exports the named scoped-settings context contract", () => {
+		expect(sdkScopedSettingsReader("notify")).toEqual({ enabled: true });
+		expect(sdkScopedSettingsReader("sibling")).toBeUndefined();
 	});
 
 	it("provides a lazy, project-scoped state directory for optional extensions", () => {

@@ -3083,6 +3083,7 @@ export class AgentSession {
       this._cwd,
       this.sessionManager,
       new ModelRegistry(this._modelRuntime),
+      this._agentDir,
     );
     nextExtensionRunner.bindContextAppendAdmission(this._contextAppendAdmission);
     installLoopGuard(extensionsResult.runtime.toolAuthority, {
