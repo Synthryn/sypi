@@ -406,8 +406,14 @@ function rollback(applied: readonly Applied[], recoveryDir: string, fs: TxFs): S
         fs.unlink(snap.resolved);
         continue;
       }
-      const staged = stage(snap.resolved, snap.text, snap.mode);
-      fs.rename(staged.temp, snap.resolved);
+      let staged: StagedFile | undefined;
+      try {
+        staged = stage(snap.resolved, snap.text, snap.mode);
+        fs.rename(staged.temp, snap.resolved);
+        staged = undefined;
+      } finally {
+        if (staged !== undefined) discardStage(staged);
+      }
     } catch {
       stranded.push({ path: snap.resolved, recovery: dump(snap, recoveryDir) });
     }

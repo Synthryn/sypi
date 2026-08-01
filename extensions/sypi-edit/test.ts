@@ -396,6 +396,7 @@ describe("edit transaction", () => {
     const stranded = caught?.stranded[0];
     expect(stranded?.path).toBe(snaps[0]?.resolved);
     expect(readFileSync(stranded?.recovery ?? "", "utf8")).toBe("original a\n");
+    expect(readdirSync(root).filter(isStagedLeftover)).toEqual([]);
   });
 
   it("does not overwrite another writer while rolling an earlier file back", () => {
