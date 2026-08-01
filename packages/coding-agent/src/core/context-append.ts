@@ -148,6 +148,18 @@ export class ContextAppendBudget implements ContextAppendAdmission {
 		this.reserved.delete(candidate.id);
 	}
 
+	/**
+	 * Remove context that the host has dropped, such as after compaction. Identity
+	 * matching prevents an old replacement from evicting the current residency.
+	 */
+	async evict(candidate: ContextAppendCandidate): Promise<void> {
+		const committed = this.committed.get(candidate.id);
+		if (committed === undefined || committed !== candidate) {
+			throw new Error(`context append budget candidate is not committed: ${candidate.id}`);
+		}
+		this.committed.delete(candidate.id);
+	}
+
 	private reservedTokens(): number {
 		return [...this.reserved.values()].reduce(
 			(total, reservation) => total + reservation.candidate.worstCaseTokens - reservation.replacedTokens,

@@ -186,6 +186,35 @@ describe("ContextAppendBudget", () => {
 		expect(budget.committedTokens()).toBe(50);
 	});
 
+	it("evicts dropped residency without letting a stale replacement evict the current candidate", async () => {
+		const budget = new ContextAppendBudget({ limitTokens: 50, reserveOutputTokens: 0 });
+		const original = {
+			...candidate({ role: "user", content: "original", timestamp: 1 }),
+			id: "memory:summary",
+			worstCaseTokens: 40,
+		};
+		const replacement = {
+			...candidate({ role: "user", content: "replacement", timestamp: 2 }),
+			id: "memory:summary",
+			worstCaseTokens: 50,
+		};
+
+		await budget.reserve(original);
+		await budget.commit(original);
+		await budget.reserve(replacement);
+		await budget.commit(replacement);
+		await expect(budget.evict(original)).rejects.toThrow(
+			"context append budget candidate is not committed: memory:summary",
+		);
+		expect(budget.committedTokens()).toBe(50);
+
+		await budget.evict(replacement);
+		expect(budget.committedTokens()).toBe(0);
+		await expect(budget.evict(replacement)).rejects.toThrow(
+			"context append budget candidate is not committed: memory:summary",
+		);
+	});
+
 	it("rejects malformed direct offers before reserving capacity", async () => {
 		const budget = new ContextAppendBudget({ limitTokens: 40, reserveOutputTokens: 0 });
 		const invalid = {
