@@ -39,6 +39,16 @@ export interface EffectiveProfile {
 	readonly body: Readonly<Record<string, unknown>>;
 }
 
+export interface EffectiveProfileWarning {
+	readonly path: string;
+	readonly message: string;
+}
+
+export interface EffectiveProfileRead {
+	readonly profile: EffectiveProfile;
+	readonly warning?: EffectiveProfileWarning;
+}
+
 export interface BashTimeoutProfile {
 	readonly defaultMs: number;
 	readonly maxMs: number;
@@ -248,16 +258,54 @@ function mergeProfileBodies(
 	return merged;
 }
 
+function projectProfileWarning(path: string, reason: string): EffectiveProfileWarning {
+	return {
+		path,
+		message: `profile: project override ignored at ${path}: ${reason}; repair or remove the file`,
+	};
+}
+
+function readTrustedProjectProfile(options: EffectiveProfileOptions): {
+	readonly body?: Record<string, unknown>;
+	readonly warning?: EffectiveProfileWarning;
+} {
+	const path = join(options.cwd, CONFIG_DIR_NAME, PROJECT_PROFILE_FILE);
+	let text: string;
+	try {
+		text = (options.readText ?? readTextFile)(path);
+	} catch (error) {
+		if (errorCode(error) === "ENOENT") return {};
+		return { warning: projectProfileWarning(path, warningKind(error)) };
+	}
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return isObject(parsed)
+			? { body: parsed }
+			: { warning: projectProfileWarning(path, "expected a JSON object") };
+	} catch {
+		return { warning: projectProfileWarning(path, "invalid JSON") };
+	}
+}
+
 /** Read the active global profile and its trusted project layer. */
 export function resolveEffectiveProfile(options: EffectiveProfileOptions): EffectiveProfile {
+	return resolveEffectiveProfileWithWarning(options).profile;
+}
+
+/**
+ * Read the active global profile and trusted project layer, preserving an
+ * actionable diagnostic when the trusted project layer cannot be used.
+ */
+export function resolveEffectiveProfileWithWarning(options: EffectiveProfileOptions): EffectiveProfileRead {
 	const name = resolveProfileName(options);
 	const global = profileBody(options.agentDir, name, options.readText);
-	if (!options.projectTrusted) return { name, body: global };
-	const project = readJsonObject(
-		join(options.cwd, CONFIG_DIR_NAME, PROJECT_PROFILE_FILE),
-		options.readText,
-	);
-	return { name, body: project === undefined ? global : mergeProfileBodies(global, project) };
+	const profile: EffectiveProfile = { name, body: global };
+	if (!options.projectTrusted) return { profile };
+	const project = readTrustedProjectProfile(options);
+	return {
+		profile: project.body === undefined ? profile : { name, body: mergeProfileBodies(global, project.body) },
+		warning: project.warning,
+	};
 }
 
 /** Read one object-valued block from the trusted effective profile. */

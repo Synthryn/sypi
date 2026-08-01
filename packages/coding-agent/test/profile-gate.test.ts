@@ -16,6 +16,7 @@ import {
 	resolveEffectiveProfile,
 	resolveProfileName,
 } from "../src/core/profile.ts";
+import { resolvePermissionProfile } from "../src/core/permission-profile.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 
 let agentDir: string;
@@ -131,6 +132,52 @@ describe("effective profile state", () => {
 		expect(readFileSync(join(agentDir, "profiles", "work.json"), "utf-8")).toBe(
 			JSON.stringify({ theme: { name: "work" }, model: "pinned" }),
 		);
+	});
+
+	it("resolves trusted permission rulesets without changing the global profile", () => {
+		setActive("personal");
+		const globalPath = join(agentDir, "profiles", "personal.json");
+		writeProfile("personal", { permissions: "global-rules" });
+		const before = readFileSync(globalPath, "utf-8");
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ permissions: "project-rules" }));
+
+		expect(resolvePermissionProfile(options())).toEqual({ ok: true, ruleset: "global-rules" });
+		expect(resolvePermissionProfile(options(true))).toEqual({ ok: true, ruleset: "project-rules" });
+		expect(readFileSync(globalPath, "utf-8")).toBe(before);
+	});
+
+	it("does not read untrusted project permission selection", () => {
+		writeProfile("personal", { permissions: "global-rules" });
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), "{ invalid");
+		const reads: string[] = [];
+		const readText = (path: string): string => {
+			reads.push(path);
+			return readFileSync(path, "utf-8");
+		};
+
+		expect(resolvePermissionProfile({ ...options(), readText })).toEqual({ ok: true, ruleset: "global-rules" });
+		expect(reads.filter((path) => path.startsWith(join(cwd, ".sypi")))).toEqual([]);
+	});
+
+	it("refuses malformed or unsafe trusted permission selection with a remedy", () => {
+		writeProfile("personal", { permissions: "global-rules" });
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		const path = join(cwd, ".sypi", "profile.json");
+		writeFileSync(path, "{ invalid");
+
+		const malformed = resolvePermissionProfile(options(true));
+		expect(malformed).toMatchObject({ ok: false });
+		if (malformed.ok) throw new Error("expected malformed project profile refusal");
+		expect(malformed.message).toContain("invalid JSON");
+		expect(malformed.message).toContain("repair or remove");
+
+		writeFileSync(path, JSON.stringify({ permissions: "../escape" }));
+		const unsafe = resolvePermissionProfile(options(true));
+		expect(unsafe).toMatchObject({ ok: false });
+		if (unsafe.ok) throw new Error("expected unsafe ruleset refusal");
+		expect(unsafe.message).toContain("single ruleset name");
 	});
 
 	it("rejects unsafe names and never consults legacy project state", () => {
