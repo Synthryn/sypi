@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { AUTHORITY_CEILING_ENV, childCeiling } from "../authority.ts";
+import { AUTHORITY_CEILING_ENV, childCeiling } from "@synthryn/sypi-coding-agent";
 import { hostCommand, stateDir } from "../paths.ts";
 import { activeProfile, readProfile } from "../profile.ts";
 import { styleBlockFor } from "../style.ts";
