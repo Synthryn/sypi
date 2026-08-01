@@ -3,11 +3,29 @@ import type {
 	AuthContext,
 	AuthResult,
 	Model,
+	OpenAICompletionsCompat,
 	Provider,
 	ProviderStreamOptions,
 	RefreshModelsContext,
 } from "@synthryn/sypi-ai";
 import { stream, streamSimple } from "@synthryn/sypi-ai/compat";
+
+const LOCAL_RUNTIME_OPENAI_COMPAT = {
+	supportsStore: false,
+	supportsDeveloperRole: false,
+	supportsReasoningEffort: false,
+	supportsUsageInStreaming: false,
+	supportsStrictMode: false,
+	maxTokensField: "max_tokens",
+} as const satisfies OpenAICompletionsCompat;
+
+interface LocalRuntimeProviderDeclaration {
+	readonly id: string;
+	readonly name: string;
+	readonly defaultServerUrl: string;
+	readonly envName: string;
+	readonly compat: OpenAICompletionsCompat;
+}
 
 export const LOCAL_RUNTIME_PROVIDERS = [
 	{
@@ -15,20 +33,23 @@ export const LOCAL_RUNTIME_PROVIDERS = [
 		name: "Ollama",
 		defaultServerUrl: "http://127.0.0.1:11434",
 		envName: "OLLAMA_BASE_URL",
+		compat: LOCAL_RUNTIME_OPENAI_COMPAT,
 	},
 	{
 		id: "lm-studio",
 		name: "LM Studio",
 		defaultServerUrl: "http://127.0.0.1:1234",
 		envName: "LM_STUDIO_BASE_URL",
+		compat: LOCAL_RUNTIME_OPENAI_COMPAT,
 	},
 	{
 		id: "vllm",
 		name: "vLLM",
 		defaultServerUrl: "http://127.0.0.1:8000",
 		envName: "VLLM_BASE_URL",
+		compat: LOCAL_RUNTIME_OPENAI_COMPAT,
 	},
-] as const;
+] as const satisfies readonly LocalRuntimeProviderDeclaration[];
 
 type LocalRuntimeProvider = (typeof LOCAL_RUNTIME_PROVIDERS)[number];
 
@@ -80,14 +101,7 @@ function localModel(id: string, descriptor: LocalRuntimeProvider, serverUrl: str
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,
 		maxTokens: 16384,
-		compat: {
-			supportsStore: false,
-			supportsDeveloperRole: false,
-			supportsReasoningEffort: false,
-			supportsUsageInStreaming: false,
-			supportsStrictMode: false,
-			maxTokensField: "max_tokens",
-		},
+		compat: descriptor.compat,
 	};
 }
 

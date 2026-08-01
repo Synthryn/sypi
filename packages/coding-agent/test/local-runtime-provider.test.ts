@@ -44,6 +44,11 @@ describe("local runtime providers", () => {
 	it.each(LOCAL_RUNTIME_PROVIDERS)("uses $name default endpoint only after explicit login", async (descriptor) => {
 		const { auth, baseUrl, getModels } = createLocalRuntimeProvider(descriptor);
 		expect(baseUrl).toBe(`${descriptor.defaultServerUrl}/v1`);
+		expect(descriptor.compat).toMatchObject({
+			supportsStore: false,
+			supportsDeveloperRole: false,
+			maxTokensField: "max_tokens",
+		});
 		expect(getModels()).toEqual([]);
 		const context: AuthContext = { env: async () => undefined, fileExists: async () => false };
 		expect(await auth.apiKey?.check?.({ ctx: context })).toBeUndefined();
@@ -70,7 +75,9 @@ describe("local runtime providers", () => {
 			allowNetwork: true,
 			store: { read: async () => cached, write: async (entry) => void (cached = structuredClone(entry)), delete: async () => void (cached = undefined) },
 		});
-		expect(provider.getModels()).toEqual([expect.objectContaining({ id: "local-model", baseUrl: `${url}/v1` })]);
+		expect(provider.getModels()).toEqual([
+			expect.objectContaining({ id: "local-model", baseUrl: `${url}/v1`, compat: descriptor.compat }),
+		]);
 		expect(cached?.models).toHaveLength(1);
 	});
 
