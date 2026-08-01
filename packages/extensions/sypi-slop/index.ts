@@ -12,31 +12,28 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "n
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import type { SelectItem } from "@synthryn/sypi-tui";
-import { genericToolCard, renderToolCard, toolCardRenderers } from "../../core/toolcard.ts";
-import { mountBoard, pickValue } from "../../core/tui/board.ts";
-import type { CardInput, ResultView, ToolCardSpec } from "../../core/toolcard.ts";
-import type { Fg } from "../../core/card.ts";
+import {
+  getSelectListTheme,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component } from "@synthryn/sypi-tui";
 import type { BoardItem, SlopBoard, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
 import type { RuleDiagnostic } from "./rules.ts";
 import { bundledRulesDir, loadRules, userRulesDir } from "./rules.ts";
 import { scan, shouldSkipPath } from "./scan.ts";
-import { readSlopConfig } from "./config.ts";
-
-// Re-exported so importers (and the extension's tests) resolve `Fg` from here.
-export type { Fg };
+import { DEFAULT_SLOP_CONFIG, readSlopConfig, type SlopConfig } from "./config.ts";
 
 /** Injected seams so the extension is testable without the host. */
 export interface SlopDeps {
   /** Enumerate candidate files (absolute paths): whole repo, or diff vs HEAD. */
-  listFiles(cwd: string, diff: boolean, projectTrusted?: boolean): Promise<string[]>;
+  listFiles(cwd: string, diff: boolean, config: SlopConfig): Promise<string[]>;
   /** Enumerate tracked files (absolute paths) under `dir`, same gitignore
    * convention as `listFiles` — used to expand a directory `paths` entry. */
-  listDir(cwd: string, dir: string, projectTrusted?: boolean): Promise<string[]>;
+  listDir(cwd: string, dir: string, config: SlopConfig): Promise<string[]>;
   /** Read a file's text, or undefined when it can't be read (binary/missing). */
   readFile(path: string): string | undefined;
   /** True when `path` is a directory (used to expand `paths` entries). */
@@ -126,10 +123,10 @@ async function expandDirectory(
   deps: SlopDeps,
   cwd: string,
   dir: string,
-  projectTrusted: boolean,
+  config: SlopConfig,
 ): Promise<string[]> {
-  const files = await deps.listDir(cwd, dir, projectTrusted);
-  return files.slice(0, readSlopConfig(cwd, projectTrusted).maxDirExpansionFiles);
+  const files = await deps.listDir(cwd, dir, config);
+  return files.slice(0, config.maxDirExpansionFiles);
 }
 
 /** Resolve the target file list: explicit paths (cwd-relative → absolute,
@@ -138,21 +135,21 @@ async function resolveFiles(
   deps: SlopDeps,
   cwd: string,
   params: Params,
-  projectTrusted: boolean,
+  config: SlopConfig,
 ): Promise<string[]> {
   if (params.paths !== undefined && params.paths.length > 0) {
     const files: string[] = [];
     for (const path of params.paths) {
       const absolute = isAbsolute(path) ? path : join(cwd, path);
       if (deps.isDirectory(absolute)) {
-        files.push(...(await expandDirectory(deps, cwd, absolute, projectTrusted)));
+        files.push(...(await expandDirectory(deps, cwd, absolute, config)));
       } else {
         files.push(absolute);
       }
     }
     return files;
   }
-  return deps.listFiles(cwd, params.diff === true, projectTrusted);
+  return deps.listFiles(cwd, params.diff === true, config);
 }
 
 /** Core scan orchestration (host layer: fs + git via deps; scan.ts stays pure). */
@@ -161,13 +158,14 @@ export async function runScan(
   cwd: string,
   params: Params,
   projectTrusted = false,
+  config: SlopConfig = DEFAULT_SLOP_CONFIG,
 ): Promise<ScanReport> {
   const loaded = loadRules(cwd, projectTrusted);
   const active = loaded.rules.filter((rule) => rule.enabled !== false);
   const byId = new Map(active.map((rule) => [rule.id, rule]));
   const repoFrontend = detectRepoFrontend(cwd);
 
-  const files = await resolveFiles(deps, cwd, params, projectTrusted);
+  const files = await resolveFiles(deps, cwd, params, config);
   const flagged: FlaggedItem[] = [];
   let scanned = 0;
   for (const file of files) {
@@ -241,41 +239,6 @@ export function renderReportText(report: ScanReport): string {
   return lines.join("\n");
 }
 
-// ── compact tool card ────────────────────────────────────────────────
-//
-// slop renders through core's shared card: a bordered header with a one-line
-// summary, the full report behind ctrl+o. It contributes only glyph, hue, and
-// domain summary; the returned content the model reads is unchanged.
-
-const GLYPH_SCAN = ""; // nf-fa-search
-
-/** Domain summary from the report's first line: warning on hits, success
- * "no slop across <m> file(s)" when clean, else the error's first line. */
-function slopSummarize(view: ResultView, fg: Fg): string {
-  if (view.isError) return fg("error", view.text.split("\n")[0]?.trim() || "error");
-  const first =
-    view.text
-      .split("\n")
-      .find((line) => line.trim() !== "")
-      ?.trim() ?? "";
-  if (/^\d+ slop hit/.test(first)) return fg("warning", first.replace(/:$/, ""));
-  const clean = /across (\d+) file/.exec(first);
-  if (clean?.[1] !== undefined) return fg("success", `no slop across ${clean[1]} file(s)`);
-  return fg("success", first === "" ? "done" : first);
-}
-
-/** slop's card spec: the scan glyph + warning hue, its domain summary, and the
- * generic full-report expansion. Everything else is the shared core card. */
-export function slopSpec(): ToolCardSpec {
-  return genericToolCard({ icon: GLYPH_SCAN, color: "warning", summarize: slopSummarize });
-}
-
-/** The bordered card for one settled `slop` result (delegates to the core
- * assembler with slop's spec; kept for the extension's tests). */
-export function renderSlopCard(input: CardInput, width: number, fg: Fg): string[] {
-  return renderToolCard("slop", slopSpec(), input, width, fg);
-}
-
 /** Parse `/slop [--diff] [paths…]` into scan params. */
 function parseCommandArgs(args: string): Params {
   const parts = args
@@ -338,14 +301,19 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
     });
 
     pi.registerTool({
-      ...toolCardRenderers("slop", slopSpec()),
       name: "slop",
       label: "Slop",
       description: DESCRIPTION,
       parameters,
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
-          const report = await runScan(deps, ctx.cwd, params, ctx.isProjectTrusted());
+          const report = await runScan(
+            deps,
+            ctx.cwd,
+            params,
+            ctx.isProjectTrusted(),
+            readSlopConfig(ctx),
+          );
           return {
             content: [{ type: "text", text: renderReportText(report) }],
             details: reportDetails(report),
@@ -366,7 +334,13 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       handler: async (args, ctx): Promise<void> => {
         let report: ScanReport;
         try {
-          report = await runScan(deps, ctx.cwd, parseCommandArgs(args), ctx.isProjectTrusted());
+          report = await runScan(
+            deps,
+            ctx.cwd,
+            parseCommandArgs(args),
+            ctx.isProjectTrusted(),
+            readSlopConfig(ctx),
+          );
         } catch (error) {
           ctx.ui.notify(`slop: ${error instanceof Error ? error.message : String(error)}`, "error");
           return;
@@ -390,13 +364,17 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
         // see the board's live selection count on its own, so the legend
         // reads it back off the mounted board.
         let board: SlopBoard | undefined;
-        const result = await mountBoard<SlopBoardResult>(
+        const result = await mountSlopBoard<SlopBoardResult>(
           ctx,
           (done) => {
             board = createSlopBoard(items, getSelectListTheme(), done, true);
             return board;
           },
-          { height: "centered", title: "slop", legend: () => [board?.currentHint() ?? ""] },
+          {
+            title: "slop",
+            legend: () => [board?.currentHint() ?? ""],
+            cancelValue: (): undefined => undefined,
+          },
         );
         if (result !== undefined && result.items.length > 0) {
           await dispatchFix(pi, ctx, result.items);
@@ -404,6 +382,27 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       },
     });
   };
+}
+
+async function mountSlopBoard<T>(
+  ctx: ExtensionContext,
+  build: (done: (value: T) => void) => Component,
+  options: {
+    readonly title: string;
+    readonly legend: (width: number) => string[];
+    readonly cancelValue: () => T;
+  },
+): Promise<T> {
+  if (typeof ctx.ui.runBoard === "function") {
+    const result = await ctx.ui.runBoard({
+      factory: (_tui, _theme, _keybindings, done) => build(done),
+      frame: options,
+      dialog: async (): Promise<T> => options.cancelValue(),
+      headless: options.cancelValue,
+    });
+    return result.value;
+  }
+  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
 }
 
 /**
@@ -416,11 +415,7 @@ async function dispatchFix(
   ctx: ExtensionCommandContext,
   items: readonly BoardItem[],
 ): Promise<void> {
-  const options: SelectItem[] = [
-    { value: "This session", label: "This session" },
-    { value: "Background subagent", label: "Background subagent" },
-  ];
-  const choice = await pickValue(ctx, options, undefined, "centered");
+  const choice = await ctx.ui.select("slop: fix with", ["This session", "Background subagent"]);
   if (choice === undefined) return;
   const viaSubagent = choice === "Background subagent";
   pi.sendUserMessage(buildFixTask(items, viaSubagent));
@@ -452,11 +447,11 @@ export function buildFixTask(items: readonly BoardItem[], viaSubagent: boolean):
 async function gitTopLevel(
   pi: ExtensionAPI,
   cwd: string,
-  projectTrusted: boolean,
+  config: SlopConfig,
 ): Promise<string | undefined> {
   try {
     const result = await pi.exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
-      timeout: readSlopConfig(cwd, projectTrusted).gitTimeoutMs,
+      timeout: config.gitTimeoutMs,
     });
     if (result.code !== 0) return undefined;
     const top = result.stdout.trim();
@@ -471,16 +466,16 @@ async function gitListFiles(
   pi: ExtensionAPI,
   cwd: string,
   diff: boolean,
-  projectTrusted: boolean,
+  config: SlopConfig,
 ): Promise<string[]> {
-  const root = await gitTopLevel(pi, cwd, projectTrusted);
+  const root = await gitTopLevel(pi, cwd, config);
   if (root === undefined) return [];
   const args = diff
     ? ["-C", cwd, "diff", "--name-only", "--diff-filter=ACMR", "HEAD"]
     : ["-C", cwd, "ls-files", "--full-name"];
   try {
     const result = await pi.exec("git", args, {
-      timeout: readSlopConfig(cwd, projectTrusted).gitTimeoutMs,
+      timeout: config.gitTimeoutMs,
     });
     if (result.code !== 0) return [];
     return result.stdout
@@ -501,13 +496,13 @@ async function gitListDir(
   pi: ExtensionAPI,
   cwd: string,
   dir: string,
-  projectTrusted: boolean,
+  config: SlopConfig,
 ): Promise<string[]> {
-  const root = await gitTopLevel(pi, cwd, projectTrusted);
+  const root = await gitTopLevel(pi, cwd, config);
   if (root === undefined) return [];
   try {
     const result = await pi.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
-      timeout: readSlopConfig(cwd, projectTrusted).gitTimeoutMs,
+      timeout: config.gitTimeoutMs,
     });
     if (result.code !== 0) return [];
     return result.stdout
@@ -523,8 +518,8 @@ async function gitListDir(
 /** Default export: the real extension, wiring git + fs through the host. */
 export default function sypiSlop(pi: ExtensionAPI): void {
   const deps: SlopDeps = {
-    listFiles: (cwd, diff, projectTrusted = false) => gitListFiles(pi, cwd, diff, projectTrusted),
-    listDir: (cwd, dir, projectTrusted = false) => gitListDir(pi, cwd, dir, projectTrusted),
+    listFiles: (cwd, diff, config) => gitListFiles(pi, cwd, diff, config),
+    listDir: (cwd, dir, config) => gitListDir(pi, cwd, dir, config),
     readFile: (path) => {
       try {
         return readFileSync(path, "utf8");

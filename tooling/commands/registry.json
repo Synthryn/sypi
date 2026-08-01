@@ -628,7 +628,7 @@
       "name": "slop",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-slop",
+      "surface": "packages/extensions/sypi-slop",
       "bar": {
         "b1": true,
         "b2": true,
@@ -791,7 +791,7 @@
       "name": "slop",
       "domain": "slop",
       "optional": true,
-      "surface": "extensions/sypi-slop",
+      "surface": "packages/extensions/sypi-slop",
       "why": "Same scan as the /slop board, on the model's side."
     },
     {

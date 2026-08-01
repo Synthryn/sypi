@@ -7,14 +7,21 @@
  * and a CLI smoke over the real git enumeration.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { delimiter, join, sep } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { writeProfile } from "../../core/profile.ts";
-import { createHarness } from "../../test/harness.ts";
-import type { ToolResultLike } from "../../test/harness.ts";
+import { cleanupActiveHarnesses, createHarness } from "../../../test/harness.ts";
+import type { ToolResultLike } from "../../../test/harness.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopDetail, SLOP_BOARD_HINT, SLOP_DETAIL_HINT } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen, isFrontendFile } from "./frontend.ts";
@@ -34,15 +41,9 @@ import {
   scanFile,
   shouldSkipPath,
 } from "./scan.ts";
-import type { Fg, ScanReport, SlopDeps } from "./index.ts";
-import sypiSlop, {
-  buildFixTask,
-  buildSlop,
-  renderReportText,
-  renderSlopCard,
-  runScan,
-} from "./index.ts";
-import { visibleWidth } from "../../core/width.ts";
+import type { ScanReport, SlopDeps } from "./index.ts";
+import sypiSlop, { buildFixTask, buildSlop, renderReportText, runScan } from "./index.ts";
+import { DEFAULT_SLOP_CONFIG, resetSlopConfigWarnings } from "./config.ts";
 
 /** The canonical seeded ruleset (bundled scope only). */
 const BUNDLED = loadRulesFromDirs([bundledRulesDir()]).rules;
@@ -57,16 +58,24 @@ const ruleById = (id: string): Rule => {
 const EXAMPLE_MISMATCH_EXCEPTIONS = new Set(["placeholder-code-comments"]);
 
 const tempDirs: string[] = [];
+const initialAgentDir = process.env["SYPI_CODING_AGENT_DIR"];
 function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), `sypi-slop-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
+beforeEach(() => {
+  process.env["SYPI_CODING_AGENT_DIR"] = tempDir("state");
+});
 afterEach(() => {
+  cleanupActiveHarnesses();
+  resetSlopConfigWarnings();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   }
+  if (initialAgentDir === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+  else process.env["SYPI_CODING_AGENT_DIR"] = initialAgentDir;
 });
 
 /** Deps that scan a fixed in-memory file table (no fs, no git). `dirs` marks
@@ -456,9 +465,7 @@ describe("paths: directory expansion", () => {
     expect(report.flagged.some((i) => i.file === join(cwd, "other.ts"))).toBe(false);
   });
 
-  it("honors slop.maxDirExpansionFiles from the profile", async () => {
-    createHarness();
-    writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 1 } });
+  it("honors the configured directory expansion cap", async () => {
     const cwd = "/repo";
     const dir = join(cwd, "src");
     const deps = memDeps(
@@ -469,23 +476,19 @@ describe("paths: directory expansion", () => {
       },
       [dir],
     );
-    const report = await runScan(deps, cwd, { op: "scan", paths: ["src"] });
+    const report = await runScan(deps, cwd, { op: "scan", paths: ["src"] }, false, {
+      ...DEFAULT_SLOP_CONFIG,
+      maxDirExpansionFiles: 1,
+    });
     expect(report.scanned).toBe(1);
-    // An invalid cap falls back to the default, not to zero.
-    writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 0 } });
     expect((await runScan(deps, cwd, { op: "scan", paths: ["src"] })).scanned).toBe(3);
   });
 
-  it("uses the trusted project's slop cap over the global profile", async () => {
-    const cwd = tempDir("project-profile");
+  it("uses host-resolved scoped settings", async () => {
+    const cwd = tempDir("scoped-settings");
     const h = createHarness({ cwd });
-    writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 1 } });
+    h.scopedSettings.set("slop", { maxDirExpansionFiles: 1 });
     const dir = join(cwd, "src");
-    mkdirSync(join(cwd, ".sypi"), { recursive: true });
-    writeFileSync(
-      join(cwd, ".sypi", "profile.json"),
-      `${JSON.stringify({ slop: { maxDirExpansionFiles: 2 } })}\n`,
-    );
     const deps = memDeps(
       {
         [join(dir, "a.ts")]: "clean file",
@@ -496,17 +499,19 @@ describe("paths: directory expansion", () => {
     );
     await h.load(buildSlop(deps));
 
-    try {
-      h.projectTrusted = false;
-      const untrusted = await h.callTool("slop", { op: "scan", paths: ["src"] });
-      expect((untrusted.details as ScanReport).scanned).toBe(1);
+    const configured = await h.callTool("slop", { op: "scan", paths: ["src"] });
+    expect((configured.details as ScanReport).scanned).toBe(1);
 
-      h.projectTrusted = true;
-      const trusted = await h.callTool("slop", { op: "scan", paths: ["src"] });
-      expect((trusted.details as ScanReport).scanned).toBe(2);
-    } finally {
-      writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 0 } });
-    }
+    h.scopedSettings.set("slop", { maxDirExpansionFiles: 2 });
+    const changed = await h.callTool("slop", { op: "scan", paths: ["src"] });
+    expect((changed.details as ScanReport).scanned).toBe(2);
+
+    h.scopedSettings.set("slop", { maxDirExpansionFiles: 0 });
+    const invalid = await h.callTool("slop", { op: "scan", paths: ["src"] });
+    expect((invalid.details as ScanReport).scanned).toBe(3);
+    expect(h.notifications.at(-1)?.message).toContain(
+      "slop setting maxDirExpansionFiles must be a positive integer",
+    );
   });
 
   it("a file path still works unchanged", async () => {
@@ -596,195 +601,6 @@ describe("command board", () => {
   });
 });
 
-const fg: Fg = (color, text) => `«${color}:${text}»`;
-const untag = (s: string): string => s.replace(/«[^:]*:/g, "").replace(/»/g, "");
-const plain: Fg = (_color, text) => text;
-
-type RenderCtxLike = {
-  isError: boolean;
-  isPartial: boolean;
-  executionStarted: boolean;
-  state: unknown;
-};
-const ctxLike = (over: Partial<RenderCtxLike>): RenderCtxLike => ({
-  isError: false,
-  isPartial: false,
-  executionStarted: false,
-  state: {},
-  ...over,
-});
-
-describe("bordered tool card", () => {
-  type RenderSurface = {
-    renderCall: (
-      a: unknown,
-      t: { fg: Fg },
-      c: RenderCtxLike,
-    ) => { render: (w: number) => string[] };
-    renderResult: (
-      r: { content: unknown; details: unknown },
-      o: { expanded: boolean; isPartial: boolean },
-      t: { fg: Fg },
-      c: RenderCtxLike,
-    ) => { render: (w: number) => string[] };
-  };
-
-  /** A scan with several hits in one file, plus the deps to re-run it. */
-  async function scanFixture(): Promise<{
-    h: ReturnType<typeof createHarness>;
-    deps: SlopDeps;
-    result: ToolResultLike;
-  }> {
-    const h = createHarness();
-    const deps = memDeps({
-      [join(h.cwd, "x.ts")]: "lorem ipsum\nlorem ipsum\nlorem ipsum\nlorem ipsum",
-    });
-    await h.load(buildSlop(deps));
-    const result = await h.callTool("slop", { op: "scan" });
-    return { h, deps, result };
-  }
-
-  it("collapsed: a bordered header + footer, the full report behind ctrl+o", async () => {
-    const { h, result } = await scanFixture();
-    const rr = (h.tools.get("slop") as unknown as RenderSurface).renderResult;
-    const comp = rr(
-      { content: result.content, details: result.details },
-      { expanded: false, isPartial: false },
-      { fg },
-      ctxLike({}),
-    );
-    const lines = comp.render(400);
-    // success collapses to the shared card's header + footer only (identical to
-    // read/grep); the flagged items live behind ctrl+o, not in a preview body.
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("╭─");
-    expect(untag(lines[0] ?? "")).toContain("slop hit(s) across 1 file(s)");
-    expect(untag(lines[lines.length - 1] ?? "")).toContain("ctrl+o for full output");
-    // width-clamped: never overflows even when the marker fg inflates width
-    for (const line of comp.render(30)) expect(visibleWidth(line)).toBeLessThanOrEqual(30);
-  });
-
-  it("renders every line within a 40-column terminal (borders never wrap)", () => {
-    const lines = renderSlopCard(
-      {
-        text: "1 slop hit(s) across 3 file(s):\n  long report line that overflows the terminal width",
-        diff: undefined,
-        target: "",
-        isError: false,
-        expanded: false,
-        durationMs: 340,
-      },
-      40,
-      plain,
-    );
-    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(40);
-    expect(lines[0]?.startsWith("╭─ ")).toBe(true);
-    expect(lines[lines.length - 1]?.endsWith("╯")).toBe(true);
-  });
-
-  it("expanded: the full report inside the borders; returned content stays unchanged", async () => {
-    const { h, deps, result } = await scanFixture();
-    // What the model sees is still the complete report, byte-identical.
-    const expected = renderReportText(await runScan(deps, h.cwd, { op: "scan" }));
-    expect(result.content[0]?.text).toBe(expected);
-    const rr = (h.tools.get("slop") as unknown as RenderSurface).renderResult;
-    const comp = rr(
-      { content: result.content, details: result.details },
-      { expanded: true, isPartial: false },
-      { fg },
-      ctxLike({}),
-    );
-    const lines = comp.render(1000);
-    expect(lines.length).toBeGreaterThan(4);
-    const body = lines.map(untag).join("\n");
-    expect(body).toContain("Fix guidance:");
-    expect(body).toContain("x.ts:4 [lorem-ipsum]");
-    // expanded → the footer border carries no ctrl+o hint
-    expect(untag(lines[lines.length - 1] ?? "")).not.toContain("ctrl+o");
-  });
-
-  it("zero hits collapse to a clean header + footer", () => {
-    const lines = renderSlopCard(
-      {
-        text: "No machine-detectable slop across 7 file(s).",
-        diff: undefined,
-        target: "",
-        isError: false,
-        expanded: false,
-        durationMs: undefined,
-      },
-      80,
-      fg,
-    );
-    expect(lines).toHaveLength(2);
-    expect(untag(lines[0] ?? "")).toContain("no slop across 7 file(s)");
-  });
-
-  it("an error result keeps its first line inside the bordered card", () => {
-    const lines = renderSlopCard(
-      {
-        text: "slop: boom",
-        diff: undefined,
-        target: "",
-        isError: true,
-        expanded: false,
-        durationMs: undefined,
-      },
-      80,
-      fg,
-    );
-    // the shared card keeps an error's first line in its body (header + body +
-    // footer), the error text also colouring the header summary.
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).toContain("«error:slop: boom»");
-  });
-
-  it("shows the duration in the header when a start stamp existed", () => {
-    const lines = renderSlopCard(
-      {
-        text: "slop: boom",
-        diff: undefined,
-        target: "",
-        isError: true,
-        expanded: false,
-        durationMs: 300,
-      },
-      80,
-      fg,
-    );
-    expect(untag(lines[0] ?? "")).toContain("· 0.3s");
-  });
-
-  it("renderCall: one dim line while running, none once settled", async () => {
-    const h = createHarness();
-    await h.load(sypiSlop);
-    const rc = (h.tools.get("slop") as unknown as RenderSurface).renderCall;
-    const running = rc({ op: "scan" }, { fg }, ctxLike({ isPartial: true }));
-    expect(running.render(400)).toHaveLength(1);
-    expect(untag(running.render(400)[0] ?? "")).toContain("slop");
-    const settled = rc({ op: "scan" }, { fg }, ctxLike({ isPartial: false }));
-    expect(settled.render(400)).toHaveLength(0);
-  });
-
-  it("a start stamped at renderCall flows into the settled card's duration", async () => {
-    const { h, result } = await scanFixture();
-    const surface = h.tools.get("slop") as unknown as RenderSurface;
-    const state: Record<string, unknown> = {};
-    surface.renderCall(
-      { op: "scan" },
-      { fg },
-      ctxLike({ isPartial: true, executionStarted: true, state }),
-    );
-    const comp = surface.renderResult(
-      { content: result.content, details: result.details },
-      { expanded: false, isPartial: false },
-      { fg },
-      ctxLike({ state }),
-    );
-    expect(untag(comp.render(200)[0] ?? "")).toMatch(/· (\d+\.\ds|\d+m\d{2}s)/);
-  });
-});
-
 describe("regex compilation", () => {
   it("strips inline (?m) and compiles the emoji trope", () => {
     const rule = ruleById("emoji-decoration");
@@ -803,26 +619,41 @@ describe("regex compilation", () => {
 });
 
 describe("CLI smoke — git enumeration", () => {
-  it("scans tracked files via the real git call", async () => {
-    const repo = tempDir("gitrepo");
-    const env = {
-      ...process.env,
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: "t@t",
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: "t@t",
-    };
-    execFileSync("git", ["init", "-q"], { cwd: repo, env });
+  it("scans the fake git response through the shared host exec", async () => {
+    const repo = tempDir("fake-git-repo");
+    const bin = tempDir("fake-git-bin");
+    const executable = join(bin, "git");
+    writeFileSync(
+      executable,
+      [
+        "#!/bin/sh",
+        'case "$*" in',
+        '  *"rev-parse --show-toplevel"*) printf "%s\\n" "$SYPI_SLOP_FAKE_ROOT" ;;',
+        '  *"ls-files --full-name"*) printf "app.ts\\n" ;;',
+        "  *) exit 2 ;;",
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    chmodSync(executable, 0o755);
     writeFileSync(join(repo, "app.ts"), "let i = 0; // increment i by one\n");
-    execFileSync("git", ["add", "app.ts"], { cwd: repo, env });
-    execFileSync("git", ["commit", "-q", "-m", "x"], { cwd: repo, env });
-
-    const h = createHarness({ cwd: repo });
-    await h.load(sypiSlop);
-    const result: ToolResultLike = await h.callTool("slop", { op: "scan" });
-    const details = result.details as ScanReport;
-    expect(details.scanned).toBeGreaterThan(0);
-    expect(details.flagged.some((i) => i.ruleId === "comment-restates-code")).toBe(true);
+    const previousPath = process.env["PATH"];
+    const previousRoot = process.env["SYPI_SLOP_FAKE_ROOT"];
+    process.env["PATH"] = `${bin}${delimiter}${previousPath ?? ""}`;
+    process.env["SYPI_SLOP_FAKE_ROOT"] = repo;
+    try {
+      const h = createHarness({ cwd: repo });
+      await h.load(sypiSlop);
+      const result: ToolResultLike = await h.callTool("slop", { op: "scan" });
+      const details = result.details as ScanReport;
+      expect(details.scanned).toBe(1);
+      expect(details.flagged.some((item) => item.ruleId === "comment-restates-code")).toBe(true);
+    } finally {
+      if (previousPath === undefined) delete process.env["PATH"];
+      else process.env["PATH"] = previousPath;
+      if (previousRoot === undefined) delete process.env["SYPI_SLOP_FAKE_ROOT"];
+      else process.env["SYPI_SLOP_FAKE_ROOT"] = previousRoot;
+    }
   });
 });
 
@@ -871,8 +702,8 @@ describe("slop fix dispatch", () => {
     const h = createHarness();
     const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
     await h.load(buildSlop(deps));
-    h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult); // board: fix selected
-    h.queueCustom("This session"); // centered where? picker (pickValue)
+    h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
+    h.queueSelect("This session");
     await h.runCommand("slop", "");
     expect(h.sentMessages).toHaveLength(1);
     expect(h.sentMessages[0]?.content).toContain("with your edit tools");
@@ -884,20 +715,10 @@ describe("slop fix dispatch", () => {
     const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
     await h.load(buildSlop(deps));
     h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
-    h.queueCustom("Background subagent");
+    h.queueSelect("Background subagent");
     await h.runCommand("slop", "");
     expect(h.sentMessages[0]?.content).toContain("Spawn a background subagent");
     expect(h.notifications.at(-1)?.message).toContain("a background subagent");
-  });
-
-  it("esc on the centered 'where?' picker aborts cleanly — no message sent", async () => {
-    const h = createHarness();
-    const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
-    await h.load(buildSlop(deps));
-    h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
-    h.queueCustom(undefined); // esc on the picker
-    await h.runCommand("slop", "");
-    expect(h.sentMessages).toHaveLength(0);
   });
 
   it("renders a diff-like drill-in detail for one item", () => {

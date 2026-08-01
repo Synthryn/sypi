@@ -236,11 +236,19 @@
     },
     {
       "name": "slop",
-      "extension": "sypi-slop",
+      "extension": "@synthryn/sypi-slop",
       "summary": "scan a repo or diff for ai-slop tells against editable rules",
       "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-slop" },
-      "requirements": []
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-slop@0.2.0",
+        "integrity": "sha512-4jPMC7KIgLNHIe+EqbPgTGSFg4fkkKnkHMNV1ovDSTQdUURo10nVBI4s2aqEkx8IubfouIXbwQekVSPD6GP/3Q=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "git on PATH" }
+      ],
+      "official": true
     },
     {
       "name": "swagger",

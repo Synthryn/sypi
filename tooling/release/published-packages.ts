@@ -27,6 +27,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-redact", name: "@synthryn/sypi-redact" },
   { path: "packages/extensions/sypi-scratch", name: "@synthryn/sypi-scratch" },
   { path: "packages/extensions/sypi-slashguard", name: "@synthryn/sypi-slashguard" },
+  { path: "packages/extensions/sypi-slop", name: "@synthryn/sypi-slop" },
   { path: "packages/extensions/sypi-stdin", name: "@synthryn/sypi-stdin" },
   { path: "packages/extensions/sypi-telemetry", name: "@synthryn/sypi-telemetry" },
   { path: "packages/extensions/sypi-tracker", name: "@synthryn/sypi-tracker" },

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Check } from "typebox/value";
-import { projectOverrideDir, stateDir } from "../../core/paths.ts";
+import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 
 const ScopeSchema = Type.Union([Type.Literal("any"), Type.Literal("frontend")]);
 
@@ -78,22 +78,18 @@ export function bundledRulesDir(): string {
 
 /** User-global rule dir — `~/.sypi/slop/` (seeded on first run). */
 export function userRulesDir(): string {
-  return stateDir("slop");
+  return extensionStateDir("slop");
 }
 
-/** Trusted project override rule dir, or undefined without an override. */
-export function projectRulesDir(cwd: string): string | undefined {
-  const override = projectOverrideDir(cwd);
-  return override === undefined ? undefined : join(override, "slop");
+/** Trusted project override rule dir. */
+export function projectRulesDir(cwd: string): string {
+  return join(cwd, ".sypi", "slop");
 }
 
 /** The layered load path in precedence order (later wins on id). */
 export function ruleLoadDirs(cwd: string, projectTrusted = false): string[] {
   const dirs = [bundledRulesDir(), userRulesDir()];
-  if (projectTrusted) {
-    const project = projectRulesDir(cwd);
-    if (project !== undefined) dirs.push(project);
-  }
+  if (projectTrusted) dirs.push(projectRulesDir(cwd));
   return dirs;
 }
 
