@@ -24,6 +24,16 @@ const PROFILE_LIST_ROWS = 10;
 
 type ProfileScene = "picker" | "editor" | "create" | "edit" | "delete";
 
+function parseProfileDocument(input: string): Readonly<Record<string, unknown>> {
+	const parsed: unknown = JSON.parse(input);
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+		throw new Error("profile JSON must be an object");
+	}
+	const document: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(parsed)) document[key] = value;
+	return document;
+}
+
 export interface ProfileWorkspaceOptions {
 	readonly agentDir: string;
 	readonly activeProfile: () => string;
@@ -113,6 +123,7 @@ export class ProfileWorkspaceComponent implements Component {
 					theme.fg("muted", "the profile is retained as a timestamped backup"),
 				];
 			case "create":
+			case "edit":
 				return [];
 		}
 	}
@@ -252,11 +263,8 @@ export class ProfileWorkspaceComponent implements Component {
 			const name = this.selected;
 			if (name === undefined) return;
 			try {
-				const parsed: unknown = JSON.parse(this.profileInput);
-				if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-					throw new Error("profile JSON must be an object");
-				}
-				writeProfileDocument(this.options.agentDir, name, parsed);
+				const document = parseProfileDocument(this.profileInput);
+				writeProfileDocument(this.options.agentDir, name, document);
 				this.options.onNotice(`profile: ${name} saved`, "info");
 				this.showEditor();
 			} catch (error: unknown) {

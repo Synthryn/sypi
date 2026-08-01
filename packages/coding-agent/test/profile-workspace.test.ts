@@ -119,6 +119,28 @@ describe("ProfileWorkspaceComponent", () => {
 		expect(pointerComponent.render(80).join("\n")).toContain("edit JSON object");
 	});
 
+	it("rejects non-object JSON edits without changing the profile", () => {
+		const onNotice = vi.fn();
+		const component = new ProfileWorkspaceComponent({
+			agentDir,
+			activeProfile: () => "personal",
+			onUse: () => {},
+			onNotice,
+			onClose: () => {},
+		});
+		component.handleInput("\r");
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		component.handleInput("\r");
+		for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
+		for (const character of "[]") component.handleInput(character);
+		component.handleInput("\r");
+
+		expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
+		expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
+	});
+
 	it("keeps an active profile intact when deletion is confirmed", () => {
 		writeProfileDocument(agentDir, "work", {});
 		const onNotice = vi.fn();
