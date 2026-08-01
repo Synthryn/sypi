@@ -82,11 +82,16 @@
     },
     {
       "name": "scratch",
-      "extension": "sypi-scratch",
+      "extension": "@synthryn/sypi-scratch",
       "summary": "a per-session throwaway workspace outside any repo",
       "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-scratch" },
-      "requirements": []
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scratch@0.2.0",
+        "integrity": "sha512-xhG6hoIk+aohCQoadbxQvlIAC3/1neoZpDPvbftM1aDO48rQetnzGiKHWXWwrMj9DoRV5EDVMpJue/vJ3hApJw=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
     },
     {
       "name": "skills",

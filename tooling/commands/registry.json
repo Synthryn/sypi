@@ -792,7 +792,7 @@
       "name": "scratch",
       "domain": "scratch",
       "optional": true,
-      "surface": "extensions/sypi-scratch",
+      "surface": "packages/extensions/sypi-scratch",
       "why": "A throwaway workspace outside any repo gives the model somewhere to put intermediate files."
     },
     {

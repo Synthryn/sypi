@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REGISTRY = "tooling/commands/registry.json";
 const EXTENSIONS = "extensions";
+const OPTIONAL_PACKAGES = "packages/extensions";
 const BUILTINS = "packages/coding-agent/src/core/command-manifest.ts";
 
 /** A per-extension `test.ts`, or any `*.test.ts` beside the module it covers. */
@@ -206,7 +207,13 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
     }
     const path = join(dir, entry.name);
     if (entry.isDirectory()) sourceFiles(path, out);
-    else if (entry.name.endsWith(".ts") && !TEST_FILE.test(entry.name)) out.push(path);
+    else if (
+      (entry.name.endsWith(".ts") || entry.name.endsWith(".js")) &&
+      !entry.name.endsWith(".d.ts") &&
+      !TEST_FILE.test(entry.name)
+    ) {
+      out.push(path);
+    }
   }
   return out;
 }
@@ -244,6 +251,26 @@ export function discover(root: string): Discovered {
       if (name?.[2] !== undefined) tools.set(name[2], owner);
       else if (HASHLINE_TOOL_FACTORY.test(window)) tools.set("edit", owner);
       else dynamicTools.push(owner);
+    }
+  }
+  const packageRoot = join(root, OPTIONAL_PACKAGES);
+  for (const file of sourceFiles(packageRoot)) {
+    const owner = `${OPTIONAL_PACKAGES}/${file.slice(packageRoot.length + 1).split("/")[0] ?? ""}`;
+    const text = readFileSync(file, "utf8");
+    for (const match of text.matchAll(REGISTER_COMMAND)) {
+      const name = match[2] ?? "";
+      if (!commands.has(name)) commands.set(name, owner);
+    }
+    for (const match of text.matchAll(REGISTER_TOOL)) {
+      const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
+      const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
+      if (name?.[2] !== undefined) {
+        if (!tools.has(name[2])) tools.set(name[2], owner);
+      } else if (HASHLINE_TOOL_FACTORY.test(window)) {
+        if (!tools.has("edit")) tools.set("edit", owner);
+      } else {
+        dynamicTools.push(owner);
+      }
     }
   }
   return { commands, tools, dynamicTools };
