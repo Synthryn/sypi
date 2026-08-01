@@ -2,11 +2,11 @@
  * sypi-profile — active-context switcher + profile editor (the "home base").
  *
  * Bare `/profile` opens a centered board: every profile with its own stated
- * purpose (or a derived theme/provider hint when it has none), the active one
+ * purpose (or a derived provider hint when it has none), the active one
  * preselected and marked `*`, plus a row
  * that starts a new one. Selecting a profile opens an editor whose rows drill
  * into sub-boards — extensions/skills/mcp/commands on/off, subagent preset,
- * model, effort, permissions ruleset, theme, every registry field, and the
+ * model, effort, permissions ruleset, every profile field, and the
  * duplicate/delete/reset lifecycle — persisted to the profile JSON.
  * Switching profiles reloads so the host re-reads the gate (see
  * `applyActiveProfile`); sypi-profile itself is never gated.
@@ -24,7 +24,12 @@ import type {
 import { SelectList } from "@synthryn/sypi-tui";
 import type { Fg } from "../../core/card.ts";
 import type { MouseAwareComponent } from "../../core/tui/board.ts";
-import type { Profile, ProfileField, ToggleGate } from "../../core/profile.ts";
+import type {
+  Profile,
+  ProfileField,
+  ResolvedProfileField,
+  ToggleGate,
+} from "../../core/profile.ts";
 import { isStaleContextError } from "../../core/stale.ts";
 import {
   activeProfile,
@@ -40,6 +45,7 @@ import {
   readProfile,
   readProfileReport,
   readState,
+  resolveProfileField,
   resolvedProfileDiagnostics,
   setActiveProfile,
   setGateEntry,
@@ -66,7 +72,6 @@ export function profileSummary(profile: Profile | undefined): string {
   // author wrote for this row, and it is what tells two profiles apart.
   if (profile.description !== undefined && profile.description !== "") return profile.description;
   const parts: string[] = [];
-  if (profile.theme !== undefined && profile.theme !== "") parts.push(`theme:${profile.theme}`);
   if (profile.model !== undefined && profile.model !== "") {
     const slash = profile.model.indexOf("/");
     parts.push(slash > 0 ? profile.model.slice(0, slash) : profile.model);
@@ -95,6 +100,13 @@ export interface ProfileMenu {
   active: string;
 }
 
+export interface ProfileMenuBuildOptions {
+  readonly list?: () => string[];
+  readonly read?: (name: string) => Profile | undefined;
+  readonly now?: () => number;
+  readonly onFirstPaint?: (elapsedMs: number) => void;
+}
+
 /**
  * Picker row that starts a new profile rather than opening one. The leading `+`
  * is what `profileNameProblem` rejects first, so no profile this command can
@@ -102,19 +114,22 @@ export interface ProfileMenu {
  */
 export const NEW_PROFILE_ROW = "+new";
 
-export function buildProfileMenu(cwd?: string): ProfileMenu {
-  const names = listProfiles();
+export function buildProfileMenu(cwd?: string, options: ProfileMenuBuildOptions = {}): ProfileMenu {
+  const now = options.now ?? (() => performance.now());
+  const started = options.onFirstPaint === undefined ? undefined : now();
+  const names = (options.list ?? listProfiles)();
   const active = activeProfile(cwd);
   const items: SelectItem[] = names.map((name) => ({
     value: name,
     label: name === active ? `${name} *` : name,
-    description: profileSummary(readProfile(name)),
+    description: profileSummary((options.read ?? readProfile)(name)),
   }));
   items.push({
     value: NEW_PROFILE_ROW,
     label: "new profile",
     description: names.length === 0 ? "start your first profile" : "start from the defaults",
   });
+  if (started !== undefined) options.onFirstPaint?.(now() - started);
   return { items, activeIndex: names.indexOf(active), active };
 }
 
@@ -236,7 +251,7 @@ async function pickProfileBoard(
   items: SelectItem[],
   activeIndex: number,
 ): Promise<string | undefined> {
-  return listBoard(ctx, "profiles", items, activeIndex);
+  return listBoard(ctx, "settings · profiles", items, activeIndex);
 }
 
 /**
@@ -248,7 +263,7 @@ async function pickProfileBoard(
 const EDITOR_GROUPS: ReadonlyArray<{ readonly title: string; readonly keys: readonly string[] }> = [
   { title: "modules", keys: ["extensions", "skills", "mcp", "commands"] },
   { title: "model & agents", keys: ["model", "effort", "subagentPreset"] },
-  { title: "environment", keys: ["theme", "permissions", "inclean", "settings"] },
+  { title: "environment", keys: ["permissions", "inclean", "settings"] },
   { title: "profile", keys: ["use", "duplicate", "delete", "reset"] },
 ];
 
@@ -496,19 +511,48 @@ function gateCounts(gate: ToggleGate | undefined, names: readonly string[]): str
 
 export function buildEditorRows(
   profile: Profile,
-  known: { extensions: readonly string[]; skills: readonly string[] },
+  known: { extensions: readonly string[]; skills?: readonly string[] },
+  valueOf: (path: string, defaultValue?: unknown) => ResolvedProfileField = (
+    path,
+    defaultValue,
+  ) => {
+    const value = getProfileField(profile, path);
+    return value === undefined
+      ? { value: defaultValue, source: "default" }
+      : { value, source: "profile" };
+  },
 ): SelectItem[] {
   const gateable = known.extensions.filter((name) => name !== "sypi-profile");
-  const mcpNames = Object.keys(profile.mcp ?? {});
-  const mcpOff = mcpNames.filter((name) => !mcpServerOn(profile.mcp, name)).length;
+  const effectiveExtensions = valueOf("extensions").value as ToggleGate | undefined;
+  const effectiveSkills = valueOf("skills").value as ToggleGate | undefined;
+  const effectiveMcp = valueOf("mcp").value as Record<string, unknown> | undefined;
+  const mcpNames = Object.keys(effectiveMcp ?? {});
+  const mcpOff = mcpNames.filter((name) => !mcpServerOn(effectiveMcp, name)).length;
+  const configuredSkills = [
+    ...(profile.skills?.enabled ?? []),
+    ...(profile.skills?.disabled ?? []),
+  ];
+  const skillNames = known.skills ?? [...new Set(configuredSkills)].toSorted();
+  const model = valueOf("model");
+  const effort = valueOf("effort");
+  const permissions = valueOf("permissions", "personal");
+  const subagentPreset = valueOf("subagentPreset", "stored preset");
+  const filler = valueOf("inclean.filler", true);
   return [
     { value: "use", label: "use", description: `switch to "${profile.name}" and reload` },
     {
       value: "extensions",
       label: "extensions ",
-      description: gateCounts(profile.extensions, gateable),
+      description: gateCounts(effectiveExtensions, gateable),
     },
-    { value: "skills", label: "skills ", description: gateCounts(profile.skills, known.skills) },
+    {
+      value: "skills",
+      label: "skills ",
+      description:
+        skillNames.length === 0
+          ? "inherits available skills"
+          : gateCounts(effectiveSkills, skillNames),
+    },
     {
       value: "mcp",
       label: "mcp ",
@@ -520,19 +564,26 @@ export function buildEditorRows(
     {
       value: "subagentPreset",
       label: "subagent preset ",
-      description: profile.subagentPreset ?? "(stored preset)",
+      description: profileValueDescription(subagentPreset),
     },
-    { value: "model", label: "model ", description: profile.model ?? "(unset)" },
-    { value: "effort", label: "effort ", description: profile.effort ?? "(unset)" },
-    { value: "permissions", label: "permissions ", description: profile.permissions ?? "default" },
-    { value: "theme", label: "theme ", description: profile.theme ?? "(unset)" },
+    { value: "model", label: "model ", description: profileValueDescription(model) },
+    { value: "effort", label: "effort ", description: profileValueDescription(effort) },
+    {
+      value: "permissions",
+      label: "permissions ",
+      description: profileValueDescription(permissions),
+    },
     {
       value: "inclean",
       label: "input clean ",
-      description: incleanFillerEnabled(profile) ? "filler on" : "filler off",
+      description: `${filler.value === false ? "filler off" : "filler on"} · ${profileValueSourceLabel(filler.source)}`,
     },
     { value: "commands", label: "commands ", description: commandsSummary(profile) },
-    { value: "settings", label: "all settings ", description: settingsSummary(profile) },
+    {
+      value: "settings",
+      label: "profile settings ",
+      description: settingsSummary(profile, valueOf),
+    },
     { value: "duplicate", label: "duplicate ", description: "copy to a new profile" },
     { value: "delete", label: "delete ", description: `remove "${profile.name}"` },
     {
@@ -543,11 +594,67 @@ export function buildEditorRows(
   ];
 }
 
-/** How much of the field catalog this profile sets, for the "all settings" row. */
-export function settingsSummary(profile: Profile): string {
-  const fields = profileFieldCatalog();
-  const set = fields.filter((field) => getProfileField(profile, field.path) !== undefined).length;
-  return `${set} set of ${fields.length}`;
+function profileValueSourceLabel(source: ResolvedProfileField["source"]): string {
+  switch (source) {
+    case "profile":
+      return "profile override";
+    case "project":
+      return "trusted project";
+    default:
+      return "code default";
+  }
+}
+
+/** Effective value plus the layer responsible for it. */
+export function profileValueDescription(field: ResolvedProfileField): string {
+  const value = field.value === undefined ? "inherited" : fieldValueLabel(field.value);
+  return `${value} · ${profileValueSourceLabel(field.source)}`;
+}
+
+function profileFieldResolver(
+  name: string,
+  ctx: ExtensionCommandContext,
+): (path: string, defaultValue?: unknown) => ResolvedProfileField {
+  const trusted = ctx.isProjectTrusted();
+  const isActive = name === activeProfile(ctx.cwd, trusted);
+  return (path, defaultValue) => {
+    let fallback = defaultValue;
+    if (isActive && path === "model" && ctx.model !== undefined) {
+      fallback = `${ctx.model.provider}/${ctx.model.id}`;
+    } else if (isActive && path === "effort" && ctx.thinkingLevel !== undefined) {
+      fallback = ctx.thinkingLevel;
+    }
+    return resolveProfileField(name, path, {
+      cwd: ctx.cwd,
+      trusted,
+      defaultValue: fallback,
+    });
+  };
+}
+
+/** Fields editable as context policy; theme is global and lives in `/settings`. */
+function editableProfileFields(): ProfileField[] {
+  return profileFieldCatalog().filter((field) => field.path !== "theme");
+}
+
+/** Provenance summary for profile-owned settings. */
+export function settingsSummary(
+  profile: Profile,
+  valueOf: (path: string, defaultValue?: unknown) => ResolvedProfileField = (path) => ({
+    value: getProfileField(profile, path),
+    source: getProfileField(profile, path) === undefined ? "default" : "profile",
+  }),
+): string {
+  const sources = editableProfileFields().map((field) => valueOf(field.path).source);
+  const profileCount = sources.filter((source) => source === "profile").length;
+  const projectCount = sources.filter((source) => source === "project").length;
+  if (profileCount === 0 && projectCount === 0) return "inherits code defaults";
+  const parts: string[] = [];
+  if (profileCount > 0)
+    parts.push(`${profileCount} profile override${profileCount === 1 ? "" : "s"}`);
+  if (projectCount > 0)
+    parts.push(`${projectCount} trusted project override${projectCount === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 /** What this profile's `commands` block does, for the "commands" row. */
@@ -581,6 +688,25 @@ function knownSkillNames(cwd: string, projectTrusted: boolean): string[] {
     }
   }
   return [...names].toSorted();
+}
+
+export interface ProfileEditorInventory {
+  readonly skills: () => readonly string[];
+}
+
+/** Load expensive skill metadata only when its drill-down opens, once per command. */
+export function createProfileEditorInventory(
+  cwd: string,
+  projectTrusted: boolean,
+  load: (cwd: string, projectTrusted: boolean) => string[] = knownSkillNames,
+): ProfileEditorInventory {
+  let skills: readonly string[] | undefined;
+  return {
+    skills: () => {
+      skills ??= load(cwd, projectTrusted);
+      return skills;
+    },
+  };
 }
 
 /** Preset names from sypi-subagents' store (read generically, no import). */
@@ -669,11 +795,11 @@ async function pickField(
   return true;
 }
 
-/** Free-text field editor (model, theme); empty input clears the field. */
+/** Free-text model editor; empty input clears the profile override. */
 async function inputField(
   ctx: ExtensionCommandContext,
   name: string,
-  field: "model" | "theme",
+  field: "model",
   placeholder: string,
   current: string | undefined,
 ): Promise<boolean> {
@@ -961,29 +1087,45 @@ export function fieldValueLabel(value: unknown): string {
 }
 
 /** Rows for one block's fields: leaf name against its current value. */
-export function fieldRows(profile: Profile, fields: readonly ProfileField[]): SelectItem[] {
+export function fieldRows(
+  profile: Profile,
+  fields: readonly ProfileField[],
+  valueOf: (path: string, defaultValue?: unknown) => ResolvedProfileField = (path) => ({
+    value: getProfileField(profile, path),
+    source: getProfileField(profile, path) === undefined ? "default" : "profile",
+  }),
+): SelectItem[] {
   return fields.map((field) => ({
     value: field.path,
     label: field.leaf,
-    description:
-      field.kind === "opaque"
-        ? "(json only)"
-        : fieldValueLabel(getProfileField(profile, field.path)),
+    description: profileValueDescription(valueOf(field.path)),
   }));
 }
 
-/** Rows for the block list: one per registry block, with how much of it is set. */
-export function blockRows(profile: Profile, fields: readonly ProfileField[]): SelectItem[] {
+/** Rows for the block list: one per registry block, with source counts. */
+export function blockRows(
+  profile: Profile,
+  fields: readonly ProfileField[],
+  valueOf: (path: string, defaultValue?: unknown) => ResolvedProfileField = (path) => ({
+    value: getProfileField(profile, path),
+    source: getProfileField(profile, path) === undefined ? "default" : "profile",
+  }),
+): SelectItem[] {
   const blocks = [...new Set(fields.map((field) => field.block))];
   return blocks.map((block) => {
     const own = fields.filter((field) => field.block === block);
-    const set = own.filter((field) => getProfileField(profile, field.path) !== undefined).length;
-    const editable = own.filter((field) => field.kind !== "opaque").length;
+    const sources = own.map((field) => valueOf(field.path).source);
+    const profileCount = sources.filter((source) => source === "profile").length;
+    const projectCount = sources.filter((source) => source === "project").length;
+    const inherited = sources.length - profileCount - projectCount;
+    const parts: string[] = [];
+    if (profileCount > 0) parts.push(`${profileCount} profile`);
+    if (projectCount > 0) parts.push(`${projectCount} project`);
+    if (inherited > 0) parts.push(`${inherited} inherited`);
     return {
       value: block,
       label: block,
-      description:
-        editable === 0 ? "json only" : `${set} of ${own.length} set — ${blockDescription(block)}`,
+      description: `${parts.join(" · ")} — ${blockDescription(block)}`,
     };
   });
 }
@@ -1054,6 +1196,7 @@ async function blockBoard(
   name: string,
   block: string,
   ctx: ExtensionCommandContext,
+  valueOf: (path: string, defaultValue?: unknown) => ResolvedProfileField,
 ): Promise<boolean> {
   const fields = profileFieldCatalog().filter((field) => field.block === block);
   let dirty = false;
@@ -1061,7 +1204,7 @@ async function blockBoard(
   for (;;) {
     const profile = readProfile(name);
     if (profile === undefined) return dirty;
-    const rows = fieldRows(profile, fields);
+    const rows = fieldRows(profile, fields, valueOf);
     const chosen = await listBoard(ctx, `${name} · ${block}`, rows, index, FIELD_BOARD_LEGEND);
     if (chosen === undefined) return dirty;
     index = Math.max(
@@ -1087,20 +1230,21 @@ async function blockBoard(
 
 /** The "all settings" drill-down: every registry block, then its fields. */
 async function settingsBoard(name: string, ctx: ExtensionCommandContext): Promise<boolean> {
-  const fields = profileFieldCatalog();
+  const fields = editableProfileFields();
+  const valueOf = profileFieldResolver(name, ctx);
   let dirty = false;
   let index = 0;
   for (;;) {
     const profile = readProfile(name);
     if (profile === undefined) return dirty;
-    const rows = blockRows(profile, fields);
+    const rows = blockRows(profile, fields, valueOf);
     const chosen = await listBoard(ctx, `settings: ${name}`, rows, index);
     if (chosen === undefined) return dirty;
     index = Math.max(
       0,
       rows.findIndex((row) => row.value === chosen),
     );
-    dirty = (await blockBoard(name, chosen, ctx)) || dirty;
+    dirty = (await blockBoard(name, chosen, ctx, valueOf)) || dirty;
   }
 }
 
@@ -1322,6 +1466,7 @@ async function editDomain(
   key: string,
   ctx: ExtensionCommandContext,
   registered: readonly string[],
+  inventory: ProfileEditorInventory,
 ): Promise<boolean> {
   const profile = readProfile(name);
   if (profile === undefined) return false;
@@ -1350,8 +1495,7 @@ async function editDomain(
     case "skills":
       return toggleLoop(
         ctx,
-        () =>
-          gateItems(knownSkillNames(ctx.cwd, ctx.isProjectTrusted()), readProfile(name)?.skills),
+        () => gateItems(inventory.skills(), readProfile(name)?.skills),
         (value) => {
           updateProfile(name, (p) => ({
             ...p,
@@ -1392,8 +1536,6 @@ async function editDomain(
       return pickField(ctx, name, "permissions", knownRulesets(), profile.permissions);
     case "model":
       return inputField(ctx, name, "model", "provider/model-id", profile.model);
-    case "theme":
-      return inputField(ctx, name, "theme", "maple", profile.theme);
     case "inclean":
       return pickIncleanFiller(ctx, name, incleanFillerEnabled(profile));
     case "reset":
@@ -1415,16 +1557,20 @@ async function editProfile(
 ): Promise<void> {
   let current = name;
   let dirty = false;
+  const inventory = createProfileEditorInventory(ctx.cwd, ctx.isProjectTrusted());
   for (;;) {
     const profile = readProfile(current);
     if (profile === undefined) {
       ctx.ui.notify(`profile: cannot open "${current}" - ${profileFault(current)}`, "error");
       break;
     }
-    const rows = buildEditorRows(profile, {
-      extensions: profileExtensionNames(profile),
-      skills: knownSkillNames(ctx.cwd, ctx.isProjectTrusted()),
-    });
+    const rows = buildEditorRows(
+      profile,
+      {
+        extensions: profileExtensionNames(profile),
+      },
+      profileFieldResolver(current, ctx),
+    );
     const chosen = await editorBoard(ctx, current, rows);
     if (chosen === undefined) break;
     if (chosen === "use") {
@@ -1444,7 +1590,7 @@ async function editProfile(
       if (outcome.switchedTo !== undefined) await applyActiveProfile(ctx);
       return;
     }
-    dirty = (await editDomain(current, chosen, ctx, registered)) || dirty;
+    dirty = (await editDomain(current, chosen, ctx, registered, inventory)) || dirty;
   }
   if (dirty && current === activeProfile(ctx.cwd)) await applyActiveProfile(ctx);
 }
@@ -1664,7 +1810,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("profile", {
-    description: "Profiles: /profile opens a picker+editor, /profile <name> switches",
+    description: "Open Settings Profiles, or switch directly with /profile <name>",
     getArgumentCompletions: (prefix): AutocompleteItem[] | null => {
       const names: AutocompleteItem[] = listProfiles()
         .filter((name) => name.startsWith(prefix))

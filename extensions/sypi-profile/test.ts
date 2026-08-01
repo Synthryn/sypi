@@ -26,6 +26,7 @@ import profileExtension, {
   commandsSummary,
   commandState,
   createProfileEditorBoard,
+  createProfileEditorInventory,
   createProfilePicker,
   editableCommandNames,
   fieldRows,
@@ -36,6 +37,7 @@ import profileExtension, {
   NEW_PROFILE_ROW,
   profileNameProblem,
   profileSummary,
+  profileValueDescription,
   retireLegacyPresets,
   settingsSummary,
   SHIPPED_PROFILES,
@@ -108,9 +110,9 @@ function completionsOf(
 }
 
 describe("sypi-profile", () => {
-  it("summarizes theme and provider hints from the profile JSON", () => {
+  it("summarizes provider hints without treating global appearance as profile policy", () => {
     expect(profileSummary({ name: "work", theme: "maple", model: "anthropic/claude-x" })).toBe(
-      "theme:maple · anthropic",
+      "anthropic",
     );
     expect(profileSummary({ name: "bare" })).toBe("(no details)");
     expect(profileSummary(undefined)).toBe("(unreadable)");
@@ -132,8 +134,35 @@ describe("sypi-profile", () => {
     expect(menu.items[1]).toEqual({
       value: "work",
       label: "work",
-      description: "theme:maple · anthropic",
+      description: "anthropic",
     });
+  });
+
+  it("measures first paint around one inventory pass without loading skills", async () => {
+    const h = await setup();
+    let lists = 0;
+    let reads = 0;
+    let elapsed = -1;
+    const ticks = [20, 27];
+    const menu = buildProfileMenu(h.cwd, {
+      list: () => {
+        lists += 1;
+        return ["personal", "work"];
+      },
+      read: (name) => {
+        reads += 1;
+        return readProfile(name);
+      },
+      now: () => ticks.shift() ?? 27,
+      onFirstPaint: (duration) => {
+        elapsed = duration;
+      },
+    });
+
+    expect(menu.items).toHaveLength(3);
+    expect(lists).toBe(1);
+    expect(reads).toBe(2);
+    expect(elapsed).toBe(7);
   });
 
   it("factory preselects the active row and resolves on select / undefined on cancel", async () => {
@@ -386,23 +415,46 @@ describe("/profile editor", () => {
     expect(byKey.get("extensions")?.description).toBe("1 on / 1 off");
     expect(byKey.get("skills")?.description).toBe("1 on / 0 off");
     expect(byKey.get("mcp")?.description).toBe("1 on / 1 off");
-    expect(byKey.get("subagentPreset")?.description).toBe("(stored preset)");
-    expect(byKey.get("model")?.description).toBe("anthropic/claude-x");
-    expect(byKey.get("effort")?.description).toBe("high");
-    expect(byKey.get("permissions")?.description).toBe("default");
-    expect(byKey.get("theme")?.description).toBe("(unset)");
+    expect(byKey.get("subagentPreset")?.description).toBe("stored preset · code default");
+    expect(byKey.get("model")?.description).toBe("anthropic/claude-x · profile override");
+    expect(byKey.get("effort")?.description).toBe("high · profile override");
+    expect(byKey.get("permissions")?.description).toBe("personal · code default");
+    expect(byKey.has("theme")).toBe(false);
   });
 
   it("shows the input-clean row as filler-on by default and filler-off when set false", () => {
     const known = { extensions: ["sypi-profile"], skills: [] };
     // No inclean field → default on.
     const on = buildEditorRows({ name: "p" }, known).find((row) => row.value === "inclean");
-    expect(on?.description).toBe("filler on");
+    expect(on?.description).toBe("filler on · code default");
     // Explicit false → off.
     const off = buildEditorRows({ name: "p", inclean: { filler: false } }, known).find(
       (row) => row.value === "inclean",
     );
-    expect(off?.description).toBe("filler off");
+    expect(off?.description).toBe("filler off · profile override");
+  });
+
+  it("defers skill discovery until opened and reuses the result", () => {
+    let scans = 0;
+    const inventory = createProfileEditorInventory("/repo", true, () => {
+      scans += 1;
+      return ["one", "two"];
+    });
+
+    expect(scans).toBe(0);
+    expect(inventory.skills()).toEqual(["one", "two"]);
+    expect(inventory.skills()).toEqual(["one", "two"]);
+    expect(scans).toBe(1);
+  });
+
+  it("labels effective values with their provenance", () => {
+    expect(profileValueDescription({ value: false, source: "project" })).toBe(
+      "false · trusted project",
+    );
+    expect(profileValueDescription({ value: 0, source: "profile" })).toBe("0 · profile override");
+    expect(profileValueDescription({ value: undefined, source: "default" })).toBe(
+      "inherited · code default",
+    );
   });
 
   it("toggleMcpServer flips the enabled flag without losing config", () => {
@@ -600,7 +652,6 @@ describe("profile editor board layout", () => {
       "model",
       "effort",
       "subagentPreset",
-      "theme",
       "permissions",
       "inclean",
       "settings",
@@ -854,7 +905,7 @@ describe("field catalog", () => {
     expect(rows[0]).toEqual({
       value: "codeIntel.servers",
       label: "servers",
-      description: "(json only)",
+      description: "inherited · code default",
     });
   });
 });
@@ -906,11 +957,10 @@ describe("all-settings board", () => {
     expect(readProfile("work")?.bashTimeout).toBeUndefined();
   });
 
-  it("counts what a profile sets against the whole catalog", () => {
-    const total = profileFieldCatalog().length;
-    expect(settingsSummary({ name: "p" })).toBe(`0 set of ${total}`);
+  it("summarizes override provenance without calling inherited values unset", () => {
+    expect(settingsSummary({ name: "p" })).toBe("inherits code defaults");
     expect(settingsSummary({ name: "p", permissions: "work", effort: "high" })).toBe(
-      `2 set of ${total}`,
+      "2 profile overrides",
     );
   });
 });

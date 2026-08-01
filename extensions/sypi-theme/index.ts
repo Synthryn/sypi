@@ -11,7 +11,6 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { activeProfile, readProfile } from "../../core/profile.ts";
 import { agentDir } from "../../core/paths.ts";
 import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
 import { boundTheme } from "../../core/tui/span.ts";
@@ -58,10 +57,9 @@ function installLibrary(ctx: ExtensionContext): string[] {
   return loaded.map((doc) => doc.name);
 }
 
-/** The theme this session should run: the profile's pin, else what fits the terminal. */
-function desiredTheme(ctx: ExtensionContext, available: readonly string[]): string {
-  const pinned = readProfile(activeProfile(ctx.cwd))?.theme;
-  if (pinned !== undefined && pinned !== "") return pinned;
+/** Keep the host's global choice; choose by terminal only when it is unavailable. */
+function desiredTheme(current: string | undefined, available: readonly string[]): string {
+  if (current !== undefined && available.includes(current)) return current;
   return selectTheme({
     depth: detectDepth(process.env),
     family: detectFamily(process.env),
@@ -144,7 +142,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     available = installLibrary(ctx);
-    applyTheme(ctx, desiredTheme(ctx, available), false);
+    applyTheme(ctx, desiredTheme(ctx.ui.theme.name, available), false);
   });
 
   pi.registerCommand("theme", {

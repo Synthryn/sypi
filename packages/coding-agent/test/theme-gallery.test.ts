@@ -97,6 +97,7 @@ function settingsConfig(): SettingsConfig {
 
 function settingsCallbacks(previews: string[], themes: string[]): SettingsCallbacks {
 	return {
+		onProfilesOpen: noop,
 		onAutoCompactChange: noop,
 		onShowImagesChange: noop,
 		onImageWidthCellsChange: noop,
@@ -265,5 +266,19 @@ describe("theme gallery", () => {
 		firstTheme?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		expect(themes).toEqual(["dark"]);
 		expect(previews).toEqual([]);
+	});
+
+	it("opens Profiles as navigation without mutating a global setting", () => {
+		let opened = 0;
+		const callbacks = settingsCallbacks([], []);
+		callbacks.onProfilesOpen = () => {
+			opened += 1;
+		};
+		const selector = new SettingsSelectorComponent(settingsConfig(), callbacks);
+
+		for (const character of "profiles") selector.handleInput(character);
+		selector.handleInput("\r");
+
+		expect(opened).toBe(1);
 	});
 });

@@ -1351,6 +1351,50 @@ export function resolveProfile(cwd?: string, trusted = false): Profile | undefin
   return { name, ...(merged as Omit<Profile, "name">) };
 }
 
+/** Layer responsible for one value shown by the profile editor. */
+export type ProfileValueSource = "profile" | "project" | "default";
+
+/** One effective profile value together with the layer that supplied it. */
+export interface ResolvedProfileField {
+  readonly value: unknown;
+  readonly source: ProfileValueSource;
+}
+
+export interface ResolveProfileFieldOptions {
+  readonly cwd?: string;
+  readonly trusted?: boolean;
+  readonly defaultValue?: unknown;
+}
+
+/**
+ * Resolve one editor field without hiding whether it came from the named
+ * profile, the active trusted-project layer, or its domain default.
+ */
+export function resolveProfileField(
+  name: string,
+  path: string,
+  options: ResolveProfileFieldOptions = {},
+): ResolvedProfileField {
+  const own = readProfile(name);
+  const ownValue = own === undefined ? undefined : getProfileField(own, path);
+  const trusted = options.trusted ?? false;
+  const isActive = name === activeProfile(options.cwd, trusted);
+  if (isActive && trusted && options.cwd !== undefined) {
+    const override = readProjectOverride(options.cwd).body;
+    const projectValue =
+      override === undefined ? undefined : getProfileField({ name, ...override } as Profile, path);
+    if (projectValue !== undefined) {
+      const effective = resolveProfile(options.cwd, true);
+      return {
+        value: effective === undefined ? projectValue : getProfileField(effective, path),
+        source: "project",
+      };
+    }
+  }
+  if (ownValue !== undefined) return { value: ownValue, source: "profile" };
+  return { value: options.defaultValue, source: "default" };
+}
+
 /** Does a gate allow a name? Default (no gate / empty gate): yes. */
 export function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
   if (gate === undefined) return true;

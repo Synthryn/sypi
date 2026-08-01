@@ -16,6 +16,7 @@ import {
   resetProfileWatch,
   resolvedProfileDiagnostics,
   resolveProfile,
+  resolveProfileField,
   rulesetFor,
   setActiveProfile,
   writeProfile,
@@ -155,6 +156,47 @@ describe("core/profile resolution order", () => {
     expect(resolveProfile(h.cwd, true)?.compaction).toEqual({
       autoCompact: false,
       threshold: 0.9,
+    });
+  });
+
+  it("reports effective field provenance without losing false, zero, or inherited defaults", () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      compaction: { autoCompact: false, threshold: 0 },
+      effort: "high",
+    });
+    writeOverride(h.cwd, { compaction: { threshold: 0.8 } });
+
+    expect(resolveProfileField("personal", "compaction.autoCompact")).toEqual({
+      value: false,
+      source: "profile",
+    });
+    expect(
+      resolveProfileField("personal", "compaction.threshold", {
+        cwd: h.cwd,
+        trusted: true,
+      }),
+    ).toEqual({ value: 0.8, source: "project" });
+    expect(resolveProfileField("personal", "effort", { defaultValue: "medium" })).toEqual({
+      value: "high",
+      source: "profile",
+    });
+    expect(resolveProfileField("personal", "permissions", { defaultValue: "personal" })).toEqual({
+      value: "personal",
+      source: "default",
+    });
+  });
+
+  it("does not apply an active project's layer while inspecting another profile", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", effort: "medium" });
+    writeProfile({ name: "work", effort: "high" });
+    writeOverride(h.cwd, { effort: "low" });
+
+    expect(resolveProfileField("work", "effort", { cwd: h.cwd, trusted: true })).toEqual({
+      value: "high",
+      source: "profile",
     });
   });
 

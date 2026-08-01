@@ -6,6 +6,7 @@ import { initTheme, Theme } from "@synthryn/sypi-coding-agent";
 import { describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "../../test/harness.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { auditTheme, describeFindings, type ThemeSpec } from "./audit.ts";
 import {
   ansiIndexToRgb,
@@ -395,6 +396,15 @@ describe("extension wiring", () => {
     expect(harness.themesSet).toHaveLength(1);
     expect(harness.themesSet[0]).toMatch(/^synthryn/u);
     expect(harness.notifications).toEqual([]);
+  });
+
+  it("ignores legacy profile theme pins because appearance is global", async () => {
+    const harness = createHarness();
+    writeProfile({ name: "personal", theme: "slate" });
+    await harness.load(theme);
+    await harness.emit("session_start", { type: "session_start", reason: "startup" });
+
+    expect(harness.themesSet).not.toContain("slate");
   });
 
   it("warns instead of falling back when the chosen theme will not load", async () => {

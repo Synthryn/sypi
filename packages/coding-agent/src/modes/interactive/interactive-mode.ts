@@ -4251,6 +4251,7 @@ export class InteractiveMode {
 	}
 
 	private showSettingsSelector(): void {
+		let destination: "profiles" | undefined;
 		const controller = mountFramedOverlay<void>(
 			{
 				custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
@@ -4292,6 +4293,10 @@ export class InteractiveMode {
 					warnings: this.settingsManager.getWarnings(),
 				},
 				{
+					onProfilesOpen: () => {
+						destination = "profiles";
+						done();
+					},
 					onAutoCompactChange: (enabled) => {
 						this.session.setAutoCompactionEnabled(enabled);
 						this.footer.setAutoCompactEnabled(enabled);
@@ -4448,9 +4453,13 @@ export class InteractiveMode {
 				viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
 			},
 		);
-		void controller.result.catch((error: unknown) => {
-			this.showError(error instanceof Error ? error.message : String(error));
-		});
+		void controller.result
+			.then(async () => {
+				if (destination === "profiles") await this.session.prompt("/profile");
+			})
+			.catch((error: unknown) => {
+				this.showError(error instanceof Error ? error.message : String(error));
+			});
 	}
 
 	private showPresentationProfileSelector(): void {

@@ -89,6 +89,7 @@ export interface SettingsConfig {
 }
 
 export interface SettingsCallbacks {
+	onProfilesOpen: () => void;
 	onAutoCompactChange: (enabled: boolean) => void;
 	onShowImagesChange: (enabled: boolean) => void;
 	onImageWidthCellsChange: (width: number) => void;
@@ -293,6 +294,13 @@ export class SettingsSelectorComponent extends Container {
 		);
 
 		const items: SettingItem[] = [
+			{
+				id: "profiles",
+				label: "Profiles",
+				description: "Switchable context policy; global appearance and interaction stay in Settings",
+				currentValue: "open",
+				values: ["open"],
+			},
 			{
 				id: "autocompact",
 				label: "Auto-compact",
@@ -550,6 +558,9 @@ export class SettingsSelectorComponent extends Container {
 			getSettingsListTheme(),
 			(id, newValue) => {
 				switch (id) {
+					case "profiles":
+						callbacks.onProfilesOpen();
+						break;
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");
 						break;

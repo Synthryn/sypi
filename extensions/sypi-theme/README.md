@@ -93,7 +93,8 @@ Colour support is read from an environment **passed in**, never from ambient
 answers differently on a machine where the variable is unset, which is a bug that
 only reproduces somewhere else. `detectDepth` treats an unset `COLORTERM` as
 "do not risk 24-bit" (SSH drops it); `detectFamily` reads `COLORFGBG` and
-defaults to dark. A profile's `theme` pins a choice and skips detection entirely.
+defaults to dark. The global Settings choice wins when available; profile files
+never own appearance.
 
 Themes are seeded write-if-absent into `<state>/themes/`, so a hand edit there is
 permanent, then mirrored into the host's own themes directory — a derived copy,
