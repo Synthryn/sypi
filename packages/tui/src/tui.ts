@@ -902,8 +902,16 @@ export class TUI extends Container {
 		if (visibleOverlay !== undefined) {
 			return visibleOverlay.options?.pointerPolicy ?? (visibleOverlay.options?.fullscreen ? "full" : "click-only");
 		}
-		if (owner.inputLayer !== undefined) return owner.inputLayer.pointerPolicy;
-		return owner.pointerPolicy ?? "none";
+		const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
+		if (ownerPolicy === "full" || !this.hasReachablePointerRegion()) return ownerPolicy;
+		return "click-only";
+	}
+
+	private hasReachablePointerRegion(): boolean {
+		const capturingOverlay = this.getTopmostVisibleOverlay();
+		return this.pointerRegions.some(
+			(region) => capturingOverlay === undefined || region.owner === capturingOverlay.component,
+		);
 	}
 
 	private syncPointerTracking(): void {
@@ -939,7 +947,7 @@ export class TUI extends Container {
 			return "filtered";
 		}
 
-		const region = this.findPointerRegion(owner, event.column, event.row);
+		const region = this.findPointerRegion(event.column, event.row);
 		if (region === undefined) {
 			if (owner.inputLayer?.directPointer === true) return this.inputAuthority.dispatchPointer(event);
 			return "filtered";
@@ -961,12 +969,13 @@ export class TUI extends Container {
 		return "delivered";
 	}
 
-	private findPointerRegion(owner: Component, column: number, row: number): PublishedPointerRegion | undefined {
+	private findPointerRegion(column: number, row: number): PublishedPointerRegion | undefined {
+		const capturingOverlay = this.getTopmostVisibleOverlay();
 		for (let index = this.pointerRegions.length - 1; index >= 0; index -= 1) {
 			const region = this.pointerRegions[index];
 			if (
 				region === undefined ||
-				region.owner !== owner ||
+				(capturingOverlay !== undefined && region.owner !== capturingOverlay.component) ||
 				column < region.column ||
 				row < region.row ||
 				column >= region.column + region.width ||

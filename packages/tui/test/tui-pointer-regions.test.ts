@@ -4,8 +4,9 @@ import type { AutocompleteProvider } from "../src/autocomplete.ts";
 import { Editor } from "../src/components/editor.ts";
 import { SelectList, type SelectItem } from "../src/components/select-list.ts";
 import { Text } from "../src/components/text.ts";
+import type { RenderContext } from "../src/pointer-regions.ts";
 import type { Terminal } from "../src/terminal.ts";
-import { Container, TUI } from "../src/tui.ts";
+import { Container, type Component, TUI } from "../src/tui.ts";
 import { defaultEditorTheme, defaultSelectListTheme } from "./test-themes.ts";
 
 const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
@@ -73,6 +74,26 @@ class CenteredPicker extends Container {
 	handleInput(data: string): void {
 		this.list.handleInput(data);
 	}
+}
+
+class TranscriptAction implements Component {
+	readonly activations: string[] = [];
+
+	render(width: number, context?: RenderContext): string[] {
+		context?.publish({
+			id: "transcript-open",
+			column: 0,
+			row: 0,
+			width: Math.max(1, width),
+			height: 1,
+			handlePointer: (intent) => {
+				if (intent.kind === "activate") this.activations.push("open");
+			},
+		});
+		return ["open transcript action"];
+	}
+
+	invalidate(): void {}
 }
 
 async function settleFrame(): Promise<void> {
@@ -170,6 +191,26 @@ describe("TUI rendered pointer regions", () => {
 		await settleFrame();
 		terminal.sendInput("\x1b[<0;1;1M");
 		assert.deepStrictEqual(selected, ["first", "first"]);
+		tui.stop();
+	});
+
+	it("routes transcript actions while editor keeps keyboard focus", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const transcript = new TranscriptAction();
+		const editor = new Editor(tui, defaultEditorTheme);
+		tui.addChild(transcript);
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		await settleFrame();
+
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+		terminal.sendInput("\x1b[<0;1;1M");
+		terminal.sendInput("x");
+
+		assert.deepStrictEqual(transcript.activations, ["open"]);
+		assert.strictEqual(editor.getText(), "x");
 		tui.stop();
 	});
 
