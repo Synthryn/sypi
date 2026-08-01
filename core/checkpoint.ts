@@ -17,4 +17,4 @@ export {
   type CheckpointStoreConfig,
   type RestoreFileOutcome,
   type SnapshotOutcome,
-} from "../packages/coding-agent/src/core/checkpoint-store.ts";
+} from "@synthryn/sypi-coding-agent";

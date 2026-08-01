@@ -8,12 +8,12 @@ export {
   prepareReview,
   resolveReviewRefs,
   validateTicket,
-  type CommandResult,
-  type CommandRunner,
+  type ReviewCommandResult as CommandResult,
+  type ReviewCommandRunner as CommandRunner,
   type ReviewPreparation,
   type ReviewRefusal,
   type ReviewRefs,
   type ReviewResolution,
   type ReviewRequestInput,
   type TicketExtraction,
-} from "../packages/coding-agent/src/core/checkpoint-review.ts";
+} from "@synthryn/sypi-coding-agent";
