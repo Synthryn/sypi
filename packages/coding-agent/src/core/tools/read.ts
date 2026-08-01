@@ -241,8 +241,18 @@ export function createReadToolRenderer(): ToolRenderer<typeof readSchema, ReadTo
 		},
 		renderResult(result, options, theme, context) {
 			const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+			const renderedResult =
+				result.details === undefined ? { content: result.content } : { content: result.content, details: result.details };
 			text.setText(
-				formatReadResult(context.args, result, options, theme, context.showImages, context.cwd, context.isError),
+				formatReadResult(
+					context.args,
+					renderedResult,
+					options,
+					theme,
+					context.showImages,
+					context.cwd,
+					context.isError,
+				),
 			);
 			return text;
 		},
@@ -358,7 +368,7 @@ export function createReadToolDefinition(
 								let outputText: string;
 								if (truncation.firstLineExceedsLimit) {
 									// First line alone exceeds the byte limit. Point the model at a bash fallback.
-									const firstLineSize = formatSize(Buffer.byteLength(allLines[startLine], "utf-8"));
+									const firstLineSize = formatSize(Buffer.byteLength(allLines[startLine] ?? "", "utf-8"));
 									outputText = `[Line ${startLineDisplay} is ${firstLineSize}, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '${startLineDisplay}p' ${path} | head -c ${DEFAULT_MAX_BYTES}]`;
 									details = { truncation };
 								} else if (truncation.truncated) {
