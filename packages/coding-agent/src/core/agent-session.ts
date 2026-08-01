@@ -3040,6 +3040,7 @@ export class AgentSession {
           })();
         },
         getSystemPrompt: () => this.systemPrompt,
+		getContextRuntimeSnapshot: () => this.getContextRuntimeSnapshot(),
         getSystemPromptOptions: () => this._baseSystemPromptOptions,
         providerAuth: this._providerAuth,
         cheapQuery: this._cheapQueryHost,

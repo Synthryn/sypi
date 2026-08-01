@@ -93,16 +93,32 @@ host context and require the host's current project-trust decision; an extension
 cannot provide or override that decision. Untrusted and outside-project writes
 are refused before mutation.
 
-`ExtensionContext.cheapQuery(request)` runs one bounded, tool-free background
-query. An extension supplies prompt content and may supply a system instruction
-or Typebox result schema. It cannot supply a model, provider, credential, token
-limit, endpoint, headers, fetch implementation, or transport. The host chooses
-the cheapest currently authenticated model permitted by the live model scope,
-refuses while offline or at the active session spend cap, binds the current
-abort signal, fixes the output budget, and redacts returned text. A successful
-result contains only text. Failure returns one coarse reason: `disabled`,
+`ExtensionContext.cheapQuery(request)` runs one bounded background side request.
+An extension supplies prompt content and may supply an instruction or Typebox
+result schema. It cannot supply a model, provider, credential, token limit,
+endpoint, headers, fetch implementation, cache key, or transport. After a live
+provider request has been assembled, the host captures its exact model, system
+prompt, messages, tools, cache key, retention, and transport as a deeply frozen
+prefix. A cheap query appends its content after that prefix and reuses its model
+and cache affinity; it never rebuilds an unrelated one-message context. Before
+a cache-safe live prefix exists, the query is unavailable.
+
+The host refuses cheap queries while offline or at the active session spend cap,
+binds the current abort signal, fixes the output budget, and redacts returned
+text. A successful result contains text and a frozen provider cache-state
+receipt. The receipt carries an opaque SHA-256 prefix identity, a distinct side
+request identity, `hit`, `partial`, `miss`, or `uncached` state, and provider-
+reported cache-read, cache-write, and uncached-input token counts. It exposes no
+provider or credential identity. Failure returns one coarse reason: `disabled`,
 `provider`, `budget`, `cancelled`, or `failed`; provider errors, identities,
 endpoints, and credential material do not cross the boundary.
+
+`ExtensionContext.getContextRuntimeSnapshot()` reads the host-owned context
+assembled for the active model request. Before assembly it returns `undefined`.
+After assembly it returns a deeply frozen snapshot containing the final effective
+system prompt, its build options, and the provider-bound messages after extension
+transforms and tool-pair sanitization. The host clones these values before
+exposure, so an extension cannot mutate the active request or later readers.
 
 ## 4. Compatibility range
 

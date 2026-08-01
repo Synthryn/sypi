@@ -10,6 +10,7 @@ import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
+import type { ContextRuntimeSnapshot } from "../src/core/agent-session.ts";
 import type { ContextAppendAdmission } from "../src/core/context-append.ts";
 import {
 	createExtensionRuntime,
@@ -313,6 +314,28 @@ describe("ExtensionRunner", () => {
 		compact: () => {},
 		getSystemPrompt: () => "",
 	};
+
+	it("projects the session-owned context runtime snapshot", async () => {
+		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+		const runner = new ExtensionRunner(
+			result.extensions,
+			result.runtime,
+			tempDir,
+			sessionManager,
+			modelRegistry,
+		);
+		const snapshot: ContextRuntimeSnapshot = Object.freeze({
+			systemPrompt: "final prompt",
+			systemPromptOptions: { cwd: tempDir },
+			messages: Object.freeze([{ role: "user", content: "hello", timestamp: 1 }]),
+		});
+		runner.bindCore(extensionActions, {
+			...extensionContextActions,
+			getContextRuntimeSnapshot: () => snapshot,
+		});
+
+		expect(runner.createContext().getContextRuntimeSnapshot()).toBe(snapshot);
+	});
 
 	describe("public hashline sdk", () => {
 		it("registers from an external package and keeps writes behind host project trust", async () => {

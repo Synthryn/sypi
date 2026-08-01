@@ -21,6 +21,7 @@ import {
 	centeredOverlayWidth,
 	formatDuration,
 	genericToolCard,
+	hstack,
 	mountFramedOverlay,
 	mountOverlay,
 	modalOverlayMaxHeight,
@@ -28,6 +29,7 @@ import {
 	modalOverlayWidth,
 	renderStyledText,
 	runBoard,
+	rowBudget,
 	span,
 	styledWidth,
 	Tabs,
@@ -292,6 +294,22 @@ describe("mountOverlay", () => {
 });
 
 describe("mountFramedOverlay", () => {
+	it("owns responsive row budgets and horizontal composition", () => {
+		expect(rowBudget(undefined)).toBe(12);
+		expect(rowBudget(6)).toBe(3);
+		expect(rowBudget(14)).toBe(9);
+		expect(rowBudget(40)).toBe(12);
+		expect(
+			hstack(
+				[
+					{ child: () => ["map"], size: 3 },
+					{ child: (width) => [`legend:${width}`], size: "grow" },
+				],
+				{ gap: 2 },
+			)(20),
+		).toEqual(["map  legend:15"]);
+	});
+
 	it("maps semantic modal sizes to responsive centered geometry", () => {
 		expect(modalOverlayWidth("normal", 80)).toBe(56);
 		expect(modalOverlayMaxHeight("normal", 24)).toBe("80%");

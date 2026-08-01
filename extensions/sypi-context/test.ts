@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
@@ -156,6 +157,38 @@ const FAKE_MESSAGES: unknown[] = [
   },
   { role: "custom", customType: "sypi.note", content: "note text", timestamp: 5 },
   { role: "compactionSummary", summary: "old stuff summarised", timestamp: 6 },
+];
+
+const SNAPSHOT_MESSAGES: AgentMessage[] = [
+  { role: "user", content: "hello", timestamp: 1 },
+  {
+    role: "assistant",
+    content: [
+      { type: "text", text: "hi there" },
+      { type: "toolCall", id: "t1", name: "read", arguments: { path: "a.ts" } },
+    ],
+    api: "openai-responses",
+    provider: "openai",
+    model: "test-model",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "toolUse",
+    timestamp: 2,
+  },
+  {
+    role: "toolResult",
+    toolCallId: "t1",
+    toolName: "read",
+    content: [{ type: "text", text: "file body" }],
+    isError: false,
+    timestamp: 3,
+  },
 ];
 
 describe("sypi-context measure (system-prompt carving)", () => {
@@ -596,30 +629,19 @@ describe("sypi-context extension wiring", () => {
     expect(harness.tools.has("context_report")).toBe(true);
   });
 
-  it("freezes a snapshot from before_agent_start + first context event", async () => {
+  it("reads the immutable session-owned runtime snapshot", async () => {
     const harness = createHarness();
-    await harness.load((pi) =>
-      register(pi, (_pi, _ctx, capture) => ({
-        ...fixtureDeps(),
-        getFrozenItems: () => capture.frozenItems,
-        getContextMessages: () => capture.lastMessages,
-      })),
-    );
-    await harness.emit("before_agent_start", {
-      type: "before_agent_start",
-      prompt: "hello",
+    harness.contextRuntimeSnapshot = Object.freeze({
       systemPrompt: fakePrompt(),
       systemPromptOptions: { cwd: CWD, contextFiles: [], skills: [] },
+      messages: Object.freeze(SNAPSHOT_MESSAGES),
     });
-    await harness.emit("context", { type: "context", messages: FAKE_MESSAGES });
+    await harness.load(contextExtension);
 
     const result = await harness.callTool("context_report", { op: "composition" });
     const text = result.content[0]?.text ?? "";
-    // messages came from the captured context event, not session entries
     expect(text).toContain("user messages");
     expect(text).toContain("tool output");
-    // the frozen carve exists (harness ctx serves an empty prompt, so the
-    // classifier sees the captured tool surface rather than prompt text)
     expect(text).toContain("custom tools");
   });
 
@@ -670,16 +692,16 @@ describe("sypi-context extension wiring", () => {
       bg: (_r: unknown, t: string): string => t,
       bold: (t: string): string => t,
     };
-    const captured: Array<{ factory: unknown; options: unknown }> = [];
+    const captured: unknown[] = [];
     const fakeCtx = {
       mode: "tui",
       hasUI: true,
       cwd: CWD,
       ui: {
         theme: fakeTheme,
-        custom: (factory: unknown, options: unknown): Promise<undefined> => {
-          captured.push({ factory, options });
-          return Promise.resolve(undefined);
+        runBoard: (options: unknown): Promise<{ route: "overlay"; value: undefined }> => {
+          captured.push(options);
+          return Promise.resolve({ route: "overlay", value: undefined });
         },
         notify: (): void => {},
       },
@@ -687,25 +709,20 @@ describe("sypi-context extension wiring", () => {
 
     await command?.handler("spend", fakeCtx);
     expect(captured).toHaveLength(1);
-    // mountBoard height:"centered" → a floating overlay anchored at center.
-    const options = captured[0]?.options as {
-      overlay: boolean;
-      overlayOptions?: { anchor?: string };
+    const options = captured[0] as {
+      factory: (
+        tui: unknown,
+        theme: unknown,
+        keybindings: unknown,
+        done: (r: unknown) => void,
+      ) => { render: (w: number) => string[] };
+      frame: { title: string };
     };
-    expect(options.overlay).toBe(true);
-    expect(options.overlayOptions?.anchor).toBe("center");
-
-    const factory = captured[0]?.factory as (
-      tui: unknown,
-      theme: unknown,
-      keybindings: unknown,
-      done: (r: unknown) => void,
-    ) => { render: (w: number) => string[] };
-    const board = factory(undefined, fakeTheme, undefined, () => {});
+    expect(options.frame.title).toBe("tokens");
+    const board = options.factory(undefined, fakeTheme, undefined, () => {});
     const rendered = board.render(80).join("\n");
     // fast-path arg jumped straight to the spend view, inside the titled frame
     expect(rendered).toContain("spend ranking");
-    expect(rendered).toContain("tokens"); // frame title on the top rule
   });
 
   it("non-TUI /tokens notifies a text report covering every section", async () => {

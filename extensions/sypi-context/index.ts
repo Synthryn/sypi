@@ -32,7 +32,6 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { execFileSync } from "node:child_process";
-import { mountBoard } from "../../core/tui/board.ts";
 import {
   carvePrompt,
   type PromptItem,
@@ -62,25 +61,6 @@ function stringArgument(args: unknown, key: string): string | undefined {
 }
 
 // ── view (a): composition — exact per-item accounting ────────────────────────
-
-/**
- * Live capture: `before_agent_start` prepares an owned options slice, the first
- * context event freezes the carved prompt items, and every context event keeps
- * the latest provider-bound messages for classification.
- */
-export interface CaptureState {
-  pending:
-    | { slice: PromptOptionsSlice; toolSnippets: Record<string, string> | undefined }
-    | undefined;
-  /** Prompt items frozen at the first context event after a prepare. */
-  frozenItems: readonly PromptItem[] | undefined;
-  /** Latest provider-bound messages seen on a context event. */
-  lastMessages: readonly unknown[] | undefined;
-}
-
-export function createCaptureState(): CaptureState {
-  return { pending: undefined, frozenItems: undefined, lastMessages: undefined };
-}
 
 export function toPromptSlice(options: BuildSystemPromptOptions): PromptOptionsSlice {
   return {
@@ -1122,13 +1102,9 @@ const contextCard = genericToolCard({
 
 // ── host wiring (injected via getDeps for testability) ───────────────────────
 
-export type GetDeps = (
-  pi: ExtensionAPI,
-  ctx: ExtensionContext,
-  capture: CaptureState,
-) => ContextDeps;
+export type GetDeps = (pi: ExtensionAPI, ctx: ExtensionContext) => ContextDeps;
 
-function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState): ContextDeps {
+function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
   const isOAuth = (provider: string, modelId: string): boolean => {
     const model = ctx.modelRegistry.find(provider, modelId);
     return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
@@ -1144,16 +1120,36 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState
     return computeCost(model.cost, tokens);
   };
   const optionsFn = (ctx as Partial<ExtensionCommandContext>).getSystemPromptOptions;
+  // Feature-detect additive 0.1 host support so older compatible hosts keep the entry fallback.
+  const snapshotFn = (ctx as Partial<ExtensionContext>).getContextRuntimeSnapshot;
+  const snapshot = typeof snapshotFn === "function" ? snapshotFn.call(ctx) : undefined;
+  const snapshotItems = (): readonly PromptItem[] | undefined => {
+    if (snapshot === undefined) return undefined;
+    return carvePrompt(
+      snapshot.systemPrompt,
+      toPromptSlice(snapshot.systemPromptOptions),
+      toToolSlices(
+        pi.getAllTools(),
+        pi.getActiveTools(),
+        snapshot.systemPromptOptions.toolSnippets,
+      ),
+    );
+  };
   return {
     cwd: ctx.cwd,
     getContextUsage: () => ctx.getContextUsage(),
-    getSystemPrompt: () => ctx.getSystemPrompt(),
-    getSystemPromptOptions: typeof optionsFn === "function" ? optionsFn.bind(ctx) : undefined,
+    getSystemPrompt: () => snapshot?.systemPrompt ?? ctx.getSystemPrompt(),
+    getSystemPromptOptions:
+      typeof optionsFn === "function"
+        ? optionsFn.bind(ctx)
+        : snapshot === undefined
+          ? undefined
+          : () => snapshot.systemPromptOptions,
     getAllTools: () => pi.getAllTools(),
     getActiveTools: () => pi.getActiveTools(),
     getEntries: () => ctx.sessionManager.getEntries(),
-    getFrozenItems: () => capture.frozenItems,
-    getContextMessages: () => capture.lastMessages,
+    getFrozenItems: snapshotItems,
+    getContextMessages: () => snapshot?.messages,
     isOAuth,
     costOf,
     readRtkGain,
@@ -1196,33 +1192,10 @@ function parseView(arg: string): ContextView {
 }
 
 /**
- * Wire the capture events, the `context_report` tool, and the `/tokens`
- * command (with `/context` alias) via an injected deps factory. The
- * standing-prompt snapshot freezes at the first context event.
+ * Wire the `context_report` tool and `/tokens` command (with `/context` alias)
+ * against the session-owned immutable runtime snapshot.
  */
 export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
-  const capture = createCaptureState();
-
-  pi.on("before_agent_start", (event): void => {
-    if (capture.frozenItems !== undefined) return;
-    const options = event.systemPromptOptions;
-    capture.pending = {
-      slice: toPromptSlice(options),
-      toolSnippets: options.toolSnippets === undefined ? undefined : { ...options.toolSnippets },
-    };
-  });
-
-  pi.on("context", (event, ctx): void => {
-    capture.lastMessages = [...event.messages];
-    if (capture.frozenItems !== undefined || capture.pending === undefined) return;
-    capture.frozenItems = carvePrompt(
-      ctx.getSystemPrompt(),
-      capture.pending.slice,
-      toToolSlices(pi.getAllTools(), pi.getActiveTools(), capture.pending.toolSnippets),
-    );
-    capture.pending = undefined;
-  });
-
   pi.registerTool<typeof parameters, ToolDetails | undefined>({
     ...toolCardRenderers("context_report", contextCard),
     name: "context_report",
@@ -1245,7 +1218,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
           toolError("context_report: op must be composition|spend|audit|savings|metered|routing"),
         );
       }
-      const report = buildReport(getDeps(pi, ctx, capture));
+      const report = buildReport(getDeps(pi, ctx));
       const details: ToolDetails = { op: params.op, report };
       const text = expandedText(details);
       return Promise.resolve({ content: [{ type: "text", text }], details });
@@ -1255,7 +1228,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   // /tokens is the human command; /context is an alias for the same handler.
   const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
     const view = parseView(args);
-    const report = buildReport(getDeps(pi, ctx, capture));
+    const report = buildReport(getDeps(pi, ctx));
 
     if (ctx.mode !== "tui" || !ctx.hasUI) {
       ctx.ui.notify(renderReportText(report), "info");
@@ -1267,9 +1240,8 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
     // title on its top rule and the per-view legend on its bottom rule, fed the
     // live hint via the shared ref the board updates on each render.
     const hint: HintRef = { text: BOARD_HINT };
-    await mountBoard<void>(
-      ctx,
-      (done) =>
+    await ctx.ui.runBoard({
+      factory: (_tui, _theme, _keybindings, done) =>
         createContextBoard(
           view,
           report,
@@ -1278,8 +1250,14 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
           () => done(),
           hint,
         ),
-      { height: "centered", title: "tokens", legend: () => [hint.text] },
-    );
+      frame: {
+        title: "tokens",
+        legend: () => [hint.text],
+        cancelValue: () => undefined,
+      },
+      dialog: async () => ctx.ui.notify(renderReportText(report), "info"),
+      headless: () => ctx.ui.notify(renderReportText(report), "info"),
+    });
   };
 
   pi.registerCommand("tokens", {

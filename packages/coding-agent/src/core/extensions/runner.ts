@@ -7,6 +7,7 @@ import type { ImageContent, Model, Provider, ProviderHeaders } from "@synthryn/s
 import type { KeyId } from "@synthryn/sypi-tui";
 import { getAgentDir } from "../../config.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
+import type { ContextRuntimeSnapshot } from "../agent-session.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
 import {
 	type ContextAppendAdmission,
@@ -477,6 +478,7 @@ export class ExtensionRunner {
 	private getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	private compactFn: (options?: CompactOptions) => void = () => {};
 	private getSystemPromptFn: () => string = () => "";
+	private getContextRuntimeSnapshotFn: () => ContextRuntimeSnapshot | undefined = () => undefined;
 	private getSystemPromptOptionsFn: () => BuildSystemPromptOptions = () => ({ cwd: this.cwd });
 	private providerAuthHost: ProviderAuthHost = unavailableProviderAuthHost;
 	private cheapQueryHost: CheapQueryHost = unavailableCheapQueryHost;
@@ -648,6 +650,7 @@ export class ExtensionRunner {
 		this.getContextUsageFn = contextActions.getContextUsage;
 		this.compactFn = contextActions.compact;
 		this.getSystemPromptFn = contextActions.getSystemPrompt;
+		this.getContextRuntimeSnapshotFn = contextActions.getContextRuntimeSnapshot ?? (() => undefined);
 		this.getSystemPromptOptionsFn = contextActions.getSystemPromptOptions ?? (() => ({ cwd: this.cwd }));
 		this.providerAuthHost = contextActions.providerAuth ?? unavailableProviderAuthHost;
 		this.cheapQueryHost = contextActions.cheapQuery ?? unavailableCheapQueryHost;
@@ -1081,6 +1084,10 @@ export class ExtensionRunner {
 			getSystemPrompt: () => {
 				runner.assertActive();
 				return runner.getSystemPromptFn();
+			},
+			getContextRuntimeSnapshot: () => {
+				runner.assertActive();
+				return runner.getContextRuntimeSnapshotFn();
 			},
 			providerAuth: async (request) => {
 				runner.assertActive();

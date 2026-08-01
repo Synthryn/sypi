@@ -19,6 +19,7 @@ export {
 	modalOverlayMaxHeight,
 	modalOverlayOptions,
 	modalOverlayWidth,
+	rowBudget,
 	type BoardRoute,
 	type BoardRun,
 	type BoardRuntime,
@@ -35,6 +36,7 @@ export {
 	runBoard,
 	type RunBoardOptions,
 } from "./overlay.ts";
+export { type Align, type Column, type HstackOptions, hstack } from "./layout.ts";
 export {
 	type LineBuilder,
 	type ManagedComponent,

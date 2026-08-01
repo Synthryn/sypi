@@ -87,6 +87,7 @@ export type {
 	ProviderCacheStateReceipt,
 	SideRequestPrefixIdentity,
 } from "./core/side-request.ts";
+export type { ContextRuntimeSnapshot } from "./core/agent-session.ts";
 
 export type {
 	CheapQueryHost,

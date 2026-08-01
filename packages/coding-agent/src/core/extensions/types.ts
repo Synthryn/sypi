@@ -46,6 +46,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import type { Static, TSchema } from "typebox";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
+import type { ContextRuntimeSnapshot } from "../agent-session.ts";
 import type { BashResult } from "../bash-executor.ts";
 import type { CompactionPreparation, CompactionResult } from "../compaction/index.ts";
 import type { ContextAppendCandidate } from "../context-append.ts";
@@ -410,6 +411,8 @@ export interface ExtensionContext {
 	compact(options?: CompactOptions): void;
 	/** Get the current effective system prompt. */
 	getSystemPrompt(): string;
+	/** Read the session-owned immutable context captured for the active request. */
+	getContextRuntimeSnapshot(): ContextRuntimeSnapshot | undefined;
 	/** Host-executed provider authentication; credentials never cross this boundary. */
 	readonly providerAuth: ProviderAuthHost;
 	/** Run one bounded query through host-selected live model, credential, budget, cancellation, and redaction policy. */
@@ -1723,6 +1726,7 @@ export interface ExtensionContextActions {
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (options?: CompactOptions) => void;
 	getSystemPrompt: () => string;
+	getContextRuntimeSnapshot?: () => ContextRuntimeSnapshot | undefined;
 	getSystemPromptOptions?: () => BuildSystemPromptOptions;
 	/** Host-owned injection seam for provider authentication. */
 	providerAuth?: ProviderAuthHost;

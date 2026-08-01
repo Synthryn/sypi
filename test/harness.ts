@@ -7,7 +7,11 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type {
+  ContextRuntimeSnapshot,
+  ExtensionAPI,
+  ExtensionContext,
+} from "@synthryn/sypi-coding-agent";
 import {
   authorizeToolCall,
   type AuthorityRequest,
@@ -137,6 +141,7 @@ export class Harness {
   /** Whether `ctx.ui.setTheme` reports success, so a caller's failure path runs. */
   setThemeSuccess = true;
   model: ModelInfo = { provider: "anthropic", id: "claude-test", name: "Claude Test" };
+  contextRuntimeSnapshot: ContextRuntimeSnapshot | undefined;
 
   private readonly handlers = new Map<string, Handler[]>();
   private staleMessage: string | undefined;
@@ -415,6 +420,8 @@ export class Harness {
       shutdown: (): void => {},
       getContextUsage: (): undefined => undefined,
       getSystemPrompt: (): string => "",
+      getContextRuntimeSnapshot: (): ContextRuntimeSnapshot | undefined =>
+        this.contextRuntimeSnapshot,
       compact: (options?: unknown): void => {
         this.compactCalls.push(options);
       },

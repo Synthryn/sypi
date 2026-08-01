@@ -86,6 +86,16 @@ const SHORT_ROWS = 20;
 const NORMAL_MAX_HEIGHT: SizeValue = "80%";
 const LARGE_MAX_HEIGHT: SizeValue = "90%";
 const CENTERED_BODY_PADDING = 2;
+const CENTERED_CHROME_ROWS = 5;
+const ROW_BUDGET_FLOOR = 3;
+const ROW_BUDGET_MAX = 12;
+
+/** Visible list rows after centered-board chrome, capped for stable navigation. */
+export function rowBudget(rows: number | undefined = process.stdout.rows): number {
+	if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;
+	const derived = Math.floor(rows) - CENTERED_CHROME_ROWS;
+	return Math.min(ROW_BUDGET_MAX, Math.max(ROW_BUDGET_FLOOR, derived));
+}
 
 /** Resolve shared modal width without leaking terminal-capability variants to callers. */
 export function modalOverlayWidth(size: ModalSize, columns: number | undefined): SizeValue {
