@@ -20,6 +20,15 @@ import { extractEmbeddedTool } from "./embedded-tools.ts";
 
 export type ManagedTool = "fd" | "rg";
 
+/** Layer that answered a real search-tool request. */
+export type ToolResolutionLayer = "system" | "vendored" | "managed" | "embedded" | "pure-js";
+
+/** Settled search-tool choice for diagnostics. Reading reports never probes or extracts. */
+export interface ToolResolutionReport {
+	readonly tool: ManagedTool;
+	readonly layer: ToolResolutionLayer;
+}
+
 interface ToolConfig {
 	/** How the tool is named to a human. */
 	readonly label: string;
@@ -42,7 +51,17 @@ const warned = new Set<ManagedTool>();
  * resolved on every find and grep call. The answer cannot change usefully
  * within one session, so it is settled once.
  */
-const resolved = new Map<ManagedTool, string | null>();
+type ToolResolution = {
+	readonly path: string | null;
+	readonly layer: ToolResolutionLayer;
+};
+
+const resolved = new Map<ManagedTool, ToolResolution>();
+
+function recordResolution(tool: ManagedTool, resolution: ToolResolution): ToolResolution {
+	resolved.set(tool, resolution);
+	return resolution;
+}
 
 function binaryFileName(config: ToolConfig): string {
 	return config.binaryName + (platform() === "win32" ? ".exe" : "");
@@ -75,29 +94,41 @@ function commandExists(cmd: string): boolean {
 	}
 }
 
-function resolve(tool: ManagedTool): string | null {
+function resolve(tool: ManagedTool): ToolResolution {
 	const config = TOOLS[tool];
 
 	for (const systemBinaryName of config.systemBinaryNames) {
-		if (commandExists(systemBinaryName)) return systemBinaryName;
+		if (commandExists(systemBinaryName)) return { path: systemBinaryName, layer: "system" };
 	}
 
-	if (!vendoringSupported()) return null;
+	if (!vendoringSupported()) return { path: null, layer: "pure-js" };
 	const fileName = binaryFileName(config);
-	for (const dir of [getVendoredBinDir(), getBinDir()]) {
-		const candidate = join(dir, fileName);
-		if (existsSync(candidate)) return candidate;
-	}
-	return null;
+	const vendored = join(getVendoredBinDir(), fileName);
+	if (existsSync(vendored)) return { path: vendored, layer: "vendored" };
+	const managed = join(getBinDir(), fileName);
+	if (existsSync(managed)) return { path: managed, layer: "managed" };
+	return { path: null, layer: "pure-js" };
 }
 
 /** Resolved path or command name for `tool`, or null when no layer has it. */
 export function getToolPath(tool: ManagedTool): string | null {
 	const cached = resolved.get(tool);
-	if (cached !== undefined) return cached;
-	const path = resolve(tool);
-	resolved.set(tool, path);
-	return path;
+	if (cached !== undefined) return cached.path;
+	return recordResolution(tool, resolve(tool)).path;
+}
+
+/** Actual choices already made in this process, in stable tool order. */
+export function toolResolutionReports(): readonly ToolResolutionReport[] {
+	return (Object.keys(TOOLS) as ManagedTool[]).flatMap((tool) => {
+		const resolution = resolved.get(tool);
+		return resolution === undefined ? [] : [{ tool, layer: resolution.layer }];
+	});
+}
+
+/** Forget cached tool choices after an explicit runtime environment change. */
+export function resetToolResolutions(): void {
+	resolved.clear();
+	warned.clear();
 }
 
 /**
@@ -114,10 +145,11 @@ export async function ensureTool(tool: ManagedTool, silent: boolean = false): Pr
 		try {
 			const extracted = await extractEmbeddedTool(config.binaryName, getBinDir());
 			if (extracted) {
-				resolved.set(tool, extracted);
+				recordResolution(tool, { path: extracted, layer: "embedded" });
 				return extracted;
 			}
 		} catch (e) {
+			recordResolution(tool, { path: null, layer: "pure-js" });
 			if (!silent && !warned.has(tool)) {
 				warned.add(tool);
 				console.log(chalk.yellow(`Could not unpack ${config.label}: ${e instanceof Error ? e.message : e}`));
@@ -125,6 +157,7 @@ export async function ensureTool(tool: ManagedTool, silent: boolean = false): Pr
 			return undefined;
 		}
 	}
+	recordResolution(tool, { path: null, layer: "pure-js" });
 
 	if (!silent && !warned.has(tool)) {
 		warned.add(tool);

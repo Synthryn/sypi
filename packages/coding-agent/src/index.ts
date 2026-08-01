@@ -233,6 +233,12 @@ export {
 	validateRulesFile,
 } from "./core/compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
+export {
+	resetToolResolutions,
+	toolResolutionReports,
+	type ToolResolutionLayer,
+	type ToolResolutionReport,
+} from "./utils/tools-manager.ts";
 export { sanitizeToolPairs } from "./core/tool-pairs.ts";
 export {
 	boundToolResultDetails,
