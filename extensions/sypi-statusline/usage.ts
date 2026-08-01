@@ -5,7 +5,7 @@
  * (countdown, expiry, staleness) is left to render, so a footer that has not
  * rebuilt ages honestly instead of freezing a number that stopped being true.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import type { ThemeColor, UsageSnapshot } from "@synthryn/sypi-coding-agent";
 import {
   DEFAULT_LEDGER_CONFIG,
   ledgerProviders,
@@ -163,6 +163,63 @@ export interface UsageSurface {
   config: LedgerConfig;
 }
 
+/** Adapt package-owned snapshots to the statusline's existing board model. */
+export function usageSurfaceFromSnapshot(snapshot: UsageSnapshot): UsageSurface {
+  return {
+    config: {
+      windows: [],
+      warn: snapshot.warnAt,
+      critical: snapshot.criticalAt,
+      freshnessMs: snapshot.freshnessMs,
+    },
+    rows: snapshot.providers.map((provider) => ({
+      id: provider.id,
+      label: provider.label,
+      icon: provider.icon ?? "",
+      observedAt: provider.observedAt,
+      snapshot: {
+        provider: provider.id,
+        windows: provider.items
+          .filter((item) => item.kind === "window")
+          .map((item) => ({
+            provider: provider.id,
+            window: item.name,
+            utilization: item.utilization,
+            peakUtilization: item.peakUtilization,
+            rollovers: item.rollovers,
+            stale: item.stale,
+            expired: item.expired,
+            level: item.expired
+              ? "ok"
+              : item.utilization >= snapshot.criticalAt
+                ? "critical"
+                : item.utilization >= snapshot.warnAt
+                  ? "warn"
+                  : "ok",
+            ...(item.resetsAt === undefined ? {} : { resetsAt: item.resetsAt }),
+          })),
+        limits: provider.items
+          .filter((item) => item.kind === "limit")
+          .map((item) => ({
+            provider: provider.id,
+            scope: item.name,
+            stale: item.stale,
+            expired: item.expired,
+            ...(item.limit === undefined ? {} : { limit: item.limit }),
+            ...(item.remaining === undefined ? {} : { remaining: item.remaining }),
+            ...(item.remainingFraction === undefined
+              ? {}
+              : { remainingFraction: item.remainingFraction }),
+            ...(item.status === undefined ? {} : { status: item.status }),
+            ...(item.resetsAt === undefined ? {} : { resetsAt: item.resetsAt }),
+          })),
+        blocked: provider.blockedUntil !== undefined,
+        ...(provider.blockedUntil === undefined ? {} : { blockedUntil: provider.blockedUntil }),
+      },
+    })),
+  };
+}
+
 /** Roster order first, then any provider only the ledger has heard of. */
 function surfaceProviders(
   providers: readonly UsageProvider[],
@@ -183,13 +240,14 @@ export async function readUsageSurface(
   providers: readonly UsageProvider[],
   cwd: string | undefined,
   now: number,
+  projectTrusted = false,
 ): Promise<UsageSurface> {
   const fetchedAt = new Map<string, number>();
   for (const provider of providers) {
     const live = await getUsage(provider.id);
     if (live !== undefined) fetchedAt.set(provider.id, live.fetchedAt);
   }
-  const config = readLedgerConfig(cwd);
+  const config = readLedgerConfig(cwd, projectTrusted);
   const ledger = readLedger();
   const rows = surfaceProviders(providers, ledgerProviders(ledger)).map((provider) => ({
     id: provider.id,

@@ -318,6 +318,15 @@ export {
 	type TuiComponentOptions,
 	visibleWidth,
 } from "./core/tui/index.ts";
+export type {
+	UsageLimitSnapshot,
+	UsageProviderSnapshot,
+	UsageSnapshot,
+	UsageSnapshotItem,
+	UsageSnapshotOptions,
+	UsageSnapshotReader,
+	UsageWindowSnapshot,
+} from "./core/usage-snapshot.ts";
 export {
 	createUsageBoardLifecycle,
 	type UsageBoardLifecycle,

@@ -1225,6 +1225,29 @@ function makeWorld(options?: {
         boards.push(boardOptions.factory(fakeTui, fakeTheme, undefined, () => {}));
         return { route: "overlay", value: undefined };
       },
+      readUsageSnapshot: async () => ({
+        providers: [
+          {
+            id: "anthropic",
+            label: "Claude",
+            observedAt: Date.now(),
+            items: [
+              {
+                kind: "window" as const,
+                name: "fiveHour",
+                utilization: 42,
+                peakUtilization: 42,
+                rollovers: 0,
+                stale: false,
+                expired: false,
+              },
+            ],
+          },
+        ],
+        warnAt: 75,
+        criticalAt: 90,
+        freshnessMs: 600_000,
+      }),
     },
   } as unknown as ExtensionContext;
 

@@ -93,6 +93,7 @@ import type { SourceInfo } from "../../core/source-info.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core/trust-manager.ts";
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
+import { createUsageSnapshotReader } from "../../core/usage-snapshot.ts";
 import {
 	runBoard,
 	type OverlayFactory,
@@ -2156,6 +2157,7 @@ export class InteractiveMode {
 	}
 
 	private createExtensionUIContext(): ExtensionUIContext {
+		const readUsageSnapshot = createUsageSnapshotReader();
 		const boardHost: OverlayHost = {
 			custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
 				this.showExtensionCustom<T>(factory, options),
@@ -2187,6 +2189,7 @@ export class InteractiveMode {
 					runtime: { hasUI: true, mode: "tui" },
 					host: boardHost,
 				}),
+			readUsageSnapshot,
 			pasteToEditor: (text) => this.editor.handleInput(`\x1b[200~${text}\x1b[201~`),
 			setEditorText: (text) => this.editor.setText(text),
 			getEditorText: () => this.editor.getExpandedText?.() ?? this.editor.getText(),

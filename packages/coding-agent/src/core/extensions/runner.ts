@@ -274,6 +274,7 @@ const noOpUIContext: ExtensionUIContext = {
 	setTitle: () => {},
 	custom: async () => undefined as never,
 	runBoard: async (options) => ({ route: "headless", value: await options.headless() }),
+	readUsageSnapshot: async () => ({ providers: [], warnAt: 75, criticalAt: 90, freshnessMs: 600_000 }),
 	pasteToEditor: () => {},
 	setEditorText: () => {},
 	getEditorText: () => "",

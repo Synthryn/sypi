@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import type { AutocompleteItem } from "@synthryn/sypi-tui";
 import { boundTheme } from "./statusline-core.ts";
 import { PROVIDERS, type StatuslineSettings } from "./statusline-state.ts";
-import { readUsageSurface, resolveThresholds, type UsageSurface } from "./usage.ts";
+import { resolveThresholds, type UsageSurface, usageSurfaceFromSnapshot } from "./usage.ts";
 import { createUsageBoard, USAGE_LEGEND, usageSummaryLine } from "./usage-board.ts";
 
 // ── /usage ──────────────────────────────────────────────────────────────────
@@ -36,7 +36,7 @@ export function registerUsageCommand(pi: ExtensionAPI, current: () => Statusline
       // One read serves both shapes; naming a provider narrows what it reports,
       // never which providers the ledger got folded for.
       const read = async (): Promise<UsageSurface> => {
-        const full = await readUsageSurface(PROVIDERS, ctx.cwd, Date.now());
+        const full = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot({ refresh: true }));
         if (arg === "") return full;
         return { ...full, rows: full.rows.filter((row) => row.id === arg) };
       };

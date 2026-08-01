@@ -70,6 +70,7 @@ import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import type { ToolAuthority } from "../tool-authority.ts";
 import type { ActivityDeclaration } from "../tui/activity.ts";
 import type { BoardRun, RunBoardOptions } from "../tui/overlay.ts";
+import type { UsageSnapshotReader } from "../usage-snapshot.ts";
 import type { BashOperations } from "../tools/bash.ts";
 import type { EditToolDetails } from "../tools/edit.ts";
 import type {
@@ -218,6 +219,9 @@ export interface ExtensionUIContext {
 
 	/** Route a framed board through package-owned TUI, dialog, or headless lifecycle. */
 	runBoard<T>(options: ExtensionBoardOptions<T>): Promise<BoardRun<T>>;
+
+	/** Read host-owned provider-usage state without exposing ledger storage or credentials. */
+	readUsageSnapshot: UsageSnapshotReader;
 
 	/** Paste text into the editor, triggering paste handling (collapse for large content). */
 	pasteToEditor(text: string): void;
