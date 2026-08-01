@@ -42,6 +42,22 @@ export {
 } from "./core/atomic-state.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	SETUP_INTERACTION_CONTRACT,
+	SETUP_LIFECYCLE_VERSION,
+	SETUP_STEPS,
+	SETUP_SURFACE_TEST_MATRIX,
+	SetupLifecycle,
+	setupActionForInput,
+	type SetupAction,
+	type SetupDraft,
+	type SetupInput,
+	type SetupInteractionContract,
+	type SetupLifecycleRead,
+	type SetupLifecycleState,
+	type SetupProgress,
+	type SetupStep,
+} from "./core/setup-lifecycle.ts";
+export {
 	nativeSelectionStatuses,
 	setNativeSelectionStatusProvider,
 	type NativeSelectionStatus,
