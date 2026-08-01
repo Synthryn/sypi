@@ -20,7 +20,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
-import type { PermissionApprovalHost } from "./permission-approval-host.ts";
+import { bindPermissionApprovalRequest, type PermissionApprovalHost } from "./permission-approval-host.ts";
 
 /**
  * How a rejection behaves. Declared as data rather than left to each decider's discretion, because
@@ -294,6 +294,17 @@ export class ToolAuthority {
 
 	permissionApprovalHost(): PermissionApprovalHost | undefined {
 		return stateOf(this).permissionApprovalHost;
+	}
+
+	/** Private bridge for mandatory policy. Extensions receive neither UI nor ledger access. */
+	permissionApprovalHostFor(request: AuthorityRequest): PermissionApprovalHost | undefined {
+		const host = stateOf(this).permissionApprovalHost;
+		return host === undefined
+			? undefined
+			: bindPermissionApprovalRequest(host, {
+				...(request.prompt === undefined ? {} : { prompt: request.prompt }),
+				clearLedger: (reason) => this.clearLedger(reason),
+			});
 	}
 }
 

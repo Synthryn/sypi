@@ -19,3 +19,29 @@ export type PermissionApprovalResult =
 export interface PermissionApprovalHost {
 	operate(operation: PermissionApprovalOperation): Promise<PermissionApprovalResult>;
 }
+
+/** Request-owned callbacks that must never escape one authority decision. */
+export interface PermissionApprovalRequestContext {
+	readonly prompt?: (title: string, options: readonly string[]) => Promise<string | undefined>;
+	readonly clearLedger: (reason: string) => void;
+}
+
+/** Bind UI and ledger to one live request without exposing either to extensions. */
+export function bindPermissionApprovalRequest(
+	host: PermissionApprovalHost,
+	context: PermissionApprovalRequestContext,
+): PermissionApprovalHost {
+	return {
+		operate: async (operation): Promise<PermissionApprovalResult> => {
+			if (operation.op === "prompt" && context.prompt !== undefined) {
+				const choice = await context.prompt(operation.title, operation.options);
+				return choice !== undefined && operation.options.includes(choice) ? { op: "prompt", choice } : { op: "prompt" };
+			}
+			if (operation.op === "clearLedger") {
+				context.clearLedger(operation.reason);
+				return { op: "clearLedger" };
+			}
+			return await host.operate(operation);
+		},
+	};
+}
