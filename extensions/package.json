@@ -18,7 +18,6 @@
       "sypi-compaction/index.ts",
       "sypi-context/index.ts",
       "sypi-debug/index.ts",
-      "sypi-digest/index.ts",
       "sypi-doctor/index.ts",
       "sypi-drift/index.ts",
       "sypi-editor/index.ts",

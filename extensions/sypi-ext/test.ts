@@ -92,6 +92,7 @@ const OFFICIAL_NAMES = [
   "scratch",
   "playbook",
   "telemetry",
+  "digest",
 ];
 
 describe("sypi-ext index", () => {
@@ -102,7 +103,7 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(7);
+    expect(index.extensions).toHaveLength(8);
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
@@ -163,6 +164,22 @@ describe("sypi-ext index", () => {
       ],
       official: true,
     });
+    expect(index.extensions.find((entry) => entry.name === "digest")).toMatchObject({
+      name: "digest",
+      extension: "@synthryn/sypi-digest",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-digest@0.2.0",
+        integrity:
+          "sha512-tTb2pjYNyfRFshYNeVnjfVEt1/opB442iL7mxwbFZX2FbsdmgD7uv22UL0IDQg7MLFfY/QDnzwb+g36szCgkLA==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "git on PATH" },
+      ],
+      official: true,
+    });
   });
 
   it("never resolves a stale bundled entry against this checkout", () => {
@@ -192,6 +209,7 @@ describe("sypi-ext index", () => {
         { name: "scratch", official: true },
         { name: "playbook", official: true },
         { name: "telemetry", official: true },
+        { name: "digest", official: true },
       ],
     });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));

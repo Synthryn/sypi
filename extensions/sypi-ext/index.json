@@ -160,6 +160,22 @@
       "official": true
     },
     {
+      "name": "digest",
+      "extension": "@synthryn/sypi-digest",
+      "summary": "session-start recap of commits since this machine last visited a project",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-digest@0.2.0",
+        "integrity": "sha512-tTb2pjYNyfRFshYNeVnjfVEt1/opB442iL7mxwbFZX2FbsdmgD7uv22UL0IDQg7MLFfY/QDnzwb+g36szCgkLA=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "git on PATH" }
+      ],
+      "official": true
+    },
+    {
       "name": "tracker",
       "extension": "sypi-tracker",
       "summary": "issue tracker behind one tool, backend picked by profile",
