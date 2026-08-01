@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -365,6 +365,26 @@ describe("on-disk sources", () => {
     );
     const result = await resolveModel("anthropic/claude-fresh");
     expect(result).toMatchObject({ found: true, source: "index" });
+  });
+
+  it("honours a trusted project catalog override without changing the global profile", async () => {
+    const h = createHarness();
+    const path = profilePath("personal");
+    mkdirSync(dirname(path), { recursive: true });
+    const globalBody = JSON.stringify({ catalog: { source: "bundled" } });
+    writeFileSync(path, globalBody);
+    const projectDir = join(h.cwd, ".sypi");
+    mkdirSync(projectDir, { recursive: true });
+    writeFileSync(join(projectDir, "profile.json"), JSON.stringify({ catalog: { source: "index" } }));
+    const sources = reader({ bundled, index: indexed });
+
+    await expect(
+      resolveModel("anthropic/claude-fresh", { cwd: h.cwd, projectTrusted: false, read: sources }),
+    ).resolves.toMatchObject({ found: false });
+    await expect(
+      resolveModel("anthropic/claude-fresh", { cwd: h.cwd, projectTrusted: true, read: sources }),
+    ).resolves.toMatchObject({ found: true, source: "index" });
+    expect(readFileSync(path, "utf8")).toBe(globalBody);
   });
 
   it("honours a profile that switches models.dev on", async () => {

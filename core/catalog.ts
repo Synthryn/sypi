@@ -78,8 +78,8 @@ export function catalogMode(options: ResolveCatalogModeOptions): CatalogMode {
 }
 
 /** The `catalog` block of the resolved profile (defensive read). */
-export function catalogConfigBlock(cwd?: string): unknown {
-  const profile = resolveProfile(cwd);
+export function catalogConfigBlock(cwd?: string, projectTrusted = false): unknown {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return undefined;
   return (profile as unknown as Record<string, unknown>)[CATALOG_SCOPE];
 }
@@ -252,6 +252,8 @@ export const diskCatalogReader: CatalogReader = async (source) => {
 
 export interface ResolveModelOptions {
   readonly cwd?: string;
+  /** Project profile fields participate only after the host trusts this cwd. */
+  readonly projectTrusted?: boolean;
   readonly read?: CatalogReader;
   readonly providerDiscovery?: ProviderDiscoveryOptions;
 }
@@ -261,7 +263,7 @@ export async function resolveModel(
   reference: string,
   options: ResolveModelOptions = {},
 ): Promise<CatalogResolution> {
-  const mode = catalogMode({ block: catalogConfigBlock(options.cwd) });
+  const mode = catalogMode({ block: catalogConfigBlock(options.cwd, options.projectTrusted) });
   const providerDiscovery = options.providerDiscovery;
   const read = options.read ?? diskCatalogReader;
   if (providerDiscovery === undefined) {
