@@ -327,7 +327,9 @@ describe("ExtensionRunner", () => {
 		const snapshot: ContextRuntimeSnapshot = Object.freeze({
 			systemPrompt: "final prompt",
 			systemPromptOptions: { cwd: tempDir },
-			messages: Object.freeze([{ role: "user", content: "hello", timestamp: 1 }]),
+			messages: Object.freeze([
+				{ role: "user", content: "hello", timestamp: 1 } satisfies AgentMessage,
+			]),
 		});
 		runner.bindCore(extensionActions, {
 			...extensionContextActions,

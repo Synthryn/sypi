@@ -23,6 +23,7 @@ function createContext(
 		getContextUsage: () => ({ tokens, contextWindow: 200_000, percent: tokens === null ? null : tokens / 2000 }),
 		compact,
 		getSystemPrompt: () => "",
+		getContextRuntimeSnapshot: () => undefined,
 		providerAuth: async () => ({ op: "catalog", providers: [] }),
 		readScopedSettings: () => undefined,
 		cheapQuery: async () => ({ status: "unavailable", reason: "disabled" }),
