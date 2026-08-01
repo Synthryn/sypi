@@ -340,6 +340,35 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("public hashline sdk", () => {
+		it("loads the public session usage subpath from an external extension", async () => {
+			const packageDir = path.join(tempDir, "external-session-usage");
+			fs.mkdirSync(packageDir);
+			fs.writeFileSync(
+				path.join(packageDir, "package.json"),
+				JSON.stringify({
+					name: "external-session-usage",
+					private: true,
+					type: "module",
+					sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+				}),
+			);
+			fs.writeFileSync(
+				path.join(packageDir, "index.ts"),
+				[
+					'import { cacheHitPercent } from "@synthryn/sypi-coding-agent/session-usage";',
+					"export default function register(api) {",
+					'  api.registerCommand("usage-sdk", { handler: () => {',
+					"    if (cacheHitPercent({ input: 1, output: 0, cacheRead: 1, cacheWrite: 0 }) !== 50) throw new Error(\"usage sdk unavailable\");",
+					"  } });",
+					"}",
+				].join("\n"),
+			);
+
+			const loaded = await discoverAndLoadExtensions([packageDir], tempDir, tempDir);
+			expect(loaded.errors).toEqual([]);
+			expect(loaded.extensions[0]?.commands.has("usage-sdk")).toBe(true);
+		});
+
 		it("registers from an external package and keeps writes behind host project trust", async () => {
 			const packageDir = path.join(tempDir, "external-hashline");
 			fs.mkdirSync(packageDir);

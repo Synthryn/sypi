@@ -27,6 +27,7 @@ import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 // avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
 import * as _bundledPiCodingAgent from "../../index.ts";
 import * as _bundledExtensionApi from "../../extension-api.ts";
+import * as _bundledSessionUsage from "../session-usage.ts";
 import { resolvePath } from "../../utils/paths.ts";
 import {
 	auditExec,
@@ -82,6 +83,7 @@ const VIRTUAL_MODULES: Record<string, unknown> = {
 	"@synthryn/sypi-ai/providers/all": _bundledPiAiProviders,
 	"@synthryn/sypi-coding-agent": _bundledPiCodingAgent,
 	"@synthryn/sypi-coding-agent/extension-api": _bundledExtensionApi,
+	"@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
 };
 
 const require = createRequire(import.meta.url);
@@ -98,6 +100,7 @@ function getAliases(): Record<string, string> {
 	const __dirname = path.dirname(fileURLToPath(import.meta.url));
 	const packageIndex = path.resolve(__dirname, "../..", "index.js");
 	const extensionApiEntry = path.resolve(__dirname, "../..", "extension-api.js");
+	const sessionUsageEntry = path.resolve(__dirname, "..", "session-usage.js");
 
 	const typeboxEntry = require.resolve("typebox");
 	const typeboxCompileEntry = require.resolve("typebox/compile");
@@ -132,6 +135,7 @@ function getAliases(): Record<string, string> {
 	_aliases = {
 		"@synthryn/sypi-coding-agent": piCodingAgentEntry,
 		"@synthryn/sypi-coding-agent/extension-api": extensionApiEntry,
+		"@synthryn/sypi-coding-agent/session-usage": sessionUsageEntry,
 		"@synthryn/sypi-agent-core": piAgentCoreEntry,
 		"@synthryn/sypi-tui": piTuiEntry,
 		"@synthryn/sypi-ai/api/google-shared": piAiGoogleSharedEntry,
