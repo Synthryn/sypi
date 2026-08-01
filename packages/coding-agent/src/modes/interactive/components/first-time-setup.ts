@@ -218,15 +218,16 @@ export class FirstTimeSetupComponent implements Component {
 			return;
 		}
 		if (this.scene === "intro") {
-			if (!this.intro.done) {
+			const wasMoving = !this.intro.done;
+			if (wasMoving) {
 				this.intro.settle();
 				this.stopIntroMotion();
-				this.requestRender();
-				return;
 			}
 			if (keybindings.matches(keyData, "tui.select.confirm") || keyData === "\n") {
 				this.scene = "theme";
 				this.selectionIndex = this.themeIndex;
+				this.requestRender();
+			} else if (wasMoving) {
 				this.requestRender();
 			}
 			return;
@@ -261,6 +262,14 @@ export class FirstTimeSetupComponent implements Component {
 			return;
 		}
 		if (event.action !== "press" || event.button !== 0) return;
+		if (this.scene === "intro") {
+			this.intro.settle();
+			this.stopIntroMotion();
+			this.scene = "theme";
+			this.selectionIndex = this.themeIndex;
+			this.requestRender();
+			return;
+		}
 		const option = this.pointerRows.get(event.row);
 		if (option === undefined) return;
 		this.setSelection(option);

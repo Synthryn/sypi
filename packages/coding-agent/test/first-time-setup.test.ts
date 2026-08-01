@@ -576,4 +576,48 @@ describe("first-time setup analytics default", () => {
 		component.dispose();
 		expect(stopped).toBe(1);
 	});
+
+	it("lets first keyboard confirm or pointer press settle and begin together", () => {
+		for (const width of [20, 80, 160]) {
+			let keyboardStops = 0;
+			const keyboard = new FirstTimeSetupComponent({
+				detectedTheme: "dark",
+				motionLevel: "full",
+				now: () => 0,
+				schedule: () => () => {
+					keyboardStops += 1;
+				},
+				onThemePreview: () => undefined,
+				onSubmit: () => undefined,
+				onCancel: () => undefined,
+			});
+			keyboard.handleInput(CONFIRM);
+			expect(keyboard.render(width).join("\n")).toContain("appearance");
+			expect(keyboardStops).toBe(1);
+
+			let pointerStops = 0;
+			const pointer = new FirstTimeSetupComponent({
+				detectedTheme: "dark",
+				motionLevel: "full",
+				now: () => 0,
+				schedule: () => () => {
+					pointerStops += 1;
+				},
+				onThemePreview: () => undefined,
+				onSubmit: () => undefined,
+				onCancel: () => undefined,
+			});
+			pointer.inputLayer.handleInput({
+				type: "pointer",
+				action: "press",
+				button: 0,
+				column: 0,
+				row: 1,
+				rawButton: 0,
+				data: "",
+			});
+			expect(pointer.render(width).join("\n")).toContain("appearance");
+			expect(pointerStops).toBe(1);
+		}
+	});
 });
