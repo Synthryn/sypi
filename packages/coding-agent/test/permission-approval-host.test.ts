@@ -138,4 +138,31 @@ describe("permission approval host binding", () => {
 			expect(corePermissionQuarantineState()).toEqual({ tainted: false });
 		});
 	});
+
+	it("keeps mandatory policy across reload reset but clears quarantine at a session boundary", async () => {
+		const authority = new ToolAuthority();
+		const service = policyService(
+			{
+				operate: async (operation) =>
+					operation.op === "resolve"
+						? { op: "resolve", posture: "suggest", ruleset: "personal" }
+						: operation.op === "autoApprove"
+							? { op: "autoApprove", allowed: false }
+							: operation.op === "prompt"
+								? { op: "prompt" }
+								: operation.op === "remember"
+									? { op: "remember", written: true }
+									: { op: "clearLedger" },
+			},
+			JSON.stringify({ action: "deny", tool: "bash", command: "git status" }),
+		);
+		authority.bindPermissionAuthorityService(service);
+		service.armToolResult("web", false, true);
+		authority.resetSession();
+		expect(service.quarantineState()).toEqual({ tainted: false });
+
+		authority.reset();
+		expect(authority.permissionAuthorityService()).toBe(service);
+		await expect(authority.authorize(request())).resolves.toMatchObject({ authorized: false });
+	});
 });
