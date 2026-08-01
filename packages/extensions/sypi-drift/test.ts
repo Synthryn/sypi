@@ -17,6 +17,12 @@ type DriverContext = {
   sessionManager: { getEntries: () => unknown[] };
 };
 type Handler = (event: Record<string, unknown>, ctx: DriverContext) => unknown;
+type DriftExtensionApi = Parameters<typeof registerDrift>[0];
+
+function eventDriverApi(pi: { on: (event: string, handler: Handler) => void }): DriftExtensionApi {
+  // Drift only registers event handlers; the fixture provides that narrow host surface.
+  return pi as unknown as DriftExtensionApi;
+}
 
 function createDriver(settings: Record<string, unknown> = {}) {
   const handlers = new Map<string, Handler[]>();
@@ -54,14 +60,15 @@ describe("sypi-drift", () => {
   });
 
   it("uses host-owned query and fails open for coarse unavailable, budget, and malformed redacted output", async () => {
-    for (const query of [
+    const queries: readonly DriverContext["cheapQuery"][] = [
       async () => ({ status: "unavailable", reason: "provider" }),
       async () => ({ status: "unavailable", reason: "budget" }),
       async () => ({ status: "ok", text: "[redacted]" }),
-    ]) {
+    ];
+    for (const query of queries) {
       const driver = createDriver({ classifier: true, night: false });
       driver.ctx.cheapQuery = query;
-      registerDrift(driver.pi, () => new Date(2026, 6, 19, 12, 0).getTime());
+      registerDrift(eventDriverApi(driver.pi), () => new Date(2026, 6, 19, 12, 0).getTime());
       expect(
         await driver.emit("tool_call", { toolName: "edit", input: { path: "a.ts" } }),
       ).toBeUndefined();
@@ -74,7 +81,7 @@ describe("sypi-drift", () => {
       status: "ok",
       text: '{"needQuestion":true,"question":"[redacted] target?"}',
     });
-    registerDrift(driver.pi, () => new Date(2026, 6, 19, 12, 0).getTime());
+    registerDrift(eventDriverApi(driver.pi), () => new Date(2026, 6, 19, 12, 0).getTime());
     await expect(
       driver.emit("tool_call", { toolName: "edit", input: { path: "a.ts" } }),
     ).resolves.toMatchObject({
@@ -89,7 +96,7 @@ describe("sypi-drift", () => {
       calls += 1;
       return { status: "ok", text: '{"needQuestion":true,"question":"ask"}' };
     };
-    registerDrift(headless.pi);
+    registerDrift(eventDriverApi(headless.pi));
     expect(
       await headless.emit("tool_call", { toolName: "edit", input: { path: "a.ts" } }),
     ).toBeUndefined();
@@ -98,7 +105,7 @@ describe("sypi-drift", () => {
 
   it("rate-limits a deterministic detour nudge and resets after successful progress", async () => {
     const driver = createDriver({ detourThreshold: 2, night: false });
-    drift(driver.pi);
+    drift(eventDriverApi(driver.pi));
     expect(
       await driver.emit("tool_result", { toolName: "read", input: {}, content: [] }),
     ).toBeUndefined();
