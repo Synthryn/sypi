@@ -12,8 +12,17 @@ import {
   type SandboxResolution,
   type SandboxSupport,
 } from "../../core/sandbox/index.ts";
+import { probeConfig as buildConfigProbe, type ConfigResources } from "./render.ts";
+
+export type { ConfigResources };
 
 export type Health = "ok" | "warn" | "fail";
+
+const KNOWN_PROFILE_KEYS: ReadonlySet<string> = new Set([
+  ...Object.keys(PROFILE_DOC_SCHEMA.properties),
+  "$schema",
+  "name",
+]);
 
 export interface ProbeResult {
   readonly id: string;
@@ -515,236 +524,15 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
   };
 }
 
-// ---------------------------------------------------------------------------
-// profile config validation — statically inspects the ACTIVE profile once and
-// reports every misconfiguration together, across three classes:
-//   1. BAD VALUE    — known key, wrong type/enum, silently fell back (warn).
-//   2. DANGLING REF — names a ruleset/theme/extension that doesn't exist (warn).
-//   3. UNKNOWN KEY  — unrecognized top-level key, advisory only (never warn).
-// Bad-value rules cover only the permissive blocks; a strict-schema block
-// already fails via readProfile, reported by the `profiles` probe instead.
-// ---------------------------------------------------------------------------
-
-/**
- * On-disk resource sets a profile may reference. `undefined` or empty means
- * "not enumerable here" and that category's dangling-ref check is skipped —
- * a fresh unseeded box must never be reported as dangling.
- */
-export interface ConfigResources {
-  /** Permission ruleset names on disk (sypi/permissions/<name>.jsonl). */
-  readonly rulesets: readonly string[] | undefined;
-  /** Theme names on disk (sypi/themes/<name>.json). */
-  readonly themes: readonly string[] | undefined;
-  /** Installed sypi extension folder names (the extensions-gate name space). */
-  readonly extensions: readonly string[] | undefined;
-}
-
-interface ConfigValueRule {
-  readonly block: string;
-  readonly key: string;
-  readonly accepts: (value: unknown) => boolean;
-  /** Human description of the accepted values (shown in the finding). */
-  readonly expected: string;
-  /** What the owning extension falls back to when the value is rejected. */
-  readonly fallback: string;
-}
-
-const APPROVAL_POSTURES: ReadonlySet<string> = new Set(["suggest", "copilot", "autopilot"]);
-const SANDBOX_MODES: ReadonlySet<string> = new Set(["off", "shadow", "enforce"]);
-const QUEUE_LANES: ReadonlySet<string> = new Set(["steer", "followUp"]);
-
-function inSet(set: ReadonlySet<string>, value: unknown): boolean {
-  return typeof value === "string" && set.has(value);
-}
-
-function isPositiveNumber(value: unknown): boolean {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
-
-function isNonNegativeInteger(value: unknown): boolean {
-  return (
-    typeof value === "number" && Number.isFinite(value) && Number.isInteger(value) && value >= 0
-  );
-}
-
-/**
- * Per-extension keys with a well-known, unambiguous valid set, so a finding is
- * never a guess. Open-ended string backends (e.g. web.fetchBackend) are omitted.
- */
-const CONFIG_VALUE_RULES: readonly ConfigValueRule[] = [
-  {
-    block: "approval",
-    key: "posture",
-    accepts: (v) => inSet(APPROVAL_POSTURES, v),
-    expected: "suggest|copilot|autopilot",
-    fallback: '"suggest"',
-  },
-  {
-    block: "sandbox",
-    key: "mode",
-    accepts: (v) => inSet(SANDBOX_MODES, v),
-    expected: "off|shadow|enforce",
-    fallback: '"off"',
-  },
-  {
-    block: "queue",
-    key: "defaultLane",
-    accepts: (v) => inSet(QUEUE_LANES, v),
-    expected: "steer|followUp",
-    fallback: '"steer"',
-  },
-  {
-    block: "loopguard",
-    key: "budgetUsd",
-    accepts: isPositiveNumber,
-    expected: "a positive number (USD)",
-    fallback: "off (no spend cap)",
-  },
-  {
-    block: "plan",
-    key: "minSteps",
-    accepts: isNonNegativeInteger,
-    expected: "a non-negative integer",
-    fallback: "3",
-  },
-  {
-    block: "scratch",
-    key: "ttlDays",
-    accepts: isPositiveNumber,
-    expected: "a positive number of days",
-    fallback: "7",
-  },
-];
-
-/** Known top-level profile keys — the doc-schema properties plus file/editor annotations. */
-const KNOWN_PROFILE_KEYS: ReadonlySet<string> = new Set([
-  ...Object.keys(PROFILE_DOC_SCHEMA.properties),
-  "$schema",
-  "name",
-]);
-
-/** Render a rejected value compactly for a finding, never throwing (bigint/circular safe). */
-function renderValue(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
-}
-
-function nestedValue(raw: Record<string, unknown>, block: string, key: string): unknown {
-  const inner = raw[block];
-  return isRecord(inner) ? inner[key] : undefined;
-}
-
-function stringEntries(value: unknown): readonly string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : [];
-}
-
-/** A reference is dangling only when the resource set is KNOWN (non-empty) and lacks the name. */
-function isDanglingRef(name: string, known: readonly string[] | undefined): boolean {
-  return known !== undefined && known.length > 0 && !known.includes(name);
-}
-
-function collectBadValues(raw: Record<string, unknown>): string[] {
-  const findings: string[] = [];
-  for (const rule of CONFIG_VALUE_RULES) {
-    const value = nestedValue(raw, rule.block, rule.key);
-    if (value === undefined) continue; // absent — the default, silently (not a mistype)
-    if (!rule.accepts(value)) {
-      findings.push(
-        `${rule.block}.${rule.key} = ${renderValue(value)} is invalid (expected ${rule.expected}) — using default ${rule.fallback}`,
-      );
-    }
-  }
-  return findings;
-}
-
-function collectDanglingRefs(raw: Record<string, unknown>, resources: ConfigResources): string[] {
-  const findings: string[] = [];
-  const permissions = raw["permissions"];
-  if (
-    typeof permissions === "string" &&
-    permissions !== "" &&
-    isDanglingRef(permissions, resources.rulesets)
-  ) {
-    findings.push(
-      `permissions ruleset "${permissions}" not found (sypi/permissions/${permissions}.jsonl) — commands fall through to ask`,
-    );
-  }
-  const theme = raw["theme"];
-  if (typeof theme === "string" && theme !== "" && isDanglingRef(theme, resources.themes)) {
-    findings.push(
-      `theme "${theme}" not found (sypi/themes/${theme}.json) — statusline uses the default theme`,
-    );
-  }
-  const gate = raw["extensions"];
-  if (isRecord(gate)) {
-    for (const entry of stringEntries(gate["enabled"])) {
-      if (isDanglingRef(entry, resources.extensions)) {
-        findings.push(`extensions.enabled "${entry}" — no such extension (typo? it never loads)`);
-      }
-    }
-    for (const entry of stringEntries(gate["disabled"])) {
-      if (isDanglingRef(entry, resources.extensions)) {
-        findings.push(
-          `extensions.disabled "${entry}" — no such extension (typo? disables nothing)`,
-        );
-      }
-    }
-  }
-  return findings;
-}
-
-function collectUnknownKeys(raw: Record<string, unknown>): string[] {
-  return Object.keys(raw)
-    .filter((key) => !KNOWN_PROFILE_KEYS.has(key))
-    .map(
-      (key) =>
-        `unknown key "${key}" — not a known profile setting (typo? ignored, forward-compatible)`,
-    );
-}
-
-function configSummary(bad: number, dangling: number, unknown: number): string {
-  const parts: string[] = [];
-  if (bad > 0) parts.push(`${bad} bad value(s)`);
-  if (dangling > 0) parts.push(`${dangling} dangling reference(s)`);
-  if (unknown > 0) parts.push(`${unknown} unknown key(s)`);
-  return parts.length === 0 ? "all settings valid" : parts.join(", ");
-}
-
-/**
- * Validate the ACTIVE profile: bad values, dangling refs, unknown keys. `warn`
- * on any bad value/dangling ref; unknown keys are advisory only.
- */
+/** Validate the active profile with the documented top-level key set. */
 export function probeConfig(
   raw: Record<string, unknown> | undefined,
   resources: ConfigResources,
 ): ProbeResult {
-  if (raw === undefined) {
-    return {
-      id: "config",
-      title: "profile config",
-      health: "ok",
-      summary: "no active profile file to validate",
-      detail: [],
-    };
-  }
-  const badValues = collectBadValues(raw);
-  const dangling = collectDanglingRefs(raw, resources);
-  const unknownKeys = collectUnknownKeys(raw);
-  const health: Health = badValues.length + dangling.length > 0 ? "warn" : "ok";
-  return {
-    id: "config",
-    title: "profile config",
-    health,
-    summary: configSummary(badValues.length, dangling.length, unknownKeys.length),
-    detail: [...badValues, ...dangling, ...unknownKeys],
-  };
+  return buildConfigProbe(raw, resources, KNOWN_PROFILE_KEYS);
 }
 
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // filesystem sandbox — coverage along its real dimensions (platform, tool
 // scope, operation scope, enforce-vs-report-only), never an on/off boolean.
