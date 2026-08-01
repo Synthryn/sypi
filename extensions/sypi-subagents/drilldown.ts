@@ -1,7 +1,7 @@
 /**
- * sypi-subagents/drilldown — the `alt+a` live monitor overlay.
+ * sypi-subagents/drilldown — the `alt+a` live details board.
  *
- * "Go into" the running agents: the `alt+a` keybind opens an anchored overlay
+ * "Go into" the running agents: the `alt+a` keybind opens a centered board
  * (like the `/agents` picker) listing every agent this session — running AND
  * finished — with the hovered agent's live detail + a rolling **activity tail**
  * below it. Enter opens a scrollable read-mode pane of a settled agent's full
@@ -17,14 +17,10 @@
  * robust arrow/esc handling (plus a read-mode scroll) and a poll tick that
  * keeps the tail + elapsed live.
  */
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
-} from "@synthryn/sypi-tui";
+import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/width.ts";
+import { type MouseAwareComponent, selectListHitTest } from "../../core/tui/board.ts";
 import { rule } from "../../core/tui/frame.ts";
 import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";
 import type { AgentRecord, MergeResult } from "../../core/subagents/index.ts";
@@ -42,7 +38,7 @@ const DRILL_LAYOUT: SelectListLayoutOptions = {
 const DRILL_TICK_MS = 500;
 const DRILL_SEP_WIDTH = 48;
 /** One-line key hint under the detail panel (arrows + · are policy-legal). */
-export const DRILL_HINT = "↑↓ select · enter open · x abort · m merge · p prune · q/esc close";
+export const DRILL_HINT = "↑↓/mouse · enter/click open · x stop · m merge · p prune · q/esc close";
 /** Key hint under the read-mode output pane. */
 export const READ_HINT = "↑↓ scroll · q/esc back";
 /** Rows of a settled agent's output shown at once in read mode (scroll for more). */
@@ -146,21 +142,23 @@ export interface DrilldownDeps {
  * hovered agent's live detail + tail rendered below, and `x` aborting a
  * running selection. A poll tick keeps the tail + elapsed moving.
  */
-export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): void } {
+export function createDrilldown(deps: DrilldownDeps): MouseAwareComponent & { dispose(): void } {
   const items: SelectItem[] = deps.records.map((r) => ({
     value: r.id,
     label: r.name,
     description: r.task,
   }));
   const list = new SelectList(items, DRILL_MAX_VISIBLE, deps.listTheme, DRILL_LAYOUT);
-  list.onSelect = (): void => {
-    // enter = no-op: the hovered agent's detail already shows below the list.
+  let selectedIndex = 0;
+  list.onSelectionChange = (item): void => {
+    const next = items.findIndex((candidate) => candidate.value === item.value);
+    if (next >= 0) selectedIndex = next;
   };
   list.onCancel = (): void => {
     deps.done(undefined);
   };
-  const timer = setInterval(deps.requestRender, DRILL_TICK_MS);
-  timer.unref?.();
+  const timer = items.length === 0 ? undefined : setInterval(deps.requestRender, DRILL_TICK_MS);
+  timer?.unref?.();
   // Read mode: enter opens the selected agent's full output in a scrollable pane
   // (esc returns to the list). `scroll` is the top row; render clamps it to range.
   let readMode = false;
@@ -174,6 +172,14 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
     const id = list.getSelectedItem()?.value;
     return id === undefined ? undefined : deps.status(id);
   };
+
+  const openSelected = (): void => {
+    if (selectedRecord() === undefined) return;
+    readMode = true;
+    scroll = 0;
+    deps.requestRender();
+  };
+  list.onSelect = openSelected;
 
   // Merge/prune the hovered finished agent from the board. Only settled agents
   // qualify (the manager also guards + reports why); the outcome shows as a
@@ -220,6 +226,16 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
         );
         return clampLines([head, pos, ...visible, deps.fg("dim", READ_HINT)], width);
       }
+      if (items.length === 0) {
+        return clampLines(
+          [
+            deps.fg("dim", "no subagents this session"),
+            deps.fg("dim", "start background work from /agents"),
+            deps.fg("dim", DRILL_HINT),
+          ],
+          width,
+        );
+      }
       const detail =
         record === undefined
           ? [deps.fg("dim", "no agent selected")]
@@ -262,11 +278,7 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
         return;
       }
       if (data === KEY_ENTER || data === "\n") {
-        if (selectedRecord() !== undefined) {
-          readMode = true;
-          scroll = 0;
-          deps.requestRender();
-        }
+        openSelected();
         return;
       }
       // A navigation key moves the selection, so the stale action notice goes.
@@ -276,8 +288,35 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
     invalidate(): void {
       list.invalidate();
     },
+    mouseTarget: {
+      hitTest: (row): number | undefined =>
+        readMode
+          ? undefined
+          : selectListHitTest(row, selectedIndex, items.length, DRILL_MAX_VISIBLE),
+      scrollBy: (delta): void => {
+        if (readMode) {
+          scroll += delta;
+        } else if (items.length > 0) {
+          selectedIndex = Math.max(0, Math.min(selectedIndex + delta, items.length - 1));
+          list.setSelectedIndex(selectedIndex);
+        }
+        deps.requestRender();
+      },
+      hover: (at): void => {
+        if (readMode) return;
+        selectedIndex = at;
+        list.setSelectedIndex(at);
+        deps.requestRender();
+      },
+      activate: (at): void => {
+        if (readMode) return;
+        selectedIndex = at;
+        list.setSelectedIndex(at);
+        openSelected();
+      },
+    },
     dispose(): void {
-      clearInterval(timer);
+      if (timer !== undefined) clearInterval(timer);
     },
   };
 }

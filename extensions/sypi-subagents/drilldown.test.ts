@@ -117,6 +117,28 @@ describe("createDrilldown", () => {
     comp.dispose();
   });
 
+  it("renders an actionable empty state", () => {
+    const { comp } = build([]);
+    const body = comp.render(80).map(untag).join("\n");
+    expect(body).toContain("no subagents this session");
+    expect(body).toContain("start background work from /agents");
+    comp.dispose();
+  });
+
+  it("uses one selection for mouse focus and click drill-in", () => {
+    const { comp } = build([
+      rec({ id: "a", name: "alpha", result: "alpha output" }),
+      rec({ id: "b", name: "bravo", result: "bravo output" }),
+    ]);
+    comp.mouseTarget?.hover(1);
+    expect(comp.render(80).map(untag).join("\n")).toContain("bravo");
+    comp.mouseTarget?.activate(1);
+    const read = comp.render(80).map(untag);
+    expect(read.join("\n")).toContain("bravo output");
+    expect(read.at(-1)).toBe(READ_HINT);
+    comp.dispose();
+  });
+
   it("shows the hovered agent's settings summary from the seam", () => {
     const { comp } = build([rec({ id: "a", name: "alpha" })], {
       settings: (name) =>

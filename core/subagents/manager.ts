@@ -70,6 +70,20 @@ export interface AgentRecord {
   handoff?: HandoffV1;
 }
 
+/** One read of manager-owned activity. `current` is every record still on the
+ * live board, `active` is the running subset that feeds the persistent strip,
+ * and `timeline` adds settled history without duplicating an id. */
+export interface AgentActivitySnapshot {
+  readonly current: readonly AgentRecord[];
+  readonly active: readonly AgentRecord[];
+  readonly timeline: readonly AgentRecord[];
+}
+
+/** Running states shared by the strip, details board, and lifecycle controls. */
+export function isActiveAgent(record: AgentRecord): boolean {
+  return record.status === "running" || record.status === "needs-approval";
+}
+
 /** Outcome of a worktree merge/prune request (the orchestrator's tool result). */
 export interface MergeResult {
   ok: boolean;
@@ -132,7 +146,7 @@ export interface ManagerDeps {
 
 /** Footer-pill text, or undefined when no agents are active. */
 export function renderPill(records: readonly AgentRecord[]): string | undefined {
-  const active = records.filter((r) => r.status === "running" || r.status === "needs-approval");
+  const active = records.filter(isActiveAgent);
   if (active.length === 0) return undefined;
   const glyph = active.some((r) => r.status === "needs-approval") ? "" : "";
   return `${glyph} ${active.length} agent${active.length === 1 ? "" : "s"}`;
@@ -415,6 +429,20 @@ export class AgentManager {
    *  the monitor still lists after a merge/prune cleared it from `records`. */
   historyEntry(id: string): AgentRecord | undefined {
     return this.historyLog.find((record) => record.id === id);
+  }
+
+  /** Canonical activity view for every UI surface. Live records win over their
+   * history snapshots, and ordering is stable by start time. */
+  activity(): AgentActivitySnapshot {
+    const current = this.list();
+    const byId = new Map<string, AgentRecord>();
+    for (const record of this.historyLog) byId.set(record.id, record);
+    for (const record of current) byId.set(record.id, record);
+    return {
+      current,
+      active: current.filter(isActiveAgent),
+      timeline: [...byId.values()].toSorted((a, b) => a.startedAt - b.startedAt),
+    };
   }
 
   /**

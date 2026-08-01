@@ -364,6 +364,8 @@ describe("subagents AgentManager", () => {
       cwd: "/repo",
     });
     expect(manager.pill()).toBe(" 1 agent");
+    expect(manager.activity().active.map((item) => item.id)).toEqual(["agent-1"]);
+    expect(manager.activity().timeline.map((item) => item.id)).toEqual(["agent-1"]);
 
     await manager.refreshSummary("agent-1");
     expect(manager.status("agent-1")?.summary).toBe("reading reviewer");
@@ -372,6 +374,8 @@ describe("subagents AgentManager", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(manager.status("agent-1")?.status).toBe("done");
     expect(manager.pill()).toBeUndefined();
+    expect(manager.activity().active).toEqual([]);
+    expect(manager.activity().timeline.map((item) => item.status)).toEqual(["done"]);
   });
 
   it("flips the pill to  when an agent needs approval", async () => {
@@ -422,7 +426,7 @@ describe("subagents tool + command", () => {
     expect(trusts).not.toContain(true);
   });
 
-  it("spawns, lists, statuses, and drives the pill", async () => {
+  it("spawns, lists, and reports status without a duplicate footer pill", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
 
@@ -433,7 +437,7 @@ describe("subagents tool + command", () => {
     });
     const id = (spawned.details as { id: string }).id;
     expect(id).toBe("agent-1");
-    expect(h.statuses.get("subagents")).toBe(" 1 agent");
+    expect(h.statuses.get("subagents")).toBeUndefined();
 
     const list = await h.callTool("agent", { op: "list" });
     expect(list.content[0]?.text).toContain("agent-1");
@@ -452,13 +456,13 @@ describe("subagents tool + command", () => {
     expect((await h.callTool("agent", { op: "status" })).isError).toBe(true);
   });
 
-  it("keeps driving the pill through the live ctx after a session_start (reload)", async () => {
+  it("keeps footer status clear after a session_start reload", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     // A reload re-fires session_start with a fresh ctx; the pill must follow it.
     await h.emit("session_start", { type: "session_start", reason: "reload" });
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
-    expect(h.statuses.get("subagents")).toBe(" 1 agent");
+    expect(h.statuses.get("subagents")).toBeUndefined();
   });
 
   it("loads as an extension without throwing", async () => {
@@ -473,27 +477,19 @@ describe("subagents tool + command", () => {
     expect(description).toContain("Agents: reviewer — Reviews diffs");
   });
 
-  it("exposes the monitor on both the alt+a chord and the /subagents command", () => {
+  it("exposes details through the inline alt+a path without a standalone command", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    // The alt+a chord stays (power path); /subagents is the non-chord,
-    // mobile-reachable alternative — both describe the same monitor.
     expect(h.shortcuts.has("alt+a")).toBe(true);
     expect(h.shortcuts.get("alt+a")?.description).toContain("monitor");
-    expect(h.commands.has("subagents")).toBe(true);
-    expect(h.commands.get("subagents")?.description).toContain("monitor");
+    expect(h.commands.has("subagents")).toBe(false);
   });
 
-  it("the /subagents command delegates to the shared monitor path (non-tui guard)", async () => {
+  it("the alt+a details path safely no-ops outside the TUI", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    // A non-tui ctx trips `openAgentMonitor`'s own guard and returns — the same
-    // guard the alt+a handler hits. Driving it here proves the command is wired
-    // straight to `openAgentMonitor` without mounting a board.
     h.mode = "cli";
-    await expect(
-      Promise.resolve(h.commands.get("subagents")?.handler("", h.ctx)),
-    ).resolves.toBeUndefined();
+    await expect(h.runShortcut("alt+a")).resolves.toBeUndefined();
   });
 });
 
@@ -3990,7 +3986,7 @@ describe("subagents /agents picker", () => {
     registerSubagents(h.pi, testWiring());
     h.queueCustom("review the diff"); // centered runForm bg-task input
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
-    expect(h.statuses.get("subagents")).toBe(" 1 agent");
+    expect(h.statuses.get("subagents")).toBeUndefined();
     expect(h.notifications.at(-1)?.message).toContain("background");
   });
 

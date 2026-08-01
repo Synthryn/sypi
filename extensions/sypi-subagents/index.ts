@@ -17,7 +17,7 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { activeProfile, DEFAULT_PROFILE, listProfiles } from "../../core/profile.ts";
-import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines } from "../../core/width.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
@@ -46,7 +46,6 @@ import {
   createCooldownRegistry,
   createQuirkRegistry,
   DEFAULT_CHILD_TOOLS,
-  DEFAULT_WIDGET_PREFS,
   describeQuery,
   gitRunner,
   isModelConfirmed,
@@ -67,7 +66,6 @@ import {
   pruneWorktreeReal,
   type QuestionChannel,
   readAuthMap,
-  readWidgetPrefs,
   rosterKnownTools,
   renderCollisionReport,
   renderPill,
@@ -84,10 +82,10 @@ import {
   type UsageReporter,
   waitForSettle,
   WAIT_TIMEOUT_MS,
-  type WidgetPrefs,
   worktreeToken,
 } from "../../core/subagents/index.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
+import { createActivityStrip } from "./activity-strip.ts";
 import {
   createAgentPicker,
   createToolsToggle,
@@ -101,10 +99,7 @@ import {
   type AgentSettingsInput,
   agentSettingsSummary,
   type Fg,
-  hasActive,
-  hasRecentFinished,
   renderAgentSettings,
-  renderWidget,
 } from "./widget.ts";
 
 export {
@@ -530,19 +525,13 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // write to it.
   let liveCtx: ExtensionContext | undefined;
   let sessionGeneration = 0;
-  // The belowEditor live-agent widget re-renders via `pokeWidget`, poked on
+  // The belowEditor live-agent strip re-renders via `pokeWidget`, poked on
   // every record change and once a second while an agent is active.
   let pokeWidget: (() => void) | undefined;
   let widgetTimer: ReturnType<typeof setInterval> | undefined;
-  // Finished-row display tuning (profile `subagents.widget`), refreshed each
-  // session_start so a profile edit lands on the next session.
-  let widgetPrefs: WidgetPrefs = DEFAULT_WIDGET_PREFS;
-  const setPill = (text: string | undefined): void => {
-    try {
-      liveCtx?.ui.setStatus("subagents", text);
-    } catch {
-      // ctx invalidated by a reload — drop the stale write.
-    }
+  // Manager change callback. Active state is painted once in the strip; no
+  // second footer pill keeps a duplicate count/state channel alive.
+  const refreshActivity = (_text: string | undefined): void => {
     pokeWidget?.();
   };
   // When a child settles, the orchestrator MODEL learns at its next turn
@@ -612,7 +601,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     if (existing !== undefined) return existing;
     const created = wiring.managerFor(
       ctx.cwd,
-      setPill,
+      refreshActivity,
       accountant,
       controlHooks,
       ctx.isProjectTrusted(),
@@ -621,7 +610,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     return created;
   };
 
-  // Mounts the live-agent widget below the editor for a TUI session; a
+  // Mounts the live-agent strip below the editor for a TUI session; a
   // `pokeWidget()` call is all a refresh needs.
   const mountWidget = (ctx: ExtensionContext): void => {
     ctx.ui.setWidget(
@@ -630,17 +619,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         pokeWidget = (): void => {
           tui.requestRender();
         };
-        return {
-          render(width: number): string[] {
+        return createActivityStrip({
+          snapshot: () => {
             const mgr = liveCtx === undefined ? undefined : managers.get(managerKey(liveCtx));
-            const records = mgr === undefined ? [] : mgr.list();
-            return clampLines(
-              renderWidget(records, Date.now(), boundTheme(theme).fg, widgetPrefs),
-              width,
-            );
+            return mgr?.activity() ?? { current: [], active: [], timeline: [] };
           },
-          invalidate(): void {},
-        };
+          now: () => Date.now(),
+          fg: boundTheme(theme).fg,
+        });
       },
       { placement: "belowEditor" },
     );
@@ -649,16 +635,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     widgetTimer ??= setInterval(() => {
       const mgr = liveCtx === undefined ? undefined : managers.get(managerKey(liveCtx));
       if (mgr === undefined) return;
-      const records = mgr.list();
-      // Also tick while a finished row is lingering, so its TTL expires on
-      // schedule. Hold mode needs no tick — it only refreshes via setPill.
-      if (
-        hasActive(records) ||
-        (!widgetPrefs.holdFinished &&
-          hasRecentFinished(records, Date.now(), widgetPrefs.finishedTtlMs))
-      ) {
-        pokeWidget?.();
-      }
+      if (mgr.activity().active.length > 0) pokeWidget?.();
     }, 1_000);
     widgetTimer.unref?.();
   };
@@ -778,8 +755,6 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
-    const profile = activeProfile(ctx.cwd);
-    widgetPrefs = readWidgetPrefs(profile, (message) => ctx.ui.notify(message, "warning"));
     if (ctx.mode === "tui") mountWidget(ctx);
     // Deferred a tick past first paint — none of this gates the turn.
     // seedRoster runs first so the later loadDefs sees the seeded files.
@@ -1101,22 +1076,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     },
   });
 
-  // /subagents — live monitor overlay for RUNNING instances (distinct from
-  // /agents, which picks roster defs). Reached via alt+a or the command
-  // (mobile-reachable, non-chord path); both hit `openAgentMonitor`.
+  // Live details board for subagent instances (distinct from `/agents`, which
+  // picks roster defs). The persistent strip names the alt+a drill-in inline.
   const openAgentMonitor = async (ctx: ExtensionContext): Promise<void> => {
     if (ctx.mode !== "tui" || !ctx.hasUI) return;
     const manager = managerFor(ctx);
-    // Live records unioned with the history log (finished runs a merge/prune
-    // already cleared). Live wins on id so a row shows its freshest state.
-    const byId = new Map<string, AgentRecord>();
-    for (const record of manager.history()) byId.set(record.id, record);
-    for (const record of manager.list()) byId.set(record.id, record);
-    const records = [...byId.values()].toSorted((a, b) => a.startedAt - b.startedAt);
-    if (records.length === 0) {
-      ctx.ui.notify("no subagents this session", "info");
-      return;
-    }
+    const records = manager.activity().timeline;
     // Resolve each def's settings once on open rather than on every poll tick.
     const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
     const summaries = new Map<string, string>();
@@ -1124,40 +1089,30 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
     }
     const { createDrilldown } = await import("./drilldown.ts");
-    await ctx.ui.custom<undefined>(
-      (tui, theme, _keybindings, done) =>
-        boardWithSeparator(
-          createDrilldown({
-            records,
-            // Live record first, else the history-log snapshot.
-            status: (id) => manager.status(id) ?? manager.historyEntry(id),
-            now: () => Date.now(),
-            cancel: (id) => manager.cancel(id),
-            merge: (id) => manager.merge(id),
-            prune: (id) => manager.prune(id),
-            settings: (name) => summaries.get(name),
-            fg: boundTheme(theme).fg,
-            listTheme: getSelectListTheme(),
-            requestRender: () => {
-              tui.requestRender();
-            },
-            done,
-          }),
-        ),
-      { overlay: false },
+    await mountBoard<undefined>(
+      ctx,
+      (done, host) =>
+        createDrilldown({
+          records,
+          // Live record first, else the history-log snapshot.
+          status: (id) => manager.status(id) ?? manager.historyEntry(id),
+          now: () => Date.now(),
+          cancel: (id) => manager.cancel(id),
+          merge: (id) => manager.merge(id),
+          prune: (id) => manager.prune(id),
+          settings: (name) => summaries.get(name),
+          fg: host.fg,
+          listTheme: getSelectListTheme(),
+          requestRender: host.requestRender,
+          done,
+        }),
+      { height: "centered", title: "subagents", tapSelect: true },
     );
   };
   pi.registerShortcut("alt+a", {
     description:
       "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
-  });
-  pi.registerCommand("subagents", {
-    description:
-      "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
-    handler: async (_args, ctx) => {
-      await openAgentMonitor(ctx);
-    },
   });
 }
 
