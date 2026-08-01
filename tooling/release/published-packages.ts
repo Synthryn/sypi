@@ -18,6 +18,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-loopguard", name: "@synthryn/sypi-loopguard" },
   { path: "packages/extensions/sypi-notify", name: "@synthryn/sypi-notify" },
   { path: "packages/extensions/sypi-playbook", name: "@synthryn/sypi-playbook" },
+  { path: "packages/extensions/sypi-redact", name: "@synthryn/sypi-redact" },
   { path: "packages/extensions/sypi-scratch", name: "@synthryn/sypi-scratch" },
   { path: "packages/extensions/sypi-slashguard", name: "@synthryn/sypi-slashguard" },
   { path: "packages/extensions/sypi-stdin", name: "@synthryn/sypi-stdin" },

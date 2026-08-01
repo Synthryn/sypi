@@ -91,6 +91,19 @@
       "official": true
     },
     {
+      "name": "redact",
+      "extension": "@synthryn/sypi-redact",
+      "summary": "mask secret values before model-visible tool results",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-redact@0.2.0",
+        "integrity": "sha512-HSf2bTD79TdcAkD6feGPMoYbxSpuZ3Dv0e8Uc4FrV36BLwJU1o3Jf70XrRF75BDbFspFnHA6nVJ3EfXVeiu8uQ=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "mcp",
       "extension": "sypi-mcp",
       "summary": "connect to the mcp servers the active profile lists",
