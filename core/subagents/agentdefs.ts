@@ -359,8 +359,8 @@ export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]
   reviewer: ["78378906297e7db4663292896569d107af24bf2481f18bb124d4b11cef2d443e"],
 };
 
-/** Pi's built-in tool names — always part of the roster doctor's known-tool
- *  set, unioned with the live `getAllTools()` names at session start. */
+/** Core tool names — always part of the roster doctor's known-tool set,
+ *  unioned with the live `getAllTools()` names at session start. */
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "read",
   "grep",
@@ -369,6 +369,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "bash",
   "edit",
   "write",
+  "apply_patch",
 ];
 
 /**
@@ -379,10 +380,16 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
 export const ROSTER_OPTIONAL_TOOL_CATALOG = [
   { tool: "web", extension: "sypi-web" },
   { tool: "code_intel", extension: "sypi-code-intel" },
+  { tool: "codegraph", extension: "@synthryn/sypi-codegraph" },
   { tool: "ast_edit", extension: "sypi-ast-edit" },
+  { tool: "debug", extension: "sypi-debug" },
+  { tool: "netpeek", extension: "sypi-netpeek" },
+  { tool: "tasks", extension: "@synthryn/sypi-tasks" },
   { tool: "memory", extension: "sypi-memory" },
   { tool: "scratch", extension: "sypi-scratch" },
   { tool: "slop", extension: "sypi-slop" },
+  { tool: "atlassian", extension: "sypi-atlassian" },
+  { tool: "mysql", extension: "sypi-mysql" },
   { tool: "swagger", extension: "sypi-swagger" },
 ] as const;
 

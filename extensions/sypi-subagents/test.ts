@@ -111,6 +111,7 @@ import {
   ROLE_IDS,
   rosterAgentDefs,
   rosterDir,
+  rosterKnownTools,
   SEED_EDITED,
   seedPersonalPreset,
   seedRoster,
@@ -2242,6 +2243,17 @@ describe("subagents roster doctor", () => {
     expect(
       lintAgentDef("x.md", { name: "x", description: "", prompt: "p" }, known, profiles),
     ).toEqual([]);
+  });
+
+  it("keeps bundled first-run rosters quiet when optional tools are unavailable", () => {
+    const { defs, diagnostics } = loadAgentDefsFromDirs([repoAgentsDir()]);
+    const knownTools = rosterKnownTools(["agent"]);
+    const knownProfiles = new Set<string>(["personal", "work"]);
+
+    expect(diagnostics).toEqual([]);
+    for (const [name, def] of defs) {
+      expect(lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, "personal")).toEqual([]);
+    }
   });
 
   it("flags an unknown tool in a flat list, naming the file + tool", () => {
