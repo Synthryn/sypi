@@ -109,4 +109,36 @@ describe("SDK runtime policy", () => {
 			session.dispose();
 		}
 	});
+
+	it("keeps mandatory permission policy active with no installed extensions", async () => {
+		const extensionsResult = await createTestExtensionsResult([], cwd);
+		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager: SettingsManager.inMemory(),
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult }),
+		});
+
+		try {
+			const authority = extensionsResult.runtime.toolAuthority;
+			expect(authority.permissionAuthorityService()).toBeDefined();
+			await expect(
+				authority.authorize({
+					tool: "bash",
+					toolCallId: "destructive-call",
+					args: { command: "rm -rf /" },
+					cwd,
+					notify: () => {},
+				}),
+			).resolves.toMatchObject({
+				authorized: false,
+				reason: expect.stringContaining("sypi approvals"),
+			});
+		} finally {
+			session.dispose();
+		}
+	});
 });
