@@ -257,9 +257,14 @@ function readModel(context: ExtensionContext | undefined): PatchModel | undefine
 	const value: unknown = context?.model;
 	if (typeof value !== "object" || value === null) return undefined;
 	const record = value as Record<string, unknown>;
-	const provider = typeof record.provider === "string" ? record.provider : undefined;
-	const id = typeof record.id === "string" ? record.id : undefined;
-	return provider === undefined && id === undefined ? undefined : { provider, id };
+	const provider = typeof record["provider"] === "string" ? record["provider"] : undefined;
+	const id = typeof record["id"] === "string" ? record["id"] : undefined;
+	return provider === undefined && id === undefined
+		? undefined
+		: {
+			...(provider === undefined ? {} : { provider }),
+			...(id === undefined ? {} : { id }),
+		};
 }
 
 const applyPatchSchema = Type.Object({
@@ -335,9 +340,9 @@ export function createApplyPatchToolDefinition(
 			try {
 				const changes = await applyParsedPatch(parseApplyPatch(input.patch), {
 					cwd,
-					projectWrite: options.projectWrite,
-					fs: options.fs,
-					signal,
+					...(options.projectWrite === undefined ? {} : { projectWrite: options.projectWrite }),
+					...(options.fs === undefined ? {} : { fs: options.fs }),
+					...(signal === undefined ? {} : { signal }),
 				});
 				return {
 					content: [

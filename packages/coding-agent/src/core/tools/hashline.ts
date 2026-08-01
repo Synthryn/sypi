@@ -553,12 +553,12 @@ export function createHashlineToolDefinition(
 					...(input.text === undefined ? {} : { text: input.text }),
 					...(input.occurrence === undefined ? {} : { occurrence: input.occurrence }),
 				};
-				const result = await applyHashlineEdit(mutation, {
-					cwd: context.cwd,
-					projectWrite: options.projectWrite ?? contextProjectWrite(context),
-					fs: options.fs,
-					...(signal === undefined ? {} : { signal }),
-				});
+			const result = await applyHashlineEdit(mutation, {
+				cwd: context.cwd,
+				projectWrite: options.projectWrite ?? contextProjectWrite(context),
+				...(options.fs === undefined ? {} : { fs: options.fs }),
+				...(signal === undefined ? {} : { signal }),
+			});
 				return { content: [{ type: "text", text: result.text }], details: result.details };
 			} catch (error) {
 				return hashlineFailure(error instanceof Error ? error.message : String(error));
