@@ -12,7 +12,6 @@
       "sypi-ask/index.ts",
       "sypi-authnote/index.ts",
       "sypi-budget/index.ts",
-      "sypi-cacheaudit/index.ts",
       "sypi-checkpoint/index.ts",
       "sypi-codegraph/index.ts",
       "sypi-compaction/index.ts",

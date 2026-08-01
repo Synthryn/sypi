@@ -49,6 +49,19 @@
       "official": true
     },
     {
+      "name": "cacheaudit",
+      "extension": "@synthryn/sypi-cacheaudit",
+      "summary": "audit prompt-cache stable prefix for volatile content",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-cacheaudit@0.2.0",
+        "integrity": "sha512-o20kyduz48SCrXLT3D+qwiWEqZ9Y/O8pomAuhNZDOrQgV6vMIR2go37RC0wh0vzyC5LuFT5ocd4itN9sly/pUQ=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "hashline",
       "extension": "@synthryn/sypi-hashline",
       "summary": "content-hash anchored edits with host-owned project trust",

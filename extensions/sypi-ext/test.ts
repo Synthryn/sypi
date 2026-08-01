@@ -88,13 +88,17 @@ const OFFICIAL_NAMES = [
   "ember",
   "notify",
   "ast-edit",
+  "cacheaudit",
   "hashline",
   "loopguard",
+  "redact",
+  "osc",
   "scratch",
   "slashguard",
   "playbook",
   "telemetry",
   "digest",
+  "drift",
   "stdin",
 ];
 
@@ -106,7 +110,7 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(11);
+    expect(index.extensions).toHaveLength(15);
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
@@ -234,13 +238,17 @@ describe("sypi-ext index", () => {
         { name: "ember", official: true },
         { name: "notify", official: true },
         { name: "ast-edit", official: true },
+        { name: "cacheaudit", official: true },
         { name: "hashline", official: true },
         { name: "loopguard", official: true },
+        { name: "redact", official: true },
+        { name: "osc", official: true },
         { name: "scratch", official: true },
         { name: "slashguard", official: true },
         { name: "playbook", official: true },
         { name: "telemetry", official: true },
         { name: "digest", official: true },
+        { name: "drift", official: true },
         { name: "stdin", official: true },
       ],
     });
