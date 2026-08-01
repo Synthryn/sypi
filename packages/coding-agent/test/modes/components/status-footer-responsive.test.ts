@@ -27,6 +27,7 @@ type SessionOptions = {
 	readonly usage?: Usage;
 	readonly contextPercent?: number | null;
 	readonly cwd?: string;
+	readonly activeProfile?: string;
 };
 
 function session(options: SessionOptions = {}): AgentSession {
@@ -67,6 +68,7 @@ function session(options: SessionOptions = {}): AgentSession {
 			options.contextPercent === null
 				? null
 				: { contextWindow: 200_000, percent: options.contextPercent ?? 12 },
+		getActiveProfileName: () => options.activeProfile ?? "default",
 		modelRuntime: { isUsingOAuth: () => false },
 	} as unknown as AgentSession;
 }
@@ -111,7 +113,7 @@ describe("responsive status footer", () => {
 		expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(20);
 	});
 
-	it("restores model, tier, path, usage, then detail as space returns", () => {
+	it("restores model and profile before optional footer detail", () => {
 		const options = {
 			modelId: "nova",
 			thinkingLevel: "off",
@@ -123,19 +125,20 @@ describe("responsive status footer", () => {
 		const wide = stripAnsi(render(options, 80, 2)[0] ?? "");
 
 		expect(narrow).toContain("nova");
-		expect(narrow).toContain("t:off");
+		expect(narrow).toContain("p:default");
+		expect(narrow).not.toContain("t:off");
 		expect(narrow).not.toContain("work@main");
 		expect(narrow).not.toContain("ctx 72%");
 		expect(narrow).not.toContain("notices");
 		expect(wide).toContain("nova");
+		expect(wide).toContain("p:default");
 		expect(wide).toContain("t:off");
 		expect(wide).toContain("work@main");
 		expect(wide).toContain("ctx 72%");
-		expect(wide).toContain("2 notices");
+		expect(wide).not.toContain("2 notices");
 		expect(wide.indexOf("nova")).toBeLessThan(wide.indexOf("t:off"));
 		expect(wide.indexOf("t:off")).toBeLessThan(wide.indexOf("work@main"));
 		expect(wide.indexOf("work@main")).toBeLessThan(wide.indexOf("ctx 72%"));
-		expect(wide.indexOf("ctx 72%")).toBeLessThan(wide.indexOf("2 notices"));
 		for (const width of [20, 40, 80]) {
 			for (const line of render(options, width, 2)) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
 		}

@@ -55,27 +55,19 @@ export function fitFooterSegments(width: number, source: readonly FooterSegment[
 	const segments = source.map((segment) => ({ ...segment }));
 
 	while (segments.length > 0 && segmentLineWidth(segments) > available) {
-		const elastic = lowerPriorityIndex(
-			segments,
-			(segment) =>
-				segment.sticky !== true &&
-				segment.elastic === true &&
-				visibleWidth(segment.text) > Math.max(1, segment.minimumWidth ?? 1),
-		);
-		if (elastic >= 0) {
-			const segment = segments[elastic];
-			if (segment === undefined) break;
+		const candidate = lowerPriorityIndex(segments, (segment) => segment.sticky !== true);
+		if (candidate < 0) break;
+		const segment = segments[candidate];
+		if (segment === undefined) break;
+		if (segment.elastic === true && visibleWidth(segment.text) > Math.max(1, segment.minimumWidth ?? 1)) {
 			const currentWidth = visibleWidth(segment.text);
 			const overflow = segmentLineWidth(segments) - available;
 			const minimum = Math.max(1, segment.minimumWidth ?? 1);
 			const target = Math.max(minimum, currentWidth - overflow);
-			segments[elastic] = { ...segment, text: truncateToWidth(segment.text, target, "…") };
+			segments[candidate] = { ...segment, text: truncateToWidth(segment.text, target, "…") };
 			continue;
 		}
-
-		const removable = lowerPriorityIndex(segments, (segment) => segment.sticky !== true);
-		if (removable < 0) break;
-		segments.splice(removable, 1);
+		segments.splice(candidate, 1);
 	}
 
 	return segments;
