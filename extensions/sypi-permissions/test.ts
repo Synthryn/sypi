@@ -2412,6 +2412,16 @@ describe("sypi-permissions approval ergonomics", () => {
  * so the extension's answer is judged by what the host does with it, not by the
  * shape of the object it returns.
  */
+/** The host reaches the extension through `extensionsResult.extensions[].handlers`. */
+function trustExtensionsResult(): LoadExtensionsResult {
+  const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
+  return {
+    extensions: [{ path: "sypi-permissions", handlers }],
+    errors: [],
+    runtime: { toolAuthority: new ToolAuthority() },
+  } as unknown as LoadExtensionsResult;
+}
+
 describe("sypi-permissions project trust (against the host resolver)", () => {
   let h: Harness;
   let project: string;
@@ -2438,18 +2448,6 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
     rmSync(project, { recursive: true, force: true });
   });
 
-  /** The host reaches the extension through `extensionsResult.extensions[].handlers`. */
-  function extensionsResult(): LoadExtensionsResult {
-    const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
-    // Only `path` and `handlers` are read by the trust emitter; the rest of the
-    // Extension surface is irrelevant here, so this fake is cast once.
-    return {
-      extensions: [{ path: "sypi-permissions", handlers }],
-      errors: [],
-      runtime: { toolAuthority: new ToolAuthority() },
-    } as unknown as LoadExtensionsResult;
-  }
-
   function trustContext(hasUI: boolean, answer?: string): ProjectTrustContext {
     return {
       cwd: project,
@@ -2469,7 +2467,7 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
       cwd: project,
       trustStore: new ProjectTrustStore(h.home),
       projectTrustContext: trustContext(hasUI, answer),
-      extensionsResult: extensionsResult(),
+			extensionsResult: trustExtensionsResult(),
     });
   }
 
