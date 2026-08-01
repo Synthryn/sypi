@@ -11,7 +11,10 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
+  CheckpointStore,
   AGAINST,
+  canSnapshot,
+  deriveIntentLabel,
   extractTicket,
   findCheckpointSessionEntry,
   getSelectListTheme,
@@ -19,20 +22,16 @@ import {
   parseReviewArgs,
   prepareReview,
   resolveReviewRefs,
+  validateLabel,
   validateTicket,
+  type CheckpointCommandRunner,
   type CheckpointSessionEntryData,
+  type SnapshotOutcome,
   type ReviewCommandRunner,
   type ReviewRefusal,
 } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard } from "../../core/tui/board.ts";
-import {
-  canSnapshot,
-  CheckpointStore,
-  deriveIntentLabel,
-  type SnapshotOutcome,
-  validateLabel,
-} from "../../core/checkpoint.ts";
 import { isGitRepo, listBranches } from "../../core/git.ts";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 import { readCheckpointConfig } from "./config.ts";
@@ -257,7 +256,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 }
 
 export default function sypiCheckpoint(pi: ExtensionAPI): void {
-  const run: ReviewCommandRunner = (command, args) => pi.exec(command, args);
+  const run: CheckpointCommandRunner = (command, args) => pi.exec(command, args);
   /** One store per cwd: each shadow repo needs its own serialization chain. */
   const stores = new Map<string, CheckpointStore>();
   const storeFor = (ctx: ExtensionContext): CheckpointStore => {

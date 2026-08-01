@@ -125,6 +125,25 @@ export {
 	type UntrustedSourceContext,
 } from "./core/permission-quarantine.ts";
 export {
+	CHECKPOINT_LIST_LIMIT,
+	NESTED_REPO_MESSAGE,
+	CheckpointStore,
+	canSnapshot,
+	deriveIntentLabel,
+	hasEmbeddedRepoWarning,
+	hasGitlinkEntries,
+	parseCheckpointRow,
+	shadowGitError,
+	validateLabel,
+	type CheckpointCommandResult,
+	type CheckpointCommandRunner,
+	type CheckpointRow,
+	type CheckpointStatePath,
+	type CheckpointStoreConfig,
+	type RestoreFileOutcome,
+	type SnapshotOutcome,
+} from "./core/checkpoint-store.ts";
+export {
 	AGAINST,
 	budgetDiff,
 	buildReviewRequest,
