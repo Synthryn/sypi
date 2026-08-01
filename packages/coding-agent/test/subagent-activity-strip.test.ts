@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createSubagentActivityStrip,
+  isSubagentActivityShortcut,
   renderSubagentActivityStrip,
   type SubagentActivityRecord,
   type SubagentActivitySnapshot,
@@ -49,9 +50,31 @@ describe("subagent activity strip", () => {
 
   it("reads a fresh service snapshot on every render", () => {
     let active: readonly SubagentActivityRecord[] = [record()];
-    const strip = createSubagentActivityStrip({ snapshot: () => snapshot(active), now: () => 2_000, fg });
+    const strip = createSubagentActivityStrip({ snapshot: () => snapshot(active), now: () => 2_000, fg, onOpen: () => {} });
     expect(strip.render(80).join("\n")).toContain("reviewer");
     active = [];
     expect(strip.render(80)).toEqual([]);
+  });
+
+  it("opens details through one keyboard and rendered-pointer action", () => {
+    const opened: string[] = [];
+    const published: Array<{ readonly handlePointer: (intent: { readonly kind: "activate" }) => void }> = [];
+    const strip = createSubagentActivityStrip({
+      snapshot: () => snapshot([record()]),
+      now: () => 2_000,
+      fg,
+      onOpen: () => opened.push("details"),
+    });
+    const context = {
+      publish: (region: { readonly handlePointer: (intent: { readonly kind: "activate" }) => void }) => published.push(region),
+      offset: () => context,
+    };
+
+    strip.render(20, context);
+    strip.handleInput?.("\x1ba");
+    published[0]?.handlePointer({ kind: "activate" });
+
+    expect(isSubagentActivityShortcut("\x1ba")).toBe(true);
+    expect(opened).toEqual(["details", "details"]);
   });
 });

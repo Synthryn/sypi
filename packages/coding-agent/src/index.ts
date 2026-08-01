@@ -163,6 +163,7 @@ export {
 } from "./core/tool-authority.ts";
 export {
 	createSubagentActivityStrip,
+	isSubagentActivityShortcut,
 	renderSubagentActivityStrip,
 	type SubagentActivityForeground,
 	type SubagentActivityRecord,

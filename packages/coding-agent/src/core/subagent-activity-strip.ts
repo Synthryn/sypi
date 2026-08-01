@@ -1,4 +1,4 @@
-import type { Component } from "@synthryn/sypi-tui";
+import { Key, matchesKey, type Component, type RenderContext } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth } from "./tui/width.ts";
 
 const WIDE_ROWS = 3;
@@ -25,6 +25,8 @@ export interface SubagentActivityStripOptions {
 	readonly snapshot: () => SubagentActivitySnapshot;
 	readonly now: () => number;
 	readonly fg: SubagentActivityForeground;
+	/** Opens same details surface advertised by the global Alt+A shortcut. */
+	readonly onOpen: () => void;
 }
 
 type SubagentActivityColor =
@@ -98,6 +100,11 @@ function activityRow(record: SubagentActivityRecord, now: number, fg: SubagentAc
 	return clampLines([`${prefix}${fg("dim", task)}${fg("dim", meta)}`], width)[0] ?? "";
 }
 
+/** True when raw terminal input invokes the shared subagent-details action. */
+export function isSubagentActivityShortcut(data: string): boolean {
+	return matchesKey(data, Key.alt("a"));
+}
+
 export function renderSubagentActivityStrip(
 	snapshot: SubagentActivitySnapshot,
 	now: number,
@@ -116,8 +123,25 @@ export function renderSubagentActivityStrip(
 
 export function createSubagentActivityStrip(options: SubagentActivityStripOptions): Component {
 	return {
-		render: (width): string[] =>
-			renderSubagentActivityStrip(options.snapshot(), options.now(), options.fg, width),
+		render: (width, context?: RenderContext): string[] => {
+			const lines = renderSubagentActivityStrip(options.snapshot(), options.now(), options.fg, width);
+			if (lines.length > 0) {
+				context?.publish({
+					id: "subagent-activity-details",
+					column: 0,
+					row: 0,
+					width: Math.max(1, width),
+					height: lines.length,
+					handlePointer: (intent) => {
+						if (intent.kind === "activate") options.onOpen();
+					},
+				});
+			}
+			return lines;
+		},
+		handleInput: (data): void => {
+			if (isSubagentActivityShortcut(data)) options.onOpen();
+		},
 		invalidate: (): void => {},
 	};
 }
