@@ -91,6 +91,75 @@ describe("package subagent monitor", () => {
 		done.component.dispose();
 	});
 
+	it("exposes every rendered monitor action to pointer and keyboard alike", async () => {
+		const stopped: string[] = [];
+		const records = [record({ id: "live" }), record({ id: "done", status: "done" })];
+		const state = new Map(records.map((item) => [item.id, item]));
+		const merged: string[] = [];
+		const pruned: string[] = [];
+		const component = createSubagentMonitor({
+			records,
+			status: (id) => state.get(id),
+			now: () => 2_000,
+			cancel: (id) => stopped.push(id),
+			merge: async (id) => { merged.push(id); return { ok: true }; },
+			prune: async (id) => { pruned.push(id); return { ok: true }; },
+			fg,
+			listTheme: theme,
+			requestRender: () => {},
+			done: () => {},
+		});
+		const stopRow = component.render(80).findIndex((line) => line.includes("x stop"));
+		expect(component.mouseTarget.hitTest(stopRow)).toBeLessThan(0);
+		component.mouseTarget.activate(component.mouseTarget.hitTest(stopRow) ?? 0);
+		expect(stopped).toEqual(["live"]);
+
+		component.handleInput?.("\u001b[B");
+		const rendered = component.render(80);
+		const mergeRow = rendered.findIndex((line) => line.includes("m merge"));
+		const pruneRow = rendered.findIndex((line) => line.includes("p prune"));
+		component.mouseTarget.activate(component.mouseTarget.hitTest(mergeRow) ?? 0);
+		component.mouseTarget.activate(component.mouseTarget.hitTest(pruneRow) ?? 0);
+		await Promise.resolve();
+		expect(merged).toEqual(["done"]);
+		expect(pruned).toEqual(["done"]);
+		component.dispose();
+
+		const keyboardStopped: string[] = [];
+		const keyboardMerged: string[] = [];
+		const keyboardPruned: string[] = [];
+		const keyboard = createSubagentMonitor({
+			records,
+			status: (id) => state.get(id),
+			now: () => 2_000,
+			cancel: (id) => keyboardStopped.push(id),
+			merge: async (id) => { keyboardMerged.push(id); return { ok: true }; },
+			prune: async (id) => { keyboardPruned.push(id); return { ok: true }; },
+			fg,
+			listTheme: theme,
+			requestRender: () => {},
+			done: () => {},
+		});
+		keyboard.handleInput?.("x");
+		keyboard.handleInput?.("\u001b[B");
+		keyboard.handleInput?.("m");
+		keyboard.handleInput?.("p");
+		await Promise.resolve();
+		expect(keyboardStopped).toEqual(["live"]);
+		expect(keyboardMerged).toEqual(["done"]);
+		expect(keyboardPruned).toEqual(["done"]);
+		keyboard.dispose();
+	});
+
+	it("lets a pointer leave output through the same back action as escape", () => {
+		const component = monitor([record({ result: "output" })]).component;
+		component.handleInput?.("\r");
+		const backRow = component.render(80).findIndex((line) => line.includes("esc back"));
+		component.mouseTarget.activate(component.mouseTarget.hitTest(backRow) ?? 0);
+		expect(component.render(80).join("\n")).toContain("check monitor parity");
+		component.dispose();
+	});
+
 	it("keeps details bounded to latest activity", () => {
 		const tail = Array.from({ length: 12 }, (_, index) => `step ${index}`);
 		const output = renderSubagentMonitorDetail(record({ tail }), 0, fg).join("\n");

@@ -14,6 +14,10 @@ const KEY_UP = "\u001b[A";
 const KEY_DOWN = "\u001b[B";
 const KEY_PAGE_UP = "\u001b[5~";
 const KEY_PAGE_DOWN = "\u001b[6~";
+const POINTER_STOP = -1;
+const POINTER_MERGE = -2;
+const POINTER_PRUNE = -3;
+const POINTER_BACK = -4;
 
 export type SubagentMonitorStatus = "running" | "needs-approval" | "done" | "failed";
 
@@ -61,7 +65,7 @@ export interface SubagentMonitorComponent extends Component {
 }
 
 export const SUBAGENT_MONITOR_HINT =
-	"↑↓/mouse · enter/click open · x stop · m merge · p prune · q/esc close";
+	"↑↓/mouse · enter/click open · q/esc close";
 export const SUBAGENT_MONITOR_READ_HINT = "↑↓ scroll · q/esc back";
 
 function collapse(text: string): string {
@@ -120,6 +124,23 @@ function itemIndex(row: number, selected: number, count: number): number | undef
 	return index < count ? index : undefined;
 }
 
+interface MonitorActionLine {
+	readonly text: string;
+	readonly pointer: number;
+}
+
+function actionLines(
+	record: SubagentMonitorRecord | undefined,
+	deps: Pick<SubagentMonitorDeps, "merge" | "prune">,
+): readonly MonitorActionLine[] {
+	if (record === undefined) return [];
+	if (record.status === "running" || record.status === "needs-approval") return [{ text: "actions · x stop", pointer: POINTER_STOP }];
+	const actions: MonitorActionLine[] = [];
+	if (deps.merge !== undefined) actions.push({ text: "actions · m merge", pointer: POINTER_MERGE });
+	if (deps.prune !== undefined) actions.push({ text: "actions · p prune", pointer: POINTER_PRUNE });
+	return actions;
+}
+
 /** Text shown by read mode: terminal result, live tail, or truthful empty state. */
 export function subagentMonitorOutput(record: SubagentMonitorRecord): string {
 	if (record.result !== undefined && record.result.trim() !== "") return record.result;
@@ -156,6 +177,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 	let readMode = false;
 	let scroll = 0;
 	let notice: string | undefined;
+	let pointerActions = new Map<number, number>();
 	list.onSelectionChange = (item): void => {
 		const index = items.findIndex((candidate) => candidate.value === item.value);
 		if (index >= 0) selected = index;
@@ -195,34 +217,60 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		});
 		deps.requestRender();
 	};
+	const stopSelected = (): void => {
+		const record = selectedRecord();
+		if (record?.status === "running" || record?.status === "needs-approval") deps.cancel(record.id);
+		deps.requestRender();
+	};
+	const pointerAction = (index: number): void => {
+		switch (index) {
+			case POINTER_STOP: return stopSelected();
+			case POINTER_MERGE: return runAction("merge");
+			case POINTER_PRUNE: return runAction("prune");
+			case POINTER_BACK:
+				readMode = false;
+				deps.requestRender();
+				return;
+		}
+	};
 	return {
 		render(width: number): string[] {
+			pointerActions = new Map<number, number>();
 			const record = selectedRecord();
 			if (readMode && record !== undefined) {
 				const body = wrap(subagentMonitorOutput(record), width);
 				scroll = clampOffset(scroll, body.length);
 				const visible = body.slice(scroll, scroll + READ_WINDOW);
 				const last = Math.min(scroll + READ_WINDOW, body.length);
-				return clampLines([
+				const lines = clampLines([
 					`${deps.fg(color(record.status), glyph(record.status))} ${deps.fg(color(record.status), record.name)}  ${deps.fg("dim", "output")}`,
 					deps.fg("dim", `lines ${body.length === 0 ? 0 : scroll + 1}-${last} / ${body.length}`),
 					...visible,
+					deps.fg("dim", "actions · esc back"),
 					deps.fg("dim", SUBAGENT_MONITOR_READ_HINT),
 				], width);
+				pointerActions.set(lines.length - 2, POINTER_BACK);
+				return lines;
 			}
 			if (items.length === 0) return clampLines([
 				deps.fg("dim", "no subagents this session"),
 				deps.fg("dim", "start background work from /agents"),
 				deps.fg("dim", SUBAGENT_MONITOR_HINT),
 			], width);
+			const listLines = list.render(width);
 			const detail = record === undefined ? [deps.fg("dim", "no agent selected")] : renderSubagentMonitorDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
-			return clampLines([
-				...list.render(width),
+			const actions = actionLines(record, deps);
+			const lines = clampLines([
+				...listLines,
 				deps.fg("dim", rule()(Math.min(Math.max(1, width), SEPARATOR_WIDTH))[0] ?? ""),
 				...detail,
+				...actions.map((action) => deps.fg("dim", action.text)),
 				...(notice === undefined ? [] : [deps.fg("dim", notice)]),
 				deps.fg("dim", SUBAGENT_MONITOR_HINT),
 			], width);
+			const actionRow = listLines.length + 1 + detail.length;
+			for (const [offset, action] of actions.entries()) pointerActions.set(actionRow + offset, action.pointer);
+			return lines;
 		},
 		handleInput(data: string): void {
 			if (readMode) {
@@ -235,12 +283,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 				deps.requestRender();
 				return;
 			}
-			if (data === "x") {
-				const record = selectedRecord();
-				if (record?.status === "running" || record?.status === "needs-approval") deps.cancel(record.id);
-				deps.requestRender();
-				return;
-			}
+			if (data === "x") return stopSelected();
 			if (data === "m") return runAction("merge");
 			if (data === "p") return runAction("prune");
 			if (data === "\r" || data === "\n") return openSelected();
@@ -249,14 +292,14 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		},
 		invalidate(): void { list.invalidate(); },
 		mouseTarget: {
-			hitTest: (row) => readMode ? undefined : itemIndex(row, selected, items.length),
+			hitTest: (row) => pointerActions.get(row) ?? (readMode ? undefined : itemIndex(row, selected, items.length)),
 			scrollBy: (delta) => {
 				if (readMode) scroll += delta;
 				else if (items.length > 0) select(selected + delta);
 				deps.requestRender();
 			},
-			hover: (index) => { if (!readMode) { select(index); deps.requestRender(); } },
-			activate: (index) => { if (!readMode) { select(index); openSelected(); } },
+			hover: (index) => { if (index >= 0 && !readMode) { select(index); deps.requestRender(); } },
+			activate: (index) => { if (index < 0) pointerAction(index); else if (!readMode) { select(index); openSelected(); } },
 		},
 		dispose(): void { if (timer !== undefined) clearInterval(timer); },
 	};
