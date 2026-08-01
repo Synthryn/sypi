@@ -186,6 +186,23 @@ describe("theme gallery", () => {
 				previewFixtures: [],
 			}),
 		).toThrow("invalid theme gallery catalog");
+		const invalidAccessibility = structuredClone(catalog);
+		const firstAccessibilityTheme = invalidAccessibility.themes[0];
+		if (firstAccessibilityTheme === undefined) throw new Error("catalog fixture is empty");
+		firstAccessibilityTheme.accessibility.backgrounds = [];
+		expect(() => parseThemeGalleryCatalog(invalidAccessibility)).toThrow("invalid theme gallery catalog");
+
+		const invalidPair = structuredClone(catalog);
+		const firstPairTheme = invalidPair.themes[0];
+		if (firstPairTheme === undefined) throw new Error("catalog fixture is empty");
+		firstPairTheme.pair = "ember";
+		expect(() => parseThemeGalleryCatalog(invalidPair)).toThrow("invalid theme gallery catalog");
+
+		const mismatchedFixture = structuredClone(catalog);
+		const firstFixture = mismatchedFixture.previewFixtures[0];
+		if (firstFixture === undefined) throw new Error("catalog fixture is empty");
+		firstFixture.theme = "ember-light";
+		expect(() => parseThemeGalleryCatalog(mismatchedFixture)).toThrow("invalid theme gallery catalog");
 	});
 
 	it("searches, previews with keyboard and pointer, then restores exactly once on cancel", () => {

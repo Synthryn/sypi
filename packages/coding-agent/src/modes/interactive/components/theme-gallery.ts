@@ -44,10 +44,10 @@ const ThemeGalleryFamilySchema = Type.Union([
 ]);
 const ThemeGalleryAccessibilitySchema = Type.Object(
 	{
-		backgrounds: Type.Array(Type.String()),
-		contrast: Type.String(),
-		colorVision: Type.String(),
-		nonColorCues: Type.Array(Type.String()),
+		backgrounds: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+		contrast: Type.String({ minLength: 1 }),
+		colorVision: Type.String({ minLength: 1 }),
+		nonColorCues: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
 	},
 	{ additionalProperties: false },
 );
@@ -148,7 +148,21 @@ export function parseThemeGalleryCatalog(value: unknown): ThemeGalleryCatalog {
 	}
 	for (const entry of catalog.themes) {
 		if (!fixtures.has(entry.previewFixture)) throw catalogError();
-		if (entry.pair !== null && !names.has(entry.pair)) throw catalogError();
+		if (entry.pair === null) continue;
+		if (entry.pair === entry.name) throw catalogError();
+		const pair = catalog.themes.find((candidate) => candidate.name === entry.pair);
+		if (
+			pair === undefined ||
+			pair.pair !== entry.name ||
+			pair.family === entry.family ||
+			pair.depth !== entry.depth
+		) {
+			throw catalogError();
+		}
+	}
+	for (const entry of catalog.themes) {
+		const fixture = catalog.previewFixtures.find((candidate) => candidate.id === entry.previewFixture);
+		if (fixture?.theme !== entry.name) throw catalogError();
 	}
 	return catalog;
 }
