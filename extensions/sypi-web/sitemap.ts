@@ -96,6 +96,12 @@ export interface SiteMap {
   source: string;
 }
 
+export function formatSiteMap(map: SiteMap): string {
+  if (map.urls.length === 0) return `no URLs found (sitemap source: ${map.source})`;
+  const list = map.urls.map((url, index) => `${index + 1}. ${url}`).join("\n");
+  return `${map.urls.length} URLs · sitemap: ${map.source}\n${list}`;
+}
+
 export async function mapSite(
   rawUrl: string,
   limit: number,

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { agentDir } from "../../core/paths.ts";
 import type { PageResult } from "./content.ts";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
-import { DDG_ENDPOINT, parseDdgHtml, type SearchItem } from "./search.ts";
+import { crawl4aiSearch } from "./search.ts";
 import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "../../core/ssrf.ts";
 
 // ---------------------------------------------------------------------------
@@ -580,21 +580,4 @@ export async function crawl4aiFetchPage(
   };
 }
 
-/** Crawl4AI-driven SERP: render the DDG HTML endpoint in the browser, parse it. */
-export async function crawl4aiSearch(
-  query: string,
-  limit: number,
-  io: WebIO,
-  crawler: Crawl4aiManager,
-  signal?: AbortSignal,
-): Promise<SearchItem[]> {
-  const target = new URL(`${DDG_ENDPOINT}?q=${encodeURIComponent(query)}`);
-  assertUrlAllowed(target);
-  await assertResolvedAllowed(target, io.resolve);
-  const result = await crawler.crawl(target.toString(), signal);
-  if (!result.ok) {
-    const detail = result.error === "" ? "" : `: ${result.error}`;
-    throw new Error(`crawl4ai search failed${detail}`);
-  }
-  return parseDdgHtml(result.html, limit);
-}
+export { crawl4aiSearch } from "./search.ts";

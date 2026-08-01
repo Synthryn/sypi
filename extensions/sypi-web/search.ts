@@ -13,7 +13,13 @@
  */
 import { baseHeaders } from "./content.ts";
 import { decodeEntities } from "./markdown.ts";
-import { guardedFetch, type WebIO } from "../../core/ssrf.ts";
+import {
+  assertResolvedAllowed,
+  assertUrlAllowed,
+  guardedFetch,
+  type WebIO,
+} from "../../core/ssrf.ts";
+import type { Crawl4aiManager } from "./crawl4ai.ts";
 import { CHALLENGE_MARKERS } from "./tiered.ts";
 
 export interface SearchItem {
@@ -25,6 +31,25 @@ export interface SearchItem {
 export const DDG_ENDPOINT = "https://html.duckduckgo.com/html/";
 export const DDG_LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/";
 export const MOJEEK_ENDPOINT = "https://www.mojeek.com/search";
+
+/** Crawl4AI-driven SERP: render the DDG HTML endpoint in the browser, parse it. */
+export async function crawl4aiSearch(
+  query: string,
+  limit: number,
+  io: WebIO,
+  crawler: Crawl4aiManager,
+  signal?: AbortSignal,
+): Promise<SearchItem[]> {
+  const target = new URL(`${DDG_ENDPOINT}?q=${encodeURIComponent(query)}`);
+  assertUrlAllowed(target);
+  await assertResolvedAllowed(target, io.resolve);
+  const result = await crawler.crawl(target.toString(), signal);
+  if (!result.ok) {
+    const detail = result.error === "" ? "" : `: ${result.error}`;
+    throw new Error(`crawl4ai search failed${detail}`);
+  }
+  return parseDdgHtml(result.html, limit);
+}
 
 /**
  * Markers that mean the endpoint served a block/challenge page instead of a

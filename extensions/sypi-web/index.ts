@@ -28,7 +28,7 @@ import {
   searxngSearch,
   type SearchItem,
 } from "./search.ts";
-import { mapSite, type SiteMap } from "./sitemap.ts";
+import { formatSiteMap, mapSite } from "./sitemap.ts";
 import { defaultIO, type WebIO } from "../../core/ssrf.ts";
 import { tieredFetch } from "./tiered.ts";
 
@@ -422,12 +422,6 @@ async function runResearch(
     }),
   );
   return { text: formatResearch(items, hits), count: hits.length, backend: chain.backend };
-}
-
-function formatSiteMap(map: SiteMap): string {
-  if (map.urls.length === 0) return `no URLs found (sitemap source: ${map.source})`;
-  const list = map.urls.map((url, index) => `${index + 1}. ${url}`).join("\n");
-  return `${map.urls.length} URLs · sitemap: ${map.source}\n${list}`;
 }
 
 /**

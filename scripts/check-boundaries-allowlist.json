@@ -577,7 +577,6 @@
     "extensions/sypi-profile/index.ts": 1696,
     "extensions/sypi-skills/index.ts": 760,
     "extensions/sypi-subagents/index.ts": 1259,
-    "extensions/sypi-verify/index.ts": 776,
-    "extensions/sypi-web/index.ts": 601
+    "extensions/sypi-verify/index.ts": 776
   }
 }
