@@ -38,7 +38,9 @@ describe("sypi-osc", () => {
     const harness = createHarness();
     const writes: string[] = [];
     createOscExtension(harness.pi, {
-      write: (bytes: string): void => writes.push(bytes),
+      write: (bytes: string): void => {
+        writes.push(bytes);
+      },
       caps: { hyperlinks: true, marks: true, progress: false },
       readConfig: (): { hyperlinks: boolean; marks: boolean; progress: boolean } => ({
         hyperlinks: true,

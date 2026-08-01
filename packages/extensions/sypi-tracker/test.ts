@@ -13,6 +13,7 @@ import {
 
 let harness: Harness;
 let previousPath: string | undefined;
+type TrackerSetupOptions = NonNullable<Parameters<typeof setup>[1]>;
 
 beforeEach(() => {
   harness = createHarness();
@@ -25,7 +26,7 @@ afterEach(() => {
   harness.cleanup();
 });
 
-function setupTracker(registration: unknown, exec?: Parameters<typeof setup>[1]["exec"]): void {
+function setupTracker(registration: unknown, exec?: TrackerSetupOptions["exec"]): void {
   const pi = Object.assign({}, harness.pi, {
     readRegistrationScopedSettings: (name: string): unknown =>
       name === "tracker" ? registration : undefined,
