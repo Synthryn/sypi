@@ -42,6 +42,12 @@ export {
 } from "./core/atomic-state.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	nativeSelectionStatuses,
+	setNativeSelectionStatusProvider,
+	type NativeSelectionStatus,
+	type NativeSelectionStatusProvider,
+} from "./core/native-selection-status.ts";
+export {
 	AgentSession,
 	type AgentSessionConfig,
 	type AgentSessionEvent,

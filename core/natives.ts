@@ -15,7 +15,7 @@
  */
 import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
-import { setNativeSelectionStatusProvider } from "../packages/coding-agent/src/core/native-selection-status.ts";
+import { setNativeSelectionStatusProvider } from "@synthryn/sypi-coding-agent";
 import { keyringStore, CredentialStoreUnavailableError } from "./credentials.ts";
 import { openSqlite, sqliteVecLibrary } from "./sqlite.ts";
 /** How a dependency reaches the machine. */
