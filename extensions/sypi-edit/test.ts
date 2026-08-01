@@ -241,6 +241,15 @@ describe("edit transaction", () => {
     expect(snap.mode).toBeUndefined();
   });
 
+  it("refuses an uninspectable target instead of treating it as a new file", () => {
+    const blocker = write("blocker", "not a directory\n");
+    const target = join(blocker, "new.ts");
+
+    expect(() => snapshot(target, root)).toThrowError(
+      expect.objectContaining({ code: "unreadable" }),
+    );
+  });
+
   it("creates a file, reports it, and returns its sha", () => {
     const snap = snapshot("new.ts", root);
     const report = commit([snap], [{ resolved: snap.resolved, next: "hello\n" }], options());
@@ -447,13 +456,15 @@ describe("edit transaction", () => {
     expect(existsSync(join(root, "generated"))).toBe(false);
   });
 
-  it("removes directories created only for a new file when staging later fails", () => {
+  it("does not create directories when a later target cannot be inspected", () => {
     const nested = join(root, "generated", "born.ts");
     const blocker = write("blocker", "not a directory\n");
-    const snaps = [snapshot(nested, root), snapshot(join(blocker, "later.ts"), root)];
-    const changes: Change[] = snaps.map((snap) => ({ resolved: snap.resolved, next: "new\n" }));
+    const first = snapshot(nested, root);
 
-    expect(() => commit(snaps, changes, options())).toThrowError(/could not prepare/);
+    expect(() => snapshot(join(blocker, "later.ts"), root)).toThrowError(
+      expect.objectContaining({ code: "unreadable" }),
+    );
+    expect(existsSync(first.resolved)).toBe(false);
     expect(existsSync(nested)).toBe(false);
     expect(existsSync(join(root, "generated"))).toBe(false);
   });

@@ -167,7 +167,15 @@ export function snapshot(requested: string, cwd: string): Snapshot {
   let link;
   try {
     link = lstatSync(abs);
-  } catch {
+  } catch (error) {
+    const code = errno(error);
+    if (code !== "ENOENT") {
+      throw new EditTransactionError(
+        "unreadable",
+        `edit ${requested}: cannot inspect the file (${code || "unknown"})`,
+        "check permissions and the path",
+      );
+    }
     return {
       requested,
       resolved: abs,
