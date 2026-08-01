@@ -1,21 +1,16 @@
 /**
  * sypi-statusline/usage — the usage vocabulary shared by the HUD footer and the
- * `/usage` board. Accounting belongs to core's ledger; this only turns a
- * snapshot into something a surface can draw. Every time-dependent judgement
+ * `/usage` board. Accounting belongs to package runtime; this only turns a
+ * host snapshot into something HUD can draw. Every time-dependent judgement
  * (countdown, expiry, staleness) is left to render, so a footer that has not
  * rebuilt ages honestly instead of freezing a number that stopped being true.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
-import {
-  DEFAULT_LEDGER_CONFIG,
-  ledgerProviders,
-  ledgerSnapshot,
-  readLedger,
-  readLedgerConfig,
-  type LedgerConfig,
-  type LedgerSnapshot,
-} from "../../core/usage-ledger.ts";
-import { getUsage } from "../../core/usage.ts";
+import type {
+  ThemeColor,
+  UsageSurface,
+  UsageSurfaceRow,
+  UsageThresholds,
+} from "@synthryn/sypi-coding-agent";
 
 /**
  * Per-segment warn/critical thresholds (percent). A value ≥ `critical` colors a
@@ -27,8 +22,8 @@ export interface Thresholds {
   critical: number;
 }
 
-/** The statusline's own historical split, kept as the fallback when neither the
- *  `statusline` block nor the ledger's config states one. */
+/** Statusline historical split, fallback when neither `statusline` block nor
+ *  package snapshot states one. */
 export const DEFAULT_USAGE_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
 
 /** Theme token for a percentage against tunable warn/critical thresholds. */
@@ -44,11 +39,11 @@ export interface UsageProvider {
   icon: string;
 }
 
-/** Ledger window names → the short labels a surface draws, in display order. */
+/** Snapshot window names → short labels a surface draws, in display order. */
 const WINDOW_LABELS: Record<string, string> = { fiveHour: "5h", sevenDay: "7d" };
 const WINDOW_ORDER = Object.keys(WINDOW_LABELS);
 
-/** Short label for a ledger window; an unknown window keeps its own name, so a
+/** Short label for a snapshot window; an unknown window keeps its own name, so a
  *  provider that starts reporting a new window needs no code change here. */
 export function windowLabel(name: string): string {
   return WINDOW_LABELS[name] ?? name;
@@ -63,14 +58,14 @@ function windowRank(name: string): number {
 // ── reading one provider ────────────────────────────────────────────────────
 
 export interface UsageWindowCell {
-  /** Short display label (`5h`, `7d`, or the ledger's own window name). */
+  /** Short display label (`5h`, `7d`, or snapshot's own window name). */
   label: string;
   utilization: number;
   /** Epoch ms the window resets; absent when the provider reports none. */
   resetsAt?: number;
 }
 
-/** One provider's ledger reading, carried on HUD state between rebuilds. */
+/** One provider's snapshot reading, carried on HUD state between rebuilds. */
 export interface UsageReading {
   label: string;
   icon?: string;
@@ -81,7 +76,7 @@ export interface UsageReading {
    * under-state age, so {@link readingStale} never trusts it alone.
    */
   observedAt: number;
-  /** The ledger already judged this reading stale when the state was built. */
+  /** Package runtime already judged reading stale when state was built. */
   wasStale: boolean;
   /** Epoch ms the provider told us to back off until (live blocks only). */
   blockedUntil?: number;
@@ -89,7 +84,7 @@ export interface UsageReading {
 
 /**
  * Whether a reading is stale NOW rather than merely when state was last built.
- * The ledger's verdict is OR'd in and never overridden, so a record left over
+ * Package verdict is OR'd in and never overridden, so a record left over
  * from an earlier session reads as stale even though `observedAt` is a guess.
  */
 export function readingStale(reading: UsageReading, now: number, freshnessMs: number): boolean {
@@ -147,85 +142,25 @@ export function usagePeak(
   return peak;
 }
 
-// ── reading the ledger ──────────────────────────────────────────────────────
-
-/** One provider's snapshot plus what a surface needs to label and age it. */
-export interface UsageSurfaceRow {
-  id: string;
-  label: string;
-  icon: string;
-  snapshot: LedgerSnapshot;
-  observedAt: number;
-}
-
-export interface UsageSurface {
-  rows: UsageSurfaceRow[];
-  config: LedgerConfig;
-}
-
-/** Adapt package-owned snapshots to the statusline's existing board model. */
-/** Roster order first, then any provider only the ledger has heard of. */
-function surfaceProviders(
-  providers: readonly UsageProvider[],
-  ledgerIds: string[],
-): UsageProvider[] {
-  const known = new Set(providers.map((provider) => provider.id));
-  const extra = ledgerIds.filter((id) => !known.has(id)).map((id) => ({ id, label: id, icon: "" }));
-  return [...providers, ...extra];
-}
-
-/**
- * Fetch every roster provider live — which folds the result into the ledger —
- * then read the ledger back once. The ledger is what the surfaces draw, so a
- * provider whose fetch just failed still shows its last durable reading rather
- * than vanishing, and one disk read serves every provider.
- */
-export async function readUsageSurface(
-  providers: readonly UsageProvider[],
-  cwd: string | undefined,
-  now: number,
-  projectTrusted = false,
-): Promise<UsageSurface> {
-  const fetchedAt = new Map<string, number>();
-  for (const provider of providers) {
-    const live = await getUsage(provider.id);
-    if (live !== undefined) fetchedAt.set(provider.id, live.fetchedAt);
-  }
-  const config = readLedgerConfig(cwd, projectTrusted);
-  const ledger = readLedger();
-  const rows = surfaceProviders(providers, ledgerProviders(ledger)).map((provider) => ({
-    id: provider.id,
-    label: provider.label,
-    icon: provider.icon,
-    snapshot: ledgerSnapshot(provider.id, now, { config, ledger }),
-    observedAt: fetchedAt.get(provider.id) ?? now,
-  }));
-  return { rows, config };
-}
-
 /** Turn one snapshot row into a footer reading, or undefined when the provider
  *  has nothing to say — no windows recorded and no live block. */
 export function usageReading(row: UsageSurfaceRow): UsageReading | undefined {
-  const { snapshot } = row;
-  if (snapshot.windows.length === 0 && !snapshot.blocked) return undefined;
-  const windows = snapshot.windows
-    .toSorted(
-      (a, b) => windowRank(a.window) - windowRank(b.window) || a.window.localeCompare(b.window),
-    )
+  const windows = row.items
+    .flatMap((item) => (item.kind === "window" ? [item] : []))
+    .toSorted((a, b) => windowRank(a.name) - windowRank(b.name) || a.name.localeCompare(b.name))
     .map((window) => ({
-      label: windowLabel(window.window),
+      label: windowLabel(window.name),
       utilization: window.utilization,
       ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
     }));
+  if (windows.length === 0 && row.blockedUntil === undefined) return undefined;
   return {
     label: row.label,
     windows,
     observedAt: row.observedAt,
-    wasStale: snapshot.windows.some((window) => window.stale),
+    wasStale: row.items.some((item) => item.stale),
     ...(row.icon !== "" ? { icon: row.icon } : {}),
-    ...(snapshot.blocked && snapshot.blockedUntil !== undefined
-      ? { blockedUntil: snapshot.blockedUntil }
-      : {}),
+    ...(row.blockedUntil !== undefined ? { blockedUntil: row.blockedUntil } : {}),
   };
 }
 
@@ -236,11 +171,11 @@ export function footerReadings(surface: UsageSurface): UsageReading[] {
   });
 }
 
-/** Level thresholds for the surfaces: an explicit `statusline` override wins,
- *  otherwise the ledger's own config owns them — never two competing sources. */
-export function resolveThresholds(config: LedgerConfig, override?: Thresholds): Thresholds {
+/** Level thresholds for surfaces: explicit `statusline` override wins,
+ *  otherwise package snapshot owns them — never two competing sources. */
+export function resolveThresholds(config: UsageThresholds, override?: Thresholds): Thresholds {
   return override ?? { warn: config.warn, critical: config.critical };
 }
 
 /** Freshness budget behind every `stale` verdict a surface renders. */
-export const DEFAULT_USAGE_FRESHNESS_MS = DEFAULT_LEDGER_CONFIG.freshnessMs;
+export const DEFAULT_USAGE_FRESHNESS_MS = 600_000;

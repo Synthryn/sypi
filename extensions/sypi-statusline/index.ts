@@ -1,5 +1,9 @@
 import { performance } from "node:perf_hooks";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import {
+  usageSurfaceFromSnapshot,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent";
 import { activeProfile, readExtConfig, resolveProfile } from "../../core/profile.ts";
 import {
   activityMessage,
@@ -42,11 +46,9 @@ import {
   usageFields,
   WORKING_FRAME_TOKENS,
   type StatuslineSettings,
-  PROVIDERS,
 } from "./statusline-state.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
-import { readUsageSurface } from "./usage.ts";
 import { registerUsageCommand } from "./usage-command.ts";
 
 export const statuslineCore = {
@@ -305,7 +307,7 @@ export default function (pi: ExtensionAPI): void {
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
-    const surface = await readUsageSurface(PROVIDERS, ctx.cwd, now, ctx.isProjectTrusted());
+    const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot({ refresh: true }));
     if (state === undefined || generation !== sessionGeneration) return;
     state = {
       ...state,

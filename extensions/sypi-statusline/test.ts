@@ -7,17 +7,14 @@ import {
   type ExtensionContext,
   type ExtensionUIContext,
   type Theme,
+  type UsageSnapshot,
+  type UsageSnapshotOptions,
 } from "@synthryn/sypi-coding-agent";
 import { boardWithSeparator, resetOpenBoards } from "../../core/tui/board.ts";
 import { cacheHitPercent, type SessionTotals } from "@synthryn/sypi-coding-agent";
 import { clampLines, visibleWidth } from "../../core/width.ts";
 import { contextFillLevel, contextFillPercent } from "../../core/context-fill.ts";
 import { declaredActivities, liveActivities } from "../../core/tui/activity.ts";
-import {
-  DEFAULT_LEDGER_CONFIG,
-  recordWindows,
-  type LedgerSnapshot,
-} from "../../core/usage-ledger.ts";
 import { profilePath, resetExtConfigWarnings, writeState } from "../../core/profile.ts";
 import {
   gateTps,
@@ -77,7 +74,6 @@ import {
   readingStale,
   usageReading,
   type UsageReading,
-  type UsageSurfaceRow,
 } from "./usage.ts";
 import type { UsageSurface as CoreUsageSurface } from "@synthryn/sypi-coding-agent";
 import {
@@ -156,7 +152,42 @@ const markerStyle: HudStyle = { fg: (color, t) => `«${color}:${t}»` };
 const plainFg: Fg = (_color, t) => t;
 const markerFg: Fg = (color, t) => `«${color}:${t}»`;
 
-function surfaceOf(rows: UsageSurfaceRow[]): CoreUsageSurface {
+interface LegacySnapshot {
+  provider: string;
+  limits: Array<{
+    provider?: string;
+    scope: string;
+    stale: boolean;
+    expired: boolean;
+    limit?: number;
+    remaining?: number;
+    remainingFraction?: number;
+    status?: string;
+    resetsAt?: number;
+  }>;
+  blocked: boolean;
+  blockedUntil?: number;
+  windows: Array<{
+    provider: string;
+    window: string;
+    utilization: number;
+    peakUtilization: number;
+    rollovers: number;
+    stale: boolean;
+    expired: boolean;
+    resetsAt?: number;
+  }>;
+}
+
+interface LegacyUsageSurfaceRow {
+  id: string;
+  label: string;
+  icon: string;
+  observedAt: number;
+  snapshot: LegacySnapshot;
+}
+
+function surfaceOf(rows: LegacyUsageSurfaceRow[]): CoreUsageSurface {
   return {
     rows: rows.map((row) => ({
       id: row.id,
@@ -192,8 +223,8 @@ function surfaceOf(rows: UsageSurfaceRow[]): CoreUsageSurface {
         ? { blockedUntil: row.snapshot.blockedUntil }
         : {}),
     })),
-    thresholds: { warn: DEFAULT_LEDGER_CONFIG.warn, critical: DEFAULT_LEDGER_CONFIG.critical },
-    freshnessMs: DEFAULT_LEDGER_CONFIG.freshnessMs,
+    thresholds: { warn: 75, critical: 90 },
+    freshnessMs: 600_000,
   };
 }
 
@@ -1086,6 +1117,10 @@ interface World {
   customQueue: unknown[];
   /** Every board component `ctx.ui.custom` was handed. */
   boards: Array<{ render: (width: number) => string[]; handleInput?: (data: string) => void }>;
+  /** Package-owned usage snapshot returned to statusline surfaces. */
+  usageSnapshot: UsageSnapshot;
+  /** Options statusline passes to package snapshot reader. */
+  usageReads: Array<UsageSnapshotOptions | undefined>;
 }
 
 interface RegisteredCommand {
@@ -1111,6 +1146,30 @@ function makeWorld(options?: {
   const commands = new Map<string, RegisteredCommand>();
   const customQueue: unknown[] = [];
   const boards: World["boards"] = [];
+  const usageReads: Array<UsageSnapshotOptions | undefined> = [];
+  const usageSnapshot: UsageSnapshot = {
+    providers: [
+      {
+        id: "anthropic",
+        label: "Claude",
+        observedAt: Date.now(),
+        items: [
+          {
+            kind: "window",
+            name: "fiveHour",
+            utilization: 42,
+            peakUtilization: 42,
+            rollovers: 0,
+            stale: false,
+            expired: false,
+          },
+        ],
+      },
+    ],
+    warnAt: 75,
+    criticalAt: 90,
+    freshnessMs: 600_000,
+  };
   let footerComponent: ReturnType<FooterFactory> | undefined;
   let headerComponent: { render: (width: number) => string[] } | undefined;
   let renderCount = 0;
@@ -1126,6 +1185,8 @@ function makeWorld(options?: {
     commands,
     customQueue,
     boards,
+    usageSnapshot,
+    usageReads,
     entries: [],
     footer: () => footerComponent,
     header: () => headerComponent,
@@ -1262,29 +1323,10 @@ function makeWorld(options?: {
         boards.push(boardOptions.factory(fakeTui, fakeTheme, undefined, () => {}));
         return { route: "overlay", value: undefined };
       },
-      readUsageSnapshot: async () => ({
-        providers: [
-          {
-            id: "anthropic",
-            label: "Claude",
-            observedAt: Date.now(),
-            items: [
-              {
-                kind: "window" as const,
-                name: "fiveHour",
-                utilization: 42,
-                peakUtilization: 42,
-                rollovers: 0,
-                stale: false,
-                expired: false,
-              },
-            ],
-          },
-        ],
-        warnAt: 75,
-        criticalAt: 90,
-        freshnessMs: 600_000,
-      }),
+      readUsageSnapshot: async (readOptions?: UsageSnapshotOptions) => {
+        usageReads.push(readOptions);
+        return world.usageSnapshot;
+      },
     },
   } as unknown as ExtensionContext;
 
@@ -1397,11 +1439,6 @@ describe("sypi-statusline extension wiring", () => {
   it("registers /usage: bare opens a board, an argument takes the one-line fast path", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
-    recordWindows(
-      "anthropic",
-      { fiveHour: { utilization: 42, resetsAt: Date.now() + 7_200_000 } },
-      Date.now(),
-    );
 
     const usage = world.commands.get("usage");
     expect(usage).toBeDefined();
@@ -1431,22 +1468,42 @@ describe("sypi-statusline extension wiring", () => {
     expect(world.boards).toHaveLength(0);
   });
 
-  it("the footer carries the ledger's reading, and reads a blocked provider loudly", async () => {
+  it("the footer carries package snapshot reading", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     activateStatuslineProfile({ usageLimit: true });
-    recordWindows(
-      "anthropic",
-      { fiveHour: { utilization: 88, resetsAt: Date.now() + 3_600_000 } },
-      Date.now(),
-    );
+    world.usageSnapshot = {
+      providers: [
+        {
+          id: "anthropic",
+          label: "Claude",
+          observedAt: Date.now(),
+          items: [
+            {
+              kind: "window",
+              name: "fiveHour",
+              utilization: 88,
+              peakUtilization: 88,
+              rollovers: 0,
+              stale: false,
+              expired: false,
+              resetsAt: Date.now() + 3_600_000,
+            },
+          ],
+        },
+      ],
+      warnAt: 75,
+      criticalAt: 90,
+      freshnessMs: 600_000,
+    };
     await world.emit("session_start", { type: "session_start", reason: "startup" });
     await world.emit("turn_end", { type: "turn_end" });
 
+    expect(world.usageReads).toContainEqual({ refresh: true });
     const lines = world.footer()?.render(400) ?? [];
     expect(lines[1]).toContain("5h");
     expect(lines[1]).toContain("88%");
-    // the peak pill grades against the ledger's own thresholds (75/90 by default)
+    // peak pill grades against package snapshot thresholds (75/90)
     expect(lines[0]).toContain(`«warning:${ICONS.gauge} 88%»`);
   });
 
@@ -2134,8 +2191,8 @@ describe("usage board", () => {
       stale?: boolean;
       expired?: boolean;
     }>,
-    extra: Partial<LedgerSnapshot> = {},
-  ): LedgerSnapshot {
+    extra: Partial<LegacySnapshot> = {},
+  ): LegacySnapshot {
     return {
       provider,
       limits: [],
@@ -2156,8 +2213,8 @@ describe("usage board", () => {
   }
 
   function row(
-    overrides: Partial<UsageSurfaceRow> & { snapshot: LedgerSnapshot },
-  ): UsageSurfaceRow {
+    overrides: Partial<LegacyUsageSurfaceRow> & { snapshot: LegacySnapshot },
+  ): LegacyUsageSurfaceRow {
     return {
       id: "anthropic",
       label: "Claude",
@@ -2236,19 +2293,24 @@ describe("usage board", () => {
   });
 
   it("turns a snapshot row into a footer reading, ordering 5h before 7d", () => {
-    const built = usageReading(
+    const source = surfaceOf([
       row({
         snapshot: snapshot("anthropic", [
           { window: "sevenDay", utilization: 18 },
           { window: "fiveHour", utilization: 42, resetsAt: NOW + 2 * HOUR, stale: true },
         ]),
       }),
-    );
+    ]);
+    const sourceRow = source.rows.at(0);
+    if (sourceRow === undefined) throw new Error("expected usage source row");
+    const built = usageReading(sourceRow);
     expect(built?.windows.map((cell) => cell.label)).toEqual(["5h", "7d"]);
     expect(built?.wasStale).toBe(true);
     expect(built?.observedAt).toBe(NOW);
     // a provider with nothing recorded and no live block has nothing to say
-    expect(usageReading(row({ snapshot: snapshot("anthropic", []) }))).toBeUndefined();
+    const emptyRow = surfaceOf([row({ snapshot: snapshot("anthropic", []) })]).rows.at(0);
+    if (emptyRow === undefined) throw new Error("expected empty usage source row");
+    expect(usageReading(emptyRow)).toBeUndefined();
   });
 
   it("draws a row per window and expands the focused one with what a sample cannot say", () => {

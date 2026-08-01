@@ -1,6 +1,12 @@
 import { homedir } from "node:os";
 import { basename, sep } from "node:path";
-import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@synthryn/sypi-coding-agent";
+import {
+  usageSurfaceFromSnapshot,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ThemeColor,
+  type UsageSurface,
+} from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   activityMessage,
@@ -19,11 +25,9 @@ import {
 import {
   DEFAULT_USAGE_THRESHOLDS,
   footerReadings,
-  readUsageSurface,
   resolveThresholds,
   type Thresholds,
   type UsageProvider,
-  type UsageSurface,
 } from "./usage.ts";
 
 export const PROVIDERS: UsageProvider[] = [
@@ -257,10 +261,10 @@ export function usageFields(
   return {
     usage: footerReadings(surface),
     usageThresholds: resolveThresholds(
-      surface.config,
+      surface.thresholds,
       settings.usageThresholdsSet ? settings.usageThresholds : undefined,
     ),
-    usageFreshnessMs: surface.config.freshnessMs,
+    usageFreshnessMs: surface.freshnessMs,
     ...(settings.usageLimit ? { usageLimit: true } : {}),
   };
 }
@@ -275,7 +279,7 @@ export async function buildState(
 
   const surface = defer
     ? undefined
-    : await readUsageSurface(PROVIDERS, ctx.cwd, live.now, ctx.isProjectTrusted());
+    : usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot({ refresh: true }));
 
   const git = defer ? {} : await gitStatus(pi, ctx.cwd, live.now);
   const diff = defer ? undefined : await gitDiffStat(pi, ctx.cwd, live.now);
