@@ -285,6 +285,39 @@ describe("responsive TUI real artifact parity", () => {
 		}
 	});
 
+	it("keeps palette, picker, abort, and buffered Escape isolated at 20 columns", async () => {
+		const viewport = { columns: 20, rows: 8 } as const;
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			const requestCount = mock.requests.length;
+			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
+				await waitForText(terminal, "input active", `${artifact.kind} cancellation composer`);
+				terminal.type("/");
+				await waitForText(terminal, "settings", `${artifact.kind} palette open`);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} palette cancel`);
+
+				terminal.type("/");
+				await waitForText(terminal, "settings", `${artifact.kind} picker palette`);
+				const settings = renderedCell(terminal, "settings");
+				terminal.mouse(settings.column, settings.row);
+				await waitForText(terminal, "auto-compact", `${artifact.kind} picker open`);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} picker cancel`);
+
+				terminal.run("abort proof");
+				await waitForText(terminal, "working", `${artifact.kind} live operation`);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} live abort`);
+
+				terminal.press("escape");
+				terminal.press("escape");
+				await waitForText(terminal, "no entries in session", `${artifact.kind} buffered double escape`);
+				assertViewport(terminal, viewport.columns);
+			});
+			expect(mock.requests.length).toBeGreaterThan(requestCount);
+		}
+	});
+
 	it.each(VIEWPORTS)("renders streamed transcript and active footer in real artifacts at $columns columns", async (viewport) => {
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			const requestCount = mock.requests.length;
