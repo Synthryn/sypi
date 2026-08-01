@@ -131,10 +131,12 @@ describe("ContextAppendBudget", () => {
 			worstCaseTokens: 40,
 		};
 
-		expect(await budget.reserveAll([low, high])).toEqual([
+		const offered = [low, high];
+		expect(await budget.reserveAll(offered)).toEqual([
 			{ reserved: false, reason: "context append budget has 50 tokens available, 60 required" },
 			{ reserved: true },
 		]);
+		expect(offered.map((append) => append.id)).toEqual(["memory:low", "memory:high"]);
 		await budget.commit(high);
 		expect(budget.committedTokens()).toBe(40);
 	});

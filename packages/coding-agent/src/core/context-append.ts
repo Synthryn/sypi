@@ -96,7 +96,7 @@ export class ContextAppendBudget implements ContextAppendAdmission {
 		let available = this.capacity - this.committedTokens() - this.reservedTokens();
 		const decisions = new Map<string, ContextAppendReserveResult>();
 		const required = candidates.filter((candidate) => candidate.required);
-		const optional = candidates.filter((candidate) => !candidate.required).toSorted(compareCandidateValue);
+		const optional = [...candidates.filter((candidate) => !candidate.required)].sort(compareCandidateValue);
 		for (const candidate of [...required, ...optional]) {
 			const existing = this.committed.get(candidate.id);
 			const replacedTokens = existing?.worstCaseTokens ?? 0;
