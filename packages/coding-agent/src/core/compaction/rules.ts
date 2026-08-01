@@ -11,7 +11,7 @@
  * on/off switch come from the active profile. Every failure path falls back to
  * the host's reserve rule, so a malformed file never relaxes the cut.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProfileBlock } from "../profile.ts";
 
@@ -43,6 +43,28 @@ export interface CompactionRulesFile {
 
 /** The safe default: no rules, so every model falls back to the profile fraction. */
 export const EMPTY_RULES: CompactionRulesFile = { rules: [] };
+
+/** Seed the editable rule file once without replacing a user-authored file. */
+export function seedCompactionRules(agentDir: string): boolean {
+	try {
+		writeFileSync(join(agentDir, RULES_FILE), `${JSON.stringify(EMPTY_RULES, null, 2)}\n`, {
+			encoding: "utf8",
+			flag: "wx",
+			mode: 0o600,
+		});
+		return true;
+	} catch (error) {
+		if (
+			typeof error === "object" &&
+			error !== null &&
+			"code" in error &&
+			error.code === "EEXIST"
+		) {
+			return false;
+		}
+		throw error;
+	}
+}
 
 /** Whether a string compiles as a regex, so neither validation nor matching throws. */
 function isValidRegex(pattern: string): boolean {

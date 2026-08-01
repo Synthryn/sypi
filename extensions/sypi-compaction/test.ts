@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { stateDir, sypiHome } from "../../core/paths.ts";
+import { sypiHome } from "../../core/paths.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { NUDGE_TYPE, SEGMENTS_TYPE } from "./index.ts";
@@ -61,13 +61,6 @@ describe("sypi-compaction", () => {
   beforeEach(async () => {
     h = createHarness();
     await h.load(extension);
-  });
-
-  it("seeds an empty rules file on session start", async () => {
-    await h.emit("session_start", { type: "session_start", reason: "startup" });
-    const path = join(stateDir("."), "compaction.json");
-    expect(existsSync(path)).toBe(true);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ rules: [] });
   });
 
   it("never triggers a compaction of its own from the context hook", async () => {

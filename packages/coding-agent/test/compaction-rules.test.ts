@@ -6,11 +6,13 @@ import {
 	type CompactionRule,
 	compareVersions,
 	DEFAULT_CUT_FRACTION,
+	EMPTY_RULES,
 	parseModelVersion,
 	readCompactionCut,
 	readCompactionRules,
 	resolveCompactionRule,
 	ruleCutTokens,
+	seedCompactionRules,
 	validateRulesFile,
 	versionInBounds,
 } from "../src/core/compaction/rules.ts";
@@ -90,6 +92,14 @@ describe("cut points", () => {
 });
 
 describe("rules file", () => {
+	it("seeds once without replacing an existing rule file", () => {
+		expect(seedCompactionRules(agentDir)).toBe(true);
+		expect(readCompactionRules(agentDir)).toEqual({ file: EMPTY_RULES, invalid: false });
+		writeRules(JSON.stringify({ rules: [{ model: "kept", fraction: 0.7 }] }));
+		expect(seedCompactionRules(agentDir)).toBe(false);
+		expect(readCompactionRules(agentDir).file.rules).toEqual([{ model: "kept", fraction: 0.7 }]);
+	});
+
 	it("accepts a well-formed file and rejects every malformed shape", () => {
 		expect(validateRulesFile({ rules: [{ model: "x", fraction: 0.9 }] })).toBeDefined();
 		expect(validateRulesFile({ rules: "nope" })).toBeUndefined();

@@ -8,19 +8,15 @@
  * Deciding *when* to compact is the host's; this extension only seeds and
  * diagnoses the per-model rule file the host reads.
  */
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
-  EMPTY_RULES,
   type ExtensionAPI,
   type ExtensionContext,
   contextFillPercent,
   readCompactionCut,
-  readCompactionRules,
 } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
 import { resolveProfile } from "../../core/profile.ts";
-import { agentDir, stateDir } from "../../core/paths.ts";
+import { agentDir } from "../../core/paths.ts";
 import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
 import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {
@@ -51,17 +47,6 @@ const NUDGE_TEXT =
 
 /** The session-entry customType of the post-compaction segment pointer block. */
 export const SEGMENTS_TYPE = "sypi.compaction.segments";
-
-/** Where the per-model rule engine reads its config: `sypi/compaction.json`. */
-function rulesFilePath(): string {
-  return join(stateDir("."), "compaction.json");
-}
-
-/** Seed an empty `compaction.json` (write-if-absent; a hand-edit is never clobbered). */
-function seedRulesFile(): void {
-  const path = rulesFilePath();
-  if (!existsSync(path)) writeFileSync(path, `${JSON.stringify(EMPTY_RULES, null, 2)}\n`);
-}
 
 const COMPACT_TOOL_PARAMS = Type.Object({
   op: Type.Union([Type.Literal("now"), Type.Literal("request_condensation")], {
@@ -104,16 +89,6 @@ export default function (pi: ExtensionAPI): void {
   let nudged = false;
   /** Segment paths written for the compaction currently in flight. */
   let pendingSegments: string[] = [];
-
-  pi.on("session_start", (_event, ctx) => {
-    seedRulesFile();
-    if (readCompactionRules(agentDir()).invalid) {
-      ctx.ui.notify(
-        "sypi-compaction: compaction.json is malformed — using no per-model rules",
-        "warning",
-      );
-    }
-  });
 
   pi.registerTool({
     ...toolCardRenderers("compact", genericToolCard()),

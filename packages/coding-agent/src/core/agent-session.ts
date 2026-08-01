@@ -85,9 +85,11 @@ import {
   estimateContextTokens,
   estimateTokens,
   generateBranchSummary,
-  prepareCompaction,
-  readCompactionCut,
-  shouldCompact,
+	prepareCompaction,
+	readCompactionCut,
+	readCompactionRules,
+	seedCompactionRules,
+	shouldCompact,
 } from "./compaction/index.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import { exportSessionToHtml, type ToolHtmlRenderer } from "./export-html/index.ts";
@@ -2821,6 +2823,7 @@ export class AgentSession {
     }
 
     this._applyExtensionBindings(this._extensionRunner);
+    this._initializeCompactionRules();
     // Before the handlers run, so a session never inherits the previous one's recorded
     // rejections or a bypass someone left on.
     this._extensionRunner.resetAuthoritySession();
@@ -2832,6 +2835,16 @@ export class AgentSession {
       this._sessionStartEvent.reason === "reload" ? "reload" : "startup",
     );
   }
+
+	private _initializeCompactionRules(): void {
+		seedCompactionRules(this._agentDir);
+		if (readCompactionRules(this._agentDir).invalid) {
+			this._extensionUIContext?.notify(
+				"sypi-compaction: compaction.json is malformed — using no per-model rules",
+				"warning",
+			);
+		}
+	}
 
   private async _runSessionDigest(): Promise<void> {
     const context = this._extensionRunner.createContext();
