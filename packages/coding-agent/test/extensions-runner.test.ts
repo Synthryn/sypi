@@ -997,6 +997,14 @@ describe("ExtensionRunner", () => {
 			const hostResult = {
 				status: "ok",
 				text: "safe",
+				receipt: {
+					prefix: { algorithm: "sha256", digest: "a".repeat(64) },
+					sideRequestId: "b".repeat(32),
+					state: "hit",
+					cacheRead: 100,
+					cacheWrite: 0,
+					uncachedInput: 1,
+				},
 				provider: "host-provider",
 				credential: "host-secret",
 			} as unknown as CheapQueryResult;
@@ -1016,11 +1024,26 @@ describe("ExtensionRunner", () => {
 			expect(hostRequest).not.toHaveProperty("maxTokens");
 			expect(hostRequest).not.toHaveProperty("apiKey");
 			expect(hostRequest).not.toHaveProperty("baseUrl");
-			expect(result).toEqual({ status: "ok", text: "safe" });
+			expect(result).toEqual({
+				status: "ok",
+				text: "safe",
+				receipt: {
+					prefix: { algorithm: "sha256", digest: "a".repeat(64) },
+					sideRequestId: "b".repeat(32),
+					state: "hit",
+					cacheRead: 100,
+					cacheWrite: 0,
+					uncachedInput: 1,
+				},
+			});
 			expect(result).not.toHaveProperty("provider");
 			expect(result).not.toHaveProperty("credential");
 			expect(Object.isFrozen(hostRequest)).toBe(true);
 			expect(Object.isFrozen(result)).toBe(true);
+			if (result.status === "ok") {
+				expect(Object.isFrozen(result.receipt)).toBe(true);
+				expect(Object.isFrozen(result.receipt.prefix)).toBe(true);
+			}
 		});
 
 		it("keeps provider auth credential-free across the extension boundary", async () => {

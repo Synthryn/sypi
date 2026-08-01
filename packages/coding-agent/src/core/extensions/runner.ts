@@ -312,8 +312,32 @@ function projectCheapQueryRequest(request: CheapQueryRequest): CheapQueryRequest
 }
 
 function projectCheapQueryResult(result: CheapQueryResult): CheapQueryResult {
-	if (result.status === "ok" && typeof result.text === "string") {
-		return Object.freeze({ status: "ok", text: result.text });
+	const receipt = result.status === "ok" ? result.receipt : undefined;
+	if (
+		result.status === "ok" &&
+		typeof result.text === "string" &&
+		receipt !== undefined &&
+		receipt.prefix.algorithm === "sha256" &&
+		/^[a-f0-9]{64}$/u.test(receipt.prefix.digest) &&
+		/^[a-f0-9]{32}$/u.test(receipt.sideRequestId) &&
+		["hit", "partial", "miss", "uncached"].includes(receipt.state) &&
+		[receipt.cacheRead, receipt.cacheWrite, receipt.uncachedInput].every(
+			(value) => Number.isFinite(value) && value >= 0,
+		)
+	) {
+		const prefix = Object.freeze({
+			algorithm: "sha256" as const,
+			digest: receipt.prefix.digest,
+		});
+		const projectedReceipt = Object.freeze({
+			prefix,
+			sideRequestId: receipt.sideRequestId,
+			state: receipt.state,
+			cacheRead: receipt.cacheRead,
+			cacheWrite: receipt.cacheWrite,
+			uncachedInput: receipt.uncachedInput,
+		});
+		return Object.freeze({ status: "ok", text: result.text, receipt: projectedReceipt });
 	}
 	const reason = result.status === "unavailable" ? result.reason : "failed";
 	if (["disabled", "provider", "budget", "cancelled", "failed"].includes(reason)) {

@@ -26,12 +26,16 @@ import type {
 } from "@synthryn/sypi-agent-core";
 import { contentText } from "@synthryn/sypi-ai";
 import type {
+	Api,
   AssistantMessage,
   AuthResult,
+	CacheRetention,
+	Context,
   ImageContent,
   Model,
   ProviderHeaders,
   TextContent,
+	Transport,
   Usage,
 } from "@synthryn/sypi-ai/compat";
 import {
@@ -53,6 +57,10 @@ import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
 import { createCheapQueryHost } from "./cheap-query.ts";
+import {
+	createLiveSideRequestPrefix,
+	type LiveSideRequestPrefix,
+} from "./side-request.ts";
 import { runSessionDigest } from "./digest.ts";
 import { EffortPreferences } from "./effort.ts";
 import {
@@ -488,6 +496,7 @@ export class AgentSession {
   private _toolResultReadCache = new ToolResultReadCache();
   private readonly _toolResultRedactor: ToolResultRedactor;
   private readonly _cheapQueryHost: CheapQueryHost;
+	private _liveSideRequestPrefix: LiveSideRequestPrefix | undefined;
   private _contextRuntimeSnapshot: ContextRuntimeSnapshot | undefined;
 
   // Tool registry for extension getTools/setTools
@@ -533,9 +542,9 @@ export class AgentSession {
     this._toolResultRedactor = new ToolResultRedactor(this._agentDir);
     this._cheapQueryHost = createCheapQueryHost({
       enabled: () => process.env["SYPI_OFFLINE"] === undefined,
-      getAvailableModels: () => this._modelRuntime.getAvailable(),
-      complete: (model, context, options) =>
-        this._modelRuntime.completeSimple(model, context, options),
+		getLivePrefix: () => this._liveSideRequestPrefix,
+		complete: (prefix, context, options) =>
+			this._modelRuntime.completeSimple(prefix.model, context, options),
       getSignal: () => this.agent.signal,
       getSessionEntries: () => this.sessionManager.getEntries(),
       isUsingOAuth: (provider) => this._modelRuntime.isUsingOAuth(provider),
@@ -604,6 +613,23 @@ export class AgentSession {
 	/** Final provider-bound context for the current request, if context assembly ran. */
 	getContextRuntimeSnapshot(): ContextRuntimeSnapshot | undefined {
 		return this._contextRuntimeSnapshot;
+	}
+
+	/** Capture exact provider input and cache affinity for later cache-safe side requests. */
+	captureLiveSideRequestPrefix(
+		model: Model<Api>,
+		context: Context,
+		options: {
+			readonly sessionId: string | undefined;
+			readonly cacheRetention: CacheRetention | undefined;
+			readonly transport: Transport | undefined;
+		},
+	): void {
+		this._liveSideRequestPrefix = createLiveSideRequestPrefix(model, context, {
+			providerCacheKey: options.sessionId,
+			cacheRetention: options.cacheRetention,
+			transport: options.transport,
+		});
 	}
 
 	/** SDK context assembly calls this only after extension transforms and pair sanitization. */

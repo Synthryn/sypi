@@ -70,6 +70,7 @@ import type { ToolAuthority } from "../tool-authority.ts";
 import type { ActivityDeclaration } from "../tui/activity.ts";
 import type { BoardRun, RunBoardOptions } from "../tui/overlay.ts";
 import type { UsageSnapshotReader } from "../usage-snapshot.ts";
+import type { ProviderCacheStateReceipt } from "../side-request.ts";
 import type { BashOperations } from "../tools/bash.ts";
 import type { EditToolDetails } from "../tools/edit.ts";
 import type {
@@ -343,7 +344,7 @@ export interface CheapQueryRequest {
 export type CheapQueryUnavailableReason = "disabled" | "provider" | "budget" | "cancelled" | "failed";
 
 export type CheapQueryResult =
-	| { readonly status: "ok"; readonly text: string }
+	| { readonly status: "ok"; readonly text: string; readonly receipt: ProviderCacheStateReceipt }
 	| { readonly status: "unavailable"; readonly reason: CheapQueryUnavailableReason };
 
 /** Host-executed bounded query. No credential, model, token-limit, or transport inputs cross this boundary. */

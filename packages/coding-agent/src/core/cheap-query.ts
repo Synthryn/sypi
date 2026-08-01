@@ -1,6 +1,12 @@
-import type { Api, AssistantMessage, Context, Model } from "@synthryn/sypi-ai";
+import type { AssistantMessage, ModelsSimpleStreamOptions } from "@synthryn/sypi-ai";
 import { Check } from "typebox/value";
 import { sessionCost } from "./session-usage.ts";
+import {
+	appendSideRequest,
+	createProviderCacheStateReceipt,
+	createSideRequestId,
+	type LiveSideRequestPrefix,
+} from "./side-request.ts";
 import type {
 	CheapQueryHost,
 	CheapQueryRequest,
@@ -14,11 +20,11 @@ const MAX_OUTPUT_TOKENS = 512;
 
 export interface CheapQueryHostOptions {
 	readonly enabled: () => boolean;
-	readonly getAvailableModels: () => Promise<readonly Model<Api>[]>;
+	readonly getLivePrefix: () => LiveSideRequestPrefix | undefined;
 	readonly complete: (
-		model: Model<Api>,
-		context: Context,
-		options: { readonly maxTokens: number; readonly signal?: AbortSignal },
+		prefix: LiveSideRequestPrefix,
+		context: ReturnType<typeof appendSideRequest>,
+		options: Pick<ModelsSimpleStreamOptions, "cacheRetention" | "maxTokens" | "sessionId" | "signal" | "transport">,
 	) => Promise<AssistantMessage>;
 	readonly getSignal: () => AbortSignal | undefined;
 	readonly getSessionEntries: () => readonly unknown[];
@@ -26,27 +32,6 @@ export interface CheapQueryHostOptions {
 	readonly readBudgetUsd: () => number | undefined;
 	readonly redact: (text: string) => string;
 	readonly now?: () => number;
-}
-
-function modelKey(model: Model<Api>): string {
-	return `${model.provider}\0${model.id}`;
-}
-
-function estimatedPrice(model: Model<Api>, isUsingOAuth: (provider: string) => boolean): number {
-	if (isUsingOAuth(model.provider)) return 0;
-	return model.cost.input + model.cost.output;
-}
-
-function chooseModel(
-	available: readonly Model<Api>[],
-	isUsingOAuth: (provider: string) => boolean,
-): Model<Api> | undefined {
-	return [...available]
-		.filter((model) => model.input.includes("text"))
-		.sort((left, right) => {
-			const cost = estimatedPrice(left, isUsingOAuth) - estimatedPrice(right, isUsingOAuth);
-			return cost !== 0 ? cost : modelKey(left).localeCompare(modelKey(right));
-		})[0];
 }
 
 function signalAborted(signal: AbortSignal | undefined): boolean {
@@ -88,6 +73,7 @@ function validateAnswer(request: CheapQueryRequest, text: string): string | unde
 /** Build a session-owned query host. Extensions can supply content, never transport or credentials. */
 export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQueryHost {
 	let backgroundCost = 0;
+	let sideRequestSequence = 0;
 	return async (request): Promise<CheapQueryResult> => {
 		if (!options.enabled()) return { status: "unavailable", reason: "disabled" };
 		if (!validRequest(request)) return { status: "unavailable", reason: "failed" };
@@ -102,16 +88,20 @@ export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQuery
 		}
 
 		try {
-			const available = await options.getAvailableModels();
-			const model = chooseModel(available, options.isUsingOAuth);
-			if (model === undefined) return { status: "unavailable", reason: "provider" };
-			const context: Context = {
-				...(request.system === undefined ? {} : { systemPrompt: request.system }),
-				messages: [{ role: "user", content: request.prompt, timestamp: (options.now ?? Date.now)() }],
-			};
-			const message = await options.complete(model, context, {
+			const prefix = options.getLivePrefix();
+			if (prefix === undefined) return { status: "unavailable", reason: "provider" };
+			const context = appendSideRequest(prefix, {
+				prompt: request.prompt,
+				system: request.system,
+				timestamp: (options.now ?? Date.now)(),
+			});
+			const sideRequestId = createSideRequestId(prefix.identity, ++sideRequestSequence);
+			const message = await options.complete(prefix, context, {
+				cacheRetention: prefix.cacheRetention,
 				maxTokens: MAX_OUTPUT_TOKENS,
+				sessionId: prefix.providerCacheKey,
 				...(signal === undefined ? {} : { signal }),
+				...(prefix.transport === undefined ? {} : { transport: prefix.transport }),
 			});
 			if (message.stopReason === "aborted" || signalAborted(signal)) {
 				return { status: "unavailable", reason: "cancelled" };
@@ -122,7 +112,11 @@ export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQuery
 			if (text === undefined) return { status: "unavailable", reason: "failed" };
 			const valid = validateAnswer(request, text);
 			if (valid === undefined) return { status: "unavailable", reason: "failed" };
-			return { status: "ok", text: options.redact(valid) };
+			return {
+				status: "ok",
+				text: options.redact(valid),
+				receipt: createProviderCacheStateReceipt(prefix.identity, sideRequestId, message.usage),
+			};
 		} catch {
 			return signalAborted(signal)
 				? { status: "unavailable", reason: "cancelled" }

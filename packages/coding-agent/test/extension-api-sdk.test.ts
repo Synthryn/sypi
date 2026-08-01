@@ -18,6 +18,7 @@ import {
 	type ExtensionContext,
 	type OverlayFactory,
 	type OverlayHost,
+	type ProviderCacheStateReceipt,
 	type ProviderAuthHost,
 	type SypiExtensionManifest,
 	type ThemeColor,
@@ -33,6 +34,15 @@ const sdkBoardHost: OverlayHost = {
 	custom: async <T>(): Promise<T> => {
 		throw new Error("unused board host");
 	},
+};
+
+const sdkCacheReceipt: ProviderCacheStateReceipt = {
+	prefix: { algorithm: "sha256" as const, digest: "a".repeat(64) },
+	sideRequestId: "b".repeat(32),
+	state: "hit" as const,
+	cacheRead: 100,
+	cacheWrite: 0,
+	uncachedInput: 1,
 };
 
 const readSdkUsage: UsageSnapshotReader = async (options) => ({
@@ -100,7 +110,11 @@ const sdkScopedSettingsReader: ExtensionContext["readScopedSettings"] = (name) =
 const sdkRegistrationSettingsReader: ExtensionAPI["readRegistrationScopedSettings"] = (name) =>
 	name === "tracker" ? { readOnly: true } : undefined;
 
-const sdkCheapQuery: CheapQueryHost = async (request) => ({ status: "ok", text: request.prompt });
+const sdkCheapQuery: CheapQueryHost = async (request) => ({
+	status: "ok",
+	text: request.prompt,
+	receipt: sdkCacheReceipt,
+});
 const sdkThemeColor: ThemeColor = "accent";
 
 describe("extension api sdk", () => {
@@ -171,7 +185,11 @@ describe("extension api sdk", () => {
 	});
 
 	it("exports the host-owned cheap-query contract", async () => {
-		expect(await sdkCheapQuery({ prompt: "classify" })).toEqual({ status: "ok", text: "classify" });
+		expect(await sdkCheapQuery({ prompt: "classify" })).toEqual({
+			status: "ok",
+			text: "classify",
+			receipt: sdkCacheReceipt,
+		});
 	});
 
 	it("provides a lazy, project-scoped state directory for optional extensions", () => {

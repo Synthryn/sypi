@@ -82,6 +82,11 @@ export type {
 	ContextAppendCandidate,
 	ContextAppendKind,
 } from "./core/context-append.ts";
+export type {
+	ProviderCacheState,
+	ProviderCacheStateReceipt,
+	SideRequestPrefixIdentity,
+} from "./core/side-request.ts";
 
 export type {
 	CheapQueryHost,

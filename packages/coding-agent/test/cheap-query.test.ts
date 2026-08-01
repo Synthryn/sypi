@@ -2,6 +2,7 @@ import type { Api, AssistantMessage, Model } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
 import { createCheapQueryHost, type CheapQueryHostOptions } from "../src/core/cheap-query.ts";
+import { createLiveSideRequestPrefix } from "../src/core/side-request.ts";
 
 function model(provider: string, id: string, price: number): Model<Api> {
 	return {
@@ -39,11 +40,20 @@ function answer(selected: Model<Api>, text: string, cost = 0): AssistantMessage 
 }
 
 function options(overrides: Partial<CheapQueryHostOptions> = {}): CheapQueryHostOptions {
-	const available = [model("paid", "cheap", 0.1), model("paid", "expensive", 10)];
+	const selected = model("paid", "main", 0.1);
+	const prefix = createLiveSideRequestPrefix(
+		selected,
+		{
+			systemPrompt: "live system",
+			messages: [{ role: "user", content: "main request", timestamp: 0 }],
+		},
+		{ providerCacheKey: "main-session", cacheRetention: "short", transport: "sse" },
+	);
+	if (prefix === undefined) throw new Error("expected live prefix");
 	return {
 		enabled: () => true,
-		getAvailableModels: async () => available,
-		complete: async (selected) => answer(selected, "ok"),
+		getLivePrefix: () => prefix,
+		complete: async (live) => answer(live.model, "ok"),
 		getSignal: () => undefined,
 		getSessionEntries: () => [],
 		isUsingOAuth: () => false,
@@ -63,31 +73,32 @@ describe("host-owned cheap query", () => {
 		expect(complete).not.toHaveBeenCalled();
 	});
 
-	it("selects the cheapest live model and owns token, cancellation, and transport inputs", async () => {
-		const cheap = model("paid", "cheap", 0.1);
-		const expensive = model("paid", "expensive", 10);
-		const complete = vi.fn<CheapQueryHostOptions["complete"]>(async (selected) => answer(selected, "done"));
+	it("appends to the immutable live prefix and reuses host cache affinity", async () => {
+		const complete = vi.fn<CheapQueryHostOptions["complete"]>(async (prefix) => answer(prefix.model, "done"));
 		const signal = new AbortController().signal;
-		const query = createCheapQueryHost(
-			options({
-				getAvailableModels: async () => [expensive, cheap],
-				complete,
-				getSignal: () => signal,
-			}),
-		);
+		const hostOptions = options({ complete, getSignal: () => signal });
+		const prefix = hostOptions.getLivePrefix();
+		if (prefix === undefined) throw new Error("expected live prefix");
+		const query = createCheapQueryHost(hostOptions);
 
-		expect(await query({ prompt: "classify", system: "return one word" })).toEqual({
+		expect(await query({ prompt: "classify", system: "return one word" })).toMatchObject({
 			status: "ok",
 			text: "done",
+			receipt: { state: "uncached", cacheRead: 0, cacheWrite: 0, uncachedInput: 1 },
 		});
 		expect(complete).toHaveBeenCalledWith(
-			cheap,
+			prefix,
 			{
-				systemPrompt: "return one word",
-				messages: [{ role: "user", content: "classify", timestamp: 1 }],
+				systemPrompt: "live system",
+				messages: [
+					{ role: "user", content: "main request", timestamp: 0 },
+					{ role: "user", content: "return one word\n\nclassify", timestamp: 1 },
+				],
 			},
-			{ maxTokens: 512, signal },
+			{ cacheRetention: "short", maxTokens: 512, sessionId: "main-session", signal, transport: "sse" },
 		);
+		expect(Object.isFrozen(prefix)).toBe(true);
+		expect(Object.isFrozen(prefix.context.messages)).toBe(true);
 	});
 
 	it("refuses before provider access when live session spend reaches the profile cap", async () => {
@@ -118,7 +129,6 @@ describe("host-owned cheap query", () => {
 		const selected = model("paid", "cheap", 0.1);
 		const query = createCheapQueryHost(
 			options({
-				getAvailableModels: async () => [selected],
 				readBudgetUsd: () => 0.5,
 				complete: async () => answer(selected, "done", 0.5),
 			}),
@@ -145,7 +155,6 @@ describe("host-owned cheap query", () => {
 		const secret = "sk-ant-abcdefghijklmnopqrstuvwxyz";
 		const query = createCheapQueryHost(
 			options({
-				getAvailableModels: async () => [selected],
 				complete: async () => answer(selected, JSON.stringify({ verdict: secret })),
 				redact: (text) => text.replace(secret, "[redacted]"),
 			}),
@@ -155,7 +164,7 @@ describe("host-owned cheap query", () => {
 			prompt: "classify",
 			schema: Type.Object({ verdict: Type.String() }),
 		});
-		expect(result).toEqual({ status: "ok", text: '{"verdict":"[redacted]"}' });
+		expect(result).toMatchObject({ status: "ok", text: '{"verdict":"[redacted]"}' });
 		expect(JSON.stringify(result)).not.toContain(secret);
 		expect(JSON.stringify(result)).not.toContain(selected.provider);
 	});
