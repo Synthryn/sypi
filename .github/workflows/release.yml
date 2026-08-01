@@ -92,6 +92,7 @@ jobs:
       # Pinned and checksummed by packages/coding-agent/vendor/manifest.json.
       # A release that skipped this would still work and would search slower,
       # so the fetch failing must fail the release rather than be tolerated.
+      - run: npm run vendor:libraries -- --all
       - run: npm run vendor:binaries -- --all
       # The required CI gate covers a plain checkout. Run the same acceptance
       # suite after release libraries are present so its isolated compiled
