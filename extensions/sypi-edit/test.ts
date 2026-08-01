@@ -398,6 +398,37 @@ describe("edit transaction", () => {
     expect(readFileSync(stranded?.recovery ?? "", "utf8")).toBe("original a\n");
   });
 
+  it("does not overwrite another writer while rolling an earlier file back", () => {
+    const a = write("a.ts", "original a\n");
+    const b = write("b.ts", "original b\n");
+    const snaps = [snapshot(a, root), snapshot(b, root)];
+    const changes: Change[] = snaps.map((snap) => ({ resolved: snap.resolved, next: "edited\n" }));
+    let renames = 0;
+    const fs: TxFs = {
+      rename: (from, to) => {
+        renames += 1;
+        if (renames === 1) {
+          renameSync(from, to);
+          return;
+        }
+        writeFileSync(a, "other writer\n");
+        throw new Error("ENOSPC");
+      },
+      unlink: (path) => unlinkSync(path),
+    };
+
+    let caught: EditTransactionError | undefined;
+    try {
+      commit(snaps, changes, options(fs));
+    } catch (error) {
+      caught = error as EditTransactionError;
+    }
+    expect(caught?.code).toBe("rollback-failed");
+    expect(readFileSync(a, "utf8")).toBe("other writer\n");
+    const stranded = caught?.stranded[0];
+    expect(readFileSync(stranded?.recovery ?? "", "utf8")).toBe("original a\n");
+  });
+
   it("leaves no staging file behind on the success path", () => {
     const path = write("clean.ts", "old\n");
     const snap = snapshot(path, root);

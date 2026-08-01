@@ -370,6 +370,8 @@ function verifyUnchanged(snapshots: readonly Snapshot[]): void {
 
 interface Applied {
   snap: Snapshot;
+  /** Bytes this transaction put at the target before a later commit failed. */
+  next: string | undefined;
 }
 
 /**
@@ -377,11 +379,29 @@ interface Applied {
  * not restore, each with the path its original bytes were dumped to; a created
  * file rolls back by removal, so it strands nothing.
  */
+function displacedByAnotherWriter(entry: Applied): boolean {
+  if (entry.next === undefined) return existsSync(entry.snap.resolved);
+  try {
+    return contentSha(readFileSync(entry.snap.resolved, "utf8")) !== contentSha(entry.next);
+  } catch {
+    return true;
+  }
+}
+
 function rollback(applied: readonly Applied[], recoveryDir: string, fs: TxFs): StrandedFile[] {
   const stranded: StrandedFile[] = [];
   for (const entry of applied.toReversed()) {
     const { snap } = entry;
     try {
+      if (displacedByAnotherWriter(entry)) {
+        stranded.push({
+          path: snap.resolved,
+          recovery: snap.existed
+            ? dump(snap, recoveryDir)
+            : "(no original bytes: another writer replaced this new file)",
+        });
+        continue;
+      }
       if (!snap.existed) {
         fs.unlink(snap.resolved);
         continue;
@@ -477,12 +497,12 @@ export function commit(
     for (const entry of staged) {
       if (entry.stage === undefined) {
         fs.unlink(entry.snap.resolved);
-        applied.push({ snap: entry.snap });
+        applied.push({ snap: entry.snap, next: undefined });
         report.removed.push(entry.snap.requested);
         continue;
       }
       fs.rename(entry.stage.temp, entry.snap.resolved);
-      applied.push({ snap: entry.snap });
+      applied.push({ snap: entry.snap, next: entry.next });
       if (entry.snap.existed) report.written.push(entry.snap.requested);
       else report.created.push(entry.snap.requested);
       report.hashes[entry.snap.requested] = contentSha(entry.next ?? "");
