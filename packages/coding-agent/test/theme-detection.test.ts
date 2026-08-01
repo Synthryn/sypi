@@ -130,6 +130,18 @@ describe("theme color mode", () => {
 			const unresolved = join(root, "unresolved.json");
 			writeFileSync(unresolved, JSON.stringify(document));
 			expect(() => loadThemeFromPath(unresolved)).toThrow("Variable reference not found: missingPaletteToken");
+
+			document.export.pageBg = "text";
+			document.colors["inventedSurface"] = "text";
+			const inventedRole = join(root, "invented-role.json");
+			writeFileSync(inventedRole, JSON.stringify(document));
+			expect(() => loadThemeFromPath(inventedRole)).toThrow("must not have additional properties");
+
+			delete document.colors["inventedSurface"];
+			(document as Record<string, unknown>)["inventedRootField"] = true;
+			const inventedRoot = join(root, "invented-root.json");
+			writeFileSync(inventedRoot, JSON.stringify(document));
+			expect(() => loadThemeFromPath(inventedRoot)).toThrow("must not have additional properties");
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

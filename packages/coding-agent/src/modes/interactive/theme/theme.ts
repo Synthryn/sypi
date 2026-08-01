@@ -95,15 +95,15 @@ const ThemeJsonSchema = Type.Object({
 		thinkingMax: Type.Optional(ColorValueSchema),
 		// Bash Mode (1 color)
 		bashMode: ColorValueSchema,
-	}),
+	}, { additionalProperties: false }),
 	export: Type.Optional(
 		Type.Object({
 			pageBg: Type.Optional(ColorValueSchema),
 			cardBg: Type.Optional(ColorValueSchema),
 			infoBg: Type.Optional(ColorValueSchema),
-		}),
+		}, { additionalProperties: false }),
 	),
-});
+}, { additionalProperties: false });
 
 type ThemeJson = Static<typeof ThemeJsonSchema>;
 
