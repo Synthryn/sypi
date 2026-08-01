@@ -99,7 +99,7 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "blocks file-mutating tools while a draft awaits approval",
   },
   "slashguard.unknown-command": {
-    test: "extensions/sypi-slashguard/test.ts",
+    test: "packages/extensions/sypi-slashguard/test.ts",
     title: "blocks an unknown slash command and notifies with a suggestion",
   },
   "skills.unavailable-invocation": {

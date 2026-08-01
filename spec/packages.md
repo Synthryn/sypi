@@ -35,6 +35,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
 | `@synthryn/sypi-playbook`            | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
+| `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
 | `@synthryn/sypi-telemetry`           | `.`                                                              | -             |

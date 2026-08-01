@@ -267,7 +267,6 @@
     "extensions/sypi-sessions/index.ts",
     "extensions/sypi-skills/index.ts",
     "extensions/sypi-skills/install.ts",
-    "extensions/sypi-slashguard/index.ts",
     "extensions/sypi-slop/board.ts",
     "extensions/sypi-slop/config.ts",
     "extensions/sypi-slop/frontend.ts",

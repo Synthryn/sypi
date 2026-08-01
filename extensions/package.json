@@ -46,7 +46,6 @@
       "sypi-scheduler/index.ts",
       "sypi-scope/index.ts",
       "sypi-sessions/index.ts",
-      "sypi-slashguard/index.ts",
       "sypi-statusline/index.ts",
       "sypi-stdin/index.ts",
       "sypi-subagents/index.ts",

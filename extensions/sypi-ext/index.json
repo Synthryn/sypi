@@ -107,6 +107,19 @@
       "official": true
     },
     {
+      "name": "slashguard",
+      "extension": "@synthryn/sypi-slashguard",
+      "summary": "prevent unknown leading slash-command typos from reaching a model",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-slashguard@0.2.0",
+        "integrity": "sha512-syG3tU19BkFrsRdRLnu8OJhGOY37/6O8ouBOiGaWHxeUxXPOe9lI4EN7Ea+LPafyepPqNjUcT8/JrHeRfHtp7A=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "playbook",
       "extension": "@synthryn/sypi-playbook",
       "summary": "deterministic task guidance injected once on matching tool input",
