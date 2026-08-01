@@ -1624,30 +1624,21 @@ export class InteractiveMode {
 					sourceInfo: extension.sourceInfo,
 				}));
 		const sourceInfos = new Map<string, SourceInfo>();
+		const addSourceInfo = (sourcePath: string | undefined, sourceInfo: SourceInfo | undefined): void => {
+			if (sourcePath === undefined || sourceInfo === undefined) return;
+			sourceInfos.set(sourcePath, sourceInfo);
+		};
 		for (const extension of extensions) {
-			const sourceInfo = extension.sourceInfo;
-			if (sourceInfo !== undefined) {
-				sourceInfos.set(extension.path, sourceInfo);
-			}
+			addSourceInfo(extension.path, extension.sourceInfo);
 		}
 		for (const skill of skillsResult.skills) {
-			const sourceInfo = skill.sourceInfo;
-			if (sourceInfo !== undefined) {
-				sourceInfos.set(skill.filePath, sourceInfo);
-			}
+			addSourceInfo(skill.filePath, skill.sourceInfo);
 		}
 		for (const prompt of promptsResult.prompts) {
-			const sourceInfo = prompt.sourceInfo;
-			if (sourceInfo !== undefined) {
-				sourceInfos.set(prompt.filePath, sourceInfo);
-			}
+			addSourceInfo(prompt.filePath, prompt.sourceInfo);
 		}
 		for (const loadedTheme of themesResult.themes) {
-			const sourcePath = loadedTheme.sourcePath;
-			const sourceInfo = loadedTheme.sourceInfo;
-			if (sourcePath !== undefined && sourceInfo !== undefined) {
-				sourceInfos.set(sourcePath, sourceInfo);
-			}
+			addSourceInfo(loadedTheme.sourcePath, loadedTheme.sourceInfo);
 		}
 
 		if (showListing) {
