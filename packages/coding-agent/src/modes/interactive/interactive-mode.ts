@@ -3234,7 +3234,7 @@ export class InteractiveMode {
 
 			case "compaction_promotion": {
 				this.showStatus(
-					`compaction: promoted ${event.previousModel.provider}/${event.previousModel.id} to ${event.model.provider}/${event.model.id}`,
+					`compaction: promoted ${event.previousModel.provider}/${event.previousModel.id} to ${event.model.provider}/${event.model.id}; context kept`,
 				);
 				break;
 			}

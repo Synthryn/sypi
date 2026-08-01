@@ -2,6 +2,34 @@ import { describe, expect, test, vi } from "vitest";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 describe("InteractiveMode compaction events", () => {
+	test("reports model promotion as a context-preserving compaction fallback", async () => {
+		const fakeThis = {
+			isInitialized: true,
+			footer: { invalidate: vi.fn() },
+			showStatus: vi.fn(),
+		};
+		const handleEvent = Reflect.get(InteractiveMode.prototype, "handleEvent") as (
+			this: typeof fakeThis,
+			event: {
+				type: "compaction_promotion";
+				reason: "threshold" | "overflow";
+				previousModel: { provider: string; id: string };
+				model: { provider: string; id: string };
+			},
+		) => Promise<void>;
+
+		await handleEvent.call(fakeThis, {
+			type: "compaction_promotion",
+			reason: "threshold",
+			previousModel: { provider: "first", id: "small" },
+			model: { provider: "second", id: "large" },
+		});
+
+		expect(fakeThis.showStatus).toHaveBeenCalledWith(
+			"compaction: promoted first/small to second/large; context kept",
+		);
+	});
+
 	test("preserves rendered scrollback and appends a compaction boundary", async () => {
 		const fakeThis = {
 			isInitialized: true,
