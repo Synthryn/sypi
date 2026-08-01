@@ -26,7 +26,9 @@ import {
 	runBoard,
 	span,
 	styledWidth,
+	Tabs,
 	tuiComponent,
+	reviewPane,
 } from "../src/core/tui/index.ts";
 import type {
 	OverlayComponent,
@@ -89,6 +91,44 @@ describe("card", () => {
 		expect(lines.every((line) => line.startsWith("\x1b[40m") && line.endsWith("\x1b[49m"))).toBe(
 			true,
 		);
+	});
+});
+
+describe("Tabs", () => {
+	it("cycles panes and review with keyboard parity", () => {
+		const tabs = new Tabs(
+			[
+				{ label: "one", valid: true, body: () => ["first"] },
+				{ label: "two", valid: false, body: () => ["second"] },
+			],
+			{ theme: identityTheme, review: () => ["summary"] },
+		);
+
+		expect(tabs.handleInput("\t")).toBe("moved");
+		expect(tabs.activeIndex).toBe(1);
+		expect(tabs.handleInput("\u001b[C")).toBe("moved");
+		expect(tabs.onReview).toBe(true);
+		expect(tabs.render(40)).toContain("summary");
+		expect(tabs.handleInput("\u001b[D")).toBe("moved");
+		expect(tabs.activeIndex).toBe(1);
+		expect(tabs.handleInput("\u001b")).toBe("cancel");
+		expect(tabs.handleInput("x")).toBe("ignored");
+	});
+
+	it("renders review rows and remains width-safe", () => {
+		const review = reviewPane(
+			[
+				{ label: "complete", value: "choice", valid: true },
+				{ label: "pending", value: "", valid: false },
+			],
+			identityTheme,
+		);
+		const tabs = new Tabs([{ label: "very long label", valid: true, body: review }], {
+			theme: identityTheme,
+		});
+
+		for (const line of tabs.render(12)) expect(visibleWidth(line)).toBeLessThanOrEqual(12);
+		expect(review(40)[1]).toContain("pending: not set");
 	});
 });
 

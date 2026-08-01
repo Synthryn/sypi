@@ -50,6 +50,14 @@ export {
 } from "./span.ts";
 export { Intro, type IntroOptions } from "./intro.ts";
 export {
+	type ReviewRow,
+	reviewPane,
+	type TabPane,
+	Tabs,
+	type TabsOptions,
+	type TabsSignal,
+} from "./tabs.ts";
+export {
 	motionFrame,
 	motionPeriod,
 	ONBOARDING_MOTION,
