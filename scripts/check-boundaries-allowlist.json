@@ -278,6 +278,7 @@
     "extensions/sypi-tasks/reconcile.ts",
     "extensions/sypi-tasks/store.ts",
     "extensions/sypi-tasks/task-id.ts",
+    "extensions/sypi-tasks/task-operations.ts",
     "extensions/sypi-tasks/yaml.ts",
     "extensions/sypi-theme/audit.ts",
     "extensions/sypi-theme/color.ts",

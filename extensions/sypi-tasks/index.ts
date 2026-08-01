@@ -32,181 +32,45 @@ import {
   renderKanban,
 } from "./board.ts";
 import type { TaskDoc } from "./frontmatter.ts";
+import { runTaskOperation, showTask, taskLine } from "./task-operations.ts";
 import {
   assignTask,
   blockingDeps,
   buildBoard,
-  commitTasks,
   createTask,
   listTasks,
   moveTask,
   openStore,
   readTask,
-  reconcile,
   type TaskStore,
   terminalStatus,
   updateTask,
-  visibleTasks,
 } from "./store.ts";
 
-/** `T-032 doing !low @jarod Title` — one compact line per task. */
-function line(doc: TaskDoc): string {
-  const meta = doc.meta;
-  const parts = [meta.id, meta.status];
-  if (meta.priority !== null) parts.push(`!${meta.priority}`);
-  if (meta.assignee !== null) parts.push(`@${meta.assignee}`);
-  parts.push(meta.title);
-  return parts.join(" ");
-}
-
-function showTask(store: TaskStore, id: string): string {
-  const doc = readTask(store, id);
-  const meta = doc.meta;
-  const blocking = blockingDeps(doc, listTasks(store), terminalStatus(store));
-  const blockedLine = blocking.length > 0 ? `\nblocked by: ${blocking.join(", ")}` : "";
-  const header =
-    `${line(doc)}\n` +
-    `tags:${meta.tags.join(",") || "-"} deps:${meta.depends_on.join(",") || "-"} ` +
-    `${meta.created_at}→${meta.updated_at}${blockedLine}`;
-  const body = doc.body.trim();
-  return body === "" ? header : `${header}\n\n${body}`;
-}
-
-interface ListFilter {
-  status?: string;
-  assignee?: string;
-  tag?: string;
-}
-
-function listLines(store: TaskStore, filter: ListFilter): string {
-  const { docs, blocked, skipped } = visibleTasks(store);
-  const matched = docs.filter(
-    (doc) =>
-      (filter.status === undefined || doc.meta.status === filter.status) &&
-      (filter.assignee === undefined || doc.meta.assignee === filter.assignee) &&
-      (filter.tag === undefined || doc.meta.tags.includes(filter.tag)),
-  );
-  const lines = [matched.length === 0 ? "no tasks" : matched.map(line).join("\n")];
-  if (blocked.length > 0) lines.push(`(${blocked.length} blocked, hidden until deps clear)`);
-  if (skipped.length > 0) {
-    lines.push(
-      `skipped ${skipped.length} unreadable file(s): ${skipped.map((s) => s.file).join(", ")}`,
-    );
-  }
-  return lines.join("\n");
-}
-
-/** Reconcile the board against git ground truth — stale + divergent tasks. */
-function reconcileLines(store: TaskStore): string {
-  const { stale, divergent } = reconcile(store);
-  if (stale.length === 0 && divergent.length === 0) {
-    return "board reconciled — no stale or divergent tasks";
-  }
-  const lines: string[] = [];
-  if (stale.length > 0) {
-    lines.push(
-      "maybe stale (advisory — open task's id appears in a commit subject; " +
-        "may be shipped-but-open or still in-progress, verify the subject):",
-    );
-    for (const flag of stale) lines.push(`  ${flag.id} ${flag.status} → ${flag.subject}`);
-  }
-  if (divergent.length > 0) {
-    lines.push("divergent (.md status is truth; committed board lags):");
-    for (const flag of divergent) {
-      lines.push(`  ${flag.id} ${flag.status} (committed: ${flag.committed})`);
-    }
-  }
-  return lines.join("\n");
-}
-
 const parameters = Type.Object({
-  op: Type.Union(
-    [
-      Type.Literal("list"),
-      Type.Literal("show"),
-      Type.Literal("create"),
-      Type.Literal("move"),
-      Type.Literal("assign"),
-      Type.Literal("commit"),
-      Type.Literal("reconcile"),
-    ],
-    {
-      description:
-        "list: compact task list (filter with status/assignee/tag) · show: full task by id · " +
-        "create: new task from title · move: set a task's status · assign: set/clear assignee · " +
-        "commit: git-commit the tasks dir · reconcile: flag tasks shipped-but-open or " +
-        "diverged from the committed board (zero-LLM, git-based)",
-    },
-  ),
-  id: Type.Optional(Type.String({ description: "task id, e.g. T-032 or 32 (show/move/assign)" })),
-  title: Type.Optional(Type.String({ description: "task title (create)" })),
-  status: Type.Optional(
-    Type.String({ description: "create: initial status · move: target status · list: filter" }),
-  ),
+  op: Type.Union([
+    Type.Literal("list"),
+    Type.Literal("show"),
+    Type.Literal("create"),
+    Type.Literal("move"),
+    Type.Literal("assign"),
+    Type.Literal("commit"),
+    Type.Literal("reconcile"),
+  ]),
+  id: Type.Optional(Type.String()),
+  title: Type.Optional(Type.String()),
+  status: Type.Optional(Type.String()),
   priority: Type.Optional(
-    Type.Union([Type.Literal("high"), Type.Literal("medium"), Type.Literal("low")], {
-      description: "create priority",
-    }),
+    Type.Union([Type.Literal("high"), Type.Literal("medium"), Type.Literal("low")]),
   ),
-  assignee: Type.Optional(Type.String({ description: "create assignee · list: filter" })),
-  tags: Type.Optional(
-    Type.Array(Type.String(), { description: "create tags · list: filter (first)" }),
-  ),
-  dependsOn: Type.Optional(Type.Array(Type.String(), { description: "create dependency ids" })),
-  name: Type.Optional(Type.String({ description: "assign: assignee name (omit to unassign)" })),
-  message: Type.Optional(Type.String({ description: "commit message" })),
+  assignee: Type.Optional(Type.String()),
+  tags: Type.Optional(Type.Array(Type.String())),
+  dependsOn: Type.Optional(Type.Array(Type.String())),
+  name: Type.Optional(Type.String()),
+  message: Type.Optional(Type.String()),
 });
 
-type Params = Static<typeof parameters>;
-
-/** Run one op against the store, returning compact text. Throws Error on bad input. */
-function runOp(store: TaskStore, params: Params): string {
-  switch (params.op) {
-    case "list":
-      return listLines(store, {
-        ...(params.status !== undefined ? { status: params.status } : {}),
-        ...(params.assignee !== undefined ? { assignee: params.assignee } : {}),
-        ...(params.tags?.[0] !== undefined ? { tag: params.tags[0] } : {}),
-      });
-    case "show": {
-      if (params.id === undefined) throw new Error("op:show requires id");
-      return showTask(store, params.id);
-    }
-    case "create": {
-      const title = params.title?.trim();
-      if (title === undefined || title === "") throw new Error("op:create requires title");
-      const doc = createTask(store, {
-        title,
-        ...(params.status !== undefined ? { status: params.status } : {}),
-        ...(params.priority !== undefined ? { priority: params.priority } : {}),
-        ...(params.assignee !== undefined ? { assignee: params.assignee } : {}),
-        ...(params.tags !== undefined ? { tags: params.tags } : {}),
-        ...(params.dependsOn !== undefined ? { dependsOn: params.dependsOn } : {}),
-      });
-      return `${doc.meta.id} created`;
-    }
-    case "move": {
-      if (params.id === undefined || params.status === undefined) {
-        throw new Error("op:move requires id and status");
-      }
-      return `${moveTask(store, params.id, params.status).meta.id} → ${params.status}`;
-    }
-    case "assign": {
-      if (params.id === undefined) throw new Error("op:assign requires id");
-      const doc = assignTask(store, params.id, params.name ?? null);
-      return params.name === undefined
-        ? `${doc.meta.id} unassigned`
-        : `${doc.meta.id} → @${params.name}`;
-    }
-    case "commit":
-      return commitTasks(store, params.message);
-    case "reconcile":
-      return reconcileLines(store);
-  }
-}
-
-// ── /tasks board (Convention-A board-on-enter) ──────────────────────────────
-
+export type TaskParams = Static<typeof parameters>;
 /** One row action the board resolves to (undefined = esc/cancel). */
 export type BoardAction =
   | { kind: "show"; id: string }
@@ -227,7 +91,7 @@ const DETAIL_BODY_LINES = 8;
 
 /** Board rows from the store's current tasks: value=id, label=the compact `line()` format. */
 export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
-  return docs.map((doc) => ({ value: doc.meta.id, label: line(doc) }));
+  return docs.map((doc) => ({ value: doc.meta.id, label: taskLine(doc) }));
 }
 
 /** Human priority label for the detail pane (`—` when unset). */
@@ -582,7 +446,7 @@ function parseArgs(tokens: readonly string[]): ParsedArgs {
 const PRIORITIES = new Set(["high", "medium", "low"]);
 
 /** Map a parsed `/tasks` invocation to tool Params. Throws Error on misuse. */
-function commandParams(sub: string, args: ParsedArgs): Params {
+function commandParams(sub: string, args: ParsedArgs): TaskParams {
   const status = args.single.get("-s");
   const assignee = args.single.get("-a");
   const tags = args.multi.get("-t");
@@ -681,7 +545,7 @@ export default function (pi: ExtensionAPI): void {
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
         const store = openStore(ctx.cwd);
-        const text = runOp(store, params);
+        const text = runTaskOperation(store, params);
         return { content: [{ type: "text", text }], details: { op: params.op } };
       } catch (error) {
         return {
@@ -746,7 +610,7 @@ export default function (pi: ExtensionAPI): void {
       try {
         const params = commandParams(sub, parseArgs(rest));
         const store = openStore(ctx.cwd);
-        ctx.ui.notify(runOp(store, params), "info");
+        ctx.ui.notify(runTaskOperation(store, params), "info");
       } catch (error) {
         ctx.ui.notify((error as Error).message, "warning");
       }
