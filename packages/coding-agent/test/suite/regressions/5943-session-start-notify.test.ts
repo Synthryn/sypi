@@ -50,6 +50,9 @@ type LoadedResourcesResult<T> = { [K in keyof T]: T[K] } & { diagnostics: [] };
 type LoadedResourcesContext = {
 	loadedResourcesContainer: Container;
 	chatContainer: Container;
+	collectResourceDiagnostics: () => [];
+	replaceResourceDiagnostics: (diagnostics: []) => void;
+	renderStartupSurface: () => void;
 	options: { verbose?: boolean };
 	settingsManager: { getQuietStartup: () => boolean };
 	sessionManager: { getCwd: () => string };
@@ -126,6 +129,8 @@ type ReloadCommandContext = {
 	showStatus: (message: string) => void;
 	showWarning: (message: string) => void;
 	showError: (message: string) => void;
+	setStartupDiagnostic: (diagnostic: unknown) => void;
+	clearStartupDiagnostic: (id: string) => void;
 };
 
 type InteractiveModePrototype = {
@@ -200,6 +205,8 @@ function createReloadCommandContext(overrides: ReloadCommandContextOverrides = {
 		showStatus: overrides.showStatus ?? (() => {}),
 		showWarning: overrides.showWarning ?? (() => {}),
 		showError: overrides.showError ?? (() => {}),
+		setStartupDiagnostic: overrides.setStartupDiagnostic ?? (() => {}),
+		clearStartupDiagnostic: overrides.clearStartupDiagnostic ?? (() => {}),
 	};
 }
 
@@ -221,9 +228,16 @@ function getMessageText(event: MessageEvent): string {
 }
 
 function createLoadedResourcesContext(): LoadedResourcesContext {
+	const loadedResourcesContainer = new Container();
 	return {
-		loadedResourcesContainer: new Container(),
+		loadedResourcesContainer,
 		chatContainer: new Container(),
+		collectResourceDiagnostics: () => [],
+		replaceResourceDiagnostics: () => {},
+		renderStartupSurface: () => {
+			loadedResourcesContainer.clear();
+			loadedResourcesContainer.addChild(new Text("sypi", 0, 0));
+		},
 		options: { verbose: true },
 		settingsManager: { getQuietStartup: () => false },
 		sessionManager: { getCwd: () => "/repo" },
@@ -263,11 +277,13 @@ describe("regression #5943: session_start transient UI", () => {
 
 		const chatRendered = context.chatContainer.render(80).join("\n");
 		expect(chatRendered).toContain("restored message");
-		expect(chatRendered).not.toContain("[Context]");
+		expect(chatRendered).not.toContain("[Extensions]");
 
 		const rendered = root.render(80).join("\n");
 		expect(rendered).not.toContain("stale resources");
-		expect(rendered.indexOf("[Context]")).toBeLessThan(rendered.indexOf("restored message"));
+		expect(rendered).toContain("sypi");
+		expect(rendered).not.toContain("[Context]");
+		expect(rendered.indexOf("sypi")).toBeLessThan(rendered.indexOf("restored message"));
 	});
 
 	it("renders replacement session state before session_start handlers can notify", async () => {

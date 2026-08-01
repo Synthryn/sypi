@@ -124,6 +124,7 @@ import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { FooterComponent, formatTokens } from "./components/footer.ts";
+import { HomeSurfaceComponent } from "./components/home-surface.ts";
 import { formatKeyText, keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
@@ -136,6 +137,10 @@ import { SessionSelectorComponent } from "./components/session-selector.ts";
 import { SettingsSelectorComponent } from "./components/settings-selector.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
+import {
+	StartupDiagnosticsInboxComponent,
+	type StartupDiagnostic,
+} from "./components/startup-diagnostics-inbox.ts";
 import {
 	BranchSummaryStatusIndicator,
 	CompactionStatusIndicator,
@@ -440,6 +445,9 @@ export class InteractiveMode {
 	private runtimeHost: AgentSessionRuntime;
 	private ui: TUI;
 	private loadedResourcesContainer: Container;
+	private homeSurface: HomeSurfaceComponent;
+	private startupDiagnosticsInbox: StartupDiagnosticsInboxComponent;
+	private startupDiagnostics = new Map<string, StartupDiagnostic>();
 	private chatContainer: Container;
 	private pendingMessagesContainer: Container;
 	private statusContainer: Container;
@@ -581,6 +589,15 @@ export class InteractiveMode {
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		this.headerContainer = new Container();
 		this.loadedResourcesContainer = new Container();
+		this.homeSurface = new HomeSurfaceComponent({
+			version: this.version,
+			profile: this.session.getActiveProfileName(),
+			model: "choose model",
+			skillCount: 0,
+		});
+		this.startupDiagnosticsInbox = new StartupDiagnosticsInboxComponent([], {
+			onAction: (diagnostic) => this.openStartupDiagnostic(diagnostic),
+		});
 		this.chatContainer = new TranscriptComponent();
 		this.pendingMessagesContainer = new Container();
 		this.statusContainer = new Container();
@@ -852,7 +869,7 @@ export class InteractiveMode {
 		await this.themeController.applyFromSettings();
 
 		// Add header with keybindings from config (unless silenced)
-		if (this.options.verbose || !this.settingsManager.getQuietStartup()) {
+		if (this.options.verbose) {
 			const logo = theme.bold(theme.fg("accent", APP_NAME)) + theme.fg("dim", ` v${this.version}`);
 
 			// Build startup instructions using keybinding hint helpers
@@ -965,7 +982,13 @@ export class InteractiveMode {
 		// Check tmux keyboard setup asynchronously
 		this.checkTmuxKeyboardSetup().then((warning) => {
 			if (warning) {
-				this.showWarning(warning);
+				this.setStartupDiagnostic({
+					id: "startup:tmux",
+					severity: "warning",
+					summary: "tmux keyboard setup needs review",
+					detail: warning,
+					action: { id: "settings", label: "open settings" },
+				});
 			}
 		});
 
@@ -973,16 +996,34 @@ export class InteractiveMode {
 		const { migratedProviders, modelFallbackMessage, initialMessage, initialImages, initialMessages } = this.options;
 
 		if (migratedProviders && migratedProviders.length > 0) {
-			this.showWarning(`Migrated credentials to auth.json: ${migratedProviders.join(", ")}`);
+			this.setStartupDiagnostic({
+				id: "startup:migrated-credentials",
+				severity: "info",
+				summary: "credentials migrated",
+				detail: `migrated credentials for ${migratedProviders.join(", ")}`,
+				action: { id: "settings", label: "open settings" },
+			});
 		}
 
 		const modelsJsonError = this.session.modelRuntime.getError();
 		if (modelsJsonError) {
-			this.showError(`models.json error: ${modelsJsonError}`);
+			this.setStartupDiagnostic({
+				id: "startup:model-catalog",
+				severity: "error",
+				summary: "model catalog needs attention",
+				detail: modelsJsonError,
+				action: { id: "settings", label: "open settings" },
+			});
 		}
 
 		if (modelFallbackMessage) {
-			this.showWarning(modelFallbackMessage);
+			this.setStartupDiagnostic({
+				id: "startup:model-fallback",
+				severity: "warning",
+				summary: "previous model unavailable",
+				detail: modelFallbackMessage,
+				action: { id: "settings", label: "open settings" },
+			});
 		}
 
 		void this.maybeWarnAboutAnthropicSubscriptionAuth();
@@ -1451,11 +1492,91 @@ export class InteractiveMode {
 		return lines.join("\n");
 	}
 
+	private setStartupDiagnostic(diagnostic: StartupDiagnostic): void {
+		this.startupDiagnostics.set(diagnostic.id, diagnostic);
+		this.renderStartupSurface();
+	}
+
+	private clearStartupDiagnostic(id: string): void {
+		if (!this.startupDiagnostics.delete(id)) return;
+		this.renderStartupSurface();
+	}
+
+	private replaceResourceDiagnostics(diagnostics: readonly StartupDiagnostic[]): void {
+		for (const id of this.startupDiagnostics.keys()) {
+			if (id.startsWith("resource:")) this.startupDiagnostics.delete(id);
+		}
+		for (const diagnostic of diagnostics) {
+			this.startupDiagnostics.set(diagnostic.id, diagnostic);
+		}
+	}
+
+	private renderStartupSurface(): void {
+		const skills = this.session.resourceLoader.getSkills().skills;
+		const model = this.session.model;
+		this.homeSurface.setFacts({
+			version: this.version,
+			profile: this.session.getActiveProfileName(),
+			model: model && !isUnknownModel(model) ? model.id : "choose model",
+			skillCount: skills.length,
+			diagnosticCount: this.startupDiagnostics.size,
+		});
+		this.startupDiagnosticsInbox.setDiagnostics(Array.from(this.startupDiagnostics.values()));
+		this.loadedResourcesContainer.clear();
+		this.loadedResourcesContainer.addChild(this.homeSurface);
+		if (this.startupDiagnostics.size > 0) {
+			this.loadedResourcesContainer.addChild(new Spacer(1));
+			this.loadedResourcesContainer.addChild(this.startupDiagnosticsInbox);
+		}
+		this.ui.requestRender();
+	}
+
+	private collectResourceDiagnostics(): StartupDiagnostic[] {
+		const resourceDiagnostics: ResourceDiagnostic[] = [
+			...this.session.resourceLoader.getSkills().diagnostics,
+			...this.session.resourceLoader.getPrompts().diagnostics,
+			...this.session.resourceLoader.getThemes().diagnostics,
+			...this.session.resourceLoader.getExtensions().errors.map((error) => ({
+				type: "error" as const,
+				message: error.error,
+				path: error.path,
+			})),
+			...this.session.extensionRunner.getCommandDiagnostics(),
+			...this.getBuiltInCommandConflictDiagnostics(this.session.extensionRunner),
+			...this.session.extensionRunner.getShortcutDiagnostics(),
+		];
+		return resourceDiagnostics.map((diagnostic, index) => ({
+			id: `resource:${index}:${diagnostic.path ?? "global"}:${diagnostic.message}`,
+			severity: diagnostic.type === "error" ? ("error" as const) : ("warning" as const),
+			summary: diagnostic.path ? "resource needs review" : "startup resource needs review",
+			detail: diagnostic.path ? `${diagnostic.message} (${this.formatDisplayPath(diagnostic.path)})` : diagnostic.message,
+			action: { id: "command:/doctor", label: "run doctor" },
+		}));
+	}
+
+	private openStartupDiagnostic(diagnostic: StartupDiagnostic): void {
+		if (diagnostic.action.id === "settings") {
+			this.showSettingsSelector();
+			return;
+		}
+		const command = diagnostic.action.id.startsWith("command:")
+			? diagnostic.action.id.slice("command:".length)
+			: undefined;
+		if (!command) return;
+		this.editor.setText("");
+		void this.defaultEditor.onSubmit?.(command);
+	}
+
 	private showLoadedResources(options?: {
 		extensions?: Array<{ path: string; sourceInfo?: SourceInfo }>;
 		force?: boolean;
 		showDiagnosticsWhenQuiet?: boolean;
 	}): void {
+		void options;
+		this.replaceResourceDiagnostics(this.collectResourceDiagnostics());
+		this.renderStartupSurface();
+		return;
+
 		// Resource rendering is idempotent; chat clears no longer clear this separate container.
 		this.loadedResourcesContainer.clear();
 
@@ -4031,10 +4152,22 @@ export class InteractiveMode {
 
 	private showSearchFallbackWarnings(fdPath: string | undefined, rgPath: string | undefined): void {
 		if (!fdPath) {
-			this.showWarning("tools: fd unavailable; autocomplete uses a built-in fallback");
+			this.setStartupDiagnostic({
+				id: "startup:fd",
+				severity: "warning",
+				summary: "file search fallback is active",
+				detail: "fd is unavailable; autocomplete uses its built-in fallback",
+				action: { id: "command:/doctor", label: "run doctor" },
+			});
 		}
 		if (!rgPath) {
-			this.showWarning("tools: ripgrep unavailable; search uses a built-in fallback");
+			this.setStartupDiagnostic({
+				id: "startup:rg",
+				severity: "warning",
+				summary: "search fallback is active",
+				detail: "ripgrep is unavailable; search uses its built-in fallback",
+				action: { id: "command:/doctor", label: "run doctor" },
+			});
 		}
 	}
 
@@ -4561,7 +4694,13 @@ export class InteractiveMode {
 		try {
 			if ((await this.session.modelRuntime.checkAuth("anthropic"))?.type === "oauth") {
 				this.anthropicSubscriptionWarningShown = true;
-				this.showWarning(ANTHROPIC_SUBSCRIPTION_AUTH_WARNING);
+				this.setStartupDiagnostic({
+					id: "startup:anthropic-extra-usage",
+					severity: "warning",
+					summary: "anthropic extra usage is active",
+					detail: ANTHROPIC_SUBSCRIPTION_AUTH_WARNING,
+					action: { id: "settings", label: "open settings" },
+				});
 				return;
 			}
 			const apiKey = (await this.session.modelRuntime.getAuth(model.provider))?.auth.apiKey;
@@ -4569,7 +4708,13 @@ export class InteractiveMode {
 				return;
 			}
 			this.anthropicSubscriptionWarningShown = true;
-			this.showWarning(ANTHROPIC_SUBSCRIPTION_AUTH_WARNING);
+			this.setStartupDiagnostic({
+				id: "startup:anthropic-extra-usage",
+				severity: "warning",
+				summary: "anthropic extra usage is active",
+				detail: ANTHROPIC_SUBSCRIPTION_AUTH_WARNING,
+				action: { id: "settings", label: "open settings" },
+			});
 		} catch {
 			// Ignore auth lookup failures for warning-only checks.
 		}
@@ -5491,7 +5636,15 @@ export class InteractiveMode {
 			const savedImplicitProjectTrust = this.maybeSaveImplicitProjectTrustAfterReload();
 			const modelsJsonError = this.session.modelRuntime.getError();
 			if (modelsJsonError) {
-				this.showError(`models.json error: ${modelsJsonError}`);
+				this.setStartupDiagnostic({
+					id: "startup:model-catalog",
+					severity: "error",
+					summary: "model catalog needs attention",
+					detail: modelsJsonError,
+					action: { id: "settings", label: "open settings" },
+				});
+			} else {
+				this.clearStartupDiagnostic("startup:model-catalog");
 			}
 			this.showStatus(
 				savedImplicitProjectTrust
