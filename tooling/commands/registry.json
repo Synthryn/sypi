@@ -727,7 +727,8 @@
     {
       "name": "edit",
       "domain": "edit",
-      "surface": "extensions/sypi-hashline",
+      "surface": "packages/extensions/sypi-hashline",
+      "optional": true,
       "why": "The one edit tool. Nothing a person does goes through it."
     },
     {

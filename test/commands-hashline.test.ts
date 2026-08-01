@@ -7,6 +7,6 @@ const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
 describe("commands hashline discovery", () => {
   it("records the package edit factory under the extension that registers it", () => {
-    expect(discover(ROOT).tools.get("edit")).toBe("extensions/sypi-hashline");
+    expect(discover(ROOT).tools.get("edit")).toBe("packages/extensions/sypi-hashline");
   });
 });

@@ -1,3 +1,0 @@
-# sypi-hashline
-
-The one edit tool (D1): content-hash-anchored file edits. Every line has a stable 8-hex anchor (`sha256(line)` trimmed); the agent edits with `op: replace|insert|delete` addressed by anchor hash or exact line text, and `op: anchors` lists `hash L# text` for a file. A stale anchor returns the nearest candidate anchors instead of a blind string-not-found retry loop, and every successful edit returns fresh anchors for the touched region so chained edits need no re-read. Stateless; no core deps. Done: round-trip edits on a fixture pass, stale anchors return helpful misses, ambiguity requires an explicit `occurrence`.

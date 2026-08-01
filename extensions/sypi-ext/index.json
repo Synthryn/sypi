@@ -49,6 +49,19 @@
       "official": true
     },
     {
+      "name": "hashline",
+      "extension": "@synthryn/sypi-hashline",
+      "summary": "content-hash anchored edits with host-owned project trust",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-hashline@0.2.0",
+        "integrity": "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "atlassian",
       "extension": "sypi-atlassian",
       "summary": "jira and confluence as one tool, zero-config oauth",

@@ -84,7 +84,15 @@ function writeLocalExtension(root: string, name: string): string {
   return dir;
 }
 
-const OFFICIAL_NAMES = ["ember", "notify", "ast-edit", "telemetry"];
+const OFFICIAL_NAMES = [
+  "ember",
+  "notify",
+  "ast-edit",
+  "hashline",
+  "scratch",
+  "playbook",
+  "telemetry",
+];
 
 describe("sypi-ext index", () => {
   beforeEach(() => {
@@ -94,7 +102,7 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(4);
+    expect(index.extensions).toHaveLength(7);
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
@@ -124,6 +132,19 @@ describe("sypi-ext index", () => {
         { kind: "system-tool", name: "notify-send on Linux" },
         { kind: "system-tool", name: "PowerShell on Windows" },
       ],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "hashline")).toMatchObject({
+      name: "hashline",
+      extension: "@synthryn/sypi-hashline",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-hashline@0.2.0",
+        integrity:
+          "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
     expect(index.extensions.find((entry) => entry.name === "telemetry")).toMatchObject({
@@ -167,6 +188,9 @@ describe("sypi-ext index", () => {
         { name: "ember", official: true },
         { name: "notify", official: true },
         { name: "ast-edit", official: true },
+        { name: "hashline", official: true },
+        { name: "scratch", official: true },
+        { name: "playbook", official: true },
         { name: "telemetry", official: true },
       ],
     });

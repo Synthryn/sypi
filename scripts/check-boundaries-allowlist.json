@@ -184,7 +184,6 @@
     "extensions/sypi-goal/index.ts",
     "extensions/sypi-google-oauth/index.ts",
     "extensions/sypi-google-oauth/wire.ts",
-    "extensions/sypi-hashline/index.ts",
     "extensions/sypi-kimi-oauth/index.ts",
     "extensions/sypi-loopguard/config.ts",
     "extensions/sypi-loopguard/index.ts",
