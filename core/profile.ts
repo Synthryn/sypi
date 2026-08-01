@@ -165,6 +165,16 @@ const PROFILE_FIELDS = {
       { description: "bash timeout tunables (sypi-bash-timeout)" },
     ),
   ),
+  bash: Type.Optional(
+    Type.Object(
+      {
+        minimizeOutput: optBool(
+          "summarize recognized verbose bash output and retain raw output (default off)",
+        ),
+      },
+      { description: "bash result minimization (coding-agent)" },
+    ),
+  ),
   compaction: Type.Optional(
     Type.Object(
       {

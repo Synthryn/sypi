@@ -194,6 +194,8 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
     const props = (PROFILE_DOC_SCHEMA as { properties: Record<string, unknown> }).properties;
     const blocks = packageProfileBlocks();
     expect(blocks).toEqual([
+      "approval",
+      "bash",
       "bashTimeout",
       "commands",
       "compaction",
