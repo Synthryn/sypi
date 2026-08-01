@@ -8,10 +8,16 @@ import { dirname, join } from "path";
 import { CONFIG_DIR_NAME, getAgentDir, getBinDir } from "./config.ts";
 import { migrateKeybindingsConfig } from "./core/keybindings.ts";
 
-const MIGRATION_GUIDE_URL =
-	"https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/CHANGELOG.md#extensions-migration";
-const EXTENSIONS_DOC_URL =
-	"https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/docs/extensions.md";
+const EXTENSIONS_GUIDANCE_URL =
+	"https://github.com/jardo5/sypi/blob/master/site/docs/reference/authoring-extensions.md";
+
+/** User-facing guidance after a legacy extension-directory warning. */
+export function formatExtensionMigrationGuidance(): readonly string[] {
+	return [
+		"Move your extensions to the extensions/ directory.",
+		`Extension guide: ${EXTENSIONS_GUIDANCE_URL}`,
+	];
+}
 
 /**
  * Migrate legacy oauth.json and settings.json apiKeys to auth.json.
@@ -281,9 +287,9 @@ export async function showDeprecationWarnings(warnings: string[]): Promise<void>
 	for (const warning of warnings) {
 		console.log(chalk.yellow(`Warning: ${warning}`));
 	}
-	console.log(chalk.yellow(`\nMove your extensions to the extensions/ directory.`));
-	console.log(chalk.yellow(`Migration guide: ${MIGRATION_GUIDE_URL}`));
-	console.log(chalk.yellow(`Documentation: ${EXTENSIONS_DOC_URL}`));
+	for (const guidance of formatExtensionMigrationGuidance()) {
+		console.log(chalk.yellow(`\n${guidance}`));
+	}
 	console.log(chalk.dim(`\nPress any key to continue...`));
 
 	await new Promise<void>((resolve) => {
