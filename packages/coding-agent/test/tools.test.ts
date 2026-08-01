@@ -663,6 +663,23 @@ describe("Coding Agent Tools", () => {
 			expect(Buffer.concat(chunks).toString("utf-8")).toBe(command);
 		});
 
+		it("announces when Bash execution degrades to POSIX sh", async () => {
+			vi.spyOn(shellModule, "getShellConfig").mockReturnValueOnce({
+				shell: process.execPath,
+				args: ["-e", 'process.stdout.write("command output")'],
+				notice:
+					"fallback: bash shell unavailable - commands run with POSIX sh; install bash or configure shellPath to restore Bash behavior",
+			});
+			const chunks: Buffer[] = [];
+			const ops = createLocalBashOperations();
+
+			await ops.exec("ignored", testDir, { onData: (data) => chunks.push(data) });
+
+			expect(Buffer.concat(chunks).toString("utf-8")).toBe(
+				"fallback: bash shell unavailable - commands run with POSIX sh; install bash or configure shellPath to restore Bash behavior\ncommand output",
+			);
+		});
+
 		it("should resolve legacy WSL bash.exe to stdin command transport", () => {
 			if (process.platform === "win32") return;
 			const originalCwd = process.cwd();

@@ -98,6 +98,7 @@ export function createLocalBashOperations(options?: { shellPath?: string | undef
 				throw new Error("aborted");
 			}
 			const shellConfig = getShellConfig(options?.shellPath);
+			if (shellConfig.notice !== undefined) onData(Buffer.from(`${shellConfig.notice}\n`, "utf-8"));
 			try {
 				await fsAccess(cwd, constants.F_OK);
 			} catch {

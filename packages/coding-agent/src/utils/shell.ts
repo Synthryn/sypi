@@ -2,11 +2,14 @@ import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
 import { spawn, spawnSync } from "child_process";
 import { getBinDir } from "../config.ts";
+import { fallbackNotice } from "./fallback-notice.ts";
 
 export interface ShellConfig {
 	shell: string;
 	args: string[];
 	commandTransport?: "argv" | "stdin";
+	/** Present only when normal Bash execution has degraded to POSIX sh. */
+	notice?: string;
 }
 
 /**
@@ -116,7 +119,15 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
 		return getBashShellConfig(bashOnPath);
 	}
 
-	return { shell: "sh", args: ["-c"] };
+	return {
+		shell: "sh",
+		args: ["-c"],
+		notice: fallbackNotice(
+			"bash shell",
+			"commands run with POSIX sh",
+			"install bash or configure shellPath to restore Bash behavior",
+		),
+	};
 }
 
 export function getShellEnv(): NodeJS.ProcessEnv {
