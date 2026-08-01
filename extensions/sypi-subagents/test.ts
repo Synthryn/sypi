@@ -406,6 +406,61 @@ function testWiring(): SubagentWiring {
 }
 
 describe("subagents tool + command", () => {
+  it("opens the monitor from the live widget context for pointer and alt+a", async () => {
+    const h = createHarness();
+    const handlers = new Map<string, Array<(event: unknown, ctx: ExtensionContext) => unknown>>();
+    const pi = {
+      ...h.pi,
+      on: (event: string, handler: (data: unknown, ctx: ExtensionContext) => unknown): void => {
+        const registered = handlers.get(event) ?? [];
+        registered.push(handler);
+        handlers.set(event, registered);
+      },
+    } as ExtensionAPI;
+    registerSubagents(pi, testWiring());
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "review" });
+
+    let widget:
+      | ((
+          tui: { requestRender: () => void },
+          theme: unknown,
+        ) => { render: (width: number, context?: unknown) => string[] })
+      | undefined;
+    const opened: ExtensionContext[] = [];
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ui = base["ui"] as Record<string, unknown>;
+    const ctx = {
+      ...base,
+      ui: {
+        ...ui,
+        setWidget: (_key: string, factory: unknown): void => {
+          if (typeof factory === "function") widget = factory as typeof widget;
+        },
+        runBoard: async (): Promise<unknown> => {
+          opened.push(ctx as unknown as ExtensionContext);
+          return { route: "overlay", value: undefined };
+        },
+      },
+    } as unknown as ExtensionContext;
+    for (const handler of handlers.get("session_start") ?? []) {
+      await handler({ type: "session_start", reason: "startup" }, ctx);
+    }
+
+    await h.shortcuts.get("alt+a")?.handler(ctx);
+    const published: Array<{ handlePointer: (intent: { kind: "activate" }) => void }> = [];
+    const component = widget?.({ requestRender: (): void => {} }, ui["theme"]);
+    const renderContext = {
+      publish: (region: { handlePointer: (intent: { kind: "activate" }) => void }): void => {
+        published.push(region);
+      },
+    };
+    component?.render(80, renderContext as never);
+    published[0]?.handlePointer({ kind: "activate" });
+    await tick();
+
+    expect(opened).toEqual([ctx, ctx]);
+  });
+
   it("passes project trust into the definition and manager seams", async () => {
     const h = createHarness();
     h.projectTrusted = false;

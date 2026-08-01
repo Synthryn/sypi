@@ -636,6 +636,10 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           },
           now: () => Date.now(),
           fg: boundTheme(theme).fg,
+          onOpen: () => {
+            const current = liveCtx;
+            if (current !== undefined) void openAgentMonitor(current);
+          },
         });
       },
       { placement: "belowEditor" },
