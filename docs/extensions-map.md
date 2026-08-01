@@ -4,10 +4,10 @@ Per-extension reference for the sypi extension set.
 [`extensions/package.json`](../extensions/package.json) is a compatibility
 manifest: it explicitly loads the 52 package-less transitional extensions by
 default and supplies their >=0.1 API declaration. `npm run dev:install`
-registers this nested package rather than the product-only repository root. 15
-package-owned directories have nearest own manifests; of those 15, 13 are
-optional catalog entries, and sypi-mysql and sypi-notify are de-published test
-sources. sypi-edit has no
+registers this nested package rather than the product-only repository root. 14
+package-owned directories have nearest own manifests; 13 are optional catalog
+entries and sypi-mysql is a de-published test source. The standalone
+`@synthryn/sypi-notify` package is an official catalog entry. sypi-edit has no
 index and remains scheduled for split-core absorption. Five source directories
 were removed after absorption/unshipped decisions: sypi-bash-timeout,
 sypi-diagnostics, sypi-inclean, sypi-jsonheal, sypi-outclean. Of the original

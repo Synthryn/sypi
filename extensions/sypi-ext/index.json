@@ -15,6 +15,24 @@
       "official": true
     },
     {
+      "name": "notify",
+      "extension": "@synthryn/sypi-notify",
+      "summary": "local desktop notifications after long interactive turns",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-notify@0.2.0",
+        "integrity": "sha512-voB4hBEN9ouCVfefzAGARemZH3rkl4h2EL3LTITjWohwhk87ftvYUrFV/EaagsW9G9S5XRbMKrHuULQRCe8mJg=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "terminal-notifier or osascript on macOS" },
+        { "kind": "system-tool", "name": "notify-send on Linux" },
+        { "kind": "system-tool", "name": "PowerShell on Windows" }
+      ],
+      "official": true
+    },
+    {
       "name": "ast-edit",
       "extension": "sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",

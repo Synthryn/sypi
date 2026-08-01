@@ -11,6 +11,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/agent", name: "@synthryn/sypi-agent-core" },
   { path: "packages/storage/sqlite-node", name: "@synthryn/sypi-storage-sqlite-node" },
   { path: "packages/coding-agent", name: "@synthryn/sypi-coding-agent" },
+  { path: "packages/extensions/sypi-notify", name: "@synthryn/sypi-notify" },
   { path: "packages/server", name: "@synthryn/sypi-server" },
   { path: "packages/theme-pack-ember", name: "@synthryn/sypi-theme-pack-ember" },
 ];

@@ -75,8 +75,8 @@ const EXACT_NPM_SOURCE = /^npm:(?:@[^/@\s]+\/)?[^/@\s]+@\d+\.\d+\.\d+$/u;
 
 const INDEX_FILE = "index.json";
 const DOMAIN = "ext";
-const UNSHIPPED_NAMES = new Set(["mysql", "notify", "sypi-mysql", "sypi-notify"]);
-const UNSHIPPED_PACKAGES = new Set(["sypi-mysql", "sypi-notify"]);
+const UNSHIPPED_NAMES = new Set(["mysql", "sypi-mysql"]);
+const UNSHIPPED_PACKAGES = new Set(["sypi-mysql"]);
 
 function isUnavailableEntry(entry: IndexEntry): boolean {
   // A bundled source only works from this checkout. A released install has no

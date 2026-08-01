@@ -6,10 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-const CREDENTIAL_INGRESS_SOURCES = [
-  "extensions/sypi-mysql/index.ts",
-  "extensions/sypi-notify/index.ts",
-] as const;
+const CREDENTIAL_INGRESS_SOURCES = ["extensions/sypi-mysql/index.ts"] as const;
 type CredentialIngressSource = (typeof CREDENTIAL_INGRESS_SOURCES)[number];
 const CREDENTIAL_INGRESS_EXTENSIONS = new Set(
   CREDENTIAL_INGRESS_SOURCES.map((source) => basename(dirname(source))),
@@ -60,7 +57,7 @@ function catalogEntries(): CatalogEntry[] {
 }
 
 describe("credential-ingress shipped surface", () => {
-  it("keeps MySQL, notifications, and diagnostics source-only", () => {
+  it("keeps MySQL source-only", () => {
     const shipped = productExtensions();
     const catalog = catalogEntries();
 
@@ -74,7 +71,7 @@ describe("credential-ingress shipped surface", () => {
     ).toEqual([]);
   });
 
-  it("retains the hermetic behavior tests beside each source-only path", () => {
+  it("retains hermetic behavior tests beside the source-only path", () => {
     for (const source of CREDENTIAL_INGRESS_SOURCES) {
       expect(existsSync(join(ROOT, dirname(source), "test.ts"))).toBe(true);
     }

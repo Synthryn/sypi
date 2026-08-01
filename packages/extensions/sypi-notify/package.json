@@ -1,0 +1,25 @@
+{
+  "name": "@synthryn/sypi-notify",
+  "version": "0.2.0",
+  "description": "Optional local desktop notifications for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "*.d.ts",
+    "config.js",
+    "index.js",
+    "platform.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.2.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.1 <0.2",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

@@ -29,6 +29,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
 | `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai`     |
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
+| `@synthryn/sypi-notify`              | `.`                                                              | -             |
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
 | `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |

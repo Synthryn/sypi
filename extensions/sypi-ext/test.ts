@@ -92,8 +92,8 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(1);
-    expect(index.extensions[0]).toMatchObject({
+    expect(index.extensions).toHaveLength(2);
+    expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
       extensionApi: ">=0.1 <0.2",
@@ -104,6 +104,24 @@ describe("sypi-ext index", () => {
           "sha512-Hc+Ye9WPKmmUHVeXJvqEvo4UoEDUmpA/KNLyE7sNIxTQ+b07pGjQhfPtG5cCn/DiUP/47Lmo00PFnooq1SlReQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "notify")).toMatchObject({
+      name: "notify",
+      extension: "@synthryn/sypi-notify",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-notify@0.2.0",
+        integrity:
+          "sha512-voB4hBEN9ouCVfefzAGARemZH3rkl4h2EL3LTITjWohwhk87ftvYUrFV/EaagsW9G9S5XRbMKrHuULQRCe8mJg==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "terminal-notifier or osascript on macOS" },
+        { kind: "system-tool", name: "notify-send on Linux" },
+        { kind: "system-tool", name: "PowerShell on Windows" },
+      ],
       official: true,
     });
   });
@@ -127,7 +145,10 @@ describe("sypi-ext index", () => {
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toMatchObject({
       version: 1,
-      extensions: [{ name: "ember", official: true }],
+      extensions: [
+        { name: "ember", official: true },
+        { name: "notify", official: true },
+      ],
     });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
     seedIndex();
@@ -174,14 +195,6 @@ describe("sypi-ext index", () => {
             requirements: [],
           },
           {
-            name: "renamed",
-            extension: "sypi-renamed",
-            summary: "legacy source",
-            extensionApi: ">=0.1",
-            source: { kind: "bundled", path: "extensions/sypi-notify" },
-            requirements: [],
-          },
-          {
             name: "extra",
             extension: "sypi-extra",
             summary: "checkout-relative",
@@ -207,7 +220,7 @@ describe("sypi-ext index", () => {
     const h = createHarness();
     mkdirSync(join(sypiHome(), "ext"), { recursive: true });
     writeFileSync(join(sypiHome(), "ext", "index.json"), "{ not json");
-    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember"]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember", "notify"]);
   });
 
   it("rejects a legacy index entry without explicit requirements", () => {
@@ -228,7 +241,7 @@ describe("sypi-ext index", () => {
         ],
       }),
     );
-    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember"]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember", "notify"]);
   });
 
   it("rejects official records without immutable source, integrity, bounded api, or npm requirement", () => {
@@ -260,7 +273,10 @@ describe("sypi-ext index", () => {
         join(indexDir, "index.json"),
         JSON.stringify({ version: 1, extensions: [entry] }),
       );
-      expect(readIndex(h.cwd).extensions.map((candidate) => candidate.name)).toEqual(["ember"]);
+      expect(readIndex(h.cwd).extensions.map((candidate) => candidate.name)).toEqual([
+        "ember",
+        "notify",
+      ]);
     }
   });
 
@@ -473,12 +489,12 @@ describe("sypi-ext command", () => {
     expect(h.notifications.at(-1)?.message).toBe("ext optional install cancelled");
   });
 
-  it("refuses unshipped legacy names and package sources", async () => {
+  it("refuses the unshipped legacy MySQL names and package sources", async () => {
     const h = createHarness();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    const localNotify = writeLocalExtension(h.cwd, "sypi-notify");
-    const targets = ["mysql", "notify", "npm:sypi-mysql@0.1.0", localNotify];
+    const localMysql = writeLocalExtension(h.cwd, "sypi-mysql");
+    const targets = ["mysql", "npm:sypi-mysql@0.1.0", localMysql];
     for (const target of targets) {
       const { reloads } = await runExt(h, `install ${target}`);
       expect(reloads).toBe(0);
@@ -599,6 +615,25 @@ describe("sypi-ext command", () => {
     await h.load(registerExt);
     await runExt(h, "install extra");
     await runExt(h, "remove extra");
+    expect(installedSources()).toEqual([]);
+  });
+
+  it("discloses and removes the versioned notify package without a product manifest edit", async () => {
+    const h = createHarness();
+    writeFileSync(settingsPath(), JSON.stringify({}));
+    await h.load(registerExt);
+
+    await runExt(h, "install notify");
+
+    expect(h.confirmations).toContainEqual({
+      title: "install optional extension",
+      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.2.0"),
+    });
+    expect(h.confirmations.at(-1)?.message).toContain("notify-send on Linux");
+    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.2.0"]);
+
+    await runExt(h, "remove notify");
+
     expect(installedSources()).toEqual([]);
   });
 

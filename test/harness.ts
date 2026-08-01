@@ -118,6 +118,8 @@ export class Harness {
   readonly entries: CustomEntry[] = [];
   readonly statuses = new Map<string, string>();
   readonly widgets = new Map<string, string[]>();
+  /** Extension-owned settings blocks already resolved by the host. */
+  readonly scopedSettings = new Map<string, Readonly<Record<string, unknown>>>();
   readonly notifications: RecordedNotification[] = [];
   readonly confirmations: RecordedConfirmation[] = [];
   readonly sentMessages: RecordedMessage[] = [];
@@ -405,6 +407,8 @@ export class Harness {
       signal: undefined,
       model: this.model,
       isProjectTrusted: (): boolean => this.projectTrusted,
+      readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
+        this.scopedSettings.get(name),
       isIdle: (): boolean => true,
       hasPendingMessages: (): boolean => false,
       abort: (): void => {},
