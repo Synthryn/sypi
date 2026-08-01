@@ -1,7 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { mkdtempSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import type { RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
 import type {
   Api,
@@ -25,7 +22,6 @@ import extension, {
   createAttributionSink,
   readIdentityRunState,
 } from "./index.ts";
-import * as ccSeed from "../../core/cc-seed.ts";
 import { providerAuthSpec } from "../../core/provider-auth.ts";
 import {
   cacheDollars,
@@ -1700,162 +1696,35 @@ describe("cache-attribution: profile gate + stream wiring", () => {
   });
 });
 
-const CC_FIXTURE = {
-  claudeAiOauth: {
-    accessToken: "cc-access-token",
-    refreshToken: "cc-refresh-token",
-    expiresAt: 1_752_000_000_000,
-  },
-};
-
-/** Point SYPI_CC_CREDENTIALS at a temp CC creds fixture (never the keychain). */
-function writeCcFixture(): string {
-  const dir = mkdtempSync(join(tmpdir(), "sypi-cc-seed-"));
-  const file = join(dir, "credentials.json");
-  writeFileSync(file, JSON.stringify(CC_FIXTURE));
-  process.env["SYPI_CC_CREDENTIALS"] = file;
-  return file;
+async function startWithInjectedCredential(
+  auth: Record<string, unknown>,
+): Promise<{ events: unknown[]; h: Harness; serialized: string }> {
+  const h = createHarness();
+  const serialized = JSON.stringify(auth);
+  writeFileSync(authPath(), serialized);
+  await h.load(extension);
+  const events = await h.emit("session_start", { type: "session_start", reason: "startup" });
+  return { events, h, serialized };
 }
 
-/** Point the override at a path that does not exist (blocks the keychain fallback). */
-function setMissingCcFixture(): void {
-  const dir = mkdtempSync(join(tmpdir(), "sypi-cc-seed-"));
-  process.env["SYPI_CC_CREDENTIALS"] = join(dir, "missing.json");
-}
-
-/**
- * Loading this extension constructs the host's ModelRuntime, whose auth
- * storage creates an empty `auth.json` as a side effect — so "did not seed"
- * is asserted as "no anthropic entry", never as file absence.
- */
-function readSeededAuth(): Record<string, unknown> {
-  if (!existsSync(authPath())) return {};
-  return JSON.parse(readFileSync(authPath(), "utf8")) as Record<string, unknown>;
-}
-
-describe("Claude Code credential seeding (session_start)", () => {
-  const startEvent = { type: "session_start", reason: "startup" };
-
-  afterEach(() => {
-    delete process.env["SYPI_CC_CREDENTIALS"];
-  });
-
-  it("seeds Pi auth.json from CC creds after confirmation", async () => {
-    writeCcFixture();
-    const h = createHarness();
-    await h.load(extension);
-
-    await h.emit("session_start", startEvent);
-
-    const raw: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
-    expect(raw).toEqual({
-      anthropic: {
-        type: "oauth",
-        access: "cc-access-token",
-        refresh: "cc-refresh-token",
-        expires: 1_752_000_000_000,
-      },
+describe("injected provider credentials", () => {
+  it("starts with an injected Anthropic API key", async () => {
+    const result = await startWithInjectedCredential({
+      anthropic: { type: "api_key", key: "sk-ant-api03-injected" },
     });
-    expect(h.confirmations).toEqual([
-      {
-        title: "Seed SyPi credentials?",
-        message:
-          "Claude Code credentials were found on this machine. Copy them into SyPi so /login can be skipped?",
-      },
-    ]);
-    expect(h.notifications[0]?.message).toBe("anthropic auth seeded from Claude Code");
+    expect(result.events).toEqual([]);
+    expect(readFileSync(authPath(), "utf8")).toBe(result.serialized);
+    expect(result.h.confirmations).toEqual([]);
+    expect(result.h.notifications).toEqual([]);
   });
 
-  it("writes auth.json with owner-only 0600 perms", async () => {
-    writeCcFixture();
-    const h = createHarness();
-    await h.load(extension);
-
-    await h.emit("session_start", startEvent);
-
-    const mode = statSync(authPath()).mode & 0o777;
-    expect(mode).toBe(0o600);
-  });
-
-  it("does not write when the confirmation is declined", async () => {
-    writeCcFixture();
-    const h = createHarness();
-    h.queueConfirm(false);
-    await h.load(extension);
-
-    await h.emit("session_start", startEvent);
-
-    expect(readSeededAuth()).not.toHaveProperty("anthropic");
-    expect(h.notifications).toHaveLength(0);
-  });
-
-  it("no-ops when Pi already has anthropic auth", async () => {
-    writeCcFixture();
-    const h = createHarness();
-    const existing = JSON.stringify({ anthropic: { type: "oauth", access: "keep-me" } });
-    writeFileSync(authPath(), existing);
-    await h.load(extension);
-
-    await h.emit("session_start", startEvent);
-
-    expect(readFileSync(authPath(), "utf8")).toBe(existing);
-    expect(h.notifications).toHaveLength(0);
-  });
-
-  it("no-ops when no CC creds file exists", async () => {
-    setMissingCcFixture();
-    const h = createHarness();
-    await h.load(extension);
-
-    await h.emit("session_start", startEvent);
-
-    expect(readSeededAuth()).not.toHaveProperty("anthropic");
-    expect(h.notifications).toHaveLength(0);
-  });
-
-  it("never seeds without a UI", async () => {
-    writeCcFixture();
-    const find = vi.spyOn(ccSeed, "findCcCredentials");
-    const h = createHarness();
-    h.hasUI = false;
-    try {
-      await h.load(extension);
-
-      await h.emit("session_start", startEvent);
-
-      expect(find).not.toHaveBeenCalled();
-      expect(readSeededAuth()).not.toHaveProperty("anthropic");
-      expect(h.notifications).toHaveLength(0);
-    } finally {
-      find.mockRestore();
-    }
-  });
-
-  it("continues startup when credential probing rejects", async () => {
-    setMissingCcFixture();
-    const find = vi.spyOn(ccSeed, "findCcCredentials").mockRejectedValue(new Error("probe failed"));
-    try {
-      const h = createHarness();
-      await h.load(extension);
-
-      await expect(h.emit("session_start", startEvent)).resolves.toEqual([undefined]);
-      expect(h.notifications).toHaveLength(0);
-    } finally {
-      find.mockRestore();
-    }
-  });
-
-  it("continues startup when writing seeded auth rejects", async () => {
-    writeCcFixture();
-    const write = vi.spyOn(ccSeed, "writeSeededAuth").mockRejectedValue(new Error("write failed"));
-    try {
-      const h = createHarness();
-      await h.load(extension);
-
-      await expect(h.emit("session_start", startEvent)).resolves.toEqual([undefined]);
-      expect(h.notifications).toHaveLength(0);
-    } finally {
-      write.mockRestore();
-    }
+  it("starts with an injected enterprise Anthropic credential", async () => {
+    const result = await startWithInjectedCredential({
+      anthropic: { type: "api_key", key: "sk-ant-api03-enterprise" },
+    });
+    expect(result.events).toEqual([]);
+    expect(readFileSync(authPath(), "utf8")).toBe(result.serialized);
+    expect(result.h.confirmations).toEqual([]);
+    expect(result.h.notifications).toEqual([]);
   });
 });

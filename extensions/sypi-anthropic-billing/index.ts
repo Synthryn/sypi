@@ -15,12 +15,6 @@ import type {
   ExtensionContext,
   ProviderConfig,
 } from "@synthryn/sypi-coding-agent";
-import {
-  findCcCredentials,
-  hasAnthropicAuth,
-  readAuthForSeed,
-  writeSeededAuth,
-} from "../../core/cc-seed.ts";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/profile.ts";
 import {
   buildProviderOAuth,
@@ -115,37 +109,6 @@ export function createAttributionSink(
     };
     pi.appendEntry<CacheAttributionEntry>(CACHE_ATTRIBUTION_ENTRY, data);
   };
-}
-
-/**
- * Offer to seed the host's anthropic auth entry from local Claude Code
- * credentials (core/cc-seed owns lookup, parsing and the 0600 write). Pure
- * convenience: never runs without a UI, never overwrites an existing entry,
- * and every failure is a silent no-op.
- */
-async function seedFromClaudeCode(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
-  if (!ctx.hasUI) return; // never probe credentials for a headless run
-  const auth = readAuthForSeed();
-  if (auth === undefined || hasAnthropicAuth(auth)) return;
-  let creds: Awaited<ReturnType<typeof findCcCredentials>>;
-  try {
-    creds = await findCcCredentials(pi.exec);
-  } catch {
-    return;
-  }
-  if (creds === undefined) return;
-  const confirmed = await ctx.ui.confirm(
-    "Seed SyPi credentials?",
-    "Claude Code credentials were found on this machine. Copy them into SyPi so /login can be skipped?",
-  );
-  if (!confirmed) return;
-  try {
-    if (await writeSeededAuth(creds)) {
-      ctx.ui.notify("anthropic auth seeded from Claude Code", "info");
-    }
-  } catch {
-    // Seeding is a convenience; an unavailable auth store must not block startup.
-  }
 }
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
@@ -364,10 +327,6 @@ export default function (pi: ExtensionAPI): void {
   pi.on("before_agent_start", (event, ctx) => {
     setIdentityRunState(readIdentityRunState(event.systemPromptOptions, ctx));
     return undefined;
-  });
-
-  pi.on("session_start", async (_event, ctx): Promise<void> => {
-    await seedFromClaudeCode(pi, ctx);
   });
 
   // Two-phase: register instantly with DEFAULT_MODELS so the provider is
