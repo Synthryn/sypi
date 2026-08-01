@@ -20,12 +20,26 @@
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/width.ts";
-import { type MouseAwareComponent, selectListHitTest } from "../../core/tui/board.ts";
 import { rule } from "../../core/tui/frame.ts";
 import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";
 import type { AgentRecord, MergeResult } from "../../core/subagents/index.ts";
 import { collapse } from "../../core/subagents/index.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
+
+/** Public board factories accept components; this optional structural seam keeps
+ * legacy hosts able to route pointer input without importing root board code. */
+type DrilldownComponent = {
+  render(width: number): string[];
+  handleInput?(data: string): void;
+  invalidate(): void;
+  dispose(): void;
+  readonly mouseTarget?: {
+    hitTest(row: number): number | undefined;
+    scrollBy(delta: number): void;
+    hover(index: number): void;
+    activate(index: number): void;
+  };
+};
 
 /** Tail rows shown in the detail panel (newest last). */
 const DETAIL_TAIL_ROWS = 8;
@@ -50,6 +64,23 @@ const KEY_DOWN = "\u001b[B";
 const KEY_PGUP = "\u001b[5~";
 const KEY_PGDN = "\u001b[6~";
 const KEY_ENTER = "\r";
+
+/** Map a visible SelectList row to its item index without relying on root TUI internals. */
+function visibleItemIndex(
+  row: number,
+  selectedIndex: number,
+  count: number,
+  maxVisible: number,
+): number | undefined {
+  if (count <= 0 || row < 0) return undefined;
+  const start = Math.max(
+    0,
+    Math.min(selectedIndex - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
+  );
+  if (row >= Math.min(maxVisible, count)) return undefined;
+  const index = start + row;
+  return index < count ? index : undefined;
+}
 
 /**
  * The detail panel for one agent: a coloured status head (glyph · name ·
@@ -142,7 +173,7 @@ export interface DrilldownDeps {
  * hovered agent's live detail + tail rendered below, and `x` aborting a
  * running selection. A poll tick keeps the tail + elapsed moving.
  */
-export function createDrilldown(deps: DrilldownDeps): MouseAwareComponent & { dispose(): void } {
+export function createDrilldown(deps: DrilldownDeps): DrilldownComponent {
   const items: SelectItem[] = deps.records.map((r) => ({
     value: r.id,
     label: r.name,
@@ -292,7 +323,7 @@ export function createDrilldown(deps: DrilldownDeps): MouseAwareComponent & { di
       hitTest: (row): number | undefined =>
         readMode
           ? undefined
-          : selectListHitTest(row, selectedIndex, items.length, DRILL_MAX_VISIBLE),
+          : visibleItemIndex(row, selectedIndex, items.length, DRILL_MAX_VISIBLE),
       scrollBy: (delta): void => {
         if (readMode) {
           scroll += delta;

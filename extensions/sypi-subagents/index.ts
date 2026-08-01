@@ -14,7 +14,11 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { createSubagentActivityStrip, getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  bindTheme,
+  createSubagentActivityStrip,
+  getSelectListTheme,
+} from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { activeProfile, DEFAULT_PROFILE, listProfiles } from "../../core/profile.ts";
 import { mountBoard } from "../../core/tui/board.ts";
@@ -1095,9 +1099,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
     }
     const { createDrilldown } = await import("./drilldown.ts");
-    await mountBoard<undefined>(
-      ctx,
-      (done, host) =>
+    await ctx.ui.runBoard({
+      factory: (tui, _theme, _keybindings, done) =>
         createDrilldown({
           records,
           // Live record first, else the history-log snapshot.
@@ -1107,13 +1110,15 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           merge: (id) => manager.merge(id),
           prune: (id) => manager.prune(id),
           settings: (name) => summaries.get(name),
-          fg: host.fg,
+          fg: bindTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),
-          requestRender: host.requestRender,
+          requestRender: (): void => tui.requestRender(),
           done,
         }),
-      { height: "centered", title: "subagents", tapSelect: true },
-    );
+      frame: { title: "subagents", size: "large", cancelValue: () => undefined },
+      dialog: async (): Promise<undefined> => undefined,
+      headless: (): undefined => undefined,
+    });
   };
   pi.registerShortcut("alt+a", {
     description:
