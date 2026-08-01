@@ -5,7 +5,7 @@ import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
-import { writeProfileDocument } from "../src/core/profile.ts";
+import { readProfileDocument, writeProfileDocument } from "../src/core/profile.ts";
 
 let agentDir: string;
 
@@ -89,6 +89,34 @@ describe("ProfileWorkspaceComponent", () => {
 		use?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		await Promise.resolve();
 		expect(onUse).toHaveBeenCalledWith("personal");
+	});
+
+	it("edits arbitrary profile settings through the same keyboard and pointer route", () => {
+		const component = workspace();
+		component.handleInput("\r");
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		component.handleInput("\r");
+		for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
+		for (const character of '{"settings":{"theme":"maple"}}') component.handleInput(character);
+		component.handleInput("\r");
+		expect(readProfileDocument(agentDir, "personal")).toEqual({ settings: { theme: "maple" } });
+
+		const pointerComponent = workspace();
+		const pickerRegions: RenderedRegion[] = [];
+		pointerComponent.render(80, renderContext(pickerRegions));
+		pickerRegions.find((region) => region.id === "select-item-0")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+		const editorRegions: RenderedRegion[] = [];
+		pointerComponent.render(80, renderContext(editorRegions));
+		const edit = editorRegions.find((region) => region.id === "select-item-3");
+		expect(edit).toBeDefined();
+		edit?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(pointerComponent.render(80).join("\n")).toContain("edit JSON object");
 	});
 
 	it("keeps an active profile intact when deletion is confirmed", () => {

@@ -4498,6 +4498,7 @@ export class InteractiveMode {
 						activeProfile: () => this.session.getActiveProfileName(),
 						onUse: async () => {
 							await this.session.reload();
+							await this.themeController.applyFromSettings();
 						},
 						onNotice: (message, level) => this.showExtensionNotify(message, level),
 					},

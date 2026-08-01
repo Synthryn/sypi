@@ -5,6 +5,7 @@ import {
 	type SelectItem,
 	type TuiInputEvent,
 	type TuiInputLayer,
+	truncateToWidth,
 } from "@synthryn/sypi-tui";
 import {
 	isProfileName,
@@ -21,7 +22,7 @@ const DELETE_PROFILE = "__delete_profile__";
 const CANCEL = "__cancel__";
 const PROFILE_LIST_ROWS = 10;
 
-type ProfileScene = "picker" | "editor" | "create" | "delete";
+type ProfileScene = "picker" | "editor" | "create" | "edit" | "delete";
 
 export interface ProfileWorkspaceOptions {
 	readonly agentDir: string;
@@ -46,6 +47,7 @@ export class ProfileWorkspaceComponent implements Component {
 	private scene: ProfileScene = "picker";
 	private selected: string | undefined;
 	private nameInput = "";
+	private profileInput = "";
 	private usePending = false;
 	private list: SelectList;
 
@@ -61,11 +63,16 @@ export class ProfileWorkspaceComponent implements Component {
 
 	render(width: number, context?: RenderContext): string[] {
 		const header = this.header();
-		if (this.scene === "create") {
+		if (this.scene === "create" || this.scene === "edit") {
+			const title = this.scene === "create" ? "profiles · new" : `profile · ${this.selected ?? "unknown"} · edit`;
+			const hint =
+				this.scene === "create"
+					? "type a name; enter create; esc back"
+					: "edit JSON object; enter save; esc discard";
 			return [
-				theme.bold(theme.fg("accent", "profiles · new")),
-				theme.fg("muted", "type a name; enter create; esc back"),
-				theme.fg("text", `> ${this.nameInput}`),
+				theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
+				theme.fg("muted", truncateToWidth(hint, width, "")),
+				theme.fg("text", truncateToWidth(`> ${this.scene === "create" ? this.nameInput : this.profileInput}`, width, "")),
 			];
 		}
 		const listLines = this.list.render(width, context?.offset(header.length));
@@ -75,6 +82,10 @@ export class ProfileWorkspaceComponent implements Component {
 	handleInput(data: string): void {
 		if (this.scene === "create") {
 			this.handleNameInput(data);
+			return;
+		}
+		if (this.scene === "edit") {
+			this.handleProfileInput(data);
 			return;
 		}
 		this.list.handleInput(data);
@@ -135,6 +146,7 @@ export class ProfileWorkspaceComponent implements Component {
 				{ value: "use", label: "use this profile", description: "apply it to this session" },
 				{ value: "duplicate", label: "duplicate", description: "create a copy and open it" },
 				{ value: "delete", label: "delete", description: "move it to a timestamped backup" },
+				{ value: "edit", label: "edit profile", description: "change any profile setting as JSON" },
 				{ value: "back", label: "back to profiles", description: "leave this editor" },
 			],
 			PROFILE_LIST_ROWS,
@@ -178,6 +190,16 @@ export class ProfileWorkspaceComponent implements Component {
 			void this.useProfile(name);
 			return;
 		}
+		if (value === "edit") {
+			const body = readProfileDocument(this.options.agentDir, name);
+			if (body === undefined) {
+				this.options.onNotice(`profile: ${name} is unreadable`, "error");
+				return;
+			}
+			this.profileInput = JSON.stringify(body);
+			this.scene = "edit";
+			return;
+		}
 		if (value === "duplicate") {
 			const copy = nextProfileName(name, listProfileNames(this.options.agentDir));
 			const body = readProfileDocument(this.options.agentDir, name);
@@ -219,6 +241,34 @@ export class ProfileWorkspaceComponent implements Component {
 			return;
 		}
 		if (/^[A-Za-z0-9._-]$/u.test(data) && this.nameInput.length < 48) this.nameInput += data;
+	}
+
+	private handleProfileInput(data: string): void {
+		if (data === "\u001b") {
+			this.showEditor();
+			return;
+		}
+		if (data === "\r" || data === "\n") {
+			const name = this.selected;
+			if (name === undefined) return;
+			try {
+				const parsed: unknown = JSON.parse(this.profileInput);
+				if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+					throw new Error("profile JSON must be an object");
+				}
+				writeProfileDocument(this.options.agentDir, name, parsed);
+				this.options.onNotice(`profile: ${name} saved`, "info");
+				this.showEditor();
+			} catch (error: unknown) {
+				this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
+			}
+			return;
+		}
+		if (data === "\u007f" || data === "\b") {
+			this.profileInput = [...this.profileInput].slice(0, -1).join("");
+			return;
+		}
+		if (data.length === 1 && data >= " ") this.profileInput += data;
 	}
 
 	private deleteSelected(): void {
