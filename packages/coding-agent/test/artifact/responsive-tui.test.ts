@@ -128,7 +128,6 @@ function settings(state: WorkspaceState): Record<string, unknown> {
 		defaultModel: "mock-model",
 		quietStartup: true,
 		theme: "dark",
-		doubleEscapeAction: "tree",
 		ui: { motion: "none" },
 		firstRun: completed,
 	};
@@ -246,10 +245,10 @@ afterAll(async () => {
 });
 
 describe("responsive TUI real artifact parity", () => {
-	it.each(VIEWPORTS)("shows receipt repair in real artifacts at $columns columns", async (viewport) => {
+	it.each(VIEWPORTS)("shows actionable receipt repair in real artifacts at $columns columns", async (viewport) => {
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			await withRuntime(artifact, viewport, "repair", mock, async (terminal) => {
-				await waitForText(terminal, "setup repair", `${artifact.kind} receipt repair`);
+				await waitForText(terminal, "repair settings and exit", `${artifact.kind} receipt repair`);
 				assertViewport(terminal, viewport.columns);
 				terminal.press("enter");
 				await terminal.waitFor(() => terminal.hasExited, {
@@ -260,17 +259,18 @@ describe("responsive TUI real artifact parity", () => {
 		}
 	});
 
-	it.each(VIEWPORTS)("drives palette pointer and layered Escape in real artifacts at $columns columns", async (viewport) => {
+	it.each(VIEWPORTS)("drives current home, command palette, settings board, and local Escape at $columns columns", async (viewport) => {
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
 				await waitForText(terminal, "input active", `${artifact.kind} composer`);
+				await waitForText(terminal, "type a request", `${artifact.kind} home surface`);
 				terminal.type("/");
 				await waitForText(terminal, "settings", `${artifact.kind} slash palette`);
 				await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
 				assertViewport(terminal, viewport.columns);
 				const settings = renderedCell(terminal, "settings");
 				terminal.mouse(settings.column, settings.row);
-				await waitForText(terminal, "auto-compact", `${artifact.kind} pointer-selected settings`);
+				await waitForText(terminal, "profiles", `${artifact.kind} pointer-selected settings board`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} settings cancel`);
 				terminal.type("/");
@@ -279,13 +279,14 @@ describe("responsive TUI real artifact parity", () => {
 				await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
 				terminal.press("escape");
 				terminal.press("escape");
-				await waitForText(terminal, "no entries in session", `${artifact.kind} double escape`);
+				await waitForText(terminal, "input active", `${artifact.kind} escape remains local`);
+				expect(terminal.screen().toLowerCase()).not.toContain("no entries in session");
 				assertViewport(terminal, viewport.columns);
 			});
 		}
 	});
 
-	it("keeps palette, picker, abort, and buffered Escape isolated at 20 columns", async () => {
+	it("keeps palette, picker, abort, and repeated Escape isolated at 20 columns", async () => {
 		const viewport = { columns: 20, rows: 8 } as const;
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			const requestCount = mock.requests.length;
@@ -311,7 +312,8 @@ describe("responsive TUI real artifact parity", () => {
 
 				terminal.press("escape");
 				terminal.press("escape");
-				await waitForText(terminal, "no entries in session", `${artifact.kind} buffered double escape`);
+				await waitForText(terminal, "input active", `${artifact.kind} repeated escape remains local`);
+				expect(terminal.screen().toLowerCase()).not.toContain("no entries in session");
 				assertViewport(terminal, viewport.columns);
 			});
 			expect(mock.requests.length).toBeGreaterThan(requestCount);
