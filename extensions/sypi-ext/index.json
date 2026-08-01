@@ -340,6 +340,19 @@
         { "kind": "external-account", "name": "GitHub account authenticated with gh auth login" }
       ],
       "official": true
+    },
+    {
+      "name": "view",
+      "extension": "@synthryn/sypi-view",
+      "summary": "render project markdown as a display-only transcript entry",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-view@0.2.0",
+        "integrity": "sha512-zYbaykAXDv7g2JTIxVHhPJndUjMLkyVU0nrN62ghnr+7aqiFB1NJx7MIgfVwYOhf+0pfh6ByS9TKbiTidqRShA=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
     }
   ]
 }

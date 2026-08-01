@@ -109,6 +109,7 @@ const OFFICIAL_NAMES = [
   "drift",
   "stdin",
   "tracker",
+  "view",
 ];
 
 describe("sypi-ext index", () => {
