@@ -153,6 +153,25 @@ export {
 	type TicketExtraction,
 } from "./checkpoint-review.ts";
 export {
+	createReviewWorkspaceState,
+	filterReviewBranches,
+	orderReviewBranches,
+	projectReviewWorkspace,
+	reviewTicketField,
+	updateReviewSelector,
+	validateReviewTicket,
+	type ReviewBranch,
+	type ReviewDiffOverview,
+	type ReviewFileStat,
+	type ReviewFocus,
+	type ReviewSelectorState,
+	type ReviewTicketCapability,
+	type ReviewTicketField,
+	type ReviewWorkspaceProjection,
+	type ReviewWorkspaceState,
+	type ReviewWorkspaceValidation,
+} from "./review-workspace.ts";
+export {
 	CHECKPOINT_SESSION_ENTRY_TYPE,
 	findCheckpointSessionEntry,
 	isCheckpointSessionEntry,
