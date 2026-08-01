@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,11 +11,19 @@ import {
   projectSlug,
   sessionSummaryCachePath,
   stateDir,
-} from "../../core/paths.ts";
-import { ENV_AGENT_DIR, getAgentDir } from "../../packages/coding-agent/src/config.ts";
+} from "../../../core/paths.ts";
+import { ENV_AGENT_DIR, getAgentDir } from "../src/config.ts";
+
+const temporaryDirectories: string[] = [];
+
+function createTemporaryDirectory(prefix: string): string {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  temporaryDirectories.push(directory);
+  return directory;
+}
 
 function useTempProductHome(): string {
-  const home = mkdtempSync(join(tmpdir(), "sypi-paths-"));
+  const home = createTemporaryDirectory("sypi-paths-");
   process.env["SYPI_CODING_AGENT_DIR"] = home;
   return home;
 }
@@ -29,11 +37,15 @@ describe("core/paths", () => {
     else process.env["SYPI_CODING_AGENT_DIR"] = originalProductHome;
     if (originalLegacyHome === undefined) delete process.env["PI_CODING_AGENT_DIR"];
     else process.env["PI_CODING_AGENT_DIR"] = originalLegacyHome;
+    while (temporaryDirectories.length > 0) {
+      const directory = temporaryDirectories.pop();
+      if (directory !== undefined) rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("shares the product-only state override with package config", () => {
     const home = useTempProductHome();
-    const legacy = mkdtempSync(join(tmpdir(), "legacy-agent-"));
+    const legacy = createTemporaryDirectory("legacy-agent-");
     process.env["PI_CODING_AGENT_DIR"] = legacy;
 
     expect(ENV_AGENT_DIR).toBe("SYPI_CODING_AGENT_DIR");
@@ -52,7 +64,7 @@ describe("core/paths", () => {
 
   it("defaults to the product state directory without reading a legacy override", () => {
     delete process.env["SYPI_CODING_AGENT_DIR"];
-    process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "legacy-agent-"));
+    process.env["PI_CODING_AGENT_DIR"] = createTemporaryDirectory("legacy-agent-");
 
     expect(agentDir()).toBe(join(homedir(), ".sypi"));
     expect(getAgentDir()).toBe(join(homedir(), ".sypi"));
@@ -76,14 +88,14 @@ describe("core/paths", () => {
   });
 
   it("resolves the .sypi override only when present", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "sypi-project-"));
+    const cwd = createTemporaryDirectory("sypi-project-");
     expect(projectOverrideDir(cwd)).toBeUndefined();
     mkdirSync(join(cwd, ".sypi"), { recursive: true });
     expect(projectOverrideDir(cwd)).toBe(join(cwd, ".sypi"));
   });
 
   it("does not treat a file as a project override directory", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "sypi-project-file-"));
+    const cwd = createTemporaryDirectory("sypi-project-file-");
     writeFileSync(join(cwd, ".sypi"), "not a directory");
     expect(projectOverrideDir(cwd)).toBeUndefined();
   });
