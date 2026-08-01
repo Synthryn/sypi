@@ -11,11 +11,13 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  renameSync,
   readdirSync,
   readFileSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   DEFAULT_CONFIG,
@@ -240,7 +242,51 @@ function revalidateTaskDirectory(store: TaskStore): void {
   resolveTasksDir(store.root, relative(store.root, store.tasksDir));
 }
 
-export function writeTask(store: TaskStore, doc: TaskDoc, exclusive: boolean = false): void {
+export interface WriteTaskOptions {
+  /** Create only; callers retry a colliding id rather than replacing its file. */
+  readonly exclusive?: boolean;
+  /** Deterministic leaf-swap seam; production callers omit it. */
+  readonly beforeReplace?: (path: string) => void;
+}
+
+let temporaryTaskSequence = 0;
+
+function temporaryTaskPath(path: string): string {
+  const sequence = temporaryTaskSequence;
+  temporaryTaskSequence += 1;
+  return join(dirname(path), `.${basename(path)}.${process.pid}.${sequence}.tmp`);
+}
+
+function removeTemporaryTask(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (!isErrorCode(error, "ENOENT")) throw error;
+  }
+}
+
+function replaceTaskFile(store: TaskStore, path: string, text: string): void {
+  let temporary: string;
+  for (;;) {
+    temporary = temporaryTaskPath(path);
+    try {
+      writeFileSync(temporary, text, { flag: "wx" });
+      break;
+    } catch (error) {
+      if (isErrorCode(error, "EEXIST")) continue;
+      throw error;
+    }
+  }
+  try {
+    revalidateTaskDirectory(store);
+    renameSync(temporary, path);
+  } catch (error) {
+    removeTemporaryTask(temporary);
+    throw error;
+  }
+}
+
+export function writeTask(store: TaskStore, doc: TaskDoc, options: WriteTaskOptions = {}): void {
   // Filename is derived from the id — reject a poisoned/traversal id
   // (`../../etc/foo`) before it escapes tasksDir.
   if (!VALID_ID.test(doc.meta.id)) {
@@ -254,7 +300,13 @@ export function writeTask(store: TaskStore, doc: TaskDoc, exclusive: boolean = f
   if (existsSync(path) && !isUnlinkedTaskFile(store.tasksDir, name)) {
     throw new Error(`task ${doc.meta.id} is not an unlinked regular file`);
   }
-  writeFileSync(path, serializeTask(doc), exclusive ? { flag: "wx" } : undefined);
+  options.beforeReplace?.(path);
+  const text = serializeTask(doc);
+  if (options.exclusive === true) {
+    writeFileSync(path, text, { flag: "wx" });
+    return;
+  }
+  replaceTaskFile(store, path, text);
 }
 
 /** Next free id for the config prefix: max existing number + 1, zero-padded. */
@@ -321,7 +373,7 @@ export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
     };
     const doc: TaskDoc = { meta, body: TEMPLATE_BODY };
     try {
-      writeTask(store, doc, true);
+      writeTask(store, doc, { exclusive: true });
       return doc;
     } catch (error) {
       if (isErrorCode(error, "EEXIST")) continue;

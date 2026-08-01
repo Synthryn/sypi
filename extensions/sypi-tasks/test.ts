@@ -544,6 +544,32 @@ updated_at: ${today}
     }
   });
 
+  it("atomically replaces a task after a linked-leaf swap", () => {
+    const store = openStore(makeProject());
+    const existing = createTask(store, { title: "safe task" });
+    const path = join(store.tasksDir, `${existing.meta.id}.md`);
+    const outside = mkdtempSync(join(tmpdir(), "sypi-linked-update-outside-"));
+    const target = join(outside, "sentinel.md");
+    const updated = readTask(store, existing.meta.id);
+    updated.meta.title = "updated task";
+    writeFileSync(target, "outside stays unchanged");
+
+    try {
+      writeTask(store, updated, {
+        beforeReplace: (candidate) => {
+          expect(candidate).toBe(path);
+          rmSync(candidate);
+          symlinkSync(target, candidate);
+        },
+      });
+
+      expect(readFileSync(target, "utf8")).toBe("outside stays unchanged");
+      expect(readTask(store, existing.meta.id).meta.title).toBe("updated task");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("revalidates a task directory before writes after it becomes a symlink", () => {
     const store = openStore(makeProject());
     const outside = mkdtempSync(join(tmpdir(), "sypi-linked-dir-outside-"));
