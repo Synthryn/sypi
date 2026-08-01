@@ -125,6 +125,14 @@ export {
 	type UntrustedSourceContext,
 } from "./core/permission-quarantine.ts";
 export {
+	CHECKPOINT_SESSION_ENTRY_TYPE,
+	findCheckpointSessionEntry,
+	isCheckpointSessionEntry,
+	lastSessionEntryId,
+	type CheckpointSessionEntry,
+	type CheckpointSessionEntryData,
+} from "./core/checkpoint-session.ts";
+export {
 	assistantUsageMessage,
 	cacheHitPercent,
 	sessionCost,

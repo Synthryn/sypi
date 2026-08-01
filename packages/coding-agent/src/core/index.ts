@@ -93,6 +93,14 @@ export {
 	type UntrustedSourceContext,
 } from "./permission-quarantine.ts";
 export {
+	CHECKPOINT_SESSION_ENTRY_TYPE,
+	findCheckpointSessionEntry,
+	isCheckpointSessionEntry,
+	lastSessionEntryId,
+	type CheckpointSessionEntry,
+	type CheckpointSessionEntryData,
+} from "./checkpoint-session.ts";
+export {
 	digestStatePath,
 	formatDigest,
 	readDigestConfig,

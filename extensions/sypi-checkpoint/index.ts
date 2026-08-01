@@ -9,7 +9,13 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  CHECKPOINT_SESSION_ENTRY_TYPE,
+  findCheckpointSessionEntry,
+  getSelectListTheme,
+  lastSessionEntryId,
+  type CheckpointSessionEntryData,
+} from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import {
@@ -32,7 +38,7 @@ import {
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 import { readCheckpointConfig } from "./config.ts";
 
-const ENTRY_TYPE = "sypi.checkpoint";
+const ENTRY_TYPE = CHECKPOINT_SESSION_ENTRY_TYPE;
 /** Tools whose successful results auto-snapshot the tree. */
 const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
 
@@ -41,12 +47,6 @@ const ATLASSIAN_TOOL = "atlassian";
 
 /** Custom-message tag for the model-facing review request (never shown to the user). */
 const REVIEW_MESSAGE_TYPE = "sypi.review";
-
-interface CheckpointEntryData {
-  commit: string;
-  trigger: string;
-  entryId?: string;
-}
 
 interface CheckpointDetails {
   op: string;
@@ -67,27 +67,6 @@ function ok(text: string, details: CheckpointDetails): ToolText {
   return { content: [{ type: "text", text }], details };
 }
 
-function isCheckpointEntry(entry: unknown): entry is { data: CheckpointEntryData } {
-  if (typeof entry !== "object" || entry === null) return false;
-  const record = entry as Record<string, unknown>;
-  if (record["type"] !== "custom" || record["customType"] !== ENTRY_TYPE) return false;
-  const data = record["data"];
-  return (
-    typeof data === "object" &&
-    data !== null &&
-    typeof (data as Record<string, unknown>)["commit"] === "string"
-  );
-}
-
-/** Last session entry id, if the runtime provides one (test fakes may not). */
-function lastEntryId(ctx: ExtensionContext): string | undefined {
-  const entries = ctx.sessionManager.getEntries();
-  const last: unknown = entries[entries.length - 1];
-  if (typeof last !== "object" || last === null) return undefined;
-  const id = (last as Record<string, unknown>)["id"];
-  return typeof id === "string" ? id : undefined;
-}
-
 /** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
 export function atlassianActive(pi: ExtensionAPI): boolean {
   if (typeof pi.getActiveTools !== "function") return false;
@@ -96,6 +75,21 @@ export function atlassianActive(pi: ExtensionAPI): boolean {
   } catch {
     return false;
   }
+}
+
+/** Report checkpoint's session mapping; file restore never rewinds history. */
+function conversationReport(ctx: ExtensionContext, commit: string): string {
+  const mapped = findCheckpointSessionEntry(ctx.sessionManager.getEntries(), commit);
+  if (mapped === undefined) {
+    return `conversation: not rewound — no mapping recorded for ${commit.slice(0, 7)}`;
+  }
+  if (mapped.entryId === undefined) {
+    return `conversation: not rewound — checkpoint ${commit.slice(0, 7)} has no entry id`;
+  }
+  return (
+    `conversation: checkpoint ${commit.slice(0, 7)} maps to session entry ${mapped.entryId}; ` +
+    "not rewound"
+  );
 }
 
 const parameters = Type.Object({
@@ -289,37 +283,14 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
   ): Promise<SnapshotOutcome> => {
     const outcome = await storeFor(ctx).snapshot(trigger);
     if (outcome.kind === "committed") {
-      const mappedId = entryId ?? lastEntryId(ctx);
+      const mappedId = entryId ?? lastSessionEntryId(ctx.sessionManager.getEntries());
       pi.appendEntry(ENTRY_TYPE, {
         commit: outcome.commit,
         trigger,
         ...(mappedId !== undefined ? { entryId: mappedId } : {}),
-      } satisfies CheckpointEntryData);
+      } satisfies CheckpointSessionEntryData);
     }
     return outcome;
-  };
-
-  /**
-   * v1 conversation restore: report the session entry the checkpoint maps to.
-   * A full rewind would use Pi session navigation; deliberately not done here.
-   */
-  const conversationReport = (ctx: ExtensionContext, commit: string): string => {
-    let mapped: CheckpointEntryData | undefined;
-    for (const entry of ctx.sessionManager.getEntries()) {
-      if (isCheckpointEntry(entry) && commit.startsWith(entry.data.commit.slice(0, 7))) {
-        mapped = entry.data;
-      }
-    }
-    if (mapped === undefined) {
-      return `conversation: not rewound — no mapping recorded for ${commit.slice(0, 7)}`;
-    }
-    if (mapped.entryId === undefined) {
-      return `conversation: not rewound — checkpoint ${commit.slice(0, 7)} has no entry id`;
-    }
-    return (
-      `conversation: checkpoint ${commit.slice(0, 7)} maps to session entry ${mapped.entryId}; ` +
-      "not rewound"
-    );
   };
 
   pi.registerTool({
