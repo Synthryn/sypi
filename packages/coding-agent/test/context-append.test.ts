@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	type ContextAppendAdmission,
 	type ContextAppendCandidate,
+	ContextAppendBudget,
 	ContextAppendCoordinator,
 	type ContextAppendReservation,
 } from "../src/core/context-append.ts";
@@ -111,5 +112,75 @@ describe("ContextAppendCoordinator", () => {
 		await expect(coordinator.discard(offered.reservation)).rejects.toThrow(
 			"context append reservation is unknown or already settled",
 		);
+	});
+});
+
+describe("ContextAppendBudget", () => {
+	it("ranks optional candidates by value density while retaining offered order", async () => {
+		const budget = new ContextAppendBudget({ limitTokens: 100, reserveOutputTokens: 10 });
+		const low = {
+			...candidate({ role: "user", content: "low", timestamp: 1 }),
+			id: "memory:low",
+			value: 1,
+			worstCaseTokens: 60,
+		};
+		const high = {
+			...candidate({ role: "user", content: "high", timestamp: 2 }),
+			id: "memory:high",
+			value: 10,
+			worstCaseTokens: 40,
+		};
+
+		expect(await budget.reserveAll([low, high])).toEqual([
+			{ reserved: false, reason: "context append budget has 50 tokens available, 60 required" },
+			{ reserved: true },
+		]);
+		await budget.commit(high);
+		expect(budget.committedTokens()).toBe(40);
+	});
+
+	it("keeps reservations out of residency and restores discarded capacity", async () => {
+		const budget = new ContextAppendBudget({ limitTokens: 50, reserveOutputTokens: 10 });
+		const first = {
+			...candidate({ role: "user", content: "first", timestamp: 1 }),
+			id: "memory:first",
+			worstCaseTokens: 40,
+		};
+		const second = {
+			...candidate({ role: "user", content: "second", timestamp: 2 }),
+			id: "memory:second",
+			worstCaseTokens: 40,
+		};
+
+		expect(await budget.reserve(first)).toEqual({ reserved: true });
+		expect(budget.committedTokens()).toBe(0);
+		expect(await budget.reserve(second)).toEqual({
+			reserved: false,
+			reason: "context append budget has 0 tokens available, 40 required",
+		});
+		await budget.release(first);
+		expect(await budget.reserve(second)).toEqual({ reserved: true });
+		await budget.commit(second);
+		expect(budget.committedTokens()).toBe(40);
+	});
+
+	it("replaces committed candidates by id without double-counting their prior residency", async () => {
+		const budget = new ContextAppendBudget({ limitTokens: 50, reserveOutputTokens: 0 });
+		const original = {
+			...candidate({ role: "user", content: "original", timestamp: 1 }),
+			id: "memory:summary",
+			worstCaseTokens: 40,
+		};
+		const replacement = {
+			...candidate({ role: "user", content: "replacement", timestamp: 2 }),
+			id: "memory:summary",
+			worstCaseTokens: 50,
+		};
+
+		await budget.reserve(original);
+		await budget.commit(original);
+		expect(await budget.reserve(replacement)).toEqual({ reserved: true });
+		await budget.commit(replacement);
+		expect(budget.committedTokens()).toBe(50);
 	});
 });

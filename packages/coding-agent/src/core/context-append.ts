@@ -31,6 +31,119 @@ export interface ContextAppendAdmission {
 	release?(candidate: ContextAppendCandidate): void | Promise<void>;
 }
 
+export interface ContextAppendBudgetOptions {
+	/** Maximum worst-case tokens available to committed context additions. */
+	readonly limitTokens: number;
+	/** Tokens held back for provider output before additions may be admitted. */
+	readonly reserveOutputTokens: number;
+}
+
+interface ReservedAppend {
+	readonly candidate: ContextAppendCandidate;
+	readonly replacedTokens: number;
+}
+
+function compareCandidateValue(left: ContextAppendCandidate, right: ContextAppendCandidate): number {
+	const leftDensity = left.worstCaseTokens === 0 ? Number.POSITIVE_INFINITY : left.value / left.worstCaseTokens;
+	const rightDensity = right.worstCaseTokens === 0 ? Number.POSITIVE_INFINITY : right.value / right.worstCaseTokens;
+	if (leftDensity !== rightDensity) return rightDensity - leftDensity;
+	if (left.value !== right.value) return right.value - left.value;
+	return left.id.localeCompare(right.id);
+}
+
+/**
+ * Host-owned cumulative admission policy for metadata-bearing additions.
+ * Reservations are separate from committed residency so discarded appends do
+ * not consume a future request's budget.
+ */
+export class ContextAppendBudget implements ContextAppendAdmission {
+	private readonly capacity: number;
+	private readonly committed = new Map<string, ContextAppendCandidate>();
+	private readonly reserved = new Map<string, ReservedAppend>();
+
+	constructor(options: ContextAppendBudgetOptions) {
+		if (!Number.isSafeInteger(options.limitTokens) || options.limitTokens < 0) {
+			throw new Error("context append budget limitTokens must be a non-negative safe integer");
+		}
+		if (!Number.isSafeInteger(options.reserveOutputTokens) || options.reserveOutputTokens < 0) {
+			throw new Error("context append budget reserveOutputTokens must be a non-negative safe integer");
+		}
+		this.capacity = Math.max(options.limitTokens - options.reserveOutputTokens, 0);
+	}
+
+	committedTokens(): number {
+		return [...this.committed.values()].reduce((total, candidate) => total + candidate.worstCaseTokens, 0);
+	}
+
+	async reserve(candidate: ContextAppendCandidate): Promise<ContextAppendReserveResult> {
+		const [decision] = await this.reserveAll([candidate]);
+		if (decision === undefined) throw new Error("context append budget decision is missing");
+		return decision;
+	}
+
+	async reserveAll(candidates: readonly ContextAppendCandidate[]): Promise<readonly ContextAppendReserveResult[]> {
+		const offeredIds = new Set<string>();
+		for (const candidate of candidates) {
+			if (offeredIds.has(candidate.id)) {
+				throw new Error(`context append budget candidate id is duplicated: ${candidate.id}`);
+			}
+			offeredIds.add(candidate.id);
+			if (this.reserved.has(candidate.id)) {
+				throw new Error(`context append budget candidate is already reserved: ${candidate.id}`);
+			}
+		}
+
+		let available = this.capacity - this.committedTokens() - this.reservedTokens();
+		const decisions = new Map<string, ContextAppendReserveResult>();
+		const required = candidates.filter((candidate) => candidate.required);
+		const optional = candidates.filter((candidate) => !candidate.required).toSorted(compareCandidateValue);
+		for (const candidate of [...required, ...optional]) {
+			const existing = this.committed.get(candidate.id);
+			const replacedTokens = existing?.worstCaseTokens ?? 0;
+			const requiredTokens = candidate.worstCaseTokens - replacedTokens;
+			if (requiredTokens > available) {
+				decisions.set(candidate.id, {
+					reserved: false,
+					reason: `context append budget has ${Math.max(available, 0)} tokens available, ${candidate.worstCaseTokens} required`,
+				});
+				continue;
+			}
+			available -= requiredTokens;
+			this.reserved.set(candidate.id, { candidate, replacedTokens });
+			decisions.set(candidate.id, { reserved: true });
+		}
+		return candidates.map((candidate) => {
+			const decision = decisions.get(candidate.id);
+			if (decision === undefined) throw new Error("context append budget decision is missing");
+			return decision;
+		});
+	}
+
+	async commit(candidate: ContextAppendCandidate): Promise<void> {
+		const reserved = this.reserved.get(candidate.id);
+		if (reserved === undefined || reserved.candidate !== candidate) {
+			throw new Error(`context append budget candidate is not reserved: ${candidate.id}`);
+		}
+		this.reserved.delete(candidate.id);
+		this.committed.set(candidate.id, candidate);
+	}
+
+	async release(candidate: ContextAppendCandidate): Promise<void> {
+		const reserved = this.reserved.get(candidate.id);
+		if (reserved === undefined || reserved.candidate !== candidate) {
+			throw new Error(`context append budget candidate is not reserved: ${candidate.id}`);
+		}
+		this.reserved.delete(candidate.id);
+	}
+
+	private reservedTokens(): number {
+		return [...this.reserved.values()].reduce(
+			(total, reservation) => total + reservation.candidate.worstCaseTokens - reservation.replacedTokens,
+			0,
+		);
+	}
+}
+
 export interface ContextAppendReservation {
 	readonly candidate: ContextAppendCandidate;
 }
