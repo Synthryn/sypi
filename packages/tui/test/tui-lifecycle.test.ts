@@ -12,6 +12,8 @@ class RecordingTerminal implements Terminal {
 	showCursorCalls = 0;
 	writes: string[] = [];
 	throwOnShowCursor = false;
+	throwOnStart = false;
+	inputMode: "cooked" | "raw" = "cooked";
 	private input: ((data: string) => void) | undefined;
 	private resize: (() => void) | undefined;
 	private lastInput: ((data: string) => void) | undefined;
@@ -23,12 +25,15 @@ class RecordingTerminal implements Terminal {
 		this.resize = onResize;
 		this.lastInput = onInput;
 		this.lastResize = onResize;
+		this.inputMode = "raw";
+		if (this.throwOnStart) throw new Error("input acquisition failed");
 	}
 
 	stop(): void {
 		this.stops += 1;
 		this.input = undefined;
 		this.resize = undefined;
+		this.inputMode = "cooked";
 	}
 
 	async drainInput(): Promise<void> {}
@@ -129,6 +134,28 @@ async function settleRender(): Promise<void> {
 }
 
 describe("TUI lifecycle", () => {
+	it("rolls back failed input acquisition before a clean restart", () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const component = new TrackedComponent();
+		tui.addChild(component);
+		tui.setFocus(component);
+		terminal.throwOnStart = true;
+
+		assert.throws(() => tui.start(), /one or more TUI start operations failed/);
+		assert.strictEqual(terminal.inputMode, "cooked");
+		assert.strictEqual(terminal.stops, 1);
+		terminal.sendStaleInput("stale");
+		assert.deepStrictEqual(component.inputs, []);
+
+		terminal.throwOnStart = false;
+		tui.start();
+		terminal.sendInput("fresh");
+		assert.deepStrictEqual(component.inputs, ["fresh"]);
+		tui.stop();
+		assert.strictEqual(terminal.inputMode, "cooked");
+	});
+
 	it("pauses reversibly without losing tree, focus, or application subscriptions", async () => {
 		const terminal = new RecordingTerminal();
 		const tui = new TUI(terminal);
