@@ -322,6 +322,7 @@ describe("mountFramedOverlay", () => {
 			anchor: "center",
 			width: 80,
 			maxHeight: "100%",
+			fullscreen: true,
 		});
 		expect(modalOverlayOptions("large", { columns: 20, rows: 10 })).toEqual({
 			anchor: "center",

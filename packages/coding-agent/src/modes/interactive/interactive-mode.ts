@@ -4576,7 +4576,7 @@ export class InteractiveMode {
 			},
 			{
 				title: "Settings",
-				size: "normal",
+				size: "fullscreen",
 				legend: () => ["up/down navigate  enter change  esc close"],
 				cancelValue: () => undefined,
 				viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
