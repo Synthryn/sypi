@@ -391,7 +391,7 @@ describe("ExtensionRunner", () => {
 				undefined,
 				context,
 			);
-			expect(written.isError).not.toBe(true);
+			expect("isError" in written && written.isError).not.toBe(true);
 			expect(fs.readFileSync(fixture, "utf8")).toBe("changed\n");
 		});
 	});
