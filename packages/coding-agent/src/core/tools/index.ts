@@ -87,6 +87,7 @@ export {
 export {
 	createGrepTool,
 	createGrepToolDefinition,
+	createGrepToolRenderer,
 	type GrepOperations,
 	type GrepToolDetails,
 	type GrepToolInput,
