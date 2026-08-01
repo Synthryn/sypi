@@ -28,7 +28,7 @@ const SCOPE_GATE_TYPE = "sypi.scope.gate";
 
 /** Injection seams so the guard is driven deterministically in tests. */
 export interface ScopeDeps {
-  readConfig?: (cwd: string) => ScopeConfig;
+  readConfig?: (cwd: string, projectTrusted?: boolean) => ScopeConfig;
   /** Declared allowed scope for the session (default reads goal entry + tasks). */
   allowedPaths?: (cwd: string, entries: readonly unknown[]) => AllowedScope;
   /** Does a path exist on disk? (read-before-edit exempts brand-new files.) */
@@ -46,6 +46,7 @@ interface ToolCallEvent {
 
 interface ScopeCtx {
   cwd: string;
+  isProjectTrusted(): boolean;
   sessionManager: { getEntries: () => readonly unknown[] };
 }
 
@@ -154,7 +155,7 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
 
     const touched = touchedPaths(toolName, input);
     if (touched.length === 0) return undefined; // not a tracked mutation
-    const config = readConfig(cwd);
+    const config = readConfig(cwd, (ctx as unknown as ScopeCtx).isProjectTrusted());
     const abs = touched.map((p) => absPath(p, cwd));
 
     // 1. Read-before-edit (hard block). Only files that already exist count — a

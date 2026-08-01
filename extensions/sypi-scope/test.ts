@@ -1,7 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { extractPathTokens, inScope } from "./allowed.ts";
 import {
   blastFingerprint,
@@ -83,6 +84,41 @@ function addPatch(files: Array<{ path: string; lines: number }>): string {
   parts.push("*** End Patch");
   return parts.join("\n");
 }
+
+describe("scope profile resolution", () => {
+  it("uses a project scope override only after project trust", async () => {
+    const h = await load({ readConfig: undefined });
+    writeProfile({ name: "personal", scope: { maxFiles: 9 } });
+    const projectState = join(h.cwd, ".sypi");
+    mkdirSync(projectState);
+    writeFileSync(join(projectState, "profile.json"), '{"scope":{"maxFiles":2}}\n');
+
+    h.projectTrusted = false;
+    const untrusted = await applyPatch(
+      h,
+      addPatch([
+        { path: "one.ts", lines: 1 },
+        { path: "two.ts", lines: 1 },
+        { path: "three.ts", lines: 1 },
+        { path: "four.ts", lines: 1 },
+        { path: "five.ts", lines: 1 },
+      ]),
+    );
+    expect(untrusted).toBeUndefined();
+
+    h.projectTrusted = true;
+    const trusted = await applyPatch(
+      h,
+      addPatch([
+        { path: "two.ts", lines: 1 },
+        { path: "six.ts", lines: 1 },
+        { path: "seven.ts", lines: 1 },
+      ]),
+    );
+    expect(trusted?.block).toBe(true);
+    expect(trusted?.reason).toContain("3 files");
+  });
+});
 
 // --- read-before-edit ------------------------------------------------------
 

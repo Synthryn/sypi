@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 
 /** A local-time "don't-nag" window; `end` may wrap past midnight. */
 export interface NightWindow {
@@ -87,8 +87,8 @@ export function resolveConfig(raw: RawScope | undefined): ScopeConfig {
  * Read the active profile's `scope` config, validated. Any read/parse/shape
  * failure yields the defaults — a broken profile never disarms the guard.
  */
-export function readScopeConfig(cwd: string): ScopeConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readScopeConfig(cwd: string, projectTrusted = false): ScopeConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_CONFIG;
   const raw = (profile as unknown as { scope?: unknown }).scope;
   if (raw === undefined) return DEFAULT_CONFIG;
