@@ -57,6 +57,30 @@ describe("extensions discovery", () => {
 		expect(result.extensions.map((e) => path.basename(e.path)).sort()).toEqual(["bar.ts", "foo.ts"]);
 	});
 
+	it("does not import project-local extensions before the host trusts the project", async () => {
+		const projectExtensionsDir = path.join(tempDir, ".sypi", "extensions");
+		fs.mkdirSync(projectExtensionsDir, { recursive: true });
+		const loadCountKey = `__sypiProjectExtensionLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+		const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+		fs.writeFileSync(
+			path.join(projectExtensionsDir, "project.ts"),
+			`globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
+export default function(pi) {
+	pi.registerCommand("project", { handler: async () => {} });
+}`,
+		);
+
+		const untrusted = await discoverAndLoadExtensions([], tempDir, tempDir, undefined, { projectTrusted: false });
+		expect(untrusted.extensions).toEqual([]);
+		expect(globalState[loadCountKey]).toBeUndefined();
+
+		const trusted = await discoverAndLoadExtensions([], tempDir, tempDir, undefined, { projectTrusted: true });
+		expect(trusted.errors).toEqual([]);
+		expect(trusted.extensions).toHaveLength(1);
+		expect(globalState[loadCountKey]).toBe(1);
+		delete globalState[loadCountKey];
+	});
+
 	it("loads the coding-agent entrypoint without rewriting pi-ai provider subpaths", async () => {
 		fs.writeFileSync(
 			path.join(extensionsDir, "coding-agent-import.ts"),
