@@ -74,6 +74,7 @@ import {
 	FooterDataProvider,
 	type NativeSelectionStatusProvider,
 	type ReadonlyFooterDataProvider,
+	type ToolResolutionStatusProvider,
 } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
@@ -410,6 +411,8 @@ export interface InteractiveModeOptions {
 	migratedProviders?: string[];
 	/** Settled native selections supplied by the host. */
 	getNativeSelectionStatuses?: NativeSelectionStatusProvider;
+	/** Settled search-tool choices supplied by the host. */
+	getToolResolutionStatuses?: ToolResolutionStatusProvider;
 	/** Warning message if session model couldn't be restored */
 	modelFallbackMessage?: string;
 	/** Cwd to trust after reload if it gained a .sypi directory during this implicitly trusted session. */
@@ -592,6 +595,7 @@ export class InteractiveMode {
 		this.footerDataProvider = new FooterDataProvider(
 			this.sessionManager.getCwd(),
 			options.getNativeSelectionStatuses,
+			options.getToolResolutionStatuses,
 		);
 		this.footer = new FooterComponent(this.session, this.footerDataProvider);
 		this.footer.setAutoCompactEnabled(this.session.autoCompactionEnabled);

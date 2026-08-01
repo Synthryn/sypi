@@ -376,4 +376,18 @@ describe("FooterDataProvider core statuses", () => {
 			provider.dispose();
 		}
 	});
+
+	it("renders settled pure-JS search fallback without resolving a tool", () => {
+		const getToolResolutionStatuses = vi.fn(() => [
+			{ tool: "fd", layer: "system" },
+			{ tool: "rg", layer: "pure-js" },
+		]);
+		const provider = new FooterDataProvider(tmpdir(), undefined, getToolResolutionStatuses);
+		try {
+			expect(getToolResolutionStatuses).toHaveBeenCalledOnce();
+			expect(provider.getCoreStatuses()).toEqual(new Map([["search", "rg: fallback pure-js"]]));
+		} finally {
+			provider.dispose();
+		}
+	});
 });

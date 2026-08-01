@@ -45,7 +45,10 @@ import {
 } from "./core/agent-session-services.ts";
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
 import { formatCommandHelp, resolveCommandInvocation } from "./core/command-manifest.ts";
-import type { NativeSelectionStatusProvider } from "./core/footer-data-provider.ts";
+import type {
+	NativeSelectionStatusProvider,
+	ToolResolutionStatusProvider,
+} from "./core/footer-data-provider.ts";
 import { nativeSelectionStatuses } from "./core/native-selection-status.ts";
 import { exportFromFile } from "./core/export-html/index.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
@@ -73,6 +76,7 @@ import { InteractiveMode, runPrintMode, runRpcMode } from "./modes/index.ts";
 import { initTheme, stopThemeWatcher } from "./modes/interactive/theme/theme.ts";
 import { handleConfigCommand, handlePackageCommand } from "./package-manager-cli.ts";
 import { isLocalPath, normalizePath, resolvePath } from "./utils/paths.ts";
+import { toolResolutionReports } from "./utils/tools-manager.ts";
 
 const EXTENSION_LOAD_FAILURE_HINT = `Hint: Start without extensions using "${APP_NAME} -ne".`;
 
@@ -591,6 +595,7 @@ async function promptForMissingSessionCwd(
 export interface MainOptions {
 	extensionFactories?: InlineExtension[];
 	getNativeSelectionStatuses?: NativeSelectionStatusProvider;
+	getToolResolutionStatuses?: ToolResolutionStatusProvider;
 	spawnServerCommand?: SpawnServerCommand;
 }
 
@@ -1059,6 +1064,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		const interactiveMode = new InteractiveMode(runtime, {
 			migratedProviders,
 			getNativeSelectionStatuses: options?.getNativeSelectionStatuses ?? nativeSelectionStatuses,
+			getToolResolutionStatuses: options?.getToolResolutionStatuses ?? toolResolutionReports,
 			modelFallbackMessage,
 			autoTrustOnReloadCwd,
 			initialMessage,

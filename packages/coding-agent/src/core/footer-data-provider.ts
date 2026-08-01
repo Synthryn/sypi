@@ -18,10 +18,25 @@ export type {
 	NativeSelectionStatusProvider,
 } from "./native-selection-status.ts";
 
+/** A settled search-tool choice supplied by the package tool resolver. */
+export interface ToolResolutionStatus {
+	readonly tool: string;
+	readonly layer: string;
+}
+
+export type ToolResolutionStatusProvider = () => readonly ToolResolutionStatus[];
+
 function nativeSelectionStatusText(reports: readonly NativeSelectionStatus[]): string | undefined {
 	const fallbacks = reports
 		.filter((report) => report.layer !== "native")
 		.map((report) => `${report.id}: fallback ${report.layer}`);
+	return fallbacks.length === 0 ? undefined : fallbacks.join(", ");
+}
+
+function toolResolutionStatusText(reports: readonly ToolResolutionStatus[]): string | undefined {
+	const fallbacks = reports
+		.filter((report) => report.layer === "pure-js")
+		.map((report) => `${report.tool}: fallback ${report.layer}`);
 	return fallbacks.length === 0 ? undefined : fallbacks.join(", ");
 }
 
@@ -134,10 +149,15 @@ export class FooterDataProvider {
 	private refreshPending = false;
 	private disposed = false;
 
-	constructor(cwd: string, getNativeSelectionStatuses?: NativeSelectionStatusProvider) {
+	constructor(
+		cwd: string,
+		getNativeSelectionStatuses?: NativeSelectionStatusProvider,
+		getToolResolutionStatuses?: ToolResolutionStatusProvider,
+	) {
 		this.cwd = cwd;
 		this.gitPaths = findGitPaths(cwd);
 		this.setNativeSelectionStatuses(getNativeSelectionStatuses?.() ?? []);
+		this.setToolResolutionStatuses(getToolResolutionStatuses?.() ?? []);
 		this.setupGitWatcher();
 	}
 
@@ -191,6 +211,11 @@ export class FooterDataProvider {
 	/** Record native fallback choices supplied by the runtime. */
 	setNativeSelectionStatuses(reports: readonly NativeSelectionStatus[]): void {
 		this.setCoreStatus("native", nativeSelectionStatusText(reports));
+	}
+
+	/** Record search fallback choices supplied by the runtime. */
+	setToolResolutionStatuses(reports: readonly ToolResolutionStatus[]): void {
+		this.setCoreStatus("search", toolResolutionStatusText(reports));
 	}
 
 	/** Internal: clear core-owned status texts. */
