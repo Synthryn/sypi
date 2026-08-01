@@ -64,6 +64,7 @@ export {
 	currentSessionPosture,
 	type GateClass,
 	GATE_CLASS_CONTRACT,
+	hasCorePermissionAuthorityService,
 	POSTURE_ORDER,
 	recordPostureChange,
 	registerAuthorityDecider,

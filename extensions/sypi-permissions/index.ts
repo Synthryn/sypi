@@ -28,15 +28,26 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import type {
+  AuthorityRequest,
+  AuthorityVerdict,
+  ExtensionAPI,
+  ExtensionCommandContext,
+} from "@synthryn/sypi-coding-agent";
 import {
+  authorityBypassed,
+  clearAuthorityLedger,
   clearLearned,
   getSelectListTheme,
+  hasCorePermissionAuthorityService,
   highRiskEgress,
   isFileReadTool,
   loadLearnedDenies,
   recordDenial,
+  registerAuthorityDecider,
   SessionQuarantine,
+  setAuthorityBypass,
+  setSessionPosture,
 } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
@@ -46,15 +57,6 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { resolveProfile, rulesetFor } from "../../core/profile.ts";
-import {
-  authorityBypassed,
-  clearAuthorityLedger,
-  registerAuthorityDecider,
-  setAuthorityBypass,
-  setSessionPosture,
-  type AuthorityRequest,
-  type AuthorityVerdict,
-} from "../../core/authority.ts";
 import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
 import { boundTheme, span, type StyledText } from "../../core/tui/span.ts";
 import {
@@ -910,7 +912,9 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // The authority calls this after the whole `tool_call` chain, on the arguments
   // that will execute, and owns what happens to the answer afterwards. Nothing
   // here can waive a class contract, the subagent ceiling, or the audit record.
-  registerAuthorityDecider({ name: DECIDER_NAME, decide });
+  if (!hasCorePermissionAuthorityService()) {
+    registerAuthorityDecider({ name: DECIDER_NAME, decide });
+  }
 
   // Taint-track: web/MCP content entering context arms the quarantine.
   // Fires after the read already passed the gate, so the tainting read is never

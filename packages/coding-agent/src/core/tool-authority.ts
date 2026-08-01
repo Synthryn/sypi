@@ -226,6 +226,7 @@ export class ToolAuthority {
 		state.ledger.clear();
 		state.bypass = false;
 		state.sessionPosture = "suggest";
+		state.permissionAuthorityService?.resetSession();
 	}
 
 	ceiling(): AuthorityCeiling {
@@ -300,7 +301,21 @@ export class ToolAuthority {
 	}
 
 	bindPermissionAuthorityService(service: PermissionAuthorityService | undefined): void {
-		stateOf(this).permissionAuthorityService = service;
+		const state = stateOf(this);
+		state.permissionAuthorityService = service;
+		const name = "sypi-permissions-core";
+		const existing = state.mandatoryFloor.findIndex((candidate) => candidate.name === name);
+		if (service === undefined) {
+			if (existing !== -1) state.mandatoryFloor.splice(existing, 1);
+			return;
+		}
+		const decider: AuthorityDecider = {
+			name,
+			decide: async (request) =>
+				await service.decide(request, this.permissionApprovalHostFor(request) ?? service.dependencies().approvalHost),
+		};
+		if (existing === -1) state.mandatoryFloor.push(decider);
+		else state.mandatoryFloor[existing] = decider;
 	}
 
 	permissionAuthorityService(): PermissionAuthorityService | undefined {
@@ -380,6 +395,11 @@ export function setAuthorityBypass(on: boolean): boolean {
 
 export function authorityBypassed(): boolean {
 	return activeAuthority().isBypassed();
+}
+
+/** True only when this session has package-owned mandatory permission policy. */
+export function hasCorePermissionAuthorityService(): boolean {
+	return activeAuthority().permissionAuthorityService() !== undefined;
 }
 
 /** Record a policy-layer posture change so the log shows what authority was in force and when. */

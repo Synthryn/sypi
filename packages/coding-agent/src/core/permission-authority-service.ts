@@ -63,7 +63,10 @@ export class PermissionAuthorityService {
 		return this.#options;
 	}
 
-	async decide(request: AuthorityRequest): Promise<AuthorityVerdict> {
+	async decide(
+		request: AuthorityRequest,
+		approvalHost: PermissionApprovalHost = this.#options.approvalHost,
+	): Promise<AuthorityVerdict> {
 		const query = queryFromRequest(request);
 		const commands = query.command === undefined ? [] : normalize(query.command);
 		const quarantineReason = this.#quarantine.highRiskReason(query, commands);
@@ -75,7 +78,7 @@ export class PermissionAuthorityService {
 		let rules: PermissionRule[];
 		let guardConfig: GuardConfig;
 		try {
-			const resolved = await this.#options.approvalHost.operate({
+			const resolved = await approvalHost.operate({
 				op: "resolve",
 				cwd: request.cwd,
 				projectTrusted: request.projectTrusted === true,
@@ -123,7 +126,7 @@ export class PermissionAuthorityService {
 
 		const hits = classification.guardHits;
 		try {
-			const auto = await this.#options.approvalHost.operate({
+			const auto = await approvalHost.operate({
 				op: "autoApprove",
 				cwd: request.cwd,
 				query,
@@ -140,7 +143,7 @@ export class PermissionAuthorityService {
 				? `Allow ${describeQuery(query)}?`
 				: `DANGEROUS - ${hits.map((hit) => hit.reason).join("; ")}. Allow ${describeQuery(query)}?`;
 		try {
-			const prompted = await this.#options.approvalHost.operate({
+			const prompted = await approvalHost.operate({
 				op: "prompt",
 				title,
 				query,
@@ -149,7 +152,7 @@ export class PermissionAuthorityService {
 			if (prompted.op !== "prompt") throw new Error("permission host returned an invalid prompt response");
 			if (prompted.choice === "allow once") return { outcome: "allow" };
 			if (prompted.choice === "always allow" || prompted.choice === "always deny") {
-				const remembered = await this.#options.approvalHost.operate({
+				const remembered = await approvalHost.operate({
 					op: "remember",
 					ruleset,
 					rule: ruleFor(query, prompted.choice === "always allow" ? "allow" : "deny"),
@@ -158,7 +161,7 @@ export class PermissionAuthorityService {
 					return policyFailure(new Error("permission policy could not persist the selected rule"));
 				}
 				if (prompted.choice === "always allow") {
-					await this.#options.approvalHost.operate({ op: "clearLedger", reason: "the user added an allow rule" });
+					await approvalHost.operate({ op: "clearLedger", reason: "the user added an allow rule" });
 					return { outcome: "allow" };
 				}
 				return { outcome: "reject", gate: "security", transient: true, reason: "denied and remembered" };
@@ -187,5 +190,9 @@ export class PermissionAuthorityService {
 
 	rearm(): boolean {
 		return this.#quarantine.rearm();
+	}
+
+	resetSession(): void {
+		this.#quarantine.reset();
 	}
 }
