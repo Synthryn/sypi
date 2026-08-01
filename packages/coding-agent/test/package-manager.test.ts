@@ -163,7 +163,7 @@ describe("DefaultPackageManager", () => {
 			});
 
 			await expect(
-				packageManager.resolve(async (request) => acceptMaterialization(request)),
+				packageManager.resolve(async (request: MaterializationRequest) => acceptMaterialization(request)),
 			).rejects.toThrow(
 				`${source} declares extension api 0.1 but the persisted index says ${indexedRange}`,
 			);

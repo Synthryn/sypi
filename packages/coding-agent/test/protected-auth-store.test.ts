@@ -67,14 +67,16 @@ describe("protected local auth store", () => {
 				type: "oauth",
 				access: "access",
 				refresh: "refresh",
+				expires: 1,
 			}));
 
 			expect(await store.read("anthropic")).toEqual(apiKey("key-1"));
-			expect(await store.read("oauth")).toEqual({
-				type: "oauth",
-				access: "access",
-				refresh: "refresh",
-			});
+		expect(await store.read("oauth")).toEqual({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: 1,
+		});
 			expect(await store.list()).toEqual([
 				{ providerId: "anthropic", type: "api_key" },
 				{ providerId: "oauth", type: "oauth" },

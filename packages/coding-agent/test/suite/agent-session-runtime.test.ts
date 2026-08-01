@@ -16,12 +16,12 @@ import type {
 	AgentToolResult,
 	ExtensionAPI,
 	ExtensionFactory,
-	ProviderAuthHost,
 	SessionBeforeForkEvent,
 	SessionBeforeSwitchEvent,
 	SessionShutdownEvent,
 	SessionStartEvent,
 } from "../../src/index.ts";
+import type { ProviderAuthHost } from "../../src/core/extensions/types.ts";
 
 type RecordedSessionEvent =
 	| SessionBeforeSwitchEvent

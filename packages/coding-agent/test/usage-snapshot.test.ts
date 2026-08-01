@@ -41,8 +41,12 @@ describe("createUsageSnapshotReader", () => {
 				},
 			},
 			providers: [
-				{ refresh: async (): Promise<void> => calls.push("first") },
-				{ refresh: async (): Promise<void> => calls.push("second") },
+				{ refresh: async (): Promise<void> => {
+					calls.push("first");
+				} },
+				{ refresh: async (): Promise<void> => {
+					calls.push("second");
+				} },
 			],
 		});
 
