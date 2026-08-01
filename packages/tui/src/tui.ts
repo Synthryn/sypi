@@ -1272,6 +1272,18 @@ export class TUI extends Container {
 		if (this.consumeTerminalColorSchemeReport(data)) {
 			return;
 		}
+		// Valid mouse reports are package-owned protocol input. Do not give raw
+		// extension listeners a chance to reinterpret or consume them as text.
+		if (data.startsWith("\x1b[<")) {
+			const pointer = decodePointerInput(data);
+			if (pointer !== undefined) {
+				if (this.routePointer(pointer) === "delivered") {
+					this.syncPointerTracking();
+					this.requestRender();
+				}
+				return;
+			}
+		}
 
 		if (this.inputListeners.size > 0) {
 			let current = data;
@@ -1340,22 +1352,6 @@ export class TUI extends Container {
 		) {
 			this.syncPointerTracking();
 			this.requestRender();
-			return;
-		}
-
-		if (data.startsWith("\x1b[<")) {
-			const pointer = decodePointerInput(data);
-			if (pointer === undefined) {
-				if (this.inputAuthority.dispatchKey(data) === "delivered") {
-					this.syncPointerTracking();
-					this.requestRender();
-				}
-				return;
-			}
-			if (this.routePointer(pointer) === "delivered") {
-				this.syncPointerTracking();
-				this.requestRender();
-			}
 			return;
 		}
 

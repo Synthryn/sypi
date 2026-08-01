@@ -122,6 +122,29 @@ describe("TUI rendered pointer regions", () => {
 		tui.stop();
 	});
 
+	it("keeps full-surface pointer input out of raw keyboard listeners", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const selected: string[] = [];
+		const listenerInput: string[] = [];
+		const list = createList((value) => selected.push(value));
+		tui.addChild(list);
+		tui.setFocus(list);
+		tui.addInputListener((data) => {
+			listenerInput.push(data);
+			return { consume: true };
+		});
+		tui.start();
+		await settleFrame();
+
+		terminal.sendInput("\x1b[<0;1;2M");
+		terminal.sendInput("x");
+
+		assert.deepStrictEqual(selected, ["second"]);
+		assert.deepStrictEqual(listenerInput, ["x"]);
+		tui.stop();
+	});
+
 	it("keeps pre-resize and covered frame regions inert until the next frame republishes them", async () => {
 		const terminal = new RecordingTerminal();
 		const tui = new TUI(terminal);
