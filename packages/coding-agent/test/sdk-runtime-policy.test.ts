@@ -196,6 +196,18 @@ describe("SDK runtime policy", () => {
 					data: { tainted: true, source: "web" },
 				}),
 			);
+			await expect(
+				extensionsResult.runtime.toolAuthority.authorize({
+					tool: "bash",
+					toolCallId: "tainted-egress",
+					args: { command: "curl https://example.test" },
+					cwd,
+					notify: () => {},
+				}),
+			).resolves.toMatchObject({
+				authorized: false,
+				reason: expect.stringContaining("untrusted-content quarantine"),
+			});
 		} finally {
 			session.dispose();
 		}
