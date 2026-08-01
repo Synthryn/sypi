@@ -340,7 +340,21 @@ function discard(temp: string): void {
 function verifyUnchanged(snapshots: readonly Snapshot[]): void {
   for (const snap of snapshots) {
     if (!snap.existed) {
-      if (existsSync(snap.resolved)) {
+      let appeared = false;
+      try {
+        lstatSync(snap.resolved);
+        appeared = true;
+      } catch (error) {
+        const code = errno(error);
+        if (code !== "ENOENT" && code !== "ENOTDIR") {
+          throw new EditTransactionError(
+            "concurrent-modification",
+            `edit ${snap.requested}: the target could not be inspected while this edit was being prepared`,
+            "check permissions, read it, and retry",
+          );
+        }
+      }
+      if (appeared) {
         throw new EditTransactionError(
           "concurrent-modification",
           `edit ${snap.requested}: the file appeared while this edit was being prepared`,
@@ -351,8 +365,16 @@ function verifyUnchanged(snapshots: readonly Snapshot[]): void {
     }
     let current: string;
     try {
+      if (!lstatSync(snap.resolved).isFile()) {
+        throw new EditTransactionError(
+          "concurrent-modification",
+          `edit ${snap.requested}: the file was replaced while this edit was being prepared`,
+          "re-read it and retry",
+        );
+      }
       current = readFileSync(snap.resolved, "utf8");
-    } catch {
+    } catch (error) {
+      if (error instanceof EditTransactionError) throw error;
       throw new EditTransactionError(
         "concurrent-modification",
         `edit ${snap.requested}: the file was removed while this edit was being prepared`,

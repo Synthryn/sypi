@@ -309,6 +309,32 @@ describe("edit transaction", () => {
     expect(readFileSync(path, "utf8")).toBe("somebody else\n");
   });
 
+  it("refuses an absent target replaced by a dangling symlink", () => {
+    const path = join(root, "new.ts");
+    const snap = snapshot(path, root);
+    symlinkSync(join(root, "outside.ts"), path);
+
+    expect(() =>
+      commit([snap], [{ resolved: snap.resolved, next: "mine\n" }], options()),
+    ).toThrowError(expect.objectContaining({ code: "concurrent-modification" }));
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(root, "outside.ts"))).toBe(false);
+  });
+
+  it("refuses an existing target replaced by a symlink with identical bytes", () => {
+    const path = write("safe.ts", "old\n");
+    const elsewhere = write("elsewhere.ts", "old\n");
+    const snap = snapshot(path, root);
+    unlinkSync(path);
+    symlinkSync(elsewhere, path);
+
+    expect(() =>
+      commit([snap], [{ resolved: snap.resolved, next: "mine\n" }], options()),
+    ).toThrowError(expect.objectContaining({ code: "concurrent-modification" }));
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(elsewhere, "utf8")).toBe("old\n");
+  });
+
   it("refuses duplicate transaction targets before staging either change", () => {
     const path = write("once.ts", "original\n");
     const snap = snapshot(path, root);
