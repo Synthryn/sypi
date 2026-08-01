@@ -21,6 +21,16 @@ interface NodeSqliteModule {
 	DatabaseSync: new (path: string) => SqliteDatabase;
 }
 
+interface BunSqliteModule {
+	Database: new (path: string) => BunSqliteDatabase;
+}
+
+interface BunSqliteDatabase {
+	exec(sql: string): void;
+	query(sql: string): SqliteStatement;
+	close(): void;
+}
+
 export const PROTECTED_AUTH_DATABASE = "credentials.sqlite";
 
 const AUTH_FILE_WRITE_OPTIONS = { encoding: "utf-8", mode: 0o600 } as const;
@@ -57,6 +67,24 @@ async function openNodeSqlite(path: string): Promise<SqliteDatabase> {
 	return new module.DatabaseSync(path);
 }
 
+async function openBunSqlite(path: string): Promise<SqliteDatabase> {
+	const module = (await import(["bun", "sqlite"].join(":"))) as unknown as BunSqliteModule;
+	const database = new module.Database(path);
+	return {
+		exec: (sql) => database.exec(sql),
+		prepare: (sql) => database.query(sql),
+		close: () => database.close(),
+	};
+}
+
+async function openProtectedSqlite(path: string): Promise<SqliteDatabase> {
+	try {
+		return await openNodeSqlite(path);
+	} catch {
+		return openBunSqlite(path);
+	}
+}
+
 /** SyPi-owned local credential database. It reads only the current state root's auth.json migration source. */
 export class ProtectedAuthStore implements CredentialStore {
 	private operation: Promise<void> = Promise.resolve();
@@ -75,7 +103,7 @@ export class ProtectedAuthStore implements CredentialStore {
 		chmodSync(agentDir, 0o700);
 		const path = join(agentDir, PROTECTED_AUTH_DATABASE);
 		const store = new ProtectedAuthStore(
-			await openNodeSqlite(path),
+			await openProtectedSqlite(path),
 			path,
 			join(agentDir, "auth.json"),
 		);

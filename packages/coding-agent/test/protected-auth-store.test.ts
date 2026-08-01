@@ -130,4 +130,47 @@ describe("protected local auth store", () => {
 			vi.resetModules();
 		}
 	});
+
+	it("uses Bun SQLite when node SQLite is unavailable", async () => {
+		const agentDir = join(tempRoot(), "state");
+		vi.stubEnv("SYPI_CODING_AGENT_DIR", agentDir);
+		vi.resetModules();
+		vi.doMock("node:sqlite", () => {
+			throw new Error("node SQLite unavailable");
+		});
+		const calls: string[] = [];
+		class BunDatabase {
+			constructor(path: string) {
+				calls.push(`open:${path}`);
+				writeFileSync(path, "", { mode: 0o600 });
+			}
+
+			exec(sql: string): void {
+				calls.push(`exec:${sql}`);
+			}
+
+			query(sql: string): { run(): void; get(): undefined; all(): readonly Record<string, unknown>[] } {
+				calls.push(`query:${sql}`);
+				return { run: () => undefined, get: () => undefined, all: () => [] };
+			}
+
+			close(): void {
+				calls.push("close");
+			}
+		}
+		vi.doMock("bun:sqlite", () => ({ Database: BunDatabase }));
+		try {
+			const { ProtectedAuthStore: BunProtectedAuthStore } = await import(
+				"../src/core/protected-auth-store.ts"
+			);
+			const store = await BunProtectedAuthStore.open(agentDir);
+			store.close();
+			expect(calls).toContain(`open:${join(agentDir, PROTECTED_AUTH_DATABASE)}`);
+			expect(calls.some((call) => call.startsWith("exec:CREATE TABLE"))).toBe(true);
+		} finally {
+			vi.doUnmock("node:sqlite");
+			vi.doUnmock("bun:sqlite");
+			vi.resetModules();
+		}
+	});
 });
