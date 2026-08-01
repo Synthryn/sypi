@@ -124,6 +124,24 @@ class OversizedOverlayAction implements Component {
 	invalidate(): void {}
 }
 
+class PassiveInteractiveOverlay implements Component {
+	readonly intents: PointerIntent[] = [];
+
+	render(width: number, context?: RenderContext): string[] {
+		context?.publish({
+			id: "passive-interactive-overlay",
+			column: 0,
+			row: 0,
+			width: Math.max(1, width),
+			height: 1,
+			handlePointer: (intent) => this.intents.push(intent),
+		});
+		return ["passive overlay"];
+	}
+
+	invalidate(): void {}
+}
+
 async function settleFrame(): Promise<void> {
 	await new Promise<void>((resolve) => process.nextTick(resolve));
 	await new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -239,6 +257,40 @@ describe("TUI rendered pointer regions", () => {
 
 		assert.deepStrictEqual(transcript.activations, ["open"]);
 		assert.strictEqual(editor.getText(), "x");
+		tui.stop();
+	});
+
+	it("lets a passive overlay request hover and wheel while editor retains keyboard focus", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const editor = new Editor(tui, defaultEditorTheme);
+		const overlay = new PassiveInteractiveOverlay();
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		await settleFrame();
+
+		const handle = tui.showOverlay(overlay, {
+			col: 0,
+			row: 0,
+			width: 20,
+			nonCapturing: true,
+			pointerPolicy: "full",
+		});
+		await settleFrame();
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_FULL));
+		terminal.sendInput("\x1b[<32;1;1M");
+		terminal.sendInput("\x1b[<64;1;1M");
+		terminal.sendInput("x");
+
+		assert.deepStrictEqual(overlay.intents, [
+			{ kind: "hover", column: 0, row: 0 },
+			{ kind: "scroll", column: 0, row: 0, delta: -1 },
+		]);
+		assert.strictEqual(editor.getText(), "x");
+		handle.hide();
+		await settleFrame();
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
 		tui.stop();
 	});
 

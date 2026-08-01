@@ -931,9 +931,24 @@ export class TUI extends Container {
 		if (visibleOverlay !== undefined) {
 			return visibleOverlay.options?.pointerPolicy ?? (visibleOverlay.options?.fullscreen ? "full" : "click-only");
 		}
+		if (this.hasReachableNonCapturingFullPointerOverlay()) return "full";
 		const ownerPolicy = owner.inputLayer?.pointerPolicy ?? owner.pointerPolicy ?? "none";
 		if (ownerPolicy === "full" || !this.hasReachablePointerRegion()) return ownerPolicy;
 		return "click-only";
+	}
+
+	/** A visible passive overlay may opt into hover and wheel without taking keyboard focus. */
+	private hasReachableNonCapturingFullPointerOverlay(): boolean {
+		if (this.getTopmostVisibleOverlay() !== undefined) return false;
+		return this.overlayStack.some(
+			(entry) =>
+				entry.options?.nonCapturing === true &&
+				entry.options.pointerPolicy === "full" &&
+				this.isOverlayVisible(entry) &&
+				this.pointerRegions.some(
+					(region) => region.owner === entry.component && !this.isPointerRegionFullyCovered(region),
+				),
+		);
 	}
 
 	private hasReachablePointerRegion(): boolean {
