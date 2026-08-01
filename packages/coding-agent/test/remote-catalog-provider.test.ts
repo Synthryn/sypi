@@ -165,7 +165,9 @@ describe("remote catalog provider", () => {
 		const refresh = { credential: { type: "api_key" } as const, store: scopedStore(store), allowNetwork: true };
 
 		await provider.refreshModels?.(refresh);
-		await provider.refreshModels?.({ ...refresh, force: true });
+		await expect(provider.refreshModels?.({ ...refresh, force: true })).rejects.toThrow(
+			"Model catalog unavailable for test-provider: 501; using bundled catalog",
+		);
 
 		expect((await store.read(provider.id))?.etag).toBeUndefined();
 	});
@@ -195,7 +197,7 @@ describe("remote catalog provider", () => {
 		expect(provider.getModels().map((entry) => entry.id)).toEqual(["static", "dynamic"]);
 	});
 
-	it("treats unimplemented pi.dev catalog routes as an unavailable overlay", async () => {
+	it("reports an unavailable pi.dev catalog route while using the bundled catalog", async () => {
 		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not implemented", { status: 501 }));
 		const provider = testProvider();
 		const store = new InMemoryModelsStore();
@@ -206,7 +208,7 @@ describe("remote catalog provider", () => {
 				store: scopedStore(store),
 				allowNetwork: true,
 			}),
-		).resolves.toBeUndefined();
+		).rejects.toThrow("Model catalog unavailable for test-provider: 501; using bundled catalog");
 		expect(provider.getModels().map((entry) => entry.id)).toEqual(["static"]);
 		expect(await store.read(provider.id)).toMatchObject({ models: [], checkedAt: expect.any(Number) });
 	});

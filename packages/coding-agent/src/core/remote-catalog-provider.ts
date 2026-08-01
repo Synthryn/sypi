@@ -100,7 +100,9 @@ export function withRemoteCatalog(
 							lastModified: 0,
 							etag: undefined,
 						});
-						return;
+						throw new Error(
+							`Model catalog unavailable for ${provider.id}: ${response.status}; using bundled catalog`,
+						);
 					}
 					if (!response.ok) {
 						// Transient failure: the cached body and its validator stay valid, so keep the
