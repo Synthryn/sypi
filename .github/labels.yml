@@ -119,7 +119,7 @@
   description: extensions/sypi-openrouter
 - name: osc
   color: "c5def5"
-  description: extensions/sypi-osc
+  description: packages/extensions/sypi-osc
 - name: outclean
   color: "c5def5"
   description: extensions/sypi-outclean

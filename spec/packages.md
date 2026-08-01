@@ -35,7 +35,9 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
+| `@synthryn/sypi-osc`                 | `.`                                                              | -             |
 | `@synthryn/sypi-playbook`            | `.`                                                              | -             |
+| `@synthryn/sypi-redact`              | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
 | `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
 | `@synthryn/sypi-stdin`               | `.`                                                              | -             |

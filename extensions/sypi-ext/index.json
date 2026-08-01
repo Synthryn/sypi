@@ -104,6 +104,19 @@
       "official": true
     },
     {
+      "name": "osc",
+      "extension": "@synthryn/sypi-osc",
+      "summary": "terminal hyperlinks, shell marks, and taskbar progress when enabled",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-osc@0.2.0",
+        "integrity": "sha512-K2NPA6jkB4XlH4UgRp5NI5TikD1IUzs+6rqWN/aDmS3XX/jeQJ+4Z6MwjAd7eCtq41yRIDpYvJKqoBeg6DV1bg=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "mcp",
       "extension": "sypi-mcp",
       "summary": "connect to the mcp servers the active profile lists",
