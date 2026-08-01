@@ -1,5 +1,6 @@
 {
   "name": "ember",
+  "canvas": "dark",
   "vars": {
     "ink": "#f2e7d7",
     "inkSoft": "#d9c8b2",

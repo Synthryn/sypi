@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-kestrel",
+  "canvas": "dark",
   "vars": {
     "ink": "#eddbdf",
     "inkSoft": "#d6bec3",

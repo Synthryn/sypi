@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-boreal",
+  "canvas": "dark",
   "vars": {
     "ink": "#e9dce6",
     "inkSoft": "#d0bfcc",

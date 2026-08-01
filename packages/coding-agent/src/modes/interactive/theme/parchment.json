@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "parchment",
+  "canvas": "light",
   "vars": {
     "ink": "#333028",
     "inkSoft": "#494439",

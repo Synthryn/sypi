@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-axis",
+  "canvas": "dark",
   "vars": {
     "ink": "#e8dce5",
     "inkSoft": "#cfbfcb",

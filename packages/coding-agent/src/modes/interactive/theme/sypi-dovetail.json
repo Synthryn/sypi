@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-dovetail",
+  "canvas": "dark",
   "vars": {
     "ink": "#eadce6",
     "inkSoft": "#d1becd",

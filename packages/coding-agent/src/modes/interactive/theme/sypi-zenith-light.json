@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-zenith-light",
+  "canvas": "light",
   "vars": {
     "ink": "#29322f",
     "inkSoft": "#3a4742",

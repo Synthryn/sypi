@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-fathom",
+  "canvas": "dark",
   "vars": {
     "ink": "#e7dddf",
     "inkSoft": "#cdc1c3",

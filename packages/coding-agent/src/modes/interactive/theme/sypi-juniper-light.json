@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-juniper-light",
+  "canvas": "light",
   "vars": {
     "ink": "#3a2d30",
     "inkSoft": "#533f44",

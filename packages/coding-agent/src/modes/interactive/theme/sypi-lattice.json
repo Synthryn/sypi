@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-lattice",
+  "canvas": "dark",
   "vars": {
     "ink": "#efdbdf",
     "inkSoft": "#d8bdc3",

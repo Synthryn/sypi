@@ -3,7 +3,7 @@
 	"title": "SyPi Theme",
 	"description": "Theme schema for SyPi",
 	"type": "object",
-	"required": ["name", "colors"],
+	"required": ["name", "canvas", "colors"],
 	"properties": {
 		"$schema": {
 			"type": "string",
@@ -13,6 +13,10 @@
 			"type": "string",
 			"pattern": "^[^/]+$",
 			"description": "Theme name. Must not contain '/' because it is reserved for automatic light/dark theme settings."
+		},
+		"canvas": {
+			"enum": ["dark", "light"],
+			"description": "Shared application canvas family. Every ordinary surface uses this family canvas."
 		},
 		"vars": {
 			"type": "object",

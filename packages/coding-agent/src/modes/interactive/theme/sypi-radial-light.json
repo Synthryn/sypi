@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-radial-light",
+  "canvas": "light",
   "vars": {
     "ink": "#372f2c",
     "inkSoft": "#4e423e",

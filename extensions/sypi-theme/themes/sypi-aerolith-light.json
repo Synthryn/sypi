@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-aerolith-light",
+  "canvas": "light",
   "vars": {
     "ink": "#372e35",
     "inkSoft": "#4e414b",

@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-grove-light",
+  "canvas": "light",
   "vars": {
     "ink": "#372e30",
     "inkSoft": "#4e4144",

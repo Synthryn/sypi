@@ -30,10 +30,17 @@ const ColorValueSchema = Type.Union([
 ]);
 
 type ColorValue = Static<typeof ColorValueSchema>;
+const ThemeCanvasSchema = Type.Union([Type.Literal("dark"), Type.Literal("light")]);
+
+/** Application chrome stays stable while identities vary foreground and border cues. */
+export const darkCanvas = "#17151d";
+/** Application chrome stays stable while identities vary foreground and border cues. */
+export const lightCanvas = "#f8f7fb";
 
 const ThemeJsonSchema = Type.Object({
 	$schema: Type.Optional(Type.String()),
 	name: Type.String({ minLength: 1, pattern: "^[^/]+$" }),
+	canvas: ThemeCanvasSchema,
 	vars: Type.Optional(Type.Record(Type.String(), ColorValueSchema)),
 	colors: Type.Object({
 		// Core UI (10 colors)
@@ -692,6 +699,16 @@ function assertThemeNameIsValid(name: string): void {
 }
 
 function parseThemeJson(label: string, json: unknown): ThemeJson {
+	if (
+		typeof json === "object" &&
+		json !== null &&
+		!Array.isArray(json) &&
+		!("canvas" in json)
+	) {
+		throw new Error(
+			`Invalid theme "${label}": add \"canvas\": \"dark\" or \"light\" to normalize every surface to its family canvas.`,
+		);
+	}
 	if (!validateThemeJson.Check(json)) {
 		const errors = Array.from(validateThemeJson.Errors(json));
 		const missingColors = new Set<string>();
@@ -791,7 +808,7 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
 	const resolvedColors = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 	const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
 	const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
-	const terminalBackground = resolvedColors.customMessageBg;
+	const terminalBackground = themeJson.canvas === "dark" ? darkCanvas : lightCanvas;
 	const bgColorKeys: Set<string> = new Set([
 		"selectedBg",
 		"userMessageBg",

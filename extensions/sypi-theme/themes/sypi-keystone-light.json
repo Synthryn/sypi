@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-keystone-light",
+  "canvas": "light",
   "vars": {
     "ink": "#3b2c30",
     "inkSoft": "#543f44",

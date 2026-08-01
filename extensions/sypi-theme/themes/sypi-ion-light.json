@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-ion-light",
+  "canvas": "light",
   "vars": {
     "ink": "#392d30",
     "inkSoft": "#514044",

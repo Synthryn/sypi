@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "maple-256",
+  "canvas": "dark",
   "vars": {
     "amber": 173,
     "ember": 166,

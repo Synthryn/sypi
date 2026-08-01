@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-echelon-light",
+  "canvas": "light",
   "vars": {
     "ink": "#382d36",
     "inkSoft": "#503f4d",

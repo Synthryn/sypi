@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-umbra",
+  "canvas": "dark",
   "vars": {
     "ink": "#eddcd6",
     "inkSoft": "#d5bfb7",

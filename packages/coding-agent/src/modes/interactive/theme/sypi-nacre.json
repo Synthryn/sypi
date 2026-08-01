@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-nacre",
+  "canvas": "dark",
   "vars": {
     "ink": "#ecdcdc",
     "inkSoft": "#d5bfbf",

@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "slate-light",
+  "canvas": "light",
   "vars": {
     "ink": "#32302b",
     "inkSoft": "#47443d",

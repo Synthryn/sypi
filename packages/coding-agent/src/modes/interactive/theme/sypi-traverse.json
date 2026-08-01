@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-traverse",
+  "canvas": "dark",
   "vars": {
     "ink": "#ebddd7",
     "inkSoft": "#d3c0b9",

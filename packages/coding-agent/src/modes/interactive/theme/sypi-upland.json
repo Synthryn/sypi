@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-upland",
+  "canvas": "dark",
   "vars": {
     "ink": "#e0e0d8",
     "inkSoft": "#c5c4ba",

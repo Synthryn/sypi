@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-quartz",
+  "canvas": "dark",
   "vars": {
     "ink": "#e8ddda",
     "inkSoft": "#cfc1bc",

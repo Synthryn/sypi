@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-horizon-light",
+  "canvas": "light",
   "vars": {
     "ink": "#382e30",
     "inkSoft": "#504144",

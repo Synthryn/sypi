@@ -6,12 +6,14 @@ import { type RgbColor, resetCapabilitiesCache, setCapabilities } from "@synthry
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	detectTerminalBackgroundFromEnv,
+	darkCanvas,
 	selectBuiltinTheme,
 	detectTerminalBackgroundTheme,
 	getThemeByName,
 	getAvailableThemesWithPaths,
 	getThemeForRgbColor,
 	loadThemeFromPath,
+	lightCanvas,
 	parseAutoThemeSetting,
 	resolveThemeAppearance,
 	resolveThemeSetting,
@@ -117,6 +119,7 @@ describe("theme color mode", () => {
 		try {
 			const document = JSON.parse(readFileSync(source, "utf8")) as {
 				name: string;
+				canvas?: "dark" | "light";
 				colors: Record<string, string>;
 				export: Record<string, string>;
 			};
@@ -124,6 +127,15 @@ describe("theme color mode", () => {
 			const blankName = join(root, "blank.json");
 			writeFileSync(blankName, JSON.stringify(document));
 			expect(() => loadThemeFromPath(blankName)).toThrow('Invalid theme "' + blankName + '"');
+
+			document.name = "missing-canvas";
+			delete (document as { canvas?: unknown }).canvas;
+			const missingCanvas = join(root, "missing-canvas.json");
+			writeFileSync(missingCanvas, JSON.stringify(document));
+			expect(() => loadThemeFromPath(missingCanvas)).toThrow(
+				'add "canvas": "dark" or "light" to normalize every surface to its family canvas',
+			);
+			document.canvas = "dark";
 
 			document.name = "semantic-check";
 			document.export.pageBg = "missingPaletteToken";
@@ -202,6 +214,28 @@ describe("theme color mode", () => {
 				Object.values(THEME_SURFACE_ROLES).map((role) => loaded.getBgAnsi(role)),
 			);
 			expect(backgrounds, `${name}/${mode}`).toHaveLength(1);
+		}
+	});
+
+	it("uses one package-owned canvas for every family at every terminal depth", () => {
+		const expectedByFamilyAndMode = new Map<string, string>();
+		for (const { name, path } of getAvailableThemesWithPaths()) {
+			if (path === undefined) throw new Error(`source theme ${name} has no path`);
+		const source = JSON.parse(readFileSync(path, "utf8")) as { canvas: "dark" | "light" };
+			const canvasHex = source.canvas === "dark" ? darkCanvas : lightCanvas;
+			for (const mode of ["truecolor", "256color", "16color", "none"] as const) {
+				const loaded = loadThemeFromPath(path, mode);
+				const canvas = loaded.getBgAnsi("canvasBg");
+				const familyKey = `${source.canvas}/${mode}`;
+				expect(Object.values(THEME_SURFACE_ROLES).map((role) => loaded.getBgAnsi(role))).toEqual(
+					Array(Object.keys(THEME_SURFACE_ROLES).length).fill(canvas),
+				);
+				const first = expectedByFamilyAndMode.get(familyKey);
+				if (first === undefined) expectedByFamilyAndMode.set(familyKey, canvas);
+				else expect(canvas, `${name}/${mode}`).toBe(first);
+			}
+			const rgb = [1, 3, 5].map((offset) => Number.parseInt(canvasHex.slice(offset, offset + 2), 16)).join(";");
+			expect(loadThemeFromPath(path, "truecolor").getBgAnsi("canvasBg")).toContain(rgb);
 		}
 	});
 

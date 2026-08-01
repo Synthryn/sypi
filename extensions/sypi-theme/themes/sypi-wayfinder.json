@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-wayfinder",
+  "canvas": "dark",
   "vars": {
     "ink": "#dbe1dc",
     "inkSoft": "#bdc6bf",

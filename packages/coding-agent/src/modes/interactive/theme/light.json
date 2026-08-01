@@ -1,6 +1,7 @@
 {
 	"$schema": "./theme-schema.json",
 	"name": "light",
+	"canvas": "light",
 	"vars": {
 		"teal": "#5a8080",
 		"blue": "#547da7",

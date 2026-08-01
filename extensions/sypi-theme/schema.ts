@@ -38,7 +38,7 @@ export function themeSchema(): Record<string, unknown> {
       "role does not load: there is no per-role fallback, because a silently " +
       "defaulted role renders a warning as ordinary text.",
     type: "object",
-    required: ["name", "colors"],
+    required: ["name", "canvas", "colors"],
     additionalProperties: false,
     properties: {
       $schema: { type: "string" },
@@ -46,6 +46,11 @@ export function themeSchema(): Record<string, unknown> {
         type: "string",
         pattern: "^[^/]+$",
         description: 'Theme name. No "/": that separator selects a light/dark pair.',
+      },
+      canvas: {
+        enum: ["dark", "light"],
+        description:
+          "Shared application canvas family. Every ordinary surface uses this family canvas.",
       },
       vars: {
         type: "object",

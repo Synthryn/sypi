@@ -20,6 +20,7 @@ import {
 import {
   type ColorValue,
   deriveTheme,
+  canvasForThemeName,
   SCHEMA_REF,
   type Stop,
   STOPS,
@@ -357,7 +358,14 @@ export function quantizeTheme(source: ThemeJson, name: string): ThemeJson {
   for (const [key, hex] of Object.entries(source.export)) {
     exported[key] = quantizeTo256(parseHex(String(hex)));
   }
-  return { $schema: SCHEMA_REF, name, vars, colors: source.colors, export: exported };
+  return {
+    $schema: SCHEMA_REF,
+    name,
+    canvas: source.canvas,
+    vars,
+    colors: source.colors,
+    export: exported,
+  };
 }
 
 function ansiTheme(name: string, slots: Record<Stop, number>): ThemeJson {
@@ -371,6 +379,7 @@ function ansiTheme(name: string, slots: Record<Stop, number>): ThemeJson {
   return {
     $schema: SCHEMA_REF,
     name,
+    canvas: canvasForThemeName(name),
     vars,
     colors,
     export: {

@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-meridian-light",
+  "canvas": "light",
   "vars": {
     "ink": "#3a2d2e",
     "inkSoft": "#524041",

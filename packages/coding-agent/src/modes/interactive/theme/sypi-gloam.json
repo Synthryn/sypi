@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-gloam",
+  "canvas": "dark",
   "vars": {
     "ink": "#e8dddf",
     "inkSoft": "#cfc0c3",

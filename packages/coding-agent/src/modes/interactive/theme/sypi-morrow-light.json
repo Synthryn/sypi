@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-morrow-light",
+  "canvas": "light",
   "vars": {
     "ink": "#382e2e",
     "inkSoft": "#504141",

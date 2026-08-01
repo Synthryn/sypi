@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-orbital-light",
+  "canvas": "light",
   "vars": {
     "ink": "#3b2d2e",
     "inkSoft": "#543f40",

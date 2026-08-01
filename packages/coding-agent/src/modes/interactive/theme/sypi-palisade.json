@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-palisade",
+  "canvas": "dark",
   "vars": {
     "ink": "#f0dbdc",
     "inkSoft": "#d9bdbe",

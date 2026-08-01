@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-tide",
+  "canvas": "dark",
   "vars": {
     "ink": "#e2dfd9",
     "inkSoft": "#c7c3ba",

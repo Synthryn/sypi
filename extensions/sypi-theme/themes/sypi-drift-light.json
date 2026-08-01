@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-drift-light",
+  "canvas": "light",
   "vars": {
     "ink": "#382d36",
     "inkSoft": "#4f404c",

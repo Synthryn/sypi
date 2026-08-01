@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "sypi-quiver-light",
+  "canvas": "light",
   "vars": {
     "ink": "#3a2d2c",
     "inkSoft": "#52403d",

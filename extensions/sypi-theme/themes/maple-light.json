@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "maple-light",
+  "canvas": "light",
   "vars": {
     "ink": "#303128",
     "inkSoft": "#434638",

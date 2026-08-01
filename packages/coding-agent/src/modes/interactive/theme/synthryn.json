@@ -1,6 +1,7 @@
 {
   "$schema": "./theme-schema.json",
   "name": "synthryn",
+  "canvas": "dark",
   "vars": {
     "ink": "#e6dfd0",
     "inkSoft": "#ccc3af",

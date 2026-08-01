@@ -198,6 +198,7 @@ export type ColorValue = string | number;
 export interface ThemeJson {
   readonly $schema: string;
   readonly name: string;
+  readonly canvas: "dark" | "light";
   readonly vars: Record<string, ColorValue>;
   readonly colors: Record<string, string>;
   readonly export: Record<string, ColorValue>;
@@ -205,6 +206,10 @@ export interface ThemeJson {
 
 /** Where an authored theme points for completion and validation. */
 export const SCHEMA_REF = "../theme.schema.json";
+
+export function canvasForThemeName(name: string): "dark" | "light" {
+  return name === "light" || name === "parchment" || name.includes("-light") ? "light" : "dark";
+}
 
 function stopHex(stop: Stop, lightness: number, chromaScale: number, hueShift: number): string {
   const recipe = STOP_RECIPES[stop];
@@ -245,6 +250,7 @@ export function deriveTheme(recipe: ThemeRecipe): ThemeJson {
   return {
     $schema: SCHEMA_REF,
     name: recipe.name,
+    canvas: canvasForThemeName(recipe.name),
     vars: palette,
     colors,
     export: {

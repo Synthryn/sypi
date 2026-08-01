@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-zenith",
+  "canvas": "dark",
   "vars": {
     "ink": "#d7e2dd",
     "inkSoft": "#b8c7c1",

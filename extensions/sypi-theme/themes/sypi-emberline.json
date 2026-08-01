@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-emberline",
+  "canvas": "dark",
   "vars": {
     "ink": "#eadbe7",
     "inkSoft": "#d2becd",

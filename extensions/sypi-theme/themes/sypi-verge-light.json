@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-verge-light",
+  "canvas": "light",
   "vars": {
     "ink": "#2b3229",
     "inkSoft": "#3d4739",

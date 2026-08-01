@@ -1,6 +1,7 @@
 {
   "$schema": "../theme.schema.json",
   "name": "sypi-northstar",
+  "canvas": "dark",
   "vars": {
     "ink": "#eedbdc",
     "inkSoft": "#d7bebf",

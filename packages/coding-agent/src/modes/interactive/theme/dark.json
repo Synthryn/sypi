@@ -1,6 +1,7 @@
 {
 	"$schema": "./theme-schema.json",
 	"name": "dark",
+	"canvas": "dark",
 	"vars": {
 		"cyan": "#00d7ff",
 		"blue": "#5f87ff",

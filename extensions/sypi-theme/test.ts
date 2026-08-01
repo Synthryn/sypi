@@ -364,36 +364,45 @@ describe("a theme that cannot express a role does not load", () => {
     const colors = complete();
     delete colors["error"];
     delete colors["toolDiffRemoved"];
-    const broken = (): unknown => parseTheme("broken", { name: "broken", colors });
+    const broken = (): unknown => parseTheme("broken", { name: "broken", canvas: "dark", colors });
     expect(broken).toThrow(ThemeError);
     expect(broken).toThrow(/error/u);
     expect(broken).toThrow(/toolDiffRemoved/u);
   });
 
   it("refuses an unknown role, a dangling variable, a cycle and a bad value", () => {
-    expect(() => parseTheme("x", { name: "x", colors: { ...complete(), nope: "#fff" } })).toThrow(
-      /not a role/u,
-    );
     expect(() =>
-      parseTheme("x", { name: "x", colors: { ...complete(), accent: "missingVar" } }),
+      parseTheme("x", { name: "x", canvas: "dark", colors: { ...complete(), nope: "#fff" } }),
+    ).toThrow(/not a role/u);
+    expect(() =>
+      parseTheme("x", {
+        name: "x",
+        canvas: "dark",
+        colors: { ...complete(), accent: "missingVar" },
+      }),
     ).toThrow(/undefined variable/u);
     expect(() =>
       parseTheme("x", {
         name: "x",
+        canvas: "dark",
         vars: { a: "b", b: "a" },
         colors: { ...complete(), accent: "a" },
       }),
     ).toThrow(/circular/u);
-    expect(() => parseTheme("x", { name: "x", colors: { ...complete(), accent: 999 } })).toThrow(
-      /palette index 0-255/u,
+    expect(() =>
+      parseTheme("x", { name: "x", canvas: "dark", colors: { ...complete(), accent: 999 } }),
+    ).toThrow(/palette index 0-255/u);
+    expect(() => parseTheme("x", { name: "a/b", canvas: "dark", colors: complete() })).toThrow(
+      /"\/"/u,
     );
-    expect(() => parseTheme("x", { name: "a/b", colors: complete() })).toThrow(/"\/"/u);
   });
 
   it("lets thinkingMax alone default, because the host defines that fallback", () => {
     const colors = complete();
     delete colors["thinkingMax"];
-    expect(parseTheme("ok", { name: "ok", colors }).colors.thinkingMax.kind).toBe("rgb");
+    expect(parseTheme("ok", { name: "ok", canvas: "dark", colors }).colors.thinkingMax.kind).toBe(
+      "rgb",
+    );
   });
 });
 
@@ -451,7 +460,10 @@ describe("seeding and the on-disk collection", () => {
   it("names a broken theme with its reason rather than skipping it", () => {
     const dir = tempThemesDir();
     seedThemes(dir);
-    writeFileSync(join(dir, "wrecked.json"), '{"name":"wrecked","colors":{"accent":"#fff"}}');
+    writeFileSync(
+      join(dir, "wrecked.json"),
+      '{"name":"wrecked","canvas":"dark","colors":{"accent":"#fff"}}',
+    );
     const { loaded, broken } = loadCollection(dir);
     expect(loaded.map((doc) => doc.name)).toContain(DEFAULT_THEME);
     expect(broken).toHaveLength(1);
