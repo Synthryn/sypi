@@ -335,6 +335,31 @@ describe("edit transaction", () => {
     expect(readFileSync(elsewhere, "utf8")).toBe("old\n");
   });
 
+  it("refuses an existing target replaced by an identical regular file", () => {
+    const path = write("safe.ts", "old\n");
+    const snap = snapshot(path, root);
+    unlinkSync(path);
+    writeFileSync(path, "old\n");
+
+    expect(() =>
+      commit([snap], [{ resolved: snap.resolved, next: "mine\n" }], options()),
+    ).toThrowError(expect.objectContaining({ code: "concurrent-modification" }));
+    expect(readFileSync(path, "utf8")).toBe("old\n");
+  });
+
+  it("refuses metadata changes even when file bytes are unchanged", () => {
+    const path = write("safe.ts", "old\n");
+    chmodSync(path, 0o600);
+    const snap = snapshot(path, root);
+    chmodSync(path, 0o640);
+
+    expect(() =>
+      commit([snap], [{ resolved: snap.resolved, next: "mine\n" }], options()),
+    ).toThrowError(expect.objectContaining({ code: "concurrent-modification" }));
+    expect(readFileSync(path, "utf8")).toBe("old\n");
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+  });
+
   it("refuses duplicate transaction targets before staging either change", () => {
     const path = write("once.ts", "original\n");
     const snap = snapshot(path, root);

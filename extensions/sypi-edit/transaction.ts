@@ -79,6 +79,11 @@ export interface Snapshot {
   viaSymlink: boolean;
   /** >1 means rename will break the other names for this inode. */
   links: number;
+  /** Identity and metadata captured with the bytes; content alone is not a lock. */
+  device: number | undefined;
+  inode: number | undefined;
+  uid: number | undefined;
+  gid: number | undefined;
   /** Rename replaces the inode, so a file owned by someone else changes owner. */
   foreignOwner: boolean;
 }
@@ -172,6 +177,10 @@ export function snapshot(requested: string, cwd: string): Snapshot {
       existed: false,
       viaSymlink: false,
       links: 1,
+      device: undefined,
+      inode: undefined,
+      uid: undefined,
+      gid: undefined,
       foreignOwner: false,
     };
   }
@@ -227,6 +236,10 @@ export function snapshot(requested: string, cwd: string): Snapshot {
     existed: true,
     viaSymlink,
     links: stats.nlink,
+    device: stats.dev,
+    inode: stats.ino,
+    uid: stats.uid,
+    gid: stats.gid,
     foreignOwner: stats.uid !== (process.getuid?.() ?? stats.uid),
   };
 }
@@ -364,10 +377,25 @@ function verifyUnchanged(snapshots: readonly Snapshot[]): void {
     }
     let current: string;
     try {
-      if (!lstatSync(snap.resolved).isFile()) {
+      const currentStats = lstatSync(snap.resolved);
+      if (!currentStats.isFile()) {
         throw new EditTransactionError(
           "concurrent-modification",
           `edit ${snap.requested}: the file was replaced while this edit was being prepared`,
+          "re-read it and retry",
+        );
+      }
+      if (
+        currentStats.dev !== snap.device ||
+        currentStats.ino !== snap.inode ||
+        currentStats.nlink !== snap.links ||
+        (currentStats.mode & 0o7777) !== snap.mode ||
+        currentStats.uid !== snap.uid ||
+        currentStats.gid !== snap.gid
+      ) {
+        throw new EditTransactionError(
+          "concurrent-modification",
+          `edit ${snap.requested}: the file identity or metadata changed while this edit was being prepared`,
           "re-read it and retry",
         );
       }
