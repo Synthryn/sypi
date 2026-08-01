@@ -501,6 +501,27 @@ describe("sypi-ext declaration", () => {
     expect(declarationRefusal(dir)).toContain('add "extensionApi"');
   });
 
+  it.each(["pi", "piConfig", "sypiConfig"])(
+    "refuses legacy %s metadata with an owned-field remedy",
+    (legacyNamespace) => {
+      const h = createHarness();
+      const dir = join(h.home, `legacy-${legacyNamespace}`);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          name: "x",
+          sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
+          [legacyNamespace]: {},
+        }),
+      );
+      const refusal = declarationRefusal(dir);
+      expect(refusal).toContain("legacy manifest namespace");
+      expect(refusal).toContain("remove pi, piConfig, or sypiConfig");
+      expect(refusal).toContain("declare sypi.extensionApi");
+    },
+  );
+
   it("refuses a directory with no manifest at all", () => {
     const h = createHarness();
     const dir = join(h.home, "bare");

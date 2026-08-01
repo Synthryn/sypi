@@ -292,6 +292,7 @@ export function editInstallList(
 type SypiExtensionDeclaration =
   | { readonly status: "declared"; readonly manifest: SypiExtensionManifest }
   | { readonly status: "missing" }
+  | { readonly status: "legacy" }
   | { readonly status: "invalid" }
   | { readonly status: "unreadable" };
 
@@ -299,7 +300,9 @@ function readSypiExtensionManifest(dir: string): SypiExtensionDeclaration {
   try {
     const parsed = parseSypiPackageManifest(readFileSync(join(dir, "package.json"), "utf8"));
     if (parsed.status === "invalid") {
-      return { status: parsed.issue === "missing-extension-api" ? "missing" : "invalid" };
+      if (parsed.issue === "missing-extension-api") return { status: "missing" };
+      if (parsed.issue === "legacy-namespace") return { status: "legacy" };
+      return { status: "invalid" };
     }
     return parsed.status === "valid" && parsed.manifest.kind === "extension"
       ? { status: "declared", manifest: parsed.manifest }
@@ -347,6 +350,9 @@ export function declarationRefusal(dir: string, indexedRange?: string): string |
     return `${dir} has an unreadable package.json - fix it before installing`;
   if (manifest.status === "missing") {
     return `${dir} declares no extension-api range - add "extensionApi": "<range>" to its sypi manifest`;
+  }
+  if (manifest.status === "legacy") {
+    return `${dir} uses a legacy manifest namespace - remove pi, piConfig, or sypiConfig and declare sypi.extensionApi`;
   }
   if (manifest.status === "invalid") {
     return `${dir} has an invalid sypi package manifest - define extensionApi and a non-empty extensions array`;
