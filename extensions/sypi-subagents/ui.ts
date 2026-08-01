@@ -22,8 +22,14 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import type { SelectItem } from "@synthryn/sypi-tui";
+import { clampLines, type ExtensionContext, type LineBuilder } from "@synthryn/sypi-coding-agent";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { activeProfile, DEFAULT_PROFILE } from "../../core/profile.ts";
 import { pickValue } from "../../core/tui/board.ts";
 import { runForm } from "../../core/tui/form.ts";
@@ -133,6 +139,141 @@ export interface ToolsEditor {
     scope: ToolsPickScope,
   ) => Promise<ToolsPickResult>;
   writeEdited: (fileName: string, rewrite: (current: string) => string | undefined) => boolean;
+}
+
+/** One row action the `/agents` picker resolves to (undefined = esc/cancel). */
+export type AgentAction =
+  | { kind: "use"; name: string }
+  | { kind: "task"; name: string }
+  | { kind: "edit"; name: string };
+
+const PICKER_MAX_VISIBLE = 12;
+const PICKER_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 24,
+};
+/** One-line key hint shown under the list. */
+export const PICKER_HINT = "enter use · b task · e edit · q/esc close";
+
+/**
+ * The picker component: a `SelectList` (Enter → `use`, Esc → cancel) wrapped
+ * so `b`/`e` on the hovered row resolve `task`/`edit` instead. The hovered
+ * row's settings block renders below the list at the picker's true width.
+ */
+export function createAgentPicker(
+  items: SelectItem[],
+  listTheme: SelectListTheme,
+  done: (result: AgentAction | undefined) => void,
+  details?: ReadonlyMap<string, LineBuilder>,
+  framed: boolean = false,
+): Component {
+  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  list.onSelect = (item): void => {
+    done({ kind: "use", name: item.value });
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return {
+    render(width: number): string[] {
+      const lines = [...list.render(width)];
+      const selected = list.getSelectedItem();
+      const build = selected === null ? undefined : details?.get(selected.value);
+      if (build !== undefined) {
+        const block = build(width);
+        if (block.length > 0) lines.push(...block);
+      }
+      if (!framed) lines.push(PICKER_HINT);
+      return clampLines(lines, width);
+    },
+    handleInput(data: string): void {
+      if (data === "b" || data === "e") {
+        const item = list.getSelectedItem();
+        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/** Rows visible at once in the tools toggle picker. */
+const TOOLS_TOGGLE_MAX_VISIBLE = 14;
+
+/**
+ * The tools-toggle pane's title + hint lines, naming the scope it saves to:
+ * a role editing its `work` list must not read as editing tools globally.
+ */
+export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint: string[] } {
+  const title = scope.editingBase
+    ? `tools — ${scope.roleId} (base list)`
+    : `tools — ${scope.roleId} (${scope.profile} profile)`;
+  const scopeNote = scope.editingBase
+    ? "saves to the base list (all profiles)"
+    : `saves to the "${scope.profile}" list · base list unchanged`;
+  const keys = ["space toggle", "enter save"];
+  if (scope.canEditBase && !scope.editingBase) keys.push("b edit base list");
+  keys.push("q/esc cancel");
+  return { title, hint: [scopeNote, keys.join(" · ")] };
+}
+
+/**
+ * A checkbox toggle list over `options`: space toggles, enter resolves the
+ * checked list, esc cancels. Built on `SelectList` (no native multi-select) —
+ * a toggle rebuilds the list with fresh labels, preserving the cursor.
+ */
+export function createToolsToggle(
+  options: readonly string[],
+  checked: Set<string>,
+  scope: ToolsPickScope,
+  listTheme: SelectListTheme,
+  done: (result: ToolsPickResult) => void,
+): Component {
+  const chrome = toolsToggleChrome(scope);
+  let selectedIndex = 0;
+  const build = (): SelectList => {
+    const items: SelectItem[] = options.map((name) => ({
+      value: name,
+      label: `${checked.has(name) ? "[x]" : "[ ]"} ${name}`,
+    }));
+    const list = new SelectList(items, TOOLS_TOGGLE_MAX_VISIBLE, listTheme);
+    list.setSelectedIndex(selectedIndex);
+    list.onSelectionChange = (item): void => {
+      selectedIndex = options.indexOf(item.value);
+    };
+    list.onCancel = (): void => done({ kind: "cancel" });
+    list.onSelect = (): void =>
+      done({ kind: "save", tools: options.filter((name) => checked.has(name)) });
+    return list;
+  };
+  let list = build();
+  return {
+    render(width: number): string[] {
+      return clampLines([chrome.title, ...list.render(width), ...chrome.hint], width);
+    },
+    handleInput(data: string): void {
+      if (data === " ") {
+        const item = list.getSelectedItem();
+        if (item !== null) {
+          if (checked.has(item.value)) checked.delete(item.value);
+          else checked.add(item.value);
+          list = build();
+        }
+        return;
+      }
+      if ((data === "b" || data === "B") && scope.canEditBase && !scope.editingBase) {
+        done({ kind: "editBase" });
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
 }
 
 /** Do two tool lists hold the same names (order-independent)? */
