@@ -146,7 +146,7 @@ describe("InteractiveMode cancellation claims", () => {
 			isStreaming: false,
 			isBashRunning: false,
 			isCompacting: false,
-			settingsManager: { getDoubleEscapeAction: () => "tree" },
+			settingsManager: { getDoubleEscapeAction: (): "tree" => "tree" },
 		};
 		const context: CancellationContext = {
 			session,

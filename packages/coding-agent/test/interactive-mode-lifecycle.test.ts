@@ -39,6 +39,7 @@ type SurfaceFixture = {
 };
 
 class SurfaceComponent implements Component {
+	private readonly label: string;
 	focused = false;
 	readonly input: string[] = [];
 	disposeCalls = 0;
@@ -49,9 +50,10 @@ class SurfaceComponent implements Component {
 	private readonly throwOnDispose: boolean;
 
 	constructor(
-		private readonly label: string,
+		label: string,
 		options: { tui?: TUI; trackResources?: boolean; throwOnDispose?: boolean } = {},
 	) {
+		this.label = label;
 		this.throwOnDispose = options.throwOnDispose ?? false;
 		if (options.trackResources && options.tui) {
 			this.timer = setInterval(() => {
@@ -115,7 +117,11 @@ function showSurface<T>(
 	factory: CustomSurfaceFactory<T>,
 	options?: CustomSurfaceOptions,
 ): Promise<T> {
-	return methods.showExtensionCustom.call(fixture.context as unknown as InteractiveMode, factory, options);
+	return methods.showExtensionCustom.call(
+		fixture.context as unknown as InteractiveMode,
+		factory,
+		options,
+	) as Promise<T>;
 }
 
 async function settleFactory(): Promise<void> {
