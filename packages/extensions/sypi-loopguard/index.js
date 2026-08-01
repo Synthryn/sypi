@@ -1,0 +1,147 @@
+import { sessionCost } from "@synthryn/sypi-coding-agent";
+
+export const DEFAULT_LOOPGUARD_CONFIG = Object.freeze({ window: 12, repeatLimit: 3 });
+const READ_FAMILY = new Set(["read", "grep", "glob", "list"]);
+
+export function hashString(input) {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+function canonicalize(value) {
+  if (typeof value === "string") return value.replace(/\s+/g, " ").trim().toLowerCase();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
+  if (typeof value === "object") {
+    return `{${Object.keys(value)
+      .toSorted()
+      .map((key) => `${key}:${canonicalize(value[key])}`)
+      .join(",")}}`;
+  }
+  return "";
+}
+
+export function toolCallSignature(toolName, input) {
+  return hashString(`${toolName}\u0000${canonicalize(input)}`);
+}
+
+export function createLoopDetector(window, repeatLimit) {
+  const recent = [];
+  return {
+    check(signature) {
+      let prior = 0;
+      for (const seen of recent) if (seen === signature) prior += 1;
+      recent.push(signature);
+      if (recent.length > window) recent.shift();
+      return prior + 1 >= repeatLimit;
+    },
+  };
+}
+
+function positiveInteger(value) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function positiveNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function readLoopguardConfig(ctx) {
+  const raw = ctx.readScopedSettings("loopguard");
+  const settings = typeof raw === "object" && raw !== null ? raw : {};
+  const window = positiveInteger(settings.window) ?? DEFAULT_LOOPGUARD_CONFIG.window;
+  const requestedLimit =
+    positiveInteger(settings.repeatLimit) ?? DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
+  return {
+    window,
+    repeatLimit: Math.min(requestedLimit, window + 1),
+    ...(positiveNumber(settings.budgetUsd) === undefined ? {} : { budgetUsd: settings.budgetUsd }),
+  };
+}
+
+export function loopBlockReason(toolName, repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit) {
+  return (
+    `Loop guard: this \`${toolName}\` call repeats one you already made ` +
+    `${repeatLimit - 1}+ times this session — its result is already in your transcript, so ` +
+    "running it again yields nothing new. Do NOT retry the same call: reuse the earlier result, or " +
+    "change approach (different arguments, a different tool, or ask the user)."
+  );
+}
+
+export function budgetBlockReason(spentUsd, capUsd) {
+  return (
+    `Budget guard: this session has spent about $${spentUsd.toFixed(2)}, at or over the ` +
+    `$${capUsd.toFixed(2)} cap in loopguard settings. Tool calls are paused to stop runaway ` +
+    "spend. Tell the user the cap was reached — they can raise or clear it in settings."
+  );
+}
+
+function makeIsOAuth(ctx) {
+  const registry = ctx.modelRegistry;
+  if (
+    typeof registry !== "object" ||
+    registry === null ||
+    typeof registry.find !== "function" ||
+    typeof registry.isUsingOAuth !== "function"
+  ) {
+    return () => false;
+  }
+  return (provider, modelId) => {
+    const model = registry.find(provider, modelId);
+    return model !== undefined && model !== null && registry.isUsingOAuth(model);
+  };
+}
+
+export function createSpendMeter() {
+  let cursor = 0;
+  let accumulated = 0;
+  return {
+    spend(entries, isOAuth) {
+      if (entries.length < cursor) {
+        cursor = 0;
+        accumulated = 0;
+      }
+      if (entries.length > cursor) {
+        accumulated += sessionCost(entries.slice(cursor), isOAuth) ?? 0;
+        cursor = entries.length;
+      }
+      return accumulated;
+    },
+  };
+}
+
+function sessionSpend(ctx, meter) {
+  const entries =
+    typeof ctx.sessionManager?.getEntries === "function" ? ctx.sessionManager.getEntries() : [];
+  return meter.spend(entries, makeIsOAuth(ctx));
+}
+
+export default function loopguard(pi) {
+  let detector;
+  let repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
+  const meter = createSpendMeter();
+  pi.on("tool_call", async (event, ctx) => {
+    const config = readLoopguardConfig(ctx);
+    if (config.budgetUsd !== undefined) {
+      const spent = sessionSpend(ctx, meter);
+      if (spent >= config.budgetUsd)
+        return { block: true, reason: budgetBlockReason(spent, config.budgetUsd) };
+    }
+    if (detector === undefined) {
+      repeatLimit = config.repeatLimit;
+      detector = createLoopDetector(config.window, config.repeatLimit);
+    }
+    if (
+      !READ_FAMILY.has(event.toolName) &&
+      detector.check(toolCallSignature(event.toolName, event.input))
+    ) {
+      return { block: true, reason: loopBlockReason(event.toolName, repeatLimit) };
+    }
+    return undefined;
+  });
+}

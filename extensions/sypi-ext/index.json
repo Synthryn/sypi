@@ -78,6 +78,19 @@
       "requirements": []
     },
     {
+      "name": "loopguard",
+      "extension": "@synthryn/sypi-loopguard",
+      "summary": "block repeated non-read tool calls and configured session API-spend caps",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-loopguard@0.2.0",
+        "integrity": "sha512-n3SC/Qq6t8JEaC864h28yCEgMxf2DYh2qW/W+ip7y/8jZHk8zlUh5uC07dPUDCb0Ezx2+C3msvPAq0iJXZdeEQ=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "mcp",
       "extension": "sypi-mcp",
       "summary": "connect to the mcp servers the active profile lists",

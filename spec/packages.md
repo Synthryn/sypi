@@ -32,6 +32,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
 | `@synthryn/sypi-digest`              | `.`                                                              | -             |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
+| `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
 | `@synthryn/sypi-playbook`            | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
