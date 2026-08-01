@@ -1718,7 +1718,13 @@ export class TUI extends Container {
 				coverage.push({ owner, column: col, row: viewportStart + row, width: w, height: overlayLines.length });
 			}
 			collector.append(
-				regions.filter((region) => region.row < overlayLines.length && region.column < w),
+				regions
+					.map((region) => ({
+						...region,
+						width: Math.min(region.width, w - region.column),
+						height: Math.min(region.height, overlayLines.length - region.row),
+					}))
+					.filter((region) => region.width > 0 && region.height > 0),
 				viewportStart + row,
 				col,
 			);

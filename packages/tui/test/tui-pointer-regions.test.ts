@@ -104,6 +104,26 @@ class OverlayCover implements Component {
 	invalidate(): void {}
 }
 
+class OversizedOverlayAction implements Component {
+	readonly activations: string[] = [];
+
+	render(width: number, context?: RenderContext): string[] {
+		context?.publish({
+			id: "oversized-overlay-action",
+			column: 0,
+			row: 0,
+			width: width + 1,
+			height: 2,
+			handlePointer: (intent) => {
+				if (intent.kind === "activate") this.activations.push("overlay");
+			},
+		});
+		return ["overlay"];
+	}
+
+	invalidate(): void {}
+}
+
 async function settleFrame(): Promise<void> {
 	await new Promise<void>((resolve) => process.nextTick(resolve));
 	await new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -250,6 +270,28 @@ describe("TUI rendered pointer regions", () => {
 		await settleFrame();
 		assert.strictEqual(terminal.writes.filter((write) => write === POINTER_TRACKING_CLICK).length, 2);
 		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(transcript.activations, ["open"]);
+		tui.stop();
+	});
+
+	it("does not let a clipped overlay capture clicks outside its visible cells", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const transcript = new TranscriptAction();
+		const editor = new Editor(tui, defaultEditorTheme);
+		const overlay = new OversizedOverlayAction();
+		tui.addChild(new Text("header"));
+		tui.addChild(transcript);
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		await settleFrame();
+
+		tui.showOverlay(overlay, { col: 0, row: 0, width: 20, nonCapturing: true });
+		await settleFrame();
+		terminal.sendInput("\x1b[<0;1;4M");
+
+		assert.deepStrictEqual(overlay.activations, []);
 		assert.deepStrictEqual(transcript.activations, ["open"]);
 		tui.stop();
 	});
