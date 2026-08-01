@@ -10,6 +10,7 @@ import {
 	projectStateDir,
 	projectStateKey,
 	satisfiesExtensionApi,
+	type CheapQueryHost,
 	type ExtensionContext,
 	type OverlayFactory,
 	type OverlayHost,
@@ -91,6 +92,8 @@ const providerAuthHost: ProviderAuthHost = async (request) => {
 const sdkScopedSettingsReader: ExtensionContext["readScopedSettings"] = (name) =>
 	name === "notify" ? { enabled: true } : undefined;
 
+const sdkCheapQuery: CheapQueryHost = async (request) => ({ status: "ok", text: request.prompt });
+
 describe("extension api sdk", () => {
 	const roots: string[] = [];
 	const originalStateDir = process.env["SYPI_CODING_AGENT_DIR"];
@@ -126,6 +129,10 @@ describe("extension api sdk", () => {
 	it("exports the named scoped-settings context contract", () => {
 		expect(sdkScopedSettingsReader("notify")).toEqual({ enabled: true });
 		expect(sdkScopedSettingsReader("sibling")).toBeUndefined();
+	});
+
+	it("exports the host-owned cheap-query contract", async () => {
+		expect(await sdkCheapQuery({ prompt: "classify" })).toEqual({ status: "ok", text: "classify" });
 	});
 
 	it("provides a lazy, project-scoped state directory for optional extensions", () => {

@@ -19,6 +19,8 @@ import {
 } from "../src/core/extensions/loader.ts";
 import { ExtensionRunner, emitProjectTrustEvent } from "../src/core/extensions/runner.ts";
 import type {
+	CheapQueryRequest,
+	CheapQueryResult,
 	ExtensionActions,
 	ExtensionContextActions,
 	ExtensionUIContext,
@@ -936,6 +938,57 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("context creation", () => {
+		it("keeps cheap-query model, credential, token, and transport authority in host", async () => {
+			const unavailableRunner = new ExtensionRunner(
+				[],
+				createExtensionRuntime(),
+				tempDir,
+				sessionManager,
+				modelRegistry,
+			);
+			await expect(unavailableRunner.createContext().cheapQuery({ prompt: "classify" })).resolves.toEqual({
+				status: "unavailable",
+				reason: "disabled",
+			});
+
+			let hostRequest: CheapQueryRequest | undefined;
+			const request = {
+				prompt: "classify",
+				system: "json only",
+				model: "caller/model",
+				maxTokens: 100_000,
+				apiKey: "request-secret",
+				baseUrl: "https://caller.invalid",
+			} as unknown as CheapQueryRequest;
+			const hostResult = {
+				status: "ok",
+				text: "safe",
+				provider: "host-provider",
+				credential: "host-secret",
+			} as unknown as CheapQueryResult;
+			const runtime = createExtensionRuntime();
+			const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+			runner.bindCore(extensionActions, {
+				...extensionContextActions,
+				cheapQuery: async (projected) => {
+					hostRequest = projected;
+					return hostResult;
+				},
+			});
+
+			const result = await runner.createContext().cheapQuery(request);
+			expect(hostRequest).toEqual({ prompt: "classify", system: "json only" });
+			expect(hostRequest).not.toHaveProperty("model");
+			expect(hostRequest).not.toHaveProperty("maxTokens");
+			expect(hostRequest).not.toHaveProperty("apiKey");
+			expect(hostRequest).not.toHaveProperty("baseUrl");
+			expect(result).toEqual({ status: "ok", text: "safe" });
+			expect(result).not.toHaveProperty("provider");
+			expect(result).not.toHaveProperty("credential");
+			expect(Object.isFrozen(hostRequest)).toBe(true);
+			expect(Object.isFrozen(result)).toBe(true);
+		});
+
 		it("keeps provider auth credential-free across the extension boundary", async () => {
 			const unavailableRunner = new ExtensionRunner(
 				[],

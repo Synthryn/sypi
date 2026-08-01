@@ -32,6 +32,9 @@ import type {
 	BeforeAgentStartEventResult,
 	BeforeProviderHeadersEvent,
 	BeforeProviderRequestEvent,
+	CheapQueryHost,
+	CheapQueryRequest,
+	CheapQueryResult,
 	CompactOptions,
 	ContextEvent,
 	ContextEventResult,
@@ -290,6 +293,32 @@ const noOpUIContext: ExtensionUIContext = {
 const unavailableProviderAuthHost: ProviderAuthHost = () =>
 	Promise.reject(new Error("provider-auth: unavailable in this runtime"));
 
+const unavailableCheapQueryHost: CheapQueryHost = async () => ({
+	status: "unavailable",
+	reason: "disabled",
+});
+
+function projectCheapQueryRequest(request: CheapQueryRequest): CheapQueryRequest | undefined {
+	if (typeof request !== "object" || request === null || typeof request.prompt !== "string") return undefined;
+	if (request.system !== undefined && typeof request.system !== "string") return undefined;
+	return Object.freeze({
+		prompt: request.prompt,
+		...(request.system === undefined ? {} : { system: request.system }),
+		...(request.schema === undefined ? {} : { schema: request.schema }),
+	});
+}
+
+function projectCheapQueryResult(result: CheapQueryResult): CheapQueryResult {
+	if (result.status === "ok" && typeof result.text === "string") {
+		return Object.freeze({ status: "ok", text: result.text });
+	}
+	const reason = result.status === "unavailable" ? result.reason : "failed";
+	if (["disabled", "provider", "budget", "cancelled", "failed"].includes(reason)) {
+		return Object.freeze({ status: "unavailable", reason });
+	}
+	return Object.freeze({ status: "unavailable", reason: "failed" });
+}
+
 const PROVIDER_AUTH_METHODS: readonly ProviderAuthMethod[] = ["oauth", "api-key", "enterprise"];
 
 const isProviderAuthMethod = (value: unknown): value is ProviderAuthMethod =>
@@ -424,6 +453,7 @@ export class ExtensionRunner {
 	private getSystemPromptFn: () => string = () => "";
 	private getSystemPromptOptionsFn: () => BuildSystemPromptOptions = () => ({ cwd: this.cwd });
 	private providerAuthHost: ProviderAuthHost = unavailableProviderAuthHost;
+	private cheapQueryHost: CheapQueryHost = unavailableCheapQueryHost;
 	private contextAppendCoordinator = new ContextAppendCoordinator();
 	private telemetryRecorder: TelemetryRecorder | undefined;
 	private newSessionHandler: NewSessionHandler = async () => ({ cancelled: false });
@@ -595,6 +625,7 @@ export class ExtensionRunner {
 		this.getSystemPromptFn = contextActions.getSystemPrompt;
 		this.getSystemPromptOptionsFn = contextActions.getSystemPromptOptions ?? (() => ({ cwd: this.cwd }));
 		this.providerAuthHost = contextActions.providerAuth ?? unavailableProviderAuthHost;
+		this.cheapQueryHost = contextActions.cheapQuery ?? unavailableCheapQueryHost;
 
 		// Flush provider registrations queued during extension loading
 		for (const { name, config, extensionPath } of this.runtime.pendingProviderRegistrations) {
@@ -1036,6 +1067,12 @@ export class ExtensionRunner {
 				const projectedRequest = projectProviderAuthRequest(request);
 				const hostResult = await runner.providerAuthHost(projectedRequest);
 				return projectProviderAuthResult(hostResult);
+			},
+			cheapQuery: async (request) => {
+				runner.assertActive();
+				const projectedRequest = projectCheapQueryRequest(request);
+				if (projectedRequest === undefined) return { status: "unavailable", reason: "failed" };
+				return projectCheapQueryResult(await runner.cheapQueryHost(projectedRequest));
 			},
 		};
 	}

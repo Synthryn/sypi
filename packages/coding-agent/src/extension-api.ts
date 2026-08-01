@@ -82,6 +82,10 @@ export type {
 } from "./core/context-append.ts";
 
 export type {
+	CheapQueryHost,
+	CheapQueryRequest,
+	CheapQueryResult,
+	CheapQueryUnavailableReason,
 	ExtensionAPI,
 	ExtensionCommandContext,
 	ExtensionContext,

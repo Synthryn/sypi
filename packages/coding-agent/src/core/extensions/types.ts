@@ -321,6 +321,24 @@ export type ProviderAuthResult =
 /** Host-executed provider authentication; credentials never cross this boundary. */
 export type ProviderAuthHost = (request: ProviderAuthRequest) => Promise<ProviderAuthResult>;
 
+export interface CheapQueryRequest {
+	/** User content for one bounded, tool-free background query. */
+	readonly prompt: string;
+	/** Optional system instruction. Provider, model, credentials, transport, and token limits remain host-owned. */
+	readonly system?: string;
+	/** Optional schema the returned JSON must satisfy. */
+	readonly schema?: TSchema;
+}
+
+export type CheapQueryUnavailableReason = "disabled" | "provider" | "budget" | "cancelled" | "failed";
+
+export type CheapQueryResult =
+	| { readonly status: "ok"; readonly text: string }
+	| { readonly status: "unavailable"; readonly reason: CheapQueryUnavailableReason };
+
+/** Host-executed bounded query. No credential, model, token-limit, or transport inputs cross this boundary. */
+export type CheapQueryHost = (request: CheapQueryRequest) => Promise<CheapQueryResult>;
+
 // ============================================================================
 // Extension Context
 // ============================================================================
@@ -388,6 +406,8 @@ export interface ExtensionContext {
 	getSystemPrompt(): string;
 	/** Host-executed provider authentication; credentials never cross this boundary. */
 	readonly providerAuth: ProviderAuthHost;
+	/** Run one bounded query through host-selected live model, credential, budget, cancellation, and redaction policy. */
+	readonly cheapQuery: CheapQueryHost;
 }
 
 /**
@@ -1694,6 +1714,8 @@ export interface ExtensionContextActions {
 	getSystemPromptOptions?: () => BuildSystemPromptOptions;
 	/** Host-owned injection seam for provider authentication. */
 	providerAuth?: ProviderAuthHost;
+	/** Host-owned injection seam for bounded background queries. */
+	cheapQuery?: CheapQueryHost;
 }
 
 /**

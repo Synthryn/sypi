@@ -972,6 +972,10 @@ Use this before reading project-local extension configuration that should only b
 
 Reads one object-valued block from the active global profile and its trusted project layer. The host owns the working directory, state root, active profile, precedence, and project-trust decision. The method returns only the requested block or `undefined`; it does not expose raw profile documents or a mutation API.
 
+### ctx.cheapQuery(request)
+
+Runs one bounded, tool-free background query. Extensions provide prompt content and may provide a system instruction or Typebox result schema. The host selects the cheapest currently authenticated model allowed by the live model scope, enforces offline mode and the active `loopguard.budgetUsd` session cap, owns credentials and transport, binds current cancellation, fixes the output budget, and redacts returned text. The result exposes only text or a coarse unavailable reason; provider errors and credential details never cross the extension boundary.
+
 ### ctx.sessionManager
 
 Read-only access to session state. See [Session Format](session-format.md) for the full SessionManager API and entry types.

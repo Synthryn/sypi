@@ -84,6 +84,17 @@ host context and require the host's current project-trust decision; an extension
 cannot provide or override that decision. Untrusted and outside-project writes
 are refused before mutation.
 
+`ExtensionContext.cheapQuery(request)` runs one bounded, tool-free background
+query. An extension supplies prompt content and may supply a system instruction
+or Typebox result schema. It cannot supply a model, provider, credential, token
+limit, endpoint, headers, fetch implementation, or transport. The host chooses
+the cheapest currently authenticated model permitted by the live model scope,
+refuses while offline or at the active session spend cap, binds the current
+abort signal, fixes the output budget, and redacts returned text. A successful
+result contains only text. Failure returns one coarse reason: `disabled`,
+`provider`, `budget`, `cancelled`, or `failed`; provider errors, identities,
+endpoints, and credential material do not cross the boundary.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were

@@ -52,12 +52,14 @@ import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
+import { createCheapQueryHost } from "./cheap-query.ts";
 import { runSessionDigest } from "./digest.ts";
 import { EffortPreferences } from "./effort.ts";
 import {
   readBashTimeoutProfile,
   readInputFillerEnabled,
   readOutputCleanerEnabled,
+  readProfileBlock,
 } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
 import { installLoopGuard } from "./loop-guard.ts";
@@ -105,7 +107,7 @@ import {
   wrapRegisteredTools,
 } from "./extensions/index.ts";
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
-import type { ProviderAuthHost } from "./extensions/types.ts";
+import type { CheapQueryHost, ProviderAuthHost } from "./extensions/types.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import { ToolResultRedactor } from "./tool-result-redaction.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
@@ -454,6 +456,7 @@ export class AgentSession {
   private _toolResultLedger: ToolResultSessionLedger = createToolResultSessionLedger();
   private _toolResultReadCache = new ToolResultReadCache();
   private readonly _toolResultRedactor: ToolResultRedactor;
+  private readonly _cheapQueryHost: CheapQueryHost;
 
   // Tool registry for extension getTools/setTools
   private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -497,6 +500,31 @@ export class AgentSession {
     });
     this._toolResultStateStore = new ToolResultStateStore(this._agentDir);
     this._toolResultRedactor = new ToolResultRedactor(this._agentDir);
+    this._cheapQueryHost = createCheapQueryHost({
+      enabled: () => process.env["SYPI_OFFLINE"] === undefined,
+      getAvailableModels: () => this._modelRuntime.getAvailable(),
+      getScopedModels: () => this._scopedModels,
+      complete: (model, context, options) =>
+        this._modelRuntime.completeSimple(model, context, options),
+      getSignal: () => this.agent.signal,
+      getSessionEntries: () => this.sessionManager.getEntries(),
+      isUsingOAuth: (provider) => this._modelRuntime.isUsingOAuth(provider),
+      readBudgetUsd: () => {
+        const value = readProfileBlock(
+          {
+            cwd: this._cwd,
+            agentDir: this._agentDir,
+            projectTrusted: this.settingsManager.isProjectTrusted(),
+          },
+          "loopguard",
+        )?.["budgetUsd"];
+        return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+      },
+      redact: (text) => {
+        const block = this._toolResultRedactor.apply({ content: [{ type: "text", text }] }).content[0];
+        return block?.type === "text" ? block.text : "";
+      },
+    });
     this._extensionRunnerRef = config.extensionRunnerRef;
     this._providerAuth = config.providerAuth;
     this._contextAppendAdmission = config.contextAppendAdmission;
@@ -2911,6 +2939,7 @@ export class AgentSession {
         getSystemPrompt: () => this.systemPrompt,
         getSystemPromptOptions: () => this._baseSystemPromptOptions,
         providerAuth: this._providerAuth,
+        cheapQuery: this._cheapQueryHost,
       },
       {
         registerProvider: (name, config) => {
