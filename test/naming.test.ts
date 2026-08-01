@@ -69,9 +69,9 @@ describe("naming registry", () => {
     }
   });
 
-  it("keeps the host-state permit bounded to observed surfaces", () => {
+  it("does not retain the retired host state-path permit", () => {
     const state = loadRegistry(ROOT).permitted.find((entry) => entry.name === "host-state-path");
-    expect(state?.surfaces, "host-state-path must not mask new surfaces").not.toContain("**");
+    expect(state).toBeUndefined();
   });
 
   it("rejects a malformed roster instead of scanning against nothing", () => {

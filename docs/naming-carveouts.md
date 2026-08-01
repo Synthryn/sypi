@@ -151,36 +151,34 @@ by that runtime, and its whole public contract is shaped by it.
 **Permitted surfaces.** Narrow, per-entry, and enumerated: the transitive
 security advisory table that has to state the path a vulnerability arrives
 through, and the bundled theme files that reference the host's published schema
-URL. Two entries are the exception and span every surface - see the expiry rule
-below.
+URL. The extension-API identifier is the only exception and spans every surface
+until its public API redesign lands.
 
 **Justification.** This is category 3's rule applied to the largest dependency
 there is. An advisory that hides the dependency path is unactionable, and a
 theme that cannot cite its schema does not validate.
 
-**Expiry.** Two names in this category are not confined to a page: the
-extension-API object identifier, which is what the API is called at every call
-site in `core/` and `extensions/`, and the on-disk state directory, which is
-where a user's data actually lives. Prose using either is describing live code
-accurately, so a gate that failed on it would be failing on true statements -
-and a gate that fails on true statements gets switched off. Both are therefore
-permitted on every surface, and both carry `EXPIRES:` in their reason naming
-what unblocks the rename: the public extension-API design for the first, the
-state-layout spec for the second.
+**Expiry.** The extension-API object identifier is not confined to a page: it
+is what the API is called at every call site in `core/` and `extensions/`.
+Prose using it describes live code accurately, so a gate that failed on it
+would be failing on true statements - and a gate that fails on true statements
+gets switched off. It is therefore permitted on every surface and carries an
+`EXPIRES:` reason naming the public extension-API design that unblocks its
+rename.
 
 This is the only shape of blanket permit the taxonomy allows outside category
 3, and the suite enforces it - a non-dependency entry whose surfaces are `**`
-must carry an expiry, or the naming test fails. When the rename lands, delete
-the entry: the gate then reports every remaining site, which makes the expired
-permit the migration checklist rather than a promise nobody tracked.
+must carry an expiry, or the naming test fails. When the API redesign lands,
+delete the entry: the gate then reports every remaining site, which makes the
+expired permit the migration checklist rather than a promise nobody tracked.
 
 Two kinds of surface refuse a blanket permit outright: the shipped system
-prompt and a package manifest's identity fields. Both expiring entries are
-permitted because prose using them describes live code accurately, and neither
-of these describes code - prompt text tells the model what this product is, and
-a `bin` key is the command a user types. So `**` does not reach the files the
-scan lists as inherited-but-shipped, and a carve-out that genuinely belongs on
-one of those surfaces has to name that surface.
+prompt and a package manifest's identity fields. The expiring entry is
+permitted because prose using it describes live code accurately, and neither of
+these describes code - prompt text tells the model what this product is, and a
+`bin` key is the command a user types. So `**` does not reach the files the scan
+lists as inherited-but-shipped, and a carve-out that genuinely belongs on one of
+those surfaces has to name that surface.
 
 **The limit, which the gate cannot enforce.** These names may appear as _what
 the code calls things_. They may not be used to describe the runtime as design

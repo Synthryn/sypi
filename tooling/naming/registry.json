@@ -121,13 +121,6 @@
       "surfaces": ["**"]
     },
     {
-      "name": "host-state-path",
-      "category": "host-platform",
-      "reason": "the on-disk state directory is spelled this way in the resolver, in every extension that stores under it, and in the docs that tell a user where their data lives. EXPIRES: permitted until the path itself is renamed, which is blocked on the state-layout spec - revoke this entry then",
-      "match": [".pi"],
-      "surfaces": ["core/**", "extensions/**"]
-    },
-    {
       "name": "host-platform-advisories",
       "category": "host-platform",
       "reason": "a transitive advisory has to name the dependency path it arrives through or the row is unactionable",
