@@ -32,20 +32,12 @@ export interface ApprovalConfig {
   posture: PermissionPosture;
   /** Path globs (cwd-relative) whose edits/writes skip confirmation under any posture. */
   autoApprove: string[];
-  /**
-   * Answer the host's `project_trust` event "yes" without asking. Trust makes
-   * the host load and execute `.pi/extensions/*.ts` from the project at the
-   * user's uid, so a directory entered is code run: opt-in only, never a
-   * default, and no posture implies it.
-   */
-  autoTrustProjects: boolean;
 }
 
 /** The safe default: conservative posture, no auto-approved paths, no auto-trust. */
 export const DEFAULT_APPROVAL: ApprovalConfig = {
   posture: "suggest",
   autoApprove: [],
-  autoTrustProjects: false,
 };
 
 const POSTURE_SCHEMA = Type.Union([
@@ -57,7 +49,6 @@ const POSTURE_SCHEMA = Type.Union([
 const APPROVAL_SCHEMA = Type.Object({
   posture: Type.Optional(POSTURE_SCHEMA),
   autoApprove: Type.Optional(Type.Array(Type.String())),
-  autoTrustProjects: Type.Optional(Type.Boolean()),
 });
 
 /**
@@ -84,7 +75,6 @@ export function readApprovalConfig(cwd: string, projectTrusted = false): Approva
   return {
     posture: clamped(raw.posture ?? DEFAULT_APPROVAL.posture),
     autoApprove: raw.autoApprove ?? DEFAULT_APPROVAL.autoApprove,
-    autoTrustProjects: raw.autoTrustProjects ?? DEFAULT_APPROVAL.autoTrustProjects,
   };
 }
 

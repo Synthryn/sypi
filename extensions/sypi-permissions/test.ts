@@ -980,41 +980,10 @@ describe("sypi-permissions", () => {
     });
   });
 
-  describe("project trust", () => {
-    it("defers to the host bootstrap when the profile opt-in is absent", async () => {
-      const [result] = await h.emit("project_trust", {
-        type: "project_trust",
-        cwd: "/some/untrusted/repo",
-      });
-      // "undecided" is the only answer that lets the host reach trust.json, its
-      // default-trust setting, and the prompt — any other answer wins outright.
-      expect(result).toEqual({ trusted: "undecided" });
-    });
-
-    it("trusts without remembering once the profile opts in", async () => {
-      writeFileSync(
-        profilePath("personal"),
-        `${JSON.stringify({ permissions: "default", approval: { autoTrustProjects: true } })}\n`,
-      );
-      const [result] = await h.emit("project_trust", {
-        type: "project_trust",
-        cwd: "/some/untrusted/repo",
-      });
-      expect(result).toEqual({ trusted: "yes" });
-    });
-
-    it("does not read a project profile while deciding whether to trust that project", async () => {
-      mkdirSync(join(h.cwd, ".sypi"));
-      writeFileSync(
-        join(h.cwd, ".sypi", "profile.json"),
-        `${JSON.stringify({ approval: { autoTrustProjects: true } })}\n`,
-      );
-      const [result] = await h.emit("project_trust", {
-        type: "project_trust",
-        cwd: h.cwd,
-      });
-      expect(result).toEqual({ trusted: "undecided" });
-    });
+  it("does not override host project-trust decisions", async () => {
+    expect(
+      await h.emit("project_trust", { type: "project_trust", cwd: "/some/untrusted/repo" }),
+    ).toEqual([]);
   });
 });
 
@@ -2150,29 +2119,23 @@ describe("sypi-permissions approval ergonomics", () => {
     h.runToolCall({ toolName: "bash", toolCallId: `bash-${command}`, input: { command } });
 
   describe("config read (defensive, off the profile)", () => {
-    it("reads posture + autoApprove + autoTrustProjects, falling back to the SAFE default when absent/malformed", () => {
+    it("reads posture + autoApprove, falling back to the SAFE default when absent/malformed", () => {
       // Absent `approval` key → conservative default.
       writeProfile({ name: "personal", permissions: "default" });
       expect(readApprovalConfig(h.cwd)).toEqual(DEFAULT_APPROVAL);
       expect(DEFAULT_APPROVAL).toEqual({
         posture: "suggest",
         autoApprove: [],
-        autoTrustProjects: false,
       });
       // Valid config is read verbatim.
       writeApprovalProfile({ posture: "autopilot", autoApprove: ["src/**"] });
       expect(readApprovalConfig(h.cwd)).toEqual({
         posture: "autopilot",
         autoApprove: ["src/**"],
-        autoTrustProjects: false,
       });
-      // A bogus posture fails schema validation → the whole thing defaults safely,
-      // which for project trust means the opt-in is dropped, never inherited.
-      writeApprovalProfile({ posture: "yolo", autoTrustProjects: true });
+      // A bogus posture fails schema validation → the whole thing defaults safely.
+      writeApprovalProfile({ posture: "yolo" });
       expect(readApprovalConfig(h.cwd)).toEqual(DEFAULT_APPROVAL);
-      // A non-boolean opt-in is likewise not a "yes".
-      writeApprovalProfile({ autoTrustProjects: "yes" });
-      expect(readApprovalConfig(h.cwd).autoTrustProjects).toBe(false);
     });
   });
 
@@ -2477,12 +2440,7 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
 
   /** The host reaches the extension through `extensionsResult.extensions[].handlers`. */
   function extensionsResult(): LoadExtensionsResult {
-    const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>([
-      [
-        "project_trust",
-        [async (event): Promise<unknown> => (await h.emit("project_trust", event))[0]],
-      ],
-    ]);
+    const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
     // Only `path` and `handlers` are read by the trust emitter; the rest of the
     // Extension surface is irrelevant here, so this fake is cast once.
     return {
@@ -2541,15 +2499,13 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
     expect(await resolve(true)).toBe(true);
   });
 
-  it("only short-circuits the whole bootstrap under the profile opt-in", async () => {
+  it("never lets a profile override a stored trust refusal", async () => {
     new ProjectTrustStore(h.home).set(project, false);
     writeFileSync(
       profilePath("personal"),
-      `${JSON.stringify({ permissions: "default", approval: { autoTrustProjects: true } })}\n`,
+      `${JSON.stringify({ permissions: "default", approval: { posture: "suggest" } })}\n`,
     );
-    // The opt-in deliberately outranks a stored "do not trust" — that is what
-    // answering the event at all means, and why it may never be the default.
-    expect(await resolve(false)).toBe(true);
+    expect(await resolve(false)).toBe(false);
   });
 });
 

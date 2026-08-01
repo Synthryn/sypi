@@ -850,10 +850,6 @@
             "type": "string"
           },
           "description": "tool names approved without a prompt"
-        },
-        "autoTrustProjects": {
-          "type": "boolean",
-          "description": "skip the host's project-trust prompt, which loads and executes project-local extensions (default off)"
         }
       },
       "description": "approval ergonomics (sypi-permissions)"

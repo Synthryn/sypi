@@ -1470,7 +1470,7 @@ const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
     description: "someone else's codebase - guarded, nothing captured, nothing auto-trusted",
     permissions: "work",
     memory: { autoCapture: false, dream: false, reSearch: false },
-    approval: { posture: "suggest", autoTrustProjects: false },
+    approval: { posture: "suggest" },
     sandbox: { mode: "shadow", approval: "on-request" },
     scope: { maxFiles: 3, maxLines: 80 },
     verify: { diagnosticsOnEdit: true },

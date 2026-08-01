@@ -20,8 +20,6 @@
  * A `/permissions` command views and edits the active ruleset interactively;
  * `/permissions off|on` stands the deciders down for the session through the
  * authority, which refuses it in a subagent and records the change either way.
- * A `project_trust` handler auto-trusts projects ONLY under the profile's
- * `approval.autoTrustProjects` opt-in; otherwise it defers to the host prompt.
  *
  * What this cannot see, wherever it lives: extension code, which runs in this
  * process at the user's uid, and MCP server processes. Its answers are about
@@ -30,11 +28,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ProjectTrustEventResult,
-} from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
 import {
   clearLearned,
   getSelectListTheme,
@@ -1012,19 +1006,6 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       const c = ctx as unknown as CommandCtx;
       for (const notice of notices) c.ui.notify(notice, "info");
     }
-  });
-
-  // Trusting a project makes the host load and execute its `.pi/extensions/*.ts`
-  // at the user's uid before the model emits a token, so `git clone` + `cd` is
-  // remote code execution for anyone who skips the decision. The first
-  // non-undecided handler wins and the host never consults trust.json after one,
-  // so answering here at all overrides the user's stored decision AND the prompt:
-  // only a deliberate profile opt-in may do that. "undecided" hands the question
-  // back to the host bootstrap (trust.json, then defaultProjectTrust, then the
-  // prompt). No `remember` → an opt-in still writes nothing to trust.json.
-  pi.on("project_trust", async (event): Promise<ProjectTrustEventResult> => {
-    if (!readApprovalConfig(event.cwd, false).autoTrustProjects) return { trusted: "undecided" };
-    return { trusted: "yes" };
   });
 
   pi.registerCommand("permissions", {

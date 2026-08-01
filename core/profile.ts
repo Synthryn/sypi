@@ -395,9 +395,6 @@ const PROFILE_FIELDS = {
       {
         posture: optStr("approval posture (default suggest)"),
         autoApprove: optStrArr("tool names approved without a prompt"),
-        autoTrustProjects: optBool(
-          "skip the host's project-trust prompt, which loads and executes project-local extensions (default off)",
-        ),
       },
       { description: "approval ergonomics (sypi-permissions)" },
     ),
