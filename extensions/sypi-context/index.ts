@@ -17,9 +17,11 @@ import {
   assistantUsageMessage,
   bindTheme,
   clampLines,
+  genericToolCard,
   getSelectListTheme,
   sessionCost,
   sessionTotals,
+  toolCardRenderers,
   type SessionTotals,
 } from "@synthryn/sypi-coding-agent";
 import type {
@@ -30,7 +32,6 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { execFileSync } from "node:child_process";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import {
   carvePrompt,
@@ -53,6 +54,12 @@ export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
 const SUBAGENT_COMPLETION_ENTRY = "sypi.subagents.complete";
 
 const CHARS_PER_TOKEN = 4;
+
+function stringArgument(args: unknown, key: string): string | undefined {
+  if (typeof args !== "object" || args === null) return undefined;
+  const value = (args as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : undefined;
+}
 
 // ── view (a): composition — exact per-item accounting ────────────────────────
 
@@ -1097,7 +1104,7 @@ function expandedText(details: ToolDetails): string {
 }
 
 /**
- * The compact card spec for `context_report`: the shared core card (no glyph,
+ * The compact card spec for `context_report`: the shared package card (no glyph,
  * read-family hue), with the requested `op` as the header target, the report's
  * canonical first line as the one-line summary, and the full report body behind
  * ctrl+o. `execute` stores `expandedText(details)` as the result text, so the
@@ -1105,11 +1112,11 @@ function expandedText(details: ToolDetails): string {
  * chrome becomes the shared card.
  */
 const contextCard = genericToolCard({
-  target: (args) => strArg(args, "op") ?? "",
-  summarize: (view, fg) => {
+  target: (args) => stringArgument(args, "op") ?? "",
+  summarize: (view, theme) => {
     const first = view.text.split("\n")[0]?.trim() ?? "";
-    if (view.isError) return fg("error", first || "error");
-    return fg("toolOutput", first || "done");
+    if (view.isError) return theme.fg("error", first || "error");
+    return theme.fg("toolOutput", first || "done");
   },
 });
 
