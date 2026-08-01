@@ -293,6 +293,7 @@ type SypiExtensionDeclaration =
   | { readonly status: "declared"; readonly manifest: SypiExtensionManifest }
   | { readonly status: "missing" }
   | { readonly status: "legacy" }
+  | { readonly status: "unsafe" }
   | { readonly status: "invalid" }
   | { readonly status: "unreadable" };
 
@@ -302,6 +303,7 @@ function readSypiExtensionManifest(dir: string): SypiExtensionDeclaration {
     if (parsed.status === "invalid") {
       if (parsed.issue === "missing-extension-api") return { status: "missing" };
       if (parsed.issue === "legacy-namespace") return { status: "legacy" };
+      if (parsed.issue === "unsafe-entry") return { status: "unsafe" };
       return { status: "invalid" };
     }
     return parsed.status === "valid" && parsed.manifest.kind === "extension"
@@ -353,6 +355,9 @@ export function declarationRefusal(dir: string, indexedRange?: string): string |
   }
   if (manifest.status === "legacy") {
     return `${dir} uses a legacy manifest namespace - remove pi, piConfig, or sypiConfig and declare sypi.extensionApi`;
+  }
+  if (manifest.status === "unsafe") {
+    return `${dir} has an unsafe sypi manifest entry - use package-relative paths without URLs, traversal, or platform escapes`;
   }
   if (manifest.status === "invalid") {
     return `${dir} has an invalid sypi package manifest - define extensionApi and a non-empty extensions array`;

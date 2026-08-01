@@ -99,6 +99,7 @@ const OFFICIAL_NAMES = [
   "scratch",
   "slashguard",
   "playbook",
+  "slop",
   "tasks",
   "plan",
   "telemetry",
@@ -230,6 +231,22 @@ describe("sypi-ext index", () => {
           "sha512-afGMaIbPUq3VTL6Fbs5erQ8YbQm/jxHHpJJoY4VUjzq/Zm1D9pv4IVxCiP92LogOSUS6v930klXaqxJsQ4n/YA==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "slop")).toMatchObject({
+      name: "slop",
+      extension: "@synthryn/sypi-slop",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-slop@0.2.0",
+        integrity:
+          "sha512-4jPMC7KIgLNHIe+EqbPgTGSFg4fkkKnkHMNV1ovDSTQdUURo10nVBI4s2aqEkx8IubfouIXbwQekVSPD6GP/3Q==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "git on PATH" },
+      ],
       official: true,
     });
   });
@@ -580,6 +597,22 @@ describe("sypi-ext declaration", () => {
     );
     expect(declarationRefusal(dir)).toContain("invalid sypi package manifest");
   });
+
+  it.each(["/tmp/index.ts", "../index.ts", "https://example.test/index.ts", "C:\\index.ts"])(
+    "refuses unsafe manifest entry %s before installation",
+    (entry) => {
+      const h = createHarness();
+      const dir = join(h.home, "unsafe");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({ name: "x", sypi: { extensionApi: ">=0.1", extensions: [entry] } }),
+      );
+      const refusal = declarationRefusal(dir);
+      expect(refusal).toContain("unsafe sypi manifest entry");
+      expect(refusal).toContain("package-relative paths");
+    },
+  );
 });
 
 describe("sypi-ext command", () => {
