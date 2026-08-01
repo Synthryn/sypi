@@ -27,6 +27,8 @@ import {
   type OrdnaConfig,
 } from "./config.ts";
 import { parseTask, serializeTask, type TaskDoc, type TaskMeta } from "./frontmatter.ts";
+import { reconcileStore, type ReconcileResult } from "./reconcile.ts";
+import { compareIds, idKey } from "./task-id.ts";
 
 /** interop = an in-repo task source; native = per-repo product state. */
 export type StoreMode = "interop" | "native";
@@ -127,13 +129,6 @@ export function openStore(cwd: string): TaskStore {
   };
 }
 
-/** Canonical comparison key for a raw id: `PREFIX-<number>` (pad/case-agnostic). */
-function idKey(raw: string): string | undefined {
-  const match = /^([A-Za-z][A-Za-z0-9]*)-0*(\d+)$/.exec(raw.trim());
-  if (match === null) return undefined;
-  return `${(match[1] ?? "").toUpperCase()}-${Number.parseInt(match[2] ?? "0", 10)}`;
-}
-
 /** Lookup key for a user-supplied id — bare digits take the config's prefix. */
 function requestKey(store: TaskStore, id: string): string | undefined {
   const explicit = idKey(id);
@@ -185,16 +180,6 @@ export interface SkippedTask {
 export interface TaskListing {
   docs: TaskDoc[];
   skipped: SkippedTask[];
-}
-
-/** Order by prefix, then numeric id — stable across zero-pad widths. */
-function compareIds(a: string, b: string): number {
-  const ka = idKey(a);
-  const kb = idKey(b);
-  if (ka === undefined || kb === undefined) return a.localeCompare(b);
-  const [pa = "", na = "0"] = ka.split("-");
-  const [pb = "", nb = "0"] = kb.split("-");
-  return pa === pb ? Number(na) - Number(nb) : pa.localeCompare(pb);
 }
 
 /**
@@ -518,135 +503,11 @@ export function commitTasks(store: TaskStore, message?: string): string {
   return `committed ${staged.split("\n").length} file(s)`;
 }
 
-// ── reconciliation: board vs ground truth ───────────────────────────
-//
-// Two zero-LLM, deterministic checks against git, the only external view an
-// ordna file-storage board has. The `.md` `status:` field is always truth;
-// git is the lagging view. See StaleFlag/DivergentFlag below for what each
-// check means.
+export type { DivergentFlag, ReconcileResult, StaleFlag } from "./reconcile.ts";
 
-/**
- * Advisory flag: an open task whose id appears in a commit subject — likely
- * shipped-but-open, but possibly just an in-progress/follow-up commit (see the
- * `stale` note above). The `subject` is the evidence to verify against, not a
- * guarantee the work is done.
- */
-export interface StaleFlag {
-  id: string;
-  status: string;
-  /** The most recent commit subject that references the id — the signal to verify. */
-  subject: string;
-}
-
-/** A task whose working-tree `status:` (truth) disagrees with the committed board (HEAD). */
-export interface DivergentFlag {
-  id: string;
-  /** Working-tree status — the truth. */
-  status: string;
-  /** The lagging status recorded in the committed copy at HEAD. */
-  committed: string;
-}
-
-export interface ReconcileResult {
-  stale: StaleFlag[];
-  divergent: DivergentFlag[];
-}
-
-/**
- * Run git in `root`, returning stdout, or `undefined` when git exits
- * non-zero — reconciliation degrades to "nothing to report" rather than
- * throwing. stderr is discarded so a missing object never leaks.
- */
-function tryGit(root: string, args: readonly string[]): string | undefined {
-  try {
-    return execFileSync("git", ["-C", root, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Every `PREFIX-NUMBER` token in a string, prefix-agnostic (T-/MEM-/J-…).
- * Deliberately loose: spurious matches (`UTF-8`, `fable-5`) are harmless because
- * the sweep only keeps tokens that resolve to an actually-open task id.
- */
-const ID_IN_TEXT = /\b[A-Za-z][A-Za-z0-9]*-\d+\b/g;
-
-/**
- * Open tasks whose id appears in any commit subject — advisory, deliberately
- * loose (a subject can't reliably distinguish a completion commit from an
- * in-progress one). Empty when `root` is not a git repo.
- */
-function staleFromLog(store: TaskStore, open: readonly TaskDoc[]): StaleFlag[] {
-  const log = tryGit(store.root, ["log", "--format=%s"]);
-  if (log === undefined) return [];
-  const openByKey = new Map<string, TaskDoc>();
-  for (const doc of open) {
-    const key = idKey(doc.meta.id);
-    if (key !== undefined) openByKey.set(key, doc);
-  }
-  // Log is newest-first; the first subject to reference an id wins (dedup by id).
-  const flags = new Map<string, StaleFlag>();
-  for (const subject of log.split("\n")) {
-    for (const token of subject.match(ID_IN_TEXT) ?? []) {
-      const key = idKey(token);
-      if (key === undefined || flags.has(key)) continue;
-      const doc = openByKey.get(key);
-      if (doc !== undefined) flags.set(key, { id: doc.meta.id, status: doc.meta.status, subject });
-    }
-  }
-  return [...flags.values()].toSorted((a, b) => compareIds(a.id, b.id));
-}
-
-/**
- * Tasks whose on-disk `status:` differs from the committed copy at HEAD.
- * A file absent from HEAD (new, untracked) is not divergence; a copy that
- * fails to parse is skipped.
- */
-function divergentFromHead(store: TaskStore): DivergentFlag[] {
-  if (!existsSync(store.tasksDir)) return [];
-  const flags: DivergentFlag[] = [];
-  for (const name of readdirSync(store.tasksDir)) {
-    if (!TASK_FILE.test(name)) continue;
-    let working: TaskDoc;
-    try {
-      working = parseTask(readFileSync(join(store.tasksDir, name), "utf8"));
-    } catch {
-      continue; // corrupt working file — reported as skipped elsewhere
-    }
-    const rel = relative(store.root, join(store.tasksDir, name));
-    const committedText = tryGit(store.root, ["show", `HEAD:./${rel}`]);
-    if (committedText === undefined) continue; // not in HEAD → new, not divergent
-    let committed: TaskDoc;
-    try {
-      committed = parseTask(committedText);
-    } catch {
-      continue;
-    }
-    if (working.meta.status !== committed.meta.status) {
-      flags.push({
-        id: working.meta.id,
-        status: working.meta.status,
-        committed: committed.meta.status,
-      });
-    }
-  }
-  return flags.toSorted((a, b) => compareIds(a.id, b.id));
-}
-
-/**
- * Reconcile the board against git ground truth. Staleness runs anywhere git
- * history is reachable; divergence only in interop mode (a native store lives
- * under `~/.sypi`, outside the repo, so HEAD says nothing about it).
- */
+/** Reconcile board against git ground truth. */
 export function reconcile(store: TaskStore): ReconcileResult {
   const terminal = terminalStatus(store);
   const open = listTasks(store).filter((doc) => doc.meta.status !== terminal);
-  return {
-    stale: staleFromLog(store, open),
-    divergent: store.mode === "interop" ? divergentFromHead(store) : [],
-  };
+  return reconcileStore(store, open);
 }
