@@ -84,7 +84,7 @@ lazily creates the extension's global collection at `<state>/<domain>/`;
 contains only lowercase letters, digits, or hyphens. Invalid domains are
 refused before any state directory is created. Both capabilities resolve only
 through `SYPI_CODING_AGENT_DIR` or `~/.sypi`; neither inspects, migrates, or
-falls back to `.pi` or repository-local state.
+falls back to legacy sibling or repository-local state.
 
 `createHashlineToolDefinition()` returns the host's content-hash edit tool for
 registration through `ExtensionAPI.registerTool`. Anchor reads are available in
