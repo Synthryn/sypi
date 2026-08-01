@@ -161,15 +161,15 @@ describe("InputAuthority", () => {
 		assert.strictEqual(full.events.length, 2);
 	});
 
-	it("keeps legacy keyboard support without leaking pointer bytes", () => {
+	it("keeps malformed pointer-like bytes available to legacy host input", () => {
 		const authority = new InputAuthority<LegacyComponent>();
 		const legacy = new LegacyComponent();
 		authority.setOwner(legacy);
 
 		assert.strictEqual(authority.dispatch("text"), "delivered");
 		assert.strictEqual(authority.dispatch("\x1b[<0;1;1M"), "filtered");
-		assert.strictEqual(authority.dispatch("\x1b[<broken"), "filtered");
-		assert.deepStrictEqual(legacy.inputs, ["text"]);
+		assert.strictEqual(authority.dispatch("\x1b[<broken"), "delivered");
+		assert.deepStrictEqual(legacy.inputs, ["text", "\x1b[<broken"]);
 	});
 });
 
