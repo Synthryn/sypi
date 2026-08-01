@@ -509,6 +509,60 @@ describe("first-time setup analytics default", () => {
 		expect(canceled).toBe(true);
 	});
 
+	it("gives exit options identical pointer and keyboard outcomes", () => {
+		for (const [option, expected] of [
+			[1, "skipped"],
+			[2, "cancelled"],
+		] as const) {
+			let keyboard: FirstTimeSetupResult | undefined;
+			let keyboardCancelled = false;
+			const keyboardSetup = new FirstTimeSetupComponent({
+				detectedTheme: "dark",
+				motionLevel: "none",
+				onThemePreview: () => undefined,
+				onSubmit: (result) => {
+					keyboard = result;
+				},
+				onCancel: () => {
+					keyboardCancelled = true;
+				},
+			});
+			keyboardSetup.handleInput("\x1b");
+			for (let index = 0; index < option; index += 1) keyboardSetup.handleInput(DOWN);
+			keyboardSetup.handleInput(CONFIRM);
+
+			let pointer: FirstTimeSetupResult | undefined;
+			let pointerCancelled = false;
+			const pointerSetup = new FirstTimeSetupComponent({
+				detectedTheme: "dark",
+				motionLevel: "none",
+				onThemePreview: () => undefined,
+				onSubmit: (result) => {
+					pointer = result;
+				},
+				onCancel: () => {
+					pointerCancelled = true;
+				},
+			});
+			pointerSetup.handleInput("\x1b");
+			pointerSetup.render(80);
+			pointerSetup.inputLayer.handleInput({
+				type: "pointer",
+				action: "press",
+				button: 0,
+				column: 1,
+				row: 4 + option,
+				rawButton: 0,
+				data: "",
+			});
+
+			expect(pointer).toEqual(keyboard);
+			expect(pointerCancelled).toBe(keyboardCancelled);
+			if (expected === "skipped") expect(pointer).toEqual({ kind: "skipped" });
+			else expect(pointerCancelled).toBe(true);
+		}
+	});
+
 	it("renders every first-run scene within twenty columns", () => {
 		const component = new FirstTimeSetupComponent({
 			detectedTheme: "dark",

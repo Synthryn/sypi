@@ -273,6 +273,11 @@ export class FirstTimeSetupComponent implements Component {
 		const option = this.pointerRows.get(event.row);
 		if (option === undefined) return;
 		this.setSelection(option);
+		if (this.scene === "exit") {
+			this.exitIndex = option;
+			this.handleExitInput("\n", false);
+			return;
+		}
 		this.confirmSelection();
 	}
 
