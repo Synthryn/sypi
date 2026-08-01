@@ -134,6 +134,7 @@ export interface CompactionSettings {
 	enabled: boolean;
 	reserveTokens: number;
 	keepRecentTokens: number;
+	protectedRecentTokens?: number;
 }
 
 /** Fresh context never enters a compaction summary, regardless of user setting. */
@@ -387,7 +388,12 @@ export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, 
 }
 
 /** First turn needed to retain the newest protected tool/custom output. */
-function protectedContextStartIndex(entries: SessionEntry[], startIndex: number, endIndex: number): number | undefined {
+function protectedContextStartIndex(
+	entries: SessionEntry[],
+	startIndex: number,
+	endIndex: number,
+	protectedRecentTokens: number,
+): number | undefined {
 	let protectedTokens = 0;
 	let protectedStart: number | undefined;
 	for (let i = endIndex - 1; i >= startIndex; i--) {
@@ -401,7 +407,7 @@ function protectedContextStartIndex(entries: SessionEntry[], startIndex: number,
 		protectedTokens += messages.reduce((sum, message) => sum + estimateTokens(message), 0);
 		const turnStart = findTurnStartIndex(entries, i, startIndex);
 		protectedStart = turnStart >= startIndex ? turnStart : i;
-		if (protectedTokens < PROTECTED_RECENT_TOKENS) continue;
+		if (protectedTokens < protectedRecentTokens) continue;
 		return protectedStart;
 	}
 	return protectedStart;
@@ -437,6 +443,7 @@ export function findCutPoint(
 	startIndex: number,
 	endIndex: number,
 	keepRecentTokens: number,
+	protectedRecentTokens = PROTECTED_RECENT_TOKENS,
 ): CutPointResult {
 	const cutPoints = findValidCutPoints(entries, startIndex, endIndex);
 
@@ -490,7 +497,7 @@ export function findCutPoint(
 	if (!cutEntry) return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
 	const startsTurn = isTurnStartEntry(cutEntry);
 	const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
-	const protectedStart = protectedContextStartIndex(entries, startIndex, endIndex);
+	const protectedStart = protectedContextStartIndex(entries, startIndex, endIndex, protectedRecentTokens);
 	if (protectedStart !== undefined && protectedStart < cutIndex) {
 		return { firstKeptEntryIndex: protectedStart, turnStartIndex: -1, isSplitTurn: false };
 	}
@@ -786,7 +793,13 @@ export function prepareCompaction(
 
 	const tokensBefore = estimateContextTokens(buildSessionContext(pathEntries).messages).tokens;
 
-	const cutPoint = findCutPoint(pathEntries, boundaryStart, boundaryEnd, settings.keepRecentTokens);
+	const cutPoint = findCutPoint(
+		pathEntries,
+		boundaryStart,
+		boundaryEnd,
+		settings.keepRecentTokens,
+		settings.protectedRecentTokens,
+	);
 
 	// Get UUID of first kept entry
 	const firstKeptEntry = pathEntries[cutPoint.firstKeptEntryIndex];

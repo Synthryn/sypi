@@ -327,6 +327,32 @@ describe("findCutPoint", () => {
 		expect(preparation?.firstKeptEntryId).toBe(entries[2]?.id);
 	});
 
+	it("honours a tuned protected context zone", () => {
+		const entries: SessionEntry[] = [
+			createMessageEntry(createUserMessage("old request ".repeat(20_000))),
+			createMessageEntry(createAssistantMessage("old response ".repeat(20_000))),
+			createMessageEntry(createUserMessage("current request")),
+			createMessageEntry({
+				role: "toolResult",
+				toolCallId: "fresh-tool-call",
+				toolName: "bash",
+				content: [{ type: "text", text: "fresh tool output ".repeat(500) }],
+				isError: false,
+				timestamp: Date.now(),
+			}),
+			createMessageEntry(createAssistantMessage("current response ".repeat(20_000))),
+		];
+
+		const preparation = prepareCompaction(entries, {
+			enabled: true,
+			reserveTokens: 1,
+			keepRecentTokens: 1,
+			protectedRecentTokens: 1,
+		});
+
+		expect(preparation?.firstKeptEntryId).toBe(entries[2]?.id);
+	});
+
 	it("should find cut point based on actual token differences", () => {
 		// Create entries with cumulative token counts
 		const entries: SessionEntry[] = [];

@@ -145,4 +145,11 @@ describe("the resolved cut", () => {
 		expect(cut.enabled).toBe(true);
 		expect(cut.promote).toBe(false);
 	});
+
+	it("uses a valid profile protected-zone size", () => {
+		writeProfile({ compaction: { protectedRecentTokens: 12_345 } });
+		expect(readCompactionCut(cwd, agentDir, false).protectedRecentTokens).toBe(12_345);
+		writeProfile({ compaction: { protectedRecentTokens: 0 } });
+		expect(readCompactionCut(cwd, agentDir, false).protectedRecentTokens).toBeUndefined();
+	});
 });

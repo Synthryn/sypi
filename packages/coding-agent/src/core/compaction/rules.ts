@@ -205,6 +205,8 @@ export interface CompactionCut {
 	readonly enabled: boolean;
 	/** Whether automatic compaction may first switch to a larger authenticated model. */
 	readonly promote: boolean;
+	/** Fresh tool and plan context retained during automatic compaction. */
+	readonly protectedRecentTokens?: number;
 	/** Cut for a model and window, or undefined to leave it to the host reserve rule. */
 	cutTokens(contextWindow: number, modelId: string): number | undefined;
 }
@@ -217,6 +219,7 @@ export function readCompactionCut(cwd: string, agentDir: string, projectTrusted:
 	const profile = readProfileBlock({ cwd, agentDir, projectTrusted }, "compaction");
 	const autoCompact = profile?.["autoCompact"];
 	const promote = profile?.["promote"];
+	const protectedRecentTokens = profile?.["protectedRecentTokens"];
 	const threshold = profile?.["threshold"];
 	const fallback =
 		typeof threshold === "number" && Number.isFinite(threshold) && threshold > 0 && threshold <= 1
@@ -226,6 +229,11 @@ export function readCompactionCut(cwd: string, agentDir: string, projectTrusted:
 	return {
 		enabled: autoCompact !== false,
 		promote: promote !== false,
+		...(typeof protectedRecentTokens === "number" &&
+		Number.isFinite(protectedRecentTokens) &&
+		protectedRecentTokens > 0
+			? { protectedRecentTokens: Math.floor(protectedRecentTokens) }
+			: {}),
 		cutTokens(contextWindow: number, modelId: string): number | undefined {
 			return ruleCutTokens(contextWindow, resolveCompactionRule(rules, modelId), fallback);
 		},

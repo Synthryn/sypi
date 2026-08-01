@@ -2556,7 +2556,17 @@ export class AgentSession {
     reason: "overflow" | "threshold",
     willRetry: boolean,
   ): Promise<boolean> {
-    const settings = this.settingsManager.getCompactionSettings();
+    const profileCut = readCompactionCut(
+      this._cwd,
+      getAgentDir(),
+      this.settingsManager.isProjectTrusted(),
+    );
+    const settings = {
+      ...this.settingsManager.getCompactionSettings(),
+      ...(profileCut.protectedRecentTokens === undefined
+        ? {}
+        : { protectedRecentTokens: profileCut.protectedRecentTokens }),
+    };
     let started = false;
 
     try {
