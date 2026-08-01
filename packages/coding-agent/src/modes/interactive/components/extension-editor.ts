@@ -115,7 +115,7 @@ export class ExtensionEditorComponent extends Container implements Focusable {
 	}
 
 	override render(width: number, context?: RenderContext): string[] {
-		return super.render(width, context).map((line) => theme.surface("inputBg", line, width));
+		return super.render(width, context).map((line) => theme.surfaceFor("input", line, width));
 	}
 
 	private async handleOpenExternalEditor(): Promise<void> {

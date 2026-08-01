@@ -191,6 +191,6 @@ export class TranscriptComponent extends Container {
 	}
 
 	private paint(lines: readonly string[], columns: number): string[] {
-		return lines.map((line) => theme.surface("transcriptBg", line, columns));
+		return lines.map((line) => theme.surfaceFor("transcript", line, columns));
 	}
 }

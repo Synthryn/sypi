@@ -91,7 +91,7 @@ export class ExtensionInputComponent extends Container implements Focusable {
 	}
 
 	override render(width: number, context?: RenderContext): string[] {
-		return super.render(width, context).map((line) => theme.surface("inputBg", line, width));
+		return super.render(width, context).map((line) => theme.surfaceFor("input", line, width));
 	}
 
 	dispose(): void {

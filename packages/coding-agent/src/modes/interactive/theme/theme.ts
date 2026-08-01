@@ -172,7 +172,27 @@ export type ThemeBg =
 	| "toolSuccessBg"
 	| "toolErrorBg";
 
-type ColorMode = "truecolor" | "256color" | "16color";
+/** Every terminal surface has one semantic owner; components never invent a background. */
+export const THEME_SURFACE_ROLES = {
+	canvas: "canvasBg",
+	transcript: "transcriptBg",
+	panel: "panelBg",
+	modal: "cardBg",
+	composer: "composerBg",
+	input: "inputBg",
+	footer: "footerBg",
+	card: "cardBg",
+	userMessage: "userMessageBg",
+	customMessage: "customMessageBg",
+	toolPending: "toolPendingBg",
+	toolSuccess: "toolSuccessBg",
+	toolError: "toolErrorBg",
+	selection: "selectedBg",
+} as const satisfies Readonly<Record<string, ThemeBg>>;
+
+export type ThemeSurface = keyof typeof THEME_SURFACE_ROLES;
+
+type ColorMode = "truecolor" | "256color" | "16color" | "none";
 const DEFAULT_THEME = "synthryn";
 
 // ============================================================================
@@ -312,6 +332,7 @@ function hexTo256(hex: string): number {
 }
 
 function fgAnsi(color: string | number, mode: ColorMode): string {
+	if (mode === "none") return "";
 	if (color === "") return "\x1b[39m";
 	if (mode === "16color" && typeof color === "number") {
 		if (color < 0 || color > 15) throw new Error(`16-color theme value out of range: ${color}`);
@@ -333,6 +354,7 @@ function fgAnsi(color: string | number, mode: ColorMode): string {
 }
 
 function bgAnsi(color: string | number, mode: ColorMode): string {
+	if (mode === "none") return "";
 	if (color === "") return "\x1b[49m";
 	if (mode === "16color" && typeof color === "number") {
 		if (color < 0 || color > 15) throw new Error(`16-color theme value out of range: ${color}`);
@@ -422,29 +444,37 @@ export class Theme {
 
 	fg(color: ThemeColor, text: string): string {
 		const ansi = this.fgColors.get(color);
-		if (!ansi) throw new Error(`Unknown theme color: ${color}`);
+		if (ansi === undefined) throw new Error(`Unknown theme color: ${color}`);
+		if (ansi === "") return text;
 		return `${ansi}${text}\x1b[39m`; // Reset only foreground color
 	}
 
 	bg(color: ThemeBg, text: string): string {
 		const ansi = this.bgColors.get(color);
-		if (!ansi) throw new Error(`Unknown theme background color: ${color}`);
+		if (ansi === undefined) throw new Error(`Unknown theme background color: ${color}`);
+		if (ansi === "") return text;
 		return `${ansi}${text}\x1b[49m`; // Reset only background color
 	}
 
 	/** Paint a complete semantic surface, preserving its background across nested ANSI resets. */
 	surface(color: ThemeBg, text: string, width?: number): string {
 		const ansi = this.bgColors.get(color);
-		if (!ansi) throw new Error(`Unknown theme background color: ${color}`);
+		if (ansi === undefined) throw new Error(`Unknown theme background color: ${color}`);
 		const clipped = width === undefined ? text : truncateToWidth(text, Math.max(1, width), "");
 		const body =
 			width === undefined
 				? clipped
 				: clipped + " ".repeat(Math.max(0, Math.max(1, width) - visibleWidth(clipped)));
+		if (ansi === "") return body;
 		const rearmed = clipped === "" && body === "" ? body : body
 			.replaceAll("\x1b[0m", `\x1b[0m${ansi}`)
 			.replaceAll("\x1b[49m", `\x1b[49m${ansi}`);
 		return `${ansi}${rearmed}\x1b[49m`;
+	}
+
+	/** Paint by semantic surface name so generic chrome cannot borrow message backgrounds. */
+	surfaceFor(surface: ThemeSurface, text: string, width?: number): string {
+		return this.surface(THEME_SURFACE_ROLES[surface], text, width);
 	}
 
 	bold(text: string): string {
@@ -469,13 +499,13 @@ export class Theme {
 
 	getFgAnsi(color: ThemeColor): string {
 		const ansi = this.fgColors.get(color);
-		if (!ansi) throw new Error(`Unknown theme color: ${color}`);
+		if (ansi === undefined) throw new Error(`Unknown theme color: ${color}`);
 		return ansi;
 	}
 
 	getBgAnsi(color: ThemeBg): string {
 		const ansi = this.bgColors.get(color);
-		if (!ansi) throw new Error(`Unknown theme background color: ${color}`);
+		if (ansi === undefined) throw new Error(`Unknown theme background color: ${color}`);
 		return ansi;
 	}
 
@@ -731,7 +761,13 @@ function loadThemeJson(name: string): ThemeJson {
 function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string): Theme {
 	const colorMode =
 		mode ??
-		(getCapabilities().trueColor ? "truecolor" : (process.env["TERM"] ?? "").includes("256color") ? "256color" : "16color");
+		(process.env["NO_COLOR"]
+			? "none"
+			: getCapabilities().trueColor
+				? "truecolor"
+				: (process.env["TERM"] ?? "").includes("256color")
+					? "256color"
+					: "16color");
 	const resolvedColors = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 	const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
 	const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
@@ -752,8 +788,8 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
 	}
 	const resolveExport = (value: ColorValue | undefined): string | number | undefined =>
 		value === undefined ? undefined : resolveVarRefs(value, themeJson.vars ?? {});
-	const pageBg = resolveExport(themeJson.export?.pageBg) ?? bgColors.customMessageBg;
-	const cardBg = resolveExport(themeJson.export?.cardBg) ?? bgColors.customMessageBg;
+	const pageBg = resolveExport(themeJson.export?.pageBg) ?? bgColors.toolPendingBg;
+	const cardBg = resolveExport(themeJson.export?.cardBg) ?? bgColors.selectedBg;
 	const infoBg = resolveExport(themeJson.export?.infoBg) ?? bgColors.toolPendingBg;
 	bgColors.canvasBg = pageBg;
 	bgColors.transcriptBg = pageBg;

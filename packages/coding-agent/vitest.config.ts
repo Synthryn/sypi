@@ -18,7 +18,12 @@ export default mergeConfig(
 			include: ["test/**/*.test.ts"],
 			setupFiles: ["./test/package-harness.setup.ts", "../../test/harness.setup.ts"],
 			// Tests run offline by default; opt in with allowNetwork() from test/test-network-env.ts.
-			env: { SYPI_CODING_AGENT_DIR: agentDir, SYPI_OFFLINE: "1" },
+			env: {
+				SYPI_CODING_AGENT_DIR: agentDir,
+				SYPI_OFFLINE: "1",
+				NO_COLOR: "",
+				TERM: "xterm-256color",
+			},
 			unstubEnvs: true,
 			server: {
 				deps: {

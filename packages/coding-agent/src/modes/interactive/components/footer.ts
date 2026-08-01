@@ -340,7 +340,7 @@ export class FooterComponent implements Component {
 	}
 
 	private paint(lines: readonly string[], columns: number): string[] {
-		return lines.map((line) => theme.surface("footerBg", line, columns));
+		return lines.map((line) => theme.surfaceFor("footer", line, columns));
 	}
 
 	private renderResponsive(width: number): string[] {

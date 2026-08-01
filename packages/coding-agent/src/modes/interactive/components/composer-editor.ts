@@ -95,6 +95,6 @@ export class ComposerEditor extends CustomEditor {
 	}
 
 	private paint(line: string, width: number): string {
-		return theme.surface("composerBg", line, width);
+		return theme.surfaceFor("composer", line, width);
 	}
 }

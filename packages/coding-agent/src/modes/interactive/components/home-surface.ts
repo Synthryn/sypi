@@ -61,6 +61,6 @@ export class HomeSurfaceComponent implements Component {
 					center(theme.fg("muted", status), columns),
 					center(theme.fg("dim", "/ commands · settings · sessions"), columns),
 				];
-		return lines.map((line) => theme.surface("panelBg", line, columns));
+		return lines.map((line) => theme.surfaceFor("panel", line, columns));
 	}
 }
