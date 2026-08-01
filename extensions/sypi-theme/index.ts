@@ -17,15 +17,25 @@ import { boundTheme } from "../../core/tui/span.ts";
 import { CURSOR_BINDING, COMMIT_BINDING, DISMISS_BINDING } from "../../core/tui/event.ts";
 import { legendLine } from "../../core/tui/legend.ts";
 import {
+  builtinThemeIdentities,
   DEFAULT_THEME,
   detectDepth,
   detectFamily,
   libraryThemes,
   loadCollection,
+  migrateThemePreference,
   mirrorThemes,
   seedThemes,
   selectTheme,
 } from "./library.ts";
+
+/** Built-ins select by visual identity; user-authored files remain separate rows. */
+export function themePickerNames(available: readonly string[]): readonly string[] {
+  const builtins = new Set(libraryThemes().map((spec) => spec.name));
+  const identities = builtinThemeIdentities().filter((identity) => available.includes(identity));
+  const custom = available.filter((name) => !builtins.has(name));
+  return [...identities, ...custom].toSorted();
+}
 
 /** Where the host's own loader and picker read themes from. */
 function hostThemesDir(): string {
@@ -109,19 +119,21 @@ async function openPicker(ctx: ExtensionContext, available: readonly string[]): 
     return;
   }
   const summary = summaries();
-  const items: SelectItem[] = available.map((name) => ({
+  const names = themePickerNames(available);
+  const items: SelectItem[] = names.map((name) => ({
     value: name,
     label: name,
     description: summary.get(name) ?? "your own",
   }));
   const started = ctx.ui.theme.name ?? DEFAULT_THEME;
+  const startedIdentity = migrateThemePreference(started).preference?.identity ?? started;
   const fg = boundTheme(ctx.ui.theme).fg;
   const chosen = await mountBoard<string | undefined>(
     ctx,
     (done, host) =>
       themeBoard(
         items,
-        available.indexOf(started),
+        names.indexOf(startedIdentity),
         (name) => {
           if (ctx.ui.setTheme(name).success) host.requestRender();
         },

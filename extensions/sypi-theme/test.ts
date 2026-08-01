@@ -19,15 +19,20 @@ import {
 } from "./color.ts";
 import brandData from "./brand.json" with { type: "json" };
 import { SUCCESS_HUE_SHIFT } from "./derive.ts";
-import theme from "./index.ts";
+import theme, { themePickerNames } from "./index.ts";
 import {
   bundledPath,
+  BUILTIN_THEME_IDENTITY_COUNT,
+  BUILTIN_THEME_PROVENANCE,
+  builtinThemeIdentities,
   DEFAULT_THEME,
   detectDepth,
   detectFamily,
   libraryThemes,
   loadCollection,
   mirrorThemes,
+  migrateThemePreference,
+  resolveThemePreference,
   seedThemes,
   selectTheme,
   themeGalleryCatalog,
@@ -95,11 +100,31 @@ describe("shipped library", () => {
     expect(describeFindings(findings)).toBe("");
   });
 
-  it("ships forty-eight owned palettes as measured dark and light pairs", () => {
+  it("ships forty-eight selectable SyPi identities with paired appearances", () => {
+    const identities = builtinThemeIdentities();
+    expect(identities).toHaveLength(BUILTIN_THEME_IDENTITY_COUNT);
+    expect(identities).toContain("maple");
+    expect(identities).toContain("synthryn");
+    expect(new Set(identities).size).toBe(BUILTIN_THEME_IDENTITY_COUNT);
+    expect(BUILTIN_THEME_PROVENANCE).toEqual({
+      owner: "SyPi",
+      method: "semantic LCh recipe derivation and local accessibility audit",
+      externalPaletteInput: false,
+    });
+    for (const identity of identities) {
+      expect(specs().some((spec) => spec.name === identity && spec.family === "dark")).toBe(true);
+      const lightName = identity.endsWith("-contrast")
+        ? `${identity.slice(0, -"-contrast".length)}-light-contrast`
+        : `${identity}-light`;
+      expect(specs().some((spec) => spec.name === lightName && spec.family === "light")).toBe(true);
+    }
+  });
+
+  it("ships generated palette appearances as measured dark and light pairs", () => {
     const owned = specs().filter((spec) => spec.name.startsWith("sypi-"));
-    expect(owned).toHaveLength(48);
-    expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(24);
-    expect(owned.filter((spec) => spec.family === "light")).toHaveLength(24);
+    expect(owned).toHaveLength(88);
+    expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(44);
+    expect(owned.filter((spec) => spec.family === "light")).toHaveLength(44);
     for (const spec of owned) {
       expect(spec.depth, spec.name).toBe("truecolor");
       expect(spec.accessibility, spec.name).toBeDefined();
@@ -279,6 +304,58 @@ describe("terminal capability, read only from an environment handed in", () => {
   });
 });
 
+describe("canonical theme preference migration", () => {
+  it("collapses legacy capability and appearance suffixes into one preference", () => {
+    expect(migrateThemePreference("synthryn-light-256")).toEqual({
+      preference: { identity: "synthryn", appearance: "light" },
+      migrated: true,
+    });
+    expect(migrateThemePreference("maple-light/maple-256")).toEqual({
+      preference: { identity: "maple", appearance: "system" },
+      migrated: true,
+    });
+    expect(migrateThemePreference("synthryn")).toEqual({
+      preference: { identity: "synthryn", appearance: "system" },
+      migrated: false,
+    });
+    expect(migrateThemePreference("light/dark")).toEqual({
+      preference: { identity: "synthryn", appearance: "system" },
+      migrated: true,
+    });
+  });
+
+  it("rejects malformed, mixed and unknown legacy pins with recovery text", () => {
+    for (const value of ["", "synthryn/maple", "synthryn/maple/other", "other-256"]) {
+      const migrated = migrateThemePreference(value);
+      expect(migrated.preference).toBeUndefined();
+      if (migrated.preference !== undefined) throw new Error("malformed preference migrated");
+      expect(migrated.reason).toContain("theme");
+    }
+  });
+
+  it("resolves appearance and capability without exposing depth as identity", () => {
+    const available = specs().map((spec) => spec.name);
+    expect(
+      resolveThemePreference(
+        { identity: "synthryn", appearance: "dark" },
+        { family: "light", depth: "palette", available },
+      ),
+    ).toBe("synthryn-256");
+    expect(
+      resolveThemePreference(
+        { identity: "synthryn", appearance: "system" },
+        { family: "light", depth: "ansi16", available },
+      ),
+    ).toBe("synthryn-light-16");
+    expect(
+      resolveThemePreference(
+        { identity: "maple", appearance: "light" },
+        { family: "dark", depth: "truecolor", available },
+      ),
+    ).toBe("maple-light");
+  });
+});
+
 /** A theme answering every role, as a starting point for breaking exactly one. */
 function complete(): Record<string, string> {
   return Object.fromEntries(ROLES.map((role) => [role, "#ffffff"]));
@@ -386,6 +463,19 @@ describe("seeding and the on-disk collection", () => {
 });
 
 describe("extension wiring", () => {
+  it("lists each built-in identity once and preserves user themes as separate choices", () => {
+    const names = themePickerNames([
+      "synthryn",
+      "synthryn-light",
+      "synthryn-256",
+      "synthryn-light-16",
+      "maple",
+      "maple-256",
+      "user-dawn",
+    ]);
+    expect(names).toEqual(["maple", "synthryn", "user-dawn"]);
+  });
+
   it("installs the library and applies a theme the terminal can render", async () => {
     const harness = createHarness();
     await harness.load(theme);

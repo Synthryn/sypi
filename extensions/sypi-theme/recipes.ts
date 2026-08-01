@@ -147,7 +147,9 @@ export const TRUECOLOR_RECIPES: readonly ThemeRecipe[] = [
   { name: "synthryn-contrast", plan: DARK_CONTRAST },
   { name: "synthryn-light-contrast", plan: LIGHT_CONTRAST },
   { name: "slate", plan: DARK, chromaScale: 0.45 },
+  { name: "slate-light", plan: LIGHT, chromaScale: 0.45 },
   { name: "parchment", plan: LIGHT, chromaScale: 0.7 },
+  { name: "maple-light", plan: LIGHT, hueShift: 24, chromaScale: 0.78 },
 ];
 
 /** Metadata carried with generated library recipes and surfaced by the gallery. */
@@ -187,6 +189,26 @@ const GENERATED_BATCH: ReadonlyArray<
   ["verge", "Verge", 45, 0.95],
   ["wayfinder", "Wayfinder", 60, 0.45],
   ["zenith", "Zenith", 75, 0.6],
+  ["aerolith", "Aerolith", -120, 0.8],
+  ["bracken", "Bracken", -120, 0.85],
+  ["caesura", "Caesura", -120, 0.9],
+  ["dovetail", "Dovetail", -120, 0.95],
+  ["echelon", "Echelon", -120, 1],
+  ["firn", "Firn", -90, 0.45],
+  ["gloam", "Gloam", -90, 0.55],
+  ["horizon", "Horizon", -90, 0.65],
+  ["isobar", "Isobar", -90, 0.75],
+  ["kestrel", "Kestrel", -90, 0.85],
+  ["lattice", "Lattice", -90, 0.95],
+  ["morrow", "Morrow", -75, 0.65],
+  ["nacre", "Nacre", -75, 0.75],
+  ["orbital", "Orbital", -75, 0.85],
+  ["palisade", "Palisade", -75, 0.95],
+  ["quiver", "Quiver", -60, 0.8],
+  ["radial", "Radial", -45, 0.55],
+  ["serein", "Serein", -45, 0.65],
+  ["traverse", "Traverse", -45, 0.75],
+  ["umbra", "Umbra", -45, 0.85],
 ];
 
 const GENERATED_ACCESSIBILITY = {

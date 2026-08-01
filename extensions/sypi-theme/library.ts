@@ -25,6 +25,16 @@ export const THEME_STATE_SUBDIR = "themes";
 
 export const DEFAULT_THEME: string = libraryData.default;
 
+/** Built-ins are authored SyPi work; this records provenance without borrowing palette identity. */
+export const BUILTIN_THEME_PROVENANCE = {
+  owner: "SyPi",
+  method: "semantic LCh recipe derivation and local accessibility audit",
+  externalPaletteInput: false,
+} as const;
+
+/** Number of user-selectable built-in visual identities, independent of runtime variants. */
+export const BUILTIN_THEME_IDENTITY_COUNT = 48;
+
 const bundledThemes = libraryData.themes as unknown as ThemeSpec[];
 
 function familyBackgrounds(family: ThemeFamily): readonly [string, string] {
@@ -51,6 +61,108 @@ function generatedThemes(): ThemeSpec[] {
 
 export function libraryThemes(): ThemeSpec[] {
   return [...bundledThemes, ...generatedThemes()];
+}
+
+function identityName(name: string): string {
+  const withoutDepth = name.replace(/-(?:16|256)$/u, "");
+  if (withoutDepth === "dark" || withoutDepth === "light") return DEFAULT_THEME;
+  if (withoutDepth.endsWith("-light-contrast")) {
+    return `${withoutDepth.slice(0, -"-light-contrast".length)}-contrast`;
+  }
+  return withoutDepth.endsWith("-light") ? withoutDepth.slice(0, -"-light".length) : withoutDepth;
+}
+
+/** One canonical row per built-in visual family; depth and appearance stay runtime details. */
+export function builtinThemeIdentities(): readonly string[] {
+  const identities = libraryThemes()
+    .filter((spec) => spec.depth === "truecolor" && spec.name !== "parchment")
+    .map((spec) => identityName(spec.name));
+  return [...new Set(identities)].toSorted();
+}
+
+export type ThemeAppearance = "system" | "dark" | "light";
+
+/** Persisted selection has a stable identity and independent appearance policy. */
+export interface ThemePreference {
+  readonly identity: string;
+  readonly appearance: ThemeAppearance;
+}
+
+export type ThemePreferenceMigration =
+  | { readonly preference: ThemePreference; readonly migrated: boolean }
+  | { readonly preference: undefined; readonly migrated: false; readonly reason: string };
+
+function appearanceFromLegacyName(name: string): ThemeAppearance {
+  const withoutDepth = name.replace(/-(?:16|256)$/u, "");
+  return withoutDepth.includes("-light") || withoutDepth === "light" ? "light" : "system";
+}
+
+/**
+ * Interpret old single-name and light/dark pair pins without preserving depth
+ * suffixes as user choices. Invalid, mixed-family and unknown values explain
+ * why recovery must return to automatic selection.
+ */
+export function migrateThemePreference(value: unknown): ThemePreferenceMigration {
+  if (typeof value !== "string" || value.trim() === "") {
+    return {
+      preference: undefined,
+      migrated: false,
+      reason: "theme preference must be a non-empty string",
+    };
+  }
+  const trimmed = value.trim();
+  const parts = trimmed.split("/");
+  if (parts.length > 2 || parts.some((part) => part.trim() === "")) {
+    return {
+      preference: undefined,
+      migrated: false,
+      reason: "theme preference must name one theme or one light/dark pair",
+    };
+  }
+  const names = parts.map((part) => part.trim());
+  const identities = names.map(identityName);
+  if (!identities.every((identity) => builtinThemeIdentities().includes(identity))) {
+    return {
+      preference: undefined,
+      migrated: false,
+      reason: "theme preference names an unknown built-in identity",
+    };
+  }
+  if (new Set(identities).size !== 1) {
+    return {
+      preference: undefined,
+      migrated: false,
+      reason: "theme light/dark pair must resolve to one identity",
+    };
+  }
+  const identity = identities[0];
+  if (identity === undefined) {
+    return { preference: undefined, migrated: false, reason: "theme preference has no identity" };
+  }
+  const appearance = parts.length === 2 ? "system" : appearanceFromLegacyName(names[0] ?? "");
+  return {
+    preference: { identity, appearance },
+    migrated: trimmed !== identity || appearance !== "system",
+  };
+}
+
+/** Resolve canonical preference to an installed runtime file; color depth is never a picker choice. */
+export function resolveThemePreference(
+  preference: ThemePreference,
+  selection: Pick<Selection, "depth" | "family" | "available">,
+): string | undefined {
+  const family = preference.appearance === "system" ? selection.family : preference.appearance;
+  const identity = identityName(preference.identity);
+  const light = identity.endsWith("-contrast")
+    ? `${identity.slice(0, -"-contrast".length)}-light-contrast`
+    : `${identity}-light`;
+  const base = family === "light" ? light : identity;
+  const suffix =
+    selection.depth === "truecolor" ? "" : selection.depth === "palette" ? "-256" : "-16";
+  for (const candidate of [`${base}${suffix}`, base]) {
+    if (selection.available.includes(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 export interface ThemeGalleryCatalog {

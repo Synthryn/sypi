@@ -3,7 +3,10 @@
   "title": "sypi theme",
   "description": "A theme answers every semantic role the interface names. A theme missing a role does not load: there is no per-role fallback, because a silently defaulted role renders a warning as ordinary text.",
   "type": "object",
-  "required": ["name", "colors"],
+  "required": [
+    "name",
+    "colors"
+  ],
   "additionalProperties": false,
   "properties": {
     "$schema": {

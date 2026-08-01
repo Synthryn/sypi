@@ -92,6 +92,14 @@
       "summary": "warm light, softer than the brand light theme"
     },
     {
+      "name": "slate-light",
+      "file": "themes/slate-light.json",
+      "family": "light",
+      "depth": "truecolor",
+      "backgrounds": ["#ececec", "#ffffff"],
+      "summary": "low-chroma light palette, authored as Slate's paired appearance"
+    },
+    {
       "name": "maple",
       "file": "themes/maple.json",
       "family": "dark",
@@ -100,6 +108,14 @@
       "summary": "deep warm ambers on near-black, authored for its own ground",
       "waives": ["separation"],
       "waiver": "authored before the separation rule and shipped unchanged by decision - its added/removed and attention/danger pairs sit 10 to 20 apart under deuteranopia, so a reader who cannot see red against green reads its diffs by the +/- glyph alone"
+    },
+    {
+      "name": "maple-light",
+      "file": "themes/maple-light.json",
+      "family": "light",
+      "depth": "truecolor",
+      "backgrounds": ["#ececec", "#ffffff"],
+      "summary": "warm light palette, authored as Maple's paired appearance"
     },
     {
       "name": "maple-256",
