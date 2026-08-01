@@ -5,10 +5,10 @@ import {
 	parseReviewArgs,
 	prepareReview,
 	resolveReviewRefs,
-	type ReviewCommandRunner,
+	type CommandRunner,
 } from "../src/core/checkpoint-review.ts";
 
-const run: ReviewCommandRunner = async (_command, args) => {
+const run: CommandRunner = async (_command, args) => {
 	const joined = args.join(" ");
 	if (joined.includes("--abbrev-ref")) return { code: 0, stdout: "feature\n", stderr: "" };
 	if (joined.includes("origin/HEAD")) return { code: 0, stdout: "refs/remotes/origin/main\n", stderr: "" };
