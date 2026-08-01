@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -11,6 +11,7 @@ const caches: string[] = [];
 
 interface PackedPackage {
   readonly integrity: string;
+  readonly filename: string;
   readonly files: readonly { readonly path: string }[];
 }
 
@@ -24,18 +25,23 @@ afterEach(() => {
   for (const cache of caches.splice(0)) rmSync(cache, { recursive: true, force: true });
 });
 
-function packed(): PackedPackage {
+function packed(dryRun = true): { readonly archive: PackedPackage; readonly cache: string } {
   const cache = mkdtempSync(join(tmpdir(), "sypi-minimax-provider-npm-"));
   caches.push(cache);
-  const stdout = execFileSync(
-    "npm",
-    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
-    { cwd: PACKAGE_DIR, encoding: "utf8", env: { ...process.env, npm_config_cache: cache } },
-  );
+  const packDestination = join(cache, "pack");
+  mkdirSync(packDestination);
+  const packArguments = ["pack", "--json", "--ignore-scripts", "--offline"];
+  if (dryRun) packArguments.push("--dry-run");
+  else packArguments.push("--pack-destination", packDestination);
+  const stdout = execFileSync("npm", packArguments, {
+    cwd: PACKAGE_DIR,
+    encoding: "utf8",
+    env: { ...process.env, npm_config_cache: cache },
+  });
   const parsed: unknown = JSON.parse(stdout);
   if (!Array.isArray(parsed) || parsed.length !== 1)
     throw new Error("minimax provider package did not pack once");
-  return parsed[0] as PackedPackage;
+  return { archive: parsed[0] as PackedPackage, cache };
 }
 
 function catalogMinimaxProvider(): CatalogEntry {
@@ -59,7 +65,7 @@ function catalogMinimaxProvider(): CatalogEntry {
 
 describe("sypi-minimax-provider package", () => {
   it("ships only runnable public-SDK files with immutable install metadata", () => {
-    const archive = packed();
+    const { archive } = packed();
     const catalog = catalogMinimaxProvider();
 
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
@@ -78,5 +84,52 @@ describe("sypi-minimax-provider package", () => {
       kind: "external-account",
       name: "MiniMax account",
     });
+  });
+
+  it("keeps injected credential data behind host operations after packing", async () => {
+    const { archive: packedArchive, cache } = packed(false);
+    const unpacked = join(cache, "unpacked");
+    mkdirSync(unpacked);
+    execFileSync("tar", ["-xzf", join(cache, "pack", packedArchive.filename), "-C", unpacked]);
+    const module = await import(pathToFileURL(join(unpacked, "package/index.js")).href);
+    const commands = new Map<
+      string,
+      { readonly handler: (args: string, ctx: unknown) => Promise<void> }
+    >();
+    module.default({
+      registerCommand(
+        name: string,
+        command: { readonly handler: (args: string, ctx: unknown) => Promise<void> },
+      ) {
+        commands.set(name, command);
+      },
+    });
+    const command = commands.get("minimax");
+    if (command === undefined) throw new Error("packed minimax command was not registered");
+
+    const injectedStore = new Map([["minimax", "injected-store-secret"]]);
+    const requests: unknown[] = [];
+    const notifications: unknown[] = [];
+    await command.handler("status", {
+      providerAuth: async (request: { readonly op: string; readonly provider: string }) => {
+        requests.push(request);
+        const configured = injectedStore.has(request.provider);
+        return {
+          op: "status",
+          status: {
+            provider: request.provider,
+            configured,
+            method: configured ? "api-key" : undefined,
+          },
+        };
+      },
+      ui: { notify: (message: string, level: string) => notifications.push({ message, level }) },
+    });
+
+    expect(requests).toEqual([{ op: "status", provider: "minimax" }]);
+    expect(notifications).toEqual([
+      { message: "provider:minimax configured with api-key", level: "info" },
+    ]);
+    expect(JSON.stringify([requests, notifications])).not.toContain("injected-store-secret");
   });
 });
