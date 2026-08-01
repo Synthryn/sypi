@@ -9,14 +9,40 @@ const META_WIDTH = 56;
 export type SubagentActivityStatus = "running" | "needs-approval" | "done" | "failed";
 
 export interface SubagentActivityRecord {
+	/** Stable child identity. Present when the host exposes manager records. */
+	readonly id?: string;
 	readonly name: string;
 	readonly task: string;
 	readonly status: SubagentActivityStatus;
 	readonly startedAt: number;
+	/** Latest observed child activity. Never synthesized from elapsed time. */
+	readonly latestActivity?: string;
+	/** Latest observed tool name, only when the child reported one. */
+	readonly tool?: string;
+	/** Counted child tool calls, if the host keeps that accounting. */
+	readonly toolCalls?: number;
+	/** Last observed activity timestamp, used only for canonical ordering. */
+	readonly lastActivityAt?: number;
+	/** Completion timestamp for settled history ordering. */
+	readonly finishedAt?: number;
 }
 
 export interface SubagentActivitySnapshot {
+	/** Persona running the parent turn, independent from child records. */
+	readonly currentPersona?: string;
 	readonly active: readonly SubagentActivityRecord[];
+	/** All known child records in canonical display order. */
+	readonly timeline?: readonly SubagentActivityRecord[];
+}
+
+/** Host-neutral input for the package-owned subagent activity read model. */
+export interface SubagentActivitySourceRecord extends SubagentActivityRecord {
+	readonly id: string;
+}
+
+export interface SubagentActivitySnapshotOptions {
+	readonly currentPersona?: string;
+	readonly records: readonly SubagentActivitySourceRecord[];
 }
 
 export type SubagentActivityForeground = (color: SubagentActivityColor, text: string) => string;
@@ -35,6 +61,51 @@ type SubagentActivityColor =
 	| "error"
 	| "success"
 	| "syntaxType";
+
+function displayPriority(status: SubagentActivityStatus): number {
+	switch (status) {
+		case "needs-approval": return 0;
+		case "running": return 1;
+		case "done":
+		case "failed": return 2;
+	}
+}
+
+function activityStamp(record: SubagentActivitySourceRecord): number {
+	return record.lastActivityAt ?? record.finishedAt ?? record.startedAt;
+}
+
+function compareActivityRecords(left: SubagentActivitySourceRecord, right: SubagentActivitySourceRecord): number {
+	const priority = displayPriority(left.status) - displayPriority(right.status);
+	if (priority !== 0) return priority;
+	const recent = activityStamp(right) - activityStamp(left);
+	if (recent !== 0) return recent;
+	const started = left.startedAt - right.startedAt;
+	return started !== 0 ? started : left.id.localeCompare(right.id);
+}
+
+/**
+ * Canonical package read model shared by the strip and monitor adapters.
+ * Ordering never guesses work progress: approval first, then recently active
+ * children, then settled history; ties remain stable by start time and id.
+ */
+export function createSubagentActivitySnapshot(
+	options: SubagentActivitySnapshotOptions,
+): SubagentActivitySnapshot {
+	const timeline: SubagentActivitySourceRecord[] = [];
+	for (const record of options.records) {
+		const index = timeline.findIndex((candidate) => compareActivityRecords(record, candidate) < 0);
+		if (index === -1) timeline.push(record);
+		else timeline.splice(index, 0, record);
+	}
+	return {
+		...(options.currentPersona === undefined || options.currentPersona.trim() === ""
+			? {}
+			: { currentPersona: options.currentPersona }),
+		active: timeline.filter((record) => record.status === "running" || record.status === "needs-approval"),
+		timeline,
+	};
+}
 
 function countLabel(count: number): string {
 	return `${count} agent${count === 1 ? "" : "s"}`;

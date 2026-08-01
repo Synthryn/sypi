@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	canOpenSubagentActivity,
+  createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   isSubagentActivityShortcut,
   renderSubagentActivityStrip,
   type SubagentActivityRecord,
-  type SubagentActivitySnapshot,
+	type SubagentActivitySnapshot,
+	type SubagentActivitySourceRecord,
 } from "../src/index.ts";
 import { visibleWidth } from "@synthryn/sypi-tui";
 
@@ -25,7 +27,59 @@ function snapshot(active: readonly SubagentActivityRecord[]): SubagentActivitySn
   return { active };
 }
 
+function source(over: Partial<SubagentActivitySourceRecord> = {}): SubagentActivitySourceRecord {
+  return {
+    id: "agent-1",
+    name: "reviewer",
+    task: "review authentication boundaries",
+    status: "running",
+    startedAt: 1_000,
+    ...over,
+  };
+}
+
 describe("subagent activity strip", () => {
+	it("builds truthful current-persona activity with deterministic urgency and recency ordering", () => {
+		const result = createSubagentActivitySnapshot({
+			currentPersona: "planner",
+			records: [
+				source({ id: "settled", status: "done", finishedAt: 9_000 }),
+				source({ id: "older", lastActivityAt: 4_000 }),
+				source({ id: "approval", status: "needs-approval", lastActivityAt: 2_000 }),
+				source({ id: "recent", lastActivityAt: 8_000, tool: "read", toolCalls: 3 }),
+			],
+		});
+
+		expect(result.currentPersona).toBe("planner");
+		expect(result.timeline?.map((item) => item.id)).toEqual(["approval", "recent", "older", "settled"]);
+		expect(result.active.map((item) => item.id)).toEqual(["approval", "recent", "older"]);
+		expect(result.active[1]).toMatchObject({ tool: "read", toolCalls: 3 });
+	});
+
+	it("does not fabricate persona, tool, activity, or calls", () => {
+		const result = createSubagentActivitySnapshot({
+			currentPersona: "   ",
+			records: [source({ id: "a" })],
+		});
+
+		expect(result.currentPersona).toBeUndefined();
+		expect(result.active[0]).not.toHaveProperty("tool");
+		expect(result.active[0]).not.toHaveProperty("latestActivity");
+		expect(result.active[0]).not.toHaveProperty("toolCalls");
+	});
+
+	it("keeps ties stable by start time then child id", () => {
+		const result = createSubagentActivitySnapshot({
+			records: [
+				source({ id: "z", startedAt: 1_000 }),
+				source({ id: "a", startedAt: 1_000 }),
+				source({ id: "later", startedAt: 2_000 }),
+			],
+		});
+
+		expect(result.timeline?.map((item) => item.id)).toEqual(["later", "a", "z"]);
+	});
+
   it("uses stable task intent instead of volatile lifecycle metadata", () => {
     const lines = renderSubagentActivityStrip(snapshot([record()]), 6_000, fg, 80);
     const body = lines.join("\n");

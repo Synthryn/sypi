@@ -163,12 +163,15 @@ export {
 } from "./core/tool-authority.ts";
 export {
 	canOpenSubagentActivity,
+	createSubagentActivitySnapshot,
 	createSubagentActivityStrip,
 	isSubagentActivityShortcut,
 	renderSubagentActivityStrip,
 	type SubagentActivityForeground,
 	type SubagentActivityRecord,
 	type SubagentActivitySnapshot,
+	type SubagentActivitySnapshotOptions,
+	type SubagentActivitySourceRecord,
 	type SubagentActivityStatus,
 	type SubagentActivityStripOptions,
 } from "./core/subagent-activity-strip.ts";
