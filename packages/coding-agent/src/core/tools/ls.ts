@@ -78,7 +78,7 @@ function formatLsCall(args: { path?: string; limit?: number } | undefined, theme
 function formatLsResult(
 	result: {
 		content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
-		details?: LsToolDetails;
+		details?: LsToolDetails | undefined;
 	},
 	options: ToolRenderResultOptions,
 	theme: Theme,

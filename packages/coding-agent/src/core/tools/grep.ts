@@ -89,7 +89,7 @@ function formatGrepCall(
 function formatGrepResult(
 	result: {
 		content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
-		details?: GrepToolDetails;
+		details?: GrepToolDetails | undefined;
 	},
 	options: ToolRenderResultOptions,
 	theme: Theme,

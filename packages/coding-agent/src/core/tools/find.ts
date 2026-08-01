@@ -106,7 +106,7 @@ function formatFindCall(args: { pattern: string; path?: string; limit?: number }
 function formatFindResult(
 	result: {
 		content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
-		details?: FindToolDetails;
+		details?: FindToolDetails | undefined;
 	},
 	options: ToolRenderResultOptions,
 	theme: Theme,
