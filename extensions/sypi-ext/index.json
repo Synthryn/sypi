@@ -94,6 +94,19 @@
       "official": true
     },
     {
+      "name": "playbook",
+      "extension": "@synthryn/sypi-playbook",
+      "summary": "deterministic task guidance injected once on matching tool input",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-playbook@0.2.0",
+        "integrity": "sha512-BKfA9KzcpT2Tjc8Cf/ppCMn3iXIgQyexIrZevAO2jxeJiUe0u0Q5Q9xHI3t+1nV/An3yvEZZPR/rS6jU5yqhzw=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "skills",
       "extension": "sypi-skills",
       "summary": "point the native skills machinery at the sypi roots",
