@@ -138,7 +138,10 @@ export function registerDigest(pi) {
     try {
       await runDigest(pi, ctx);
     } catch (error) {
-      ctx.ui.notify(error instanceof Error ? `digest: ${error.message}` : "digest: unavailable", "warning");
+      ctx.ui.notify(
+        error instanceof Error ? `digest: ${error.message}` : "digest: unavailable",
+        "warning",
+      );
     }
   });
 }
