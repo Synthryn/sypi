@@ -183,7 +183,7 @@ describe("InteractiveMode startup surface", () => {
 		expect(fakeThis.startupDiagnostics).toHaveLength(1);
 		expect(output).toContain("1 needs review");
 		expect(output).toContain("1 warning");
-		expect(output).toContain("enter review");
+		expect(output).toContain("/doctor");
 		expect(output).not.toContain("duplicate skill name");
 	});
 
