@@ -222,7 +222,7 @@ export function parseLenientJson(source: string): { ok: true; value: unknown } |
 
 function permitsString(schema: unknown): boolean {
 	if (!isRecord(schema)) return true;
-	const type = schema.type;
+	const type = schema["type"];
 	if (type === "string") return true;
 	if (typeof type === "string") return false;
 	return !("items" in schema || "properties" in schema || "anyOf" in schema || "oneOf" in schema);
@@ -230,9 +230,9 @@ function permitsString(schema: unknown): boolean {
 
 export function expectedStructuredJsonType(schema: unknown): StructuredJsonType | undefined {
 	if (!isRecord(schema)) return undefined;
-	if (schema.type === "array") return "array";
-	if (schema.type === "object") return "object";
-	if (schema.type !== undefined) return undefined;
+	if (schema["type"] === "array") return "array";
+	if (schema["type"] === "object") return "object";
+	if (schema["type"] !== undefined) return undefined;
 	if ("items" in schema) return "array";
 	if ("properties" in schema) return "object";
 	for (const unionKey of ["anyOf", "oneOf"] as const) {
@@ -265,11 +265,11 @@ export function healJsonArgument(value: string, expected: StructuredJsonType): u
 
 /** Return arguments with only unambiguous structural JSON strings unwrapped. */
 export function healToolArguments(args: unknown, parameters: unknown): unknown {
-	if (!isRecord(args) || !isRecord(parameters) || !isRecord(parameters.properties)) return args;
+	if (!isRecord(args) || !isRecord(parameters) || !isRecord(parameters["properties"])) return args;
 	let healed: Record<string, unknown> | undefined;
 	for (const [key, value] of Object.entries(args)) {
 		if (typeof value !== "string") continue;
-		const expected = expectedStructuredJsonType(parameters.properties[key]);
+		const expected = expectedStructuredJsonType(parameters["properties"][key]);
 		if (expected === undefined) continue;
 		const repaired = healJsonArgument(value, expected);
 		if (repaired === undefined) continue;
