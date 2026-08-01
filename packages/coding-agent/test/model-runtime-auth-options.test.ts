@@ -157,7 +157,7 @@ describe("ModelRuntime auth options", () => {
 					method: expect.objectContaining({ name: "Google Cloud credentials" }),
 				}),
 				expect.objectContaining({
-					type: "oauth",
+					type: "api_key",
 					provider: expect.objectContaining({ id: "anthropic", name: "Anthropic" }),
 				}),
 				expect.objectContaining({
@@ -172,13 +172,14 @@ describe("ModelRuntime auth options", () => {
 		);
 		expect(authOptions(runtime, "api_key").every((option) => option.type === "api_key")).toBe(true);
 		expect(authOptions(runtime, "oauth").every((option) => option.type === "oauth")).toBe(true);
+		expect(options.some((option) => option.provider.id === "anthropic" && option.type === "oauth")).toBe(false);
 		expect(options.some((option) => option.provider.id === "openai-codex" && option.type === "api_key")).toBe(false);
 	});
 
 	it("attaches the provider's active auth status to every method option", async () => {
 		const runtime = await ModelRuntime.create({
 			credentials: AuthStorage.inMemory({
-				anthropic: {
+				"github-copilot": {
 					type: "oauth",
 					access: "access",
 					refresh: "refresh",
@@ -188,9 +189,9 @@ describe("ModelRuntime auth options", () => {
 			modelsPath: null,
 		});
 
-		const options = authOptions(runtime).filter((option) => option.provider.id === "anthropic");
+		const options = authOptions(runtime).filter((option) => option.provider.id === "github-copilot");
 		expect(options).toHaveLength(2);
-		expect(await runtime.checkAuth("anthropic")).toMatchObject({ type: "oauth" });
+		expect(await runtime.checkAuth("github-copilot")).toMatchObject({ type: "oauth" });
 	});
 
 	it("constructs an API key method for an extension API-key provider", async () => {
