@@ -75,10 +75,20 @@ export interface PresentationRoleFact {
 	readonly passed: boolean;
 }
 
+export interface PresentationStatePairFact {
+	readonly first: PresentationRole;
+	readonly second: PresentationRole;
+	readonly colorVisionDistance: number;
+	readonly colorVisionSeparated: boolean;
+	readonly nonColorCuesDistinct: boolean;
+	readonly passed: boolean;
+}
+
 export interface PresentationAccessibilityFacts {
 	readonly depth: PresentationColorDepth;
 	readonly colorVision: ColorVisionFilter;
 	readonly roles: readonly PresentationRoleFact[];
+	readonly statePairs: readonly PresentationStatePairFact[];
 	readonly passed: boolean;
 }
 
@@ -345,7 +355,44 @@ export function presentationAccessibilityFacts(
 			const passed = ratio >= 4.5 && visionDistance >= 24 && cue.text.length > 0 && cue.border.length > 0;
 			return { role, contrast: ratio, colorVisionDistance: visionDistance, cue, passed };
 		});
-		return { depth, colorVision: selection.colorVision, roles, passed: roles.every((role) => role.passed) };
+		const statePairs: PresentationStatePairFact[] = [];
+		for (let firstIndex = 0; firstIndex < PRESENTATION_ROLES.length; firstIndex += 1) {
+			const first = PRESENTATION_ROLES[firstIndex];
+			if (first === undefined) continue;
+			for (const second of PRESENTATION_ROLES.slice(firstIndex + 1)) {
+				const firstForeground = colorVisionColor(
+					resolvePresentationColor(palette[first].foreground, depth),
+					selection.colorVision,
+				);
+				const secondForeground = colorVisionColor(
+					resolvePresentationColor(palette[second].foreground, depth),
+					selection.colorVision,
+				);
+				const colorVisionDistance = colorDistance(firstForeground, secondForeground);
+				const firstCue = cues[first];
+				const secondCue = cues[second];
+				const nonColorCuesDistinct =
+					firstCue.text !== secondCue.text ||
+					firstCue.border !== secondCue.border ||
+					firstCue.glyph.glyph !== secondCue.glyph.glyph;
+				const colorVisionSeparated = colorVisionDistance >= 24;
+				statePairs.push({
+					first,
+					second,
+					colorVisionDistance,
+					colorVisionSeparated,
+					nonColorCuesDistinct,
+					passed: colorVisionSeparated || nonColorCuesDistinct,
+				});
+			}
+		}
+		return {
+			depth,
+			colorVision: selection.colorVision,
+			roles,
+			statePairs,
+			passed: roles.every((role) => role.passed) && statePairs.every((pair) => pair.passed),
+		};
 	});
 }
 

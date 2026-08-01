@@ -81,7 +81,17 @@ describe("presentation accessibility facts", () => {
 				expect(fact.passed).toBe(true);
 				expect(fact.roles.map((role) => role.role)).toEqual(PRESENTATION_ROLES);
 				expect(fact.roles.every((role) => role.cue.text.length > 0 && role.cue.border.length > 0)).toBe(true);
+				expect(fact.statePairs).toHaveLength((PRESENTATION_ROLES.length * (PRESENTATION_ROLES.length - 1)) / 2);
+				expect(fact.statePairs.every((pair) => pair.passed && pair.nonColorCuesDistinct)).toBe(true);
 			}
+		}
+	});
+
+	it("records color-vision collisions while preserving explicit non-color state cues", () => {
+		const facts = presentationAccessibilityFacts(selection, accessiblePalette);
+		for (const fact of facts) {
+			expect(fact.statePairs.every((pair) => !pair.colorVisionSeparated && pair.nonColorCuesDistinct)).toBe(true);
+			expect(fact.passed).toBe(true);
 		}
 	});
 
