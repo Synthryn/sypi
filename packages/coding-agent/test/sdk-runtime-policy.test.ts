@@ -155,6 +155,52 @@ describe("SDK runtime policy", () => {
 		}
 	});
 
+	it("records untrusted tool content in core session state with no installed extensions", async () => {
+		const extensionsResult = await createTestExtensionsResult([], cwd);
+		const sessionManager = SessionManager.inMemory(cwd);
+		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager: SettingsManager.inMemory(),
+			sessionManager,
+			resourceLoader: createTestResourceLoader({ extensionsResult }),
+		});
+
+		try {
+			const afterToolCall = session.agent.afterToolCall;
+			if (afterToolCall === undefined) throw new Error("expected core tool-result lifecycle hook");
+			await afterToolCall({
+				assistantMessage: {
+					role: "assistant",
+					content: [{ type: "toolCall", id: "web-call", name: "web", arguments: {} }],
+					api: "openai-completions",
+					provider: "test",
+					model: "test",
+					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					stopReason: "toolUse",
+					timestamp: 1,
+				},
+				toolCall: { type: "toolCall", id: "web-call", name: "web", arguments: {} },
+				args: {},
+				result: { content: [{ type: "text", text: "untrusted result" }], details: undefined },
+				isError: false,
+				context: { systemPrompt: "", messages: [], tools: [] },
+			});
+
+			expect(sessionManager.getEntries()).toContainEqual(
+				expect.objectContaining({
+					type: "custom",
+					customType: "sypi.taint",
+					data: { tainted: true, source: "web" },
+				}),
+			);
+		} finally {
+			session.dispose();
+		}
+	});
+
 	it("starts core policy after an incompatible optional extension diagnostic", async () => {
 		const extensionDir = join(agentDir, "extensions", "incompatible");
 		mkdirSync(extensionDir, { recursive: true });
