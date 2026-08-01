@@ -2997,6 +2997,24 @@ describe("profile.mysql settings", () => {
     expect(b.isError).toBeUndefined();
   });
 
+  it("uses the project mysql allowlist only after project trust", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw", "dev-b": "pw" }) });
+    seedProfile({ connections: ["dev-a"] });
+    const projectState = join(h.cwd, ".sypi");
+    mkdirSync(projectState);
+    writeFileSync(join(projectState, "profile.json"), '{"mysql":{"connections":["dev-b"]}}\n');
+
+    h.projectTrusted = false;
+    const global = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(global.isError).toBeUndefined();
+
+    h.projectTrusted = true;
+    const project = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(project.isError).toBe(true);
+    const override = await h.callTool("mysql", { op: "query", conn: "dev-b", sql: "SELECT 1" });
+    expect(override.isError).toBeUndefined();
+  });
+
   it("disables DB access and warns when profile.mysql is not an object (fail-closed)", async () => {
     const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
     seedProfile("garbage");

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import { activeProfile, readExtConfig, readProfile } from "../../core/profile.ts";
+import { readExtConfig, resolveProfile } from "../../core/profile.ts";
 import { sypiHome, stateDir } from "../../core/paths.ts";
 import type { ConfigCoercers } from "../../core/profile.ts";
 import type { Env, Policy } from "./gate.ts";
@@ -183,8 +183,8 @@ function isRowBudget(value: unknown): value is number {
 }
 
 /** The `mysql` block of the active profile, or undefined when unset. */
-function mysqlProfileBlock(): unknown {
-  const profile = readProfile(activeProfile());
+function mysqlProfileBlock(cwd?: string, projectTrusted = false): unknown {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return undefined;
   // Not a declared Profile field, so reached via an index read.
   return (profile as unknown as Record<string, unknown>)["mysql"];
@@ -209,8 +209,10 @@ function warnOnce(onWarn: ((message: string) => void) | undefined, message: stri
 export function readMysqlSettings(
   fallback: Config,
   onWarn?: (message: string) => void,
+  cwd?: string,
+  projectTrusted = false,
 ): MysqlSettingsResult {
-  const block = mysqlProfileBlock();
+  const block = mysqlProfileBlock(cwd, projectTrusted);
   if (block === undefined) {
     return {
       ok: true,

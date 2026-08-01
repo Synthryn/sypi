@@ -91,6 +91,7 @@ export const ENV_PROD = "prod — locked; allowlisted tables only";
  * its tui/theme/keybindings args are unused here, so typed `unknown`. */
 interface CommandCtx {
   cwd: string;
+  isProjectTrusted(): boolean;
   hasUI: boolean;
   ui: {
     select: (title: string, options: string[]) => Promise<string | undefined>;
@@ -553,7 +554,11 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   let warnProfile: (message: string) => void = noopNotify;
 
   /** Everything the query path needs, or a refusal. Shared by `query`/`schema`. */
-  async function prepare(name: string): Promise<
+  async function prepare(
+    name: string,
+    cwd?: string,
+    projectTrusted = false,
+  ): Promise<
     | {
         readonly env: Env;
         readonly conn: Connection;
@@ -580,7 +585,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     // Profile-first: cost budget + connection allowlist. A malformed
     // profile.mysql block fails closed here (see readMysqlSettings).
-    const settings = readMysqlSettings(config, warnProfile);
+    const settings = readMysqlSettings(config, warnProfile, cwd, projectTrusted);
     if (!settings.ok) return { error: settings.reason };
 
     const resolved = resolve(config, name);
@@ -655,10 +660,12 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     sql: string,
     op: string,
     options: QueryOptions,
+    cwd?: string,
+    projectTrusted = false,
     policyOverride?: Policy,
     acceptCost = false,
   ): Promise<ToolResult> {
-    const prepared = await prepare(name);
+    const prepared = await prepare(name, cwd, projectTrusted);
     if ("error" in prepared) {
       audit({ conn: name, op, sql, verdict: "refuse", reason: prepared.error });
       return fail(prepared.error);
@@ -734,10 +741,12 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     sql: string,
     analyze: boolean,
     options: QueryOptions,
+    cwd?: string,
+    projectTrusted = false,
     acceptCost = false,
   ): Promise<ToolResult> {
     const op = analyze ? "explainAnalyze" : "explain";
-    const prepared = await prepare(name);
+    const prepared = await prepare(name, cwd, projectTrusted);
     if ("error" in prepared) {
       audit({ conn: name, op, sql, verdict: "refuse", reason: prepared.error });
       return fail(prepared.error);
@@ -778,8 +787,11 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   /** Database names via SHOW DATABASES. Prod is refused (would defeat the
    * allowlist). Used only by the default-schema picker. */
-  async function discoverDatabases(name: string): Promise<{ dbs: string[] } | { error: string }> {
-    const prepared = await prepare(name);
+  async function discoverDatabases(
+    c: CommandCtx,
+    name: string,
+  ): Promise<{ dbs: string[] } | { error: string }> {
+    const prepared = await prepare(name, c.cwd, c.isProjectTrusted());
     if ("error" in prepared) return { error: prepared.error };
     if (prepared.policy.kind === "allowlist") {
       return {
@@ -809,7 +821,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   /** Persists the choice: a real name becomes `schema`; {@link SCHEMA_NONE}
    * records a deliberate schema-less choice; Esc leaves it to ask again next time. */
   async function schemaPickerFlow(c: CommandCtx, name: string): Promise<void> {
-    const found = await discoverDatabases(name);
+    const found = await discoverDatabases(c, name);
     if ("error" in found) return c.ui.notify(found.error, "error");
     const values = [...orderSchemas(found.dbs), SCHEMA_NONE];
     const picked = await centeredBoard<string | undefined>(
@@ -911,7 +923,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         } catch (error) {
           return fail(error instanceof ConfigError ? error.message : String(error));
         }
-        const settings = readMysqlSettings(config, warnProfile);
+        const settings = readMysqlSettings(config, warnProfile, ctx.cwd, ctx.isProjectTrusted());
         if (!settings.ok) return fail(settings.reason);
         const allowlist = settings.settings.connections;
         const rows = Object.entries(config.connections ?? {})
@@ -931,19 +943,19 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
       if (op === "schema") {
         if (table === undefined || table === "") {
-          const prepared = await prepare(name);
+          const prepared = await prepare(name, ctx.cwd, ctx.isProjectTrusted());
           if ("error" in prepared) return fail(prepared.error);
           // On prod, report what may be touched (the allowlist) instead of what exists.
           if (prepared.policy.kind === "allowlist") {
             return ok(JSON.stringify({ allowlistedTables: prepared.policy.allow }, null, 2));
           }
           const listing = prepared.conn.schema === undefined ? "SHOW DATABASES" : "SHOW TABLES";
-          return runGated(name, listing, "schema", options);
+          return runGated(name, listing, "schema", options, ctx.cwd, ctx.isProjectTrusted());
         }
         // Validated directly rather than parsed out of DESCRIBE: the parser reports
         // no table for DESCRIBE, so there would be nothing to check against the allowlist.
         if (!isPlainIdent(table)) return fail(`'${table}' is not a valid table name`);
-        const prepared = await prepare(name);
+        const prepared = await prepare(name, ctx.cwd, ctx.isProjectTrusted());
         if ("error" in prepared) return fail(prepared.error);
         if (prepared.policy.kind === "allowlist" && !isAllowed(table, prepared.policy.allow)) {
           const reason = `table '${table}' is not in the prod allowlist`;
@@ -952,16 +964,41 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         }
         // Allowlisted and validated: this SQL is ours, not the model's (see runGated's policyOverride note).
         const checked: Policy = { kind: "open", deny: [] };
-        return runGated(name, `DESCRIBE ${quoteIdent(table)}`, "schema", options, checked);
+        return runGated(
+          name,
+          `DESCRIBE ${quoteIdent(table)}`,
+          "schema",
+          options,
+          ctx.cwd,
+          ctx.isProjectTrusted(),
+          checked,
+        );
       }
 
       if (op === "explain" || op === "explainAnalyze") {
         if (sql === undefined || sql === "") return fail(`'sql' is required for op:'${op}'`);
-        return runExplain(name, sql, op === "explainAnalyze", options, acceptCost === true);
+        return runExplain(
+          name,
+          sql,
+          op === "explainAnalyze",
+          options,
+          ctx.cwd,
+          ctx.isProjectTrusted(),
+          acceptCost === true,
+        );
       }
 
       if (sql === undefined || sql === "") return fail("'sql' is required for op:'query'");
-      return runGated(name, sql, "query", options, undefined, acceptCost === true);
+      return runGated(
+        name,
+        sql,
+        "query",
+        options,
+        ctx.cwd,
+        ctx.isProjectTrusted(),
+        undefined,
+        acceptCost === true,
+      );
     },
   });
 
@@ -1451,7 +1488,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   /** Connect and run SELECT 1, reporting failures in the caller's own terms. */
   async function testFlow(c: CommandCtx, name: string): Promise<void> {
-    const prepared = await prepare(name);
+    const prepared = await prepare(name, c.cwd, c.isProjectTrusted());
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
     const outcome = await cancellableFlow(c, `Testing '${name}' — enter/esc to cancel`, (signal) =>
       runner(prepared.conn, prepared.password, "SELECT 1", { signal }, prepared.tunnel),
@@ -1469,7 +1506,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   /** List the connection's tables, marking which the agent may actually read. */
   async function tablesFlow(c: CommandCtx, name: string): Promise<void> {
-    const prepared = await prepare(name);
+    const prepared = await prepare(name, c.cwd, c.isProjectTrusted());
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
     const outcome = await cancellableFlow(
       c,
