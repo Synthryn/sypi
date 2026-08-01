@@ -498,7 +498,6 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 		type TestModel = { id: string; provider: string; name: string };
 		type FakeInteractiveMode = {
 			session: {
-				scopedModels: Array<{ model: TestModel }>;
 				modelRuntime: { getAvailable: () => TestModel[] };
 				promptTemplates: [];
 				extensionRunner: { getRegisteredCommands: () => [] };
@@ -521,7 +520,6 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 		];
 		const fakeThis: FakeInteractiveMode = {
 			session: {
-				scopedModels: [],
 				modelRuntime: { getAvailable: () => models },
 				promptTemplates: [],
 				extensionRunner: { getRegisteredCommands: () => [] },
@@ -548,7 +546,6 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 	test("matches login command arguments by provider id and name", async () => {
 		type FakeInteractiveMode = {
 			session: {
-				scopedModels: [];
 				modelRuntime: { getAvailable: () => [] };
 				promptTemplates: [];
 				extensionRunner: { getRegisteredCommands: () => [] };
@@ -568,7 +565,6 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 		).prototype.createBaseAutocompleteProvider;
 		const fakeThis: FakeInteractiveMode = {
 			session: {
-				scopedModels: [],
 				modelRuntime: { getAvailable: () => [] },
 				promptTemplates: [],
 				extensionRunner: { getRegisteredCommands: () => [] },

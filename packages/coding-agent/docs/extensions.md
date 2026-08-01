@@ -975,7 +975,7 @@ Reads one object-valued block from the active global profile and its trusted pro
 
 ### ctx.cheapQuery(request)
 
-Runs one bounded, tool-free background query. Extensions provide prompt content and may provide a system instruction or Typebox result schema. The host selects the cheapest currently authenticated model allowed by the live model scope, enforces offline mode and the active `loopguard.budgetUsd` session cap, owns credentials and transport, binds current cancellation, fixes the output budget, and redacts returned text. The result exposes only text or a coarse unavailable reason; provider errors and credential details never cross the extension boundary.
+Runs one bounded, tool-free background query. Extensions provide prompt content and may provide a system instruction or Typebox result schema. The host selects the cheapest currently authenticated model, enforces offline mode and the active `loopguard.budgetUsd` session cap, owns credentials and transport, binds current cancellation, fixes the output budget, and redacts returned text. The result exposes only text or a coarse unavailable reason; provider errors and credential details never cross the extension boundary.
 
 ### ctx.sessionManager
 
@@ -990,11 +990,9 @@ ctx.sessionManager.buildContextEntries()    // Active branch entries with compac
 ctx.sessionManager.getLeafId()              // Current leaf entry ID
 ```
 
-### ctx.modelRegistry / ctx.model / ctx.thinkingLevel / ctx.scopedModels
+### ctx.modelRegistry / ctx.model / ctx.thinkingLevel
 
 Access to models, providers, and resolved authentication. `ctx.modelRegistry.getProvider(id)` returns the effective pi-ai provider, while `getProviderAuth(id)` resolves its current API key, headers, base URL, and provider-scoped environment without requiring a loaded model. `ctx.model` is the active model, and `ctx.thinkingLevel` is its current effective thinking level.
-
-`ctx.scopedModels` is the read-only list of models scoped to the current session — the same set the `/scoped-models` command shows. It is resolved at session start from the `--models` CLI flag and the `enabledModels` setting (matched against the available catalogue with minimatch on `provider/modelId` or a bare `modelId`). It is empty when no scoping is configured, meaning every available model is usable. Each entry is `{ model, thinkingLevel? }`, where `thinkingLevel` is set only when a pattern pinned it (e.g. `anthropic/*:high`). Use it to populate a model picker that mirrors the built-in one instead of enumerating the whole catalogue via `ctx.modelRegistry.getAvailable()`.
 
 ### ctx.signal
 

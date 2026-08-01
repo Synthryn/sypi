@@ -30,7 +30,6 @@ import type {
 } from "../src/core/extensions/types.ts";
 import { KeybindingsManager, type KeyId } from "../src/core/keybindings.ts";
 import type { ModelRegistry } from "../src/core/model-registry.ts";
-import type { ScopedModel } from "../src/core/model-resolver.ts";
 import { createEventBus } from "../src/core/event-bus.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import type { TelemetryRecorder } from "../src/core/telemetry-projection.ts";
@@ -313,7 +312,6 @@ describe("ExtensionRunner", () => {
 		getContextUsage: () => undefined,
 		compact: () => {},
 		getSystemPrompt: () => "",
-		getScopedModels: () => [],
 	};
 
 	describe("public hashline sdk", () => {
@@ -393,22 +391,6 @@ describe("ExtensionRunner", () => {
 			);
 			expect("isError" in written && written.isError).not.toBe(true);
 			expect(fs.readFileSync(fixture, "utf8")).toBe("changed\n");
-		});
-	});
-
-	describe("scopedModels", () => {
-		it("reflects the getScopedModels context action on ctx.scopedModels", async () => {
-			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
-			const runner = new ExtensionRunner(result.extensions, result.runtime, tempDir, sessionManager, modelRegistry);
-
-			// Before bindCore the default is an empty list (never undefined).
-			expect(runner.createContext().scopedModels).toEqual([]);
-
-			// After bindCore wires a getScopedModels action, ctx.scopedModels
-			// returns it live (same reference, lazy getter).
-			const scoped = [{ model: { id: "scoped-test" }, thinkingLevel: "high" }] as unknown as ScopedModel[];
-			runner.bindCore(extensionActions, { ...extensionContextActions, getScopedModels: () => scoped });
-			expect(runner.createContext().scopedModels).toBe(scoped);
 		});
 	});
 

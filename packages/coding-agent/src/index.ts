@@ -498,12 +498,8 @@ export type {
 } from "./core/project-write-authority.ts";
 export { ModelRegistry } from "./core/model-registry.ts";
 export {
-	type ModelScopeDiagnostic,
 	type ResolveCliModelResult,
-	type ResolveModelScopeResult,
 	resolveCliModel,
-	resolveModelScopeWithDiagnostics,
-	type ScopedModel,
 } from "./core/model-resolver.ts";
 export {
 	type CreateModelRuntimeOptions,

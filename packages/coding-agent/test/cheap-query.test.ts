@@ -43,7 +43,6 @@ function options(overrides: Partial<CheapQueryHostOptions> = {}): CheapQueryHost
 	return {
 		enabled: () => true,
 		getAvailableModels: async () => available,
-		getScopedModels: () => [],
 		complete: async (selected) => answer(selected, "ok"),
 		getSignal: () => undefined,
 		getSessionEntries: () => [],
@@ -64,16 +63,7 @@ describe("host-owned cheap query", () => {
 		expect(complete).not.toHaveBeenCalled();
 	});
 
-	it("returns a coarse provider result when no configured scoped model exists", async () => {
-		const scoped = model("paid", "not-available", 0);
-		const query = createCheapQueryHost(
-			options({ getScopedModels: () => [{ model: scoped }], complete: vi.fn() }),
-		);
-
-		expect(await query({ prompt: "classify" })).toEqual({ status: "unavailable", reason: "provider" });
-	});
-
-	it("selects the cheapest live scoped model and owns token, cancellation, and transport inputs", async () => {
+	it("selects the cheapest live model and owns token, cancellation, and transport inputs", async () => {
 		const cheap = model("paid", "cheap", 0.1);
 		const expensive = model("paid", "expensive", 10);
 		const complete = vi.fn<CheapQueryHostOptions["complete"]>(async (selected) => answer(selected, "done"));
@@ -81,7 +71,6 @@ describe("host-owned cheap query", () => {
 		const query = createCheapQueryHost(
 			options({
 				getAvailableModels: async () => [expensive, cheap],
-				getScopedModels: () => [{ model: expensive }, { model: cheap }],
 				complete,
 				getSignal: () => signal,
 			}),

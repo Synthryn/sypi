@@ -165,9 +165,14 @@ describe("parseArgs", () => {
 			expect(result.thinking).toBe("high");
 		});
 
-		test("parses --models as comma-separated list", () => {
+		test("rejects the removed --models option with a model-selection remedy", () => {
 			const result = parseArgs(["--models", "gpt-4o,claude-sonnet,gemini-pro"]);
-			expect(result.models).toEqual(["gpt-4o", "claude-sonnet", "gemini-pro"]);
+			expect(result.diagnostics).toEqual([
+				{
+					type: "error",
+					message: "--models was removed; use --model <provider/model> to select a model",
+				},
+			]);
 		});
 	});
 

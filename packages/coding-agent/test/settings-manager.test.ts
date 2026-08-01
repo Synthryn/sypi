@@ -26,7 +26,7 @@ describe("SettingsManager", () => {
 	});
 
 	describe("preserves externally added settings", () => {
-		it("should preserve enabledModels when changing thinking level", async () => {
+		it("removes legacy enabledModels when settings are next saved", async () => {
 			// Create initial settings file
 			const settingsPath = join(agentDir, "settings.json");
 			writeFileSync(
@@ -40,7 +40,7 @@ describe("SettingsManager", () => {
 			// Create SettingsManager (simulates pi starting up)
 			const manager = SettingsManager.create(projectDir, agentDir);
 
-			// Simulate user editing settings.json externally to add enabledModels
+			// Simulate a legacy writer adding the removed field after startup.
 			const currentSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
 			currentSettings.enabledModels = ["claude-opus-4-5", "gpt-5.2-codex"];
 			writeFileSync(settingsPath, JSON.stringify(currentSettings, null, 2));
@@ -49,9 +49,9 @@ describe("SettingsManager", () => {
 			manager.setDefaultThinkingLevel("high");
 			await manager.flush();
 
-			// Verify enabledModels is preserved
+			// The next settings transaction deterministically removes legacy model scope.
 			const savedSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
-			expect(savedSettings.enabledModels).toEqual(["claude-opus-4-5", "gpt-5.2-codex"]);
+			expect(savedSettings).not.toHaveProperty("enabledModels");
 			expect(savedSettings.defaultThinkingLevel).toBe("high");
 			expect(savedSettings.theme).toBe("dark");
 			expect(savedSettings.defaultModel).toBe("claude-sonnet");

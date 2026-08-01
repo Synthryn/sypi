@@ -75,11 +75,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		slash: { name: "model", aliases: ["models"], argumentHint: "<provider/model>" },
 	},
 	{
-		id: "models.scope",
-		description: "Choose cycling models",
-		slash: { name: "scoped-models" },
-	},
-	{
 		id: "auth",
 		description: "Manage sign-ins",
 		cli: {
@@ -410,7 +405,6 @@ const BUILTIN_SLASH_ORDER = [
 	"settings",
 	"presentation",
 	"model",
-	"scoped-models",
 	"export",
 	"import",
 	"name",

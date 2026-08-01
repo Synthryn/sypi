@@ -142,7 +142,6 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/login`, `/logout` | Manage provider credentials |
 | [`/llama`](docs/llama-cpp.md) | Download, load, and unload llama.cpp router models |
 | `/model` | Switch models |
-| `/scoped-models` | Enable/disable models for Ctrl+P cycling |
 | `/settings` | Thinking level, theme, message delivery, transport |
 | `/resume` | Pick from previous sessions |
 | `/new` | Start a new session |
@@ -173,7 +172,7 @@ Controls show relevant shortcuts inline. Customize them via `~/.sypi/agent/keybi
 | Escape | Cancel/abort |
 | Escape twice | Open `/tree` |
 | Ctrl+L | Open model selector |
-| Ctrl+P / Shift+Ctrl+P | Cycle scoped models forward/backward |
+| Ctrl+P / Shift+Ctrl+P | Cycle available models forward/backward |
 | Shift+Tab | Cycle thinking level |
 | Ctrl+O | Collapse/expand tool output |
 | Ctrl+T | Collapse/expand thinking blocks |
@@ -512,7 +511,6 @@ cat README.md | sypi -p "Summarize this text"
 | `--model <pattern>` | Model pattern or ID (supports `provider/id` and optional `:<thinking>`) |
 | `--api-key <key>` | API key (overrides env vars) |
 | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| `--models <patterns>` | Comma-separated patterns for Ctrl+P cycling |
 | `--list-models [search]` | List available models |
 
 ### Session Options
@@ -599,9 +597,6 @@ sypi --model openai/gpt-4o "Help me refactor"
 
 # Model with thinking level shorthand
 sypi --model sonnet:high "Solve this complex problem"
-
-# Limit model cycling
-sypi --models "claude-*,gpt-4o"
 
 # Read-only mode
 sypi --tools read,grep,find,ls -p "Review the code"

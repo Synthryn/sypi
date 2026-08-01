@@ -1,7 +1,6 @@
 export const BUILTIN_COMMANDS = Object.freeze([
   "settings",
   "model",
-  "scoped-models",
   "export",
   "import",
   "share",

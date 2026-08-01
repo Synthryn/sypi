@@ -343,7 +343,6 @@ describe("command manifest", () => {
 			"settings",
 			"presentation",
 			"model",
-			"scoped-models",
 			"export",
 			"import",
 			"name",

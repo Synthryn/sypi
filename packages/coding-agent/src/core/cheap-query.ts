@@ -1,7 +1,6 @@
 import type { Api, AssistantMessage, Context, Model } from "@synthryn/sypi-ai";
 import { Check } from "typebox/value";
 import { sessionCost } from "./session-usage.ts";
-import type { ScopedModel } from "./model-resolver.ts";
 import type {
 	CheapQueryHost,
 	CheapQueryRequest,
@@ -16,7 +15,6 @@ const MAX_OUTPUT_TOKENS = 512;
 export interface CheapQueryHostOptions {
 	readonly enabled: () => boolean;
 	readonly getAvailableModels: () => Promise<readonly Model<Api>[]>;
-	readonly getScopedModels: () => readonly ScopedModel[];
 	readonly complete: (
 		model: Model<Api>,
 		context: Context,
@@ -41,12 +39,10 @@ function estimatedPrice(model: Model<Api>, isUsingOAuth: (provider: string) => b
 
 function chooseModel(
 	available: readonly Model<Api>[],
-	scoped: readonly ScopedModel[],
 	isUsingOAuth: (provider: string) => boolean,
 ): Model<Api> | undefined {
-	const allowed = scoped.length === 0 ? undefined : new Set(scoped.map(({ model }) => modelKey(model)));
 	return [...available]
-		.filter((model) => model.input.includes("text") && (allowed === undefined || allowed.has(modelKey(model))))
+		.filter((model) => model.input.includes("text"))
 		.sort((left, right) => {
 			const cost = estimatedPrice(left, isUsingOAuth) - estimatedPrice(right, isUsingOAuth);
 			return cost !== 0 ? cost : modelKey(left).localeCompare(modelKey(right));
@@ -107,7 +103,7 @@ export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQuery
 
 		try {
 			const available = await options.getAvailableModels();
-			const model = chooseModel(available, options.getScopedModels(), options.isUsingOAuth);
+			const model = chooseModel(available, options.isUsingOAuth);
 			if (model === undefined) return { status: "unavailable", reason: "provider" };
 			const context: Context = {
 				...(request.system === undefined ? {} : { systemPrompt: request.system }),

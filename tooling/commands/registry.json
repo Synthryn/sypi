@@ -48,20 +48,6 @@
       "why": "A quiet migration spelling shared by another coding harness; it reaches the same picker without another palette row."
     },
     {
-      "name": "scoped-models",
-      "kind": "scheduled",
-      "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": false,
-        "b3": true,
-        "b4": false
-      },
-      "why": "Choosing which models the cycle key visits is a key on the /model picker, not a second command, and 'scoped-models' is a coinage nobody types unprompted.",
-      "instead": "a key on /model",
-      "expires": "core absorption of the model surface - the inherited tree is not edited for taxonomy alone"
-    },
-    {
       "name": "export",
       "kind": "command",
       "surface": "builtin",

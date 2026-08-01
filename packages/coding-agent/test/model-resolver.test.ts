@@ -1,12 +1,10 @@
 import type { Model } from "@synthryn/sypi-ai";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
 	defaultModelPerProvider,
 	findInitialModel,
 	parseModelPattern,
 	resolveCliModel,
-	resolveModelScope,
-	resolveModelScopeWithDiagnostics,
 } from "../src/core/model-resolver.ts";
 
 // Mock models for testing
@@ -205,104 +203,6 @@ describe("parseModelPattern", () => {
 			expect(result.model?.id).toBe("claude-sonnet-4-5");
 			expect(result.warning).toContain("Invalid thinking level");
 		});
-	});
-});
-
-describe("resolveModelScopeWithDiagnostics", () => {
-	test("returns scoped models and structured diagnostics without writing console warnings", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			const registry = {
-				getAvailable: () => allModels,
-			} as unknown as Parameters<typeof resolveModelScopeWithDiagnostics>[1];
-
-			const result = await resolveModelScopeWithDiagnostics(["sonnet:high", "gpt-4o:invalid", "missing"], registry);
-
-			expect(result.scopedModels.map((scoped) => scoped.model.id)).toEqual(["claude-sonnet-4-5", "gpt-4o"]);
-			expect(result.scopedModels[0].thinkingLevel).toBe("high");
-			expect(result.scopedModels[1].thinkingLevel).toBeUndefined();
-			expect(result.diagnostics).toEqual([
-				{
-					type: "warning",
-					message: 'Invalid thinking level "invalid" in pattern "gpt-4o:invalid". Using default instead.',
-					code: "invalid-thinking-level",
-					pattern: "gpt-4o:invalid",
-				},
-				{
-					type: "warning",
-					message: 'No models match pattern "missing"',
-					code: "no-match",
-					pattern: "missing",
-				},
-			]);
-			expect(warn).not.toHaveBeenCalled();
-		} finally {
-			warn.mockRestore();
-		}
-	});
-
-	test("resolveModelScope preserves CLI warning output", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			const registry = {
-				getAvailable: () => allModels,
-			} as unknown as Parameters<typeof resolveModelScope>[1];
-
-			const scopedModels = await resolveModelScope(["missing"], registry);
-
-			expect(scopedModels).toEqual([]);
-			expect(warn).toHaveBeenCalledOnce();
-			expect(warn.mock.calls[0][0]).toContain('Warning: No models match pattern "missing"');
-		} finally {
-			warn.mockRestore();
-		}
-	});
-
-	test("resolves bracketed model ids as exact references before glob matching", async () => {
-		const bracketedModel: Model<"anthropic-messages"> = {
-			id: "bracketed-model[1m]",
-			name: "Bracketed Model",
-			api: "anthropic-messages",
-			provider: "custom",
-			baseUrl: "https://example.invalid",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 },
-			contextWindow: 128000,
-			maxTokens: 8192,
-		};
-		const registry = {
-			getAvailable: () => [...allModels, bracketedModel],
-		} as unknown as Parameters<typeof resolveModelScopeWithDiagnostics>[1];
-
-		const result = await resolveModelScopeWithDiagnostics(["custom/bracketed-model[1m]"], registry);
-
-		expect(result.scopedModels.map((scoped) => scoped.model.id)).toEqual(["bracketed-model[1m]"]);
-		expect(result.diagnostics).toEqual([]);
-	});
-
-	test("resolves bracketed model ids with thinking levels as exact references before glob matching", async () => {
-		const bracketedModel: Model<"anthropic-messages"> = {
-			id: "bracketed-model[1m]",
-			name: "Bracketed Model",
-			api: "anthropic-messages",
-			provider: "custom",
-			baseUrl: "https://example.invalid",
-			reasoning: true,
-			input: ["text"],
-			cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 },
-			contextWindow: 128000,
-			maxTokens: 8192,
-		};
-		const registry = {
-			getAvailable: () => [...allModels, bracketedModel],
-		} as unknown as Parameters<typeof resolveModelScopeWithDiagnostics>[1];
-
-		const result = await resolveModelScopeWithDiagnostics(["custom/bracketed-model[1m]:high"], registry);
-
-		expect(result.scopedModels.map((scoped) => scoped.model.id)).toEqual(["bracketed-model[1m]"]);
-		expect(result.scopedModels[0].thinkingLevel).toBe("high");
-		expect(result.diagnostics).toEqual([]);
 	});
 });
 
@@ -661,8 +561,6 @@ describe("default model selection", () => {
 		const result = await findInitialModel({
 			cliProvider: "openrouter",
 			cliModel: "openrouter/openai/ghost-model",
-			scopedModels: [],
-			isContinuing: false,
 			modelRuntime: registry,
 		});
 
@@ -689,8 +587,6 @@ describe("default model selection", () => {
 		} as unknown as Parameters<typeof findInitialModel>[0]["modelRuntime"];
 
 		const result = await findInitialModel({
-			scopedModels: [],
-			isContinuing: false,
 			modelRuntime: registry,
 		});
 
@@ -726,8 +622,6 @@ describe("default model selection", () => {
 		} as unknown as Parameters<typeof findInitialModel>[0]["modelRuntime"];
 
 		const result = await findInitialModel({
-			scopedModels: [],
-			isContinuing: false,
 			defaultProvider: "deepseek",
 			defaultModelId: "deepseek-v4-flash",
 			modelRuntime: registry,

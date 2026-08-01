@@ -31,7 +31,6 @@ export interface Args {
 	sessionId?: string;
 	fork?: string;
 	sessionDir?: string;
-	models?: string[];
 	tools?: string[];
 	excludeTools?: string[];
 	noTools?: boolean;
@@ -234,7 +233,10 @@ function applyRequiredValue(result: Args, option: RequiredValueOption, value: st
 			result.sessionDir = value;
 			break;
 		case "--models":
-			result.models = value.split(",").map((entry) => entry.trim());
+			result.diagnostics.push({
+				type: "error",
+				message: "--models was removed; use --model <provider/model> to select a model",
+			});
 			break;
 		case "--tools":
 			result.tools = value
@@ -481,8 +483,6 @@ ${chalk.bold("Options:")}
   --session-dir <dir>            Directory for session storage and lookup
   --no-session                   Don't save session (ephemeral)
   --name, -n <name>              Set session display name
-  --models <patterns>            Comma-separated model patterns for Ctrl+P cycling
-                                 Supports globs (anthropic/*, *sonnet*) and fuzzy matching
   --no-tools, -nt                Disable all tools by default (built-in and extension)
   --no-builtin-tools, -nbt       Disable built-in tools by default but keep extension/custom tools enabled
   --tools, -t <tools>            Comma-separated allowlist of tool names to enable
@@ -548,15 +548,6 @@ ${chalk.bold("Examples:")}
 
   # Use model with thinking level shorthand
   ${APP_NAME} --model sonnet:high "Solve this complex problem"
-
-  # Limit model cycling to specific models
-  ${APP_NAME} --models claude-sonnet,claude-haiku,gpt-4o
-
-  # Limit to a specific provider with glob pattern
-  ${APP_NAME} --models "github-copilot/*"
-
-  # Cycle models with fixed thinking levels
-  ${APP_NAME} --models sonnet:high,haiku:low
 
   # Start with a specific thinking level
   ${APP_NAME} --thinking high "Solve this complex problem"
