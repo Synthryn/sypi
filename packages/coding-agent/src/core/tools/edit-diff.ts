@@ -103,7 +103,7 @@ function getReplacementLineRange(lines: LineSpan[], replacement: TextReplacement
 	}
 
 	let endLine = startLine;
-	while (endLine < lines.length && lines[endLine].end < replacementEnd) {
+	while (endLine < lines.length && requiredAt(lines, endLine).end < replacementEnd) {
 		endLine++;
 	}
 	if (endLine >= lines.length) {
