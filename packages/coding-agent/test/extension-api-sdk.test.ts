@@ -1,6 +1,8 @@
+import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { getAgentDir } from "../src/config.ts";
 import {
@@ -63,6 +65,30 @@ const sdkContextUsage: ContextUsageLike = {
 };
 
 const sdkStyleRules: SessionStyleRules = { terseOutput: true, minimalSolution: false };
+const EXTENSION_API_MODULE = fileURLToPath(new URL("../dist/extension-api.js", import.meta.url));
+
+function createProductRootInChild(directory: string): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(
+			process.execPath,
+			[
+				"--input-type=module",
+				"--eval",
+				`import { productStateDir } from ${JSON.stringify(EXTENSION_API_MODULE)}; productStateDir();`,
+			],
+			{ env: { ...process.env, SYPI_CODING_AGENT_DIR: directory }, stdio: ["ignore", "ignore", "pipe"] },
+		);
+		let stderr = "";
+		child.stderr?.on("data", (chunk: Buffer) => {
+			stderr += chunk.toString();
+		});
+		child.once("error", reject);
+		child.once("exit", (code) => {
+			if (code === 0) resolve();
+			else reject(new Error(`product state child failed (${String(code)}): ${stderr}`));
+		});
+	});
+}
 
 const readSdkUsage: UsageSnapshotReader = async (options) => ({
 	providers: [
@@ -285,6 +311,21 @@ describe("extension api sdk", () => {
 		process.env["SYPI_CODING_AGENT_DIR"] = stateRoot;
 
 		expect(productStateDir()).toBe(stateRoot);
+		expect(statSync(stateRoot).mode & 0o777).toBe(0o700);
+		expect(readFileSync(sentinel, "utf8")).toBe("untouched");
+	});
+
+	it("allows concurrent product start without legacy-state input", async () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-concurrent-state-"));
+		roots.push(root);
+		const stateRoot = join(root, "state");
+		const legacyRoot = join(root, ".pi");
+		const sentinel = join(legacyRoot, "sentinel");
+		mkdirSync(legacyRoot);
+		writeFileSync(sentinel, "untouched");
+
+		await Promise.all([createProductRootInChild(stateRoot), createProductRootInChild(stateRoot)]);
+
 		expect(statSync(stateRoot).mode & 0o777).toBe(0o700);
 		expect(readFileSync(sentinel, "utf8")).toBe("untouched");
 	});
