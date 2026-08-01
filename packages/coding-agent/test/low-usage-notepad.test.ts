@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	formatLowUsageNotepad,
 	lowUsageNotepadPath,
+	recallLowUsageNotepad,
 	readLowUsageNotepadSettings,
 	readLowUsageNotepad,
 	shouldWriteLowUsageNotepad,
@@ -53,12 +54,37 @@ describe("low-usage notepad", () => {
 	});
 
 	it("keeps recall inside a deterministic append budget", () => {
-		const text = formatLowUsageNotepad(
-			{ currentGoal: "goal", openItems: ["one", "two"], keyPaths: ["a.ts"] },
-			24,
-		);
-		expect(text.length).toBe(24);
-		expect(text).toBe("[sypi notepad]\ngoal: go…");
+		const root = mkdtempSync(join(tmpdir(), "sypi-notepad-recall-"));
+		roots.push(root);
+		const path = lowUsageNotepadPath(root, "session-1");
+		writeLowUsageNotepad(path, { currentGoal: "goal", openItems: ["one", "two"], keyPaths: ["a.ts"] });
+
+		const recall = recallLowUsageNotepad(path, {
+			sessionId: "session-1",
+			appendBudgetTokens: 24,
+			timestamp: 1,
+		});
+
+		expect(recall).toMatchObject({
+			id: "notepad:session-1",
+			source: "notepad",
+			kind: "memory",
+			required: false,
+			worstCaseTokens: 24,
+			content: { role: "user", content: "[sypi notepad]\ngoal: go…", timestamp: 1 },
+		});
+		expect(recall?.content.content.length).toBe(recall?.worstCaseTokens);
+	});
+
+	it("skips recall when no append budget remains", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-notepad-no-budget-"));
+		roots.push(root);
+		const path = lowUsageNotepadPath(root, "session-1");
+		writeLowUsageNotepad(path, { currentGoal: "goal", openItems: [], keyPaths: [] });
+
+		expect(
+			recallLowUsageNotepad(path, { sessionId: "session-1", appendBudgetTokens: 0, timestamp: 1 }),
+		).toBeUndefined();
 	});
 
 	it("rejects unsafe session ids", () => {

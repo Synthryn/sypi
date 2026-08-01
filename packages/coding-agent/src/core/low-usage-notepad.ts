@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { ContextAppendCandidate } from "./context-append.ts";
 import { readAtomicStateObject, updateAtomicStateObject } from "./atomic-state.ts";
 import { readProfileBlock, type EffectiveProfileOptions } from "./profile.ts";
 
@@ -6,6 +7,7 @@ const NOTEPAD_FILE_SUFFIX = ".notepad.json";
 const DEFAULT_THRESHOLD = 0.1;
 const MAX_ITEM_CHARS = 240;
 const MAX_ITEMS = 12;
+const SESSION_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 
 export interface LowUsageNotepadSettings {
 	readonly enabled: boolean;
@@ -16,6 +18,12 @@ export interface LowUsageNotepad {
 	readonly currentGoal: string;
 	readonly openItems: readonly string[];
 	readonly keyPaths: readonly string[];
+}
+
+export interface LowUsageNotepadRecallOptions {
+	readonly sessionId: string;
+	readonly appendBudgetTokens: number;
+	readonly timestamp: number;
 }
 
 function bounded(value: string, limit: number): string {
@@ -60,7 +68,7 @@ export function shouldWriteLowUsageNotepad(
 }
 
 export function lowUsageNotepadPath(sessionDir: string, sessionId: string): string {
-	if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(sessionId)) {
+	if (!SESSION_ID_PATTERN.test(sessionId)) {
 		throw new Error("invalid session id for low-usage notepad");
 	}
 	return join(sessionDir, `${sessionId}${NOTEPAD_FILE_SUFFIX}`);
@@ -94,4 +102,29 @@ export function formatLowUsageNotepad(note: LowUsageNotepad, maxChars = 1_200): 
 		...(note.keyPaths.length > 0 ? ["paths:", ...note.keyPaths.map((path) => `- ${path}`)] : []),
 	];
 	return bounded(lines.join("\n"), Math.max(1, maxChars));
+}
+
+/** Read a persisted note as an optional, admission-controlled memory append. */
+export function recallLowUsageNotepad(
+	path: string,
+	options: LowUsageNotepadRecallOptions,
+): ContextAppendCandidate | undefined {
+	if (!SESSION_ID_PATTERN.test(options.sessionId)) {
+		throw new Error("invalid session id for low-usage notepad");
+	}
+	if (!Number.isSafeInteger(options.appendBudgetTokens) || options.appendBudgetTokens <= 0) return undefined;
+	const note = readLowUsageNotepad(path);
+	if (note === undefined || (note.currentGoal === "" && note.openItems.length === 0 && note.keyPaths.length === 0)) {
+		return undefined;
+	}
+	const content = formatLowUsageNotepad(note, options.appendBudgetTokens);
+	return {
+		id: `notepad:${options.sessionId}`,
+		source: "notepad",
+		kind: "memory",
+		content: { role: "user", content, timestamp: options.timestamp },
+		required: false,
+		value: 1,
+		worstCaseTokens: content.length,
+	};
 }
