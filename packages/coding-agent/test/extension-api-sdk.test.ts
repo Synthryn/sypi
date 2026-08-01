@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	EXTENSION_API_VERSION,
+	extensionStateDir,
 	isValidExtensionApiRange,
 	parseSypiPackageManifest,
 	projectStateDir,
@@ -139,6 +140,37 @@ describe("extension api sdk", () => {
 		expect(existsSync(directory)).toBe(true);
 		expect(() => projectStateDir("../tasks", cwd)).toThrow(/extension state domain/);
 	});
+
+	it("provides an isolated global state collection without consulting legacy state", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-global-state-"));
+		roots.push(root);
+		const stateRoot = join(root, "state");
+		const legacyRoot = join(root, ".pi");
+		const sentinel = join(legacyRoot, "sentinel");
+		mkdirSync(legacyRoot);
+		writeFileSync(sentinel, "untouched");
+		process.env["SYPI_CODING_AGENT_DIR"] = stateRoot;
+
+		const directory = extensionStateDir("telemetry");
+
+		expect(directory).toBe(join(stateRoot, "telemetry"));
+		expect(statSync(directory).mode & 0o777).toBe(0o700);
+		expect(readFileSync(sentinel, "utf8")).toBe("untouched");
+		expect(existsSync(join(root, ".sypi"))).toBe(false);
+	});
+
+	it.each(["", "../telemetry", "Telemetry", "telemetry/logs"])(
+		"refuses invalid global state domain %j before creating state",
+		(domain) => {
+			const root = mkdtempSync(join(tmpdir(), "sypi-extension-invalid-state-"));
+			roots.push(root);
+			const stateRoot = join(root, "state");
+			process.env["SYPI_CODING_AGENT_DIR"] = stateRoot;
+
+			expect(() => extensionStateDir(domain)).toThrow(/extension state domain/);
+			expect(existsSync(stateRoot)).toBe(false);
+		},
+	);
 
 	it("exposes board adapters and a storage-neutral usage snapshot", async () => {
 		expect(sdkBoardFactory).toBeTypeOf("function");

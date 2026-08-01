@@ -68,6 +68,15 @@ patch must not break an independently installed optional package.
 Host libraries are resolved from peer dependencies and aliased to the host
 install. An extension never bundles them.
 
+The stable SDK exposes two state-path capabilities. `extensionStateDir(domain)`
+lazily creates the extension's global collection at `<state>/<domain>/`;
+`projectStateDir(domain, cwd)` lazily creates its project collection at
+`<state>/<domain>/<project-key>/`. A domain starts with a lowercase letter and
+contains only lowercase letters, digits, or hyphens. Invalid domains are
+refused before any state directory is created. Both capabilities resolve only
+through `SYPI_CODING_AGENT_DIR` or `~/.sypi`; neither inspects, migrates, or
+falls back to `.pi` or repository-local state.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were

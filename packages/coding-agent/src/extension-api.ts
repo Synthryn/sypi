@@ -63,7 +63,7 @@ export function satisfiesExtensionApi(version: string, range: string): boolean {
 	return true;
 }
 
-export { projectStateDir, projectStateKey } from "./core/state-paths.ts";
+export { extensionStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export { parseSypiPackageManifest } from "./core/package-manifest.ts";
 export {
 	ProjectWriteAuthorizationError,
