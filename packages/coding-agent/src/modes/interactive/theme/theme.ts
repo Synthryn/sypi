@@ -33,7 +33,7 @@ type ColorValue = Static<typeof ColorValueSchema>;
 
 const ThemeJsonSchema = Type.Object({
 	$schema: Type.Optional(Type.String()),
-	name: Type.String(),
+	name: Type.String({ minLength: 1, pattern: "^[^/]+$" }),
 	vars: Type.Optional(Type.Record(Type.String(), ColorValueSchema)),
 	colors: Type.Object({
 		// Core UI (10 colors)
@@ -729,6 +729,19 @@ function parseThemeJson(label: string, json: unknown): ThemeJson {
 
 	const themeJson = json as ThemeJson;
 	assertThemeNameIsValid(themeJson.name);
+	// JSON Schema can distinguish a string from an index, but variable names are
+	// intentionally open-ended. Resolve every reference while reporting the
+	// source theme, so broken custom themes fail at load rather than later while
+	// rendering or exporting a session.
+	try {
+		resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
+		if (themeJson.export !== undefined) {
+			resolveThemeColors(themeJson.export, themeJson.vars);
+		}
+	} catch (error: unknown) {
+		const detail = error instanceof Error ? error.message : String(error);
+		throw new Error(`Invalid theme "${label}": ${detail}`);
+	}
 	return themeJson;
 }
 

@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type RgbColor, resetCapabilitiesCache, setCapabilities } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
@@ -108,6 +111,30 @@ describe("detectTerminalBackgroundTheme", () => {
 });
 
 describe("theme color mode", () => {
+	it("rejects malformed names and unresolved semantic references before rendering", () => {
+		const source = fileURLToPath(new URL("../src/modes/interactive/theme/dark.json", import.meta.url));
+		const root = mkdtempSync(join(tmpdir(), "sypi-theme-schema-"));
+		try {
+			const document = JSON.parse(readFileSync(source, "utf8")) as {
+				name: string;
+				colors: Record<string, string>;
+				export: Record<string, string>;
+			};
+			document.name = "";
+			const blankName = join(root, "blank.json");
+			writeFileSync(blankName, JSON.stringify(document));
+			expect(() => loadThemeFromPath(blankName)).toThrow('Invalid theme "' + blankName + '"');
+
+			document.name = "semantic-check";
+			document.export.pageBg = "missingPaletteToken";
+			const unresolved = join(root, "unresolved.json");
+			writeFileSync(unresolved, JSON.stringify(document));
+			expect(() => loadThemeFromPath(unresolved)).toThrow("Variable reference not found: missingPaletteToken");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it("uses terminal capabilities", () => {
 		setCapabilities({ images: null, trueColor: false, hyperlinks: false });
 		const ansi256Theme = getThemeByName("dark");
