@@ -707,29 +707,31 @@ describe("packed npm artifact", () => {
       expect(runtime.stdout).toContain("--packed-sdk-proof");
       expect(runtime.stdout).toContain("packed-sdk-0.1");
 
-      writeFileSync(
-        join(packageDir, "package.json"),
-        `${JSON.stringify({
-          name: "packed-sdk-optional",
-          private: true,
-          type: "module",
-          pi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
-        })}\n`,
-        "utf8",
-      );
-      const legacy = spawnSync(process.execPath, [artifact.cli, "--extension", entry, "--help"], {
-        cwd: projectDir,
-        encoding: "utf8",
-        timeout: 60_000,
-        env: {
-          ...process.env,
-          HOME: artifact.root,
-          SYPI_CODING_AGENT_DIR: state,
-          SYPI_OFFLINE: "1",
-        },
-      });
-      expect(legacy.status).not.toBe(0);
-      expect(legacy.stderr).toContain("invalid sypi.extensionApi declaration");
+      for (const legacyNamespace of ["pi", "piConfig", "sypiConfig"]) {
+        writeFileSync(
+          join(packageDir, "package.json"),
+          `${JSON.stringify({
+            name: "packed-sdk-optional",
+            private: true,
+            type: "module",
+            [legacyNamespace]: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+          })}\n`,
+          "utf8",
+        );
+        const legacy = spawnSync(process.execPath, [artifact.cli, "--extension", entry, "--help"], {
+          cwd: projectDir,
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            ...process.env,
+            HOME: artifact.root,
+            SYPI_CODING_AGENT_DIR: state,
+            SYPI_OFFLINE: "1",
+          },
+        });
+        expect(legacy.status, legacyNamespace).not.toBe(0);
+        expect(legacy.stderr, legacyNamespace).toContain("invalid sypi.extensionApi declaration");
+      }
     } finally {
       rmSync(artifact.root, { recursive: true, force: true });
     }
