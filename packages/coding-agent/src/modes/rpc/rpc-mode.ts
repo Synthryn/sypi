@@ -28,7 +28,7 @@ import {
 	writeRawStdout,
 } from "../../core/output-guard.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
-import { createUsageSnapshotReader } from "../../core/usage-snapshot.ts";
+import { createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
 import { type Theme, theme } from "../interactive/theme/theme.ts";
 import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
 import type {
@@ -237,7 +237,10 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 			return { route: "dialog", value: await options.dialog() };
 		},
 
-		readUsageSnapshot: createUsageSnapshotReader(),
+		readUsageSnapshot: createRuntimeUsageSnapshotReader({
+			agentDir: runtimeHost.services.agentDir,
+			modelRuntime: runtimeHost.services.modelRuntime,
+		}),
 
 		pasteToEditor(text: string): void {
 			// Paste handling not supported in RPC mode - falls back to setEditorText

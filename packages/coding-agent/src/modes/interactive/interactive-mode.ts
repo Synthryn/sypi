@@ -93,7 +93,7 @@ import type { SourceInfo } from "../../core/source-info.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core/trust-manager.ts";
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
-import { createUsageSnapshotReader } from "../../core/usage-snapshot.ts";
+import { createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
 import {
 	runBoard,
 	type OverlayFactory,
@@ -2170,7 +2170,10 @@ export class InteractiveMode {
 	}
 
 	private createExtensionUIContext(): ExtensionUIContext {
-		const readUsageSnapshot = createUsageSnapshotReader();
+		const readUsageSnapshot = createRuntimeUsageSnapshotReader({
+			agentDir: this.runtimeHost.services.agentDir,
+			modelRuntime: this.runtimeHost.services.modelRuntime,
+		});
 		const boardHost: OverlayHost = {
 			custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
 				this.showExtensionCustom<T>(factory, options),
