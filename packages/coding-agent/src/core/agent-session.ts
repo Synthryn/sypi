@@ -3968,7 +3968,7 @@ export class AgentSession {
 
   /**
    * Get text content of last assistant message.
-   * Useful for /copy command.
+   * Used by the focused message-copy action.
    * @returns Text content, or undefined if no assistant message exists
    */
   getLastAssistantText(): string | undefined {

@@ -16,6 +16,7 @@ interface CliCommandMetadata {
 
 interface SlashCommandMetadata {
 	name: string;
+	aliases?: readonly string[];
 	argumentHint?: string;
 }
 
@@ -71,7 +72,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	{
 		id: "models.select",
 		description: "Choose a model",
-		slash: { name: "model", argumentHint: "<provider/model>" },
+		slash: { name: "model", aliases: ["models"], argumentHint: "<provider/model>" },
 	},
 	{
 		id: "models.scope",
@@ -389,8 +390,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			dispatch: { kind: "delegate", handler: "server", prefix: ["stop"] },
 		},
 	},
-	{ id: "interactive.copy", description: "Copy last reply", slash: { name: "copy" } },
-	{ id: "interactive.hotkeys", description: "Show keyboard shortcuts", slash: { name: "hotkeys" } },
 	{ id: "interactive.trust", description: "Choose project trust", slash: { name: "trust" } },
 	{ id: "interactive.compact", description: "Shorten this chat", slash: { name: "compact" } },
 	{
@@ -398,7 +397,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		description: "Reload app additions",
 		slash: { name: "reload" },
 	},
-	{ id: "interactive.quit", description: `Quit ${APP_NAME}`, slash: { name: "quit" } },
+	{ id: "interactive.exit", description: `Exit ${APP_NAME}`, slash: { name: "exit", aliases: ["quit"] } },
 ] as const;
 
 export interface BuiltinCommandMetadata {
@@ -414,10 +413,8 @@ const BUILTIN_SLASH_ORDER = [
 	"scoped-models",
 	"export",
 	"import",
-	"copy",
 	"name",
 	"session",
-	"hotkeys",
 	"fork",
 	"clone",
 	"tree",
@@ -428,8 +425,41 @@ const BUILTIN_SLASH_ORDER = [
 	"compact",
 	"resume",
 	"reload",
-	"quit",
+	"exit",
 ] as const;
+
+export interface BuiltinCommandAlias {
+	name: string;
+	canonicalName: string;
+}
+
+export function getBuiltinSlashCommandAliases(): readonly BuiltinCommandAlias[] {
+	const canonicalNames = new Set<string>();
+	for (const command of COMMAND_MANIFEST) {
+		if (command.slash === undefined) continue;
+		if (canonicalNames.has(command.slash.name)) {
+			throw new Error(`Duplicate built-in slash command: /${command.slash.name}`);
+		}
+		canonicalNames.add(command.slash.name);
+	}
+
+	const aliasNames = new Set<string>();
+	const aliases: BuiltinCommandAlias[] = [];
+	for (const command of COMMAND_MANIFEST) {
+		if (command.slash === undefined) continue;
+		for (const alias of command.slash.aliases ?? []) {
+			if (canonicalNames.has(alias)) {
+				throw new Error(`Built-in slash alias /${alias} conflicts with a canonical command`);
+			}
+			if (aliasNames.has(alias)) {
+				throw new Error(`Duplicate built-in slash alias: /${alias}`);
+			}
+			aliasNames.add(alias);
+			aliases.push({ name: alias, canonicalName: command.slash.name });
+		}
+	}
+	return aliases;
+}
 
 export function getBuiltinSlashCommands(): readonly BuiltinCommandMetadata[] {
 	const commands = COMMAND_MANIFEST.flatMap((command) => {

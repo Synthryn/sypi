@@ -51,6 +51,12 @@ describe("commands registry", () => {
     expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(20);
   });
 
+  it("discovers hidden built-in aliases without another palette command", () => {
+    expect(found.commands.get("exit")).toBe("builtin");
+    expect(found.commands.get("quit")).toBe("builtin");
+    expect(found.commands.get("models")).toBe("builtin");
+  });
+
   it("every entry carries a reason, and every command a full set of verdicts", () => {
     for (const entry of registry.commands) {
       expect(entry.why.length, entry.name).toBeGreaterThan(20);

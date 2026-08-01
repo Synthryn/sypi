@@ -2,8 +2,7 @@
  * sypi-sessions — session-lifecycle commands + auto-naming.
  *
  * `/history` boards this project's prior session files (most-recent first)
- * and resumes the chosen one via Pi's native session switch. `/exit` aliases
- * the built-in `/quit`. Auto-naming replaces Pi's unhideable native `/name`:
+ * and resumes the chosen one via the native session switch. Auto-naming replaces the native `/name`:
  * after the first turn of a new, unnamed session, a fire-and-forget
  * completion on the cheapest reachable model derives a short title, at most
  * once per session and never over a user-set name. Past sessions are read
@@ -263,21 +262,6 @@ export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<Sessions
   });
 }
 
-/**
- * Register `/exit` — an exact alias for the built-in `/quit`. `ctx.shutdown()`
- * is Pi's supported "gracefully shutdown and exit" action (available in every
- * context) and drives the identical teardown path as `/quit`.
- */
-export function registerExitCommand(pi: ExtensionAPI): void {
-  pi.registerCommand("exit", {
-    description: "Exit pi (alias for /quit)",
-    handler: (_args, ctx): Promise<void> => {
-      ctx.shutdown();
-      return Promise.resolve();
-    },
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Auto session naming — after the first turn, name a new unnamed session with a
 // cheap out-of-band completion. Replaces Pi's unhideable native /name workflow.
@@ -454,6 +438,5 @@ export function registerAutoName(pi: ExtensionAPI, deps: Partial<AutoNameDeps> =
 
 export default function (pi: ExtensionAPI): void {
   registerSessionsCommand(pi);
-  registerExitCommand(pi);
   registerAutoName(pi);
 }

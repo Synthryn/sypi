@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	COMMAND_MANIFEST,
 	formatCommandHelp,
+	getBuiltinSlashCommandAliases,
 	getBuiltinSlashCommands,
 	resolveCommandInvocation,
 } from "../src/core/command-manifest.ts";
@@ -345,10 +346,8 @@ describe("command manifest", () => {
 			"scoped-models",
 			"export",
 			"import",
-			"copy",
 			"name",
 			"session",
-			"hotkeys",
 			"fork",
 			"clone",
 			"tree",
@@ -359,8 +358,22 @@ describe("command manifest", () => {
 			"compact",
 			"resume",
 			"reload",
-			"quit",
+			"exit",
 		]);
+	});
+
+	it("keeps compatibility aliases hidden and collision-free", () => {
+		const commands = getBuiltinSlashCommands().map((command) => command.name);
+		const aliases = getBuiltinSlashCommandAliases();
+		expect(aliases).toEqual([
+			{ name: "models", canonicalName: "model" },
+			{ name: "quit", canonicalName: "exit" },
+		]);
+		expect(new Set(aliases.map((alias) => alias.name)).size).toBe(aliases.length);
+		for (const alias of aliases) {
+			expect(commands).not.toContain(alias.name);
+			expect(commands).toContain(alias.canonicalName);
+		}
 	});
 
 	it("keeps picker and help descriptions short, plain, and distinct", () => {

@@ -37,6 +37,8 @@ const TOOL_NAME_WINDOW = 400;
 
 /** `slash: { name: "x", ... }` rows in the host's command manifest. */
 const BUILTIN_NAME = /slash:\s*\{\s*name:\s*"([a-z][\w-]*)"/gu;
+const BUILTIN_ALIASES = /aliases:\s*\[([^\]]*)\]/gu;
+const BUILTIN_ALIAS_NAME = /"([a-z][\w-]*)"/gu;
 const CORE_TOOL_NAME = /_baseToolDefinitions\.set\(\s*"([a-z_][\w-]*)"/gu;
 
 export type CommandKind = "command" | "alias" | "scheduled" | "rejected";
@@ -241,6 +243,11 @@ export function discover(root: string): Discovered {
     throw new RegistryError(`commands: cannot read the built-in table at ${BUILTINS}`);
   }
   for (const match of builtins.matchAll(BUILTIN_NAME)) commands.set(match[1] ?? "", "builtin");
+  for (const match of builtins.matchAll(BUILTIN_ALIASES)) {
+    for (const alias of (match[1] ?? "").matchAll(BUILTIN_ALIAS_NAME)) {
+      commands.set(alias[1] ?? "", "builtin");
+    }
+  }
 
   let coreTools = "";
   try {

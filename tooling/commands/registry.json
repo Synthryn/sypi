@@ -1,12 +1,17 @@
 {
   "budget": {
-    "max": 44,
+    "max": 42,
     "maxUnused": 2,
     "raises": [
       {
         "date": "2026-07-29",
         "max": 44,
         "reason": "Opening balance. Every command registered on the day the bar was written, verdicts recorded retroactively. Not a target - a ceiling that already binds."
+      },
+      {
+        "date": "2026-08-01",
+        "max": 42,
+        "reason": "Removed standalone clipboard and shortcut-list commands after native actions and focused hints became their owned surfaces."
       }
     ]
   },
@@ -34,6 +39,13 @@
         "b4": true
       },
       "why": "Which model answers is the single most consequential choice a user makes, and it opens a picker."
+    },
+    {
+      "name": "models",
+      "kind": "alias",
+      "aliasOf": "model",
+      "surface": "builtin",
+      "why": "A quiet migration spelling shared by another coding harness; it reaches the same picker without another palette row."
     },
     {
       "name": "scoped-models",
@@ -75,7 +87,7 @@
     },
     {
       "name": "copy",
-      "kind": "command",
+      "kind": "rejected",
       "surface": "builtin",
       "bar": {
         "b1": true,
@@ -83,7 +95,8 @@
         "b3": true,
         "b4": true
       },
-      "why": "Clipboard is a human destination by definition, and the receipt is the paste."
+      "why": "Terminal selection and the focused message-copy action already own clipboard behavior; a slash command duplicates both.",
+      "instead": "native terminal selection or the focused message-copy key"
     },
     {
       "name": "name",
@@ -111,7 +124,7 @@
     },
     {
       "name": "hotkeys",
-      "kind": "command",
+      "kind": "rejected",
       "surface": "builtin",
       "bar": {
         "b1": true,
@@ -119,7 +132,8 @@
         "b3": true,
         "b4": true
       },
-      "why": "The discoverability surface for every key; a user who cannot find it has no other route."
+      "why": "Controls expose relevant keys where they are usable, so a global shortcut transcript makes discovery harder rather than easier.",
+      "instead": "focus-local legends and inline key hints"
     },
     {
       "name": "fork",
@@ -245,15 +259,10 @@
     },
     {
       "name": "quit",
-      "kind": "command",
+      "kind": "alias",
+      "aliasOf": "exit",
       "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Leaving is a person's decision and must always have a name."
+      "why": "Existing muscle memory still exits through the canonical handler without adding a second palette candidate."
     },
     {
       "name": "agents",
@@ -501,10 +510,15 @@
     },
     {
       "name": "exit",
-      "kind": "alias",
-      "aliasOf": "quit",
-      "surface": "extensions/sypi-sessions",
-      "why": "Every shell a user has ever typed into accepts both words; refusing one to save a palette row is a bad trade."
+      "kind": "command",
+      "surface": "builtin",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Leaving is a person's decision and exit is the canonical action named by the application keybinding."
     },
     {
       "name": "usage",

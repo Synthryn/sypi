@@ -4,11 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Api, AssistantMessage, Model } from "@synthryn/sypi-ai/compat";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-} from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { writeProfile } from "../../core/profile.ts";
 import type { Harness } from "../../test/harness.ts";
 import { createHarness } from "../../test/harness.ts";
@@ -22,7 +18,6 @@ import extension, {
   listSessions,
   pickCheapModel,
   registerAutoName,
-  registerExitCommand,
   registerSessionsCommand,
   sanitizeSessionName,
   summarizeSessionFile,
@@ -267,59 +262,13 @@ describe("sypi-sessions", () => {
   });
 });
 
-describe("sypi-sessions /exit", () => {
-  it("registers exit + history via the default export; /help is gone", async () => {
+describe("sypi-sessions command registration", () => {
+  it("registers history via the default export; core owns exit and /help is gone", async () => {
     const h = createHarness();
     await h.load(extension);
-    expect(h.commands.has("exit")).toBe(true);
+    expect(h.commands.has("exit")).toBe(false);
     expect(h.commands.has("history")).toBe(true);
     expect(h.commands.has("help")).toBe(false);
-  });
-
-  it("does not clash with any Pi built-in command name", () => {
-    // Built-in names per dist/core/slash-commands.js — /exit is absent.
-    const builtins = new Set([
-      "settings",
-      "model",
-      "scoped-models",
-      "export",
-      "import",
-      "share",
-      "copy",
-      "name",
-      "session",
-      "changelog",
-      "hotkeys",
-      "fork",
-      "clone",
-      "tree",
-      "trust",
-      "login",
-      "logout",
-      "new",
-      "compact",
-      "resume",
-      "reload",
-      "quit",
-    ]);
-    expect(builtins.has("exit")).toBe(false);
-  });
-
-  it("triggers the graceful quit path via ctx.shutdown()", async () => {
-    const h = createHarness();
-    registerExitCommand(h.pi);
-    const command = h.commands.get("exit");
-    if (command === undefined) throw new Error("exit not registered");
-
-    let shutdowns = 0;
-    const spyCtx = {
-      shutdown: (): void => {
-        shutdowns++;
-      },
-    } as unknown as ExtensionCommandContext;
-    await command.handler("", spyCtx);
-
-    expect(shutdowns).toBe(1);
   });
 });
 

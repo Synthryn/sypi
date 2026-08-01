@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { findUnknownSlashCommand } from "../src/core/slash-commands.ts";
+import { findUnknownSlashCommand, resolveBuiltinSlashCommandAlias } from "../src/core/slash-commands.ts";
 import { createHarness } from "./test-harness.ts";
 
 describe("findUnknownSlashCommand", () => {
 	it("allows builtins and registered commands", () => {
 		expect(findUnknownSlashCommand("/model", [])).toBeUndefined();
+		expect(findUnknownSlashCommand("/models", [])).toBeUndefined();
+		expect(findUnknownSlashCommand("/quit", [])).toBeUndefined();
 		expect(findUnknownSlashCommand("/debug", [])).toBeUndefined();
 		expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
+	});
+
+	it("routes hidden aliases to canonical names without changing arguments", () => {
+		expect(resolveBuiltinSlashCommandAlias("/models anthropic/sonnet")).toBe("/model anthropic/sonnet");
+		expect(resolveBuiltinSlashCommandAlias("/quit")).toBe("/exit");
+		expect(resolveBuiltinSlashCommandAlias("/model anthropic/sonnet")).toBe("/model anthropic/sonnet");
+		expect(resolveBuiltinSlashCommandAlias("plain text")).toBe("plain text");
 	});
 
 	it("allows skill invocations and non-command text", () => {
@@ -16,6 +25,8 @@ describe("findUnknownSlashCommand", () => {
 	});
 
 	it("blocks unknown commands with an honest nearest match", () => {
+		expect(findUnknownSlashCommand("/copy", [])).toBeDefined();
+		expect(findUnknownSlashCommand("/hotkeys", [])).toBeDefined();
 		expect(findUnknownSlashCommand("/comapct", [])).toEqual({ name: "comapct", suggestion: "compact" });
 		expect(findUnknownSlashCommand("/zzzzzzzz", [])).toEqual({ name: "zzzzzzzz" });
 	});
