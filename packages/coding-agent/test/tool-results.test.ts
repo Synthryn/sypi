@@ -22,6 +22,7 @@ import {
 	condenseWebToolResult,
 	condenseMysqlToolResult,
 	condenseSwaggerToolResult,
+	createToolResultVirtualReadResolver,
 	createToolResultSessionLedger,
 	DEFAULT_TOOL_RESULT_LIMITS,
 	estimateToolResultTokens,
@@ -46,6 +47,30 @@ function tempRoot(): string {
 }
 
 describe("tool-result profile limits", () => {
+	it("authorizes virtual tool-result reads only from a trusted profile", () => {
+		const root = tempRoot();
+		const agentDir = join(root, "state");
+		const cwd = join(root, "project");
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ toolresult: { virtualRead: true } }));
+		const store = new ToolResultStateStore(agentDir);
+		const path = store.write("retained output");
+		if (path === undefined) throw new Error("spill fixture unavailable");
+		const id = path.slice(path.lastIndexOf("/") + 1, -4);
+
+		expect(createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: false })).toBeUndefined();
+		const resolver = createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: true });
+		if (resolver === undefined) throw new Error("trusted resolver unavailable");
+		expect(resolver({ path: `sypi://toolresult/${id}`, offset: undefined, limit: undefined })).toEqual({
+			kind: "text",
+			text: "retained output",
+		});
+		expect(resolver({ path: "sypi://toolresult/not-valid", offset: undefined, limit: undefined })).toEqual({
+			kind: "schema-correction",
+			message: "use sypi://toolresult/<12-hex-id>",
+		});
+	});
+
 	it("accepts safe overrides and rejects invalid values", () => {
 		const root = tempRoot();
 		const agentDir = join(root, "state");

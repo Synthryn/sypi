@@ -3,6 +3,7 @@ import {
 	chmodSync,
 	lstatSync,
 	mkdirSync,
+	readFileSync,
 	readdirSync,
 	realpathSync,
 	renameSync,
@@ -585,6 +586,34 @@ export class ToolResultStateStore {
 			return undefined;
 		}
 	}
+}
+
+const TOOL_RESULT_VIRTUAL_PREFIX = "sypi://toolresult/";
+const TOOL_RESULT_VIRTUAL_ID = /^[a-f0-9]{12}$/;
+
+/** Private read-route provider for retained tool-result spill files. */
+export function createToolResultVirtualReadResolver(options: EffectiveProfileOptions):
+	| ((request: { readonly path: string; readonly offset: number | undefined; readonly limit: number | undefined }) =>
+			| { readonly kind: "text"; readonly text: string }
+			| { readonly kind: "schema-correction"; readonly message: string }
+			| undefined)
+	| undefined {
+	if (!options.projectTrusted || readProfileBlock(options, "toolresult")?.["virtualRead"] !== true) {
+		return undefined;
+	}
+	const store = new ToolResultStateStore(options.agentDir);
+	return (request) => {
+		if (!request.path.startsWith("sypi://toolresult")) return undefined;
+		const id = request.path.slice(TOOL_RESULT_VIRTUAL_PREFIX.length);
+		if (!TOOL_RESULT_VIRTUAL_ID.test(id)) {
+			return { kind: "schema-correction", message: "use sypi://toolresult/<12-hex-id>" };
+		}
+		try {
+			return { kind: "text", text: readFileSync(join(store.directory, `${id}.txt`), "utf8") };
+		} catch {
+			return { kind: "schema-correction", message: "tool-result capture is unavailable" };
+		}
+	};
 }
 
 export interface ToolResultLedgerEntry {

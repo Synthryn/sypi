@@ -113,6 +113,7 @@ import type { CheapQueryHost, ProviderAuthHost } from "./extensions/types.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import { ToolResultRedactor } from "./tool-result-redaction.ts";
+import { createToolResultVirtualReadResolver } from "./tool-results.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
@@ -3124,6 +3125,11 @@ export class AgentSession {
     const autoResizeImages = this.settingsManager.getImageAutoResize();
     const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
     const shellPath = this.settingsManager.getShellPath();
+    const profileOptions = {
+      cwd: this._cwd,
+      agentDir: this._agentDir,
+      projectTrusted: this.settingsManager.isProjectTrusted(),
+    };
     const baseToolDefinitions = this._baseToolsOverride
       ? Object.fromEntries(
           Object.entries(this._baseToolsOverride).map(([name, tool]) => [
@@ -3132,15 +3138,14 @@ export class AgentSession {
           ]),
         )
       : createAllToolDefinitions(this._cwd, {
-          read: { autoResizeImages },
+          read: {
+            autoResizeImages,
+            virtualResolver: createToolResultVirtualReadResolver(profileOptions),
+          },
           bash: {
             commandPrefix: shellCommandPrefix,
             shellPath,
-            timeoutPolicy: readBashTimeoutProfile({
-              cwd: this._cwd,
-              agentDir: this._agentDir,
-              projectTrusted: this.settingsManager.isProjectTrusted(),
-            }),
+            timeoutPolicy: readBashTimeoutProfile(profileOptions),
           },
           edit: { projectWrite: { authority: this._projectWriteAuthority } },
         });
