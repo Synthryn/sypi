@@ -97,6 +97,11 @@ import {
 	seedCompactionRules,
 	shouldCompact,
 } from "./compaction/index.ts";
+import {
+	COMPACTION_SEGMENTS_TYPE,
+	compactionSessionId,
+	writeCompactionSegments,
+} from "./compaction-segments.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import { exportSessionToHtml, type ToolHtmlRenderer } from "./export-html/index.ts";
 import { createToolHtmlRenderer } from "./export-html/tool-renderer.ts";
@@ -2423,6 +2428,7 @@ export class AgentSession {
       const sessionContext = this.sessionManager.buildSessionContext();
       this.agent.state.messages = sessionContext.messages;
       const estimatedTokensAfter = estimateMessagesTokens(sessionContext.messages);
+		await this._appendCompactionSegments(preparation, this._compactionAbortController.signal);
 
       // Get the saved compaction entry for the extension event
       const savedCompactionEntry = newEntries.find(
@@ -2750,6 +2756,7 @@ export class AgentSession {
       const sessionContext = this.sessionManager.buildSessionContext();
       this.agent.state.messages = sessionContext.messages;
       const estimatedTokensAfter = estimateMessagesTokens(sessionContext.messages);
+		await this._appendCompactionSegments(preparation, this._autoCompactionAbortController.signal);
 
       // Get the saved compaction entry for the extension event
       const savedCompactionEntry = newEntries.find(
@@ -2808,6 +2815,34 @@ export class AgentSession {
       this._autoCompactionAbortController = undefined;
     }
   }
+
+	/** Persist opt-in recovery segments only after compaction crosses its boundary. */
+	private async _appendCompactionSegments(
+		preparation: { readonly messagesToSummarize: readonly { readonly role?: unknown; readonly content?: unknown }[] },
+		signal: AbortSignal,
+	): Promise<void> {
+		if (signal.aborted) return;
+		const profile = readProfileBlock(
+			{ cwd: this._cwd, agentDir: this._agentDir, projectTrusted: this.settingsManager.isProjectTrusted() },
+			"compaction",
+		);
+		if (profile?.["segments"] !== true) return;
+		const result = writeCompactionSegments(
+			this._agentDir,
+			compactionSessionId(this.sessionManager.getSessionFile()),
+			preparation.messagesToSummarize.map((message) => ({
+				role: typeof message.role === "string" ? message.role : "message",
+				content: message.content,
+			})),
+		);
+		if (signal.aborted || result.pointerText === "") return;
+		await this.sendCustomMessage({
+			customType: COMPACTION_SEGMENTS_TYPE,
+			content: result.pointerText,
+			display: false,
+			details: undefined,
+		});
+	}
 
   /** Switch to the smallest authenticated model with a strictly larger context window. */
   private async _promoteForCompaction(reason: "overflow" | "threshold"): Promise<boolean> {

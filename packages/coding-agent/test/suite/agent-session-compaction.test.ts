@@ -4,9 +4,12 @@ import {
 	fauxAssistantMessage,
 	type Model,
 } from "@synthryn/sypi-ai";
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { estimateTokens } from "../../src/core/compaction/index.ts";
-import { createHarness, type Harness } from "./harness.ts";
+import { readProfileBlock } from "../../src/core/profile.ts";
+import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
 type SessionWithCompactionInternals = {
 	_checkCompaction: (assistantMessage: AssistantMessage, skipAbortedCheck?: boolean) => Promise<boolean>;
@@ -202,6 +205,35 @@ describe("AgentSession compaction characterization", () => {
 
 		expect(result.summary).toContain("summary from custom stream");
 		expect(getStreamCallCount()).toBe(1);
+	});
+
+	it("keeps opt-in recovery segments after core compaction without extensions", async () => {
+		const harness = await createHarness({
+			extensionFactories: [],
+			settings: { compaction: { keepRecentTokens: 1 } },
+		});
+		harnesses.push(harness);
+		mkdirSync(join(harness.tempDir, "profiles"), { recursive: true });
+		writeFileSync(
+			join(harness.tempDir, "profiles", "personal.json"),
+			JSON.stringify({ compaction: { segments: true } }),
+		);
+		expect(readProfileBlock({ cwd: harness.tempDir, agentDir: harness.tempDir, projectTrusted: false }, "compaction"))
+			.toEqual({ segments: true });
+		useSummaryStreamFn(harness, "summary with core recovery segments");
+		await harness.session.prompt("first recoverable turn");
+		await harness.session.prompt("second recoverable turn");
+
+		await harness.session.compact();
+
+		const pointer = harness.session.messages.find(
+			(message) => message.role === "custom" && message.customType === "sypi.compaction.segments",
+		);
+		expect(pointer).toBeDefined();
+		const segmentPath = join(harness.tempDir, "compaction", "segments", "session", "segment-000.md");
+		expect(existsSync(segmentPath)).toBe(true);
+		expect(readFileSync(segmentPath, "utf8")).toContain("first recoverable turn");
+		expect(getMessageText(pointer)).toContain(segmentPath);
 	});
 
 	it("manually compacts with provider-resolved bearer auth", async () => {

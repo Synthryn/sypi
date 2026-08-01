@@ -1,25 +1,14 @@
 /**
  * The context-management pieces the host does not carry: a model-facing
- * self-compaction tool and segment recovery files that keep the raw transcript
- * re-readable after a summary replaces it (`segments.ts`). Package core owns
- * nudge and pruning policy in every session, with or without this extension.
+ * self-compaction tool. Package core owns segment recovery, nudge, and pruning
+ * policy in every session, with or without this extension.
  *
  * Deciding *when* to compact is the host's; this extension only seeds and
  * diagnoses the per-model rule file the host reads.
  */
 import { type ExtensionAPI, type ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-import { resolveProfile } from "../../core/profile.ts";
 import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
-import {
-  formatPointers,
-  type SegmentMessage,
-  sessionIdFromFile,
-  writeSegments,
-} from "./segments.ts";
-
-/** The session-entry customType of the post-compaction segment pointer block. */
-export const SEGMENTS_TYPE = "sypi.compaction.segments";
 
 const COMPACT_TOOL_PARAMS = Type.Object({
   op: Type.Union([Type.Literal("now"), Type.Literal("request_condensation")], {
@@ -40,9 +29,6 @@ export function summarizeFromHere(
 }
 
 export default function (pi: ExtensionAPI): void {
-  /** Segment paths written for the compaction currently in flight. */
-  let pendingSegments: string[] = [];
-
   pi.registerTool({
     ...toolCardRenderers("compact", genericToolCard()),
     name: "compact",
@@ -59,35 +45,5 @@ export default function (pi: ExtensionAPI): void {
         params.op === "request_condensation" ? "condensation requested" : "compaction started";
       return { content: [{ type: "text", text }], details: undefined };
     },
-  });
-
-  // Segments mode persists the transcript the summary is about to replace, for
-  // every compaction the host runs — manual, threshold, and overflow alike.
-  pi.on("session_before_compact", (event, ctx) => {
-    const segmentsEnabled =
-      resolveProfile(ctx.cwd, ctx.isProjectTrusted())?.compaction?.segments ?? false;
-    if (!segmentsEnabled) return undefined;
-    const messages: SegmentMessage[] = event.preparation.messagesToSummarize.map((message) => ({
-      role: typeof message.role === "string" ? message.role : "message",
-      content: (message as { content?: unknown }).content,
-    }));
-    const session = sessionIdFromFile(ctx.sessionManager.getSessionFile() ?? "");
-    pendingSegments = writeSegments(session, messages).paths;
-    return undefined;
-  });
-
-  // The pointer block is sent AFTER the summary lands rather than folded into
-  // the summarize instructions: a message on the far side of the compaction
-  // boundary survives verbatim, where instructions only ask the summarizer to
-  // copy paths it has no reason to keep exact.
-  pi.on("session_compact", () => {
-    if (pendingSegments.length === 0) return;
-    pi.sendMessage({
-      customType: SEGMENTS_TYPE,
-      content: formatPointers(pendingSegments),
-      display: false,
-      details: undefined,
-    });
-    pendingSegments = [];
   });
 }

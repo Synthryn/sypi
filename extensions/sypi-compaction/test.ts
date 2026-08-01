@@ -1,16 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { sypiHome } from "../../core/paths.ts";
-import { writeProfile } from "../../core/profile.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { SEGMENTS_TYPE } from "./index.ts";
-import {
-  formatPointers,
-  renderSegment,
-  segmentsDir,
-  sessionIdFromFile,
-  writeSegments,
-} from "./segments.ts";
+import { createHarness } from "../../test/harness.ts";
+import extension from "./index.ts";
 import { isPrunedMarker, isProtectedTool, pruneToolOutput } from "./prune.ts";
 
 /** A minimal message shape for the pruning unit tests (role + content + tool). */
@@ -32,9 +22,6 @@ const toolMsg = (toolName: string, text: string): TestMsg => ({
 /** Text of the i-th message's first block (undefined-safe under strict indexing). */
 const blockAt = (messages: readonly TestMsg[], i: number): string =>
   messages[i]?.content?.[0]?.text ?? "";
-
-const countOf = (h: Harness, customType: string): number =>
-  h.sentMessages.filter((m) => (m as { customType?: string }).customType === customType).length;
 
 describe("sypi-compaction", () => {
   let h: Harness;
@@ -59,91 +46,6 @@ describe("sypi-compaction", () => {
     it("treats request_condensation as the same summarize-from-here", async () => {
       await h.callTool("compact", { op: "request_condensation" });
       expect(h.compactCalls.length).toBe(1);
-    });
-  });
-
-  describe("segments recovery mode", () => {
-    it("renders a segment and formats non-empty pointers", () => {
-      const md = renderSegment(0, [
-        { role: "user", content: "how do I deploy" },
-        { role: "assistant", content: [{ type: "text", text: "run make ship" }] },
-      ]);
-      expect(md).toContain("# Segment 0");
-      expect(md).toContain("## user");
-      expect(md).toContain("run make ship");
-      expect(formatPointers([])).toBe("");
-      expect(formatPointers(["/a/segment-000.md"])).toContain("/a/segment-000.md");
-    });
-
-    it("derives a safe session id from the session file", () => {
-      expect(sessionIdFromFile("/tmp/x/session.jsonl")).toBe("session");
-      expect(sessionIdFromFile("/tmp/x/abc123.jsonl")).toBe("abc123");
-      expect(sessionIdFromFile("")).toBe("session");
-    });
-
-    it("writes segment files under GLOBAL sypi state, not the cwd", () => {
-      const messages = Array.from({ length: 25 }, (_v, i) => ({
-        role: i % 2 === 0 ? "user" : "assistant",
-        content: `message ${i}`,
-      }));
-      const { paths, pointerText } = writeSegments("sess-a", messages, 20);
-      // 25 messages / 20 per segment → 2 files.
-      expect(paths).toHaveLength(2);
-      const dir = segmentsDir("sess-a");
-      for (const path of paths) {
-        expect(path.startsWith(sypiHome())).toBe(true);
-        expect(path.startsWith(dir)).toBe(true);
-        expect(existsSync(path)).toBe(true);
-      }
-      expect(pointerText).toContain(paths[0] ?? "");
-    });
-
-    it("writes nothing and sends no pointers when the mode is off", async () => {
-      await h.emit("session_before_compact", {
-        type: "session_before_compact",
-        preparation: { messagesToSummarize: [{ role: "user", content: "hello" }] },
-        branchEntries: [],
-        reason: "threshold",
-        willRetry: false,
-        signal: new AbortController().signal,
-      });
-      await h.emit("session_compact", { type: "session_compact" });
-      expect(countOf(h, SEGMENTS_TYPE)).toBe(0);
-    });
-
-    it("persists the discarded transcript and points at it after the summary lands", async () => {
-      // A cwd distinct from the agent home so "under global state, not the repo"
-      // is a real assertion (harness home == default cwd otherwise).
-      const custom = createHarness({ cwd: "/repo/app" });
-      writeProfile({ name: "personal", compaction: { segments: true } });
-      await custom.load(extension);
-      await custom.emit("session_before_compact", {
-        type: "session_before_compact",
-        preparation: {
-          messagesToSummarize: [
-            { role: "user", content: "set up the deploy pipeline" },
-            { role: "assistant", content: [{ type: "text", text: "using make ship" }] },
-          ],
-        },
-        branchEntries: [],
-        reason: "threshold",
-        willRetry: false,
-        signal: new AbortController().signal,
-      });
-      expect(countOf(custom, SEGMENTS_TYPE)).toBe(0); // nothing before the boundary
-      await custom.emit("session_compact", { type: "session_compact" });
-
-      const pointer = custom.sentMessages.find(
-        (m) => (m as { customType?: string }).customType === SEGMENTS_TYPE,
-      ) as { content?: string } | undefined;
-      const text = pointer?.content ?? "";
-      expect(text).toContain("segment");
-      const match = /(\S*segment-000\.md)/.exec(text);
-      expect(match).not.toBeNull();
-      const segPath = match?.[1] ?? "";
-      expect(segPath.startsWith(sypiHome())).toBe(true);
-      expect(segPath.startsWith(custom.cwd)).toBe(false);
-      expect(readFileSync(segPath, "utf8")).toContain("make ship");
     });
   });
 
@@ -241,6 +143,5 @@ describe("sypi-compaction", () => {
       expect(second.changed).toBe(false);
       expect(blockAt(second.messages, 1)).toContain("pruned to save context");
     });
-
   });
 });
