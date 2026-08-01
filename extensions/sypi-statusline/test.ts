@@ -1214,7 +1214,7 @@ function makeWorld(options?: {
         boards.push(factory(fakeTui, fakeTheme, undefined, () => {}));
         return Promise.resolve(resolved);
       },
-      runBoard: async (options: {
+	  runBoard: async (boardOptions: {
         factory: (
           tui: unknown,
           theme: unknown,
@@ -1222,7 +1222,7 @@ function makeWorld(options?: {
           done: (value: undefined) => void,
         ) => { render: (width: number) => string[]; handleInput?: (data: string) => void };
       }): Promise<{ route: "overlay"; value: undefined }> => {
-        boards.push(options.factory(fakeTui, fakeTheme, undefined, () => {}));
+	    boards.push(boardOptions.factory(fakeTui, fakeTheme, undefined, () => {}));
         return { route: "overlay", value: undefined };
       },
     },

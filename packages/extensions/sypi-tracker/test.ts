@@ -37,8 +37,10 @@ function setupTracker(registration: unknown, exec?: TrackerSetupOptions["exec"])
 describe("sypi-tracker", () => {
   it("registers only honest read operations from registration scoped settings", async () => {
     setupTracker({ readOnly: true });
+    const definition = harness.tools.get("tracker");
+    if (!definition) throw new Error("tracker tool was not registered");
     const op = (
-      harness.tools.get("tracker")?.parameters as {
+      definition.parameters as {
         properties: { op: { anyOf: Array<{ const: string }> } };
       }
     ).properties.op;
