@@ -57,6 +57,7 @@ import { runSessionDigest } from "./digest.ts";
 import { EffortPreferences } from "./effort.ts";
 import {
   readBashTimeoutProfile,
+  readBashOutputMinimizerEnabled,
   readInputFillerEnabled,
   readOutputCleanerEnabled,
   readProfileBlock,
@@ -3382,6 +3383,14 @@ export class AgentSession {
     const resolvedCommand = prefix ? `${prefix}\n${command}` : command;
 
     try {
+      const minimizeOutput = readBashOutputMinimizerEnabled({
+        cwd: this._cwd,
+        agentDir: getAgentDir(),
+        projectTrusted: this.settingsManager.isProjectTrusted(),
+      });
+      const rawOutputDirectory = this.sessionManager.isPersisted()
+        ? this.sessionManager.getSessionDir()
+        : undefined;
       const result = await executeBashWithOperations(
         resolvedCommand,
         this.sessionManager.getCwd(),
@@ -3392,6 +3401,8 @@ export class AgentSession {
             this._emit({ type: "bash_execution_update", id: options?.id, delta });
           },
           signal: abortController.signal,
+          ...(minimizeOutput ? { minimizeOutput: true } : {}),
+          ...(rawOutputDirectory !== undefined ? { rawOutputDirectory } : {}),
         },
       );
 

@@ -8,6 +8,7 @@ import {
 	extensionGateName,
 	readExtensionGate,
 	readBashTimeoutProfile,
+	readBashOutputMinimizerEnabled,
 	readInputFillerEnabled,
 	readOutputCleanerEnabled,
 	readProfileBlock,
@@ -317,6 +318,18 @@ describe("output cleaning profile", () => {
 		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ outclean: { prose: false } }));
 		expect(readOutputCleanerEnabled(options())).toBe(true);
 		expect(readOutputCleanerEnabled(options(true))).toBe(false);
+	});
+});
+
+describe("bash-output minimization profile", () => {
+	it("defaults disabled and ignores untrusted project overrides", () => {
+		expect(readBashOutputMinimizerEnabled(options())).toBe(false);
+		writeProfile("personal", { bash: { minimizeOutput: true } });
+		expect(readBashOutputMinimizerEnabled(options())).toBe(true);
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ bash: { minimizeOutput: false } }));
+		expect(readBashOutputMinimizerEnabled(options())).toBe(true);
+		expect(readBashOutputMinimizerEnabled(options(true))).toBe(false);
 	});
 });
 

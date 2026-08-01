@@ -351,6 +351,11 @@ export function readOutputCleanerEnabled(options: EffectiveProfileOptions): bool
 	return readProfileBlock(options, "outclean")?.["prose"] === true;
 }
 
+/** Bash-output minimization is opt-in and project overrides remain trust-gated. */
+export function readBashOutputMinimizerEnabled(options: EffectiveProfileOptions): boolean {
+	return readProfileBlock(options, "bash")?.["minimizeOutput"] === true;
+}
+
 interface ToggleGate {
 	readonly enabled?: readonly string[];
 	readonly disabled?: readonly string[];
