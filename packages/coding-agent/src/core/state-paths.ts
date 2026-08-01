@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { join } from "node:path";
+import { getAgentDir } from "../config.ts";
 
 const STATE_DOMAIN = /^[a-z][a-z0-9-]*$/u;
 
 function stateRoot(): string {
-	const configured = process.env["SYPI_CODING_AGENT_DIR"]?.trim();
-	return configured || join(homedir(), ".sypi");
+	return getAgentDir();
 }
 
 function assertStateDomain(domain: string): void {

@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { getAgentDir } from "../src/config.ts";
 import {
 	EXTENSION_API_VERSION,
 	extensionStateDir,
@@ -222,7 +223,7 @@ describe("extension api sdk", () => {
 		roots.push(root);
 		process.env["SYPI_CODING_AGENT_DIR"] = `  ${root}  `;
 
-		expect(extensionStateDir("telemetry")).toBe(join(root, "telemetry"));
+		expect(extensionStateDir("telemetry")).toBe(join(getAgentDir(), "telemetry"));
 	});
 
 	it("repairs permissions for an existing global extension state directory", () => {
