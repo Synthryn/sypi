@@ -12,8 +12,7 @@
  * `applyActiveProfile`); sypi-profile itself is never gated.
  */
 import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme, loadSkillsFromDir } from "@synthryn/sypi-coding-agent";
 import type {
@@ -407,19 +406,19 @@ async function editorBoard(
 
 // ── extension gating ─────────────────────────────────────────────────────────
 
-const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+/**
+ * Only product composition may declare an optional extension. This profile
+ * domain never scans its checkout to infer a release's optional set.
+ */
+export function knownExtensions(declared: readonly string[] = []): string[] {
+  return [...new Set(declared)].toSorted();
+}
 
-export function knownExtensions(root: string = PACKAGE_ROOT): string[] {
-  try {
-    const dir = join(root, "extensions");
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "index.ts")))
-      .map((entry) => entry.name)
-      .toSorted();
-  } catch {
-    // package layout unavailable — nothing to gate
-    return [];
-  }
+function profileExtensionNames(profile: Profile): string[] {
+  return knownExtensions([
+    ...(profile.extensions?.enabled ?? []),
+    ...(profile.extensions?.disabled ?? []),
+  ]);
 }
 
 /**
@@ -1336,7 +1335,9 @@ async function editDomain(
         ctx,
         () =>
           gateItems(
-            knownExtensions().filter((ext) => ext !== "sypi-profile"),
+            profileExtensionNames(readProfile(name) ?? { name }).filter(
+              (ext) => ext !== "sypi-profile",
+            ),
             readProfile(name)?.extensions,
           ),
         (value) => {
@@ -1421,7 +1422,7 @@ async function editProfile(
       break;
     }
     const rows = buildEditorRows(profile, {
-      extensions: knownExtensions(),
+      extensions: profileExtensionNames(profile),
       skills: knownSkillNames(ctx.cwd, ctx.isProjectTrusted()),
     });
     const chosen = await editorBoard(ctx, current, rows);

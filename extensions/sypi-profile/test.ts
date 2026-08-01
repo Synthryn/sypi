@@ -322,12 +322,12 @@ describe("profile schema", () => {
 });
 
 describe("extension gate", () => {
-  it("enumerates the package's extensions for the toggle list", () => {
-    const known = knownExtensions();
-    expect(known).toContain("sypi-profile");
-    expect(known).toContain("sypi-web");
-    expect(known).toContain("sypi-mcp");
-    expect([...known].toSorted()).toEqual(known);
+  it("uses declared optional names without scanning a checkout", () => {
+    expect(knownExtensions()).toEqual([]);
+    expect(knownExtensions(["sypi-web", "sypi-profile", "sypi-web"])).toEqual([
+      "sypi-profile",
+      "sypi-web",
+    ]);
   });
 
   it("a switch reloads so the host re-reads the gate", async () => {
@@ -417,11 +417,12 @@ describe("/profile editor", () => {
 
   it("selecting a profile opens the editor; toggling an extension persists to the JSON", async () => {
     const h = await setup();
+    updateProfile("work", (profile) => ({ ...profile, extensions: { enabled: ["sypi-web"] } }));
 
     // picker → "work"; editor → "extensions"; toggle "sypi-web"; Esc; Esc.
     await runProfile(h, "", ["work", "extensions", "sypi-web", undefined, undefined]);
 
-    expect(readProfile("work")?.extensions).toEqual({ disabled: ["sypi-web"] });
+    expect(readProfile("work")?.extensions).toEqual({ enabled: [] });
     // Editing a NON-active profile must not switch.
     expect(activeProfile()).toBe("personal");
   });
