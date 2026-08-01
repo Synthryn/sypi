@@ -62,6 +62,7 @@ import {
 	createLiveSideRequestPrefix,
 	type LiveSideRequestPrefix,
 } from "./side-request.ts";
+import type { PromptCacheAuditSummary } from "./prompt-cache-audit.ts";
 import { runSessionDigest } from "./digest.ts";
 import { EffortPreferences } from "./effort.ts";
 import {
@@ -225,6 +226,7 @@ export type AgentSessionEvent =
       steering: readonly string[];
       followUp: readonly string[];
     }
+  | { type: "prompt_cache_audit"; summary: PromptCacheAuditSummary; notify: boolean }
   | { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
   | {
       type: "compaction_promotion";
@@ -638,6 +640,11 @@ export class AgentSession {
 			systemPromptOptions: structuredClone(this._baseSystemPromptOptions),
 			messages: structuredClone(messages),
 		});
+	}
+
+	/** Publish a serializable audit summary; source prompt content stays in the audit service. */
+	publishPromptCacheAudit(summary: PromptCacheAuditSummary, notify: boolean): void {
+		this._emit({ type: "prompt_cache_audit", summary, notify });
 	}
 
   private async _getRequiredRequestAuth(model: Model<any>): Promise<{

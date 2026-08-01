@@ -10,6 +10,7 @@ import { canAutoApprovePermission } from "./permission-auto-approval.ts";
 import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { PermissionGuardStore } from "./permission-guard-store.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
+import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
@@ -279,6 +280,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 
 	let agent: Agent;
 	let session: AgentSession | undefined;
+	const promptCacheAudit = new PromptCacheAuditService();
 
 	// Create convertToLlm wrapper that filters images if blockImages is enabled (defense-in-depth)
 	const convertToLlmWithBlockImages = (messages: AgentMessage[]): Message[] => {
@@ -381,8 +383,15 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		},
 		sessionId: sessionManager.getSessionId(),
 		transformContext: async (messages) => {
+			const auditTurn = promptCacheAudit.beginTurn();
 			const runner = extensionRunnerRef.current;
 			const transformed = runner ? await runner.emitContext(messages) : sanitizeToolPairs(messages);
+			const audit = promptCacheAudit.audit({
+				systemPrompt: agent.state.systemPrompt,
+				tools: agent.state.tools,
+				messages: transformed,
+			}, auditTurn);
+			if (audit.published) session?.publishPromptCacheAudit(audit.summary, audit.notify);
 			session?.captureContextRuntimeSnapshot(transformed);
 			return transformed;
 		},

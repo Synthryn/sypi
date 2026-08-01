@@ -530,6 +530,28 @@ describe("first-time setup analytics default", () => {
 		assertNarrow();
 	});
 
+	it("teaches current settings, model, login, and replay routes without a command dump", () => {
+		const component = new FirstTimeSetupComponent({
+			detectedTheme: "dark",
+			motionLevel: "none",
+			providerRoute: {
+				catalog: async () => ({ providers: [] }),
+				authorize: async () => undefined,
+			},
+			onThemePreview: () => undefined,
+			onSubmit: () => undefined,
+			onCancel: () => undefined,
+		});
+
+		expect(component.render(80).join("\n")).toContain("/settings changes choices; sypi setup repeats this");
+		component.handleInput(CONFIRM);
+		expect(component.render(80).join("\n")).toContain("/settings");
+		component.handleInput(CONFIRM);
+		expect(component.render(80).join("\n")).toContain("/settings");
+		component.handleInput(CONFIRM);
+		expect(component.render(80).join("\n")).toContain("/model and /login stay");
+	});
+
 	it("settles signature motion immediately for reduced and none", () => {
 		for (const motionLevel of ["reduced", "none"] as const) {
 			let scheduled = 0;

@@ -281,6 +281,12 @@ export class FirstTimeSetupComponent implements Component {
 			return [
 				...this.intro.render(width).map((text) => ({ text })),
 				{ text: width >= 28 ? theme.fg("muted", "your code stays yours; choices stay reversible") : "" },
+				{
+					text:
+						width >= 44
+							? theme.fg("muted", "/settings changes choices; sypi setup repeats this")
+							: "",
+				},
 				{ text: "" },
 				{ text: theme.fg("text", `welcome to ${APP_NAME}`) },
 				{ text: theme.fg("muted", "enter begin  esc setup options") },
@@ -289,7 +295,7 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "theme") {
 			return this.choiceBody(
 				"appearance",
-				`start with ${this.options.detectedTheme}; change it later in settings`,
+				`start with ${this.options.detectedTheme}; change it later in /settings`,
 				THEME_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
 			);
@@ -297,7 +303,7 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "analytics") {
 			return this.choiceBody(
 				"diagnostics",
-				"optional and off by default; change it later in settings",
+				"optional and off by default; change it later in /settings",
 				ANALYTICS_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
 			);
@@ -305,7 +311,8 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "provider") {
 			return this.choiceBody(
 				"model access",
-				this.notice ?? "choose a provider, a known model, or an offline start",
+				this.notice ??
+					"choose a provider, a known model, or an offline start; /model and /login stay available",
 				PROVIDER_OPTIONS,
 				"up/down move  enter choose  r retry catalog  o offline  esc setup options",
 			);

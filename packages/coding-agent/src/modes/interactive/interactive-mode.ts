@@ -3128,6 +3128,19 @@ export class InteractiveMode {
 				this.ui.requestRender();
 				break;
 
+			case "prompt_cache_audit": {
+				const { summary } = event;
+				const status = summary.findings === 0
+					? "cache audit: stable prefix"
+					: `cache audit: ${summary.high} high, ${summary.medium} medium, ${summary.advisory} advisory`;
+				this.footerDataProvider.setCoreStatus("cache-audit", status);
+				if (event.notify) {
+					this.showWarning(`cache audit: ${summary.high} high-severity volatile stable-prefix item${summary.high === 1 ? "" : "s"}`);
+				}
+				this.ui.requestRender();
+				break;
+			}
+
 			case "entry_appended":
 				if (event.entry.type === "custom") {
 					this.addCustomEntryToChat(event.entry);
