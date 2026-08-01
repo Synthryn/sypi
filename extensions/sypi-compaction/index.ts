@@ -6,9 +6,13 @@
  * Deciding *when* to compact is the host's; this extension only seeds and
  * diagnoses the per-model rule file the host reads.
  */
-import { type ExtensionAPI, type ExtensionContext } from "@synthryn/sypi-coding-agent";
+import {
+  genericToolCard,
+  toolCardRenderers,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
 
 const COMPACT_TOOL_PARAMS = Type.Object({
   op: Type.Union([Type.Literal("now"), Type.Literal("request_condensation")], {
