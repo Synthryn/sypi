@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ContextAppendAdmission } from "../src/core/context-append.ts";
 import { createAgentSession } from "../src/core/sdk.ts";
+import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import {
@@ -149,6 +150,36 @@ describe("SDK runtime policy", () => {
 					notify: () => {},
 				}),
 			).resolves.toMatchObject({ authorized: false });
+		} finally {
+			session.dispose();
+		}
+	});
+
+	it("starts core policy after an incompatible optional extension diagnostic", async () => {
+		const extensionDir = join(agentDir, "extensions", "incompatible");
+		mkdirSync(extensionDir, { recursive: true });
+		writeFileSync(
+			join(extensionDir, "package.json"),
+			JSON.stringify({ sypi: { extensionApi: "999.0", extensions: ["index.ts"] } }),
+		);
+		writeFileSync(join(extensionDir, "index.ts"), "throw new Error('must not import')");
+		const settingsManager = SettingsManager.inMemory({ packages: [extensionDir] });
+		const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
+		await resourceLoader.reload();
+		expect(resourceLoader.getExtensions().errors).toHaveLength(1);
+
+		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager,
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader,
+		});
+
+		try {
+			expect(resourceLoader.getExtensions().runtime.toolAuthority.permissionAuthorityService()).toBeDefined();
 		} finally {
 			session.dispose();
 		}
