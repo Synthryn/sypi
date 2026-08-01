@@ -42,6 +42,21 @@ export {
 } from "./core/atomic-state.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	SETUP_CONNECTION_PRESENTATION_MATRIX,
+	SetupConnectionController,
+	renderSetupConnection,
+	setupConnectionActionForInput,
+	type SetupConnectionAction,
+	type SetupConnectionColorDepth,
+	type SetupConnectionInput,
+	type SetupConnectionMotion,
+	type SetupConnectionPresentation,
+	type SetupConnectionState,
+	type SetupProviderCapability,
+	type SetupProviderDiscovery,
+	type SetupProviderModel,
+} from "./core/setup-connection.ts";
+export {
 	SETUP_INTERACTION_CONTRACT,
 	SETUP_LIFECYCLE_VERSION,
 	SETUP_STEPS,
