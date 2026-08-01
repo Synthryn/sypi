@@ -19,20 +19,20 @@ Run from source:
 
 The script can be run from any directory. Pi keeps the caller's current working directory.
 
-## Forking / Rebranding
+## Product Metadata
 
-Configure via `package.json`:
+The product manifest uses the owned `sypi` namespace:
 
 ```json
 {
-  "piConfig": {
-    "name": "pi",
-    "configDir": ".pi"
+  "sypi": {
+    "stateDir": ".sypi"
   }
 }
 ```
 
-Change `name`, `configDir`, and `bin` field for your fork. Affects CLI banner, config paths, and environment variable names.
+Product metadata only declares the state directory. Optional packages declare
+their own extension API range and entries with the same namespace.
 
 ## Path Resolution
 

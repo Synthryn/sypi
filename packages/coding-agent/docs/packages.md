@@ -115,12 +115,13 @@ Local paths point to files or directories on disk and are added to settings with
 
 ## Creating a Pi Package
 
-Add a `pi` manifest to `package.json` or use conventional directories.
+Add a `sypi` manifest to `package.json` or use conventional directories.
 
 ```json
 {
   "name": "my-package",
-  "pi": {
+  "sypi": {
+    "extensionApi": "0.1",
     "extensions": ["./extensions"],
     "skills": ["./skills"],
     "prompts": ["./prompts"],
@@ -135,7 +136,7 @@ Paths are relative to the package root. Arrays support glob patterns and `!exclu
 
 ### Convention Directories
 
-If no `pi` manifest is present, pi auto-discovers resources from these directories:
+If no `sypi` manifest is present, SyPi auto-discovers resources from these directories:
 
 - `extensions/` loads `.ts` and `.js` files
 - `skills/` recursively finds `SKILL.md` folders and loads top-level `.md` files as skills
@@ -158,7 +159,8 @@ Example:
     "shitty-extensions": "^1.0.1"
   },
   "bundledDependencies": ["shitty-extensions"],
-  "pi": {
+  "sypi": {
+    "extensionApi": "0.1",
     "extensions": ["extensions", "node_modules/shitty-extensions/extensions"],
     "skills": ["skills", "node_modules/shitty-extensions/skills"]
   }

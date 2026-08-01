@@ -261,7 +261,8 @@ Defer background resource startup until `session_start` or the command/tool/even
     "zod": "^3.0.0",
     "chalk": "^5.0.0"
   },
-  "pi": {
+  "sypi": {
+    "extensionApi": "0.1",
     "extensions": ["./src/index.ts"]
   }
 }
