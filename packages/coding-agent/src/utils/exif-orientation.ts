@@ -2,20 +2,24 @@ import type { PhotonImageType } from "./photon.ts";
 
 type Photon = typeof import("@silvia-odwyer/photon-node");
 
+function byte(bytes: Uint8Array, index: number): number {
+	return bytes[index] ?? 0;
+}
+
 function readOrientationFromTiff(bytes: Uint8Array, tiffStart: number): number {
 	if (tiffStart + 8 > bytes.length) return 1;
 
-	const byteOrder = (bytes[tiffStart] << 8) | bytes[tiffStart + 1];
+	const byteOrder = (byte(bytes, tiffStart) << 8) | byte(bytes, tiffStart + 1);
 	const le = byteOrder === 0x4949;
 
 	const read16 = (pos: number): number => {
-		if (le) return bytes[pos] | (bytes[pos + 1] << 8);
-		return (bytes[pos] << 8) | bytes[pos + 1];
+		if (le) return byte(bytes, pos) | (byte(bytes, pos + 1) << 8);
+		return (byte(bytes, pos) << 8) | byte(bytes, pos + 1);
 	};
 
 	const read32 = (pos: number): number => {
-		if (le) return bytes[pos] | (bytes[pos + 1] << 8) | (bytes[pos + 2] << 16) | (bytes[pos + 3] << 24);
-		return ((bytes[pos] << 24) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3]) >>> 0;
+		if (le) return byte(bytes, pos) | (byte(bytes, pos + 1) << 8) | (byte(bytes, pos + 2) << 16) | (byte(bytes, pos + 3) << 24);
+		return ((byte(bytes, pos) << 24) | (byte(bytes, pos + 1) << 16) | (byte(bytes, pos + 2) << 8) | byte(bytes, pos + 3)) >>> 0;
 	};
 
 	const ifdOffset = read32(tiffStart + 4);
@@ -40,7 +44,7 @@ function findJpegTiffOffset(bytes: Uint8Array): number {
 	let offset = 2;
 	while (offset < bytes.length - 1) {
 		if (bytes[offset] !== 0xff) return -1;
-		const marker = bytes[offset + 1];
+		const marker = byte(bytes, offset + 1);
 		if (marker === 0xff) {
 			offset++;
 			continue;
@@ -55,7 +59,7 @@ function findJpegTiffOffset(bytes: Uint8Array): number {
 		}
 
 		if (offset + 4 > bytes.length) return -1;
-		const length = (bytes[offset + 2] << 8) | bytes[offset + 3];
+		const length = (byte(bytes, offset + 2) << 8) | byte(bytes, offset + 3);
 		offset += 2 + length;
 	}
 
@@ -65,9 +69,9 @@ function findJpegTiffOffset(bytes: Uint8Array): number {
 function findWebpTiffOffset(bytes: Uint8Array): number {
 	let offset = 12;
 	while (offset + 8 <= bytes.length) {
-		const chunkId = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+		const chunkId = String.fromCharCode(byte(bytes, offset), byte(bytes, offset + 1), byte(bytes, offset + 2), byte(bytes, offset + 3));
 		const chunkSize =
-			bytes[offset + 4] | (bytes[offset + 5] << 8) | (bytes[offset + 6] << 16) | (bytes[offset + 7] << 24);
+			byte(bytes, offset + 4) | (byte(bytes, offset + 5) << 8) | (byte(bytes, offset + 6) << 16) | (byte(bytes, offset + 7) << 24);
 		const dataStart = offset + 8;
 
 		if (chunkId === "EXIF") {
@@ -86,12 +90,12 @@ function findWebpTiffOffset(bytes: Uint8Array): number {
 
 function hasExifHeader(bytes: Uint8Array, offset: number): boolean {
 	return (
-		bytes[offset] === 0x45 &&
-		bytes[offset + 1] === 0x78 &&
-		bytes[offset + 2] === 0x69 &&
-		bytes[offset + 3] === 0x66 &&
-		bytes[offset + 4] === 0x00 &&
-		bytes[offset + 5] === 0x00
+		byte(bytes, offset) === 0x45 &&
+		byte(bytes, offset + 1) === 0x78 &&
+		byte(bytes, offset + 2) === 0x69 &&
+		byte(bytes, offset + 3) === 0x66 &&
+		byte(bytes, offset + 4) === 0x00 &&
+		byte(bytes, offset + 5) === 0x00
 	);
 }
 
@@ -99,20 +103,14 @@ function getExifOrientation(bytes: Uint8Array): number {
 	let tiffOffset = -1;
 
 	// JPEG: starts with FF D8
-	if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+	if (bytes.length >= 2 && byte(bytes, 0) === 0xff && byte(bytes, 1) === 0xd8) {
 		tiffOffset = findJpegTiffOffset(bytes);
 	}
 	// WebP: starts with RIFF....WEBP
 	else if (
 		bytes.length >= 12 &&
-		bytes[0] === 0x52 &&
-		bytes[1] === 0x49 &&
-		bytes[2] === 0x46 &&
-		bytes[3] === 0x46 &&
-		bytes[8] === 0x57 &&
-		bytes[9] === 0x45 &&
-		bytes[10] === 0x42 &&
-		bytes[11] === 0x50
+		byte(bytes, 0) === 0x52 && byte(bytes, 1) === 0x49 && byte(bytes, 2) === 0x46 && byte(bytes, 3) === 0x46 &&
+		byte(bytes, 8) === 0x57 && byte(bytes, 9) === 0x45 && byte(bytes, 10) === 0x42 && byte(bytes, 11) === 0x50
 	) {
 		tiffOffset = findWebpTiffOffset(bytes);
 	}
@@ -133,10 +131,10 @@ function rotate90(photon: Photon, image: PhotonImageType, dstIndex: DstIndexFn):
 		for (let x = 0; x < w; x++) {
 			const srcIdx = (y * w + x) * 4;
 			const dstIdx = dstIndex(x, y, w, h) * 4;
-			dst[dstIdx] = src[srcIdx];
-			dst[dstIdx + 1] = src[srcIdx + 1];
-			dst[dstIdx + 2] = src[srcIdx + 2];
-			dst[dstIdx + 3] = src[srcIdx + 3];
+			dst[dstIdx] = byte(src, srcIdx);
+			dst[dstIdx + 1] = byte(src, srcIdx + 1);
+			dst[dstIdx + 2] = byte(src, srcIdx + 2);
+			dst[dstIdx + 3] = byte(src, srcIdx + 3);
 		}
 	}
 
