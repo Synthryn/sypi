@@ -178,7 +178,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       }
       ticket = rawTicket.trim().toUpperCase();
     }
-    const parsed = parseReviewArgs(rest);
+    let reviewRefs = parseReviewArgs(rest);
     // Multiple refs but no "against" keyword → the whole string would be parsed
     // as one (invalid) base ref, producing a confusing "branch not found" error.
     // Catch it up front with a clear hint instead.
@@ -186,7 +186,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       .trim()
       .split(/\s+/)
       .filter((token) => token !== "");
-    if (parsed.compare === undefined && rawTokens.length >= 2) {
+    if (reviewRefs.compare === undefined && rawTokens.length >= 2) {
       ctx.ui.notify(
         `${invocation}: multiple refs need the "${AGAINST}" keyword — did you mean: ` +
           `/${invocation} ${rawTokens[0]} ${AGAINST} ${rawTokens.slice(1).join(" ")}?`,
@@ -195,7 +195,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       return;
     }
     // No explicit target → open the branch picker (TUI only). Esc cancels.
-    if (parsed.compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
+    if (reviewRefs.compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
       const { branches, current } = await listBranches(run, cwd);
       if (branches.length > 0) {
         const picked = await mountBoard<BranchBoardResult>(
@@ -204,10 +204,10 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
           { height: "centered", title: "Review a branch", legend: () => [BRANCH_BOARD_HINT] },
         );
         if (picked === undefined) return;
-        parsed.compare = picked;
+        reviewRefs = { ...reviewRefs, compare: picked };
       }
     }
-    const resolved = await resolveReviewRefs(run, cwd, parsed);
+    const resolved = await resolveReviewRefs(run, cwd, reviewRefs);
     if (resolved.kind === "unresolved") {
       ctx.ui.notify(`${invocation}: ${refusalMessage(invocation, resolved.refusal)}`, "error");
       return;
@@ -372,12 +372,11 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
   pi.on("tool_result", async (event, ctx): Promise<undefined> => {
     if (event.isError || !MUTATING_TOOLS.has(event.toolName)) return undefined;
     projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    const entryId = lastSessionEntryId(ctx.sessionManager.getEntries());
     await lifecycle.onSuccessfulToolResult({
       cwd: ctx.cwd,
       trigger: deriveIntentLabel(event.toolName, event.input),
-      ...(lastSessionEntryId(ctx.sessionManager.getEntries()) === undefined ? {} : {
-        entryId: lastSessionEntryId(ctx.sessionManager.getEntries()),
-      }),
+      ...(entryId === undefined ? {} : { entryId }),
     });
     return undefined;
   });
