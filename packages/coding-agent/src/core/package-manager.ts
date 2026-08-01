@@ -59,7 +59,7 @@ const UPDATE_CHECK_CONCURRENCY = 4;
 const GIT_UPDATE_CONCURRENCY = 4;
 
 function isOfflineModeEnabled(): boolean {
-	const value = process.env.SYPI_OFFLINE;
+	const value = process.env["SYPI_OFFLINE"];
 	if (!value) return false;
 	return value === "1" || value.toLowerCase() === "true" || value.toLowerCase() === "yes";
 }
@@ -214,7 +214,11 @@ function isMaterializationRequirementKind(value: unknown): value is Materializat
 
 function isMaterializationRequirement(value: unknown): value is MaterializationRequirement {
 	if (!isRecord(value) || !hasExactKeys(value, ["kind", "name"])) return false;
-	return isMaterializationRequirementKind(value.kind) && typeof value.name === "string" && value.name.trim() !== "";
+	return (
+		isMaterializationRequirementKind(value["kind"]) &&
+		typeof value["name"] === "string" &&
+		value["name"].trim() !== ""
+	);
 }
 
 function isMaterializationRequirements(value: unknown): value is MaterializationRequirements {
@@ -222,7 +226,7 @@ function isMaterializationRequirements(value: unknown): value is Materialization
 		const entryKeys = Reflect.ownKeys(value).filter((key) => key !== "length");
 		return entryKeys.length === value.length && value.every(isMaterializationRequirement);
 	}
-	return isRecord(value) && hasExactKeys(value, ["kind"]) && value.kind === "unknown";
+	return isRecord(value) && hasExactKeys(value, ["kind"]) && value["kind"] === "unknown";
 }
 
 function isMaterializationRequirementEntries(
@@ -244,9 +248,11 @@ function materializationRequirementsMatch(left: MaterializationRequirements, rig
 function isMaterializationRequest(value: unknown): value is MaterializationRequest {
 	if (!isRecord(value) || !hasExactKeys(value, ["source", "reason"])) return false;
 	return (
-		typeof value.source === "string" &&
-		value.source.trim() !== "" &&
-		(value.reason === "missing" || value.reason === "version-mismatch" || value.reason === "refresh")
+		typeof value["source"] === "string" &&
+		value["source"].trim() !== "" &&
+		(value["reason"] === "missing" ||
+			value["reason"] === "version-mismatch" ||
+			value["reason"] === "refresh")
 	);
 }
 
@@ -256,17 +262,21 @@ function materializationRequestsMatch(left: MaterializationRequest, right: Mater
 
 function isRequirementDisclosure(value: unknown, request: MaterializationRequest): value is RequirementDisclosure {
 	if (!isRecord(value) || !hasExactKeys(value, ["request", "requirements", "acceptance"])) return false;
-	if (!isMaterializationRequest(value.request) || !materializationRequestsMatch(value.request, request)) return false;
-	if (!isMaterializationRequirements(value.requirements)) return false;
+	if (
+		!isMaterializationRequest(value["request"]) ||
+		!materializationRequestsMatch(value["request"], request)
+	)
+		return false;
+	if (!isMaterializationRequirements(value["requirements"])) return false;
 
-	const acceptance = value.acceptance;
+	const acceptance = value["acceptance"];
 	if (!isRecord(acceptance) || !hasExactKeys(acceptance, ["type", "request", "requirements"])) return false;
 	return (
-		acceptance.type === "accepted" &&
-		isMaterializationRequest(acceptance.request) &&
-		materializationRequestsMatch(acceptance.request, request) &&
-		isMaterializationRequirements(acceptance.requirements) &&
-		materializationRequirementsMatch(acceptance.requirements, value.requirements)
+		acceptance["type"] === "accepted" &&
+		isMaterializationRequest(acceptance["request"]) &&
+		materializationRequestsMatch(acceptance["request"], request) &&
+		isMaterializationRequirements(acceptance["requirements"]) &&
+		materializationRequirementsMatch(acceptance["requirements"], value["requirements"])
 	);
 }
 
@@ -354,7 +364,7 @@ function toPosixPath(p: string): string {
 }
 
 function getHomeDir(): string {
-	return process.env.HOME || homedir();
+	return process.env["HOME"] || homedir();
 }
 
 function canonicalizeExistingPath(path: string): string {
@@ -1035,6 +1045,7 @@ export class DefaultPackageManager implements PackageManager {
 		const matchIndex = currentPackages.findIndex((existing) => this.packageSourcesMatch(existing, source, scope));
 		if (matchIndex !== -1) {
 			const existing = currentPackages[matchIndex];
+			if (existing === undefined) return false;
 			if (this.getPackageSourceString(existing) === normalizedSource) {
 				return false;
 			}
@@ -1193,21 +1204,23 @@ export class DefaultPackageManager implements PackageManager {
 
 		for (const pkg of globalSettings.packages ?? []) {
 			const source = typeof pkg === "string" ? pkg : pkg.source;
+			const installedPath = this.getInstalledPath(source, "user");
 			configuredPackages.push({
 				source,
 				scope: "user",
 				filtered: typeof pkg === "object",
-				installedPath: this.getInstalledPath(source, "user"),
+				...(installedPath === undefined ? {} : { installedPath }),
 			});
 		}
 
 		for (const pkg of projectSettings.packages ?? []) {
 			const source = typeof pkg === "string" ? pkg : pkg.source;
+			const installedPath = this.getInstalledPath(source, "project");
 			configuredPackages.push({
 				source,
 				scope: "project",
 				filtered: typeof pkg === "object",
-				installedPath: this.getInstalledPath(source, "project"),
+				...(installedPath === undefined ? {} : { installedPath }),
 			});
 		}
 
@@ -1439,8 +1452,10 @@ export class DefaultPackageManager implements PackageManager {
 			return;
 		}
 
-		const sourceLabel = sources.length === 1 ? sources[0].source : `${scope} npm packages`;
-		const message = sources.length === 1 ? `Updating ${sources[0].source}...` : `Updating ${scope} npm packages...`;
+		const firstSource = sources[0];
+		if (firstSource === undefined) return;
+		const sourceLabel = sources.length === 1 ? firstSource.source : `${scope} npm packages`;
+		const message = sources.length === 1 ? `Updating ${firstSource.source}...` : `Updating ${scope} npm packages...`;
 		const specs = sources.map((entry) => (entry.parsed.version ? entry.parsed.spec : `${entry.parsed.name}@latest`));
 
 		await this.withProgress("update", sourceLabel, message, async () => {
@@ -1766,12 +1781,13 @@ export class DefaultPackageManager implements PackageManager {
 		if (source.startsWith("npm:")) {
 			const spec = source.slice("npm:".length).trim();
 			const { name, version } = this.parseNpmSpec(spec);
+			const range = getNpmVersionRange(version);
 			return {
 				type: "npm",
 				spec,
 				name,
-				version,
-				range: getNpmVersionRange(version),
+				...(version === undefined ? {} : { version }),
+				...(range === undefined ? {} : { range }),
 				pinned: isExactNpmVersion(version),
 			};
 		}
@@ -1989,7 +2005,9 @@ export class DefaultPackageManager implements PackageManager {
 				if (index >= tasks.length) {
 					return;
 				}
-				results[index] = await tasks[index]();
+				const task = tasks[index];
+				if (task === undefined) continue;
+				results[index] = await task();
 			}
 		};
 
@@ -2054,7 +2072,7 @@ export class DefaultPackageManager implements PackageManager {
 		}
 		const name = match[1] ?? spec;
 		const version = match[2];
-		return { name, version };
+		return version === undefined ? { name } : { name, version };
 	}
 
 	private assertProjectTrustedForScope(scope: SourceScope): void {
