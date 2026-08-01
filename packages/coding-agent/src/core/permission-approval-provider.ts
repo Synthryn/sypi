@@ -101,6 +101,10 @@ export interface PermissionApprovalHostOptions {
 	readonly cwd: string;
 	readonly agentDir: string;
 	readonly isProjectTrusted: () => boolean;
+	readonly autoApprove?: (operation: Extract<PermissionApprovalOperation, { readonly op: "autoApprove" }>) => unknown;
+	readonly prompt?: (operation: Extract<PermissionApprovalOperation, { readonly op: "prompt" }>) => Promise<unknown>;
+	readonly remember?: (operation: Extract<PermissionApprovalOperation, { readonly op: "remember" }>) => Promise<unknown>;
+	readonly clearLedger?: (operation: Extract<PermissionApprovalOperation, { readonly op: "clearLedger" }>) => unknown;
 }
 
 /** Internal host for future mandatory permission policy; no extension service participates. */
@@ -117,9 +121,13 @@ export function createPermissionApprovalHost(options: PermissionApprovalHostOpti
 				if (!selection.ok) throw new Error(selection.message);
 				return { op: "resolve", posture: readPermissionApprovalConfig(effectiveOptions()).posture, ruleset: selection.ruleset };
 			}
-			if (operation.op === "autoApprove") return { op: "autoApprove", allowed: false };
-			if (operation.op === "prompt") return { op: "prompt" };
-			if (operation.op === "remember") return { op: "remember", written: false };
+			if (operation.op === "autoApprove") return { op: "autoApprove", allowed: options.autoApprove?.(operation) === true };
+			if (operation.op === "prompt") {
+				const choice = await options.prompt?.(operation);
+				return typeof choice === "string" && operation.options.includes(choice) ? { op: "prompt", choice } : { op: "prompt" };
+			}
+			if (operation.op === "remember") return { op: "remember", written: (await options.remember?.(operation)) === true };
+			options.clearLedger?.(operation);
 			return { op: "clearLedger" };
 		},
 	};

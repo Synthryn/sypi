@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createPermissionApprovalHost, createPermissionApprovalProvider, createPermissionReplyChannel, readPermissionApprovalConfig } from "../src/core/permission-approval-provider.ts";
+import { normalize } from "../src/core/permission-command-guard.ts";
 
 const root = mkdtempSync(join(tmpdir(), "sypi-approval-provider-"));
 const agentDir = join(root, "state");
@@ -44,4 +45,23 @@ it("creates the host session construction binds, with live host trust", async ()
 	expect(await host.operate({ op: "resolve", cwd, projectTrusted: false })).toEqual({ op: "resolve", posture: "copilot", ruleset: "global" });
 	trusted = true;
 	expect(await host.operate({ op: "resolve", cwd, projectTrusted: true })).toEqual({ op: "resolve", posture: "autopilot", ruleset: "trusted" });
+});
+
+it("routes approval callbacks and rejects malformed callback results", async () => {
+	const calls: string[] = [];
+	const host = createPermissionApprovalHost({
+		cwd,
+		agentDir,
+		isProjectTrusted: () => false,
+		autoApprove: (operation) => { calls.push(operation.commands[0]?.text ?? "none"); return true; },
+		prompt: async () => "bad-choice",
+		remember: async () => true,
+		clearLedger: (operation) => { calls.push(operation.reason); },
+	});
+	const commands = normalize("npm test");
+	expect(await host.operate({ op: "autoApprove", cwd, query: { tool: "bash", command: "npm test" }, commands })).toEqual({ op: "autoApprove", allowed: true });
+	expect(await host.operate({ op: "prompt", title: "approve", query: { tool: "bash" }, options: ["allow"] })).toEqual({ op: "prompt" });
+	expect(await host.operate({ op: "remember", ruleset: "personal", rule: { action: "allow" } })).toEqual({ op: "remember", written: true });
+	expect(await host.operate({ op: "clearLedger", reason: "rearmed" })).toEqual({ op: "clearLedger" });
+	expect(calls).toEqual(["npm test", "rearmed"]);
 });
