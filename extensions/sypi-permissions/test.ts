@@ -41,7 +41,11 @@ import {
 import { profilePath, writeProfile } from "../../core/profile.ts";
 import { stateDir } from "../../core/paths.ts";
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
-import { LearnedStoreError, learnedStorePath, loadLearnedDenies } from "./learned.ts";
+import {
+  LearnedStoreError,
+  learnedStorePath,
+  loadLearnedDenies,
+} from "@synthryn/sypi-coding-agent";
 import extension, {
   ADD_ROW,
   buildPermissionsRows,

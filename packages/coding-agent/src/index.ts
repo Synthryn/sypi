@@ -106,6 +106,18 @@ export {
 	type SimpleCommand,
 } from "./core/permission-command-guard.ts";
 export {
+	clearLearned,
+	DENIAL_LEARN_THRESHOLD,
+	LearnedStoreError,
+	learnedRuleFor,
+	learnedStorePath,
+	loadLearnedDenies,
+	loadLearnedStore,
+	recordDenial,
+	type LearnedStore,
+	type LearnedStoreFailure,
+} from "./core/permission-learned.ts";
+export {
 	assistantUsageMessage,
 	cacheHitPercent,
 	sessionCost,

@@ -74,6 +74,18 @@ export {
 	ruleMatches,
 } from "./permission-rules.ts";
 export {
+	clearLearned,
+	DENIAL_LEARN_THRESHOLD,
+	LearnedStoreError,
+	learnedRuleFor,
+	learnedStorePath,
+	loadLearnedDenies,
+	loadLearnedStore,
+	recordDenial,
+	type LearnedStore,
+	type LearnedStoreFailure,
+} from "./permission-learned.ts";
+export {
 	digestStatePath,
 	formatDigest,
 	readDigestConfig,

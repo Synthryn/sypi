@@ -35,7 +35,12 @@ import type {
   ExtensionCommandContext,
   ProjectTrustEventResult,
 } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  clearLearned,
+  getSelectListTheme,
+  loadLearnedDenies,
+  recordDenial,
+} from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
@@ -86,7 +91,6 @@ import {
   readApprovalConfig,
   type ApprovalConfig,
 } from "./config.ts";
-import { clearLearned, loadLearnedDenies, recordDenial } from "./learned.ts";
 
 /**
  * How long a subagent child waits on an escalated ask before failing closed
