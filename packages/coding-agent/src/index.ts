@@ -246,6 +246,17 @@ export {
 	type LearnedStoreFailure,
 } from "./core/permission-learned.ts";
 export {
+	canAutoApprovePermission,
+	permissionPathMatchesAutoApprove,
+	permissionPathWithinCwd,
+} from "./core/permission-auto-approval.ts";
+export {
+	DEFAULT_PERMISSION_APPROVAL,
+	readPermissionApprovalConfig,
+	type PermissionApprovalConfig,
+	type PermissionPosture,
+} from "./core/permission-approval-provider.ts";
+export {
 	highRiskEgress,
 	isFileReadTool,
 	isUntrustedSource,

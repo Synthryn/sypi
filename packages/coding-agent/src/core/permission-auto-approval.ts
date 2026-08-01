@@ -41,7 +41,12 @@ export function permissionPathWithinCwd(path: string, cwd: string): boolean {
 	}
 }
 
-function pathMatchesAutoApprove(globs: readonly string[], path: string, cwd: string): boolean {
+/** Symlink-aware glob match for an in-workspace approval target. */
+export function permissionPathMatchesAutoApprove(
+	globs: readonly string[],
+	path: string,
+	cwd: string,
+): boolean {
 	if (globs.length === 0 || !permissionPathWithinCwd(path, cwd)) return false;
 	const absolutePath = isAbsolute(path) ? resolve(path) : resolve(cwd, path);
 	const relativePath = relative(resolve(cwd), absolutePath).split(sep).join("/");
@@ -69,7 +74,10 @@ export function canAutoApprovePermission(
 ): boolean {
 	if (query.path !== undefined && AUTO_APPROVE_TOOLS.has(query.tool)) {
 		if (!permissionPathWithinCwd(query.path, cwd)) return false;
-		return config.posture !== "suggest" || pathMatchesAutoApprove(config.autoApprove, query.path, cwd);
+		return (
+			config.posture !== "suggest" ||
+			permissionPathMatchesAutoApprove(config.autoApprove, query.path, cwd)
+		);
 	}
 	return query.command !== undefined && config.posture === "autopilot" && isSafeLocalCommand(commands) && highRiskEgress(query, commands) === undefined;
 }
