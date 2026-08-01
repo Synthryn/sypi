@@ -137,6 +137,18 @@ describe("SDK runtime policy", () => {
 				authorized: false,
 				reason: expect.stringContaining("sypi approvals"),
 			});
+
+			await session.reload();
+			expect(authority.permissionAuthorityService()).toBeDefined();
+			await expect(
+				authority.authorize({
+					tool: "bash",
+					toolCallId: "destructive-call-after-reload",
+					args: { command: "rm -rf /" },
+					cwd,
+					notify: () => {},
+				}),
+			).resolves.toMatchObject({ authorized: false });
 		} finally {
 			session.dispose();
 		}
