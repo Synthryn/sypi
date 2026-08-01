@@ -10,8 +10,8 @@ import {
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
-} from "../packages/coding-agent/src/core/permission-rules.ts";
-import { PermissionRulesetStore } from "../packages/coding-agent/src/core/permission-ruleset-store.ts";
+  PermissionRulesetStore,
+} from "@synthryn/sypi-coding-agent";
 import { resolveProfile, rulesetFor } from "./profile.ts";
 import { stateDir } from "./paths.ts";
 
@@ -20,12 +20,13 @@ export {
   evaluate,
   globToRegExp,
   ruleMatches,
-} from "../packages/coding-agent/src/core/permission-rules.ts";
+} from "@synthryn/sypi-coding-agent";
 export type {
   PermissionDecision,
   PermissionQuery,
   PermissionRule,
-} from "../packages/coding-agent/src/core/permission-rules.ts";
+} from "@synthryn/sypi-coding-agent";
+export { PermissionRulesetError } from "@synthryn/sypi-coding-agent";
 
 // A ruleset name becomes part of a state-file path. Keep it a single segment so
 // a trusted profile cannot redirect permission reads or writes outside state.
@@ -36,10 +37,6 @@ function requireRulesetName(name: string): string {
     throw new Error(`invalid permission ruleset name ${JSON.stringify(name)}`);
   }
   return name;
-}
-
-export class PermissionRulesetError extends Error {
-  override readonly name = "PermissionRulesetError";
 }
 
 export interface CheckOptions {

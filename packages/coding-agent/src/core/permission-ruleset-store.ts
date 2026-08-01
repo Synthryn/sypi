@@ -15,6 +15,7 @@ export interface PermissionRulesetStoreOptions {
 	readonly directory?: () => string;
 	readonly readText?: (path: string) => string;
 	readonly mtimeMs?: (path: string) => number;
+	readonly ctimeMs?: (path: string) => number;
 	readonly appendText?: (path: string, text: string) => void;
 }
 
@@ -49,13 +50,15 @@ export class PermissionRulesetStore {
 	readonly #directory: () => string;
 	readonly #readText: (path: string) => string;
 	readonly #mtimeMs: (path: string) => number;
+	readonly #ctimeMs: (path: string) => number;
 	readonly #appendText: (path: string, text: string) => void;
-	readonly #cache = new Map<string, { readonly mtimeMs: number; readonly rules: PermissionRule[] }>();
+	readonly #cache = new Map<string, { readonly mtimeMs: number; readonly ctimeMs: number; readonly rules: PermissionRule[] }>();
 
 	constructor(options: PermissionRulesetStoreOptions = {}) {
 		this.#directory = options.directory ?? defaultDirectory;
 		this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
 		this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
+		this.#ctimeMs = options.ctimeMs ?? options.mtimeMs ?? ((path) => statSync(path).ctimeMs);
 		this.#appendText = options.appendText ?? ((path, text) => appendFileSync(path, text));
 	}
 
@@ -77,18 +80,22 @@ export class PermissionRulesetStore {
 	load(name: string): PermissionRule[] {
 		const path = this.path(name);
 		let mtimeMs: number;
-		try { mtimeMs = this.#mtimeMs(path); } catch (error) {
+		let ctimeMs: number;
+		try {
+			mtimeMs = this.#mtimeMs(path);
+			ctimeMs = this.#ctimeMs(path);
+		} catch (error) {
 			if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return [];
 			throw new PermissionRulesetError(`permission ruleset "${path}" is unavailable: ${error instanceof Error ? error.message : "unreadable"} - restore or remove the ruleset`);
 		}
 		const cached = this.#cache.get(path);
-		if (cached?.mtimeMs === mtimeMs) return [...cached.rules];
+		if (cached?.mtimeMs === mtimeMs && cached.ctimeMs === ctimeMs) return [...cached.rules];
 		let rules: PermissionRule[];
 		try { rules = parse(path, this.#readText(path)); } catch (error) {
 			if (error instanceof PermissionRulesetError) throw error;
 			throw new PermissionRulesetError(`permission ruleset "${path}" is unavailable: ${error instanceof Error ? error.message : "unreadable"} - restore or remove the ruleset`);
 		}
-		this.#cache.set(path, { mtimeMs, rules });
+		this.#cache.set(path, { mtimeMs, ctimeMs, rules });
 		return [...rules];
 	}
 }

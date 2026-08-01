@@ -18,6 +18,15 @@ export {
 	type PermissionRulesetStoreOptions,
 } from "./core/permission-ruleset-store.ts";
 export {
+	commandGlobMatches,
+	evaluate,
+	globToRegExp,
+	ruleMatches,
+	type PermissionDecision,
+	type PermissionQuery,
+	type PermissionRule,
+} from "./core/permission-rules.ts";
+export {
 	CONFIG_DIR_NAME,
 	getAgentDir,
 	getDocsPath,
