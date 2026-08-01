@@ -172,6 +172,19 @@ export {
 	type SubagentActivityStatus,
 	type SubagentActivityStripOptions,
 } from "./core/subagent-activity-strip.ts";
+export {
+	createSubagentMonitor,
+	type SubagentMonitorActionResult,
+	type SubagentMonitorComponent,
+	type SubagentMonitorDeps,
+	type SubagentMonitorForeground,
+	type SubagentMonitorRecord,
+	type SubagentMonitorStatus,
+	renderSubagentMonitorDetail,
+	subagentMonitorOutput,
+	SUBAGENT_MONITOR_HINT,
+	SUBAGENT_MONITOR_READ_HINT,
+} from "./core/subagent-monitor.ts";
 export { readStoredCredential, writeStoredCredentialIfAbsent } from "./core/auth-storage.ts";
 export {
 	applyCommandRules,

@@ -1,0 +1,263 @@
+import { SelectList, type Component, type SelectItem, type SelectListLayoutOptions, type SelectListTheme } from "@synthryn/sypi-tui";
+import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
+import { rule } from "./tui/frame.ts";
+import { clampLines } from "./tui/width.ts";
+
+const DETAIL_TAIL_ROWS = 8;
+const MAX_VISIBLE = 8;
+const READ_WINDOW = 16;
+const TICK_MS = 500;
+const SEPARATOR_WIDTH = 48;
+const LAYOUT: SelectListLayoutOptions = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 24 };
+const KEY_ESC = "\u001b";
+const KEY_UP = "\u001b[A";
+const KEY_DOWN = "\u001b[B";
+const KEY_PAGE_UP = "\u001b[5~";
+const KEY_PAGE_DOWN = "\u001b[6~";
+
+export type SubagentMonitorStatus = "running" | "needs-approval" | "done" | "failed";
+
+/** Package-owned read model for a live subagent monitor. */
+export interface SubagentMonitorRecord {
+	readonly id: string;
+	readonly name: string;
+	readonly task: string;
+	readonly status: SubagentMonitorStatus;
+	readonly startedAt: number;
+	readonly tail?: readonly string[];
+	readonly result?: string;
+}
+
+export interface SubagentMonitorActionResult {
+	readonly ok: boolean;
+	readonly noop?: boolean;
+	readonly reason?: string;
+}
+
+export type SubagentMonitorForeground = (color: ThemeColor, text: string) => string;
+
+export interface SubagentMonitorDeps {
+	readonly records: readonly SubagentMonitorRecord[];
+	readonly status: (id: string) => SubagentMonitorRecord | undefined;
+	readonly now: () => number;
+	readonly cancel: (id: string) => void;
+	readonly merge?: (id: string) => Promise<SubagentMonitorActionResult>;
+	readonly prune?: (id: string) => Promise<SubagentMonitorActionResult>;
+	readonly settings?: (name: string) => string | undefined;
+	readonly fg: SubagentMonitorForeground;
+	readonly listTheme: SelectListTheme;
+	readonly requestRender: () => void;
+	readonly done: (result: undefined) => void;
+}
+
+export interface SubagentMonitorComponent extends Component {
+	dispose(): void;
+	readonly mouseTarget: {
+		hitTest(row: number): number | undefined;
+		scrollBy(delta: number): void;
+		hover(index: number): void;
+		activate(index: number): void;
+	};
+}
+
+export const SUBAGENT_MONITOR_HINT =
+	"↑↓/mouse · enter/click open · x stop · m merge · p prune · q/esc close";
+export const SUBAGENT_MONITOR_READ_HINT = "↑↓ scroll · q/esc back";
+
+function collapse(text: string): string {
+	return text.replaceAll(/\s+/gu, " ").trim();
+}
+
+function elapsed(ms: number): string {
+	const seconds = Math.max(0, Math.floor(ms / 1_000));
+	if (seconds < 60) return `${seconds}s`;
+	const minutes = Math.floor(seconds / 60);
+	if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+function color(status: SubagentMonitorStatus): ThemeColor {
+	switch (status) {
+		case "needs-approval": return "syntaxType";
+		case "done": return "success";
+		case "failed": return "error";
+		case "running": return "accent";
+	}
+}
+
+function glyph(status: SubagentMonitorStatus): string {
+	switch (status) {
+		case "needs-approval": return "";
+		case "done": return "";
+		case "failed": return "";
+		case "running": return "";
+	}
+}
+
+function label(status: SubagentMonitorStatus): string {
+	return status === "needs-approval" ? "needs you" : status;
+}
+
+function clampOffset(offset: number, total: number): number {
+	return Math.max(0, Math.min(Math.floor(offset), Math.max(0, total - READ_WINDOW)));
+}
+
+function wrap(text: string, width: number): string[] {
+	const columns = Math.max(1, Math.floor(width));
+	const lines: string[] = [];
+	for (const raw of text.split("\n")) {
+		const line = raw.replaceAll("\t", "  ");
+		if (line.length === 0) lines.push("");
+		else for (let start = 0; start < line.length; start += columns) lines.push(line.slice(start, start + columns));
+	}
+	return lines;
+}
+
+function itemIndex(row: number, selected: number, count: number): number | undefined {
+	if (row < 0 || row >= Math.min(MAX_VISIBLE, count)) return undefined;
+	const start = Math.max(0, Math.min(selected - Math.floor(MAX_VISIBLE / 2), Math.max(0, count - MAX_VISIBLE)));
+	const index = start + row;
+	return index < count ? index : undefined;
+}
+
+/** Text shown by read mode: terminal result, live tail, or truthful empty state. */
+export function subagentMonitorOutput(record: SubagentMonitorRecord): string {
+	if (record.result !== undefined && record.result.trim() !== "") return record.result;
+	return record.tail !== undefined && record.tail.length > 0 ? record.tail.join("\n") : "(no output yet)";
+}
+
+/** Render selected subagent detail without runtime or extension dependencies. */
+export function renderSubagentMonitorDetail(
+	record: SubagentMonitorRecord,
+	now: number,
+	fg: SubagentMonitorForeground,
+	settings?: string,
+): string[] {
+	const statusColor = color(record.status);
+	const lines = [
+		`${fg(statusColor, glyph(record.status))} ${fg(statusColor, record.name)}  ${fg("dim", `${label(record.status)} · ${elapsed(now - record.startedAt)}`)}`,
+		fg("dim", `task  ${collapse(record.task)}`),
+	];
+	if (settings !== undefined && settings !== "") lines.push(fg("dim", settings));
+	const tail = record.tail ?? [];
+	if (tail.length === 0) lines.push(fg("dim", "(no activity yet)"));
+	else for (const entry of tail.slice(-DETAIL_TAIL_ROWS)) lines.push(fg("dim", entry));
+	return lines;
+}
+
+/**
+ * Shared monitor interaction owner. Keyboard and pointer change same selection
+ * then call same drill-in operation, so neither input path has hidden behavior.
+ */
+export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonitorComponent {
+	const items: SelectItem[] = deps.records.map((record) => ({ value: record.id, label: record.name, description: record.task }));
+	const list = new SelectList(items, MAX_VISIBLE, deps.listTheme, LAYOUT);
+	let selected = 0;
+	let readMode = false;
+	let scroll = 0;
+	let notice: string | undefined;
+	list.onSelectionChange = (item): void => {
+		const index = items.findIndex((candidate) => candidate.value === item.value);
+		if (index >= 0) selected = index;
+	};
+	list.onCancel = (): void => deps.done(undefined);
+	const timer = items.length === 0 ? undefined : setInterval(deps.requestRender, TICK_MS);
+	timer?.unref?.();
+	const selectedRecord = (): SubagentMonitorRecord | undefined => {
+		const id = list.getSelectedItem()?.value;
+		return id === undefined ? undefined : deps.status(id);
+	};
+	const openSelected = (): void => {
+		if (selectedRecord() === undefined) return;
+		readMode = true;
+		scroll = 0;
+		deps.requestRender();
+	};
+	list.onSelect = openSelected;
+	const select = (index: number): void => {
+		selected = Math.max(0, Math.min(index, Math.max(0, items.length - 1)));
+		list.setSelectedIndex(selected);
+	};
+	const runAction = (kind: "merge" | "prune"): void => {
+		const record = selectedRecord();
+		if (record === undefined) return;
+		if (record.status === "running" || record.status === "needs-approval") {
+			notice = `agent still running — ${kind} after it settles`;
+			deps.requestRender();
+			return;
+		}
+		const action = kind === "merge" ? deps.merge : deps.prune;
+		if (action === undefined) return;
+		notice = `${kind}…`;
+		void action(record.id).then((result) => {
+			notice = result.ok ? (result.noop === true ? `${kind}d — no changes` : `${kind}d`) : `${kind} failed: ${result.reason ?? "unknown"}`;
+			deps.requestRender();
+		});
+		deps.requestRender();
+	};
+	return {
+		render(width: number): string[] {
+			const record = selectedRecord();
+			if (readMode && record !== undefined) {
+				const body = wrap(subagentMonitorOutput(record), width);
+				scroll = clampOffset(scroll, body.length);
+				const visible = body.slice(scroll, scroll + READ_WINDOW);
+				const last = Math.min(scroll + READ_WINDOW, body.length);
+				return clampLines([
+					`${deps.fg(color(record.status), glyph(record.status))} ${deps.fg(color(record.status), record.name)}  ${deps.fg("dim", "output")}`,
+					deps.fg("dim", `lines ${body.length === 0 ? 0 : scroll + 1}-${last} / ${body.length}`),
+					...visible,
+					deps.fg("dim", SUBAGENT_MONITOR_READ_HINT),
+				], width);
+			}
+			if (items.length === 0) return clampLines([
+				deps.fg("dim", "no subagents this session"),
+				deps.fg("dim", "start background work from /agents"),
+				deps.fg("dim", SUBAGENT_MONITOR_HINT),
+			], width);
+			const detail = record === undefined ? [deps.fg("dim", "no agent selected")] : renderSubagentMonitorDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
+			return clampLines([
+				...list.render(width),
+				deps.fg("dim", rule()(Math.min(Math.max(1, width), SEPARATOR_WIDTH))[0] ?? ""),
+				...detail,
+				...(notice === undefined ? [] : [deps.fg("dim", notice)]),
+				deps.fg("dim", SUBAGENT_MONITOR_HINT),
+			], width);
+		},
+		handleInput(data: string): void {
+			if (readMode) {
+				if (data === KEY_ESC) readMode = false;
+				else if (data === KEY_UP || data === "k") scroll -= 1;
+				else if (data === KEY_DOWN || data === "j") scroll += 1;
+				else if (data === KEY_PAGE_UP) scroll -= READ_WINDOW;
+				else if (data === KEY_PAGE_DOWN) scroll += READ_WINDOW;
+				else return;
+				deps.requestRender();
+				return;
+			}
+			if (data === "x") {
+				const record = selectedRecord();
+				if (record?.status === "running" || record?.status === "needs-approval") deps.cancel(record.id);
+				deps.requestRender();
+				return;
+			}
+			if (data === "m") return runAction("merge");
+			if (data === "p") return runAction("prune");
+			if (data === "\r" || data === "\n") return openSelected();
+			notice = undefined;
+			list.handleInput(data);
+		},
+		invalidate(): void { list.invalidate(); },
+		mouseTarget: {
+			hitTest: (row) => readMode ? undefined : itemIndex(row, selected, items.length),
+			scrollBy: (delta) => {
+				if (readMode) scroll += delta;
+				else if (items.length > 0) select(selected + delta);
+				deps.requestRender();
+			},
+			hover: (index) => { if (!readMode) { select(index); deps.requestRender(); } },
+			activate: (index) => { if (!readMode) { select(index); openSelected(); } },
+		},
+		dispose(): void { if (timer !== undefined) clearInterval(timer); },
+	};
+}
