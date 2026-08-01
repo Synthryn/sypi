@@ -92,6 +92,7 @@ export {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 const WORKING_INTERVAL_MS = 140;
+const WORKING_MAX_COLUMNS = 48;
 
 /** How long the last live tok/s stays visible after streaming stops. */
 export const TPS_HOLD_MS = 10_000;

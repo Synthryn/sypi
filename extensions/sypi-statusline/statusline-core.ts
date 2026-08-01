@@ -39,5 +39,5 @@ export const writeJsonState: typeof statuslineCore.writeJsonState = (...args) =>
 export const rule: typeof statuslineCore.rule = (...args) => statuslineCore.rule(...args);
 export const createSegmentBar: typeof statuslineCore.createSegmentBar = (...args) =>
   statuslineCore.createSegmentBar(...args);
-export const toolActivityPhrase = (...args: Parameters<typeof statuslineCore.activityPhrase>) =>
-  statuslineCore.activityPhrase(statuslineCore.declaredActivities, ...args);
+export const toolActivityPhrase = (toolName: string, args: unknown) =>
+  statuslineCore.activityPhrase(statuslineCore.declaredActivities, toolName, args);

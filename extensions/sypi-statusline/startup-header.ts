@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Theme } from "@synthryn/sypi-coding-agent";
 import { VERSION } from "@synthryn/sypi-coding-agent";
 import { clampLines, sypiHome, visibleWidth } from "./statusline-core.ts";

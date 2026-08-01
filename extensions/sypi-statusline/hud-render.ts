@@ -1,4 +1,4 @@
-import type { ExtensionUIContext, ThemeColor } from "@synthryn/sypi-coding-agent";
+import type { ExtensionUIContext, Theme, ThemeColor } from "@synthryn/sypi-coding-agent";
 import {
   contextFillLevel,
   createSegmentBar,
@@ -21,7 +21,7 @@ import {
   type UsageWindowCell,
 } from "./usage.ts";
 
-type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
+export type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
 /** A background token name (`ThemeBg` is not re-exported, so derive it from Theme.bg). */
 type ThemeBgToken = Parameters<Theme["bg"]>[0];
 /**
