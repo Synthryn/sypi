@@ -170,7 +170,9 @@ export class FooterComponent implements Component {
 
 	render(width: number): string[] {
 		const columns = normalizeFooterWidth(width);
-		if (columns <= RESPONSIVE_FOOTER_MAX_COLUMNS) return this.renderResponsive(columns);
+		if (columns <= RESPONSIVE_FOOTER_MAX_COLUMNS) {
+			return this.paint(this.renderResponsive(columns), columns);
+		}
 
 		const state = this.session.state;
 
@@ -334,7 +336,11 @@ export class FooterComponent implements Component {
 			lines.push(truncateToWidth(statusLine, width, theme.fg("dim", "...")));
 		}
 
-		return lines;
+		return this.paint(lines, columns);
+	}
+
+	private paint(lines: readonly string[], columns: number): string[] {
+		return lines.map((line) => theme.surface("footerBg", line, columns));
 	}
 
 	private renderResponsive(width: number): string[] {

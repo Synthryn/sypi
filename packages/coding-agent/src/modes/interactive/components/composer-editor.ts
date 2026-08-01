@@ -7,6 +7,7 @@ import {
 	type TUI,
 } from "@synthryn/sypi-tui";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import { theme } from "../theme/theme.ts";
 import { CustomEditor } from "./custom-editor.ts";
 
 function stripEscapeSequences(value: string): string {
@@ -52,12 +53,14 @@ export class ComposerEditor extends CustomEditor {
 	override render(width: number, context?: RenderContext): string[] {
 		const lines = super.render(width, context);
 		const bottomRule = this.findBottomRule(lines);
-		if (bottomRule === -1) return lines;
+		if (bottomRule === -1) return lines.map((line) => this.paint(line, width));
 
 		const state = this.focused ? "active" : "inactive";
 		const header = this.renderHeader(width, state);
 		const legend = this.renderLegend(width);
-		return [header, ...lines.slice(1, bottomRule), legend, ...lines.slice(bottomRule + 1)];
+		return [header, ...lines.slice(1, bottomRule), legend, ...lines.slice(bottomRule + 1)].map(
+			(line) => this.paint(line, width),
+		);
 	}
 
 	private findBottomRule(lines: readonly string[]): number {
@@ -78,5 +81,9 @@ export class ComposerEditor extends CustomEditor {
 	private renderLegend(width: number): string {
 		const text = this.isShowingAutocomplete() ? "tab choose  enter use  esc cancel" : "enter send  / palette  tab complete";
 		return this.composerTheme.hint(padToWidth(text, width));
+	}
+
+	private paint(line: string, width: number): string {
+		return theme.surface("composerBg", line, width);
 	}
 }

@@ -4,9 +4,10 @@ import {
 	detectTerminalBackgroundFromEnv,
 	detectTerminalBackgroundTheme,
 	detectTerminalThemeForAuto,
+	getAvailableThemes,
 	initTheme,
 	parseAutoThemeSetting,
-	resolveThemeSetting,
+	resolveThemeAppearance,
 	setTheme,
 	setThemeInstance,
 	type TerminalTheme,
@@ -29,7 +30,20 @@ export class InteractiveThemeController {
 		this.settingsManager = settingsManager;
 		this.showError = showError;
 		this.onChanged = onChanged;
-		this.activeThemeName = resolveThemeSetting(this.settingsManager.getThemeSetting(), this.terminalTheme);
+		const setting = this.settingsManager.getThemeSetting();
+		const paired = parseAutoThemeSetting(setting);
+		this.activeThemeName = paired
+			? this.terminalTheme === "light"
+				? paired.lightTheme
+				: paired.darkTheme
+			: setting === undefined
+				? undefined
+				: resolveThemeAppearance(
+						setting,
+						this.settingsManager.getAppearanceMode(),
+						this.terminalTheme,
+						getAvailableThemes(),
+					);
 		initTheme(this.activeThemeName, true);
 		this.ui.onTerminalColorSchemeChange((terminalTheme) => this.applyTerminalTheme(terminalTheme));
 	}
@@ -44,9 +58,19 @@ export class InteractiveThemeController {
 			return;
 		}
 
-		this.setAutoSync(false);
+		const appearance = this.settingsManager.getAppearanceMode();
+		if (appearance === "system") {
+			this.terminalTheme = await detectTerminalThemeForAuto({ ui: this.ui, timeoutMs: 100 });
+		}
+		this.setAutoSync(appearance === "system");
 		if (themeSetting !== undefined) {
-			this.applyThemeName(themeSetting, true);
+			const resolved = resolveThemeAppearance(
+				themeSetting,
+				appearance,
+				this.terminalTheme,
+				getAvailableThemes(),
+			);
+			this.applyThemeName(resolved ?? themeSetting, true);
 			return;
 		}
 
@@ -73,7 +97,17 @@ export class InteractiveThemeController {
 	}
 
 	preview(themeSettingOrName: string): void {
-		const themeName = resolveThemeSetting(themeSettingOrName, this.terminalTheme) ?? this.activeThemeName;
+		const paired = parseAutoThemeSetting(themeSettingOrName);
+		const themeName = paired
+			? this.terminalTheme === "light"
+				? paired.lightTheme
+				: paired.darkTheme
+			: resolveThemeAppearance(
+				themeSettingOrName,
+				this.settingsManager.getAppearanceMode(),
+				this.terminalTheme,
+				getAvailableThemes(),
+			) ?? this.activeThemeName;
 		if (!themeName) return;
 		if (setTheme(themeName, true).success) {
 			this.ui.invalidate();
@@ -113,12 +147,16 @@ export class InteractiveThemeController {
 	private applyTerminalTheme(terminalTheme: TerminalTheme): void {
 		if (!this.autoSyncEnabled) return;
 		this.terminalTheme = terminalTheme;
-		const autoTheme = parseAutoThemeSetting(this.settingsManager.getThemeSetting());
-		if (!autoTheme) {
-			this.setAutoSync(false);
-			return;
-		}
-		const themeName = terminalTheme === "light" ? autoTheme.lightTheme : autoTheme.darkTheme;
+		const setting = this.settingsManager.getThemeSetting();
+		const autoTheme = parseAutoThemeSetting(setting);
+		const themeName = autoTheme
+			? terminalTheme === "light"
+				? autoTheme.lightTheme
+				: autoTheme.darkTheme
+			: setting === undefined
+				? terminalTheme
+				: resolveThemeAppearance(setting, "system", terminalTheme, getAvailableThemes());
+		if (themeName === undefined) return;
 		if (themeName !== this.activeThemeName) {
 			this.applyThemeName(themeName);
 		}

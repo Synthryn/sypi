@@ -75,6 +75,7 @@ function settingsConfig(): SettingsConfig {
 		thinkingLevel: "off",
 		availableThinkingLevels: ["off"],
 		currentTheme: "dark",
+		appearance: "system",
 		terminalTheme: "dark",
 		availableThemes: ["dark", "light"],
 		hideThinkingBlock: false,
@@ -109,6 +110,7 @@ function settingsCallbacks(previews: string[], themes: string[]): SettingsCallba
 		onHttpIdleTimeoutMsChange: noop,
 		onThinkingLevelChange: noop,
 		onThemeChange: (theme) => themes.push(theme),
+		onAppearanceChange: noop,
 		onThemePreview: (theme) => previews.push(theme),
 		onHideThinkingBlockChange: noop,
 		onShowCacheMissNoticesChange: noop,
@@ -222,7 +224,7 @@ describe("theme gallery", () => {
 
 		const regions: RenderedRegion[] = [];
 		const lines = gallery.render(20, context(regions));
-		expect(lines.join("\n")).toContain("profile 16color high");
+		expect(lines.join("\n")).toContain("high contrast");
 		const item = regions.find((region) => region.id === "select-item-0");
 		expect(item).toBeDefined();
 		item?.handlePointer({ kind: "activate", column: 0, row: 0 });
@@ -248,7 +250,7 @@ describe("theme gallery", () => {
 		expect(cancels).toBe(1);
 	});
 
-	it("mounts gallery in shipped theme settings and preserves automatic pairing", () => {
+	it("mounts one identity per theme in shipped settings", () => {
 		const previews: string[] = [];
 		const themes: string[] = [];
 		const selector = new SettingsSelectorComponent(
@@ -260,11 +262,10 @@ describe("theme gallery", () => {
 
 		const galleryRegions: RenderedRegion[] = [];
 		expect(selector.render(20, context(galleryRegions)).join("\n")).toContain("theme gallery");
-		const automatic = galleryRegions.find((region) => region.id === "select-item-0");
-		expect(automatic).toBeDefined();
-		automatic?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		expect(selector.render(20).join("\n")).toContain("Automatic Theme");
-		expect(previews).toEqual(["dark/dark"]);
-		expect(themes).toEqual([]);
+		const firstTheme = galleryRegions.find((region) => region.id === "select-item-0");
+		expect(firstTheme).toBeDefined();
+		firstTheme?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(themes).toEqual(["dark"]);
+		expect(previews).toEqual([]);
 	});
 });

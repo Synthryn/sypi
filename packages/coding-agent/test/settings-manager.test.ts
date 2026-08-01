@@ -226,6 +226,18 @@ describe("SettingsManager", () => {
 			const savedSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
 			expect(savedSettings.theme).toBe("solarized-light/tokyo-night");
 		});
+
+		it("stores appearance independently from theme identity", async () => {
+			const manager = SettingsManager.create(projectDir, agentDir);
+			expect(manager.getAppearanceMode()).toBe("system");
+
+			manager.setTheme("synthryn");
+			manager.setAppearanceMode("light");
+			await manager.flush();
+
+			const savedSettings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
+			expect(savedSettings).toMatchObject({ theme: "synthryn", ui: { appearance: "light" } });
+		});
 	});
 
 	describe("error tracking", () => {

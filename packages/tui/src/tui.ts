@@ -463,6 +463,7 @@ export class TUI extends Container {
 	private pointerRegionsHeight = 0;
 	private pointerTrackingPolicy: PointerPolicy = "none";
 	private inputListeners = new Set<InputListener>();
+	private linePainter: ((line: string, width: number) => string) | undefined;
 
 	/** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
 	public onDebug?: () => void;
@@ -527,6 +528,12 @@ export class TUI extends Container {
 	 */
 	setClearOnShrink(enabled: boolean): void {
 		this.clearOnShrink = enabled;
+	}
+
+	/** Apply host-owned canvas paint after composition but before terminal resets. */
+	setLinePainter(painter: ((line: string, width: number) => string) | undefined): void {
+		this.linePainter = painter;
+		this.requestRender(true);
 	}
 
 	setCancelKeyMatcher(matcher: ((data: string) => boolean) | undefined): void {
@@ -1818,6 +1825,11 @@ export class TUI extends Container {
 
 		// Extract cursor position before applying line resets (marker must be found first)
 		const cursorPos = this.extractCursorPosition(newLines, height);
+		if (this.linePainter !== undefined) {
+			newLines = newLines.map((line) =>
+				isImageLine(line) ? line : this.linePainter?.(line, width) ?? line,
+			);
+		}
 
 		newLines = this.applyLineResets(newLines);
 

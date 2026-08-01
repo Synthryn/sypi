@@ -109,7 +109,7 @@ function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOve
 	const bound = bindTheme(theme);
 	let disposed = false;
 	const framed: OverlayComponent = {
-		render(width: number, context?: RenderContext): string[] {
+			render(width: number, context?: RenderContext): string[] {
 			const frameInner = Math.max(1, width - 4);
 			const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
 			const indentation = " ".repeat(CENTERED_BODY_PADDING);
@@ -124,6 +124,9 @@ function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOve
 					"",
 				],
 				theme: bound,
+				...(typeof theme.surface === "function"
+					? { panelBackground: (line: string) => theme.surface("panelBg", line, width) }
+					: {}),
 				...(legend === undefined || legend === "" ? {} : { hint: legend }),
 			})(width);
 		},

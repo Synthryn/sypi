@@ -622,6 +622,7 @@ export class InteractiveMode {
 			(message) => this.showError(message),
 			() => this.updateEditorBorderColor(),
 		);
+		this.ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
 	}
 
 	private configureCancellation(): void {
@@ -4288,6 +4289,7 @@ export class InteractiveMode {
 					thinkingLevel: this.session.thinkingLevel,
 					availableThinkingLevels: this.session.getAvailableThinkingLevels(),
 					currentTheme: this.settingsManager.getThemeSetting() || "dark",
+					appearance: this.settingsManager.getAppearanceMode(),
 					terminalTheme: this.themeController.getTerminalTheme(),
 					availableThemes: getAvailableThemes(),
 					hideThinkingBlock: this.hideThinkingBlock,
@@ -4359,6 +4361,10 @@ export class InteractiveMode {
 					},
 					onThemeChange: (themeSetting) => {
 						this.settingsManager.setTheme(themeSetting);
+						void this.themeController.applyFromSettings();
+					},
+					onAppearanceChange: (appearance) => {
+						this.settingsManager.setAppearanceMode(appearance);
 						void this.themeController.applyFromSettings();
 					},
 					onThemePreview: (themeName) => this.themeController.preview(themeName),

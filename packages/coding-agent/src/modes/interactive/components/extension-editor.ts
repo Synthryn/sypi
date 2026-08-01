@@ -9,6 +9,7 @@ import {
 	type EditorOptions,
 	type Focusable,
 	getKeybindings,
+	type RenderContext,
 	Spacer,
 	Text,
 	type TUI,
@@ -111,6 +112,10 @@ export class ExtensionEditorComponent extends Container implements Focusable {
 
 		// Forward to editor
 		this.editor.handleInput(keyData);
+	}
+
+	override render(width: number, context?: RenderContext): string[] {
+		return super.render(width, context).map((line) => theme.surface("inputBg", line, width));
 	}
 
 	private async handleOpenExternalEditor(): Promise<void> {

@@ -2,7 +2,16 @@
  * Simple text input component for extensions.
  */
 
-import { Container, type Focusable, getKeybindings, Input, Spacer, Text, type TUI } from "@synthryn/sypi-tui";
+import {
+	Container,
+	type Focusable,
+	getKeybindings,
+	Input,
+	type RenderContext,
+	Spacer,
+	Text,
+	type TUI,
+} from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
 import { CountdownTimer } from "./countdown-timer.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
@@ -79,6 +88,10 @@ export class ExtensionInputComponent extends Container implements Focusable {
 		} else {
 			this.input.handleInput(keyData);
 		}
+	}
+
+	override render(width: number, context?: RenderContext): string[] {
+		return super.render(width, context).map((line) => theme.surface("inputBg", line, width));
 	}
 
 	dispose(): void {

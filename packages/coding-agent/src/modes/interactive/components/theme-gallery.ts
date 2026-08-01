@@ -26,6 +26,7 @@ import {
 import {
 	getAvailableThemesWithPaths,
 	getSelectListTheme,
+	themeIdentityName,
 	type ThemeInfo,
 	theme,
 } from "../theme/theme.ts";
@@ -196,7 +197,7 @@ export function buildThemeGalleryEntries(
 		for (const entry of themeCatalog.themes) entriesByName.set(entry.name, entry);
 	}
 
-	return themes.map<ThemeGalleryEntry>((themeInfo) => {
+	const raw = themes.map<ThemeGalleryEntry>((themeInfo) => {
 		const metadata = entriesByName.get(themeInfo.name);
 		if (metadata === undefined) {
 			return {
@@ -227,6 +228,30 @@ export function buildThemeGalleryEntries(
 			source: "catalog",
 		};
 	});
+	const identities = new Map<string, ThemeGalleryEntry>();
+	for (const entry of raw) {
+		if (entry.depth !== "truecolor" && entry.depth !== "unknown") continue;
+		const identity = themeIdentityName(entry.name);
+		const existing = identities.get(identity);
+		const preferred = existing === undefined || (existing.family === "light" && entry.family !== "light");
+		if (!preferred) continue;
+		const label = identity === entry.name ? entry.label : entry.label.replace(/\s+light$/iu, "");
+		identities.set(identity, {
+			...entry,
+			name: identity,
+			label,
+			family:
+				raw.some(
+					(candidate) =>
+						(candidate.depth === "truecolor" || candidate.depth === "unknown") &&
+						candidate.family !== entry.family &&
+						themeIdentityName(candidate.name) === identity,
+				)
+					? "neutral"
+					: entry.family,
+		});
+	}
+	return [...identities.values()].sort((first, second) => first.label.localeCompare(second.label));
 }
 
 /** Search names and catalog facts while preserving deterministic relevance ties. */
@@ -350,18 +375,14 @@ export class ThemeGalleryComponent extends Container {
 		const listLines = this.selectList.render(safeWidth);
 		const facts = this.isAutomaticSelected()
 			? [
-					theme.fg("muted", "automatic terminal pairing"),
-					theme.fg("muted", "enter configure light and dark"),
+					theme.fg("muted", "follow terminal appearance"),
+					theme.fg("muted", "enter choose system appearance"),
 				]
 			: selected
 				? [
 						theme.fg(
 							"muted",
-							`${focusGlyph} ${selected.label}  ${selected.family}  ${selected.depth}`,
-						),
-						theme.fg(
-							"muted",
-							`pair ${selected.pair ?? "none"}  fixture ${selected.previewFixture ?? "none"}`,
+							`${focusGlyph} ${selected.label}  ${selected.family}`,
 						),
 						theme.fg(
 							"muted",
@@ -369,7 +390,7 @@ export class ThemeGalleryComponent extends Container {
 						),
 						theme.fg(
 							"muted",
-							`profile ${this.presentation.colorDepth} ${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
+							`${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
 						),
 					]
 				: [theme.fg("warning", "no themes match search")];
@@ -431,8 +452,7 @@ export class ThemeGalleryComponent extends Container {
 	}
 
 	private description(entry: ThemeGalleryEntry): string {
-		const pairing = entry.pair === undefined ? "unpaired" : `pair ${entry.pair}`;
-		return `${entry.family} ${entry.depth}; ${pairing}; ${entry.accessibility.contrast}`;
+		return `${entry.family}; ${entry.accessibility.contrast}`;
 	}
 
 	private selectedEntry(): ThemeGalleryEntry | undefined {

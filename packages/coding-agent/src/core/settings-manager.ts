@@ -6,6 +6,7 @@ import { dirname, join } from "path";
 import lockfile from "proper-lockfile";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
+import { isAppearanceMode, type AppearanceMode } from "./appearance.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import type { CredentialStoreMode } from "./keyring-auth-storage.ts";
 import type { ScopedSettingsReader } from "./profile.ts";
@@ -64,6 +65,7 @@ export interface WarningSettings {
 
 export interface InterfaceSettings {
 	motion?: MotionLevel;
+	appearance?: AppearanceMode;
 }
 
 export type DefaultProjectTrust = "ask" | "always" | "never";
@@ -971,6 +973,17 @@ export class SettingsManager {
 	setTheme(theme: string): void {
 		this.globalSettings.theme = theme;
 		this.markModified("theme");
+		this.save();
+	}
+
+	getAppearanceMode(): AppearanceMode {
+		const value = this.settings.ui?.appearance;
+		return isAppearanceMode(value) ? value : "system";
+	}
+
+	setAppearanceMode(appearance: AppearanceMode): void {
+		this.globalSettings.ui = { ...this.globalSettings.ui, appearance };
+		this.markModified("ui", "appearance");
 		this.save();
 	}
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { type RgbColor, resetCapabilitiesCache, setCapabilities } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -6,8 +7,12 @@ import {
 	detectTerminalBackgroundTheme,
 	getThemeByName,
 	getThemeForRgbColor,
+	loadThemeFromPath,
 	parseAutoThemeSetting,
+	resolveThemeAppearance,
 	resolveThemeSetting,
+	themeIdentityName,
+	visibleThemeIdentities,
 } from "../src/modes/interactive/theme/theme.ts";
 
 afterEach(() => {
@@ -114,6 +119,31 @@ describe("theme color mode", () => {
 		expect(truecolorTheme.getColorMode()).toBe("truecolor");
 		expect(truecolorTheme.getFgAnsi("accent")).toMatch(/^\x1b\[38;2;\d+;\d+;\d+m$/);
 	});
+
+	it("paints semantic surfaces across nested resets", () => {
+		setCapabilities({ images: null, trueColor: true, hyperlinks: false });
+		const loaded = getThemeByName("dark");
+		if (!loaded) throw new Error("dark theme not found");
+		const open = loaded.getBgAnsi("panelBg");
+		const painted = loaded.surface("panelBg", `left\x1b[49mright\x1b[0mend`, 16);
+
+		expect(painted.startsWith(open)).toBe(true);
+		expect(painted).toContain(`\x1b[49m${open}right`);
+		expect(painted).toContain(`\x1b[0m${open}end`);
+		expect(painted.endsWith("\x1b[49m")).toBe(true);
+	});
+
+	it("quantizes one palette deterministically for 16, 256, and truecolor terminals", () => {
+		const path = fileURLToPath(new URL("../src/modes/interactive/theme/dark.json", import.meta.url));
+		const ansi16 = loadThemeFromPath(path, "16color");
+		const ansi256 = loadThemeFromPath(path, "256color");
+		const truecolor = loadThemeFromPath(path, "truecolor");
+
+		expect(ansi16.getFgAnsi("accent")).toMatch(/^\x1b\[(?:3\d|9\d)m$/u);
+		expect(ansi16.getBgAnsi("canvasBg")).toMatch(/^\x1b\[(?:4\d|10\d)m$/u);
+		expect(ansi256.getFgAnsi("accent")).toMatch(/^\x1b\[38;5;\d+m$/u);
+		expect(truecolor.getFgAnsi("accent")).toMatch(/^\x1b\[38;2;\d+;\d+;\d+m$/u);
+	});
 });
 
 describe("theme detection from RGB", () => {
@@ -147,5 +177,25 @@ describe("theme setting helpers", () => {
 		expect(resolveThemeSetting("light/dark", "light")).toBe("light");
 		expect(resolveThemeSetting("light/dark", "dark")).toBe("dark");
 		expect(resolveThemeSetting("light/dark/extra", "dark")).toBeUndefined();
+	});
+
+	it("separates appearance from identity and hides capability variants", () => {
+		const available = [
+			"synthryn",
+			"synthryn-light",
+			"synthryn-256",
+			"synthryn-light-16",
+			"synthryn-contrast",
+			"synthryn-light-contrast",
+		];
+		expect(visibleThemeIdentities(available)).toEqual(["synthryn", "synthryn-contrast"]);
+		expect(themeIdentityName("synthryn-light-256")).toBe("synthryn");
+		expect(resolveThemeAppearance("synthryn", "system", "light", available)).toBe(
+			"synthryn-light",
+		);
+		expect(resolveThemeAppearance("synthryn", "dark", "light", available)).toBe("synthryn");
+		expect(resolveThemeAppearance("synthryn-contrast", "light", "dark", available)).toBe(
+			"synthryn-light-contrast",
+		);
 	});
 });

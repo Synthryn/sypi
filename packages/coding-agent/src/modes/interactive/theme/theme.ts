@@ -8,11 +8,14 @@ import {
 	type RgbColor,
 	type SelectListTheme,
 	type SettingsListTheme,
+	truncateToWidth,
+	visibleWidth,
 } from "@synthryn/sypi-tui";
 import chalk from "chalk";
 import { type Static, Type } from "typebox";
 import { Compile } from "typebox/compile";
 import { getCustomThemesDir, getThemesDir } from "../../../config.ts";
+import type { AppearanceMode } from "../../../core/appearance.ts";
 import type { SourceInfo } from "../../../core/source-info.ts";
 import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
 import { highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
@@ -155,6 +158,13 @@ export type ThemeColor =
 	| "bashMode";
 
 export type ThemeBg =
+	| "canvasBg"
+	| "transcriptBg"
+	| "panelBg"
+	| "composerBg"
+	| "footerBg"
+	| "inputBg"
+	| "cardBg"
 	| "selectedBg"
 	| "userMessageBg"
 	| "customMessageBg"
@@ -188,6 +198,25 @@ const CUBE_VALUES = [0, 95, 135, 175, 215, 255];
 
 // Grayscale ramp values (indices 232-255, 24 grays from 8 to 238)
 const GRAY_VALUES = Array.from({ length: 24 }, (_, i) => 8 + i * 10);
+
+const ANSI_16_RGB = [
+	{ r: 0, g: 0, b: 0 },
+	{ r: 128, g: 0, b: 0 },
+	{ r: 0, g: 128, b: 0 },
+	{ r: 128, g: 128, b: 0 },
+	{ r: 0, g: 0, b: 128 },
+	{ r: 128, g: 0, b: 128 },
+	{ r: 0, g: 128, b: 128 },
+	{ r: 192, g: 192, b: 192 },
+	{ r: 128, g: 128, b: 128 },
+	{ r: 255, g: 0, b: 0 },
+	{ r: 0, g: 255, b: 0 },
+	{ r: 255, g: 255, b: 0 },
+	{ r: 0, g: 0, b: 255 },
+	{ r: 255, g: 0, b: 255 },
+	{ r: 0, g: 255, b: 255 },
+	{ r: 255, g: 255, b: 255 },
+] as const;
 
 function colorRampValue(ramp: readonly number[], index: number): number {
 	const value = ramp[index];
@@ -262,6 +291,21 @@ function rgbTo256(r: number, g: number, b: number): number {
 	return cubeIndex;
 }
 
+function rgbTo16(r: number, g: number, b: number): number {
+	let nearest = 0;
+	let distance = Infinity;
+	for (let index = 0; index < ANSI_16_RGB.length; index += 1) {
+		const candidate = ANSI_16_RGB[index];
+		if (candidate === undefined) continue;
+		const next = colorDistance(r, g, b, candidate.r, candidate.g, candidate.b);
+		if (next < distance) {
+			nearest = index;
+			distance = next;
+		}
+	}
+	return nearest;
+}
+
 function hexTo256(hex: string): number {
 	const { r, g, b } = hexToRgb(hex);
 	return rgbTo256(r, g, b);
@@ -278,10 +322,12 @@ function fgAnsi(color: string | number, mode: ColorMode): string {
 		if (mode === "truecolor") {
 			const { r, g, b } = hexToRgb(color);
 			return `\x1b[38;2;${r};${g};${b}m`;
-		} else {
-			const index = hexTo256(color);
-			return `\x1b[38;5;${index}m`;
 		}
+		const { r, g, b } = hexToRgb(color);
+		const index = mode === "16color" ? rgbTo16(r, g, b) : hexTo256(color);
+		return mode === "16color"
+			? `\x1b[${index < 8 ? 30 + index : 90 + index - 8}m`
+			: `\x1b[38;5;${index}m`;
 	}
 	throw new Error(`Invalid color value: ${color}`);
 }
@@ -297,10 +343,12 @@ function bgAnsi(color: string | number, mode: ColorMode): string {
 		if (mode === "truecolor") {
 			const { r, g, b } = hexToRgb(color);
 			return `\x1b[48;2;${r};${g};${b}m`;
-		} else {
-			const index = hexTo256(color);
-			return `\x1b[48;5;${index}m`;
 		}
+		const { r, g, b } = hexToRgb(color);
+		const index = mode === "16color" ? rgbTo16(r, g, b) : hexTo256(color);
+		return mode === "16color"
+			? `\x1b[${index < 8 ? 40 + index : 100 + index - 8}m`
+			: `\x1b[48;5;${index}m`;
 	}
 	throw new Error(`Invalid color value: ${color}`);
 }
@@ -382,6 +430,21 @@ export class Theme {
 		const ansi = this.bgColors.get(color);
 		if (!ansi) throw new Error(`Unknown theme background color: ${color}`);
 		return `${ansi}${text}\x1b[49m`; // Reset only background color
+	}
+
+	/** Paint a complete semantic surface, preserving its background across nested ANSI resets. */
+	surface(color: ThemeBg, text: string, width?: number): string {
+		const ansi = this.bgColors.get(color);
+		if (!ansi) throw new Error(`Unknown theme background color: ${color}`);
+		const clipped = width === undefined ? text : truncateToWidth(text, Math.max(1, width), "");
+		const body =
+			width === undefined
+				? clipped
+				: clipped + " ".repeat(Math.max(0, Math.max(1, width) - visibleWidth(clipped)));
+		const rearmed = clipped === "" && body === "" ? body : body
+			.replaceAll("\x1b[0m", `\x1b[0m${ansi}`)
+			.replaceAll("\x1b[49m", `\x1b[49m${ansi}`);
+		return `${ansi}${rearmed}\x1b[49m`;
 	}
 
 	bold(text: string): string {
@@ -687,6 +750,18 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
 			fgColors[key as ThemeColor] = value;
 		}
 	}
+	const resolveExport = (value: ColorValue | undefined): string | number | undefined =>
+		value === undefined ? undefined : resolveVarRefs(value, themeJson.vars ?? {});
+	const pageBg = resolveExport(themeJson.export?.pageBg) ?? bgColors.customMessageBg;
+	const cardBg = resolveExport(themeJson.export?.cardBg) ?? bgColors.customMessageBg;
+	const infoBg = resolveExport(themeJson.export?.infoBg) ?? bgColors.toolPendingBg;
+	bgColors.canvasBg = pageBg;
+	bgColors.transcriptBg = pageBg;
+	bgColors.panelBg = cardBg;
+	bgColors.composerBg = cardBg;
+	bgColors.footerBg = infoBg;
+	bgColors.inputBg = cardBg;
+	bgColors.cardBg = cardBg;
 	return new Theme(fgColors, bgColors, colorMode, {
 		name: themeJson.name,
 		sourcePath,
@@ -717,6 +792,48 @@ export function getThemeByName(name: string): Theme | undefined {
 }
 
 export type TerminalTheme = "dark" | "light";
+
+function withoutCapabilitySuffix(name: string): string {
+	return name.replace(/-(?:16|256)$/u, "");
+}
+
+/** Collapse family and terminal-depth variants into one user-visible identity. */
+export function themeIdentityName(themeName: string): string {
+	const name = withoutCapabilitySuffix(themeName);
+	if (name === "light") return "dark";
+	if (name.endsWith("-light-contrast")) {
+		return `${name.slice(0, -"-light-contrast".length)}-contrast`;
+	}
+	return name.endsWith("-light") ? name.slice(0, -"-light".length) : name;
+}
+
+/** User-visible identities. Depth variants remain loadable but never become picker entries. */
+export function visibleThemeIdentities(themeNames: readonly string[]): string[] {
+	return [...new Set(themeNames.filter((name) => !/-(?:16|256)$/u.test(name)).map(themeIdentityName))].sort(
+		(first, second) => first.localeCompare(second),
+	);
+}
+
+/** Resolve one identity to its light/dark file; color depth is quantized later by Theme. */
+export function resolveThemeAppearance(
+	identity: string,
+	appearance: AppearanceMode,
+	terminalTheme: TerminalTheme,
+	availableThemes: readonly string[] = getAvailableThemes(),
+): string | undefined {
+	const family = appearance === "system" ? terminalTheme : appearance;
+	const canonical = themeIdentityName(identity);
+	const lightName = canonical === "dark"
+		? "light"
+		: canonical.endsWith("-contrast")
+		? `${canonical.slice(0, -"-contrast".length)}-light-contrast`
+		: `${canonical}-light`;
+	const preferred = family === "light" ? lightName : canonical;
+	if (availableThemes.includes(preferred)) return preferred;
+	if (availableThemes.includes(canonical)) return canonical;
+	if (availableThemes.includes(lightName)) return lightName;
+	return undefined;
+}
 
 export function parseAutoThemeSetting(
 	themeSetting: string | undefined,

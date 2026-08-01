@@ -134,12 +134,15 @@ export class TranscriptComponent extends Container {
 	override render(width: number, context?: RenderContext): string[] {
 		const columns = columnsFor(width);
 		if (this.rows.length === 0) {
-			return clampLines(
+			return this.paint(
+				clampLines(
 				[theme.fg("dim", EMPTY_TRANSCRIPT), theme.fg("dim", TRANSCRIPT_LEGEND.join(" · "))],
+				columns,
+				),
 				columns,
 			);
 		}
-		return this.renderRows(columns, context);
+		return this.paint(this.renderRows(columns, context), columns);
 	}
 
 	/**
@@ -149,7 +152,7 @@ export class TranscriptComponent extends Container {
 	renderViewport(viewport: TranscriptViewport, selectedRow?: number): TranscriptWindow {
 		const columns = columnsFor(viewport.columns);
 		const budget = rowsFor(viewport.rows);
-		const full = this.renderRows(columns);
+		const full = this.paint(this.renderRows(columns), columns);
 		if (full.length <= budget) {
 			return { lines: full, offset: 0, contentColumns: columns, hasOverflow: false };
 		}
@@ -158,7 +161,7 @@ export class TranscriptComponent extends Container {
 		const reflowed = this.renderRows(contentColumns);
 		const offset = followVisibleRow(0, selectedRow, reflowed.length, budget);
 		const lines = reflowed.slice(offset, offset + budget).map((line) => padForScrollbar(line, contentColumns));
-		return { lines: clampLines(lines, columns), offset, contentColumns, hasOverflow: true };
+		return { lines: this.paint(clampLines(lines, columns), columns), offset, contentColumns, hasOverflow: true };
 	}
 
 	private append(component: Component, state: TranscriptRowState, outcome?: TranscriptOutcome): void {
@@ -185,5 +188,9 @@ export class TranscriptComponent extends Container {
 			lines.push(...clampLines(row.component.render(columns, childContext), columns));
 		}
 		return lines;
+	}
+
+	private paint(lines: readonly string[], columns: number): string[] {
+		return lines.map((line) => theme.surface("transcriptBg", line, columns));
 	}
 }

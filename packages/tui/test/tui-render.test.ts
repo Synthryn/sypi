@@ -119,6 +119,23 @@ describe("TUI debug logging", () => {
 	});
 });
 
+describe("TUI line painter", () => {
+	it("paints the composed canvas to full width", async () => {
+		const terminal = new LoggingVirtualTerminal(12, 4);
+		const tui = new TUI(terminal);
+		const component = new TestComponent();
+		component.lines = ["canvas"];
+		tui.addChild(component);
+		tui.setLinePainter((line, width) => `\x1b[41m${line.padEnd(width)}\x1b[49m`);
+
+		tui.start();
+		await terminal.waitForRender();
+
+		assert.ok(terminal.getWrites().includes("\x1b[41mcanvas      \x1b[49m"));
+		tui.stop();
+	});
+});
+
 describe("TUI Kitty image cleanup", () => {
 	it("clears reserved Kitty image rows before drawing appended image placements", async () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
