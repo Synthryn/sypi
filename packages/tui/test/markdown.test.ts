@@ -657,6 +657,33 @@ describe("Markdown component", () => {
 		});
 	});
 
+	describe("Diagram fences", () => {
+		it("renders Mermaid connections as a bounded readable fallback", () => {
+			const markdown = new Markdown(
+				"```mermaid\ngraph TD\nstart[Start] --> check{Ready?}\ncheck --> done[Done]\n```",
+				0,
+				0,
+				defaultMarkdownTheme,
+			);
+			const lines = markdown.render(40).map((line) => stripAnsi(line).trimEnd());
+
+			assert.ok(lines.includes("[mermaid diagram]"));
+			assert.ok(lines.includes("  Start -> Ready?"));
+			assert.ok(lines.includes("  check -> Done"));
+			assert.ok(lines.every((line) => !line.includes("graph TD")));
+		});
+
+		it("keeps completed diagram connections stable while streaming", () => {
+			const initial = "```mermaid\ngraph TD\nstart[Start] --> check{Ready?}";
+			const markdown = new Markdown(initial, 0, 0, defaultMarkdownTheme);
+			const before = markdown.render(40).map(stripAnsi);
+			markdown.setText(`${initial}\ncheck --> done[Done]`);
+			const after = markdown.render(40).map(stripAnsi);
+
+			assert.deepStrictEqual(after.slice(0, before.length), before);
+		});
+	});
+
 	describe("Combined features", () => {
 		it("should render lists and tables together", () => {
 			const markdown = new Markdown(

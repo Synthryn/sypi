@@ -4,6 +4,42 @@ import type { Component } from "../tui.ts";
 import { applyBackgroundToLine, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
+const DIAGRAM_LANGUAGES = new Set(["dot", "graphviz", "mermaid", "plantuml"]);
+const MAX_DIAGRAM_FALLBACK_LINES = 12;
+
+function diagramLabel(value: string): string {
+	const trimmed = value.trim();
+	const nodeId = /^[A-Za-z0-9_.-]+/u.exec(trimmed)?.[0] ?? "";
+	const withoutNodeId = ["[", "(", "{"].includes(trimmed[nodeId.length] ?? "")
+		? trimmed.slice(nodeId.length)
+		: trimmed;
+	return withoutNodeId
+		.replaceAll("[", "")
+		.replaceAll("]", "")
+		.replaceAll("{", "")
+		.replaceAll("}", "")
+		.replaceAll("(", "")
+		.replaceAll(")", "")
+		.trim();
+}
+
+function diagramFallbackLines(source: string): string[] {
+	const lines: string[] = [];
+	let omitted = 0;
+	for (const sourceLine of source.split("\n")) {
+		const line = sourceLine.trim();
+		if (!line || /^(graph|flowchart|sequenceDiagram|stateDiagram|classDiagram|@start|@end)/iu.test(line)) continue;
+		const edge = /^(.+?)\s*(?:--+>|==+>|-\.->|->>)\s*(.+?)$/u.exec(line);
+		if (!edge) continue;
+		const left = diagramLabel(edge[1]);
+		const right = diagramLabel(edge[2]);
+		if (!left || !right) continue;
+		if (lines.length < MAX_DIAGRAM_FALLBACK_LINES) lines.push(`${left} -> ${right}`);
+		else omitted++;
+	}
+	if (omitted > 0) lines.push(`… ${omitted} more connections`);
+	return lines.length > 0 ? lines : ["diagram source omitted"];
+}
 
 class StrictStrikethroughTokenizer extends Tokenizer {
 	override del(src: string): Tokens.Del | undefined {
@@ -384,6 +420,14 @@ export class Markdown implements Component {
 
 			case "code": {
 				const indent = this.theme.codeBlockIndent ?? "  ";
+				if (token.lang && DIAGRAM_LANGUAGES.has(token.lang.toLowerCase())) {
+					lines.push(this.theme.codeBlockBorder(`[${token.lang} diagram]`));
+					for (const diagramLine of diagramFallbackLines(token.text)) {
+						lines.push(`${indent}${this.theme.codeBlock(diagramLine)}`);
+					}
+					if (nextTokenType && nextTokenType !== "space") lines.push("");
+					break;
+				}
 				lines.push(this.theme.codeBlockBorder(`\`\`\`${token.lang || ""}`));
 				if (this.theme.highlightCode) {
 					const highlightedLines = this.theme.highlightCode(token.text, token.lang);
