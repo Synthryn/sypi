@@ -207,6 +207,12 @@ describe("command manifest", () => {
 			    ],
 			  ],
 			  [
+			    "presentation",
+			    [
+			      "interactive",
+			    ],
+			  ],
+			  [
 			    "resource",
 			    [
 			      "interactive",
@@ -287,6 +293,14 @@ describe("command manifest", () => {
 	it("dispatches hierarchical commands through compatible runtime routes", () => {
 		expect(resolveCommandInvocation(["run", "hello"])).toEqual({ kind: "passthrough", args: ["hello"] });
 		expect(resolveCommandInvocation(["setup"])).toEqual({ kind: "passthrough", args: ["--setup"] });
+		expect(resolveCommandInvocation(["presentation"])).toEqual({
+			kind: "passthrough",
+			args: ["--presentation"],
+		});
+		expect(resolveCommandInvocation(["presentation", "invalid-choice"])).toEqual({
+			kind: "passthrough",
+			args: ["--presentation", "invalid-choice"],
+		});
 		expect(resolveCommandInvocation(["models", "list", "sonnet"])).toEqual({
 			kind: "passthrough",
 			args: ["--list-models", "sonnet"],
@@ -326,6 +340,7 @@ describe("command manifest", () => {
 		);
 		expect(slashCommands.map((command) => command.name)).toEqual([
 			"settings",
+			"presentation",
 			"model",
 			"scoped-models",
 			"export",

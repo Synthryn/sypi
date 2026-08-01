@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import chalk from "chalk";
 import { selectConfig } from "./cli/config-selector.ts";
+import { selectPresentationProfile } from "./cli/presentation-profile-selector.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import {
 	APP_NAME,
@@ -58,6 +59,7 @@ function getPackageCommandUsage(command: PackageCommand): string {
 }
 
 const CONFIG_COMMAND_USAGE = `${APP_NAME} config [-l] [--approve|--no-approve]`;
+const PRESENTATION_COMMAND_USAGE = `${APP_NAME} presentation`;
 
 function printConfigCommandHelp(): void {
 	console.log(`${chalk.bold("Usage:")}
@@ -516,6 +518,41 @@ export async function handleConfigCommand(
 	});
 
 	process.exit(0);
+}
+
+/** Handle standalone presentation settings before the model runtime starts. */
+export async function handlePresentationCommand(
+	args: string[],
+	runtimeOptions: PackageCommandRuntimeOptions = {},
+): Promise<boolean> {
+	const [command, ...rest] = args;
+	if (command !== "--presentation") return false;
+	if (rest.includes("-h") || rest.includes("--help")) {
+		console.log(`${chalk.bold("Usage:")}\n  ${PRESENTATION_COMMAND_USAGE}\n\nChoose terminal presentation settings.\n`);
+		return true;
+	}
+	if (rest.length > 0) {
+		console.error(chalk.red(`Unexpected presentation choice ${rest[0]}.`));
+		console.error(chalk.dim(`Usage: ${PRESENTATION_COMMAND_USAGE}`));
+		process.exitCode = 2;
+		return true;
+	}
+	const cwd = process.cwd();
+	const agentDir = getAgentDir();
+	const { settingsManager, projectTrustWarnings } = await createCommandSettingsManager({
+		cwd,
+		agentDir,
+		extensionFactories: runtimeOptions.extensionFactories,
+	});
+	reportProjectTrustWarnings(projectTrustWarnings);
+	reportSettingsErrors(settingsManager, "presentation command");
+	await selectPresentationProfile({
+		cwd,
+		agentDir,
+		projectTrusted: settingsManager.isProjectTrusted(),
+		settingsManager,
+	});
+	return true;
 }
 
 export async function handlePackageCommand(

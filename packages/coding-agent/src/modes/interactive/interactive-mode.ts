@@ -134,6 +134,7 @@ import {
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
 import { SettingsSelectorComponent } from "./components/settings-selector.ts";
+import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
 	BranchSummaryStatusIndicator,
@@ -165,6 +166,11 @@ import {
 	theme,
 } from "./theme/theme.ts";
 import { InteractiveThemeController } from "./theme/theme-controller.ts";
+import {
+	PresentationProfileController,
+	PresentationProfileStore,
+	type PresentationPalette,
+} from "./theme/presentation-profile.ts";
 
 /** Interface for components that can be expanded/collapsed */
 interface Expandable {
@@ -2827,6 +2833,11 @@ export class InteractiveMode {
 				this.editor.setText("");
 				return;
 			}
+			if (text === "/presentation") {
+				this.showPresentationProfileSelector();
+				this.editor.setText("");
+				return;
+			}
 			if (text === "/scoped-models") {
 				this.editor.setText("");
 				await this.showModelsSelector();
@@ -4435,6 +4446,44 @@ export class InteractiveMode {
 					},
 				},
 			);
+			return { component: selector, focus: selector.getSettingsList() };
+		});
+	}
+
+	private showPresentationProfileSelector(): void {
+		const palette: PresentationPalette = {
+			focus: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+			selection: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+			success: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+			warning: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+			error: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+			"diff-added": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+			"diff-removed": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+		};
+		this.showSelector((done) => {
+			const controller = new PresentationProfileController(
+				new PresentationProfileStore({
+					cwd: process.cwd(),
+					agentDir: getAgentDir(),
+					projectTrusted: this.settingsManager.isProjectTrusted(),
+				}),
+				{
+					colorDepth: process.env.TERM?.includes("256color") ? "256color" : "16color",
+					unicode: process.env.TERM !== "dumb",
+					enhancedGlyphs: false,
+					reducedMotion: this.motion.level !== "full",
+				},
+			);
+			const finish = () => {
+				controller.dispose();
+				done();
+			};
+			const selector = new PresentationProfileSelectorComponent({
+				controller,
+				palette,
+				onDone: finish,
+				onError: (error) => this.showError(error.message),
+			});
 			return { component: selector, focus: selector.getSettingsList() };
 		});
 	}

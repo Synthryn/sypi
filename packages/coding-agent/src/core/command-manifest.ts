@@ -261,6 +261,17 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		slash: { name: "settings" },
 	},
 	{
+		id: "presentation",
+		description: "Choose terminal presentation",
+		cli: {
+			path: ["presentation"],
+			usage: "presentation",
+			outputModes: ["interactive"],
+			dispatch: { kind: "legacy", prefix: ["--presentation"] },
+		},
+		slash: { name: "presentation" },
+	},
+	{
 		id: "resource",
 		description: "Manage add-ons",
 		cli: {
@@ -398,6 +409,7 @@ export interface BuiltinCommandMetadata {
 
 const BUILTIN_SLASH_ORDER = [
 	"settings",
+	"presentation",
 	"model",
 	"scoped-models",
 	"export",
