@@ -254,6 +254,28 @@ describe("TUI rendered pointer regions", () => {
 		tui.stop();
 	});
 
+	it("releases root action regions and detached focus before a replacement frame", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const transcript = new TranscriptAction();
+		const editor = new Editor(tui, defaultEditorTheme);
+		tui.addChild(transcript);
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		await settleFrame();
+
+		tui.removeChild(transcript);
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(transcript.activations, []);
+
+		tui.removeChild(editor);
+		terminal.sendInput("x");
+		assert.strictEqual(editor.getText(), "");
+		tui.stop();
+	});
+
 	it("uses click-only tracking for centered pickers and restores terminal tracking exactly once", async () => {
 		const terminal = new RecordingTerminal();
 		const tui = new TUI(terminal);

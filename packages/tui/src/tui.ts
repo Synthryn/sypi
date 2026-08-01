@@ -504,6 +504,35 @@ export class TUI extends Container {
 		}
 	}
 
+	override addChild(component: Component): void {
+		super.addChild(component);
+		this.refreshRootMount();
+	}
+
+	override removeChild(component: Component): void {
+		if (!this.children.includes(component)) return;
+		const detachedOwner =
+			this.inputAuthority.owner !== null && this.containsComponent(component, this.inputAuthority.owner);
+		super.removeChild(component);
+		if (detachedOwner) this.setFocus(null);
+		this.refreshRootMount();
+	}
+
+	override clear(): void {
+		const owner = this.inputAuthority.owner;
+		const detachedOwner = owner !== null && this.children.some((child) => this.containsComponent(child, owner));
+		super.clear();
+		if (detachedOwner) this.setFocus(null);
+		this.refreshRootMount();
+	}
+
+	/** Root mount changes invalidate one frame's hit regions before replacing it. */
+	private refreshRootMount(): void {
+		this.clearPointerRegions();
+		this.syncPointerTracking();
+		this.requestRender();
+	}
+
 	get fullRedraws(): number {
 		return this.fullRedrawCount;
 	}
