@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -186,6 +186,19 @@ describe("extension api sdk", () => {
 		expect(() => projectStateDir("../tasks", cwd)).toThrow(/extension state domain/);
 	});
 
+	it("repairs permissions for an existing project-scoped state directory", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-state-permissions-"));
+		roots.push(root);
+		process.env["SYPI_CODING_AGENT_DIR"] = root;
+		const cwd = join(root, "project");
+		const directory = join(root, "tasks", projectStateKey(cwd));
+		mkdirSync(directory, { recursive: true, mode: 0o755 });
+		chmodSync(directory, 0o755);
+
+		expect(projectStateDir("tasks", cwd)).toBe(directory);
+		expect(statSync(directory).mode & 0o777).toBe(0o700);
+	});
+
 	it("provides an isolated global state collection without consulting legacy state", () => {
 		const root = mkdtempSync(join(tmpdir(), "sypi-extension-global-state-"));
 		roots.push(root);
@@ -210,6 +223,18 @@ describe("extension api sdk", () => {
 		process.env["SYPI_CODING_AGENT_DIR"] = `  ${root}  `;
 
 		expect(extensionStateDir("telemetry")).toBe(join(root, "telemetry"));
+	});
+
+	it("repairs permissions for an existing global extension state directory", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-global-state-permissions-"));
+		roots.push(root);
+		process.env["SYPI_CODING_AGENT_DIR"] = root;
+		const directory = join(root, "telemetry");
+		mkdirSync(directory, { recursive: true, mode: 0o755 });
+		chmodSync(directory, 0o755);
+
+		expect(extensionStateDir("telemetry")).toBe(directory);
+		expect(statSync(directory).mode & 0o777).toBe(0o700);
 	});
 
 	it.each(["", "../telemetry", "Telemetry", "telemetry/logs"])(

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, resolve } from "node:path";
 import { join } from "node:path";
@@ -30,6 +30,7 @@ export function projectStateDir(domain: string, cwd: string): string {
 	assertStateDomain(domain);
 	const directory = join(stateRoot(), domain, projectStateKey(cwd));
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	chmodSync(directory, 0o700);
 	return directory;
 }
 
@@ -38,5 +39,6 @@ export function extensionStateDir(domain: string): string {
 	assertStateDomain(domain);
 	const directory = join(stateRoot(), domain);
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	chmodSync(directory, 0o700);
 	return directory;
 }
