@@ -32,6 +32,7 @@ export { type SettingItem, SettingsList, type SettingsListTheme } from "./compon
 export { Spacer } from "./components/spacer.ts";
 export { Text } from "./components/text.ts";
 export { TruncatedText } from "./components/truncated-text.ts";
+export { ViewportLayout } from "./components/viewport.ts";
 // Editor component interface (for custom editors)
 export type { EditorComponent, EditorDraftSnapshot, EditorPasteReference } from "./editor-component.ts";
 export {

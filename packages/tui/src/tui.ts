@@ -80,6 +80,9 @@ export interface Component {
 	 */
 	render(width: number, context?: RenderContext): string[];
 
+	/** Optional viewport-aware rendering for application shells. */
+	renderViewport?(width: number, rows: number, context?: RenderContext): string[];
+
 	/**
 	 * Optional handler for keyboard input when component has focus
 	 */
@@ -494,6 +497,7 @@ export class TUI extends Container {
 	private overlayFocusRestore: OverlayFocusRestoreState = { status: "inactive" };
 	private altScreenActive = false;
 	private altPreviousLines: string[] = [];
+	private applicationViewport = false;
 
 	constructor(terminal: Terminal, showHardwareCursor?: boolean, logDirectory?: string) {
 		super();
@@ -566,6 +570,17 @@ export class TUI extends Container {
 	/** Apply host-owned canvas paint after composition but before terminal resets. */
 	setLinePainter(painter: ((line: string, width: number) => string) | undefined): void {
 		this.linePainter = painter;
+		this.requestRender(true);
+	}
+
+	/**
+	 * Give the mounted application one balanced alternate-screen lifecycle.  This
+	 * is distinct from temporary fullscreen overlays, which may replace this
+	 * frame without borrowing another terminal buffer.
+	 */
+	setApplicationViewport(enabled: boolean): void {
+		if (this.applicationViewport === enabled) return;
+		this.applicationViewport = enabled;
 		this.requestRender(true);
 	}
 
@@ -894,10 +909,11 @@ export class TUI extends Container {
 	}
 
 	/** Render root children with each direct child as its own input-region owner. */
-	private renderFrame(width: number, collector: RegionCollector): string[] {
+	private renderFrame(width: number, height: number, collector: RegionCollector): string[] {
 		const lines: string[] = [];
 		for (const child of this.children) {
-			const childLines = child.render(width, collector.context(child, lines.length));
+			const context = collector.context(child, lines.length);
+			const childLines = child.renderViewport?.(width, height, context) ?? child.render(width, context);
 			lines.push(...childLines);
 		}
 		return lines;
@@ -1244,7 +1260,8 @@ export class TUI extends Container {
 
 	private restoreTerminal(failures: unknown[]): void {
 		this.restorePointerTracking(failures);
-		if (this.altScreenActive) {
+		const usedAlternateScreen = this.altScreenActive;
+		if (usedAlternateScreen) {
 			try {
 				this.terminal.write("\x1b[?1049l");
 				this.altScreenActive = false;
@@ -1261,7 +1278,7 @@ export class TUI extends Container {
 			}
 		}
 		// Move cursor to the end of the content to prevent overwriting/artifacts on exit
-		if (this.previousLines.length > 0) {
+		if (!usedAlternateScreen && this.previousLines.length > 0) {
 			// Overwrite the inverted cursor with a normal space to clear the artifact
 			try {
 				this.terminal.write(" ");
@@ -1960,6 +1977,39 @@ export class TUI extends Container {
 		this.altPreviousLines = lines;
 	}
 
+	/** Render owned app frame in one terminal viewport, preserving scrollback on exit. */
+	private renderApplicationViewport(width: number, height: number): void {
+		if (!this.altScreenActive && this.terminal.supportsAlternateScreen !== false) {
+			this.terminal.write("\x1b[?1049h");
+			this.altScreenActive = true;
+			this.altPreviousLines = [];
+		}
+		const collector = new RegionCollector();
+		let lines = this.renderFrame(width, height, collector);
+		let coverage: readonly PointerCoverage[] = [];
+		if (this.overlayStack.length > 0) {
+			const composite = this.compositeOverlays(lines, width, height, collector);
+			lines = composite.lines;
+			coverage = composite.coverage;
+		}
+		lines = lines.slice(-height);
+		while (lines.length < height) lines.unshift("");
+		if (this.linePainter !== undefined) {
+			lines = lines.map((line) => (isImageLine(line) ? line : this.linePainter?.(line, width) ?? line));
+		}
+		lines = this.applyLineResets(lines);
+		this.publishPointerRegions(collector.snapshot(), coverage, 0);
+		this.syncPointerTracking();
+		if (lines.length === this.altPreviousLines.length && lines.every((line, index) => line === this.altPreviousLines[index])) return;
+		let buffer = "\x1b[?2026h\x1b[H";
+		for (let row = 0; row < height; row += 1) {
+			if (row > 0) buffer += "\r\n";
+			buffer += `\x1b[2K${lines[row] ?? ""}`;
+		}
+		this.terminal.write(buffer + "\x1b[?2026l");
+		this.altPreviousLines = lines;
+	}
+
 	private doRender(): void {
 		if (this.lifecycle !== "running") return;
 		const width = this.terminal.columns;
@@ -1967,6 +2017,10 @@ export class TUI extends Container {
 		const fullscreen = this.getTopmostVisibleFullscreenOverlay();
 		if (fullscreen !== undefined) {
 			this.renderFullscreenOverlay(fullscreen, width, height);
+			return;
+		}
+		if (this.applicationViewport) {
+			this.renderApplicationViewport(width, height);
 			return;
 		}
 		if (this.altScreenActive) {
@@ -1990,7 +2044,7 @@ export class TUI extends Container {
 		// Regions and pixels are produced by one frame traversal. Pointer routing
 		// never guesses a component's layout after this point.
 		const regionCollector = new RegionCollector();
-		let newLines = this.renderFrame(width, regionCollector);
+		let newLines = this.renderFrame(width, height, regionCollector);
 		let pointerCoverage: readonly PointerCoverage[] = [];
 
 		// Composite overlays into the rendered lines (before differential compare)

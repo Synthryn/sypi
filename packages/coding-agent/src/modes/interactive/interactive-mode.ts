@@ -36,6 +36,7 @@ import {
 	TruncatedText,
 	TUI,
 	visibleWidth,
+	ViewportLayout,
 } from "@synthryn/sypi-tui";
 import chalk from "chalk";
 import { spawn } from "child_process";
@@ -454,6 +455,9 @@ export interface InteractiveModeOptions {
 export class InteractiveMode {
 	private runtimeHost: AgentSessionRuntime;
 	private ui: TUI;
+	private viewport: ViewportLayout;
+	private viewportLeading: Container;
+	private viewportTrailing: Container;
 	private loadedResourcesContainer: Container;
 	private homeSurface: HomeSurfaceComponent;
 	private startupDiagnosticsInbox: StartupDiagnosticsInboxComponent;
@@ -599,6 +603,9 @@ export class InteractiveMode {
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		this.headerContainer = new Container();
 		this.loadedResourcesContainer = new Container();
+		this.viewportLeading = new Container();
+		this.viewportLeading.addChild(this.headerContainer);
+		this.viewportLeading.addChild(this.loadedResourcesContainer);
 		this.homeSurface = new HomeSurfaceComponent({
 			version: this.version,
 			profile: this.session.getActiveProfileName(),
@@ -632,6 +639,15 @@ export class InteractiveMode {
 		);
 		this.footer = new FooterComponent(this.session, this.footerDataProvider);
 		this.footer.setAutoCompactEnabled(this.session.autoCompactionEnabled);
+		this.viewportTrailing = new Container();
+		this.viewportTrailing.addChild(this.pendingMessagesContainer);
+		this.viewportTrailing.addChild(this.statusContainer);
+		this.viewportTrailing.addChild(this.widgetContainerAbove);
+		this.viewportTrailing.addChild(this.editorContainer);
+		this.viewportTrailing.addChild(this.widgetContainerBelow);
+		this.viewportTrailing.addChild(this.footer);
+		this.viewport = new ViewportLayout(this.viewportLeading, this.chatContainer, this.viewportTrailing);
+		this.ui.setApplicationViewport(true);
 
 		// Load hide thinking block setting
 		this.hideThinkingBlock = this.settingsManager.getHideThinkingBlock();
@@ -856,19 +872,8 @@ export class InteractiveMode {
 		this.fdPath = fdPath;
 
 
-		// Add header container as first child. Populate it after applying theme settings.
-		// Keep loaded resources before chat so restored session messages never precede them.
-		this.ui.addChild(this.headerContainer);
-		this.ui.addChild(this.loadedResourcesContainer);
-
-		this.ui.addChild(this.chatContainer);
-		this.ui.addChild(this.pendingMessagesContainer);
-		this.ui.addChild(this.statusContainer);
 		this.renderWidgets(); // Initialize with default spacer
-		this.ui.addChild(this.widgetContainerAbove);
-		this.ui.addChild(this.editorContainer);
-		this.ui.addChild(this.widgetContainerBelow);
-		this.ui.addChild(this.footer);
+		this.ui.addChild(this.viewport);
 		this.ui.setFocus(this.editor);
 
 		this.setupKeyHandlers();
