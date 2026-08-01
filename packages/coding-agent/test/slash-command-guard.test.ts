@@ -14,6 +14,8 @@ describe("findUnknownSlashCommand", () => {
 	it("routes hidden aliases to canonical names without changing arguments", () => {
 		expect(resolveBuiltinSlashCommandAlias("/models anthropic/sonnet")).toBe("/model anthropic/sonnet");
 		expect(resolveBuiltinSlashCommandAlias("/quit")).toBe("/exit");
+		expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings");
+		expect(resolveBuiltinSlashCommandAlias("/theme")).toBe("/settings");
 		expect(resolveBuiltinSlashCommandAlias("/model anthropic/sonnet")).toBe("/model anthropic/sonnet");
 		expect(resolveBuiltinSlashCommandAlias("plain text")).toBe("plain text");
 	});

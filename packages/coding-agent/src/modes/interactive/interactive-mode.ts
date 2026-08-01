@@ -769,7 +769,10 @@ export class InteractiveMode {
 		}));
 
 		// Convert extension commands to SlashCommand format
-		const builtinCommandNames = new Set(slashCommands.map((command) => command.candidate.invocationText));
+		const builtinCommandNames = new Set([
+			...slashCommands.map((command) => command.candidate.invocationText),
+			...BUILTIN_SLASH_COMMAND_ALIASES.map((command) => command.name),
+		]);
 		const extensionCommands: PaletteSlashCommand[] = this.session.extensionRunner
 			.getRegisteredCommands()
 			.filter((cmd) => !builtinCommandNames.has(cmd.name))
@@ -2921,7 +2924,7 @@ export class InteractiveMode {
 			text = resolveBuiltinSlashCommandAlias(text);
 
 			// Handle commands
-			if (text === "/settings" || text === "/profile" || text === "/theme") {
+			if (text === "/settings") {
 				this.showSettingsSelector();
 				this.editor.setText("");
 				return;

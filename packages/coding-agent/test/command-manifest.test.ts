@@ -366,6 +366,8 @@ describe("command manifest", () => {
 		const aliases = getBuiltinSlashCommandAliases();
 		expect(aliases).toEqual([
 			{ name: "models", canonicalName: "model" },
+			{ name: "profile", canonicalName: "settings" },
+			{ name: "theme", canonicalName: "settings" },
 			{ name: "quit", canonicalName: "exit" },
 		]);
 		expect(new Set(aliases.map((alias) => alias.name)).size).toBe(aliases.length);

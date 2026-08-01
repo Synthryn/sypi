@@ -16,6 +16,7 @@ type CommandContext = {
 	};
 	flushPendingBashComponents: () => void;
 	handleModelCommand: (searchTerm?: string) => Promise<void>;
+	showSettingsSelector: () => void;
 	shutdown: () => Promise<void>;
 	onInputCallback?: (text: string) => void;
 	pendingUserInputs: string[];
@@ -39,6 +40,7 @@ function createContext(): CommandContext {
 		},
 		flushPendingBashComponents: vi.fn(),
 		handleModelCommand: vi.fn(async () => {}),
+		showSettingsSelector: vi.fn(),
 		shutdown: vi.fn(async () => {}),
 		pendingUserInputs: [],
 	};
@@ -65,6 +67,18 @@ describe("InteractiveMode canonical command aliases", () => {
 
 		expect(context.handleModelCommand).toHaveBeenCalledWith("anthropic/sonnet");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("models");
+	});
+
+	it("routes retired profile and theme commands to Settings", async () => {
+		const context = createContext();
+		interactiveModePrototype.setupEditorSubmitHandler.call(context);
+
+		await context.defaultEditor.onSubmit?.("/profile");
+		await context.defaultEditor.onSubmit?.("/theme");
+
+		expect(context.showSettingsSelector).toHaveBeenCalledTimes(2);
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("profile");
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
 	});
 
 	it("does not intercept removed /copy and /hotkeys commands", async () => {

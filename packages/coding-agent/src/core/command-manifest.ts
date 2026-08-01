@@ -254,7 +254,9 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			outputModes: ["interactive"],
 			dispatch: { kind: "passthrough" },
 		},
-		slash: { name: "settings" },
+		// Profile and theme now live inside Settings. Keep their former names as
+		// hidden routes so muscle memory opens the same core workspace.
+		slash: { name: "settings", aliases: ["profile", "theme"] },
 	},
 	{
 		id: "presentation",
