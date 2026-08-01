@@ -327,12 +327,25 @@ async function showFirstRunRepair(
 		{ label: "retry reading settings", value: "retry" as const },
 		{ label: "exit", value: "exit" as const },
 	]);
+	if (action === "repair") {
+		await repairFirstRunFromStartup(settingsManager);
+		return "exit";
+	}
 	if (action !== "retry") return "exit";
 	await settingsManager.reload();
 	const next = firstRunStartupAction(settingsManager, "fresh");
 	if (next.kind === "setup") return showFirstTimeSetup(settingsManager, options);
 	if (next.kind === "repair") return showFirstRunRepair(settingsManager, next.error, options);
 	return "continue";
+}
+
+/** Apply an explicitly selected receipt repair without reopening the malformed file as settings. */
+export async function repairFirstRunFromStartup(
+	settingsManager: SettingsManager,
+	now: () => number = Date.now,
+): Promise<void> {
+	const theme = resolveStartupTheme(settingsManager, "dark");
+	await settingsManager.repairFirstRun({}, theme, settingsManager.getEnableAnalytics(), now());
 }
 
 /** Show first-run setup without mutating settings until a confirmed submission. */

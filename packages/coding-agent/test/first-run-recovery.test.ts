@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	firstRunStartupAction,
+	repairFirstRunFromStartup,
 	shouldRunFirstTimeSetup,
 	showFirstTimeSetup,
 } from "../src/cli/startup-ui.ts";
@@ -153,5 +154,33 @@ describe("first-run receipt recovery", () => {
 		);
 		expect(storage.global).toBe(malformed);
 		expect(storage.writes).toEqual([]);
+	});
+
+	it("repairs a receipt only after the startup repair action and preserves valid choices", async () => {
+		const storage = new MemorySettingsStorage({
+			theme: "light",
+			enableAnalytics: true,
+			defaultProvider: "bundled",
+			defaultModel: "local-small",
+			firstRun: { completedAt: 123, sceneRevision: 99, outcome: "completed" },
+		});
+		const manager = SettingsManager.fromStorage(storage, { projectTrusted: false });
+
+		await repairFirstRunFromStartup(manager, () => 456);
+
+		expect(storage.writes).toEqual(["global"]);
+		expect(manager.getFirstRunState()).toEqual({
+			status: "complete",
+			completion: {
+				completedAt: 456,
+				sceneRevision: FIRST_RUN_SCENE_REVISION,
+				outcome: "completed",
+				answers: {
+					theme: "light",
+					shareAnalytics: true,
+					modelSelection: { provider: "bundled", model: "local-small" },
+				},
+			},
+		});
 	});
 });
