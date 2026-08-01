@@ -55,7 +55,7 @@ export const defaultModelPerProvider: Record<KnownProvider, string> = {
 export interface ScopedModel {
 	model: Model<Api>;
 	/** Thinking level if explicitly specified in pattern (e.g., "model:high"), undefined otherwise */
-	thinkingLevel?: ThinkingLevel;
+	thinkingLevel?: ThinkingLevel | undefined;
 }
 
 /**
@@ -159,7 +159,7 @@ function tryMatchModel(modelPattern: string, availableModels: Model<Api>[]): Mod
 export interface ParsedModelResult {
 	model: Model<Api> | undefined;
 	/** Thinking level if explicitly specified in pattern, undefined otherwise */
-	thinkingLevel?: ThinkingLevel;
+	thinkingLevel?: ThinkingLevel | undefined;
 	warning: string | undefined;
 }
 
@@ -171,6 +171,7 @@ function buildFallbackModel(provider: string, modelId: string, availableModels: 
 	const baseModel = defaultId
 		? (providerModels.find((m) => m.id === defaultId) ?? providerModels[0])
 		: providerModels[0];
+	if (baseModel === undefined) return undefined;
 
 	return {
 		...baseModel,
@@ -362,7 +363,7 @@ export async function resolveModelScope(patterns: string[], modelRuntime: ModelR
 
 export interface ResolveCliModelResult {
 	model: Model<Api> | undefined;
-	thinkingLevel?: ThinkingLevel;
+	thinkingLevel?: ThinkingLevel | undefined;
 	warning: string | undefined;
 	/**
 	 * Error message suitable for CLI display.
@@ -610,10 +611,11 @@ export async function findInitialModel(options: {
 	}
 
 	// 2. Use first model from scoped models (skip if continuing/resuming)
-	if (scopedModels.length > 0 && !isContinuing) {
+	const firstScopedModel = scopedModels[0];
+	if (firstScopedModel !== undefined && !isContinuing) {
 		return {
-			model: scopedModels[0].model,
-			thinkingLevel: scopedModels[0].thinkingLevel ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
+			model: firstScopedModel.model,
+			thinkingLevel: firstScopedModel.thinkingLevel ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
 			fallbackMessage: undefined,
 		};
 	}
@@ -696,20 +698,16 @@ export async function restoreModelFromSession(
 
 	if (availableModels.length > 0) {
 		// Try to find a default model from known providers
-		let fallbackModel: Model<Api> | undefined;
+		let fallbackModel = availableModels[0];
 		for (const provider of Object.keys(defaultModelPerProvider) as KnownProvider[]) {
 			const defaultId = defaultModelPerProvider[provider];
 			const match = availableModels.find((m) => m.provider === provider && m.id === defaultId);
-			if (match) {
+			if (match !== undefined) {
 				fallbackModel = match;
 				break;
 			}
 		}
-
-		// If no default found, use first available
-		if (!fallbackModel) {
-			fallbackModel = availableModels[0];
-		}
+		if (fallbackModel === undefined) return { model: undefined, fallbackMessage: undefined };
 
 		if (shouldPrintMessages) {
 			console.log(chalk.dim(`Falling back to: ${fallbackModel.provider}/${fallbackModel.id}`));

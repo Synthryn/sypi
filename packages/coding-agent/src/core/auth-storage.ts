@@ -218,7 +218,8 @@ export class AuthStorage implements CredentialStore {
 		const credential = this.data[provider];
 		if (credential?.type !== "api_key") return credential;
 		if (credential.key === undefined) return credential;
-		return { ...credential, key: resolveConfigValue(credential.key, credential.env) };
+		const key = resolveConfigValue(credential.key, credential.env);
+		return key === undefined ? { type: "api_key", ...(credential.env === undefined ? {} : { env: credential.env }) } : { ...credential, key };
 	}
 
 	async modify(
