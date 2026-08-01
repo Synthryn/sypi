@@ -48,7 +48,7 @@ type WriteHighlightCache = {
 };
 
 class WriteCallRenderComponent extends Text {
-	cache?: WriteHighlightCache;
+	cache: WriteHighlightCache | undefined;
 
 	constructor() {
 		super("", 0, 0);
@@ -110,11 +110,13 @@ function updateWriteHighlightCacheIncremental(
 
 	const segments = deltaNormalized.split("\n");
 	const lastIndex = cache.normalizedLines.length - 1;
-	cache.normalizedLines[lastIndex] += segments[0];
-	cache.highlightedLines[lastIndex] = highlightSingleLine(cache.normalizedLines[lastIndex], cache.lang);
+	const lastLine = cache.normalizedLines[lastIndex] ?? "";
+	cache.normalizedLines[lastIndex] = lastLine + (segments[0] ?? "");
+	cache.highlightedLines[lastIndex] = highlightSingleLine(cache.normalizedLines[lastIndex] ?? "", cache.lang);
 	for (let i = 1; i < segments.length; i++) {
-		cache.normalizedLines.push(segments[i]);
-		cache.highlightedLines.push(highlightSingleLine(segments[i], cache.lang));
+		const segment = segments[i] ?? "";
+		cache.normalizedLines.push(segment);
+		cache.highlightedLines.push(highlightSingleLine(segment, cache.lang));
 	}
 	refreshWriteHighlightPrefix(cache);
 	return cache;
