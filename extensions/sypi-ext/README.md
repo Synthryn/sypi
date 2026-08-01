@@ -49,7 +49,7 @@ the hook returns so no start waits on it. Evicting a live entry costs one
 recompile and makes it the newest entry rather than the oldest, and deleting
 the directory by hand costs one slow start and nothing else.
 
-**Refusals.** Installing a directory that declares no `pi.extensionApi` range is
+**Refusals.** Installing a directory that declares no `sypi.extensionApi` range is
 refused with the remedy stated, because install time is the last moment the
 author can still be told what to add. A declared range that excludes the running
 build is refused later, in the loader, before the module is imported — see
