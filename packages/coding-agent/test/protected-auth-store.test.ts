@@ -104,4 +104,28 @@ describe("protected local auth store", () => {
 		await hostStore.modify("anthropic", async () => apiKey("key-3"));
 		expect(JSON.parse(readFileSync(hostPath, "utf-8"))).toEqual({ anthropic: apiKey("key-3") });
 	});
+
+	it("falls back to SyPi-owned file storage when node SQLite is unavailable", async () => {
+		const agentDir = join(tempRoot(), "state");
+		vi.stubEnv("SYPI_CODING_AGENT_DIR", agentDir);
+		vi.resetModules();
+		vi.doMock("node:sqlite", () => {
+			throw new Error("node SQLite unavailable");
+		});
+		try {
+			const { createProtectedAuthStore: createFallbackStore } = await import(
+				"../src/core/protected-auth-store.ts"
+			);
+			const store = await createFallbackStore();
+			await store.modify("anthropic", async () => apiKey("key-4"));
+
+			expect(JSON.parse(readFileSync(join(agentDir, "auth.json"), "utf-8"))).toEqual({
+				anthropic: apiKey("key-4"),
+			});
+			expect(existsSync(join(agentDir, PROTECTED_AUTH_DATABASE))).toBe(false);
+		} finally {
+			vi.doUnmock("node:sqlite");
+			vi.resetModules();
+		}
+	});
 });
