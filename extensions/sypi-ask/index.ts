@@ -1,5 +1,6 @@
 /** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
 import { Type, type Static } from "typebox";
+import { mountFramedOverlay } from "@synthryn/sypi-coding-agent";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -12,7 +13,6 @@ import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
 import { FRAME_GLYPHS, rule } from "../../core/tui/frame.ts";
 import { frameCard } from "../../core/tui/card.ts";
 import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
-import { mountBoard } from "../../core/tui/board.ts";
 import { padTo } from "../../core/tui/layout.ts";
 import { type ReviewRow, reviewPane, type TabPane, Tabs } from "../../core/tui/tabs.ts";
 
@@ -730,44 +730,36 @@ function runBoard(
   questions: readonly AskQuestion[],
   signal: AbortSignal | undefined,
 ): Promise<AskOutcome> {
-  // Centered floating overlay: a titled framed card over the
-  // undisturbed transcript, more room than the anchored strip for the question
-  // options and the review pane. `mountBoard` feature-detects the host's
-  // centered-overlay support and degrades to an anchored mount on version drift.
-  // `state` is hoisted here so the frame's legend closure and the component
-  // render the same live state (context-sensitive: editing vs navigating).
   const state = createState(questions);
-  return mountBoard<AskOutcome>(
-    ctx,
-    (done) => {
+  let controller: ReturnType<typeof mountFramedOverlay<AskOutcome>> | undefined;
+  const onAbort = (): void => controller?.cancel();
+  controller = mountFramedOverlay<AskOutcome>(
+    ctx.ui,
+    (_tui, theme, _keybindings, done) => {
       let finished = false;
       const finish = (outcome: AskOutcome): void => {
         if (finished) return;
         finished = true;
         done(outcome);
       };
-      const onAbort = (): void => {
-        finish({ cancelled: true });
-      };
-      signal?.addEventListener("abort", onAbort);
       // Bind the theme's methods before handing them to core components: a core
       // component calls `fg(role, text)` BARE (e.g. renderSpans inside Tabs), so
       // an unbound `theme.fg` would lose `this` and crash on `this.fgColors`.
-      const component = buildAskComponent(questions, state, boundTheme(ctx.ui.theme), finish);
+      const component = buildAskComponent(questions, state, boundTheme(theme), finish);
       const board: AskComponent & { dispose(): void } = {
         ...component,
-        dispose: (): void => {
-          signal?.removeEventListener("abort", onAbort);
-        },
+        dispose: (): void => {},
       };
       return board;
     },
     {
-      height: "centered",
       title: "questions",
       legend: () => [askLegend(state, questions.length)],
+      cancelValue: () => ({ cancelled: true }),
     },
   );
+  signal?.addEventListener("abort", onAbort, { once: true });
+  return controller.result.finally(() => signal?.removeEventListener("abort", onAbort));
 }
 
 // ── dialog fallback (hasUI but not the TUI, e.g. RPC mode) ───────────────────

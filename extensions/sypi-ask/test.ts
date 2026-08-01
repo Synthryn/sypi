@@ -112,25 +112,36 @@ function overlayCtx(
 ): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const baseUi = base["ui"] as Record<string, unknown>;
-  const custom = (factory: OverlayFactory, options?: unknown): Promise<unknown> => {
+  const custom = async (factory: OverlayFactory, options?: unknown): Promise<unknown> => {
     mountOptions.push(options);
-    return new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       let settled = false;
-      const component = factory({ requestRender: () => {} }, style, undefined, (result) => {
-        settled = true;
-        resolve(result);
-      });
-      frames.push(component.render(width));
-      for (const key of keys) {
-        component.handleInput?.(key);
-        frames.push(component.render(width));
-        if (settled) {
+      void (async (): Promise<void> => {
+        try {
+          const component = await factory(
+            { requestRender: () => {} },
+            style,
+            undefined,
+            (result) => {
+              settled = true;
+              resolve(result);
+            },
+          );
+          frames.push(component.render(width));
+          for (const key of keys) {
+            component.handleInput?.(key);
+            frames.push(component.render(width));
+            if (settled) {
+              component.dispose?.();
+              return;
+            }
+          }
           component.dispose?.();
-          return;
+          if (!settled) reject(new Error("overlay never finished — key script incomplete"));
+        } catch (error: unknown) {
+          reject(error);
         }
-      }
-      component.dispose?.();
-      if (!settled) reject(new Error("overlay never finished — key script incomplete"));
+      })();
     });
   };
   // Partial fake over the harness ctx: same single-cast seam the harness uses.
@@ -318,10 +329,14 @@ describe("sypi-ask", () => {
       // A centered floating card over the transcript, not an anchored strip.
       const options = mountOptions[0] as {
         overlay?: boolean;
-        overlayOptions?: { anchor?: string };
+        overlayOptions?: { anchor?: string } | (() => { anchor?: string });
       };
       expect(options.overlay).toBe(true);
-      expect(options.overlayOptions?.anchor).toBe("center");
+      const overlayOptions =
+        typeof options.overlayOptions === "function"
+          ? options.overlayOptions()
+          : options.overlayOptions;
+      expect(overlayOptions?.anchor).toBe("center");
       // The frame draws its own bottom rule (no trailing blank separator row).
       expect(frames[0]?.at(-1)).not.toBe("");
       // The framed card is titled.
