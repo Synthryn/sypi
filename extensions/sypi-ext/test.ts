@@ -92,6 +92,7 @@ const OFFICIAL_NAMES = [
   "cacheaudit",
   "hashline",
   "code-intel",
+  "context",
   "codegraph",
   "goal",
   "loopguard",

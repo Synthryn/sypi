@@ -12,7 +12,6 @@
       "sypi-budget/index.ts",
       "sypi-checkpoint/index.ts",
       "sypi-compaction/index.ts",
-      "sypi-context/index.ts",
       "sypi-debug/index.ts",
       "sypi-doctor/index.ts",
       "sypi-editor/index.ts",

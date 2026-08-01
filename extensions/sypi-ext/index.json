@@ -116,6 +116,19 @@
       "official": true
     },
     {
+      "name": "context",
+      "extension": "@synthryn/sypi-context",
+      "summary": "context composition, spend, routing, and cache-savings reports",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-context@0.2.0",
+        "integrity": "sha512-t4Cg5huEL7rU8Kbw2yTsNAqydLhcEdRbZ/ETqbIPgt7luYykk3z/recpQCpdlKf2rqgxclnJDVcVSrOjGS1tmQ=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "codegraph",
       "extension": "@synthryn/sypi-codegraph",
       "summary": "local TypeScript and JavaScript structural code graph",

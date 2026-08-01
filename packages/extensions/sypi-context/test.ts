@@ -3,7 +3,7 @@ import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness } from "../../../test/harness.ts";
 import contextExtension, {
   BOARD_HINT,
   buildReport,
