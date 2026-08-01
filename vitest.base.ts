@@ -27,6 +27,10 @@ export function workspaceSourceAliases(): Array<{ find: RegExp; replacement: str
       replacement: `${workspaceSourcePaths.aiProviders}/$1.ts`,
     },
     { find: /^@synthryn\/sypi-agent-core$/, replacement: workspaceSourcePaths.agentIndex },
+    {
+      find: /^@synthryn\/sypi-coding-agent$/,
+      replacement: workspaceSourcePaths.codingAgentIndex,
+    },
     { find: /^@synthryn\/sypi-tui$/, replacement: workspaceSourcePaths.tuiIndex },
   ];
 }

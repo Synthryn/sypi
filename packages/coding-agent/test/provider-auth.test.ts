@@ -1,0 +1,455 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  buildProviderOAuth,
+  installProviderAuth,
+  providerAuthSpec,
+  providerAuthSpecs,
+  registerProviderAuth,
+  resetProviderAuthRegistry,
+  withIdentityHeaders,
+  type ProviderAuthSpec,
+  type ProviderCredentials,
+} from "../../../core/provider-auth.ts";
+import type { AuthCodePasteReader } from "../../../core/oauth-code.ts";
+
+interface ScriptedResponse {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+interface SeenRequest {
+  url: string;
+  headers: Headers;
+  body: string;
+}
+
+function scriptedFetch(script: ScriptedResponse[], seen: SeenRequest[]): typeof fetch {
+  return async (input, init) => {
+    seen.push({
+      url: String(input),
+      headers: new Headers(init?.headers),
+      body: String(init?.body ?? ""),
+    });
+    const next = script.shift();
+    if (next === undefined) throw new Error("scripted fetch exhausted");
+    return new Response(JSON.stringify(next.body), { status: next.status });
+  };
+}
+
+const IDENTITY = { "User-Agent": "example-cli/1.2.3", "X-Example-Platform": "example_cli" };
+
+const DEVICE_SPEC: ProviderAuthSpec = {
+  provider: "example",
+  name: "Example (subscription)",
+  clientId: "client-abc",
+  tokenUrl: "https://auth.example.test/token",
+  scopes: ["openid", "api"],
+  identity: IDENTITY,
+  grant: {
+    kind: "device-code",
+    deviceAuthUrl: "https://auth.example.test/device",
+    codePrompt: (info) => `Example: enter ${info.userCode}`,
+  },
+};
+
+const DEVICE_START: ScriptedResponse = {
+  status: 200,
+  body: {
+    device_code: "dev-1",
+    user_code: "WXYZ-1234",
+    verification_uri: "https://auth.example.test/activate",
+    verification_uri_complete: "https://auth.example.test/activate?code=WXYZ-1234",
+    interval: 1,
+    expires_in: 600,
+  },
+};
+
+const transport = { sleep: async (): Promise<void> => {}, now: (): number => 1_000_000 };
+
+describe("core/provider-auth", () => {
+  afterEach(() => {
+    resetProviderAuthRegistry();
+  });
+
+  it("runs a declared device-code login and sends the declared identity", async () => {
+    const seen: SeenRequest[] = [];
+    const fetchImpl = scriptedFetch(
+      [
+        DEVICE_START,
+        { status: 200, body: { access_token: "acc", refresh_token: "ref", expires_in: 3600 } },
+      ],
+      seen,
+    );
+    const oauth = buildProviderOAuth(DEVICE_SPEC, { ...transport, fetchImpl });
+    const shown: string[] = [];
+    const prompts: string[] = [];
+    const credentials = await oauth.login({
+      onAuth: (info) => shown.push(info.url),
+      onPrompt: (info) => {
+        prompts.push(info.message);
+      },
+    });
+
+    expect(credentials).toEqual({ access: "acc", refresh: "ref", expires: 1_000_000 + 3_600_000 });
+    expect(oauth.name).toBe("Example (subscription)");
+    expect(oauth.getApiKey(credentials)).toBe("acc");
+    expect(shown[0]).toBe("https://auth.example.test/activate?code=WXYZ-1234");
+    expect(prompts[0]).toBe("Example: enter WXYZ-1234");
+    expect(seen[0]?.url).toBe("https://auth.example.test/device");
+    expect(seen[0]?.body).toContain("client_id=client-abc");
+    expect(seen[0]?.body).toContain("scope=openid+api");
+    for (const request of seen) {
+      expect(request.headers.get("user-agent")).toBe("example-cli/1.2.3");
+      expect(request.headers.get("x-example-platform")).toBe("example_cli");
+    }
+  });
+
+  it("runs a declared authorization-code login without binding a port", async () => {
+    const seen: SeenRequest[] = [];
+    const fetchImpl = scriptedFetch(
+      [{ status: 200, body: { access_token: "acc", refresh_token: "ref", expires_in: 60 } }],
+      seen,
+    );
+    const spec: ProviderAuthSpec = {
+      provider: "browser-example",
+      name: "Browser Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+        extraAuthParams: { audience: "example-api" },
+        extraTokenParams: { resource: "https://api.example.test" },
+        instructions: "finish in the browser",
+      },
+    };
+    let authorizeUrl = "";
+    let instructions: string | undefined;
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      fetchImpl,
+      random: (size) => Buffer.alloc(size, 7),
+      waitForAuthCode: async (_redirectUri, state) => ({ code: "the-code", state }),
+    });
+    const credentials = await oauth.login({
+      onAuth: (info) => {
+        authorizeUrl = info.url;
+        instructions = info.instructions;
+      },
+    });
+
+    expect(credentials.access).toBe("acc");
+    expect(instructions).toBe("finish in the browser");
+    expect(authorizeUrl).toContain("audience=example-api");
+    expect(authorizeUrl).toContain("code_challenge_method=S256");
+    expect(seen[0]?.body).toContain("resource=https%3A%2F%2Fapi.example.test");
+    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+  });
+
+  it("hands the host's prompt to the login so a pasted code can finish it", async () => {
+    const spec: ProviderAuthSpec = {
+      provider: "paste-example",
+      name: "Paste Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+      },
+    };
+    const asked: string[] = [];
+    const onPrompt = async (info: { message: string }): Promise<string> => {
+      asked.push(info.message);
+      return "pasted-code";
+    };
+    let received: AuthCodePasteReader | undefined;
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      random: (size) => Buffer.alloc(size, 7),
+      authCodeLogin: async (config) => {
+        received = config.promptForCode;
+        return { access: "acc", refresh: "ref", expires: 1 };
+      },
+    });
+
+    await oauth.login({ onAuth: () => {}, onPrompt });
+
+    expect(received).toBe(onPrompt);
+    await expect(received?.({ message: "paste it" })).resolves.toBe("pasted-code");
+    expect(asked).toEqual(["paste it"]);
+  });
+
+  it("leaves the login without a prompt when the host offers none", async () => {
+    const spec: ProviderAuthSpec = {
+      provider: "silent-example",
+      name: "Silent Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+      },
+    };
+    let seenConfig: { promptForCode?: AuthCodePasteReader } | undefined;
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      random: (size) => Buffer.alloc(size, 7),
+      authCodeLogin: async (config) => {
+        seenConfig = config;
+        return { access: "acc", refresh: "ref", expires: 1 };
+      },
+    });
+
+    await oauth.login({ onAuth: () => {} });
+
+    expect(seenConfig).toBeDefined();
+    expect(seenConfig && "promptForCode" in seenConfig).toBe(false);
+  });
+
+  it("lets an adopted session short-circuit the grant", async () => {
+    const spec: ProviderAuthSpec = {
+      ...DEVICE_SPEC,
+      adopt: async () => ({ access: "adopted", refresh: "adopted-ref", expires: 5 }),
+    };
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      fetchImpl: () => {
+        throw new Error("unexpected network call");
+      },
+    });
+    await expect(oauth.login({ onAuth: () => {} })).resolves.toEqual({
+      access: "adopted",
+      refresh: "adopted-ref",
+      expires: 5,
+    });
+  });
+
+  it("falls through to the grant when adoption declines", async () => {
+    const seen: SeenRequest[] = [];
+    const fetchImpl = scriptedFetch(
+      [DEVICE_START, { status: 200, body: { access_token: "acc", expires_in: 60 } }],
+      seen,
+    );
+    const spec: ProviderAuthSpec = { ...DEVICE_SPEC, adopt: async () => undefined };
+    const oauth = buildProviderOAuth(spec, { ...transport, fetchImpl });
+    await expect(oauth.login({ onAuth: () => {} })).resolves.toEqual({
+      access: "acc",
+      expires: 1_060_000,
+    });
+  });
+
+  it("carries a bespoke grant and a bespoke token envelope", async () => {
+    const seen: SeenRequest[] = [];
+    const fetchImpl = scriptedFetch([{ status: 200, body: { status: "success" } }], seen);
+    const spec: ProviderAuthSpec = {
+      provider: "bespoke",
+      name: "Bespoke",
+      clientId: "client-b",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "custom",
+        login: async (ctx) => {
+          const response = await ctx.fetchImpl(ctx.spec.tokenUrl, { method: "POST" });
+          const body = (await response.json()) as Record<string, unknown>;
+          return { access: `token-${String(body["status"])}`, refresh: "r" };
+        },
+      },
+      refresh: async ({ credentials, now }) => ({
+        access: "rotated",
+        refresh: credentials.refresh ?? "",
+        expires: now(),
+      }),
+      apiKey: (credentials) => credentials.access.replace("token-", ""),
+    };
+    const oauth = buildProviderOAuth(spec, { ...transport, fetchImpl });
+
+    const credentials = await oauth.login({ onAuth: () => {} });
+    expect(credentials).toEqual({ access: "token-success", refresh: "r" });
+    expect(oauth.getApiKey(credentials)).toBe("success");
+    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    await expect(oauth.refreshToken(credentials)).resolves.toEqual({
+      access: "rotated",
+      refresh: "r",
+      expires: 1_000_000,
+    });
+  });
+
+  it("refreshes with the standard grant and keeps a non-rotated refresh token", async () => {
+    const seen: SeenRequest[] = [];
+    const fetchImpl = scriptedFetch(
+      [{ status: 200, body: { access_token: "acc2", expires_in: 60 } }],
+      seen,
+    );
+    const oauth = buildProviderOAuth(DEVICE_SPEC, { ...transport, fetchImpl });
+    await expect(oauth.refreshToken({ access: "old", refresh: "keep-me" })).resolves.toEqual({
+      access: "acc2",
+      refresh: "keep-me",
+      expires: 1_060_000,
+    });
+    expect(seen[0]?.body).toContain("refresh_token=keep-me");
+    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+
+    const credentials: ProviderCredentials = { access: "only" };
+    await expect(oauth.refreshToken(credentials)).resolves.toEqual(credentials);
+  });
+
+  it("never overwrites a header the flow already set", async () => {
+    const seen: SeenRequest[] = [];
+    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    await wrapped("https://auth.example.test/token", {
+      headers: { "User-Agent": "flow-supplied/9" },
+    });
+    expect(seen[0]?.headers.get("user-agent")).toBe("flow-supplied/9");
+    expect(seen[0]?.headers.get("x-example-platform")).toBe("example_cli");
+  });
+
+  it("preserves Request headers while adding declared identity", async () => {
+    const seen: SeenRequest[] = [];
+    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    await wrapped(
+      new Request("https://auth.example.test/token", {
+        headers: { Authorization: "Bearer flow-token" },
+      }),
+    );
+    expect(seen[0]?.headers.get("authorization")).toBe("Bearer flow-token");
+    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    expect(seen[0]?.headers.get("x-example-platform")).toBe("example_cli");
+  });
+
+  it("replaces Request headers when init supplies headers", async () => {
+    const seen: SeenRequest[] = [];
+    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    await wrapped(
+      new Request("https://auth.example.test/token", {
+        headers: { Authorization: "Bearer flow-token" },
+      }),
+      { headers: { "Content-Type": "application/x-www-form-urlencoded" } },
+    );
+    expect(seen[0]?.headers.get("authorization")).toBeNull();
+    expect(seen[0]?.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
+    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+  });
+
+  it("inventories every registered provider by id", () => {
+    registerProviderAuth(DEVICE_SPEC);
+    registerProviderAuth({ ...DEVICE_SPEC, provider: "another", name: "Another" });
+    expect(providerAuthSpecs().map((spec) => spec.provider)).toEqual(["another", "example"]);
+    expect(providerAuthSpec("example")?.name).toBe("Example (subscription)");
+    // A re-registration replaces rather than duplicates.
+    registerProviderAuth({ ...DEVICE_SPEC, name: "Example v2" });
+    expect(providerAuthSpecs()).toHaveLength(2);
+    expect(providerAuthSpec("example")?.name).toBe("Example v2");
+  });
+
+  it("folds a provisioning step's result into the credential's extra fields", async () => {
+    const seen: SeenRequest[] = [];
+    const spec: ProviderAuthSpec = {
+      ...DEVICE_SPEC,
+      provision: async (ctx) => {
+        // The hook must reach the wire through the identity-carrying fetch.
+        await ctx.fetchImpl("https://api.example.test/provision", { method: "POST" });
+        return { projectId: `p-${ctx.credentials.access}` };
+      },
+    };
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      fetchImpl: scriptedFetch(
+        [
+          DEVICE_START,
+          { status: 200, body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 60 } },
+          { status: 200, body: {} },
+        ],
+        seen,
+      ),
+    });
+
+    const credentials = await oauth.login({ onAuth: () => {} });
+    expect(credentials.extra).toEqual({ projectId: "p-acc-1" });
+    expect(seen[2]?.url).toBe("https://api.example.test/provision");
+    expect(seen[2]?.headers.get("user-agent")).toBe(IDENTITY["User-Agent"]);
+  });
+
+  it("carries extra fields across a refresh that does not restate them", async () => {
+    const seen: SeenRequest[] = [];
+    const oauth = buildProviderOAuth(DEVICE_SPEC, {
+      ...transport,
+      fetchImpl: scriptedFetch(
+        [{ status: 200, body: { access_token: "acc-2", expires_in: 60 } }],
+        seen,
+      ),
+    });
+    const refreshed = await oauth.refreshToken({
+      access: "acc-1",
+      refresh: "ref-1",
+      extra: { projectId: "p-1" },
+    });
+    expect(refreshed.access).toBe("acc-2");
+    expect(refreshed.extra).toEqual({ projectId: "p-1" });
+  });
+
+  it("resolves a redirect factory at login so the port is not frozen", async () => {
+    const seen: SeenRequest[] = [];
+    let calls = 0;
+    const spec: ProviderAuthSpec = {
+      provider: "example-code",
+      name: "Example (code)",
+      clientId: "client-abc",
+      tokenUrl: "https://auth.example.test/token",
+      identity: IDENTITY,
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: () => `http://127.0.0.1:${5000 + ++calls}/cb`,
+      },
+    };
+    const seenRedirects: string[] = [];
+    const oauth = buildProviderOAuth(spec, {
+      ...transport,
+      fetchImpl: scriptedFetch(
+        [
+          { status: 200, body: { access_token: "a1", expires_in: 60 } },
+          { status: 200, body: { access_token: "a2", expires_in: 60 } },
+        ],
+        seen,
+      ),
+      waitForAuthCode: async (redirectUri, state) => {
+        seenRedirects.push(redirectUri);
+        return { code: "c", state };
+      },
+    });
+
+    await oauth.login({ onAuth: () => {} });
+    await oauth.login({ onAuth: () => {} });
+    expect(seenRedirects).toEqual(["http://127.0.0.1:5001/cb", "http://127.0.0.1:5002/cb"]);
+    expect(new URLSearchParams(seen[0]?.body ?? "").get("redirect_uri")).toBe(
+      "http://127.0.0.1:5001/cb",
+    );
+  });
+
+  it("installs the provider with its identity headers and login attached", () => {
+    const registered: { id: string; config: Record<string, unknown> }[] = [];
+    const pi = {
+      registerProvider: (id: string, config: unknown): void => {
+        registered.push({ id, config: config as Record<string, unknown> });
+      },
+    } as unknown as Parameters<typeof installProviderAuth>[0];
+
+    installProviderAuth(pi, DEVICE_SPEC, {
+      config: { name: "Example", baseUrl: "https://api.example.test" },
+    });
+
+    const entry = registered[0];
+    expect(entry?.id).toBe("example");
+    expect(entry?.config["baseUrl"]).toBe("https://api.example.test");
+    expect(entry?.config["headers"]).toEqual(IDENTITY);
+    expect(entry?.config["oauth"]).toMatchObject({ name: "Example (subscription)" });
+    expect(providerAuthSpec("example")).toBe(DEVICE_SPEC);
+  });
+});
