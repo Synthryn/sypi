@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,13 +11,18 @@ const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 
 describe("sypi-notify", () => {
   let harness: Harness;
+  let previousPath: string | undefined;
 
   beforeEach(() => {
     harness = createHarness({ cwd: "/work/notify-project" });
+    previousPath = process.env["PATH"];
     resetNotifyConfigWarnings();
   });
 
   afterEach(() => {
+    if (previousPath === undefined) delete process.env["PATH"];
+    else process.env["PATH"] = previousPath;
+    delete process.env["SYPI_NOTIFY_SMOKE"];
     harness.cleanup();
   });
 
@@ -62,6 +67,32 @@ describe("sypi-notify", () => {
 
     expect(calls).toEqual([
       { command: "notify-send", args: ["SyPi turn finished", "notify-project - 30s"] },
+    ]);
+  });
+
+  it("runs a hermetic platform notifier through host execution", async () => {
+    const bin = join(harness.home, "bin");
+    const output = join(harness.home, "notify-args.json");
+    const fake = join(bin, "notify-send");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      fake,
+      '#!/usr/bin/env node\nconst { writeFileSync } = require("node:fs");\nwriteFileSync(process.env.SYPI_NOTIFY_SMOKE, JSON.stringify(process.argv.slice(2)));\n',
+      "utf8",
+    );
+    chmodSync(fake, 0o755);
+    process.env["PATH"] = `${bin}:${previousPath ?? ""}`;
+    process.env["SYPI_NOTIFY_SMOKE"] = output;
+    let now = 1_000;
+    registerNotify(harness.pi, { now: () => now, platform: "linux", environment: {} });
+
+    await harness.emit("turn_start", { type: "turn_start", turnIndex: 1 });
+    now = 31_000;
+    await harness.emit("turn_end", { type: "turn_end", turnIndex: 1 });
+
+    expect(JSON.parse(readFileSync(output, "utf8"))).toEqual([
+      "SyPi turn finished",
+      "notify-project - 30s",
     ]);
   });
 
