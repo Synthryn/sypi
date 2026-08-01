@@ -3,6 +3,7 @@ import { Container, Text } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSessionEvent } from "../../../src/core/agent-session.ts";
 import type { ExtensionBoardOptions, ExtensionUIContext } from "../../../src/core/extensions/index.ts";
+import type { UsageSnapshotReader } from "../../../src/core/usage-snapshot.ts";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
 import { initTheme, type Theme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { createHarness } from "../harness.ts";
@@ -10,6 +11,12 @@ import { createHarness } from "../harness.ts";
 function createUiContext(
 	onNotify: (message: string, type: "info" | "warning" | "error" | undefined) => void,
 ): ExtensionUIContext {
+	const readUsageSnapshot: UsageSnapshotReader = async () => ({
+		providers: [],
+		warnAt: 75,
+		criticalAt: 90,
+		freshnessMs: 600_000,
+	});
 	return {
 		select: async () => undefined,
 		confirm: async () => false,
@@ -27,6 +34,7 @@ function createUiContext(
 		setTitle: () => {},
 		custom: async <T>() => undefined as T,
 		runBoard: async <T>(options: ExtensionBoardOptions<T>) => ({ route: "headless", value: await options.headless() }),
+		readUsageSnapshot,
 		pasteToEditor: () => {},
 		setEditorText: () => {},
 		getEditorText: () => "",
