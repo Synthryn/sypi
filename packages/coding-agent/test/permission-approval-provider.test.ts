@@ -1,9 +1,11 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createPermissionApprovalHost, createPermissionApprovalProvider, createPermissionReplyChannel, readPermissionApprovalConfig } from "../src/core/permission-approval-provider.ts";
+import { canAutoApprovePermission } from "../src/core/permission-auto-approval.ts";
 import { normalize } from "../src/core/permission-command-guard.ts";
+import { PermissionRulesetStore } from "../src/core/permission-ruleset-store.ts";
 
 const root = mkdtempSync(join(tmpdir(), "sypi-approval-provider-"));
 const agentDir = join(root, "state");
@@ -64,4 +66,17 @@ it("routes approval callbacks and rejects malformed callback results", async () 
 	expect(await host.operate({ op: "remember", ruleset: "personal", rule: { action: "allow" } })).toEqual({ op: "remember", written: true });
 	expect(await host.operate({ op: "clearLedger", reason: "rearmed" })).toEqual({ op: "clearLedger" });
 	expect(calls).toEqual(["npm test", "rearmed"]);
+});
+
+it("keeps normal-session auto approval local and persists remembered rules", () => {
+	mkdirSync(cwd, { recursive: true });
+	const config = { posture: "autopilot" as const, autoApprove: [] };
+	expect(canAutoApprovePermission(config, { tool: "write", path: "note.txt" }, [], cwd)).toBe(true);
+	expect(canAutoApprovePermission(config, { tool: "bash", command: "curl https://example.test" }, normalize("curl https://example.test"), cwd)).toBe(false);
+	const directory = join(agentDir, "permissions");
+	mkdirSync(directory, { recursive: true });
+	const store = new PermissionRulesetStore({ directory: () => directory });
+	store.append("personal", { action: "allow", tool: "write" });
+	expect(readFileSync(store.path("personal"), "utf8")).toBe('{"action":"allow","tool":"write"}\n');
+	expect(store.load("personal")).toEqual([{ action: "allow", tool: "write" }]);
 });

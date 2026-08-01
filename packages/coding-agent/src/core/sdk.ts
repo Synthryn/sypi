@@ -1,10 +1,13 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Agent, type AgentMessage, setDefaultStreamFn, type ThinkingLevel } from "@synthryn/sypi-agent-core";
 import { clampThinkingLevel, type Message, type Model, streamSimple } from "@synthryn/sypi-ai/compat";
 import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { AgentSession } from "./agent-session.ts";
-import { createPermissionApprovalHost } from "./permission-approval-provider.ts";
+import { createPermissionApprovalHost, readPermissionApprovalConfig } from "./permission-approval-provider.ts";
+import { canAutoApprovePermission } from "./permission-auto-approval.ts";
+import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
@@ -399,6 +402,9 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		sessionManager.appendThinkingLevelChange(thinkingLevel);
 	}
 
+	const permissionRulesetStore = new PermissionRulesetStore({
+		directory: () => join(agentDir, "permissions"),
+	});
 	const session = new AgentSession({
 		agent,
 		sessionManager,
@@ -409,6 +415,17 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			cwd,
 			agentDir,
 			isProjectTrusted: () => settingsManager.isProjectTrusted(),
+			autoApprove: (operation) => canAutoApprovePermission(
+				readPermissionApprovalConfig({ cwd, agentDir, projectTrusted: settingsManager.isProjectTrusted() }),
+				operation.query,
+				operation.commands,
+				operation.cwd,
+			),
+			remember: async (operation) => {
+				mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
+				permissionRulesetStore.append(operation.ruleset, operation.rule);
+				return true;
+			},
 		}),
 		scopedModels: options.scopedModels,
 		resourceLoader,

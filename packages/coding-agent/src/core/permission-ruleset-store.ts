@@ -1,5 +1,5 @@
 /** Persisted JSONL permission rules behind injectable state and file reads. */
-import { readFileSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Check } from "typebox/value";
 import { extensionStateDir } from "./state-paths.ts";
@@ -15,6 +15,7 @@ export interface PermissionRulesetStoreOptions {
 	readonly directory?: () => string;
 	readonly readText?: (path: string) => string;
 	readonly mtimeMs?: (path: string) => number;
+	readonly appendText?: (path: string, text: string) => void;
 }
 
 function requireName(name: string): string {
@@ -48,12 +49,14 @@ export class PermissionRulesetStore {
 	readonly #directory: () => string;
 	readonly #readText: (path: string) => string;
 	readonly #mtimeMs: (path: string) => number;
+	readonly #appendText: (path: string, text: string) => void;
 	readonly #cache = new Map<string, { readonly mtimeMs: number; readonly rules: PermissionRule[] }>();
 
 	constructor(options: PermissionRulesetStoreOptions = {}) {
 		this.#directory = options.directory ?? defaultDirectory;
 		this.#readText = options.readText ?? ((path) => readFileSync(path, "utf8"));
 		this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
+		this.#appendText = options.appendText ?? ((path, text) => appendFileSync(path, text));
 	}
 
 	path(name: string): string {
@@ -62,6 +65,13 @@ export class PermissionRulesetStore {
 
 	reset(): void {
 		this.#cache.clear();
+	}
+
+	/** Append one validated rule and invalidate all cached policy reads. */
+	append(name: string, rule: PermissionRule): void {
+		if (!Check(PERMISSION_RULE_SCHEMA, rule)) throw new PermissionRulesetError("permission rule is invalid");
+		this.#appendText(this.path(name), `${JSON.stringify(rule)}\n`);
+		this.reset();
 	}
 
 	load(name: string): PermissionRule[] {
