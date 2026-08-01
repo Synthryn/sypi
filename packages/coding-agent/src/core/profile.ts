@@ -302,10 +302,8 @@ export function resolveEffectiveProfileWithWarning(options: EffectiveProfileOpti
 	const profile: EffectiveProfile = { name, body: global };
 	if (!options.projectTrusted) return { profile };
 	const project = readTrustedProjectProfile(options);
-	return {
-		profile: project.body === undefined ? profile : { name, body: mergeProfileBodies(global, project.body) },
-		warning: project.warning,
-	};
+	const effective = project.body === undefined ? profile : { name, body: mergeProfileBodies(global, project.body) };
+	return project.warning === undefined ? { profile: effective } : { profile: effective, warning: project.warning };
 }
 
 /** Read one object-valued block from the trusted effective profile. */
