@@ -61,6 +61,12 @@ export {
 	type Theme,
 	type ThemeColor,
 } from "./modes/interactive/theme/theme.ts";
+export {
+	MINIMAL_SOLUTION_RULE,
+	sessionStyleBlocks,
+	TERSE_OUTPUT_RULE,
+	type SessionStyleRules,
+} from "./core/session-style.ts";
 
 /** Runtime version and stable types for independently installed extensions. */
 export const EXTENSION_API_VERSION = "0.1";

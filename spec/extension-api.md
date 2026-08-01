@@ -103,6 +103,10 @@ The SDK exports the complete context-fill contract: `CONTEXT_WARN_PCT`,
 and result types. This lets status surfaces classify host context usage without
 copying threshold policy.
 
+The SDK also exports `SessionStyleRules`, `sessionStyleBlocks`, and the two
+canonical standing-style blocks. Compatibility consumers compose profile
+switches with one host-owned rendering policy rather than copying prompt text.
+
 The stable SDK also exports the host's atomic object-state functions and shared
 status-surface services. Status extensions use the host activity lifecycle,
 theme binding, width clamping, meters, segment bars, framed-board lifecycle,

@@ -10,7 +10,7 @@ import {
   sessionStyleBlocks,
   TERSE_OUTPUT_RULE,
   type SessionStyleRules,
-} from "../packages/coding-agent/src/core/session-style.ts";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { minimalSolutionEnabled, type Profile, terseOutputEnabled } from "./profile.ts";
 
 export { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE };

@@ -14,11 +14,14 @@ import {
 	getSelectListTheme,
 	inspectAgentRoster,
 	isValidExtensionApiRange,
+	MINIMAL_SOLUTION_RULE,
 	parseSypiPackageManifest,
 	productStateDir,
 	projectStateDir,
 	projectStateKey,
 	satisfiesExtensionApi,
+	sessionStyleBlocks,
+	TERSE_OUTPUT_RULE,
 	type CheapQueryHost,
 	type ContextUsageLike,
 	type ExtensionAPI,
@@ -28,6 +31,7 @@ import {
 	type ProviderCacheStateReceipt,
 	type ProviderAuthHost,
 	type SypiExtensionManifest,
+	type SessionStyleRules,
 	type ThemeColor,
 	type UsageSnapshotReader,
 } from "../src/extension-api.ts";
@@ -57,6 +61,8 @@ const sdkContextUsage: ContextUsageLike = {
 	contextWindow: 100,
 	percent: null,
 };
+
+const sdkStyleRules: SessionStyleRules = { terseOutput: true, minimalSolution: false };
 
 const readSdkUsage: UsageSnapshotReader = async (options) => ({
 	providers: [
@@ -217,6 +223,11 @@ describe("extension api sdk", () => {
 		expect(CONTEXT_RED_PCT).toBe(90);
 		expect(contextFillPercent(sdkContextUsage)).toBe(70);
 		expect(contextFillLevel(CONTEXT_WARN_PCT)).toBe("warn");
+	});
+
+	it("exports the shared style contract", () => {
+		expect(sessionStyleBlocks(sdkStyleRules)).toEqual([TERSE_OUTPUT_RULE]);
+		expect(MINIMAL_SOLUTION_RULE).toContain("Solution scope");
 	});
 
 	it("provides a lazy, project-scoped state directory for optional extensions", () => {
