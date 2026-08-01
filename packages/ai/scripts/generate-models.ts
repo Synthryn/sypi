@@ -375,6 +375,7 @@ const XAI_RESPONSES_EFFORT_LEVEL_MAP = {
 	minimal: null,
 } as const;
 const XAI_RESPONSES_COMPAT: OpenAIResponsesCompat = {
+	requiresReasoningEncryptedContent: true,
 	supportsLongCacheRetention: false,
 };
 

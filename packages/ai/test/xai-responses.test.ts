@@ -74,6 +74,7 @@ describe("xAI Responses provider", () => {
 
 	it("uses Responses with low/medium/high efforts only for Grok 4.5", () => {
 		expect(XAI_MODELS["grok-4.5"].api).toBe("openai-responses");
+		expect(XAI_MODELS["grok-4.5"].compat?.requiresReasoningEncryptedContent).toBe(true);
 		expect(getSupportedThinkingLevels(XAI_MODELS["grok-4.5"])).toEqual(["low", "medium", "high"]);
 		expect(XAI_MODELS["grok-4.3"].api).toBe("openai-completions");
 	});
