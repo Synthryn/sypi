@@ -332,6 +332,19 @@ export {
 	type UsageBoardLifecycle,
 	type UsageBoardLifecycleOptions,
 } from "./core/usage-board-lifecycle.ts";
+export {
+	clampUsageLines,
+	fillUsageMeter,
+	padUsageLabel,
+	remainingUsageMs,
+	usageBoardRowBudget,
+	usageSurfaceFromSnapshot,
+	usageThresholdColor,
+	usageWindowLabel,
+	type UsageSurface,
+	type UsageSurfaceRow,
+	type UsageThresholds,
+} from "./core/usage-surface.ts";
 // Extension system
 export type {
 	AgentEndEvent,

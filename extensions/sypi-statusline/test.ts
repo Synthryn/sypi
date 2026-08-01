@@ -77,9 +77,9 @@ import {
   readingStale,
   usageReading,
   type UsageReading,
-  type UsageSurface,
   type UsageSurfaceRow,
 } from "./usage.ts";
+import type { UsageSurface as CoreUsageSurface } from "@synthryn/sypi-coding-agent";
 import {
   buildUsageGroups,
   createUsageBoard,
@@ -156,8 +156,45 @@ const markerStyle: HudStyle = { fg: (color, t) => `«${color}:${t}»` };
 const plainFg: Fg = (_color, t) => t;
 const markerFg: Fg = (color, t) => `«${color}:${t}»`;
 
-function surfaceOf(rows: UsageSurfaceRow[]): UsageSurface {
-  return { rows, config: DEFAULT_LEDGER_CONFIG };
+function surfaceOf(rows: UsageSurfaceRow[]): CoreUsageSurface {
+  return {
+    rows: rows.map((row) => ({
+      id: row.id,
+      label: row.label,
+      icon: row.icon,
+      observedAt: row.observedAt,
+      items: [
+        ...row.snapshot.windows.map((window) => ({
+          kind: "window" as const,
+          name: window.window,
+          utilization: window.utilization,
+          peakUtilization: window.peakUtilization,
+          rollovers: window.rollovers,
+          stale: window.stale,
+          expired: window.expired,
+          ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
+        })),
+        ...row.snapshot.limits.map((limit) => ({
+          kind: "limit" as const,
+          name: limit.scope,
+          stale: limit.stale,
+          expired: limit.expired,
+          ...(limit.limit === undefined ? {} : { limit: limit.limit }),
+          ...(limit.remaining === undefined ? {} : { remaining: limit.remaining }),
+          ...(limit.remainingFraction === undefined
+            ? {}
+            : { remainingFraction: limit.remainingFraction }),
+          ...(limit.status === undefined ? {} : { status: limit.status }),
+          ...(limit.resetsAt === undefined ? {} : { resetsAt: limit.resetsAt }),
+        })),
+      ],
+      ...(row.snapshot.blocked && row.snapshot.blockedUntil !== undefined
+        ? { blockedUntil: row.snapshot.blockedUntil }
+        : {}),
+    })),
+    thresholds: { warn: DEFAULT_LEDGER_CONFIG.warn, critical: DEFAULT_LEDGER_CONFIG.critical },
+    freshnessMs: DEFAULT_LEDGER_CONFIG.freshnessMs,
+  };
 }
 
 describe("sypi-statusline pure rendering", () => {
@@ -2130,7 +2167,7 @@ describe("usage board", () => {
     };
   }
 
-  function board(surface: UsageSurface, fg: Fg = plainFg, extra: Partial<UsageBoardDeps> = {}) {
+  function board(surface: CoreUsageSurface, fg: Fg = plainFg, extra: Partial<UsageBoardDeps> = {}) {
     return createUsageBoard({
       surface,
       thresholds: DEFAULT_USAGE_THRESHOLDS,

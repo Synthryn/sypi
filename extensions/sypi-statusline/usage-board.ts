@@ -5,22 +5,22 @@
  * reaches here. Keyboard and mouse are equal: ↑↓ or wheel move, enter or click
  * expands, and every state is reachable either way.
  */
-import { createUsageBoardLifecycle, type ThemeColor } from "@synthryn/sypi-coding-agent";
-import type { Component } from "@synthryn/sypi-tui";
-import { Key, matchesKey } from "@synthryn/sypi-tui";
-import { clampLines, truncateToWidth } from "../../core/width.ts";
-import { fillMeter } from "../../core/tui/meter.ts";
-import { padTo } from "../../core/tui/layout.ts";
-import { rowBudget } from "../../core/tui/board.ts";
-import type { MouseRegionTarget } from "../../core/tui/mouse.ts";
 import {
-  remainingMs,
-  thresholdColor,
-  windowLabel,
-  type Thresholds,
+  createUsageBoardLifecycle,
+  clampUsageLines,
+  fillUsageMeter,
+  padUsageLabel,
+  remainingUsageMs,
+  usageBoardRowBudget,
+  usageThresholdColor,
+  usageWindowLabel,
+  type ThemeColor,
   type UsageSurface,
   type UsageSurfaceRow,
-} from "./usage.ts";
+  type UsageThresholds,
+} from "@synthryn/sypi-coding-agent";
+import type { Component } from "@synthryn/sypi-tui";
+import { Key, matchesKey, truncateToWidth } from "@synthryn/sypi-tui";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -74,33 +74,53 @@ export interface UsageGroup {
   readonly items: UsageItem[];
 }
 
+/** Usage-board-local mouse seam; host mounting owns byte decoding and routing. */
+export interface UsageMouseTarget {
+  hitTest(row: number): number | undefined;
+  scrollBy(delta: -1 | 1): void;
+  hover(index: number): void;
+  activate(index: number): void;
+}
+
 function windowItems(row: UsageSurfaceRow): WindowItem[] {
-  return row.snapshot.windows.map((window) => ({
-    kind: "window" as const,
-    label: windowLabel(window.window),
-    utilization: window.utilization,
-    peakUtilization: window.peakUtilization,
-    rollovers: window.rollovers,
-    stale: window.stale,
-    expired: window.expired,
-    ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
-  }));
+  return row.items.flatMap((item): WindowItem[] =>
+    item.kind !== "window"
+      ? []
+      : [
+          {
+            kind: "window" as const,
+            label: usageWindowLabel(item.name),
+            utilization: item.utilization,
+            peakUtilization: item.peakUtilization,
+            rollovers: item.rollovers,
+            stale: item.stale,
+            expired: item.expired,
+            ...(item.resetsAt !== undefined ? { resetsAt: item.resetsAt } : {}),
+          },
+        ],
+  );
 }
 
 function limitItems(row: UsageSurfaceRow): LimitItem[] {
-  return row.snapshot.limits.map((limit) => ({
-    kind: "limit" as const,
-    label: limit.scope,
-    stale: limit.stale,
-    expired: limit.expired,
-    ...(limit.limit !== undefined ? { limit: limit.limit } : {}),
-    ...(limit.remaining !== undefined ? { remaining: limit.remaining } : {}),
-    ...(limit.remainingFraction !== undefined
-      ? { remainingFraction: limit.remainingFraction }
-      : {}),
-    ...(limit.status !== undefined ? { status: limit.status } : {}),
-    ...(limit.resetsAt !== undefined ? { resetsAt: limit.resetsAt } : {}),
-  }));
+  return row.items.flatMap((item): LimitItem[] =>
+    item.kind !== "limit"
+      ? []
+      : [
+          {
+            kind: "limit" as const,
+            label: item.name,
+            stale: item.stale,
+            expired: item.expired,
+            ...(item.limit !== undefined ? { limit: item.limit } : {}),
+            ...(item.remaining !== undefined ? { remaining: item.remaining } : {}),
+            ...(item.remainingFraction !== undefined
+              ? { remainingFraction: item.remainingFraction }
+              : {}),
+            ...(item.status !== undefined ? { status: item.status } : {}),
+            ...(item.resetsAt !== undefined ? { resetsAt: item.resetsAt } : {}),
+          },
+        ],
+  );
 }
 
 /** Provider sections in surface order; a provider with nothing recorded is dropped. */
@@ -108,9 +128,7 @@ export function buildUsageGroups(surface: UsageSurface, now: number): UsageGroup
   const groups: UsageGroup[] = [];
   for (const row of surface.rows) {
     const items: UsageItem[] = [...windowItems(row), ...limitItems(row)];
-    const blockedMs = row.snapshot.blocked
-      ? remainingMs(row.snapshot.blockedUntil, now)
-      : undefined;
+    const blockedMs = remainingUsageMs(row.blockedUntil, now);
     if (items.length === 0 && blockedMs === undefined) continue;
     groups.push({
       label: row.label,
@@ -156,10 +174,10 @@ function meterRatio(item: UsageItem): number | undefined {
   return item.remainingFraction === undefined ? undefined : 1 - item.remainingFraction;
 }
 
-function itemLevel(item: UsageItem, thresholds: Thresholds): ThemeColor {
+function itemLevel(item: UsageItem, thresholds: UsageThresholds): ThemeColor {
   if (item.expired || item.stale) return "muted";
   const ratio = meterRatio(item);
-  return ratio === undefined ? "muted" : thresholdColor(ratio * 100, thresholds);
+  return ratio === undefined ? "muted" : usageThresholdColor(ratio * 100, thresholds);
 }
 
 /** The right-hand value: a percent, a remaining count, or why there is neither. */
@@ -173,7 +191,7 @@ function itemValue(item: UsageItem, width: number): string {
 
 interface RowStyle {
   readonly fg: Fg;
-  readonly thresholds: Thresholds;
+  readonly thresholds: UsageThresholds;
   readonly now: number;
   /** Shared label column, sized once per render from every visible label. */
   readonly labelCol: number;
@@ -201,15 +219,15 @@ function labelColumn(items: readonly UsageItem[], width: number): number {
 function renderItem(item: UsageItem, focused: boolean, width: number, style: RowStyle): string {
   const { fg, thresholds, now, labelCol } = style;
   const cursor = focused ? fg("accent", "→ ") : "  ";
-  const label = padTo(truncateToWidth(item.label, labelCol, "…"), labelCol);
+  const label = padUsageLabel(truncateToWidth(item.label, labelCol, "…"), labelCol);
   const parts = [cursor, fg(focused ? "accent" : "text", label)];
   const ratio = meterRatio(item);
   if (width >= METER_MIN && ratio !== undefined && !item.expired) {
-    parts.push(" ", fg(itemLevel(item, thresholds), fillMeter(ratio, meterCells(width))));
+    parts.push(" ", fg(itemLevel(item, thresholds), fillUsageMeter(ratio, meterCells(width))));
   }
   parts.push(" ", fg(item.stale || item.expired ? "muted" : "text", itemValue(item, width)));
   if (item.stale && !item.expired) parts.push(fg("warning", " stale"));
-  const reset = remainingMs(item.resetsAt, now);
+  const reset = remainingUsageMs(item.resetsAt, now);
   if (width >= RESET_MIN && reset !== undefined) {
     parts.push(fg("dim", `  resets ${formatSpan(reset)}`));
   }
@@ -226,7 +244,7 @@ function renderDetail(item: UsageItem, width: number, style: RowStyle): string {
   } else if (item.status !== undefined) {
     facts.push(`status ${item.status}`);
   }
-  const reset = remainingMs(item.resetsAt, now);
+  const reset = remainingUsageMs(item.resetsAt, now);
   if (reset !== undefined && width < RESET_MIN) facts.push(`resets ${formatSpan(reset)}`);
   if (item.expired) facts.push("window reset - not re-read yet");
   if (item.stale && !item.expired) facts.push("reading is older than the freshness budget");
@@ -251,7 +269,7 @@ interface Painted {
 
 export interface UsageBoardDeps {
   surface: UsageSurface;
-  thresholds: Thresholds;
+  thresholds: UsageThresholds;
   fg: Fg;
   now: () => number;
   /** Re-fetch and re-read the ledger; rejects with the failure to surface. */
@@ -262,7 +280,7 @@ export interface UsageBoardDeps {
 }
 
 /** A board component with the mouse seam `mountBoard` wires when it is present. */
-export type UsageBoard = Component & { readonly mouseTarget: MouseRegionTarget };
+export type UsageBoard = Component & { readonly mouseTarget: UsageMouseTarget };
 
 /**
  * The `/usage` board. Focus moves over every window and rate-limit bucket the
@@ -271,7 +289,7 @@ export type UsageBoard = Component & { readonly mouseTarget: MouseRegionTarget }
  */
 export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
   const { fg, now, requestRender, done } = deps;
-  const visible = rowBudget();
+  const visible = usageBoardRowBudget();
   let thresholds = deps.thresholds;
   let selected = 0;
   let offset = 0;
@@ -281,7 +299,7 @@ export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
     refresh: deps.refresh,
     requestRender,
     onRefreshed: (surface) => {
-      thresholds = { warn: surface.config.warn, critical: surface.config.critical };
+      thresholds = surface.thresholds;
     },
   });
 
@@ -310,7 +328,7 @@ export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
     const failure = lifecycle.refreshError();
     if (failure !== undefined) return [fg("warning", `refresh failed - ${failure}`)];
     const groups = buildUsageGroups(lifecycle.current(), now());
-    if (groups.length === 0) return clampLines([fg("dim", USAGE_EMPTY)], width);
+    if (groups.length === 0) return clampUsageLines([fg("dim", USAGE_EMPTY)], width);
     return [];
   };
 
@@ -352,7 +370,7 @@ export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
     if (index > visible) {
       push(fg("dim", `  (${Math.min(offset + visible, index)}/${index})`));
     }
-    return { lines: clampLines(lines, width), rowMap };
+    return { lines: clampUsageLines(lines, width), rowMap };
   };
 
   const focus = (index: number): void => {
@@ -360,7 +378,7 @@ export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
     moveBy(index - selected);
   };
 
-  const mouseTarget: MouseRegionTarget = {
+  const mouseTarget: UsageMouseTarget = {
     hitTest: (row) => painted.rowMap[row],
     scrollBy: (delta) => moveBy(delta),
     hover: (index) => focus(index),
@@ -407,7 +425,7 @@ export function usageSummaryLine(surface: UsageSurface, now: number): string {
       return `${window.label} ${value}${window.stale ? " stale" : ""}`;
     });
     const reset = windows
-      .map((window) => remainingMs(window.resetsAt, now))
+      .map((window) => remainingUsageMs(window.resetsAt, now))
       .filter((ms): ms is number => ms !== undefined)
       .toSorted((a, b) => a - b)[0];
     const tail = reset === undefined ? "" : ` · resets ${formatSpan(reset)}`;
