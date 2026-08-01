@@ -8,7 +8,7 @@ import { theme } from "../theme/theme.ts";
 function parseDiffLine(line: string): { prefix: string; lineNum: string; content: string } | null {
 	const match = line.match(/^([+-\s])(\s*\d*)\s(.*)$/);
 	if (!match) return null;
-	return { prefix: match[1], lineNum: match[2], content: match[3] };
+	return { prefix: match[1] ?? "", lineNum: match[2] ?? "", content: match[3] ?? "" };
 }
 
 /**
@@ -82,7 +82,7 @@ export function renderDiff(diffText: string, _options: RenderDiffOptions = {}): 
 
 	let i = 0;
 	while (i < lines.length) {
-		const line = lines[i];
+		const line = lines[i] ?? "";
 		const parsed = parseDiffLine(line);
 
 		if (!parsed) {
@@ -95,7 +95,7 @@ export function renderDiff(diffText: string, _options: RenderDiffOptions = {}): 
 			// Collect consecutive removed lines
 			const removedLines: { lineNum: string; content: string }[] = [];
 			while (i < lines.length) {
-				const p = parseDiffLine(lines[i]);
+				const p = parseDiffLine(lines[i] ?? "");
 				if (!p || p.prefix !== "-") break;
 				removedLines.push({ lineNum: p.lineNum, content: p.content });
 				i++;
@@ -104,7 +104,7 @@ export function renderDiff(diffText: string, _options: RenderDiffOptions = {}): 
 			// Collect consecutive added lines
 			const addedLines: { lineNum: string; content: string }[] = [];
 			while (i < lines.length) {
-				const p = parseDiffLine(lines[i]);
+				const p = parseDiffLine(lines[i] ?? "");
 				if (!p || p.prefix !== "+") break;
 				addedLines.push({ lineNum: p.lineNum, content: p.content });
 				i++;
@@ -115,6 +115,7 @@ export function renderDiff(diffText: string, _options: RenderDiffOptions = {}): 
 			if (removedLines.length === 1 && addedLines.length === 1) {
 				const removed = removedLines[0];
 				const added = addedLines[0];
+				if (removed === undefined || added === undefined) continue;
 
 				const { removedLine, addedLine } = renderIntraLineDiff(
 					replaceTabs(removed.content),

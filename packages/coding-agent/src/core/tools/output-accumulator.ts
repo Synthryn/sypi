@@ -25,6 +25,10 @@ function byteLength(text: string): number {
 	return Buffer.byteLength(text, "utf-8");
 }
 
+function byteAt(buffer: Uint8Array, index: number): number {
+	return buffer[index] ?? 0;
+}
+
 /**
  * Incrementally tracks streaming output with bounded memory.
  *
@@ -184,11 +188,11 @@ export class OutputAccumulator {
 		}
 
 		let start = buffer.length - this.maxRollingBytes;
-		while (start < buffer.length && (buffer[start] & 0xc0) === 0x80) {
+		while (start < buffer.length && (byteAt(buffer, start) & 0xc0) === 0x80) {
 			start++;
 		}
 
-		this.tailStartsAtLineBoundary = start === 0 ? this.tailStartsAtLineBoundary : buffer[start - 1] === 0x0a;
+		this.tailStartsAtLineBoundary = start === 0 ? this.tailStartsAtLineBoundary : byteAt(buffer, start - 1) === 0x0a;
 		this.tailText = buffer.subarray(start).toString("utf-8");
 		this.tailBytes = byteLength(this.tailText);
 	}
