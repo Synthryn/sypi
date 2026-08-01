@@ -150,22 +150,26 @@ export async function ensureTool(tool: ManagedTool, silent: boolean = false): Pr
 			}
 		} catch (e) {
 			recordResolution(tool, { path: null, layer: "pure-js" });
-			if (!silent && !warned.has(tool)) {
+			if (!warned.has(tool)) {
 				warned.add(tool);
-				console.log(chalk.yellow(`Could not unpack ${config.label}: ${e instanceof Error ? e.message : e}`));
+				if (!silent) {
+					console.log(chalk.yellow(`Could not unpack ${config.label}: ${e instanceof Error ? e.message : e}`));
+				}
 			}
 			return undefined;
 		}
 	}
 	recordResolution(tool, { path: null, layer: "pure-js" });
 
-	if (!silent && !warned.has(tool)) {
+	if (!warned.has(tool)) {
 		warned.add(tool);
-		const remedy =
-			platform() === "android"
-				? `install it with: pkg install ${config.termuxPackage}`
-				: "searches use the slower built-in fallback";
-		console.log(chalk.dim(`${config.label} not found - ${remedy}`));
+		if (!silent) {
+			const remedy =
+				platform() === "android"
+					? `install it with: pkg install ${config.termuxPackage}`
+					: "searches use the slower built-in fallback";
+			console.log(chalk.dim(`${config.label} not found - ${remedy}`));
+		}
 	}
 	return undefined;
 }

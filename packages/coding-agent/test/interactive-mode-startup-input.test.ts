@@ -26,6 +26,7 @@ type InputContext = {
 type InteractiveModePrivate = {
 	setupEditorSubmitHandler(this: SubmitContext): void;
 	getUserInput(this: InputContext): Promise<string>;
+	showSearchFallbackWarnings(this: { showWarning(message: string): void }, fdPath: string | undefined, rgPath: string | undefined): void;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrivate;
@@ -49,6 +50,30 @@ function createSubmitContext(): SubmitContext {
 }
 
 describe("InteractiveMode startup input", () => {
+	it("shows first-run fallback warnings for unavailable search tools", () => {
+		const showWarning = vi.fn<(message: string) => void>();
+
+		interactiveModePrototype.showSearchFallbackWarnings.call({ showWarning }, undefined, undefined);
+
+		expect(showWarning).toHaveBeenCalledTimes(2);
+		expect(showWarning).toHaveBeenNthCalledWith(
+			1,
+			"tools: fd unavailable; autocomplete uses a built-in fallback",
+		);
+		expect(showWarning).toHaveBeenNthCalledWith(
+			2,
+			"tools: ripgrep unavailable; search uses a built-in fallback",
+		);
+	});
+
+	it("does not warn when both search tools are available", () => {
+		const showWarning = vi.fn<(message: string) => void>();
+
+		interactiveModePrototype.showSearchFallbackWarnings.call({ showWarning }, "fd", "rg");
+
+		expect(showWarning).not.toHaveBeenCalled();
+	});
+
 	it("queues a normal prompt submitted before the input callback is installed", async () => {
 		const context = createSubmitContext();
 		interactiveModePrototype.setupEditorSubmitHandler.call(context);

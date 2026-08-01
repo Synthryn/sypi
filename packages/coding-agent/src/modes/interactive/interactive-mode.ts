@@ -809,9 +809,9 @@ export class InteractiveMode {
 
 		this.registerSignalHandlers();
 
-		// Ensure fd and rg are available (downloads if missing, adds to PATH via getBinDir)
-		// Both are needed: fd for autocomplete, rg for grep tool and bash commands
-		const [fdPath] = await Promise.all([ensureTool("fd"), ensureTool("rg")]);
+		// Both are needed: fd for autocomplete, rg for grep tool and bash commands.
+		// The startup transcript owns fallback warnings after the TUI starts.
+		const [fdPath, rgPath] = await Promise.all([ensureTool("fd", true), ensureTool("rg", true)]);
 		this.fdPath = fdPath;
 
 		if (this.session.scopedModels.length > 0 && (this.options.verbose || !this.settingsManager.getQuietStartup())) {
@@ -850,6 +850,7 @@ export class InteractiveMode {
 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
 		this.ui.start();
 		this.isInitialized = true;
+		this.showSearchFallbackWarnings(fdPath, rgPath);
 
 		await this.themeController.applyFromSettings();
 
@@ -4031,6 +4032,15 @@ export class InteractiveMode {
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(new Text(theme.fg("warning", `Warning: ${warningMessage}`), 1, 0));
 		this.ui.requestRender();
+	}
+
+	private showSearchFallbackWarnings(fdPath: string | undefined, rgPath: string | undefined): void {
+		if (!fdPath) {
+			this.showWarning("tools: fd unavailable; autocomplete uses a built-in fallback");
+		}
+		if (!rgPath) {
+			this.showWarning("tools: ripgrep unavailable; search uses a built-in fallback");
+		}
 	}
 
 	/**
