@@ -45,7 +45,7 @@ import {
   isFileReadTool,
   loadLearnedDenies,
   recordDenial,
-  registerAuthorityDecider,
+  registerCompatibilityAuthorityDecider,
   rearmCorePermissionQuarantine,
   SessionQuarantine,
   setAuthorityBypass,
@@ -925,7 +925,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // that will execute, and owns what happens to the answer afterwards. Nothing
   // here can waive a class contract, the subagent ceiling, or the audit record.
   if (!hasCorePermissionAuthorityService()) {
-    registerAuthorityDecider({ name: DECIDER_NAME, decide });
+    registerCompatibilityAuthorityDecider({ name: DECIDER_NAME, decide });
   }
 
   // Taint-track: web/MCP content entering context arms the quarantine.

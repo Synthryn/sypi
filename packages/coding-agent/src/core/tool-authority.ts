@@ -170,6 +170,7 @@ interface AuthorityState {
 	sessionPosture: string;
 	permissionApprovalHost: PermissionApprovalHost | undefined;
 	permissionAuthorityService: PermissionAuthorityService | undefined;
+	compatibilityDeciders: Set<AuthorityDecider>;
 }
 
 const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
@@ -196,6 +197,7 @@ export class ToolAuthority {
 			sessionPosture: "suggest",
 			permissionApprovalHost: undefined,
 			permissionAuthorityService: undefined,
+			compatibilityDeciders: new Set(),
 		});
 	}
 
@@ -209,6 +211,7 @@ export class ToolAuthority {
 	reset(): void {
 		const state = stateOf(this);
 		state.deciders.length = 0;
+		state.compatibilityDeciders.clear();
 		state.ledger.clear();
 		state.bypass = false;
 		state.ceiling = undefined;
@@ -310,6 +313,13 @@ export class ToolAuthority {
 			if (existing !== -1) state.mandatoryFloor.splice(existing, 1);
 			return;
 		}
+		for (let index = state.deciders.length - 1; index >= 0; index -= 1) {
+			const candidate = state.deciders[index];
+			if (candidate !== undefined && state.compatibilityDeciders.has(candidate)) {
+				state.deciders.splice(index, 1);
+			}
+		}
+		state.compatibilityDeciders.clear();
 		const decider: AuthorityDecider = {
 			name,
 			decide: async (request) =>
@@ -358,6 +368,15 @@ function activeAuthority(): ToolAuthority {
 /** Register a policy source on the authority of the loading or running session. */
 export function registerAuthorityDecider(decider: AuthorityDecider): void {
 	activeAuthority().registerDecider(decider);
+}
+
+/** Register a transitional adapter that core removes once it owns the policy. */
+export function registerCompatibilityAuthorityDecider(decider: AuthorityDecider): void {
+	const authority = activeAuthority();
+	const state = stateOf(authority);
+	if (state.permissionAuthorityService !== undefined) return;
+	authority.registerDecider(decider);
+	state.compatibilityDeciders.add(decider);
 }
 
 /** Drop registered deciders and state from the active authority. Tests and runtime replacement. */

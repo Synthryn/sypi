@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	corePermissionQuarantineState,
 	rearmCorePermissionQuarantine,
+	registerCompatibilityAuthorityDecider,
 	runWithToolAuthority,
 	ToolAuthority,
 	type AuthorityDecider,
@@ -201,5 +202,39 @@ describe("permission approval host binding", () => {
 		expect(optionalCalls).toBe(0);
 		expect(authority.setBypass(true)).toBe(true);
 		await expect(authority.authorize(request({ args: { command: "rm -rf /" } }))).resolves.toEqual({ authorized: true });
+	});
+
+	it("removes the transitional compatibility decider when core policy binds", async () => {
+		const authority = new ToolAuthority();
+		let compatibilityCalls = 0;
+		runWithToolAuthority(authority, () => {
+			registerCompatibilityAuthorityDecider({
+				name: "legacy-permissions",
+				decide: async () => {
+					compatibilityCalls += 1;
+					return { outcome: "reject", gate: "security", reason: "legacy policy" };
+				},
+			});
+		});
+		authority.bindPermissionAuthorityService(
+			policyService(
+				{
+					operate: async (operation) =>
+						operation.op === "resolve"
+							? { op: "resolve", posture: "suggest", ruleset: "personal" }
+							: operation.op === "autoApprove"
+								? { op: "autoApprove", allowed: false }
+								: operation.op === "prompt"
+									? { op: "prompt" }
+									: operation.op === "remember"
+										? { op: "remember", written: true }
+										: { op: "clearLedger" },
+				},
+				JSON.stringify({ action: "allow", tool: "bash", command: "git status" }),
+			),
+		);
+
+		await expect(authority.authorize(request())).resolves.toEqual({ authorized: true });
+		expect(compatibilityCalls).toBe(0);
 	});
 });

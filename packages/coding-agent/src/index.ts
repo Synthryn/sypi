@@ -90,6 +90,7 @@ export {
 	POSTURE_ORDER,
 	recordPostureChange,
 	registerAuthorityDecider,
+	registerCompatibilityAuthorityDecider,
 	rearmCorePermissionQuarantine,
 	resetAuthoritySession,
 	resetToolAuthority,
