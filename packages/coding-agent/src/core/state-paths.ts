@@ -7,7 +7,8 @@ import { join } from "node:path";
 const STATE_DOMAIN = /^[a-z][a-z0-9-]*$/u;
 
 function stateRoot(): string {
-	return process.env["SYPI_CODING_AGENT_DIR"] || join(homedir(), ".sypi");
+	const configured = process.env["SYPI_CODING_AGENT_DIR"]?.trim();
+	return configured || join(homedir(), ".sypi");
 }
 
 function assertStateDomain(domain: string): void {

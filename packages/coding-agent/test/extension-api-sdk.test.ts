@@ -175,6 +175,14 @@ describe("extension api sdk", () => {
 		expect(existsSync(join(root, ".sypi"))).toBe(false);
 	});
 
+	it("trims the product state override before creating extension state", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-trimmed-state-"));
+		roots.push(root);
+		process.env["SYPI_CODING_AGENT_DIR"] = `  ${root}  `;
+
+		expect(extensionStateDir("telemetry")).toBe(join(root, "telemetry"));
+	});
+
 	it.each(["", "../telemetry", "Telemetry", "telemetry/logs"])(
 		"refuses invalid global state domain %j before creating state",
 		(domain) => {
