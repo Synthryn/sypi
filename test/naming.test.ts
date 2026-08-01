@@ -132,6 +132,14 @@ describe("naming scan", () => {
       ],
       ["packages/coding-agent/src/main.ts", 'const hint = "pi -ne";'],
       [
+        "packages/coding-agent/src/modes/interactive/theme/theme-schema.json",
+        '{"title":"Pi Coding Agent Theme"}',
+      ],
+      [
+        "packages/coding-agent/docs/themes.md",
+        "https://raw.githubusercontent.com/earendil-works/pi/main/theme-schema.json",
+      ],
+      [
         "packages/coding-agent/src/core/extensions/loader.ts",
         'const alias = "@earendil-works/pi-ai";',
       ],

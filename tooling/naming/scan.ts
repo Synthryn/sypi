@@ -33,7 +33,7 @@ const PACKAGE_USER_SURFACE =
 
 /** Legacy product identity that must not survive on a shipped package surface. */
 const LEGACY_PACKAGE_IDENTITY =
-  /\bPI_[A-Z0-9_]+\b|@earendil-works\/pi-|@mariozechner\/pi-|\bpi\s+-ne\b|This allows pi to load|pi\.dev\/install\.sh/u;
+  /\bPI_[A-Z0-9_]+\b|@earendil-works\/pi-|@mariozechner\/pi-|\bpi\s+-ne\b|This allows pi to load|pi\.dev\/install\.sh|Pi Coding Agent|raw\.githubusercontent\.com\/earendil-works\/pi\//u;
 
 /**
  * Top-level manifest fields that ship this project's identity: `name` is what
