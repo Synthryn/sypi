@@ -122,8 +122,9 @@ export function collectEntriesForBranchSummary(
 	// targetPath is root-first, so iterate backwards to find deepest common ancestor
 	let commonAncestorId: string | null = null;
 	for (let i = targetPath.length - 1; i >= 0; i--) {
-		if (oldPath.has(targetPath[i].id)) {
-			commonAncestorId = targetPath[i].id;
+		const targetEntry = targetPath[i];
+		if (targetEntry !== undefined && oldPath.has(targetEntry.id)) {
+			commonAncestorId = targetEntry.id;
 			break;
 		}
 	}
@@ -218,6 +219,7 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 	// Second pass: walk from newest to oldest, adding messages until token budget
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
+		if (entry === undefined) continue;
 		const message = getMessageFromEntry(entry);
 		if (!message) continue;
 
@@ -347,7 +349,13 @@ export async function generateBranchSummary(
 	// without running through agent state/events. Retried via completeSummarization
 	// so transient stream drops reuse the configured retry policy.
 	const context = { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages };
-	const requestOptions: SimpleStreamOptions = { apiKey, headers, env, signal, maxTokens: 2048 };
+	const requestOptions: SimpleStreamOptions = {
+		signal,
+		maxTokens: 2048,
+		...(apiKey === undefined ? {} : { apiKey }),
+		...(headers === undefined ? {} : { headers }),
+		...(env === undefined ? {} : { env }),
+	};
 	const response = await completeSummarization(model, context, requestOptions, streamFn, retry, callbacks);
 
 	// Check if aborted or errored
