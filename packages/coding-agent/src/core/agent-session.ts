@@ -749,7 +749,7 @@ export class AgentSession {
 
       this._permissionAuthorityService?.armToolResult(
         toolCall.name,
-        extensionResult.isError === true,
+        isError === true,
         authorityContext.isProjectTrusted(),
       );
 
