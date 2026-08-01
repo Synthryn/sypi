@@ -40,7 +40,7 @@ function findBashOnPath(): string | null {
 				}
 			}
 		} catch {
-			// Ignore errors
+			// Safe-silent: final POSIX-sh fallback carries its user-visible notice.
 		}
 		return null;
 	}
@@ -55,7 +55,7 @@ function findBashOnPath(): string | null {
 			}
 		}
 	} catch {
-		// Ignore errors
+		// Safe-silent: final POSIX-sh fallback carries its user-visible notice.
 	}
 	return null;
 }

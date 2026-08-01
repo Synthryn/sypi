@@ -5,6 +5,7 @@ import {
 	findInitialModel,
 	parseModelPattern,
 	resolveCliModel,
+	restoreModelFromSession,
 } from "../src/core/model-resolver.ts";
 
 // Mock models for testing
@@ -64,6 +65,23 @@ const mockOpenRouterModels: Model<"anthropic-messages">[] = [
 ];
 
 const allModels = [...mockModels, ...mockOpenRouterModels];
+
+describe("restoreModelFromSession", () => {
+	test("reports saved-model degradation even when console output is disabled", async () => {
+		const runtime = {
+			getModel: () => undefined,
+			hasConfiguredAuth: () => false,
+			getAvailable: async () => [],
+		} as unknown as Parameters<typeof restoreModelFromSession>[4];
+
+		const result = await restoreModelFromSession("gone", "missing", mockModels[1], false, runtime);
+
+		expect(result.model).toBe(mockModels[1]);
+		expect(result.fallbackMessage).toBe(
+			"fallback: session model gone/missing unavailable - uses openai/gpt-4o; model no longer exists; select another model or configure its auth to restore it",
+		);
+	});
+});
 
 describe("parseModelPattern", () => {
 	describe("simple patterns without colons", () => {

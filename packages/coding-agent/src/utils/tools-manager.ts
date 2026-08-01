@@ -17,6 +17,7 @@ import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { getBinDir } from "../config.ts";
 import { extractEmbeddedTool } from "./embedded-tools.ts";
+import { fallbackNotice } from "./fallback-notice.ts";
 
 export type ManagedTool = "fd" | "rg";
 
@@ -90,6 +91,7 @@ function commandExists(cmd: string): boolean {
 		const result = spawnSync(cmd, ["--version"], { stdio: "pipe" });
 		return result.error === undefined || result.error === null;
 	} catch {
+		// Safe-silent: this probe only chooses a later loud pure-JS fallback.
 		return false;
 	}
 }
@@ -153,7 +155,16 @@ export async function ensureTool(tool: ManagedTool, silent: boolean = false): Pr
 			if (!warned.has(tool)) {
 				warned.add(tool);
 				if (!silent) {
-					console.log(chalk.yellow(`Could not unpack ${config.label}: ${e instanceof Error ? e.message : e}`));
+					const cause = e instanceof Error ? e.message : String(e);
+					console.log(
+						chalk.yellow(
+							fallbackNotice(
+								`${config.label} binary`,
+								"searches use the slower built-in implementation",
+								`embedded copy could not be unpacked (${cause}); install ${config.termuxPackage}`,
+							),
+						),
+					);
 				}
 			}
 			return undefined;
@@ -167,8 +178,16 @@ export async function ensureTool(tool: ManagedTool, silent: boolean = false): Pr
 			const remedy =
 				platform() === "android"
 					? `install it with: pkg install ${config.termuxPackage}`
-					: "searches use the slower built-in fallback";
-			console.log(chalk.dim(`${config.label} not found - ${remedy}`));
+					: `install ${config.label} to restore native search speed`;
+			console.log(
+				chalk.dim(
+					fallbackNotice(
+						`${config.label} binary`,
+						"searches use the slower built-in implementation",
+						remedy,
+					),
+				),
+			);
 		}
 	}
 	return undefined;

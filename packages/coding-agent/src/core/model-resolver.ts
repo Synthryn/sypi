@@ -6,6 +6,7 @@ import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import { type Api, type KnownProvider, type Model, modelsAreEqual } from "@synthryn/sypi-ai";
 import chalk from "chalk";
 import { isValidThinkingLevel } from "../cli/args.ts";
+import { fallbackNotice } from "../utils/fallback-notice.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 
@@ -542,18 +543,19 @@ export async function restoreModelFromSession(
 	// Model not found or no API key - fall back
 	const reason = !restoredModel ? "model no longer exists" : "no auth configured";
 
-	if (shouldPrintMessages) {
-		console.error(chalk.yellow(`Warning: Could not restore model ${savedProvider}/${savedModelId} (${reason}).`));
-	}
-
 	// If we already have a model, use it as fallback
 	if (currentModel) {
+		const fallbackMessage = fallbackNotice(
+			`session model ${savedProvider}/${savedModelId}`,
+			`uses ${currentModel.provider}/${currentModel.id}`,
+			`${reason}; select another model or configure its auth to restore it`,
+		);
 		if (shouldPrintMessages) {
-			console.log(chalk.dim(`Falling back to: ${currentModel.provider}/${currentModel.id}`));
+			console.error(chalk.yellow(fallbackMessage));
 		}
 		return {
 			model: currentModel,
-			fallbackMessage: `Could not restore model ${savedProvider}/${savedModelId} (${reason}). Using ${currentModel.provider}/${currentModel.id}.`,
+			fallbackMessage,
 		};
 	}
 
@@ -573,13 +575,18 @@ export async function restoreModelFromSession(
 		}
 		if (fallbackModel === undefined) return { model: undefined, fallbackMessage: undefined };
 
+		const fallbackMessage = fallbackNotice(
+			`session model ${savedProvider}/${savedModelId}`,
+			`uses ${fallbackModel.provider}/${fallbackModel.id}`,
+			`${reason}; select another model or configure its auth to restore it`,
+		);
 		if (shouldPrintMessages) {
-			console.log(chalk.dim(`Falling back to: ${fallbackModel.provider}/${fallbackModel.id}`));
+			console.error(chalk.yellow(fallbackMessage));
 		}
 
 		return {
 			model: fallbackModel,
-			fallbackMessage: `Could not restore model ${savedProvider}/${savedModelId} (${reason}). Using ${fallbackModel.provider}/${fallbackModel.id}.`,
+			fallbackMessage,
 		};
 	}
 
