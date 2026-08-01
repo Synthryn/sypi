@@ -1,173 +1,18 @@
 # sypi-subagents
 
-Background subagents plus the full 14-role roster system. ONE `agent` tool (`op: spawn|list|status|wait|cancel|send|merge|prune|collisions|ask`) and a single `/agents` keybind picker (the old list-only `/agents` and the standalone `/roster` command are gone; roster editing is folded into the picker's `e` action). Each `spawn` launches the subagent as a background child and tracks it in a manager that drives a **footer pill** via `ctx.ui.setStatus`. By default the child runs **in place** in the repo (most agents don't need isolation); pass `worktree:true` on `op:spawn` to isolate it in a dedicated `git worktree add --detach` for parallel or risky edits you'll merge back (see below). The pill renders (`(idle) N agents` running, `(needs approval)` needs approval) through the _current_ session ctx, guarded across `/reload`. Agent defs are **markdown files** — YAML frontmatter (`name, description, tools, spawns, delegate, model, effort, fallback`) then a body that is the system prompt — parsed by Pi's own `parseFrontmatter` (real YAML, the host's dep; -clean). A def's `tools:` is a **real, enforced allow-list**: it is passed to the child as Pi's `pi --tools <name,name>` flag (always — omit `tools:` and the child gets the read-only default `read, grep, find, ls`, never Pi's full toolset), so the child physically cannot call a tool outside its list. Subagent constraints are pure tool/name allow-lists — **there is no `permissions:` field** and agents never reference the profile permission rulesets. The **14-role roster** (general, orchestrator, planner, execution, deep-frontend/backend, reviewer, quick, bulk, codebase-search, repo-analyst, docs-research, debug-oracle, git-glue) ships as bundled `core/subagents/agents/*.md` — the **source of truth**, with least-privilege tools and terse role prompts inherited on top of the profile's core style rules. Every parsed def is Typebox-validated; a malformed `.md` is skipped with a startup diagnostic (`ctx.ui.notify`), never a crash. Model aliases Terra/Sol/Luna resolve to OpenAI `gpt-5.6-terra|sol|luna` (via the Codex sub, provider `openai-codex`) and Fable 5 to `claude-fable-5`. At spawn, auth is detected from Pi's `auth.json` (Claude sub = `anthropic`, Codex = `openai-codex`, Grok = `xai`, OpenRouter = api key) and the def's ordered fallback chain is walked under the active preset's routing policy — **personal** = OpenRouter-last (subs before money), **work** (OpenRouter DeepSeek v4 Flash / Pro-for-hard-roles) = OpenRouter-direct; with only a Claude sub the roster collapses to Sonnet 5 / Opus 4.8 / Haiku 4.5 keeping per-agent effort, and "authed but engine unavailable" (a known GPT-5.6 Luna ChatGPT-OAuth quirk) is a distinct skip reason from not-authed. The **reviewer rule is enforced in code**: cross-vendor always — the def's own configured cross-vendor chain wins first (so the work preset's OpenRouter DeepSeek reviewer or a roster edit is honoured) with the built-in pick (Sol reviews Claude, Sonnet reviews GPT/Grok — chosen against the live session's vendor) as final fallback; never same-vendor (errors instead of collapsing), never `max` effort (clamped to high), and provider-less `.md` reviewer defs never bypass the gate; same-session reuse is impossible by construction (every spawn is a fresh child). Fable 5 (`claude-fable-5`, API-only ~$10/$50 per 1M) is gated behind a one-time `ctx.ui.confirm` at first spawn, persisted per profile. The `/agents` picker's `e` action (formerly `/roster`) opens the hovered agent's editor directly — per-agent model (authed providers only) + effort (the effort level set) + custom models — the **model/effort override now persists to the `profile.subagents` block** (a role -> `{model?, effort?}` map read profile-first via core `readExtConfig`, with the old `~/.sypi/subagents.json` store as the migration/fallback base beneath it — an override naming a dead role or an unavailable/deauthed model warns once and falls back to the role `.md` default), while custom models + the active preset stay in that `subagents.json` store (the per-extension store pattern); a profile JSON's `subagentPreset` field (set via the `/profile` editor) overrides the stored preset when it names a known one. Effort levels reuse Pi's thinking-level union; the resolved model/effort/tools launch the child via Pi's own `--model <provider>/<model> --thinking <effort> --tools <name,name>` argv (model/effort are also exported as `SYPI_AGENT_MODEL` / `SYPI_AGENT_EFFORT` for env consumers). Every side effect is an injected seam, so the lifecycle + resolution are fully tested without real processes. Core deps: `subagents`, `board`, `width`. **v1 scope:** the rolling summary stays a heuristic behind a seam; debug-oracle's two-vendor parallel compare is orchestrated by the caller (spawn twice); automatic runtime detection of the Luna engine quirk is a provided hook (`noteEngineUnavailable`) since child stdio is detached.
+Run independent work in background child sessions with one `agent` tool.
+Definitions are Markdown files with validated frontmatter for a focused prompt,
+model preference, effort level, fallback list, and enforced tool allow-list.
 
-## What lives where
+Definitions can be bundled, user-supplied in SyPi state, or supplied by a
+trusted project. More-specific definitions override less-specific definitions.
+A malformed definition is skipped with a diagnostic; it never stops a session.
 
-The subsystem is core; this extension is its surface. `core/subagents/` owns
-the agent definitions, the roster and its routing, the child's authority and
-launch, the lifecycle registry, the child-parent channel, and every string the
-orchestrating model reads. This extension owns what only an extension can do:
-registering the `agent` tool, `/agents`, `/subagents`, `/ultracode` and the
-`alt+a` shortcut, mounting the boards and the belowEditor widget, drawing the
-lifecycle cards, and wiring the session hooks. Every side effect reaches it
-through an injected `SubagentWiring`, so the lifecycle tests without real
-processes.
+`/agents` opens the child-session board. From it, inspect definitions, launch
+work, change a definition, view activity, cancel active work, or read a
+completed result. The board works with keyboard and mouse input and has a
+useful non-interactive fallback through `agent` operations.
 
-The authority split is the reason the launch half sits in core: one module
-decides a def's effective tool allowlist, and both the child's `--tools` argv
-and its authority ceiling are derived from that one list. A second copy would
-eventually disagree with the first.
-
-## Agent definition files
-
-An agent is a markdown file with YAML frontmatter and a prompt body. Three scopes merge, **later winning on name collision** (`project > roster > bundled`):
-
-1. **bundled `core/subagents/agents/<role>.md`** — the 14 built-in roster roles, bundled beside the core module that loads them and resolved relative to it (so the source of truth travels with the package, and never resolves to the user agents dir). This is the seed source, not where you edit day-to-day.
-2. **`~/.sypi/subagents/roster/*.md`** — the **user-editable roster** (`rosterDir`). On every `session_start` the 14 bundled defs are copied here **only if a same-named file isn't already present** — a hand-edited file is never clobbered, byte-for-byte. **To add, remove, or edit a role: just edit/add/delete a `.md` file in this directory.** No code change, no reinstall. Deleting a seeded file and restarting re-seeds it (absent → seeded again — expected). The retired host-native roster directory is no longer read here.
-3. **`<cwd>/.sypi/agents/*.md`** — project overrides. They are loaded only from the pre-existing, trust-gated project override, and sypi only ever _reads_ this path, never writes it.
-
-Frontmatter fields: `name` (required), `description` (required), `tools` (comma-separated or a YAML list; **enforced** on the child via `sypi --tools`; omit = the read-only default `read, grep, find, ls`, never the full toolset), `spawns` (comma-separated or a YAML list of agent names this agent may delegate to via the `agent` tool — the second constraint axis, surfaced into the child's prompt; omit = no delegation guidance), `model` (`provider/model`, alias-aware), `effort` (`off`..`max`, the effort set), `fallback` (ordered `provider/model[@effort]` list — sypi's cross-vendor extra). There is deliberately **no `permissions` field**: subagent constraints are pure allow-lists, decoupled from the profile permission rulesets. The model string stays sypi-compact `provider/model[@effort]`; a bare alias (`Terra`, `Sol`, `Luna`, `Fable 5`) resolves at build time. Example:
-
-```markdown
----
-name: reviewer
-description: "Cross-vendor review gate — run before merging a diff to catch what the author missed"
-tools: read, grep, find
-model: anthropic/claude-sonnet-5
-effort: high
-fallback:
-  - openai-codex/gpt-5.6-sol@high
----
-
-Role: reviewer — cross-vendor quality gate. A false approval costs 10-100x a false rejection; you are the gate, not a helpful assistant. Read-only.
-MUST: report EVERY issue — uncertain and low-severity included (downstream filter ranks; your job is coverage); verify each claim against the diff; hunt reward-hacking (tests weakened, specs bent, assertions gutted).
-NEVER: rubber-stamp; soften a finding to be polite.
-Fail: checking only what's present, missing what's absent; approving on the author's word.
-
-Output — emit EXACTLY this skeleton, nothing before or after:
-Review: <what was reviewed>
-<file>:<line> — <critical|high|medium|low> — <problem> → <fix>
-(one line per finding, most severe first; write "no findings" if clean)
-VERDICT: approve | needs-work
-Severity: critical=data-loss/security/crash · high=wrong behavior · medium=edge-case/maintainability · low=style/nit.
-```
-
-Every agent's `description` is a **when-to-use one-liner** (the trigger to pick that agent), so the `/agents` picker and any router read as guidance, not internal jargon.
-
-`model`, `effort`, and `fallback` on a repo role feed the personal preset's `RoleConfig`; the `/agents` `e`-action roster edits then layer per-profile on top, and the reviewer/collapse invariants (roster.ts) still apply to any def named `reviewer` regardless of which scope it came from. The same `e`-action's **`tools`** row toggles the role's `.md` allow-list, and the pane **names the scope it saves to**: editing under a non-base profile titles itself `tools — <role> (<profile> profile)` and hints `saves to the "<profile>" list · base list unchanged`, so an untick can't be mistaken for a global change; pressing **`b`** switches to editing the shared **base list** (the flat list, or a map's `base` key) to remove a tool everywhere in one visit. Shape is minimal: a profile edit only forks a flat `tools:` line into a `{ base, <profile> }` map when the profile's set actually differs from the base — an identical set stays flat, and `rewriteToolsFrontmatter` preserves the base list byte-for-byte (it never injects or reorders entries; an unknown/bogus tool already in the flat line is carried through verbatim, not added by the rewrite).
-
-## Usage reporting → parent session
-
-Children run under `pi --mode json -p --no-session`, so each child's stdout is a stream of session events (one JSON object per line); the stdin prompt delivery, worktree isolation, style-rule prefix, and abort handling are unchanged. The parent parses each assistant `message_end`'s per-message pi-ai `Usage` and reports token usage **only** through session entries (`pi.appendEntry`, the channel — no cross-extension imports). A single module-level `UsageAccountant` aggregates every concurrent child. Two entry shapes form the statusline contract:
-
-- **`sypi.subagents.usage`** — a live heartbeat, emitted while any child streams and rate-limited to at most once per 2s: `{ active: number, outputTokens: number, tokensLast10s: number, at: number }`. `active` = children currently streaming; `outputTokens` = cumulative output tokens this session; `tokensLast10s` = output tokens in the trailing ~10s window (so `tok/s = tokensLast10s / 10`); `at` = emit-time ms.
-- **`sypi.subagents.complete`** — one per child completion, carrying full totals: `{ agent: string, model: string, input: number, output: number, cacheRead: number, cacheWrite: number, durationMs: number }`.
-
-The statusline reads these off `ctx.sessionManager.getEntries` to show combined tokens/sec (e.g. `434tok/s(+456)`) and per-agent totals. Both the clock and the append sink are injected, so the window and rate-limit are deterministic under test.
-
-## Worktrees: opt-in isolation, merge/prune, safe cleanup
-
-Worktrees are **opt-in per spawn**, not automatic — most agents (reviewers, searchers,
-single-task edits) run **in place** in the repo, and only the orchestrator opts a child into
-isolation when parallel or risky edits would otherwise collide. `op:spawn` takes `worktree?: boolean`
-(default false → `record.worktree` is `repoRoot`, `isolated:false`, no `git worktree add`). With
-`worktree:true` the child gets a dedicated `git worktree add --detach` at
-`<state>/subagents/<slug>/worktrees/<id>-<random>` — the **random suffix** is the fix for the old
-`agent-1`/`agent-2` collisions across sessions (the ordinal id alone repeated).
-
-A worktree'd agent's edits are **not** merged automatically — the orchestrator drives it:
-
-- **`op:merge id`** — folds a **finished** isolated agent's edits into the working tree, then prunes
-  its worktree and drops the record. The mechanic is a `git apply` of the worktree's staged diff onto
-  `repoRoot`; `git apply` is atomic, so a conflict changes **nothing**, reports back, and **keeps** the
-  worktree for you to resolve (never a half-merge). An agent that changed nothing merges as a no-op,
-  reported honestly (`noop: true` → "made no changes — nothing to merge") with the worktree still
-  pruned.
-- **`op:prune id`** — discards a finished agent's worktree without merging.
-- **cancel** (`op:cancel id` from the model, `alt+a` monitor `x` from the human — both drive
-  `manager.cancel`) prunes the worktree **immediately** — a cancelled agent's edits were abandoned.
-- **`session_shutdown`** stops every running child and prunes every isolated worktree, so a session
-  exit never orphans a process or leaks a worktree.
-
-The git mechanics (`mergeWorktreeReal` / `pruneWorktreeReal`) are exercised by **real-git** integration
-tests (a temp repo + worktree: modified+new files merge in, a diverging main tree stays untouched on
-conflict), since the injected fakes can't prove the actual `git apply`. Deferred: process-group teardown (SIGTERM→SIGKILL of the child's whole tree) and
-a `parent-close-policy` — noted as follow-ups, not built here.
-
-## Allowlist-only child tools + the delegate gate
-
-A child's tool surface is exactly its def's `tools:` allowlist — `--tools` is **always** passed, so
-calling anything not listed is an unknown-tool error surfaced to the model. A def with no `tools:`
-gets the read-only default (`read, grep, find, ls`), never Pi's full toolset, and there is **no
-denylist** (`--exclude-tools` is gone — one axis). The delegate gate rides the same allowlist: a
-subagent can only spawn **further** subagents if its def is `delegate: true` (default false) — the
-**orchestrator** is the one roster role granted it. A non-delegate def that names `agent` in
-`tools:` has it stripped (a list emptied by the strip falls back to the default set); `delegate`
-permits, `tools` grants. `spawns` (the name-allowlist) then further restricts which agents a
-delegate may target. This is a **model-surface control** (what the child's model can call), not a
-security boundary: a compromised child extension could still spawn a process directly.
-
-The child prompt **states the allowlist authoritatively**: a child runs as a full `pi`
-process, so other loaded extensions inject their own context — e.g. `sypi-scratch` unconditionally
-offers a scratch workspace and tells the agent to "Read/Write/Bash freely … or use the `scratch`
-tool", tools a `--tools`-restricted child does not have. Without a correction the child chases a tool
-that just errors. `buildChildPrompt` therefore appends an `AVAILABLE TOOLS` block built from the **same
-`allowedToolsFor` list as the `--tools` flag** (so the prompt and the enforced surface can never
-diverge), naming a tool only when the allowlist grants it and telling the child to ignore any
-workspace/context note offering others. (The real fix for the over-promising note belongs in the
-injecting extension — `sypi-scratch` should gate its context on the `scratch` tool being active —
-but that is out of this lane; this block neutralizes it from the subagent side.)
-
-Because `delegate` is a **structural, repo-owned flag** for roster role ids, `loadAllDefs` OR-merges
-it when overlaying user/project `.md` overrides: a stale seeded `orchestrator.md` that predates the
-flag (seeds are never re-seeded) inherits the base def's `delegate: true` instead of silently
-stripping the spawn gate; an override that **explicitly** writes `delegate: false` still revokes,
-and non-roster defs are untouched — their file is the whole truth.
-
-## Child↔parent channel — escalate asks + message the owner
-
-A background child has no interactive UI, so historically a blocked permission ask self-denied (an unmatched ask with zero guard hits auto-allowed, its `tools:` allow-list being the real boundary). The channel gives the child a **line back to the spawning session**. It reuses the child's existing `--mode json` stdout — the **same stream** usage and the tail already drain — for the **up** direction: a `sypi.perm.request` (or general `sypi.msg`) line. `consumeChildStream` routes any sypi **control envelope** (`parseChildControl`, Typebox-gated) to the manager first and stops there; every other line still feeds usage/tail unchanged, so ordinary runs are unregressed. For the **down** direction the parent drops a `<id>.json` reply file into a per-child **reply dir** (`mkdtemp` under `~/.sypi/subagents`) that the child's `sypi-permissions` gate polls. `child.stdin` is still `end`'d after the prompt — the reply dir is independent of pi's stdio, so the child never hangs. (An earlier attempt kept stdin open as the reply pipe; `pi --mode json` builds the prompt only after stdin EOF, so that hung the child — hence the file side channel.)
-
-`sypi-permissions` inside a channelled subagent **escalates** a would-block ask (write / exec / guard hit) instead of self-deciding: `manager.markNeedsApproval` flips the pill to needs-you **status-only** (the child keeps running behind the ask so its reply channel survives), the owner is prompted via `ctx.ui.select` (the reused 4-choice), the decision is written to the reply file, and the child resumes. Pure reads with no guard hit stay cheap (no round trip). The same seam carries general `progress` / `question` / `confirm` messages. **Fail-closed:** a timeout, a malformed reply file, a missing reply dir, or no live owner ctx all deny. The no-channel fallback stands for any subagent launched without the channel env, and a plain headless `pi -p` is unchanged. Wire types + parse live in `core/subagents/channel.ts` (duplicated by convention on both sides — extension boundaries forbid cross-importing); the round-trip, the timeout, and a real-OS-child reply-file delivery are unit-tested.
-
-### Ambiguity escalation — `op:ask`
-
-Ask-never-assume for subagents: a child that hits a **genuinely ambiguous fork** routes a clarifying **question up to its parent** instead of guessing. It reuses the exact channel transport above — no second channel. The child side lives in `core/subagents/question.ts`: `createQuestionChannel` writes a `sypi.msg` `question` line up its stdout and polls the same per-child reply dir for the `<id>.json` answer, and `autoQuestionChannel` builds it only inside a channelled subagent (the `SYPI_SUBAGENT_CHANNEL` + `SYPI_SUBAGENT_REPLY_DIR` markers) — `undefined` otherwise. The model reaches it through **`op:ask question:"…"`** on the existing `agent` tool (an op, not a new tool); `buildChildPrompt` teaches the rule only to a child that actually holds the `agent` tool (delegators — a leaf child would just chase a tool it cannot call). The parent surfaces the question through the shipped `onMessage` → `ctx.ui.input` seam and the answer flows back down the reply file. **Fail-closed, never a fabricated guess:** no parent channel returns clearly-marked UNRESOLVED guidance to ask the user directly; a timeout or an empty/cancelled answer returns UNRESOLVED with an instruction to stop the ambiguous path and hand off `blocked`. Bounded (`ASK_TIMEOUT_MS`, a single unref'd poll while an ask is outstanding — no LLM call, no hot loop). The channel round-trip, both fail-closed paths, and the prompt gating are unit-tested.
-
-## Orchestrator control — `op:cancel`, `op:send`, completion push, bounded `op:wait`
-
-Four surfaces round out mid-flight control, all **ops on the one `agent` tool** :
-
-- **`op:cancel id`** exposes `manager.cancel` to the model (previously human-only via `alt+a` → `x`): the child is killed, settles as `failed` through the normal exit path, and an isolated worktree is discarded. Unknown or already-settled ids are refused with a clear error, never a throw or a silent no-op.
-- **`op:send id message:"…"`** delivers an **unsolicited parent→child message** over the existing reply-**dir** channel (never stdin — `pi --mode json` drains stdin to EOF before building the prompt). The parent drops a Typebox-gated `sypi.note` envelope as a `note-<seq>.json` file in the per-child reply dir (`manager.post` → `handle.reply`); the child's question channel **drains** `note-*.json` files (numeric order) at its next turn boundary — a `before_agent_start` block, `MESSAGE FROM YOUR PARENT` — and any notes that arrive during an in-flight `op:ask` ride along with the answer. The filename namespace keeps note files and `<askId>.json` reply files from ever consuming each other, so send composes with the ask flow. **Fail-closed everywhere:** a malformed note file is dropped (never delivered, never rescanned), a settled/pipeless target reports non-delivery instead of pretending.
-- **Completion push** — when a child settles, the orchestrator **model** learns without polling: `onFinish` queues a one-line notice (`agent-3 (reviewer) done — <first line>`) and the same `before_agent_start` seam appends a `<sypi-subagents-settled>` block at the **next turn boundary** (Pi's turn model has no mid-turn injection; the done **cards stay display-only** and never join LLM context). Notices drain once, and one the model already consumed via `op:wait`/`op:status` on that id is dropped — never told twice. The persona, parent-note, and settled blocks compose in a single `before_agent_start` handler so no injection overwrites another.
-- **Bounded recheck** — no new timers: `op:wait id timeoutS:<n>` caps the block (default stays the 10-minute safety timeout) and returns the agent's **live status** on expiry instead of an error, so the orchestrator can interleave work with short rechecks. With completion push, polling should be rare anyway.
-
-## `/ultracode` — session orchestration toggle
-
-`/ultracode` is a **session-scoped orchestration mode**: command-only, no keyword detection. `/ultracode` bare-toggles; `/ultracode on|off|status` are explicit; it defaults **OFF** every session and resets to OFF on `session_start`. While ON, a `before_agent_start` handler appends a short orchestration directive to that turn's (chained) system prompt, steering the main model to **decompose substantive requests into independent chunks and fan them out through the `agent` tool** (parallel `op:spawn` for independent work, an implement-then-review chain via a roster reviewer for hard/risky work, consolidated results), staying inline only for trivial turns. It fires per turn, so the injection tracks the live toggle without a `/reload`. This is deliberately **prompt-level orchestration over the existing subagent tool, not a JS workflow runtime** — Pi has no primitive for that (see the "Design Principles" note in Pi's `docs/usage.md`). Every toggle and the session reset write a `sypi.ultracode` session entry (`{ on: boolean }`) so the statusline can render an indicator. While ON, the thinking level is also bumped to `xhigh` (Pi clamps to the model's ceiling; non-reasoning models stay `off`) and the prior level is restored when toggled OFF. The thinking-level surface is exercised via an injected `pi` spy in tests since the extension calls `pi.getThinkingLevel` / `pi.setThinkingLevel` directly.
-
-## `/agents` — one keybind picker for the whole roster
-
-`/agents` is a single `ctx.ui.custom({overlay:false})` picker, anchored in place of the editor like native `/model` rather than a centered floating pane (rows = the active roster's agent defs, subtitle = each def's description + resolved model, the currently-active agent marked `*`), replacing both the old list-only `/agents` and the standalone `/roster` command. The picker wraps `@synthryn/sypi-tui`'s `SelectList` in a small `Component` that keeps the list's Enter/Esc/arrows behaviour and intercepts two extra per-row keys; a one-line footer hints the bindings (`enter use · b task · e edit · esc close`):
-
-- **enter = use ("become")** — the main session adopts the hovered agent as its active persona. It writes a `sypi.subagents.active` session entry (`{ name }`, the statusline contract) and applies the agent's **model + effort** to the live session via `pi.setModel` / `pi.setThinkingLevel`. The model is resolved through the **same auth-aware path a real spawn uses** (`resolveSpawnDef`: walk primary → fallback by what is authed, collapse onto the Claude sub), so "become" adopts a model that actually runs rather than a hardcoded one `setModel` would reject; a chain that resolves to no authed provider is surfaced, never a silent no-op. A `before_agent_start` handler appends the agent's system prompt (wrapped in a `<sypi-active-agent>` block) to each turn's chained system prompt, so the "become" is durable across the session. This applies to **every** agent including the neutral **`general`** default — general still adopts its model + effort, but its persona prompt stays light (injects nothing). `general` is reset on every `session_start` (session-scoped).
-- **b = background task** — prompts for a task and spawns the hovered agent as a background worktree child through the **same** resolve → cost-gate → `manager.spawn` path the `agent` tool's `op:spawn` uses.
-- **e = edit** — opens the **hovered agent's editor directly** (`editRole`: per-agent model + effort + custom models for that one role), not the full roster list; esc closes. (The full-roster editor with the preset switch remains available programmatically as `editRoster`.)
-
-**Fidelity gap (documented):** Pi exposes no single mid-session "become an agent" call, so the persona is assembled from four real APIs — `pi.setModel` (returns false, reported not thrown, when the provider isn't authed — the persona prompt still applies), `pi.setThinkingLevel`, `pi.setActiveTools`, and the `before_agent_start` system-prompt chain. An explicit become also adopts the def's **tool allowlist**: `pi.setActiveTools` is called with the exact `allowedToolsFor(def)` list the child argv uses (declared `tools:` or the read-only default, `agent` surviving only for `delegate: true` defs like the orchestrator), and the user is notified (`persona quick: tools restricted to read, edit`). Only an explicit become restricts — the session-start default persona keeps the full main-session toolset. A become'd non-delegate persona's `op:spawn` also fails with a friendly error naming its tools (defense-in-depth behind the dropped `agent` tool); the never-become'd main session spawns freely. Non-interactive contexts (no TUI) print the active agent + the roster table instead of opening the picker. The picker component, row builder, and each action (use / task / edit) are injected/exported so the whole flow is unit-tested without a live terminal (the model/effort application is a `SubagentWiring.applyPersona` seam).
-
-## Live-agent widget
-
-Where the footer pill rolls the running count up, a `ctx.ui.setWidget("sypi.subagents", …, {placement:"belowEditor"})` widget expands it to **one compact row per active agent**, so a glance at the prompt shows what every subagent is doing. Each row is `<glyph> name  status · elapsed  · summary`; only `running` / `needs-approval` agents show (finished ones drop off, matching the pill), capped at five with a `+N more` overflow line. Glyphs are **Nerd Font (nf-fa PUA)** — never emoji/dingbats — a hollow ring (`nf-fa-circle-o`) for running and a triangle (`nf-fa-exclamation-triangle`) for needs-you; colours are maple theme tokens via `theme.fg` (running = `accent` blue, needs-you = `syntaxType` peach, meta/summary = `dim`), so the widget tracks whatever theme is active. The `setWidget` factory receives `(tui, theme)` and reads the live `manager.list` + `theme` on **every** render, so a refresh is just a `pokeWidget` — driven on every record change (piggy-backing the pill's `setStatus` write) and a 1s tick **gated on there being an active agent**, so an idle session never re-renders. Every row is width-clamped through core `clampLines`, so a row can never overflow the terminal and crash the TUI. The widget mounts only in a TUI session (`session_start`, `ctx.mode === "tui"`) and its tick is cleared on `session_shutdown`. The pure renderer (`renderWidget` / `formatElapsed` / `hasActive`) lives in `widget.ts` and is unit-tested via a marker `fg` — including an assertion that every non-ASCII glyph sits in the Private Use Area (no dingbats). Core dep: `width` (`clampLines`). A **finished** row lingers before quieting; the linger is **profile-tunable** (nothing hardcoded shut) via a reserved `widget` block inside `profile.subagents`: `"widget": { "finishedTtlS": 300, "holdFinished": true }`. `finishedTtlS` replaces the once-hardcoded 60s TTL; `holdFinished: true` **holds finished rows until cleared** (`op:merge` / `op:prune` removes the record) instead of expiring — held rows freeze their elapsed, so the 1s tick stays gated on active agents / a live TTL window. Read defensively via core `readExtConfig` at `session_start` (a bad value warns once and falls back; the `widget` key never trips the unknown-role lint).
-
-## `alt+a` — live monitor + read any agent's output
-
-Where `/agents` picks roster **defs**, the **`alt+a`** shortcut "goes into" the running **instances** — a keybind, not a typed command (the old `/subagents` command is retired). It opens a `ctx.ui.custom({overlay:false})` overlay (anchored like `/agents`) listing every agent this session, **running and finished**, with the hovered agent's **live detail + activity tail** below and `x` to abort a running one. Press **enter** on any agent to open a scrollable **read-mode** pane of its full captured output (`record.result`) — ↑↓ / PgUp-PgDn to scroll, esc back — so a finished agent's whole answer is readable in the pane without dumping it into the chat. The tail is parsed from the child's own `--mode json` stdout — the **same stream** `usage.ts` already drains for token accounting — so it costs **zero** extra tokens: each `message_end` assistant event carries `content: (TextContent | ThinkingContent | ToolCall)[]` (pi-ai `types.d.ts`), and `extractTailLines` surfaces its tool calls (`<nf-fa chevron> name target`) and text as readable rows, everything Typebox-gated so a malformed or unknown block is skipped, never crashing. `launchChild` feeds those lines through the manager's new `onTail` seam into a capped `record.tail`; `appendTail` deliberately does **not** emit, so a busy child never churns the pill/widget — the overlay instead polls (`tui.requestRender` on a 500ms tick, cleared on `dispose`) so the tail + elapsed stay live. `x` calls `manager.cancel(id)`, which kills the retained child handle; the child then settles as `failed` through the normal exit path (no new status). List membership is a snapshot at open time (finished agents stay listed, showing their final status), while each agent's detail is looked up live. Glyphs are Nerd Font, colours maple tokens via `theme.fg`, every line width-clamped. Non-TUI contexts have no shortcut; the model reads results via `op:status`. The belowEditor **widget** keeps a just-finished agent visible for a short linger window (its output a keypress away) instead of vanishing the instant it settles. Pure `extractTailLines` / `renderAgentDetail` / `agentOutputText` and the injected-seam `createDrilldown` (list + read-mode scroll) are unit-tested headless, alongside the manager's `cancel` / `appendTail`. Lives in `drilldown.ts`; core dep: `width` (`clampLines`).
-
-The same stream also feeds the **final-answer capture**: `extractAssistantText` keeps the last assistant `message_end` that carried text (bounded to the trailing ~8k chars), the launcher resolves it through `AgentHandle.wait`, and the manager stores it as `record.result` on finish. `op:status` of a finished agent then returns the one-line header plus the full answer under a `--- result ---` divider (a running agent's status echoes its recent tail instead), and `op:list` appends `(op:status <id> for result)` to finished lines — so the orchestrator can actually read what a child concluded instead of polling a frozen `starting` summary. **`op:wait <id>`** is the pull-side of the same result: it **blocks until the agent settles and returns exactly what `op:status` returns for a finished agent**, with a 10-minute safety timeout that falls back to live status rather than hanging — the orchestrator dispatches, does other work, then `op:wait`s each spawn instead of polling `op:status` in a loop (guidance baked into `orchestrator.md` rule 8). A child that **dies before emitting any answer** no longer settles silently: `launchChild` pipes the child's stderr (previously discarded) and, on a non-zero exit with no captured result, stores `exit <code> — <stderr tail>` (or a fixed `(no output — child died at startup)` note) as `record.result`, so the failed lifecycle card and `op:status`/`op:wait` show **why** it died instead of an empty box. The rolling summary now tracks real activity too: the newest tail line while running, the result's first line on finish (both truncated to ~48 chars); `heuristicSummary` stays only as the fork-seam fallback.
-
-## Lifecycle note cards in the transcript
-
-When a subagent **settles** — finishes, blocks on an approval, or is merged — a small **bordered card drops into the chat flow** (not just the footer pill), so the human sees the outcome without digging through tool results. **Spawns are not carded**: the below-editor live widget already shows every running agent, and one card per spawn floods the transcript when several agents run at once — the human wanted to see only what the orchestrator says, then read a settled agent's answer on demand. Cards ride Pi's **custom-entry seam** — `pi.appendEntry("sypi.subagents.card",...)` + `pi.registerEntryRenderer` — which renders **live** in interactive mode (`entry_appended` -> `addCustomEntryToChat`) yet is **ignored by `buildSessionContext`**: a card never enters the model's context, never triggers a turn, and never steers the agent (the model already gets the tool results; cards are for the human). Kinds: **done/failed** (elapsed, the child's own token count off the same usage stream, and the captured result — see the expand below — plus an `op:merge` hint when the run was isolated), **blocked** (a permission escalation is pending — `needs approval` + the asked command), and **merged / merge no-op** (`nothing to merge — worktree pruned`). A done/failed card is the **inline reading path**: collapsed it shows only the result's first line, and **`ctrl+o` expands it in place to the whole wrapped answer** (the EntryRenderer honours `EntryRenderOptions.expanded`; the host rebuilds the component on toggle), so reading a finished agent never means opening the `alt+a` monitor. Rendering is pure (`cards.ts`): the same rounded dim-bordered frame as the tool cards (mirrored, extension boundaries forbid cross-importing), the widget's shared Nerd Font status glyphs and maple theme tokens via `theme.fg`, every line built to width and funnelled through core `clampLines`. Emission points live where the live `pi`/ctx exist: the `onFinish` control hook fed by the launch wait, the `onPermissionRequest` hook, and the tool's `op:merge`; the emitter is just `pi.appendEntry`, so tests capture cards off the fake pi with no live UI, and card data read back off a session file re-enters through a Typebox gate (an old session's retired spawn card simply stops rendering). Dollar cost is deliberately absent — the accountant tracks tokens, not per-model pricing.
+Review definitions require a provider different from the session that produced
+the work. Tool allow-lists remain enforced for every child, including a child
+started from a project definition.

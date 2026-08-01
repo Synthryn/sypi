@@ -176,7 +176,6 @@ export type ModelDataAge = {
 
 /**
  * Offline age of the committed data, read from the manifest's own stamp. The
- * scheduled upstream review consumes this to decide whether to raise a refresh;
  * nothing in the gate calls it, and it never reaches a provider.
  */
 export function modelDataAge(

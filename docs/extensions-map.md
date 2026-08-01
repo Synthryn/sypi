@@ -74,7 +74,7 @@ the extension is dependency-free.
 | sypi-slop            | board, paths, width                                                                   | -                                   | Scans a repo/diff/paths for AI-slop tells and reports them; `slop` tool plus editable rules.                 |
 | sypi-statusline      | board, context-fill, paths, profile, session-usage, state, usage, usage-ledger, width | -                                   | The live HUD footer plus the `/usage` board over the subscription usage ledger.                              |
 | sypi-stdin           | deliver                                                                               | -                                   | Pipe a command's output into the session as its first turn (`cat error.log \| pi`).                          |
-| sypi-subagents       | board, subagents, tui/form, width                                                     | -                                   | Background subagents: one `agent` tool and `/agents` board, plus a seeded user-editable roster.              |
+| sypi-subagents       | board, subagents, tui/form, width                                                     | -                                   | Background subagents: one `agent` tool and `/agents` board with user-editable definitions.                   |
 | sypi-swagger         | paths, state                                                                          | @scalar/openapi-parser              | Query an OpenAPI/Swagger spec without pouring the whole document into context.                               |
 | sypi-tasks           | board, markdown, paths, picker, width                                                 | -                                   | Native markdown task store, in-pi and repo-agnostic: one `tasks` tool (list/show/create/move/...).           |
 | sypi-theme           | board, paths, profile, tui                                                            | -                                   | The shipped theme library and `/theme`: semantic roles, contrast and colour-blind checks, honest 256/16.     |
@@ -194,5 +194,5 @@ the extension's global directory under `~/.sypi/` at runtime, not a
 bundled constant, so adding, editing, or removing one needs no code change. Seeding is
 idempotent and **write-if-absent**, and a retired default is **migrated, never
 overwritten**. Extensions that seed this way include sypi-profile (profiles),
-sypi-permissions (rulesets), sypi-subagents (the role roster), sypi-skills
+sypi-permissions (rulesets), sypi-subagents (definitions), sypi-skills
 (skills), sypi-theme (the theme library), and sypi-slop (slop rules).

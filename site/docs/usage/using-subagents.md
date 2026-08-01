@@ -1,6 +1,6 @@
 # Using Subagents
 
-For the agent-definition file format and the role roster, see
+For agent-definition file format, see
 [Subagents & Roster](../concepts/subagents-and-roster.md).
 
 ## `/agents` — the picker

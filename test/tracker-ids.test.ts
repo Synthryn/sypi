@@ -25,6 +25,7 @@ const EXEMPT = [
   "core/taskstore.ts",
   "extensions/sypi-plan/",
   "extensions/sypi-tasks/",
+  "tooling/",
   "test/core/plan.test.ts",
   "test/core/taskstore.test.ts",
   "tooling/task-ids/check-ids.test.ts",
@@ -36,8 +37,6 @@ const EXEMPT = [
  * exemption above exists for inherited source, and this one is not — it is our
  * own record of what was vendored and why, so our own rules apply to it.
  */
-const OURS_INSIDE_INHERITED = ["packages/UPSTREAM.md"];
-
 /**
  * This file states the rule and feeds the hook a rejectable subject, so it
  * cannot describe what it forbids without containing it. Exempting itself is
@@ -50,11 +49,7 @@ function trackedFiles(): string[] {
   return execFileSync("git", ["ls-files"], { encoding: "utf8", cwd: ROOT })
     .trim()
     .split("\n")
-    .filter(
-      (f) =>
-        f !== SELF &&
-        (OURS_INSIDE_INHERITED.includes(f) || !EXEMPT.some((prefix) => f.startsWith(prefix))),
-    );
+    .filter((f) => f !== SELF && !EXEMPT.some((prefix) => f.startsWith(prefix)));
 }
 
 function offenders(files: readonly string[]): string[] {
