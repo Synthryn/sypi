@@ -13,7 +13,7 @@ import {
   sessionPromptPreset,
   type SessionDocsPaths,
   type SessionPromptSwitches,
-} from "../packages/coding-agent/src/core/session-prompt.ts";
+} from "@synthryn/sypi-coding-agent";
 import type { Profile } from "./profile.ts";
 import { styleRulesFor } from "./style.ts";
 

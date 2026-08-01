@@ -640,6 +640,15 @@ export {
 	type Skill,
 	type SkillFrontmatter,
 } from "./core/skills.ts";
+export {
+	bundledSessionDocsPaths,
+	composeSessionPrompt,
+	DEFAULT_SESSION_PROMPT_SWITCHES,
+	sessionDocsBlock,
+	sessionPromptPreset,
+	type SessionDocsPaths,
+	type SessionPromptSwitches,
+} from "./core/session-prompt.ts";
 export { createSyntheticSourceInfo } from "./core/source-info.ts";
 export {
 	type EditDiffResult,
