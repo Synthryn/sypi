@@ -358,7 +358,7 @@ describe("FooterDataProvider core statuses", () => {
 		}
 	});
 
-	it("reads settled native selections from the host callback during construction", () => {
+	it("refreshes settled native selections without starting a new probe", () => {
 		const settledReports = [
 			{ id: "sqlite", layer: "native" },
 			{ id: "sqlite-vec", layer: "pure-js" },
@@ -368,24 +368,26 @@ describe("FooterDataProvider core statuses", () => {
 		try {
 			expect(getNativeSelectionStatuses).toHaveBeenCalledOnce();
 			expect(provider.getCoreStatuses()).toEqual(new Map([["native", "sqlite-vec: fallback pure-js"]]));
+			expect(getNativeSelectionStatuses).toHaveBeenCalledTimes(2);
 
 			settledReports[1] = { id: "sqlite-vec", layer: "native" };
-			expect(getNativeSelectionStatuses).toHaveBeenCalledOnce();
-			expect(provider.getCoreStatuses()).toEqual(new Map([["native", "sqlite-vec: fallback pure-js"]]));
+			expect(provider.getCoreStatuses()).toEqual(new Map());
+			expect(getNativeSelectionStatuses).toHaveBeenCalledTimes(3);
 		} finally {
 			provider.dispose();
 		}
 	});
 
 	it("renders settled pure-JS search fallback without resolving a tool", () => {
-		const getToolResolutionStatuses = vi.fn(() => [
-			{ tool: "fd", layer: "system" },
-			{ tool: "rg", layer: "pure-js" },
-		]);
+		const settledReports: { tool: string; layer: string }[] = [];
+		const getToolResolutionStatuses = vi.fn(() => settledReports);
 		const provider = new FooterDataProvider(tmpdir(), undefined, getToolResolutionStatuses);
 		try {
-			expect(getToolResolutionStatuses).toHaveBeenCalledOnce();
+			expect(provider.getCoreStatuses()).toEqual(new Map());
+			settledReports.push({ tool: "fd", layer: "system" }, { tool: "rg", layer: "pure-js" });
+			expect(getToolResolutionStatuses).toHaveBeenCalledTimes(2);
 			expect(provider.getCoreStatuses()).toEqual(new Map([["search", "rg: fallback pure-js"]]));
+			expect(getToolResolutionStatuses).toHaveBeenCalledTimes(3);
 		} finally {
 			provider.dispose();
 		}

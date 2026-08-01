@@ -17,7 +17,7 @@ describe("native selection status bridge", () => {
 		const provider = new FooterDataProvider(process.cwd(), nativeSelectionStatuses);
 		try {
 			expect(provider.getCoreStatuses()).toEqual(new Map([["native", "sqlite-vec: fallback pure-js"]]));
-			expect(settledReports).toHaveBeenCalledOnce();
+			expect(settledReports).toHaveBeenCalledTimes(2);
 		} finally {
 			provider.dispose();
 		}

@@ -133,6 +133,8 @@ export class FooterDataProvider {
 
 	private extensionStatuses = new Map<string, string>();
 	private coreStatuses = new Map<string, string>();
+	private getNativeSelectionStatuses: NativeSelectionStatusProvider | undefined;
+	private getToolResolutionStatuses: ToolResolutionStatusProvider | undefined;
 	private cachedBranch: string | null | undefined = undefined;
 	private gitPaths: GitPaths | null | undefined = undefined;
 	private headWatcher: FSWatcher | null = null;
@@ -156,8 +158,9 @@ export class FooterDataProvider {
 	) {
 		this.cwd = cwd;
 		this.gitPaths = findGitPaths(cwd);
-		this.setNativeSelectionStatuses(getNativeSelectionStatuses?.() ?? []);
-		this.setToolResolutionStatuses(getToolResolutionStatuses?.() ?? []);
+		this.getNativeSelectionStatuses = getNativeSelectionStatuses;
+		this.getToolResolutionStatuses = getToolResolutionStatuses;
+		this.refreshSettledStatuses();
 		this.setupGitWatcher();
 	}
 
@@ -176,7 +179,18 @@ export class FooterDataProvider {
 
 	/** Core-owned status texts for package services and lifecycle diagnostics. */
 	getCoreStatuses(): ReadonlyMap<string, string> {
+		this.refreshSettledStatuses();
 		return this.coreStatuses;
+	}
+
+	/** Refresh reports already selected by the host; providers never start a probe. */
+	private refreshSettledStatuses(): void {
+		if (this.getNativeSelectionStatuses !== undefined) {
+			this.setNativeSelectionStatuses(this.getNativeSelectionStatuses());
+		}
+		if (this.getToolResolutionStatuses !== undefined) {
+			this.setToolResolutionStatuses(this.getToolResolutionStatuses());
+		}
 	}
 
 	/** Subscribe to git branch changes. Returns unsubscribe function. */
