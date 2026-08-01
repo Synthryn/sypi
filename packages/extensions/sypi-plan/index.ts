@@ -7,11 +7,9 @@
  * store, so an approved plan becomes the todo list. Deterministic — no
  * extra LLM call; the only standing hook is the draft tool gate.
  *
- * The plan model, the approval pipeline and the task-file writer live in
- * `core/plan.ts` and `core/taskstore.ts`. This file owns the tool, the command,
- * the review board, persisting the draft across a resume, the draft tool gate
- * (`gate.ts` — file mutation is blocked in code while a draft awaits approval),
- * and the mode's token meter.
+ * Task materialization comes from the public sypi-tasks package runtime. This
+ * package owns the plan model, command, review UI, persistence, draft gate,
+ * and token meter.
  */
 import { type Static, Type } from "typebox";
 import {
@@ -20,20 +18,127 @@ import {
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
-import { truncateToWidth } from "../../core/width.ts";
-import { type FormStep, runForm } from "../../core/tui/form.ts";
-import {
-  approvePlan,
-  type PlanState,
-  normalizeSteps,
-  planMinSteps,
-  renderPlan,
-} from "../../core/plan.ts";
-import { estimateTokens } from "../../core/tokens.ts";
+import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
+import { materializeTasks } from "@synthryn/sypi-tasks/runtime";
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
+
+export interface PlanState {
+  title?: string;
+  steps: string[];
+  approved: boolean;
+  taskIds?: string[];
+}
+
+interface MountOptions<T> {
+  readonly title: string;
+  readonly legend?: (width: number) => string[];
+  readonly cancelValue: () => T;
+  readonly dialog?: () => Promise<T>;
+}
+
+const BOARD_MAX_VISIBLE = 12;
+const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 } as const;
+
+export function normalizeSteps(raw: readonly string[]): string[] {
+  return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
+}
+
+export function renderPlan(plan: PlanState): string {
+  const lines: string[] = [];
+  if (plan.title !== undefined && plan.title !== "") lines.push(`Plan: ${plan.title}`);
+  plan.steps.forEach((step, index) => {
+    lines.push(`${index + 1}. ${step}`);
+  });
+  if (plan.steps.length === 0) lines.push("(no steps)");
+  if (plan.approved && plan.taskIds !== undefined && plan.taskIds.length > 0) {
+    lines.push(`approved -> ${plan.taskIds.join(", ")}`);
+  }
+  return lines.join("\n");
+}
+
+function approvePlan(plan: PlanState, cwd: string): string[] {
+  if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
+  const ids = materializeTasks(cwd, plan.steps);
+  plan.approved = true;
+  plan.taskIds = ids;
+  return ids;
+}
+
+function estimateTokens(text: string): number {
+  return Math.max(1, Math.ceil(Buffer.byteLength(text, "utf8") / 4));
+}
+
+function planMinSteps(ctx: ExtensionContext): number {
+  const raw = ctx.readScopedSettings("plan")?.["minSteps"];
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
+}
+
+async function mountBoard<T>(
+  ctx: ExtensionContext,
+  build: (done: (value: T) => void) => Component,
+  options: MountOptions<T>,
+): Promise<T> {
+  if (typeof ctx.ui.runBoard === "function") {
+    const result = await ctx.ui.runBoard({
+      factory: (_tui, _theme, _keybindings, done) => build(done),
+      frame: {
+        title: options.title,
+        ...(options.legend === undefined ? {} : { legend: options.legend }),
+        cancelValue: options.cancelValue,
+      },
+      dialog: options.dialog ?? (async (): Promise<T> => options.cancelValue()),
+      headless: options.cancelValue,
+    });
+    return result.value;
+  }
+  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
+}
+
+async function promptInput(
+  ctx: ExtensionContext,
+  title: string,
+  placeholder?: string,
+  validate?: (value: string) => string | undefined,
+): Promise<string | undefined> {
+  return mountBoard(
+    ctx,
+    (done) => {
+      const input = new Input();
+      input.focused = true;
+      let problem: string | undefined;
+      input.onSubmit = (value): void => {
+        problem = validate?.(value);
+        if (problem === undefined) done(value);
+      };
+      input.onEscape = (): void => {
+        done(undefined);
+      };
+      return {
+        render: (width): string[] => {
+          const hint = problem ?? (input.getValue() === "" ? placeholder : undefined);
+          return hint === undefined ? input.render(width) : [...input.render(width), hint];
+        },
+        invalidate: (): void => {
+          input.invalidate();
+        },
+        handleInput: (data): void => {
+          input.handleInput(data);
+        },
+      };
+    },
+    {
+      title,
+      legend: (): string[] => ["enter submit · q/esc cancel"],
+      cancelValue: (): undefined => undefined,
+      dialog: async (): Promise<string | undefined> => {
+        for (;;) {
+          const value = await ctx.ui.input(title, placeholder);
+          if (value === undefined || validate?.(value) === undefined) return value;
+        }
+      },
+    },
+  );
+}
 
 const ENTRY_TYPE = "sypi.plan";
 const STATUS_KEY = "sypi-plan";
@@ -76,20 +181,18 @@ async function promptIndex(
   title: string,
   count: number,
 ): Promise<number | undefined> {
-  const step: FormStep = {
-    kind: "input",
-    key: "n",
+  const value = await promptInput(
+    ctx,
     title,
-    placeholder: `1-${count}`,
-    validate: (value: string): string | undefined => {
-      const n = Number.parseInt(value.trim(), 10);
+    `1-${count}`,
+    (candidate: string): string | undefined => {
+      const n = Number.parseInt(candidate.trim(), 10);
       if (!Number.isInteger(n) || n < 1 || n > count) return `enter a number 1-${count}`;
       return undefined;
     },
-  };
-  const result = await runForm(ctx, [step], getSelectListTheme(), "centered");
-  if (result.aborted) return undefined;
-  const n = Number.parseInt((result.values["n"] ?? "").trim(), 10);
+  );
+  if (value === undefined) return undefined;
+  const n = Number.parseInt(value.trim(), 10);
   return n - 1;
 }
 
@@ -98,10 +201,8 @@ async function promptIndex(
  * empty entry. Used for the edit-step and add-step text inputs.
  */
 async function promptText(ctx: ExtensionContext, title: string): Promise<string | undefined> {
-  const step: FormStep = { kind: "input", key: "text", title };
-  const result = await runForm(ctx, [step], getSelectListTheme(), "centered");
-  if (result.aborted) return undefined;
-  const text = (result.values["text"] ?? "").trim();
+  const text = (await promptInput(ctx, title))?.trim();
+  if (text === undefined) return undefined;
   return text === "" ? undefined : text;
 }
 
@@ -191,7 +292,6 @@ export default function (pi: ExtensionAPI): void {
   };
 
   pi.registerTool({
-    ...toolCardRenderers("plan", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "plan",
     label: "Plan",
     description: TOOL_DESCRIPTION,
@@ -263,7 +363,11 @@ export default function (pi: ExtensionAPI): void {
       const action = await mountBoard<string | undefined>(
         ctx,
         (done) => buildReviewBoard(current, listTheme, done),
-        { height: "centered", title: "plan review", legend: () => [REVIEW_LEGEND] },
+        {
+          title: "plan review",
+          legend: () => [REVIEW_LEGEND],
+          cancelValue: (): undefined => undefined,
+        },
       );
       if (action === undefined) {
         ctx.ui.notify("plan not approved — nothing written", "info");
@@ -323,7 +427,7 @@ export default function (pi: ExtensionAPI): void {
     const guidance =
       `Draft a step-by-step plan for: ${goal}\n` +
       `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
-      `the plan (tasks of ${planMinSteps(ctx.cwd, ctx.isProjectTrusted())}+ steps should always be planned first).`;
+      `the plan (tasks of ${planMinSteps(ctx)}+ steps should always be planned first).`;
     charge(guidance);
     if (ctx.isIdle()) pi.sendUserMessage(guidance);
     else pi.sendUserMessage(guidance, { deliverAs: "steer" });
@@ -383,20 +487,9 @@ export default function (pi: ExtensionAPI): void {
           ctx.ui.notify("plan: what do you want to plan — try /plan <task description>", "info");
           return;
         }
-        const result = await runForm(
-          ctx,
-          [
-            {
-              kind: "input",
-              key: "goal",
-              title: "what to plan",
-              placeholder: "e.g. add rate limiting to the API",
-            },
-          ],
-          getSelectListTheme(),
-          "centered",
-        );
-        const goal = result.aborted ? undefined : (result.values["goal"] ?? "").trim();
+        const goal = (
+          await promptInput(ctx, "what to plan", "e.g. add rate limiting to the API")
+        )?.trim();
         if (goal === undefined || goal === "") {
           ctx.ui.notify("plan: no goal given — nothing drafted", "info");
           return;

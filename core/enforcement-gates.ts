@@ -297,7 +297,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "plan.draft-mutation",
     domain: "sypi-plan",
-    source: "extensions/sypi-plan/gate.ts",
+    source: "packages/extensions/sypi-plan/gate.ts",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",

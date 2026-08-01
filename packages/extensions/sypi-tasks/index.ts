@@ -6,24 +6,19 @@
  * state under `~/.sypi`. Ids are prefix-agnostic (T-/MEM-/J-…); `depends_on`
  * edges hide blocked tasks until their dependencies clear.
  */
-import { type Static, Type } from "typebox";
 import {
   getSelectListTheme,
   type ExtensionAPI,
   type ExtensionCommandContext,
+  type ThemeColor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard, pickValue } from "../../core/tui/board.ts";
-import { boundTheme, renderSpans, span } from "../../core/tui/span.ts";
-import { clampLines } from "../../core/width.ts";
-import type { Fg } from "../../core/card.ts";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
-import { hstack, type LineBuilder } from "../../core/tui/layout.ts";
-import { keyValue, type KeyValueRow } from "../../core/tui/keyvalue.ts";
-import { rule } from "../../core/tui/frame.ts";
-import { wrapStyled } from "../../core/tui/wrap.ts";
-import { type FormStep, runForm } from "../../core/tui/form.ts";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
+import { Input, SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import {
   type BoardStyle,
   createTaskKanban,
@@ -31,6 +26,7 @@ import {
   PLAIN_STYLE,
   renderKanban,
 } from "./board.ts";
+import { parseTaskArgs, taskCommandParams, taskParameters, TASKS_USAGE } from "./command.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import { runTaskOperation, showTask, taskLine } from "./task-operations.ts";
 import {
@@ -47,30 +43,124 @@ import {
   updateTask,
 } from "./store.ts";
 
-const parameters = Type.Object({
-  op: Type.Union([
-    Type.Literal("list"),
-    Type.Literal("show"),
-    Type.Literal("create"),
-    Type.Literal("move"),
-    Type.Literal("assign"),
-    Type.Literal("commit"),
-    Type.Literal("reconcile"),
-  ]),
-  id: Type.Optional(Type.String()),
-  title: Type.Optional(Type.String()),
-  status: Type.Optional(Type.String()),
-  priority: Type.Optional(
-    Type.Union([Type.Literal("high"), Type.Literal("medium"), Type.Literal("low")]),
-  ),
-  assignee: Type.Optional(Type.String()),
-  tags: Type.Optional(Type.Array(Type.String())),
-  dependsOn: Type.Optional(Type.Array(Type.String())),
-  name: Type.Optional(Type.String()),
-  message: Type.Optional(Type.String()),
-});
+type Fg = (color: ThemeColor, text: string) => string;
+type LineBuilder = (width: number) => string[];
 
-export type TaskParams = Static<typeof parameters>;
+interface BoardHost {
+  readonly requestRender: () => void;
+  readonly fg: Fg;
+  readonly bold: (text: string) => string;
+}
+
+interface MountOptions<T> {
+  readonly title: string;
+  readonly legend?: LineBuilder;
+  readonly cancelValue: () => T;
+  readonly dialog?: () => Promise<T>;
+  readonly headless?: () => T | Promise<T>;
+}
+
+const BOARD_MAX_VISIBLE = 12;
+const BOARD_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 48,
+};
+
+function clampLines(lines: readonly string[], width: number): string[] {
+  const limit = Math.max(1, width);
+  return lines.map((line) =>
+    visibleWidth(line) <= limit ? line : truncateToWidth(line, limit, "…"),
+  );
+}
+
+async function mountBoard<T>(
+  ctx: ExtensionCommandContext,
+  build: (done: (value: T) => void, host: BoardHost) => Component,
+  options: MountOptions<T>,
+): Promise<T> {
+  if (typeof ctx.ui.runBoard === "function") {
+    const result = await ctx.ui.runBoard({
+      factory: (tui, theme, _keybindings, done) =>
+        build(done, {
+          requestRender: (): void => {
+            tui.requestRender();
+          },
+          fg: (color, text): string => theme.fg(color, text),
+          bold: (text): string => theme.bold(text),
+        }),
+      frame: {
+        title: options.title,
+        ...(options.legend === undefined ? {} : { legend: options.legend }),
+        cancelValue: options.cancelValue,
+      },
+      dialog: options.dialog ?? (async (): Promise<T> => options.cancelValue()),
+      headless: options.headless ?? options.cancelValue,
+    });
+    return result.value;
+  }
+  return ctx.ui.custom(
+    (tui, theme, _keybindings, done) =>
+      build(done, {
+        requestRender: (): void => {
+          tui.requestRender();
+        },
+        fg: (color, text): string => theme.fg(color, text),
+        bold: (text): string => theme.bold(text),
+      }),
+    { overlay: true },
+  );
+}
+
+async function pickValue(
+  ctx: ExtensionCommandContext,
+  items: readonly SelectItem[],
+  listTheme: SelectListTheme = getSelectListTheme(),
+  title: string = "select",
+): Promise<string | undefined> {
+  return mountBoard(
+    ctx,
+    (done) => {
+      const list = new SelectList([...items], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+      list.onSelect = (item): void => {
+        done(item.value);
+      };
+      list.onCancel = (): void => {
+        done(undefined);
+      };
+      return list;
+    },
+    {
+      title,
+      cancelValue: (): undefined => undefined,
+      dialog: async (): Promise<string | undefined> => {
+        const label = await ctx.ui.select(
+          title,
+          items.map((item) => item.label),
+        );
+        return items.find((item) => item.label === label)?.value;
+      },
+    },
+  );
+}
+
+function renderColumns(left: LineBuilder, right: LineBuilder, width: number): string[] {
+  if (width < TWO_PANE_COLLAPSE) return [...left(width), "", ...right(width)];
+  const gap = 3;
+  const leftWidth = Math.min(LIST_PANE_WIDTH, Math.max(1, width - gap - 1));
+  const rightWidth = Math.max(1, width - leftWidth - gap);
+  const leftLines = left(leftWidth);
+  const rightLines = right(rightWidth);
+  const rows = Math.max(leftLines.length, rightLines.length);
+  const output: string[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    const leftLine = truncateToWidth(leftLines[row] ?? "", leftWidth, "…");
+    const padding = " ".repeat(Math.max(0, leftWidth - visibleWidth(leftLine)) + gap);
+    output.push(`${leftLine}${padding}${rightLines[row] ?? ""}`);
+  }
+  return output;
+}
+
+export type { TaskParams } from "./command.ts";
 /** One row action the board resolves to (undefined = esc/cancel). */
 export type BoardAction =
   | { kind: "show"; id: string }
@@ -82,14 +172,10 @@ export type BoardAction =
 /** One-line key legend — drawn on the centered frame's bottom rule. */
 export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · q/esc close";
 
-/** Fixed width of the task-list pane; the detail pane grows into the rest. */
 const LIST_PANE_WIDTH = 34;
-/** Below this content width the two panes stack (list over detail) at full width. */
 const TWO_PANE_COLLAPSE = 62;
-/** How many body lines the detail pane previews before it stops. */
 const DETAIL_BODY_LINES = 8;
 
-/** Board rows from the store's current tasks: value=id, label=the compact `line()` format. */
 export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
   return docs.map((doc) => ({ value: doc.meta.id, label: taskLine(doc) }));
 }
@@ -102,9 +188,6 @@ function priorityLabel(priority: string | null): string {
   return "—";
 }
 
-/** The dim em-dash an empty detail field renders (shared, immutable). */
-const EMPTY_FIELD = span("dim", "—");
-
 /**
  * The selected task's detail pane (the right half of the two-pane board): its
  * title as a heading, the editable metadata as an aligned label/value block,
@@ -112,39 +195,36 @@ const EMPTY_FIELD = span("dim", "—");
  */
 export function taskDetail(doc: TaskDoc, blocking: readonly string[], fg: Fg): LineBuilder {
   const meta = doc.meta;
-  const rows: KeyValueRow[] = [
-    { label: span("muted", "status"), value: span("text", meta.status) },
-    { label: span("muted", "priority"), value: span("text", priorityLabel(meta.priority)) },
-    {
-      label: span("muted", "assignee"),
-      value: meta.assignee !== null ? span("text", `@${meta.assignee}`) : EMPTY_FIELD,
-    },
-    {
-      label: span("muted", "tags"),
-      value: meta.tags.length > 0 ? span("text", meta.tags.join(", ")) : EMPTY_FIELD,
-    },
-    {
-      label: span("muted", "depends"),
-      value: meta.depends_on.length > 0 ? span("text", meta.depends_on.join(", ")) : EMPTY_FIELD,
-    },
-    { label: span("muted", "updated"), value: span("dim", meta.updated_at) },
+  const rows: Array<readonly [label: string, value: string]> = [
+    ["status", meta.status],
+    ["priority", priorityLabel(meta.priority)],
+    ["assignee", meta.assignee !== null ? `@${meta.assignee}` : "—"],
+    ["tags", meta.tags.length > 0 ? meta.tags.join(", ") : "—"],
+    ["depends", meta.depends_on.length > 0 ? meta.depends_on.join(", ") : "—"],
+    ["updated", meta.updated_at],
   ];
   if (blocking.length > 0) {
-    rows.push({ label: span("muted", "blocked by"), value: span("text", blocking.join(", ")) });
+    rows.push(["blocked by", blocking.join(", ")]);
   }
   return (width: number): string[] => {
     const inner = Math.max(1, width);
-    const out: string[] = [renderSpans(span("dim", meta.id), fg)];
-    out.push(...wrapStyled(span("mdHeading", meta.title), inner, fg));
+    const out: string[] = [
+      fg("dim", meta.id),
+      fg("mdHeading", truncateToWidth(meta.title, inner, "…")),
+    ];
     out.push("");
-    out.push(...keyValue(rows, fg, { gap: 2 })(inner));
+    const labelWidth = Math.min(12, Math.max(...rows.map(([label]) => label.length)));
+    for (const [label, value] of rows) {
+      const line = `${fg("muted", label.padEnd(labelWidth))}  ${fg(value === "—" ? "dim" : "text", value)}`;
+      out.push(truncateToWidth(line, inner, "…"));
+    }
     const body = doc.body.trim();
     if (body !== "") {
       out.push("");
-      out.push(fg("dim", rule()(inner)[0] ?? ""));
+      out.push(fg("dim", "-".repeat(inner)));
       for (const raw of body.split("\n").slice(0, DETAIL_BODY_LINES)) {
         if (raw.trim() === "") out.push("");
-        else out.push(...wrapStyled(span("text", raw), inner, fg));
+        else out.push(fg("text", truncateToWidth(raw, inner, "…")));
       }
     }
     return out;
@@ -181,13 +261,7 @@ export function createTaskBoard(
       const lines =
         detail === undefined
           ? [...list.render(width)]
-          : hstack(
-              [
-                { child: (w) => list.render(w), size: LIST_PANE_WIDTH },
-                { child: (w) => detail(w), size: "grow" },
-              ],
-              { gap: 3, collapseBelow: TWO_PANE_COLLAPSE },
-            )(width);
+          : renderColumns((childWidth) => list.render(childWidth), detail, width);
       if (!framed) lines.push(BOARD_HINT);
       return clampLines(lines, width);
     },
@@ -212,7 +286,6 @@ export function createTaskBoard(
   };
 }
 
-/** Priority picker rows — "none" clears (maps to null). */
 const PRIORITY_ITEMS: SelectItem[] = [
   { value: "high", label: "!! high" },
   { value: "medium", label: "! medium" },
@@ -220,7 +293,6 @@ const PRIORITY_ITEMS: SelectItem[] = [
   { value: "none", label: "none" },
 ];
 
-/** The board's edit submenu — one row per editable task field. */
 const EDIT_FIELDS: SelectItem[] = [
   { value: "title", label: "title" },
   { value: "description", label: "description" },
@@ -230,7 +302,6 @@ const EDIT_FIELDS: SelectItem[] = [
   { value: "assignee", label: "assignee" },
 ];
 
-/** Status picker rows straight from the store's configured statuses. */
 function statusItems(store: TaskStore): SelectItem[] {
   return store.config.statuses.map((status) => ({ value: status, label: status }));
 }
@@ -245,12 +316,38 @@ async function askInput(
   title: string,
   placeholder?: string,
 ): Promise<string | undefined> {
-  const step: FormStep =
-    placeholder === undefined
-      ? { kind: "input", key: "value", title }
-      : { kind: "input", key: "value", title, placeholder };
-  const result = await runForm(ctx, [step], undefined, "centered");
-  return result.aborted ? undefined : result.values["value"];
+  return mountBoard(
+    ctx,
+    (done, host) => {
+      const input = new Input();
+      input.focused = true;
+      input.onSubmit = (value): void => {
+        done(value);
+      };
+      input.onEscape = (): void => {
+        done(undefined);
+      };
+      return {
+        render: (width): string[] => {
+          const lines = input.render(width);
+          if (placeholder === undefined || input.getValue() !== "") return lines;
+          return [...lines, host.fg("dim", placeholder)];
+        },
+        invalidate: (): void => {
+          input.invalidate();
+        },
+        handleInput: (data): void => {
+          input.handleInput(data);
+        },
+      };
+    },
+    {
+      title,
+      legend: (): string[] => ["enter submit · q/esc cancel"],
+      cancelValue: (): undefined => undefined,
+      dialog: async (): Promise<string | undefined> => ctx.ui.input(title, placeholder),
+    },
+  );
 }
 
 /**
@@ -259,7 +356,7 @@ async function askInput(
  * untouched; blank input is a no-op except the documented blank-clears cases.
  */
 async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: string): Promise<void> {
-  const field = await pickValue(ctx, EDIT_FIELDS, undefined, "centered");
+  const field = await pickValue(ctx, EDIT_FIELDS, undefined, "edit task");
   if (field === undefined) return;
   try {
     const doc = readTask(store, id);
@@ -277,7 +374,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
         break;
       }
       case "priority": {
-        const priority = await pickValue(ctx, PRIORITY_ITEMS, undefined, "centered");
+        const priority = await pickValue(ctx, PRIORITY_ITEMS, undefined, "priority");
         if (priority === undefined) return;
         updateTask(store, id, { priority: priority === "none" ? null : priority });
         break;
@@ -297,7 +394,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
         break;
       }
       case "status": {
-        const status = await pickValue(ctx, statusItems(store), undefined, "centered");
+        const status = await pickValue(ctx, statusItems(store), undefined, "status");
         if (status === undefined) return;
         moveTask(store, id, status);
         break;
@@ -324,25 +421,22 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {
-    // Mount CENTERED: the list + selected-task detail float in a framed
-    // card over the transcript. The detail builders are resolved inside the mount
-    // factory so `ctx.ui.theme` is the live theme there (the seam a stubbed
-    // `ui.custom` never reaches); `framed:true` drops the inline hint — the frame
-    // draws the legend on its bottom rule. On a host without overlay support,
-    // `mountBoard` transparently falls back to the anchored mount.
     const action = await mountBoard<BoardAction | undefined>(
       ctx,
-      (done) => {
+      (done, host) => {
         const docs = listTasks(store);
-        const fg = boundTheme(ctx.ui.theme).fg;
         const terminal = terminalStatus(store);
         const details = new Map<string, LineBuilder>();
         for (const doc of docs) {
-          details.set(doc.meta.id, taskDetail(doc, blockingDeps(doc, docs, terminal), fg));
+          details.set(doc.meta.id, taskDetail(doc, blockingDeps(doc, docs, terminal), host.fg));
         }
         return createTaskBoard(buildTaskRows(docs), getSelectListTheme(), done, details, true);
       },
-      { height: "centered", title: "tasks", legend: () => [BOARD_HINT] },
+      {
+        title: "tasks",
+        legend: () => [BOARD_HINT],
+        cancelValue: (): undefined => undefined,
+      },
     );
     if (action === undefined) return;
     if (action.kind === "show") {
@@ -354,10 +448,9 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       continue;
     }
     if (action.kind === "create") {
-      // Capture title + priority; Esc on the priority picker aborts the create.
       const title = (await askInput(ctx, "New task title"))?.trim();
       if (title === undefined || title === "") continue;
-      const priority = await pickValue(ctx, PRIORITY_ITEMS, undefined, "centered");
+      const priority = await pickValue(ctx, PRIORITY_ITEMS, undefined, "priority");
       if (priority === undefined) continue;
       try {
         const doc = createTask(store, {
@@ -375,7 +468,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       continue;
     }
     if (action.kind === "move") {
-      const status = await pickValue(ctx, statusItems(store), undefined, "centered");
+      const status = await pickValue(ctx, statusItems(store), undefined, "status");
       if (status === undefined) continue;
       try {
         moveTask(store, action.id, status);
@@ -385,8 +478,6 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       }
       continue;
     }
-    // action.kind === "assign" — empty input unassigns (matches commandParams'
-    // assign semantics, index.ts:230-234).
     const name = (await askInput(ctx, `Assign ${action.id} to (blank = unassign)`))?.trim();
     if (name === undefined) continue;
     try {
@@ -401,120 +492,6 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
   }
 }
 
-// ── command arg parsing (ports the retired CLI's flag grammar) ──────────────
-const VALUE_FLAGS: Record<string, string> = {
-  "-s": "-s",
-  "--status": "-s",
-  "-a": "-a",
-  "--assignee": "-a",
-  "-p": "-p",
-  "--priority": "-p",
-  "-m": "-m",
-  "--message": "-m",
-  "-t": "-t",
-  "--tag": "-t",
-  "-d": "-d",
-  "--depends-on": "-d",
-};
-const MULTI_FLAGS = new Set(["-t", "-d"]);
-
-interface ParsedArgs {
-  positional: string[];
-  single: Map<string, string>;
-  multi: Map<string, string[]>;
-}
-
-function parseArgs(tokens: readonly string[]): ParsedArgs {
-  const parsed: ParsedArgs = { positional: [], single: new Map(), multi: new Map() };
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index] ?? "";
-    const flag = VALUE_FLAGS[token];
-    if (flag === undefined) {
-      if (token.startsWith("-")) throw new Error(`unknown flag "${token}"`);
-      parsed.positional.push(token);
-      continue;
-    }
-    index += 1;
-    const value = tokens[index];
-    if (value === undefined) throw new Error(`flag ${token} needs a value`);
-    if (MULTI_FLAGS.has(flag)) parsed.multi.set(flag, [...(parsed.multi.get(flag) ?? []), value]);
-    else parsed.single.set(flag, value);
-  }
-  return parsed;
-}
-
-const PRIORITIES = new Set(["high", "medium", "low"]);
-
-/** Map a parsed `/tasks` invocation to tool Params. Throws Error on misuse. */
-function commandParams(sub: string, args: ParsedArgs): TaskParams {
-  const status = args.single.get("-s");
-  const assignee = args.single.get("-a");
-  const tags = args.multi.get("-t");
-  const dependsOn = args.multi.get("-d");
-  switch (sub) {
-    case "list":
-    case "ls":
-      return {
-        op: "list",
-        ...(status !== undefined ? { status } : {}),
-        ...(assignee !== undefined ? { assignee } : {}),
-        ...(tags !== undefined ? { tags } : {}),
-      };
-    case "show": {
-      const id = args.positional[0];
-      if (id === undefined) throw new Error("usage: /tasks show <id>");
-      return { op: "show", id };
-    }
-    case "create": {
-      const title = args.positional.join(" ").trim();
-      if (title === "") throw new Error("usage: /tasks create <title…>");
-      const priority = args.single.get("-p");
-      if (priority !== undefined && !PRIORITIES.has(priority)) {
-        throw new Error(`invalid priority "${priority}" (high | medium | low)`);
-      }
-      return {
-        op: "create",
-        title,
-        ...(status !== undefined ? { status } : {}),
-        // Narrowed to the literal union by the PRIORITIES membership check above.
-        ...(priority !== undefined ? { priority: priority as "high" | "medium" | "low" } : {}),
-        ...(assignee !== undefined ? { assignee } : {}),
-        ...(tags !== undefined ? { tags } : {}),
-        ...(dependsOn !== undefined ? { dependsOn } : {}),
-      };
-    }
-    case "move": {
-      const [id, target] = args.positional;
-      if (id === undefined || target === undefined)
-        throw new Error("usage: /tasks move <id> <status>");
-      return { op: "move", id, status: target };
-    }
-    case "assign": {
-      const [id, name] = args.positional;
-      if (id === undefined) throw new Error("usage: /tasks assign <id> [name]");
-      return { op: "assign", id, ...(name !== undefined ? { name } : {}) };
-    }
-    case "commit": {
-      const message = args.single.get("-m");
-      return { op: "commit", ...(message !== undefined ? { message } : {}) };
-    }
-    case "reconcile":
-      return { op: "reconcile" };
-    default:
-      throw new Error(
-        `unknown subcommand "${sub}" (board | list | show | create | move | assign | commit | reconcile)`,
-      );
-  }
-}
-
-const USAGE =
-  "markdown tasks (in-repo source if present, else per-repo ~/.sypi store). " +
-  "/tasks — editable board · /tasks board — read-only Kanban · " +
-  "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
-  "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +
-  "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg] · " +
-  "/tasks reconcile";
-
 /** Render the Kanban to a plain-text block (non-TUI `/tasks board` and headless dumps). */
 function boardText(store: TaskStore): string {
   return renderKanban(buildBoard(store), 80, PLAIN_STYLE).join("\n");
@@ -522,17 +499,6 @@ function boardText(store: TaskStore): string {
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
-    ...toolCardRenderers(
-      "tasks",
-      genericToolCard({
-        // header target: the op plus its id/title, e.g. `move T-032`
-        target: (args: unknown): string => {
-          const op = strArg(args, "op") ?? "";
-          const detail = strArg(args, "id") ?? strArg(args, "title") ?? "";
-          return op !== "" && detail !== "" ? `${op} ${detail}` : op || detail;
-        },
-      }),
-    ),
     name: "tasks",
     label: "Tasks",
     description:
@@ -541,7 +507,7 @@ export default function (pi: ExtensionAPI): void {
       "are prefix-agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. " +
       "reconcile flags tasks shipped-but-open (in git log) or diverged from the committed board. " +
       "Use /tasks board for the human Kanban.",
-    parameters,
+    parameters: taskParameters,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
         const store = openStore(ctx.cwd);
@@ -566,7 +532,7 @@ export default function (pi: ExtensionAPI): void {
         .filter((token) => token !== "");
       const [sub, ...rest] = tokens;
       if (sub === "help") {
-        ctx.ui.notify(USAGE, "info");
+        ctx.ui.notify(TASKS_USAGE, "info");
         return;
       }
       if (sub === "board") {
@@ -583,12 +549,15 @@ export default function (pi: ExtensionAPI): void {
           const data = buildBoard(store);
           await mountBoard<void>(
             ctx,
-            (done) => {
-              const bound = boundTheme(ctx.ui.theme);
-              const style: BoardStyle = { fg: bound.fg, bold: bound.bold };
+            (done, host) => {
+              const style: BoardStyle = { fg: host.fg, bold: host.bold };
               return createTaskKanban(data, style, () => done(undefined));
             },
-            { height: "centered", title: "board", legend: () => [KANBAN_HINT] },
+            {
+              title: "board",
+              legend: () => [KANBAN_HINT],
+              cancelValue: (): void => undefined,
+            },
           );
         } catch (error) {
           ctx.ui.notify((error as Error).message, "warning");
@@ -597,7 +566,7 @@ export default function (pi: ExtensionAPI): void {
       }
       if (sub === undefined) {
         if (!ctx.hasUI) {
-          ctx.ui.notify(USAGE, "info");
+          ctx.ui.notify(TASKS_USAGE, "info");
           return;
         }
         try {
@@ -608,7 +577,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
       try {
-        const params = commandParams(sub, parseArgs(rest));
+        const params = taskCommandParams(sub, parseTaskArgs(rest));
         const store = openStore(ctx.cwd);
         ctx.ui.notify(runTaskOperation(store, params), "info");
       } catch (error) {

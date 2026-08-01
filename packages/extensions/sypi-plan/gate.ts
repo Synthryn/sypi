@@ -5,7 +5,7 @@
  * sandbox write scan flags a write target. Pure decision logic; index.ts owns
  * the hook and the live plan state.
  */
-import { analyzeWriteIntent } from "../../core/sandbox/analyze.ts";
+import { analyzeWriteIntent } from "@synthryn/sypi-coding-agent/extension-api";
 
 export interface DraftBlock {
   block: true;

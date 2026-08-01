@@ -334,7 +334,16 @@ export interface CreateInput {
   dependsOn?: string[];
 }
 
-export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
+export interface CreateTaskOptions {
+  /** Deterministic check-to-create race seam; production callers omit it. */
+  readonly beforeCreate?: (path: string) => void;
+}
+
+export function createTask(
+  store: TaskStore,
+  input: CreateInput,
+  options: CreateTaskOptions = {},
+): TaskDoc {
   const status = input.status ?? store.config.statuses[0] ?? "todo";
   assertStatus(store, status);
   if (input.priority !== undefined && !PRIORITIES.includes(input.priority)) {
@@ -358,13 +367,31 @@ export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
     };
     const doc: TaskDoc = { meta, body: TEMPLATE_BODY };
     try {
-      writeTask(store, doc, { exclusive: true });
+      writeTask(store, doc, {
+        exclusive: true,
+        ...(options.beforeCreate === undefined ? {} : { beforeReplace: options.beforeCreate }),
+      });
       return doc;
     } catch (error) {
       if (isErrorCode(error, "EEXIST")) continue;
       throw error;
     }
   }
+}
+
+/**
+ * Public package seam used by optional planning workflows. Each title becomes
+ * one task through the same validated, exclusive-create path as the tool.
+ */
+export function materializeTasks(
+  cwd: string,
+  titles: readonly string[],
+  options: CreateTaskOptions = {},
+): string[] {
+  const store = openStore(cwd);
+  const ids: string[] = [];
+  for (const title of titles) ids.push(createTask(store, { title }, options).meta.id);
+  return ids;
 }
 
 export function moveTask(store: TaskStore, id: string, status: string): TaskDoc {

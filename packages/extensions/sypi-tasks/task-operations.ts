@@ -12,7 +12,7 @@ import {
   type TaskStore,
   visibleTasks,
 } from "./store.ts";
-import type { TaskParams } from "./index.ts";
+import type { TaskParams } from "./command.ts";
 
 export function taskLine(doc: TaskDoc): string {
   const meta = doc.meta;

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { getAgentDir } from "../src/config.ts";
 import {
+	analyzeWriteIntent,
 	EXTENSION_API_VERSION,
 	extensionStateDir,
 	getSelectListTheme,
@@ -172,6 +173,13 @@ describe("extension api sdk", () => {
 		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, ">=0.1 <2.0")).toBe(true);
 		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "~0.1")).toBe(false);
 		expect(satisfiesExtensionApi(EXTENSION_API_VERSION, "0.1.0")).toBe(false);
+	});
+
+	it("exposes bounded write-intent analysis without executing commands", () => {
+		expect(analyzeWriteIntent("printf result > output.txt", "/workspace", [])).toEqual([
+			{ target: "/workspace/output.txt", reason: "redirection `>`" },
+		]);
+		expect(analyzeWriteIntent("printf result", "/workspace", [])).toEqual([]);
 	});
 
 	it("exports the named scoped-settings context contract", () => {

@@ -251,6 +251,32 @@
       "requirements": []
     },
     {
+      "name": "tasks",
+      "extension": "@synthryn/sypi-tasks",
+      "summary": "local markdown task boards and task tooling",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-tasks@0.2.0",
+        "integrity": "sha512-YIPutLWLBY7m7QLu373WnDlDTs5jYynpMPzBRJ/7xMyjleN3xGGsRK6DqZjNLreEmpnQaAbEAyRr+ZK9qniULg=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
+      "name": "plan",
+      "extension": "@synthryn/sypi-plan",
+      "summary": "reviewed plans that materialize into optional tasks",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-plan@0.2.0",
+        "integrity": "sha512-wOSi5GDhYZZNJJETTeSiVNtgLXs8AFIFhMr6r+qZAsV4y2RzAtb8ImViPnMw0xv959QxjZgP8aa2fIS45Bfehg=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "telemetry",
       "extension": "@synthryn/sypi-telemetry",
       "summary": "durable local metrics about sessions, tools and spend",

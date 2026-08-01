@@ -15,4 +15,8 @@ Native markdown task store — repo-agnostic, so orchestration features work in 
 
 **`/tasks board`** renders a terminal Kanban computed from the markdown — one column per configured status, one compact card per visible task (`T-001 !! Title`, with the assignee tucked dim on the right when it fits), a footer for any blocked/unreadable tasks. It is painted entirely with sypi theme tokens (never hardcoded colours) and floated in a **centered** frame over the transcript (Convention-A); any key dismisses it. The rendering is entirely our own — no ordna code is vendored. Non-interactively (`/tasks board` with no TUI, or the tool) it degrades to a plain-text dump.
 
-The bundled reader/writer (`store.ts`, `config.ts`, `frontmatter.ts`, `yaml.ts`, `board.ts`) is dependency-free: the markdown/frontmatter/YAML subset is hand-rolled, JSON state uses `sypi-core`. `commit` git-commits an interop `tasks/` dir; it is a no-op for a native store (which lives outside the repo). Format round-trips ordna task files byte-for-byte.
+The package reader/writer (`store.ts`, `config.ts`, `frontmatter.ts`, `yaml.ts`,
+`board.ts`) hand-rolls its bounded markdown/frontmatter/YAML subset and obtains
+native state paths through the public extension SDK. `commit` git-commits an
+interop `tasks/` dir; it is a no-op for a native store outside the repo. Format
+round-trips ordna task files byte-for-byte.

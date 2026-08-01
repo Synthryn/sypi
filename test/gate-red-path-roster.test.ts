@@ -95,7 +95,7 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "gates an oversized multi-file batch with a summary, then allows the repeat",
   },
   "plan.draft-mutation": {
-    test: "extensions/sypi-plan/test.ts",
+    test: "packages/extensions/sypi-plan/test.ts",
     title: "blocks file-mutating tools while a draft awaits approval",
   },
   "skills.unavailable-invocation": {

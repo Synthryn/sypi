@@ -86,6 +86,13 @@ refused before any state directory is created. Both capabilities resolve only
 through `SYPI_CODING_AGENT_DIR` or `~/.sypi`; neither inspects, migrates, or
 falls back to legacy sibling or repository-local state.
 
+`analyzeWriteIntent(command, cwd, roots)` exposes the host's bounded shell-write
+classifier without exposing or changing sandbox policy. It returns only write
+targets outside the supplied absolute roots and their deterministic reason. An
+optional gate may pass no roots to recognize any write while leaving read-only
+shell exploration available. The classifier performs no I/O and never executes
+the command.
+
 `createHashlineToolDefinition()` returns the host's content-hash edit tool for
 registration through `ExtensionAPI.registerTool`. Anchor reads are available in
 every project. Replace, insert, and delete operations resolve paths against the

@@ -414,7 +414,7 @@
     {
       "name": "plan",
       "kind": "command",
-      "surface": "extensions/sypi-plan",
+      "surface": "packages/extensions/sypi-plan",
       "bar": {
         "b1": true,
         "b2": true,
@@ -512,7 +512,7 @@
     {
       "name": "tasks",
       "kind": "command",
-      "surface": "extensions/sypi-tasks",
+      "surface": "packages/extensions/sypi-tasks",
       "bar": {
         "b1": true,
         "b2": true,
@@ -765,7 +765,7 @@
     {
       "name": "plan",
       "domain": "plan",
-      "surface": "extensions/sypi-plan",
+      "surface": "packages/extensions/sypi-plan",
       "why": "The model drafts, the user approves through /plan; approval never reaches the tool."
     },
     {
@@ -804,7 +804,7 @@
     {
       "name": "tasks",
       "domain": "tasks",
-      "surface": "extensions/sypi-tasks",
+      "surface": "packages/extensions/sypi-tasks",
       "why": "Same store as the /tasks board, reached the way a model reaches things."
     },
     {

@@ -99,6 +99,8 @@ const OFFICIAL_NAMES = [
   "scratch",
   "slashguard",
   "playbook",
+  "tasks",
+  "plan",
   "telemetry",
   "digest",
   "drift",

@@ -21,8 +21,7 @@ tasks land in the repo's task dir when one exists, else a per-repo store under
 `~/.sypi/tasks/`. The recommended threshold for when to plan is read from the active
 profile's `plan.minSteps` (default 3).
 
-The subsystem itself is core: `core/plan.ts` holds the step model, the render,
-the threshold, and `approvePlan`; `core/taskstore.ts` holds the task-file writer,
-which reproduces the task format rather than importing sypi-tasks. This
-extension is the surface half — the tool, the `/plan` command, the review board,
-and persisting the draft across a resume.
+This package owns the plan model, tool, command, review board, persistence, and
+draft gate. Approval uses the public `@synthryn/sypi-tasks/runtime` materializer,
+so both optional packages keep one validated task format and write path. Neither
+package is required by a zero-extension SyPi runtime.

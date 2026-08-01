@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseYamlBlock, type YamlValue } from "../extensions/sypi-tasks/yaml.ts";
+import { parseYamlBlock, type YamlValue } from "../packages/extensions/sypi-tasks/yaml.ts";
 
 const TASK_FILE = /^T-\d+\.md$/;
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/;

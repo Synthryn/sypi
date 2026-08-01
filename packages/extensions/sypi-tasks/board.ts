@@ -6,10 +6,20 @@
  */
 import type { ThemeColor } from "@synthryn/sypi-coding-agent/extension-api";
 import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
-import { rowBudget } from "../../core/tui/board.ts";
-import { rule as ruleLine } from "../../core/tui/frame.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import type { BoardData } from "./store.ts";
+
+const ROW_BUDGET_FLOOR = 3;
+const ROW_BUDGET_MAX = 12;
+const CENTERED_CHROME_ROWS = 5;
+
+function rowBudget(rows: number | undefined = process.stdout.rows): number {
+  if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;
+  return Math.min(
+    ROW_BUDGET_MAX,
+    Math.max(ROW_BUDGET_FLOOR, Math.floor(rows) - CENTERED_CHROME_ROWS),
+  );
+}
 
 function clampLines(lines: readonly string[], width: number): string[] {
   const max = Math.max(1, width);
@@ -34,7 +44,7 @@ const MIN_COLUMN = 18;
 const COLUMN_GAP = "   ";
 /**
  * Cap cards per column so a repo with hundreds of tasks stays one screen. Sized
- * from the terminal height via core's `rowBudget()` — 12 on a desktop/unknown
+ * from the terminal height — 12 on a desktop/unknown
  * terminal (byte-identical to the old fixed cap's effect), fewer on a short
  * phone viewport so the board never overruns the few rows there are.
  */
@@ -86,7 +96,7 @@ function column(
   const header = style.bold(
     style.fg("mdHeading", padCell(`${status.toUpperCase()} ${tasks.length}`, width)),
   );
-  const rule = style.fg("mdHr", ruleLine()(width)[0] ?? "");
+  const rule = style.fg("mdHr", "-".repeat(Math.max(1, width)));
   if (tasks.length === 0) return [header, rule, "", style.fg("dim", padCell("no tasks", width))];
   const shown = tasks.slice(0, MAX_CARDS);
   const cards = shown.map((doc) => renderCard(doc, width, style));

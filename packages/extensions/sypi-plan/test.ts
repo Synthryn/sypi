@@ -5,19 +5,18 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import { materializeTasks, openStore } from "@synthryn/sypi-tasks/runtime";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetProfileWatch } from "../../core/profile.ts";
-import { materializeTasks, resolveTaskTarget } from "../../core/taskstore.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { buildReviewBoard } from "./index.ts";
+import { createHarness, type Harness } from "../../../test/harness.ts";
+import extension, { buildReviewBoard, normalizeSteps, renderPlan } from "./index.ts";
 
 /** Task files (`<prefix>-<n>.md`) currently in the store for `cwd`, sorted. */
 function taskFiles(cwd: string): string[] {
-  const { dir } = resolveTaskTarget(cwd);
+  const { tasksDir } = openStore(cwd);
   try {
-    return readdirSync(dir)
+    return readdirSync(tasksDir)
       .filter((name) => /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/.test(name))
       .toSorted();
   } catch {
@@ -27,16 +26,32 @@ function taskFiles(cwd: string): string[] {
 
 /** Read a created task file's raw text. */
 function readTaskFile(cwd: string, name: string): string {
-  return readFileSync(join(resolveTaskTarget(cwd).dir, name), "utf8");
+  return readFileSync(join(openStore(cwd).tasksDir, name), "utf8");
 }
 
 describe("sypi-plan", () => {
   let h: Harness;
 
   beforeEach(async () => {
-    resetProfileWatch();
     h = createHarness();
     await h.load(extension);
+  });
+
+  it("owns normalized numbered plan rendering", () => {
+    expect(normalizeSteps([" a ", "", "Refactor parser\nand add tests"])).toEqual([
+      "a",
+      "Refactor parser and add tests",
+    ]);
+    expect(renderPlan({ title: "ship", steps: ["a"], approved: false })).toBe("Plan: ship\n1. a");
+    expect(renderPlan({ steps: ["a"], approved: true, taskIds: ["T-001"] })).toContain(
+      "approved -> T-001",
+    );
+  });
+
+  it("reads planning threshold from host-scoped settings", async () => {
+    h.scopedSettings.set("plan", { minSteps: 5 });
+    await h.runCommand("plan", "ship it");
+    expect(String(h.sentMessages[0]?.content)).toContain("tasks of 5+ steps");
   });
 
   it("takes public host types and theme selection through the extension SDK", () => {

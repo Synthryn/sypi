@@ -1,0 +1,36 @@
+{
+  "name": "@synthryn/sypi-tasks",
+  "version": "0.2.0",
+  "description": "Optional markdown task boards and task tooling for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "board.ts",
+    "command.ts",
+    "config.ts",
+    "frontmatter.ts",
+    "index.ts",
+    "reconcile.ts",
+    "store.ts",
+    "task-id.ts",
+    "task-operations.ts",
+    "yaml.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "exports": {
+    ".": "./index.ts",
+    "./runtime": "./store.ts"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.2.0",
+    "@synthryn/sypi-tui": "0.2.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.1 <0.2",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

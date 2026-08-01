@@ -22,12 +22,7 @@ const TRACKER_ID = /(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)/;
  * ship the generic id format itself (see file header). */
 const EXEMPT = [
   "packages/",
-  "core/taskstore.ts",
-  "extensions/sypi-plan/",
-  "extensions/sypi-tasks/",
   "tooling/",
-  "test/core/plan.test.ts",
-  "test/core/taskstore.test.ts",
   "tooling/task-ids/check-ids.test.ts",
   "tooling/task-ids/scan.test.ts",
 ];

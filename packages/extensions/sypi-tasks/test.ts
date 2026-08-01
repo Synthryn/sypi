@@ -5,7 +5,7 @@
  * `tasks` tool + `/tasks` command (board-on-enter with inline editing). Temp
  * dirs only; never the repo's real tasks/ or a real ~/.pi.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -18,11 +18,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 import { projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import { createHarness, type Harness } from "../../../test/harness.ts";
 import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
 import { findOrdnaRoot, readConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskMeta } from "./frontmatter.ts";
@@ -35,6 +37,7 @@ import {
   isBlocked,
   listTasks,
   listTasksWithDiagnostics,
+  materializeTasks,
   moveTask,
   nextId,
   normalizeId,
@@ -162,6 +165,7 @@ updated_at: 2026-07-14
 
 const LONG_PLAIN_TITLE =
   "Generate quarterly usage and billing summary reports for all tenants across regions";
+const execFileAsync = promisify(execFile);
 
 /** A minimal interop project (`.ordna/config.yaml` + `tasks/`) in a temp dir. */
 function makeProject(): string {
@@ -583,6 +587,50 @@ updated_at: ${today}
       expect(readdirSync(outside)).toEqual([]);
     } finally {
       rmSync(store.tasksDir, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("allocates distinct leaves for concurrent materializers", async () => {
+    const root = makeProject();
+    const moduleUrl = new URL("./store.ts", import.meta.url).href;
+    const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+    const script = `
+      const { materializeTasks } = await import(${JSON.stringify(moduleUrl)});
+      materializeTasks(process.env.TASK_ROOT, ["concurrent task"]);
+    `;
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        execFileAsync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+          cwd: repoRoot,
+          env: { ...process.env, TASK_ROOT: root },
+        }),
+      ),
+    );
+    expect(readdirSync(join(root, "tasks")).toSorted()).toEqual(
+      Array.from({ length: 8 }, (_, index) => `T-${String(index + 1).padStart(3, "0")}.md`),
+    );
+  }, 30_000);
+
+  it("does not follow a leaf symlink swapped in before create", () => {
+    const root = makeProject();
+    const outside = mkdtempSync(join(tmpdir(), "sypi-task-outside-"));
+    const target = join(outside, "sentinel.md");
+    const candidate = join(root, "tasks", "T-001.md");
+    writeFileSync(target, "outside stays unchanged");
+    let swapped = false;
+    try {
+      const ids = materializeTasks(root, ["safe task"], {
+        beforeCreate: (path) => {
+          if (swapped) return;
+          swapped = true;
+          symlinkSync(target, path);
+        },
+      });
+      expect(ids).toEqual(["T-002"]);
+      expect(readFileSync(target, "utf8")).toBe("outside stays unchanged");
+      expect(readFileSync(candidate, "utf8")).toBe("outside stays unchanged");
+    } finally {
       rmSync(outside, { recursive: true, force: true });
     }
   });

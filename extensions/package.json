@@ -26,7 +26,6 @@
       "sypi-openrouter/index.ts",
       "sypi-osc/index.ts",
       "sypi-permissions/index.ts",
-      "sypi-plan/index.ts",
       "sypi-playbook/index.ts",
       "sypi-plumber/index.ts",
       "sypi-profile/index.ts",
@@ -40,7 +39,6 @@
       "sypi-statusline/index.ts",
       "sypi-subagents/index.ts",
       "sypi-survey/index.ts",
-      "sypi-tasks/index.ts",
       "sypi-theme/index.ts",
       "sypi-tools/index.ts",
       "sypi-verify/index.ts"

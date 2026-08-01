@@ -40,6 +40,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
 | `@synthryn/sypi-osc`                 | `.`                                                              | -             |
 | `@synthryn/sypi-playbook`            | `.`                                                              | -             |
+| `@synthryn/sypi-plan`                | `.`                                                              | -             |
 | `@synthryn/sypi-redact`              | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
 | `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
@@ -47,6 +48,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
 | `@synthryn/sypi-telemetry`           | `.`                                                              | -             |
+| `@synthryn/sypi-tasks`               | `.`, `./runtime`                                                 | -             |
 | `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |
 | `@synthryn/sypi-tracker`             | `.`                                                              | -             |
 | `@synthryn/sypi-tui`                 | package root                                                     | -             |
