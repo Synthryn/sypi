@@ -2,7 +2,10 @@ import { describe, expect, test, vi } from "vitest";
 import triggerCompactExtension from "../examples/extensions/trigger-compact.ts";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "../src/core/extensions/index.ts";
 
-function createContext(tokens: number | null, compact = vi.fn()): ExtensionContext {
+function createContext(
+	tokens: number | null,
+	compact = vi.fn<ExtensionContext["compact"]>(),
+): ExtensionContext {
 	return {
 		mode: "print",
 		hasUI: false,
@@ -15,13 +18,15 @@ function createContext(tokens: number | null, compact = vi.fn()): ExtensionConte
 		isIdle: () => true,
 		isProjectTrusted: () => true,
 		signal: undefined,
-		abort: vi.fn(),
+		abort: vi.fn<ExtensionContext["abort"]>(),
 		hasPendingMessages: () => false,
-		shutdown: vi.fn(),
+		shutdown: vi.fn<ExtensionContext["shutdown"]>(),
 		getContextUsage: () => ({ tokens, contextWindow: 200_000, percent: tokens === null ? null : tokens / 2000 }),
 		compact,
 		getSystemPrompt: () => "",
 		providerAuth: async () => ({ op: "catalog", providers: [] }),
+		readScopedSettings: () => undefined,
+		cheapQuery: async () => ({ status: "unavailable", reason: "disabled" }),
 	};
 }
 
@@ -37,13 +42,13 @@ describe("trigger-compact example extension", () => {
 					turnEndHandler = handler;
 				}
 			},
-			registerCommand: vi.fn(),
+		registerCommand: vi.fn<() => void>(),
 		} as unknown as ExtensionAPI;
 
 		triggerCompactExtension(api);
 		expect(turnEndHandler).toBeDefined();
 
-		const compact = vi.fn();
+		const compact = vi.fn<ExtensionContext["compact"]>();
 		const event = { type: "turn_end" } as const;
 
 		turnEndHandler?.(event, createContext(110_000, compact));

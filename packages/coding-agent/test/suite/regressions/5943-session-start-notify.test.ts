@@ -2,7 +2,7 @@ import { fauxAssistantMessage } from "@synthryn/sypi-ai";
 import { Container, Text } from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSessionEvent } from "../../../src/core/agent-session.ts";
-import type { ExtensionUIContext } from "../../../src/core/extensions/index.ts";
+import type { ExtensionBoardOptions, ExtensionUIContext } from "../../../src/core/extensions/index.ts";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
 import { initTheme, type Theme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { createHarness } from "../harness.ts";
@@ -26,6 +26,7 @@ function createUiContext(
 		setHeader: () => {},
 		setTitle: () => {},
 		custom: async <T>() => undefined as T,
+		runBoard: async <T>(options: ExtensionBoardOptions<T>) => ({ route: "headless", value: await options.headless() }),
 		pasteToEditor: () => {},
 		setEditorText: () => {},
 		getEditorText: () => "",
