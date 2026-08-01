@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { agentDir } from "../../core/paths.ts";
 import type { PageResult } from "./content.ts";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
-import { crawl4aiSearch } from "./search.ts";
 import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "../../core/ssrf.ts";
 
 // ---------------------------------------------------------------------------
