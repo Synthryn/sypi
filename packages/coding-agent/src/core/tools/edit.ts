@@ -24,6 +24,7 @@ import {
 	applyPatchTransaction,
 	PatchTransactionError,
 	type PatchTransactionFs,
+	type PatchTransactionOptions,
 } from "./patch-transaction.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { renderToolPath, str } from "./render-utils.ts";
@@ -121,6 +122,20 @@ function createEditTransactionFs(operations: EditOperations, path: string): Patc
 	};
 }
 
+function createPatchTransactionOptions(
+	cwd: string,
+	options: EditToolOptions | undefined,
+	operations: EditOperations,
+	path: string,
+	signal: AbortSignal | undefined,
+): PatchTransactionOptions {
+	const transactionOptions: PatchTransactionOptions = { cwd };
+	if (options?.operations) transactionOptions.fs = createEditTransactionFs(operations, path);
+	if (options?.projectWrite !== undefined) transactionOptions.projectWrite = options.projectWrite;
+	if (signal !== undefined) transactionOptions.signal = signal;
+	return transactionOptions;
+}
+
 function prepareEditArguments(input: unknown): EditToolInput {
 	if (!input || typeof input !== "object") {
 		return input as EditToolInput;
@@ -129,10 +144,10 @@ function prepareEditArguments(input: unknown): EditToolInput {
 	const args = input as Record<string, unknown>;
 
 	// Some models (Opus 4.6, GLM-5.1) send edits as a JSON string instead of an array
-	if (typeof args.edits === "string") {
+	if (typeof args["edits"] === "string") {
 		try {
-			const parsed = JSON.parse(args.edits);
-			if (Array.isArray(parsed)) args.edits = parsed;
+			const parsed = JSON.parse(args["edits"]);
+			if (Array.isArray(parsed)) args["edits"] = parsed;
 		} catch {}
 	}
 
@@ -176,8 +191,6 @@ type EditCallRenderComponent = Box & {
 
 function createEditCallRenderComponent(): EditCallRenderComponent {
 	return Object.assign(new Box(1, 1, (text: string) => text), {
-		preview: undefined as EditPreview | undefined,
-		previewArgsKey: undefined as string | undefined,
 		previewPending: false,
 		settledError: false,
 	});
@@ -250,7 +263,9 @@ function formatEditResult(
 
 	const resultDiff = result.details?.diff;
 	if (resultDiff && resultDiff !== previewDiff) {
-		return renderDiff(resultDiff, { filePath: rawPath ?? undefined });
+		return rawPath === undefined || rawPath === null
+			? renderDiff(resultDiff)
+			: renderDiff(resultDiff, { filePath: rawPath });
 	}
 
 	return undefined;
@@ -309,7 +324,11 @@ function setEditPreview(
 			!("error" in preview) &&
 			(current.diff !== preview.diff || current.firstChangedLine !== preview.firstChangedLine));
 	component.preview = preview;
-	component.previewArgsKey = argsKey;
+	if (argsKey === undefined) {
+		delete component.previewArgsKey;
+	} else {
+		component.previewArgsKey = argsKey;
+	}
 	component.previewPending = false;
 	return changed;
 }
@@ -364,21 +383,19 @@ export function createEditToolDefinition(
 									path,
 								);
 								const diffResult = generateDiffString(baseContent, newContent);
-								details = {
+								const nextDetails: EditToolDetails = {
 									diff: diffResult.diff,
 									patch: generateUnifiedPatch(path, baseContent, newContent),
-									firstChangedLine: diffResult.firstChangedLine,
 								};
+								if (diffResult.firstChangedLine !== undefined) {
+									nextDetails.firstChangedLine = diffResult.firstChangedLine;
+								}
+								details = nextDetails;
 								return bom + restoreLineEndings(newContent, originalEnding);
 							},
 						},
 					],
-					{
-						cwd,
-						fs: options?.operations ? createEditTransactionFs(ops, path) : undefined,
-						projectWrite: options?.projectWrite,
-						signal,
-					},
+					createPatchTransactionOptions(cwd, options, ops, path, signal),
 				);
 			} catch (error) {
 				if (error instanceof PatchTransactionError && error.message === "Patch transaction aborted") {
@@ -406,8 +423,12 @@ export function createEditToolDefinition(
 				: undefined;
 
 			if (component.previewArgsKey !== argsKey) {
-				component.preview = undefined;
-				component.previewArgsKey = argsKey;
+				delete component.preview;
+				if (argsKey === undefined) {
+					delete component.previewArgsKey;
+				} else {
+					component.previewArgsKey = argsKey;
+				}
 				component.previewPending = false;
 				component.settledError = false;
 			}
@@ -420,6 +441,7 @@ export function createEditToolDefinition(
 						setEditPreview(component, preview, requestKey);
 						context.invalidate();
 					}
+					return undefined;
 				});
 			}
 
