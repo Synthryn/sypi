@@ -286,6 +286,7 @@ Project skill`,
 				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["project.ts"] } }),
 			);
 			const loadCountKey = `__piTrustPreloadCount_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+			const projectLoadCountKey = `__piProjectTrustLoadCount_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 			const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
 
 			writeFileSync(
@@ -301,7 +302,8 @@ export default function(pi) {
 			);
 			writeFileSync(
 				join(projectExtDir, "project.ts"),
-				`export default function(pi) {
+				`globalThis[${JSON.stringify(projectLoadCountKey)}] = (globalThis[${JSON.stringify(projectLoadCountKey)}] ?? 0) + 1;
+export default function(pi) {
 	pi.registerCommand("project-trusted", {
 		description: "project trusted",
 		handler: async () => {},
@@ -318,6 +320,7 @@ export default function(pi) {
 					expect(extensionsResult.extensions.map((extension) => extension.path)).toEqual([
 						join(userExtDir, "user.ts"),
 					]);
+					expect(globalState[projectLoadCountKey]).toBeUndefined();
 					return true;
 				},
 			});
@@ -328,6 +331,9 @@ export default function(pi) {
 				join(userExtDir, "user.ts"),
 			]);
 			expect(globalState[loadCountKey]).toBe(1);
+			expect(globalState[projectLoadCountKey]).toBe(1);
+			delete globalState[loadCountKey];
+			delete globalState[projectLoadCountKey];
 		});
 
 		it("should keep both extensions loaded when command names collide", async () => {
