@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
@@ -183,6 +183,26 @@ describe("sypi-effort", () => {
     // An invalid declared level is ignored.
     writeProfile({ name: "work", effort: "bogus" });
     expect(effortFor("work")).toBeUndefined();
+  });
+
+  it("uses a project effort layer only after project trust", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", effort: "low" });
+    const overrideDir = join(h.cwd, ".sypi");
+    mkdirSync(overrideDir, { recursive: true });
+    writeFileSync(join(overrideDir, "profile.json"), JSON.stringify({ effort: "high" }));
+    const probe = await loadEffort(h);
+
+    h.projectTrusted = false;
+    await h.emit("session_start", {});
+    expect(probe.applied).toEqual(["low"]);
+    expect(effortFor("personal", h.cwd, false)).toBe("low");
+
+    probe.applied.length = 0;
+    h.projectTrusted = true;
+    await h.emit("model_select", {});
+    expect(probe.applied).toEqual(["high"]);
+    expect(effortFor("personal", h.cwd, true)).toBe("high");
   });
 
   it("migrates per-profile effort from legacy models.json, once and non-destructively", () => {

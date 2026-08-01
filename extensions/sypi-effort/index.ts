@@ -16,6 +16,7 @@ import {
   onProfileChange,
   readProfile,
   readState,
+  resolveProfile,
   writeState,
 } from "../../core/profile.ts";
 import { sypiHome } from "../../core/paths.ts";
@@ -103,10 +104,17 @@ export function updateEffort(profile: string, level: ThinkingLevel): void {
  * A profile's effective default level: a live /effort choice saved in
  * effort.json wins; else the profile JSON's declared `effort` field.
  */
-export function effortFor(profile: string): ThinkingLevel | undefined {
+export function effortFor(
+  profile: string,
+  cwd?: string,
+  projectTrusted = false,
+): ThinkingLevel | undefined {
   const stored = readStoredEffort(profile);
   if (stored !== undefined) return stored;
-  const declared = readProfile(profile)?.effort;
+  const declared =
+    profile === activeProfile(cwd, projectTrusted)
+      ? resolveProfile(cwd, projectTrusted)?.effort
+      : readProfile(profile)?.effort;
   return declared !== undefined && isThinkingLevel(declared) ? declared : undefined;
 }
 
@@ -218,8 +226,12 @@ function applyEffort(
   ctx.ui.notify(`effort: ${level} (saved to profile ${profile})`, "info");
 }
 
-function applyStoredEffort(pi: ExtensionAPI, cwd: string | undefined): void {
-  const level = effortFor(activeProfile(cwd));
+function applyStoredEffort(
+  pi: ExtensionAPI,
+  cwd: string | undefined,
+  projectTrusted: boolean,
+): void {
+  const level = effortFor(activeProfile(cwd, projectTrusted), cwd, projectTrusted);
   if (level !== undefined) pi.setThinkingLevel(level);
 }
 
@@ -230,19 +242,22 @@ export default function (pi: ExtensionAPI): void {
   // The cwd last seen from a real context, so the profile-change listener can
   // honor a project-pinned profile, where switching the global one is a no-op.
   let lastCwd: string | undefined;
+  let lastProjectTrusted = false;
 
   // Restore the profile's effort on session start, re-apply after model switches
   // (Pi clamps to the new model's capabilities), and follow /profile.
   pi.on("session_start", (_event, ctx) => {
     lastCwd = ctx.cwd;
-    applyStoredEffort(pi, ctx.cwd);
+    lastProjectTrusted = ctx.isProjectTrusted();
+    applyStoredEffort(pi, ctx.cwd, lastProjectTrusted);
   });
   pi.on("model_select", (_event, ctx) => {
     lastCwd = ctx.cwd;
-    applyStoredEffort(pi, ctx.cwd);
+    lastProjectTrusted = ctx.isProjectTrusted();
+    applyStoredEffort(pi, ctx.cwd, lastProjectTrusted);
   });
   onProfileChange(() => {
-    applyStoredEffort(pi, lastCwd);
+    applyStoredEffort(pi, lastCwd, lastProjectTrusted);
   });
 
   pi.registerCommand("effort", {
@@ -258,7 +273,8 @@ export default function (pi: ExtensionAPI): void {
     },
     handler: async (args, ctx): Promise<void> => {
       lastCwd = ctx.cwd;
-      const profile = activeProfile(ctx.cwd);
+      lastProjectTrusted = ctx.isProjectTrusted();
+      const profile = activeProfile(ctx.cwd, lastProjectTrusted);
       const arg = args.trim();
 
       if (arg !== "") {
@@ -280,7 +296,7 @@ export default function (pi: ExtensionAPI): void {
 
       const menu = buildEffortMenu(
         pi.getThinkingLevel(),
-        effortFor(profile),
+        effortFor(profile, ctx.cwd, lastProjectTrusted),
         supportedLevels(ctx.model),
       );
       const chosen = await mountBoard<string | undefined>(
