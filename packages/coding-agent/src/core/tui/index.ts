@@ -58,6 +58,20 @@ export {
 	type TabsSignal,
 } from "./tabs.ts";
 export {
+	genericToolCard,
+	readToolCardDuration,
+	renderToolCallLine,
+	renderToolCard,
+	stampToolCardStart,
+	TOOL_CARD_EXPAND_HINT,
+	toolCardRenderers,
+	type ToolCardInput,
+	type ToolCardRenderContext,
+	type ToolCardRenderers,
+	type ToolCardResultView,
+	type ToolCardSpec,
+} from "./tool-card.ts";
+export {
 	motionFrame,
 	motionPeriod,
 	ONBOARDING_MOTION,

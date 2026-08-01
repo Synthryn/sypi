@@ -20,6 +20,7 @@ import {
 	centeredOverlayOptions,
 	centeredOverlayWidth,
 	formatDuration,
+	genericToolCard,
 	mountFramedOverlay,
 	mountOverlay,
 	renderStyledText,
@@ -29,6 +30,8 @@ import {
 	Tabs,
 	tuiComponent,
 	reviewPane,
+	renderToolCallLine,
+	renderToolCard,
 } from "../src/core/tui/index.ts";
 import type {
 	OverlayComponent,
@@ -91,6 +94,52 @@ describe("card", () => {
 		expect(lines.every((line) => line.startsWith("\x1b[40m") && line.endsWith("\x1b[49m"))).toBe(
 			true,
 		);
+	});
+});
+
+describe("tool card", () => {
+	it("composes generic running, collapsed, and expanded cards", () => {
+		const spec = genericToolCard({ target: () => "report.txt" });
+		expect(renderToolCallLine("inspect", spec, "report.txt", identityTheme)).toContain(
+			"inspect report.txt",
+		);
+
+		const input = {
+			text: "first\nsecond",
+			diff: undefined,
+			target: "report.txt",
+			isError: false,
+			expanded: false,
+			durationMs: 300,
+		};
+		const collapsed = renderToolCard("inspect", spec, input, 60, identityTheme);
+		expect(collapsed[0]).toContain("2 lines · 0.3s");
+		expect(collapsed.at(-1)).toContain("ctrl+o expand");
+		const expanded = renderToolCard("inspect", spec, { ...input, expanded: true }, 60, identityTheme);
+		expect(expanded.some((line) => line.includes("│ first"))).toBe(true);
+		expect(expanded.some((line) => line.includes("│ second"))).toBe(true);
+		for (const line of [...collapsed, ...expanded]) {
+			expect(visibleWidth(line)).toBeLessThanOrEqual(60);
+		}
+	});
+
+	it("keeps error detail visible while collapsed", () => {
+		const lines = renderToolCard(
+			"inspect",
+			genericToolCard(),
+			{
+				text: "failed safely\nmore detail",
+				diff: undefined,
+				target: "",
+				isError: true,
+				expanded: false,
+				durationMs: undefined,
+			},
+			30,
+			identityTheme,
+		);
+		expect(lines.some((line) => line.includes("failed safely"))).toBe(true);
+		expect(lines.at(-1)).toContain("ctrl+o expand");
 	});
 });
 
