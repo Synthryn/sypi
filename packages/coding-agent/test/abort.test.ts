@@ -9,7 +9,7 @@ import {
   createAbortRoot,
   describeReceipt,
   teardownFor,
-} from "../../../core/abort.ts";
+} from "../src/core/abort.ts";
 
 /** A deterministic clock so `startedAt` never reads the wall clock. */
 function fixedClock(): () => number {
