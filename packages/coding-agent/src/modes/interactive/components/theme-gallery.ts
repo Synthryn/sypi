@@ -30,6 +30,7 @@ import {
 	type ThemeInfo,
 	theme,
 } from "../theme/theme.ts";
+import type { AppearanceMode } from "../../../core/appearance.ts";
 
 const ThemeGalleryDepthSchema = Type.Union([
 	Type.Literal("truecolor"),
@@ -99,10 +100,10 @@ export interface ThemeGalleryEntry {
 
 export interface ThemeGalleryOptions {
 	readonly currentTheme: string;
-	readonly onSelect: (themeName: string) => void;
+	readonly appearance?: AppearanceMode;
+	readonly onSelect: (themeName: string, appearance: AppearanceMode) => void;
 	readonly onCancel: () => void;
-	readonly onPreview: (themeName: string) => void;
-	readonly onAutomatic?: () => void;
+	readonly onPreview: (themeName: string, appearance: AppearanceMode) => void;
 	readonly catalog?: ThemeGalleryCatalog;
 	readonly availableThemes?: readonly ThemeInfo[];
 	readonly presentation?: PresentationSelection;
@@ -115,7 +116,17 @@ const DEFAULT_PRESENTATION_CAPABILITIES: TerminalPresentationCapabilities = {
 	enhancedGlyphs: true,
 	reducedMotion: false,
 };
-const AUTOMATIC_THEME_VALUE = "\u0000theme-gallery-automatic";
+const APPEARANCE_VALUE_PREFIX = "\u0000theme-gallery-appearance-";
+const APPEARANCE_MODES: readonly AppearanceMode[] = ["system", "dark", "light"];
+
+function appearanceValue(appearance: AppearanceMode): string {
+	return `${APPEARANCE_VALUE_PREFIX}${appearance}`;
+}
+
+function appearanceFromValue(value: string): AppearanceMode | undefined {
+	const appearance = value.slice(APPEARANCE_VALUE_PREFIX.length);
+	return APPEARANCE_MODES.find((candidate) => candidate === appearance);
+}
 
 function catalogError(): Error {
 	return new Error("invalid theme gallery catalog");
@@ -316,9 +327,13 @@ export class ThemeGalleryComponent extends Container {
 	private readonly entries: readonly ThemeGalleryEntry[];
 	private readonly presentation: PresentationSelection;
 	private readonly capabilities: TerminalPresentationCapabilities;
+	private readonly initialTheme: string;
+	private readonly initialAppearance: AppearanceMode;
 	private query = "";
 	private selectedTheme: string;
-	private previewedTheme: string | undefined;
+	private selectedValue: string;
+	private appearance: AppearanceMode;
+	private previewedSelection: string | undefined;
 	private settled = false;
 	private selectList: SelectList;
 
@@ -331,9 +346,13 @@ export class ThemeGalleryComponent extends Container {
 			options.availableThemes ?? getAvailableThemesWithPaths(),
 			options.catalog,
 		);
-		this.selectedTheme = this.entries.some((entry) => entry.name === options.currentTheme)
-			? options.currentTheme
-			: (this.entries[0]?.name ?? options.currentTheme);
+		this.initialTheme = themeIdentityName(options.currentTheme);
+		this.initialAppearance = options.appearance ?? "system";
+		this.appearance = this.initialAppearance;
+		this.selectedTheme = this.entries.some((entry) => entry.name === this.initialTheme)
+			? this.initialTheme
+			: (this.entries[0]?.name ?? this.initialTheme);
+		this.selectedValue = this.selectedTheme;
 		this.selectList = this.createSelectList();
 	}
 
@@ -370,15 +389,11 @@ export class ThemeGalleryComponent extends Container {
 		const search = this.query ? this.query : "all themes";
 		const header = [
 			theme.bold(theme.fg("accent", "theme gallery")),
+			theme.fg("muted", `appearance ${this.appearance}`),
 			theme.fg("muted", `search ${search}`),
 		];
 		const listLines = this.selectList.render(safeWidth);
-		const facts = this.isAutomaticSelected()
-			? [
-					theme.fg("muted", "follow terminal appearance"),
-					theme.fg("muted", "enter choose system appearance"),
-				]
-			: selected
+		const facts = selected
 				? [
 						theme.fg(
 							"muted",
@@ -417,15 +432,16 @@ export class ThemeGalleryComponent extends Container {
 	private createSelectList(): SelectList {
 		const entries = this.getEntries();
 		const items: SelectItem[] = [
-			...(this.options.onAutomatic === undefined || this.query
+			...(this.query
 				? []
-				: [
-						{
-							value: AUTOMATIC_THEME_VALUE,
-							label: "Automatic",
-							description: "Use paired light and dark themes",
-						},
-					]),
+				: APPEARANCE_MODES.map((appearance) => ({
+						value: appearanceValue(appearance),
+						label: `Appearance: ${appearance}`,
+						description:
+							appearance === "system"
+								? "Follow terminal appearance"
+								: `Keep the whole interface ${appearance}`,
+					}))),
 			...entries.map((entry) => ({
 				value: entry.name,
 				label: entry.label,
@@ -436,10 +452,10 @@ export class ThemeGalleryComponent extends Container {
 			minPrimaryColumnWidth: 12,
 			maxPrimaryColumnWidth: 28,
 		});
-		const selectedIndex = entries.findIndex((entry) => entry.name === this.selectedTheme);
+		const selectedIndex = items.findIndex((item) => item.value === this.selectedValue);
 		list.setSelectedIndex(selectedIndex === -1 ? 0 : selectedIndex);
 		const selected = list.getSelectedItem();
-		if (selected !== null) this.selectedTheme = selected.value;
+		if (selected !== null) this.selectedValue = selected.value;
 		list.onSelectionChange = (item) => this.handleListSelection(item.value);
 		list.onSelect = (item) => this.accept(item.value);
 		list.onCancel = () => this.cancel();
@@ -456,13 +472,7 @@ export class ThemeGalleryComponent extends Container {
 	}
 
 	private selectedEntry(): ThemeGalleryEntry | undefined {
-		const selected = this.selectList.getSelectedItem();
-		if (selected === null || selected.value === AUTOMATIC_THEME_VALUE) return undefined;
-		return this.entries.find((entry) => entry.name === selected.value);
-	}
-
-	private isAutomaticSelected(): boolean {
-		return this.selectList.getSelectedItem()?.value === AUTOMATIC_THEME_VALUE;
+		return this.entries.find((entry) => entry.name === this.selectedTheme);
 	}
 
 	private handleTuiInput(event: TuiInputEvent): void {
@@ -505,34 +515,46 @@ export class ThemeGalleryComponent extends Container {
 		if (selected !== null) this.handleListSelection(selected.value);
 	}
 
-	private handleListSelection(themeName: string): void {
-		if (themeName !== AUTOMATIC_THEME_VALUE) this.preview(themeName);
+	private handleListSelection(value: string): void {
+		this.selectedValue = value;
+		const appearance = appearanceFromValue(value);
+		if (appearance !== undefined) {
+			this.appearance = appearance;
+			this.preview(this.selectedTheme);
+			return;
+		}
+		this.selectedTheme = value;
+		this.preview(value);
 	}
 
 	private preview(themeName: string): void {
-		if (this.settled || this.previewedTheme === themeName) return;
+		const selection = `${themeName}\u0000${this.appearance}`;
+		if (this.settled || this.previewedSelection === selection) return;
 		this.selectedTheme = themeName;
-		this.previewedTheme = themeName;
-		this.options.onPreview(themeName);
+		this.previewedSelection = selection;
+		this.options.onPreview(themeName, this.appearance);
 	}
 
-	private accept(themeName: string): void {
+	private accept(value: string): void {
 		if (this.settled) return;
-		if (themeName === AUTOMATIC_THEME_VALUE) {
-			this.settled = true;
-			this.options.onAutomatic?.();
-			return;
+		const appearance = appearanceFromValue(value);
+		if (appearance !== undefined) {
+			this.appearance = appearance;
+		} else {
+			this.selectedTheme = value;
 		}
-		this.selectedTheme = themeName;
 		this.settled = true;
-		this.options.onSelect(themeName);
+		this.options.onSelect(this.selectedTheme, this.appearance);
 	}
 
 	private cancel(): void {
 		if (this.settled) return;
 		this.settled = true;
-		if (this.previewedTheme !== undefined && this.previewedTheme !== this.options.currentTheme) {
-			this.options.onPreview(this.options.currentTheme);
+		if (
+			this.previewedSelection !== undefined &&
+			this.previewedSelection !== `${this.initialTheme}\u0000${this.initialAppearance}`
+		) {
+			this.options.onPreview(this.initialTheme, this.initialAppearance);
 		}
 		this.options.onCancel();
 	}

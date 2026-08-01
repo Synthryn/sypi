@@ -8,22 +8,13 @@
  */
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import type { Component, SelectItem } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
 import { agentDir } from "../../core/paths.ts";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
-import { boundTheme } from "../../core/tui/span.ts";
-import { CURSOR_BINDING, COMMIT_BINDING, DISMISS_BINDING } from "../../core/tui/event.ts";
-import { legendLine } from "../../core/tui/legend.ts";
 import {
   builtinThemeIdentities,
-  DEFAULT_THEME,
   detectDepth,
   detectFamily,
   libraryThemes,
   loadCollection,
-  migrateThemePreference,
   mirrorThemes,
   seedThemes,
   selectTheme,
@@ -40,11 +31,6 @@ export function themePickerNames(available: readonly string[]): readonly string[
 /** Where the host's own loader and picker read themes from. */
 function hostThemesDir(): string {
   return join(agentDir(), "themes");
-}
-
-/** One-line summary per shipped theme, for the board's description column. */
-function summaries(): Map<string, string> {
-  return new Map(libraryThemes().map((spec) => [spec.name, spec.summary]));
 }
 
 /**
@@ -92,63 +78,6 @@ function applyTheme(ctx: ExtensionContext, name: string, announce: boolean): boo
   return true;
 }
 
-const BOARD_BINDINGS = [CURSOR_BINDING, COMMIT_BINDING, DISMISS_BINDING];
-
-/** The picker's list, previewing whichever theme the cursor lands on. */
-function themeBoard(
-  items: SelectItem[],
-  startIndex: number,
-  onPreview: (name: string) => void,
-  done: (chosen: string | undefined) => void,
-): Component {
-  const list = new SelectList(items, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
-  if (startIndex >= 0) list.setSelectedIndex(startIndex);
-  list.onSelectionChange = (item): void => onPreview(item.value);
-  list.onSelect = (item): void => done(item.value);
-  list.onCancel = (): void => done(undefined);
-  return list;
-}
-
-/** A centered board over the transcript; dismissing it restores the theme it opened on. */
-async function openPicker(ctx: ExtensionContext, available: readonly string[]): Promise<void> {
-  if (available.length === 0) {
-    ctx.ui.notify(
-      "theme: no theme loaded - reinstall or author one in the themes directory",
-      "warning",
-    );
-    return;
-  }
-  const summary = summaries();
-  const names = themePickerNames(available);
-  const items: SelectItem[] = names.map((name) => ({
-    value: name,
-    label: name,
-    description: summary.get(name) ?? "your own",
-  }));
-  const started = ctx.ui.theme.name ?? DEFAULT_THEME;
-  const startedIdentity = migrateThemePreference(started).preference?.identity ?? started;
-  const fg = boundTheme(ctx.ui.theme).fg;
-  const chosen = await mountBoard<string | undefined>(
-    ctx,
-    (done, host) =>
-      themeBoard(
-        items,
-        names.indexOf(startedIdentity),
-        (name) => {
-          if (ctx.ui.setTheme(name).success) host.requestRender();
-        },
-        done,
-      ),
-    { height: "centered", title: "theme", legend: legendLine(BOARD_BINDINGS, fg) },
-  );
-  if (chosen === undefined) {
-    // Cancel has no side effects: undo the live preview.
-    applyTheme(ctx, started, false);
-    return;
-  }
-  applyTheme(ctx, chosen, true);
-}
-
 export default function (pi: ExtensionAPI): void {
   let available: string[] = [];
 
@@ -158,12 +87,12 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("theme", {
-    description: "Pick a theme, or apply one by name: /theme [<name>]",
+    description: "Open Settings Appearance, or apply one identity by name: /theme [<name>]",
     handler: async (args, ctx): Promise<void> => {
       if (available.length === 0) available = installLibrary(ctx);
       const wanted = args.trim();
       if (wanted === "") {
-        await openPicker(ctx, available);
+        ctx.ui.notify("theme: open /settings then choose Appearance", "info");
         return;
       }
       applyTheme(ctx, wanted, true);

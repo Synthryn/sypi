@@ -256,7 +256,7 @@ describe("theme gallery", () => {
 			settingsConfig(),
 			settingsCallbacks(previews, themes),
 		);
-		for (const character of "theme") selector.handleInput(character);
+		for (const character of "appearance") selector.handleInput(character);
 		selector.handleInput("\r");
 
 		const galleryRegions: RenderedRegion[] = [];
@@ -265,7 +265,36 @@ describe("theme gallery", () => {
 		expect(firstTheme).toBeDefined();
 		firstTheme?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		expect(themes).toEqual(["dark"]);
-		expect(previews).toEqual([]);
+		expect(previews).toEqual(["dark"]);
+	});
+
+	it("stages whole-interface appearance with keyboard and mouse parity", () => {
+		const previews: Array<[string, string]> = [];
+		const selections: Array<[string, string]> = [];
+		const gallery = new ThemeGalleryComponent({
+			currentTheme: "ember",
+			appearance: "system",
+			availableThemes: [
+				{ name: "ember", path: "/tmp/themes/ember.json" },
+				{ name: "ember-light", path: "/tmp/themes/ember-light.json" },
+			],
+			catalog,
+			onPreview: (theme, appearance) => previews.push([theme, appearance]),
+			onSelect: (theme, appearance) => selections.push([theme, appearance]),
+			onCancel: noop,
+		});
+
+		for (const width of [20, 80, 160]) {
+			expect(gallery.render(width).join("\n")).toContain("appearance");
+		}
+		const regions: RenderedRegion[] = [];
+		gallery.render(80, context(regions));
+		const light = regions.find((region) => region.id === "select-item-2");
+		expect(light).toBeDefined();
+		light?.handlePointer({ kind: "hover", column: 0, row: 0 });
+		expect(previews).toEqual([["ember", "light"]]);
+		light?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(selections).toEqual([["ember", "light"]]);
 	});
 
 	it("opens Profiles as navigation without mutating a global setting", () => {

@@ -2,9 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { initTheme, Theme } from "@synthryn/sypi-coding-agent";
+import { Theme } from "@synthryn/sypi-coding-agent";
 import { describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "../../test/harness.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { auditTheme, describeFindings, type ThemeSpec } from "./audit.ts";
@@ -53,7 +52,6 @@ function specs(): ThemeSpec[] {
 /** ESC as data, so the SGR patterns below are built rather than written inline. */
 const ESC = "\u001b";
 const PALETTE_ESCAPE = new RegExp(`^${ESC}\\[38;5;\\d+m$`, "u");
-const ANY_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "sypi-theme-"));
@@ -519,73 +517,14 @@ describe("extension wiring", () => {
     expect(harness.notifications[0]?.level).toBe("info");
   });
 
-  it("bare /theme opens a centered board that previews live and restores on cancel", async () => {
-    initTheme(); // the select list reads the host theme while it paints
+  it("routes bare /theme to the canonical Settings Appearance surface", async () => {
     const harness = createHarness();
     await harness.load(theme);
     await harness.emit("session_start", { type: "session_start", reason: "startup" });
-    const started = harness.themeName;
-
-    const captured: Array<{ factory: unknown; options: unknown }> = [];
-    const board = {
-      ...(harness.ctx as unknown as Record<string, unknown>),
-      ui: {
-        ...(harness.ctx.ui as unknown as Record<string, unknown>),
-        custom: (factory: unknown, options: unknown): Promise<undefined> => {
-          captured.push({ factory, options });
-          return Promise.resolve(undefined);
-        },
-      },
-    } as unknown as ExtensionContext;
-
-    await harness.commands.get("theme")?.handler("", board);
-    const options = captured[0]?.options as {
-      overlay: boolean;
-      overlayOptions?: { anchor?: string };
-    };
-    expect(options.overlay).toBe(true);
-    expect(options.overlayOptions?.anchor).toBe("center");
-
-    const factory = captured[0]?.factory as (
-      tui: unknown,
-      themeArg: unknown,
-      keys: unknown,
-      done: (value: unknown) => void,
-    ) => { render: (width: number) => string[]; handleInput?: (data: string) => void };
-    const mounted = factory(undefined, harness.ctx.ui.theme, undefined, () => {});
-    const rendered = mounted.render(60).join("\n");
-    expect(rendered).toContain("synthryn");
-    expect(rendered).toContain("q/esc close");
-    // Dismissing restored the theme the board opened on: cancel has no effect.
-    expect(harness.themeName).toBe(started);
-  });
-
-  it("stays legible at twenty columns", async () => {
-    initTheme();
-    const harness = createHarness();
-    await harness.load(theme);
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
-    const captured: Array<{ factory: unknown }> = [];
-    const board = {
-      ...(harness.ctx as unknown as Record<string, unknown>),
-      ui: {
-        ...(harness.ctx.ui as unknown as Record<string, unknown>),
-        custom: (factory: unknown): Promise<undefined> => {
-          captured.push({ factory });
-          return Promise.resolve(undefined);
-        },
-      },
-    } as unknown as ExtensionContext;
-    await harness.commands.get("theme")?.handler("", board);
-    const factory = captured[0]?.factory as (
-      tui: unknown,
-      themeArg: unknown,
-      keys: unknown,
-      done: (value: unknown) => void,
-    ) => { render: (width: number) => string[] };
-    const lines = factory(undefined, harness.ctx.ui.theme, undefined, () => {}).render(20);
-    for (const line of lines) {
-      expect(line.replace(ANY_SGR, "").length).toBeLessThanOrEqual(20);
-    }
+    await harness.commands.get("theme")?.handler("", harness.ctx);
+    expect(harness.notifications.at(-1)).toMatchObject({
+      level: "info",
+      message: "theme: open /settings then choose Appearance",
+    });
   });
 });

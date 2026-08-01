@@ -14,7 +14,7 @@ import {
 	type TuiInputEvent,
 	type TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import { isAppearanceMode, type AppearanceMode } from "../../../core/appearance.ts";
+import type { AppearanceMode } from "../../../core/appearance.ts";
 import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
 import type { DefaultProjectTrust, WarningSettings } from "../../../core/settings-manager.ts";
 import {
@@ -22,6 +22,7 @@ import {
 	getSettingsListTheme,
 	getAvailableThemesWithPaths,
 	parseAutoThemeSetting,
+	resolveThemeAppearance,
 	themeIdentityName,
 	type TerminalTheme,
 	theme,
@@ -34,6 +35,7 @@ import {
 } from "./settings-models.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
+import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
 
 const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 	minPrimaryColumnWidth: 12,
@@ -96,6 +98,8 @@ export interface SettingsConfig {
 		readonly active?: { readonly provider: string; readonly id: string };
 		select(model: SettingsModelFact): Promise<void>;
 	};
+	/** Host-owned route content for persistent profile state. */
+	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
 }
 
 export interface SettingsCallbacks {
@@ -245,6 +249,7 @@ class ThemeSubmenu extends Container {
 
 	constructor(
 		currentThemeSetting: string,
+		appearance: AppearanceMode,
 		terminalTheme: TerminalTheme,
 		availableThemes: string[],
 		callbacks: SettingsCallbacks,
@@ -260,15 +265,22 @@ class ThemeSubmenu extends Container {
 		const pathsByName = new Map(getAvailableThemesWithPaths().map((themeInfo) => [themeInfo.name, themeInfo]));
 		this.gallery = new ThemeGalleryComponent({
 			currentTheme: themeIdentityName(currentTheme),
+			appearance,
 			availableThemes: availableThemes.map(
 				(name) => pathsByName.get(name) ?? { name, path: undefined },
 			),
-			onSelect: (value) => onDone(value),
+			onSelect: (value, selectedAppearance) => {
+				callbacks.onAppearanceChange(selectedAppearance);
+				onDone(value);
+			},
 			onCancel: () => {
 				callbacks.onThemePreview?.(currentThemeSetting);
 				onDone();
 			},
-			onPreview: (value) => callbacks.onThemePreview?.(value),
+			onPreview: (value, selectedAppearance) =>
+				callbacks.onThemePreview?.(
+					resolveThemeAppearance(value, selectedAppearance, terminalTheme, availableThemes) ?? value,
+				),
 		});
 		this.addChild(this.gallery);
 	}
@@ -283,6 +295,7 @@ class ThemeSubmenu extends Container {
  */
 export class SettingsSelectorComponent extends Container {
 	private settingsList: SettingsList;
+	private profiles: ProfileWorkspaceComponent | undefined;
 	readonly inputLayer: TuiInputLayer = {
 		pointerPolicy: "full",
 		handleInput: (event) => this.handleTuiInput(event),
@@ -446,19 +459,19 @@ export class SettingsSelectorComponent extends Container {
 					),
 			},
 			{
-				id: "appearance",
-				label: "Appearance",
-				description: "Follow system appearance or keep the whole interface dark or light",
-				currentValue: config.appearance,
-				values: ["system", "dark", "light"],
-			},
-			{
 				id: "theme",
-				label: "Theme",
-				description: "Visual identity; terminal color capability is automatic",
+				label: "Appearance",
+				description: "Theme identity and whole-interface system, dark, or light mode",
 				currentValue: currentThemeIdentity,
 				submenu: (currentValue, done) =>
-					new ThemeSubmenu(currentValue, config.terminalTheme, config.availableThemes, callbacks, done),
+					new ThemeSubmenu(
+						currentValue,
+						config.appearance,
+						config.terminalTheme,
+						config.availableThemes,
+						callbacks,
+						done,
+					),
 			},
 		];
 
@@ -580,7 +593,7 @@ export class SettingsSelectorComponent extends Container {
 			(id, newValue) => {
 				switch (id) {
 					case "profiles":
-						callbacks.onProfilesOpen();
+						this.showProfiles(config.profiles, callbacks);
 						break;
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");
@@ -627,9 +640,6 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "quiet-startup":
 						callbacks.onQuietStartupChange(newValue === "true");
-						break;
-					case "appearance":
-						if (isAppearanceMode(newValue)) callbacks.onAppearanceChange(newValue);
 						break;
 					case "install-telemetry":
 						callbacks.onEnableInstallTelemetryChange(newValue === "true");
@@ -682,10 +692,33 @@ export class SettingsSelectorComponent extends Container {
 	}
 
 	handleInput(data: string): void {
-		this.settingsList.handleInput(data);
+		(this.profiles ?? this.settingsList).handleInput(data);
 	}
 
 	private handleTuiInput(event: TuiInputEvent): void {
 		if (event.type === "key") this.handleInput(event.data);
+	}
+
+	private showProfiles(
+		profiles: Omit<ProfileWorkspaceOptions, "onClose"> | undefined,
+		callbacks: SettingsCallbacks,
+	): void {
+		if (profiles === undefined) {
+			callbacks.onProfilesOpen();
+			return;
+		}
+		this.profiles = new ProfileWorkspaceComponent({
+			...profiles,
+			onClose: () => this.hideProfiles(),
+		});
+		this.clear();
+		this.addChild(this.profiles);
+	}
+
+	private hideProfiles(): void {
+		this.profiles = undefined;
+		this.clear();
+		this.addChild(new DynamicBorder());
+		this.addChild(this.settingsList);
 	}
 }

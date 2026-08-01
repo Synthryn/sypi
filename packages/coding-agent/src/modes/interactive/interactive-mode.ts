@@ -2921,7 +2921,7 @@ export class InteractiveMode {
 			text = resolveBuiltinSlashCommandAlias(text);
 
 			// Handle commands
-			if (text === "/settings" || text === "/profile") {
+			if (text === "/settings" || text === "/profile" || text === "/theme") {
 				this.showSettingsSelector();
 				this.editor.setText("");
 				return;
@@ -4380,7 +4380,6 @@ export class InteractiveMode {
 	}
 
 	private showSettingsSelector(): void {
-		let destination: "profiles" | undefined;
 		const controller = mountFramedOverlay<void>(
 			{
 				custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
@@ -4457,12 +4456,17 @@ export class InteractiveMode {
 					clearOnShrink: this.settingsManager.getClearOnShrink(),
 					showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
 					warnings: this.settingsManager.getWarnings(),
+					profiles: {
+						agentDir: this.runtimeHost.services.agentDir,
+						activeProfile: () => this.session.getActiveProfileName(),
+						onUse: async () => {
+							await this.session.reload();
+						},
+						onNotice: (message, level) => this.showExtensionNotify(message, level),
+					},
 				},
 				{
-					onProfilesOpen: () => {
-						destination = "profiles";
-						done();
-					},
+					onProfilesOpen: () => {},
 					onAutoCompactChange: (enabled) => {
 						this.session.setAutoCompactionEnabled(enabled);
 						this.footer.setAutoCompactEnabled(enabled);
@@ -4619,11 +4623,7 @@ export class InteractiveMode {
 				viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
 			},
 		);
-		void controller.result
-			.then(async () => {
-				if (destination === "profiles") await this.session.prompt("/profile");
-			})
-			.catch((error: unknown) => {
+		void controller.result.catch((error: unknown) => {
 				this.showError(error instanceof Error ? error.message : String(error));
 			});
 	}

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { updateAtomicStateObject } from "./atomic-state.ts";
@@ -231,6 +231,47 @@ export function setActiveProfile(agentDir: string, name: string): void {
 	}));
 	lastActiveProfiles.set(agentDir, validName);
 	notifyProfileChanges(agentDir);
+}
+
+/** A profile name is a filename segment, never a path supplied to the loader. */
+export function isProfileName(value: string): boolean {
+	return /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/u.test(value) && !value.includes("..");
+}
+
+/** List valid profile documents without creating state. */
+export function listProfileNames(agentDir: string): string[] {
+	const directory = join(agentDir, "profiles");
+	try {
+		return readdirSync(directory)
+			.filter((entry) => entry.endsWith(".json"))
+			.map((entry) => entry.slice(0, -".json".length))
+			.filter(isProfileName)
+			.sort();
+	} catch {
+		return [];
+	}
+}
+
+/** Read a profile's stored body for the Settings workspace. */
+export function readProfileDocument(agentDir: string, name: string): Readonly<Record<string, unknown>> | undefined {
+	if (!isProfileName(name)) return undefined;
+	return readJsonObject(join(agentDir, "profiles", `${name}.json`));
+}
+
+/** Write one profile body atomically through the package state primitive. */
+export function writeProfileDocument(agentDir: string, name: string, body: Readonly<Record<string, unknown>>): void {
+	if (!isProfileName(name)) throw new Error(`invalid profile name ${JSON.stringify(name)}`);
+	updateAtomicStateObject(join(agentDir, "profiles", `${name}.json`), () => ({ ...body }));
+}
+
+/** Retire a profile through a timestamped sibling backup, never an unlink. */
+export function retireProfileDocument(agentDir: string, name: string, stamp: string): string {
+	if (!isProfileName(name)) throw new Error(`invalid profile name ${JSON.stringify(name)}`);
+	const source = join(agentDir, "profiles", `${name}.json`);
+	if (!existsSync(source)) throw new Error(`profile ${JSON.stringify(name)} does not exist at ${source}`);
+	const backup = `${source}.bak-${stamp}`;
+	renameSync(source, backup);
+	return backup;
 }
 
 function profileBody(
