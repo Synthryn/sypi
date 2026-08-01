@@ -19,14 +19,12 @@
  * tool, one command.
  *
  * Storage: pins are one config surface — `profile.openrouter.pins` in
- * the active profile. The read is profile-first via `readExtConfig`; the legacy
- * side file is a one-time migration
- * source and the fallback store when the profile can't be written. There is no
+ * the active profile. The read is profile-only via `readExtConfig`. There is no
  * env override for pins (a model→provider map has no natural single-var form);
  * the only env-sourced value is `OPENROUTER_API_KEY`, a secret read from the
  * environment and NEVER from the profile.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
@@ -37,7 +35,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { decodeKittyPrintable, getKeybindings, SelectList } from "@synthryn/sypi-tui";
-import { Type, type Static } from "typebox";
+import { Type } from "typebox";
 import { Check } from "typebox/value";
 import {
   activeProfile,
@@ -46,16 +44,13 @@ import {
   readProfile,
   writeProfile,
 } from "../../core/profile.ts";
-import { agentDir, stateDir } from "../../core/paths.ts";
+import { stateDir } from "../../core/paths.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 
 // ── pins store (model id → OpenRouter provider slug) ────────────────────────
 //
-// The active profile's `openrouter.pins` block is the source of truth.
-// It is read profile-first via `readExtConfig`; the legacy `routing.json` side
-// file (below) is the migration source and the fallback store used only when the
-// profile can't be written. Once the profile owns a `pins` key it wins even when
-// empty, so clearing the last pin can never be undone by a stale side file.
+// The active profile's `openrouter.pins` block is the only source of truth.
+// A present key wins even when empty, so clearing the last pin stays cleared.
 
 export interface OpenRouterConfig {
   /** model id → OpenRouter provider slug. */
@@ -86,8 +81,7 @@ function blockHasPins(block: unknown): boolean {
 }
 
 /**
- * Until the profile owns a `pins` block, the legacy side file is the
- * fallback source. A malformed value warns once via `onBadKey`.
+ * A malformed value warns once via `onBadKey`; an absent block has no pins.
  */
 export function loadPins(cwd: string | undefined, onBadKey?: BadKeyWarner): Record<string, string> {
   const block = openrouterBlock(cwd);
@@ -102,23 +96,20 @@ export function loadPins(cwd: string | undefined, onBadKey?: BadKeyWarner): Reco
       },
     ).pins;
   }
-  return loadRoutingFromFile();
+  return {};
 }
 
 /**
- * The active profile owns pins going forward; when it's missing or
- * malformed we fall back to the legacy side file so a pin is never dropped.
+ * Persist pins in the active profile, creating that profile when first needed.
  */
 export function writePins(cwd: string | undefined, pins: Record<string, string>): void {
   const profile = readProfile(activeProfile(cwd));
-  if (profile !== undefined) {
-    const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
-      .openrouter;
-    const next = { ...profile, openrouter: { ...existing, pins } };
-    writeProfile(next);
-    return;
-  }
-  saveRoutingFile(pins);
+  const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
+    ?.openrouter;
+  writeProfile({
+    ...(profile ?? { name: activeProfile(cwd) }),
+    openrouter: { ...existing, pins },
+  });
 }
 
 /** Set (or, with a blank slug, clear) the pin for one model id, then persist. */
@@ -135,54 +126,6 @@ export function setPin(
     pins[modelId] = providerSlug;
   }
   writePins(cwd, pins);
-}
-
-// ── legacy side file (migration source + fallback store) ────────────────────
-
-const RoutingFileSchema = Type.Object({
-  routing: Type.Record(Type.String(), Type.String()),
-});
-export type RoutingFile = Static<typeof RoutingFileSchema>;
-
-/** Side-file path under product state. */
-export function routingPath(): string {
-  return join(stateDir("openrouter"), "routing.json");
-}
-
-/** Read the side file's pins (model id → provider slug); missing/malformed → `{}`. */
-export function loadRoutingFromFile(): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(routingPath(), "utf8"));
-    if (Check(RoutingFileSchema, parsed)) return parsed.routing;
-  } catch {
-    // missing or malformed file → no pins
-  }
-  return {};
-}
-
-/** Overwrite the side file (the fallback store when the profile can't be written). */
-export function saveRoutingFile(routing: Record<string, string>): void {
-  writeFileSync(routingPath(), `${JSON.stringify({ routing }, null, 2)}\n`);
-}
-
-/**
- * Best-effort, run on load. The file is never deleted: once the profile owns
- * pins it simply wins, leaving the file as an inert backup.
- */
-export function migratePinsToProfile(cwd?: string): void {
-  try {
-    const profile = readProfile(activeProfile(cwd));
-    if (profile === undefined) return; // not clean → keep the side file as fallback
-    const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
-      .openrouter;
-    if (blockHasPins(existing)) return;
-    const filePins = loadRoutingFromFile();
-    if (Object.keys(filePins).length === 0) return;
-    const next = { ...profile, openrouter: { ...existing, pins: filePins } };
-    writeProfile(next);
-  } catch {
-    // best-effort: a failed migration must never break load
-  }
 }
 
 // ── payload injection ───────────────────────────────────────────────────────
@@ -258,28 +201,6 @@ async function fetchProviders(): Promise<string[]> {
     return loadCachedProviders();
   } catch {
     return loadCachedProviders();
-  }
-}
-
-// ── legacy state migration ──────────────────────────────────────────
-
-/**
- * Strictly best-effort: a missing legacy file, an already-populated scope,
- * or any IO error is a silent no-op, so load never crashes.
- */
-export function migrateLegacyState(): void {
-  const moves: ReadonlyArray<readonly [string, string]> = [
-    [join(agentDir(), "openrouter.json"), routingPath()],
-    [join(agentDir(), "openrouter-providers.json"), providersCachePath()],
-  ];
-  for (const [legacy, current] of moves) {
-    if (!existsSync(legacy) || existsSync(current)) continue;
-    try {
-      writeFileSync(current, readFileSync(legacy, "utf8"));
-      rmSync(legacy);
-    } catch {
-      // best-effort: a failed or partial migration must never break load
-    }
   }
 }
 
@@ -480,9 +401,6 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  migrateLegacyState(); // relocate pre-scope state into ~/.sypi/openrouter/
-  migratePinsToProfile(); // fold the side file into the active profile's openrouter.pins
-
   pi.on("before_provider_request", (event, ctx) => {
     const pins = loadPins(ctx.cwd, (message) => {
       ctx.ui.notify(message, "warning");

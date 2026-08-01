@@ -14,7 +14,7 @@ only after that package is installed and first needs state.
   subagents.json                  # per-agent model/effort overrides (roster edits)
   memory/                         # sqlite-vec store, per-project namespace + global bucket
   atlassian/                      # tokens.json
-  openrouter.json                 # per-model provider pins
+  openrouter/providers.json       # optional cached provider list
   skills/                         # user-root SKILL.md files
   scratch/<session>/              # per-session throwaway dir
   checkpoints/<slug>/             # shadow-repo snapshots

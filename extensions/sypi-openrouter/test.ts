@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -15,13 +15,8 @@ import extension, {
   applyRouting,
   FilterableList,
   loadPins,
-  loadRoutingFromFile,
-  migrateLegacyState,
-  migratePinsToProfile,
   openrouterModels,
   parseProviders,
-  routingPath,
-  saveRoutingFile,
   setPin,
 } from "./index.ts";
 
@@ -110,11 +105,10 @@ describe("pins store (profile-first)", () => {
     expect(profile?.model).toBe("anthropic/claude"); // sibling setting untouched
   });
 
-  it("a present-but-empty profile block wins over a stale side file (no resurrection)", () => {
+  it("keeps a present-but-empty profile block empty", () => {
     writeProfileFile("personal", { openrouter: { pins: { "deepseek/v3": "deepinfra" } } });
-    saveRoutingFile({ "old/model": "stale" }); // an inert leftover side file
     setPin(home, "deepseek/v3", undefined); // clear the last pin
-    expect(loadPins(home)).toEqual({}); // empty block is authoritative; file NOT read
+    expect(loadPins(home)).toEqual({});
     expect(pinsOf(readProfile("personal"))).toEqual({}); // pins key present, empty
   });
 
@@ -130,51 +124,11 @@ describe("pins store (profile-first)", () => {
     expect(warned[0]).toContain("openrouter.pins");
   });
 
-  it("falls back to the side file when there is no clean profile", () => {
-    // no profile file exists → file mode for both read and write
+  it("creates the active profile on first write", () => {
     setPin(home, "deepseek/v3", "deepinfra");
-    expect(loadRoutingFromFile()).toEqual({ "deepseek/v3": "deepinfra" });
     expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
     setPin(home, "deepseek/v3", undefined);
     expect(loadPins(home)).toEqual({});
-  });
-});
-
-describe("side-file → profile migration", () => {
-  it("folds a side file into a clean profile's openrouter.pins on load", () => {
-    writeProfileFile("personal", { model: "anthropic/x" }); // clean, no openrouter block yet
-    saveRoutingFile({ "deepseek/v3": "deepinfra" });
-
-    migratePinsToProfile(home);
-
-    expect(pinsOf(readProfile("personal"))).toEqual({ "deepseek/v3": "deepinfra" });
-    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
-    expect(existsSync(routingPath())).toBe(true); // file kept as an inert backup, not deleted
-  });
-
-  it("never overwrites a profile that already owns a pins block", () => {
-    writeProfileFile("personal", { openrouter: { pins: { "a/b": "keep" } } });
-    saveRoutingFile({ "deepseek/v3": "deepinfra" });
-
-    migratePinsToProfile(home);
-
-    expect(pinsOf(readProfile("personal"))).toEqual({ "a/b": "keep" });
-  });
-
-  it("keeps the side file as the fallback when there is no clean profile", () => {
-    // no profile file → migration is a no-op, the file stays the source
-    saveRoutingFile({ "deepseek/v3": "deepinfra" });
-
-    migratePinsToProfile(home);
-
-    expect(readProfile("personal")).toBeUndefined();
-    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
-  });
-
-  it("is a no-op when the side file holds no pins", () => {
-    writeProfileFile("personal", {});
-    expect(() => migratePinsToProfile(home)).not.toThrow();
-    expect(pinsOf(readProfile("personal"))).toBeUndefined(); // no openrouter block written
   });
 });
 
@@ -190,38 +144,22 @@ describe("secret handling", () => {
   });
 });
 
-describe("legacy state scope + migration", () => {
-  it("keeps routing state under the product state root", () => {
-    expect(routingPath()).toBe(join(home, "openrouter", "routing.json"));
-  });
+describe("retired state is ignored", () => {
+  it("does not read or change retired pin files", () => {
+    const rootFile = join(home, "openrouter.json");
+    const sideFile = join(home, "openrouter", "routing.json");
+    const rootBytes = `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`;
+    const sideBytes = `${JSON.stringify({ routing: { "deepseek/v4": "deepseek" } })}\n`;
+    writeFileSync(rootFile, rootBytes);
+    mkdirSync(join(home, "openrouter"));
+    writeFileSync(sideFile, sideBytes);
 
-  it("migrates an unscoped routing file into product state on load", () => {
-    // An earlier product state layout wrote this file at its root.
-    const legacy = join(home, "openrouter.json");
-    writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
+    expect(loadPins(home)).toEqual({});
+    setPin(home, "deepseek/v5", "together");
 
-    migrateLegacyState();
-
-    expect(loadRoutingFromFile()).toEqual({ "deepseek/v3": "deepinfra" });
-    expect(existsSync(routingPath())).toBe(true);
-    expect(existsSync(legacy)).toBe(false); // removed after a successful move
-  });
-
-  it("never overwrites existing scoped state during migration", () => {
-    saveRoutingFile({ "deepseek/v4": "deepseek" }); // scoped side file already present
-    const legacy = join(home, "openrouter.json");
-    writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
-
-    migrateLegacyState();
-
-    // The scoped file wins; the legacy file is left untouched.
-    expect(loadRoutingFromFile()).toEqual({ "deepseek/v4": "deepseek" });
-    expect(existsSync(legacy)).toBe(true);
-  });
-
-  it("is a no-op when there is nothing to migrate", () => {
-    expect(() => migrateLegacyState()).not.toThrow();
-    expect(loadRoutingFromFile()).toEqual({});
+    expect(loadPins(home)).toEqual({ "deepseek/v5": "together" });
+    expect(readFileSync(rootFile, "utf8")).toBe(rootBytes);
+    expect(readFileSync(sideFile, "utf8")).toBe(sideBytes);
   });
 });
 
