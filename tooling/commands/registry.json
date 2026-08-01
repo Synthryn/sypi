@@ -820,7 +820,7 @@
       "name": "tracker",
       "domain": "tracker",
       "optional": true,
-      "surface": "extensions/sypi-tracker",
+      "surface": "packages/extensions/sypi-tracker",
       "why": "One tool over the profile-selected issue-tracker backend; the vendor is a roster row, never a second schema."
     },
     {

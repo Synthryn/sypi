@@ -268,11 +268,20 @@
     },
     {
       "name": "tracker",
-      "extension": "sypi-tracker",
-      "summary": "issue tracker behind one tool, backend picked by profile",
+      "extension": "@synthryn/sypi-tracker",
+      "summary": "GitHub issue tracker behind one profile-scoped tool",
       "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-tracker" },
-      "requirements": []
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-tracker@0.2.0",
+        "integrity": "sha512-9wTyoxo1Rb9kqdOP6q9Rh2TuUnEoyIDjIynn2wAGm/wSOEj63EUxRno98JtIdNexakfC+ckuqjiNI+b/9L2dog=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "GitHub CLI (gh) on PATH" },
+        { "kind": "external-account", "name": "GitHub account authenticated with gh auth login" }
+      ],
+      "official": true
     },
     {
       "name": "view",
