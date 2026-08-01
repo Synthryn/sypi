@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getAgentDir } from "../src/config.ts";
 import {
 	analyzeWriteIntent,
+	CONTEXT_RED_PCT,
+	CONTEXT_WARN_PCT,
+	contextFillLevel,
+	contextFillPercent,
 	EXTENSION_API_VERSION,
 	extensionStateDir,
 	getSelectListTheme,
@@ -16,6 +20,7 @@ import {
 	projectStateKey,
 	satisfiesExtensionApi,
 	type CheapQueryHost,
+	type ContextUsageLike,
 	type ExtensionAPI,
 	type ExtensionContext,
 	type OverlayFactory,
@@ -45,6 +50,12 @@ const sdkCacheReceipt: ProviderCacheStateReceipt = {
 	cacheRead: 100,
 	cacheWrite: 0,
 	uncachedInput: 1,
+};
+
+const sdkContextUsage: ContextUsageLike = {
+	tokens: 70,
+	contextWindow: 100,
+	percent: null,
 };
 
 const readSdkUsage: UsageSnapshotReader = async (options) => ({
@@ -199,6 +210,13 @@ describe("extension api sdk", () => {
 			text: "classify",
 			receipt: sdkCacheReceipt,
 		});
+	});
+
+	it("exports the complete context-fill contract", () => {
+		expect(CONTEXT_WARN_PCT).toBe(70);
+		expect(CONTEXT_RED_PCT).toBe(90);
+		expect(contextFillPercent(sdkContextUsage)).toBe(70);
+		expect(contextFillLevel(CONTEXT_WARN_PCT)).toBe("warn");
 	});
 
 	it("provides a lazy, project-scoped state directory for optional extensions", () => {

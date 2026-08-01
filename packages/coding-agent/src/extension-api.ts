@@ -11,7 +11,14 @@ export {
 	type ActivityPhrase,
 	toolActivity,
 } from "./core/tui/activity.ts";
-export { contextFillLevel, contextFillPercent } from "./core/context-fill.ts";
+export {
+	CONTEXT_RED_PCT,
+	CONTEXT_WARN_PCT,
+	contextFillLevel,
+	contextFillPercent,
+	type ContextFillLevel,
+	type ContextUsageLike,
+} from "./core/context-fill.ts";
 export { FRAME_HORIZONTAL, rule } from "./core/tui/frame.ts";
 export { fillMeter, type FillMeterOptions } from "./core/tui/meter.ts";
 export {

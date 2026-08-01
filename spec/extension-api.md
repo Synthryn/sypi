@@ -98,6 +98,11 @@ adapter that must compose product-owned collections. It creates and repairs
 only that root with owner-only permissions. It does not accept a caller path,
 inspect legacy state, or grant access to unrelated profile documents.
 
+The SDK exports the complete context-fill contract: `CONTEXT_WARN_PCT`,
+`CONTEXT_RED_PCT`, `contextFillLevel`, `contextFillPercent`, and their input
+and result types. This lets status surfaces classify host context usage without
+copying threshold policy.
+
 The stable SDK also exports the host's atomic object-state functions and shared
 status-surface services. Status extensions use the host activity lifecycle,
 theme binding, width clamping, meters, segment bars, framed-board lifecycle,

@@ -6,4 +6,4 @@ export {
   contextFillPercent,
   type ContextFillLevel,
   type ContextUsageLike,
-} from "../packages/coding-agent/src/core/context-fill.ts";
+} from "@synthryn/sypi-coding-agent/extension-api";
