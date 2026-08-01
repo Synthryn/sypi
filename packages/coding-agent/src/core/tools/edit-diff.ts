@@ -71,6 +71,12 @@ interface MatchedEdit {
 
 type TextReplacement = Pick<MatchedEdit, "matchIndex" | "matchLength" | "newText">;
 
+function requiredAt<T>(items: readonly T[], index: number): T {
+	const value = items[index];
+	if (value === undefined) throw new Error("Internal diff state is incomplete.");
+	return value;
+}
+
 function getLineSpans(content: string): LineSpan[] {
 	let offset = 0;
 	return splitLinesWithEndings(content).map((line) => {
@@ -86,7 +92,7 @@ function getReplacementLineRange(lines: LineSpan[], replacement: TextReplacement
 
 	let startLine = -1;
 	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i];
+		const line = requiredAt(lines, i);
 		if (replacementStart >= line.start && replacementStart < line.end) {
 			startLine = i;
 			break;
@@ -110,7 +116,7 @@ function getReplacementLineRange(lines: LineSpan[], replacement: TextReplacement
 function applyReplacements(content: string, replacements: TextReplacement[], offset = 0): string {
 	let result = content;
 	for (let i = replacements.length - 1; i >= 0; i--) {
-		const replacement = replacements[i];
+		const replacement = requiredAt(replacements, i);
 		const matchIndex = replacement.matchIndex - offset;
 		result =
 			result.substring(0, matchIndex) + replacement.newText + result.substring(matchIndex + replacement.matchLength);
@@ -157,8 +163,8 @@ export function applyReplacementsPreservingUnchangedLines(
 	for (const group of groups) {
 		result += originalLines.slice(originalLineIndex, group.startLine).join("");
 
-		const groupStartOffset = baseLines[group.startLine].start;
-		const groupEndOffset = baseLines[group.endLine - 1].end;
+		const groupStartOffset = requiredAt(baseLines, group.startLine).start;
+		const groupEndOffset = requiredAt(baseLines, group.endLine - 1).end;
 		result += applyReplacements(
 			baseContent.slice(groupStartOffset, groupEndOffset),
 			group.replacements,
@@ -312,7 +318,7 @@ export function applyEditsToNormalizedContent(
 	}));
 
 	for (let i = 0; i < normalizedEdits.length; i++) {
-		if (normalizedEdits[i].oldText.length === 0) {
+		if (requiredAt(normalizedEdits, i).oldText.length === 0) {
 			throw getEmptyOldTextError(path, i, normalizedEdits.length);
 		}
 	}
@@ -323,7 +329,7 @@ export function applyEditsToNormalizedContent(
 
 	const matchedEdits: MatchedEdit[] = [];
 	for (let i = 0; i < normalizedEdits.length; i++) {
-		const edit = normalizedEdits[i];
+		const edit = requiredAt(normalizedEdits, i);
 		const matchResult = fuzzyFindText(replacementBaseContent, edit.oldText);
 		if (!matchResult.found) {
 			throw getNotFoundError(path, i, normalizedEdits.length);
@@ -344,8 +350,8 @@ export function applyEditsToNormalizedContent(
 
 	matchedEdits.sort((a, b) => a.matchIndex - b.matchIndex);
 	for (let i = 1; i < matchedEdits.length; i++) {
-		const previous = matchedEdits[i - 1];
-		const current = matchedEdits[i];
+		const previous = requiredAt(matchedEdits, i - 1);
+		const current = requiredAt(matchedEdits, i);
 		if (previous.matchIndex + previous.matchLength > current.matchIndex) {
 			throw new Error(
 				`edits[${previous.editIndex}] and edits[${current.editIndex}] overlap in ${path}. Merge them into one edit or target disjoint regions.`,
@@ -396,9 +402,9 @@ export function generateDiffString(
 	let firstChangedLine: number | undefined;
 
 	for (let i = 0; i < parts.length; i++) {
-		const part = parts[i];
+		const part = requiredAt(parts, i);
 		const raw = part.value.split("\n");
-		if (raw[raw.length - 1] === "") {
+		if (requiredAt(raw, raw.length - 1) === "") {
 			raw.pop();
 		}
 
@@ -424,7 +430,8 @@ export function generateDiffString(
 			lastWasChange = true;
 		} else {
 			// Context lines - only show a few before/after changes
-			const nextPartIsChange = i < parts.length - 1 && (parts[i + 1].added || parts[i + 1].removed);
+			const nextPart = i < parts.length - 1 ? requiredAt(parts, i + 1) : undefined;
+			const nextPartIsChange = nextPart?.added === true || nextPart?.removed === true;
 			const hasLeadingChange = lastWasChange;
 			const hasTrailingChange = nextPartIsChange;
 
