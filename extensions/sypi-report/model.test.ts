@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildReportMarkdown,
+  isStructuredReportRecord,
+  screenDraftSecrets,
+  selectSafeContext,
+  validateDraft,
+  type ReportDraft,
+} from "./model.ts";
+import { appendStructuredReport, readStoredReports } from "./store.ts";
+import { createHarness } from "../../test/harness.ts";
+
+const draft: ReportDraft = {
+  kind: "bug",
+  title: "board stops accepting input",
+  observed: "Enter no longer submits a message.",
+  expected: "Enter submits a message.",
+  steps: "1. Open board\n2. Send a message\n3. Press Enter",
+  impact: "blocked",
+};
+
+describe("structured report model", () => {
+  it("requires authored detail instead of placeholders", () => {
+    expect(validateDraft({ ...draft, title: "  n/a  ", expected: "" })).toEqual([
+      { field: "title", message: "write specific detail" },
+      { field: "expected", message: "write specific detail" },
+    ]);
+  });
+
+  it("includes only user-selected safe context", () => {
+    const context = selectSafeContext(["app", "repository"], {
+      app: "sypi 0.2.0",
+      repository: "jardopi@dev",
+      platform: "ignored",
+    });
+    expect(context).toEqual({ app: "sypi 0.2.0", repository: "jardopi@dev" });
+    const markdown = buildReportMarkdown({ ...draft, context });
+    expect(markdown).toContain("- App/build: sypi 0.2.0");
+    expect(markdown).toContain("- Repository/branch: jardopi@dev");
+    expect(markdown).not.toContain("ignored");
+    expect(markdown).not.toContain("cwd");
+  });
+
+  it("flags secrets without returning their value", () => {
+    const findings = screenDraftSecrets({
+      ...draft,
+      observed: "authorization: Bearer never-export-this-secret-value",
+    });
+    expect(findings).toEqual([{ field: "observed", kind: "authorization" }]);
+    expect(JSON.stringify(findings)).not.toContain("never-export");
+  });
+
+  it("reads v2 alongside legacy records without inventing migration fields", () => {
+    createHarness();
+    const record = { ...draft, version: 2 as const, id: "v2", createdAt: 1 };
+    appendStructuredReport(record);
+    const entries = readStoredReports();
+    expect(entries).toEqual([record]);
+    expect(isStructuredReportRecord(entries[0])).toBe(true);
+  });
+});

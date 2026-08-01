@@ -9,6 +9,7 @@
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../../core/paths.ts";
+import { isStructuredReportRecord, type StructuredReportRecord } from "./model.ts";
 
 export interface ReportRecord {
   id: string;
@@ -21,6 +22,9 @@ export interface ReportRecord {
   /** Set when the report was flushed by a copy-all; absent = still open. */
   archivedAt?: number;
 }
+
+/** Legacy quick notes and v2 issue drafts can coexist in one append-only log. */
+export type StoredReportRecord = ReportRecord | StructuredReportRecord;
 
 export function reportsPath(): string {
   return join(stateDir("reports"), "reports.jsonl");
@@ -38,14 +42,22 @@ function isReportRecord(value: unknown): value is ReportRecord {
 }
 
 export function readReports(): ReportRecord[] {
+  return readStoredReports().filter(isLegacyReportRecord);
+}
+
+/**
+ * Read every recognized entry. Legacy quick notes remain intact; callers never
+ * synthesize structured values from their free text.
+ */
+export function readStoredReports(): StoredReportRecord[] {
   const path = reportsPath();
   if (!existsSync(path)) return [];
-  const records: ReportRecord[] = [];
+  const records: StoredReportRecord[] = [];
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (line.trim() === "") continue;
     try {
       const parsed: unknown = JSON.parse(line);
-      if (isReportRecord(parsed)) records.push(parsed);
+      if (isLegacyReportRecord(parsed) || isStructuredReportRecord(parsed)) records.push(parsed);
     } catch {
       // A corrupt line loses one report, never the board.
     }
@@ -53,7 +65,15 @@ export function readReports(): ReportRecord[] {
   return records;
 }
 
+function isLegacyReportRecord(value: unknown): value is ReportRecord {
+  return isReportRecord(value);
+}
+
 export function appendReport(record: ReportRecord): void {
+  appendFileSync(reportsPath(), `${JSON.stringify(record)}\n`, "utf8");
+}
+
+export function appendStructuredReport(record: StructuredReportRecord): void {
   appendFileSync(reportsPath(), `${JSON.stringify(record)}\n`, "utf8");
 }
 
