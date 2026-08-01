@@ -42,6 +42,25 @@ export {
 } from "./core/atomic-state.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	GLYPH_RENDERING_MODES,
+	SETUP_APPEARANCE_PRESENTATION_MATRIX,
+	SetupAppearanceController,
+	SetupAppearanceStore,
+	glyphPreview,
+	renderSetupAppearance,
+	resolveGlyphRendering,
+	setupAppearanceActionForInput,
+	type SetupAppearanceAction,
+	type GlyphRenderingMode,
+	type SetupAppearanceColorDepth,
+	type SetupAppearanceInput,
+	type SetupAppearanceMotion,
+	type SetupAppearancePreference,
+	type SetupAppearancePresentation,
+	type SetupGlyphCapabilities,
+	type SetupGlyphPreview,
+} from "./core/setup-appearance.ts";
+export {
 	SETUP_CONNECTION_PRESENTATION_MATRIX,
 	SetupConnectionController,
 	renderSetupConnection,
