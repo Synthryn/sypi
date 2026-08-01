@@ -139,19 +139,6 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "a project write authority's denial is a consent boundary, so retrying the operation must not turn that decision into an advisory warning",
   },
 
-  // --- sypi-ast-edit: project trust before mutation -----------------------
-  {
-    id: "ast-edit.project-write-authorization",
-    domain: "sypi-ast-edit",
-    source: "extensions/sypi-ast-edit/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "project trust is a user consent boundary, so retrying must not soften the refusal into advisory behavior",
-    remedy: ["trust it, then retry"],
-  },
-
   // --- sypi-permissions: the approval policy source ------------------------
   // Every refusal here is security. The posture depends on it: an approval
   // decision that could be re-litigated by retrying, or that went advisory
@@ -274,30 +261,6 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     ],
   },
 
-  // --- sypi-loopguard: repetition and spend --------------------------------
-  {
-    id: "loopguard.repeat-cycle",
-    domain: "sypi-loopguard",
-    source: "extensions/sypi-loopguard/index.ts",
-    seam: "tool_call",
-    shape: "block",
-    gateClass: "correctness",
-    rationale:
-      "the call is not dangerous, it is pointless, and the remedy is to change approach rather than to be told the same thing from a memo",
-    remedy: ["Do NOT retry the same call: reuse the earlier result, or "],
-  },
-  {
-    id: "loopguard.budget-cap",
-    domain: "sypi-loopguard",
-    source: "extensions/sypi-loopguard/index.ts",
-    seam: "tool_call",
-    shape: "block",
-    gateClass: "correctness",
-    rationale:
-      "policy would let an insistent caller spend past the cap, which is the one thing a cap must not permit; the remedy is the user raising it",
-    remedy: ["they can raise or clear it in the profile."],
-  },
-
   // --- sypi-plan: mutation while a plan awaits review ----------------------
   {
     id: "plan.draft-mutation",
@@ -311,18 +274,6 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     remedy: ["is blocked while the plan is a draft.", "read-only commands are fine."],
   },
 
-  // --- sypi-slashguard / sypi-skills: refusals at the input seam -----------
-  {
-    id: "slashguard.unknown-command",
-    domain: "sypi-slashguard",
-    source: "extensions/sypi-slashguard/index.ts",
-    seam: "input",
-    shape: "handled",
-    gateClass: "correctness",
-    rationale:
-      "a typo has a specific remedy - the nearest real command - and nothing to re-litigate",
-    remedy: ["did you mean /", "check the name, or drop the leading / to send it as a message"],
-  },
   {
     id: "skills.unavailable-invocation",
     domain: "sypi-skills",

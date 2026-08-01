@@ -20,7 +20,6 @@
       "sypi-ext/index.ts",
       "sypi-google-oauth/index.ts",
       "sypi-kimi-oauth/index.ts",
-      "sypi-loopguard/index.ts",
       "sypi-minimax-oauth/index.ts",
       "sypi-netpeek/index.ts",
       "sypi-onboarding/index.ts",

@@ -38,10 +38,6 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "packages/coding-agent/test/project-write-authority.test.ts",
     title: "fails closed when explicit authority rejects a target",
   },
-  "ast-edit.project-write-authorization": {
-    test: "extensions/sypi-ast-edit/test.ts",
-    title: "op:apply refuses an untrusted project before spawning ast-grep",
-  },
   "permissions.ruleset-deny": {
     test: "extensions/sypi-permissions/test.ts",
     title: "allows allow-rules and blocks deny-rules",
@@ -86,21 +82,9 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "extensions/sypi-scope/test.ts",
     title: "gates an oversized multi-file batch with a summary, then allows the repeat",
   },
-  "loopguard.repeat-cycle": {
-    test: "extensions/sypi-loopguard/test.ts",
-    title: "blocks a near-duplicate cycle with a reason and lets the first tries through",
-  },
-  "loopguard.budget-cap": {
-    test: "extensions/sypi-loopguard/test.ts",
-    title: "trips the budget breaker at the cap and passes under it",
-  },
   "plan.draft-mutation": {
     test: "extensions/sypi-plan/test.ts",
     title: "blocks file-mutating tools while a draft awaits approval",
-  },
-  "slashguard.unknown-command": {
-    test: "packages/extensions/sypi-slashguard/test.ts",
-    title: "blocks an unknown slash command and notifies with a suggestion",
   },
   "skills.unavailable-invocation": {
     test: "extensions/sypi-skills/test.ts",
