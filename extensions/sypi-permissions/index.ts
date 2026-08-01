@@ -741,6 +741,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   };
 
   const decide = async (request: AuthorityRequest): Promise<AuthorityVerdict> => {
+    // Extension factories register before AgentSession binds its core service.
+    // Once bound, the mandatory core owner has completed this decision; this
+    // compatibility decider must not prompt or record policy a second time.
+    if (corePermissionPolicy()) return ALLOW;
     const query = queryFromToolCall(request.tool, request.args);
 
     // Secret files are redact's domain — never rejected here.
