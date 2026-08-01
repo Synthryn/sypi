@@ -46,6 +46,7 @@ export class ProfileWorkspaceComponent implements Component {
 	private scene: ProfileScene = "picker";
 	private selected: string | undefined;
 	private nameInput = "";
+	private usePending = false;
 	private list: SelectList;
 
 	constructor(options: ProfileWorkspaceOptions) {
@@ -174,13 +175,7 @@ export class ProfileWorkspaceComponent implements Component {
 	private openEditorItem(value: string, name: string | undefined): void {
 		if (name === undefined) return;
 		if (value === "use") {
-			try {
-				setActiveProfile(this.options.agentDir, name);
-				this.options.onNotice(`profile: ${name}`, "info");
-				void this.options.onUse(name);
-			} catch (error: unknown) {
-				this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
-			}
+			void this.useProfile(name);
 			return;
 		}
 		if (value === "duplicate") {
@@ -229,6 +224,11 @@ export class ProfileWorkspaceComponent implements Component {
 	private deleteSelected(): void {
 		const name = this.selected;
 		if (name === undefined) return;
+		if (name === this.options.activeProfile()) {
+			this.options.onNotice("profile: switch to a different profile before deleting this one", "warning");
+			this.showEditor();
+			return;
+		}
 		const names = listProfileNames(this.options.agentDir);
 		if (names.length <= 1) {
 			this.options.onNotice("profile: cannot delete the last profile", "warning");
@@ -253,6 +253,28 @@ export class ProfileWorkspaceComponent implements Component {
 	private showEditor(): void {
 		this.scene = "editor";
 		this.list = this.makeEditor();
+	}
+
+	private async useProfile(name: string): Promise<void> {
+		if (this.usePending) return;
+		this.usePending = true;
+		try {
+			setActiveProfile(this.options.agentDir, name);
+			await this.options.onUse(name);
+			const effective = this.options.activeProfile();
+			if (effective === name) {
+				this.options.onNotice(`profile: ${name}`, "info");
+			} else {
+				this.options.onNotice(
+					`profile: ${name} saved; effective profile remains ${effective} due to project profile pin`,
+					"warning",
+				);
+			}
+		} catch (error: unknown) {
+			this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
+		} finally {
+			this.usePending = false;
+		}
 	}
 }
 

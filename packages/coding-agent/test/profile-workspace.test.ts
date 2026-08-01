@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
@@ -26,6 +27,14 @@ function workspace(onUse = vi.fn<(name: string) => void>()): ProfileWorkspaceCom
 		onClose: () => {},
 		now: () => new Date("2026-08-01T00:00:00.000Z"),
 	});
+}
+
+function renderContext(regions: RenderedRegion[]): RenderContext {
+	const current: RenderContext = {
+		publish: (region) => regions.push(region),
+		offset: () => current,
+	};
+	return current;
 }
 
 describe("ProfileWorkspaceComponent", () => {
@@ -55,11 +64,72 @@ describe("ProfileWorkspaceComponent", () => {
 		expect(readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("work-2.json.bak-"))).toBe(true);
 	});
 
-	it("uses the same selected profile action for keyboard confirmation", () => {
+	it("uses the same selected profile action for keyboard confirmation", async () => {
 		const onUse = vi.fn<(name: string) => void>();
 		const component = workspace(onUse);
 		component.handleInput("\r");
 		component.handleInput("\r");
+		await Promise.resolve();
 		expect(onUse).toHaveBeenCalledWith("personal");
+	});
+
+	it("uses selected profile through pointer activation as keyboard does", async () => {
+		const onUse = vi.fn<(name: string) => void>();
+		const component = workspace(onUse);
+		const pickerRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(pickerRegions));
+		const profile = pickerRegions.find((region) => region.id === "select-item-0");
+		expect(profile).toBeDefined();
+		profile?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+		const editorRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(editorRegions));
+		const use = editorRegions.find((region) => region.id === "select-item-0");
+		expect(use).toBeDefined();
+		use?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		await Promise.resolve();
+		expect(onUse).toHaveBeenCalledWith("personal");
+	});
+
+	it("keeps an active profile intact when deletion is confirmed", () => {
+		writeProfileDocument(agentDir, "work", {});
+		const onNotice = vi.fn();
+		const component = new ProfileWorkspaceComponent({
+			agentDir,
+			activeProfile: () => "personal",
+			onUse: () => {},
+			onNotice,
+			onClose: () => {},
+		});
+		component.handleInput("\r");
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		component.handleInput("\r");
+		component.handleInput("\r");
+		expect(readdirSync(join(agentDir, "profiles"))).toContain("personal.json");
+		expect(onNotice).toHaveBeenCalledWith(
+			"profile: switch to a different profile before deleting this one",
+			"warning",
+		);
+	});
+
+	it("reports a trusted project pin after global profile selection reloads", async () => {
+		writeProfileDocument(agentDir, "work", {});
+		const onNotice = vi.fn();
+		const component = new ProfileWorkspaceComponent({
+			agentDir,
+			activeProfile: () => "pinned",
+			onUse: () => {},
+			onNotice,
+			onClose: () => {},
+		});
+		component.handleInput("\u001b[B");
+		component.handleInput("\r");
+		component.handleInput("\r");
+		await Promise.resolve();
+		expect(onNotice).toHaveBeenCalledWith(
+			"profile: work saved; effective profile remains pinned due to project profile pin",
+			"warning",
+		);
 	});
 });
