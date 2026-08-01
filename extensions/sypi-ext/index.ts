@@ -23,7 +23,7 @@ import {
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
 import { sweepTranspileCache } from "../../core/paths.ts";
 import {
@@ -263,8 +263,8 @@ export function gateWarning(cwd: string, projectTrusted = false): string | undef
 const DEFAULT_TRANSPILE_CACHE_MB = 32;
 
 /** Cache bound in MB from the active profile's `ext.transpileCacheMb`, else 32. */
-export function transpileCacheMb(cwd: string): number {
-  const declared = readProfile(activeProfile(cwd))?.ext?.transpileCacheMb;
+export function transpileCacheMb(cwd: string, projectTrusted = false): number {
+  const declared = resolveProfile(cwd, projectTrusted)?.ext?.transpileCacheMb;
   if (declared === undefined || !Number.isFinite(declared) || declared < 0) {
     return DEFAULT_TRANSPILE_CACHE_MB;
   }
@@ -276,16 +276,16 @@ export function transpileCacheMb(cwd: string): number {
  * hook: every entry this session needs is already written by the time a start
  * finishes, so the sweep has nothing to gain from delaying one.
  */
-function scheduleTranspileSweep(cwd: string): void {
+function scheduleTranspileSweep(cwd: string, projectTrusted = false): void {
   setTimeout((): void => {
-    sweepTranspileCache(transpileCacheMb(cwd));
+    sweepTranspileCache(transpileCacheMb(cwd, projectTrusted));
   }, 0).unref();
 }
 
 export function registerExt(pi: ExtensionAPI): void {
   seedIndex();
   pi.on("session_start", (_payload: unknown, ctx: ExtensionContext): void => {
-    scheduleTranspileSweep(ctx.cwd);
+    scheduleTranspileSweep(ctx.cwd, ctx.isProjectTrusted());
     const warning = gateWarning(ctx.cwd, ctx.isProjectTrusted());
     if (warning !== undefined) ctx.ui.notify(warning, "warning");
   });

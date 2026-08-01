@@ -9,7 +9,11 @@
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../../core/paths.ts";
-import { isStructuredReportRecord, type StructuredReportRecord } from "./model.ts";
+import {
+  isStructuredReportRecord,
+  screenDraftSecrets,
+  type StructuredReportRecord,
+} from "./model.ts";
 
 export interface ReportRecord {
   id: string;
@@ -74,6 +78,9 @@ export function appendReport(record: ReportRecord): void {
 }
 
 export function appendStructuredReport(record: StructuredReportRecord): void {
+  if (screenDraftSecrets(record).length > 0) {
+    throw new Error("report draft contains likely credential");
+  }
   appendFileSync(reportsPath(), `${JSON.stringify(record)}\n`, "utf8");
 }
 

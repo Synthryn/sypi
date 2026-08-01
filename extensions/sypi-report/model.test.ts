@@ -48,6 +48,12 @@ describe("structured report model", () => {
     });
     expect(findings).toEqual([{ field: "observed", kind: "authorization" }]);
     expect(JSON.stringify(findings)).not.toContain("never-export");
+    expect(() =>
+      buildReportMarkdown({
+        ...draft,
+        observed: "authorization: Bearer never-export-this-secret-value",
+      }),
+    ).toThrow("report draft contains likely credential");
   });
 
   it("reads v2 alongside legacy records without inventing migration fields", () => {
@@ -57,5 +63,27 @@ describe("structured report model", () => {
     const entries = readStoredReports();
     expect(entries).toEqual([record]);
     expect(isStructuredReportRecord(entries[0])).toBe(true);
+  });
+
+  it("refuses malformed context records and credential writes", () => {
+    createHarness();
+    expect(
+      isStructuredReportRecord({
+        ...draft,
+        version: 2,
+        id: "bad",
+        createdAt: 1,
+        context: { cwd: "/x" },
+      }),
+    ).toBe(false);
+    expect(() =>
+      appendStructuredReport({
+        ...draft,
+        version: 2,
+        id: "secret",
+        createdAt: 1,
+        observed: "x-api-key: not-a-real-secret-but-long-enough",
+      }),
+    ).toThrow("report draft contains likely credential");
   });
 });

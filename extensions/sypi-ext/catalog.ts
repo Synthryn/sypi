@@ -21,6 +21,7 @@ import {
   activeProfile,
   gateAllows,
   readProfile,
+  resolveProfile,
   setGateEntry,
   type ToggleGate,
   writeProfile,
@@ -411,7 +412,7 @@ export function gatedOffInstalls(
   cwd: string,
   projectTrusted = false,
 ): { names: string[]; whitelist: boolean } {
-  const gate = readProfile(activeProfile(cwd))?.extensions;
+  const gate = resolveProfile(cwd, projectTrusted)?.extensions;
   const list = readInstallList();
   if (gate === undefined || list === undefined) return { names: [], whitelist: false };
   const names = new Set<string>();

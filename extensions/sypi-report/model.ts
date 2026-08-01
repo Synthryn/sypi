@@ -71,9 +71,14 @@ function readSafeContext(value: unknown): SafeContext | undefined {
   if (value === undefined) return undefined;
   if (!isStringRecord(value)) return undefined;
   const out: Partial<Record<SafeContextKey, string>> = {};
+  for (const key of Object.keys(value)) {
+    if (!SAFE_CONTEXT_KEYS.includes(key as SafeContextKey)) return undefined;
+  }
   for (const key of SAFE_CONTEXT_KEYS) {
     const candidate = value[key];
-    if (typeof candidate === "string" && candidate.trim() !== "") out[key] = candidate;
+    if (candidate === undefined) continue;
+    if (typeof candidate !== "string" || candidate.trim() === "") return undefined;
+    out[key] = candidate;
   }
   return out;
 }
@@ -141,6 +146,8 @@ export function screenDraftSecrets(draft: ReportDraft): readonly SecretFinding[]
 
 export function isStructuredReportRecord(value: unknown): value is StructuredReportRecord {
   if (!isStringRecord(value) || value["version"] !== 2) return false;
+  const context = readSafeContext(value["context"]);
+  if (value["context"] !== undefined && context === undefined) return false;
   const draft: ReportDraft = {
     kind: value["kind"] as ReportKind,
     title: typeof value["title"] === "string" ? value["title"] : "",
@@ -148,7 +155,7 @@ export function isStructuredReportRecord(value: unknown): value is StructuredRep
     expected: typeof value["expected"] === "string" ? value["expected"] : "",
     steps: typeof value["steps"] === "string" ? value["steps"] : "",
     impact: value["impact"] as ReportImpact,
-    context: readSafeContext(value["context"]),
+    context,
   };
   return (
     typeof value["id"] === "string" &&
@@ -175,6 +182,9 @@ const CONTEXT_LABEL: Readonly<Record<SafeContextKey, string>> = {
 
 /** Exact user-authored report, with only explicit safe context included. */
 export function buildReportMarkdown(draft: ReportDraft): string {
+  if (screenDraftSecrets(draft).length > 0) {
+    throw new Error("report draft contains likely credential");
+  }
   const lines = [
     `# ${KIND_LABEL[draft.kind]}: ${draft.title.trim()}`,
     "",
