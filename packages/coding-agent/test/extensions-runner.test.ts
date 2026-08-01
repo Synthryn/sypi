@@ -1160,6 +1160,21 @@ describe("ExtensionRunner", () => {
 			expect(ctx.hasUI).toBe(false);
 		});
 
+		it("routes extension boards through headless presentation without a TUI", async () => {
+			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+			const runner = new ExtensionRunner(result.extensions, result.runtime, tempDir, sessionManager, modelRegistry);
+			runner.bindCore(extensionActions, extensionContextActions);
+
+			const board = await runner.getUIContext().runBoard({
+				factory: () => ({ render: () => [], invalidate: () => {} }),
+				frame: { title: "status", cancelValue: () => "cancelled" },
+				dialog: async () => "dialog",
+				headless: () => "headless",
+			});
+
+			expect(board).toEqual({ route: "headless", value: "headless" });
+		});
+
 		it("exposes project trust state on ExtensionContext", async () => {
 			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 			const runner = new ExtensionRunner(result.extensions, result.runtime, tempDir, sessionManager, modelRegistry);

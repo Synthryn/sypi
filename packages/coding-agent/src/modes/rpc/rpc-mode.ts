@@ -232,6 +232,10 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 			return undefined as never;
 		},
 
+		async runBoard(options) {
+			return { route: "dialog", value: await options.dialog() };
+		},
+
 		pasteToEditor(text: string): void {
 			// Paste handling not supported in RPC mode - falls back to setEditorText
 			this.setEditorText(text);

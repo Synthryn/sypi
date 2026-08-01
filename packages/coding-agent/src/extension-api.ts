@@ -87,6 +87,7 @@ export type {
 	CheapQueryResult,
 	CheapQueryUnavailableReason,
 	ExtensionAPI,
+	ExtensionBoardOptions,
 	ExtensionCommandContext,
 	ExtensionContext,
 	ExtensionFactory,
@@ -98,7 +99,7 @@ export type {
 	ProviderAuthResult,
 	ProviderAuthStatus,
 } from "./core/extensions/types.ts";
-export type { OverlayFactory, OverlayHost } from "./core/tui/overlay.ts";
+export type { BoardRun, FramedOverlayOptions, OverlayFactory, OverlayHost } from "./core/tui/overlay.ts";
 export type {
 	SypiExtensionManifest,
 	SypiManifestIssue,

@@ -69,6 +69,7 @@ import type { SourceInfo } from "../source-info.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import type { ToolAuthority } from "../tool-authority.ts";
 import type { ActivityDeclaration } from "../tui/activity.ts";
+import type { BoardRun, RunBoardOptions } from "../tui/overlay.ts";
 import type { BashOperations } from "../tools/bash.ts";
 import type { EditToolDetails } from "../tools/edit.ts";
 import type {
@@ -126,6 +127,9 @@ export interface WorkingIndicatorOptions {
 /** Wrap the current autocomplete provider with additional behavior. */
 export type AutocompleteProviderFactory = (current: AutocompleteProvider) => AutocompleteProvider;
 export type EditorFactory = (tui: TUI, theme: EditorTheme, keybindings: KeybindingsManager) => EditorComponent;
+
+/** A host-owned board request. Runtime and overlay host stay private to the package. */
+export type ExtensionBoardOptions<T> = Omit<RunBoardOptions<T>, "runtime" | "host">;
 
 /**
  * UI context for extensions to request interactive UI.
@@ -211,6 +215,9 @@ export interface ExtensionUIContext {
 			onHandle?: (handle: OverlayHandle) => void;
 		},
 	): Promise<T>;
+
+	/** Route a framed board through package-owned TUI, dialog, or headless lifecycle. */
+	runBoard<T>(options: ExtensionBoardOptions<T>): Promise<BoardRun<T>>;
 
 	/** Paste text into the editor, triggering paste handling (collapse for large content). */
 	pasteToEditor(text: string): void;
