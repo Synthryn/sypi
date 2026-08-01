@@ -1,13 +1,13 @@
 /**
- * sypi-skills — Pi-NATIVE skills, pinned to the two sypi roots.
+ * sypi-skills — SyPi skills, pinned to the two SyPi roots.
  *
- * Points Pi's own skills machinery at the sypi roots instead of running a
- * parallel loader: `resources_discover` hands Pi the SKILL.md paths of every
+ * Points host skills machinery at SyPi roots instead of running a
+ * parallel loader: `resources_discover` hands the host the SKILL.md paths of every
  * enabled skill under the user root and the (trust-gated) project override;
- * Pi's native `loadSkills`/`formatSkillsForPrompt`/`/skill:<name>` do the rest.
+ * Host `loadSkills`/`formatSkillsForPrompt`/`/skill:<name>` do the rest.
  *
  * `/skills`: bare lists every skill; `enable|disable <name>` persists a
- * per-skill toggle (filtered into the paths handed to Pi); `on|off` flips Pi's
+ * per-skill toggle (filtered into paths handed to the host); `on|off` flips host
  * native `enableSkillCommands`. The toggle set lives in the active profile's
  * `skills` field; a legacy global `skills.json` disabled list is folded into a
  * profile's `skills` field the first time that profile is read, then renamed

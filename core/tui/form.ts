@@ -10,7 +10,7 @@ import { mountBoard, pickValue, type BoardHeight, type BoardHost } from "./board
 
 /**
  * A free-text step; escape aborts, `validate` re-prompts. Anchored it runs over
- * the Pi-native `ctx.ui.input` dialog; in a centered form it runs through a
+ * the host `ctx.ui.input` dialog; in a centered form it runs through a
  * centered `Input`.
  */
 export interface InputStep {
@@ -111,7 +111,7 @@ function runInputCentered(ctx: FormContext, step: InputStep): Promise<string | u
 
 /**
  * Run one input step, re-prompting on a validation failure until it passes or
- * aborts. Anchored uses the Pi-native `ctx.ui.input` dialog (which has no
+ * aborts. Anchored uses the host `ctx.ui.input` dialog (which has no
  * centered variant); `"centered"` routes to {@link runInputCentered} instead.
  */
 async function runInput(

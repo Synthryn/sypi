@@ -55,7 +55,7 @@ export interface PromptItem {
   kind: PromptItemKind;
   /** Human label without embedded hierarchy. */
   label: string;
-  /** True for Pi-native content (base prompt, built-in tools, skills, files). */
+  /** True for host content (base prompt, built-in tools, skills, files). */
   native: boolean;
   /** Tool name for kind:"tool" items — lets the classifier split MCP vs custom. */
   toolName?: string | undefined;

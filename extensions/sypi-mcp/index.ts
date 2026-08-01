@@ -803,7 +803,7 @@ async function runAddFlow(
   const theme = getSelectListTheme();
   // The whole add form floats over the transcript as centered surfaces:
   // the name text step through the centered `Input`, the transport as a centered
-  // pick, and the detail text step likewise — no step drops to a Pi-native dialog.
+  // pick, and the detail text step likewise — no step drops to an anchored dialog.
   const nameResult = await runForm(ctx, [nameStep], theme, "centered");
   if (nameResult.aborted) {
     ctx.ui.notify("mcp: add cancelled", "info");

@@ -307,7 +307,7 @@ function statusItems(store: TaskStore): SelectItem[] {
 }
 
 /**
- * One centered free-text entry — the drill-in replacement for the Pi-native
+ * One centered free-text entry — the drill-in replacement for the anchored
  * `ctx.ui.input` (off-center from the centered board it drills in from).
  * Same contract: resolves the typed value, or undefined on Esc.
  */
