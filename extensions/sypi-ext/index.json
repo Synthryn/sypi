@@ -33,6 +33,22 @@
       "official": true
     },
     {
+      "name": "minimax-provider",
+      "extension": "@synthryn/sypi-minimax-provider",
+      "summary": "host-owned MiniMax provider login, status, and removal controls",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-minimax-provider@0.2.0",
+        "integrity": "sha512-29n0u8Eooa+JuVVD3L5v0LHuueIPakeEZEsJvRIAKFcYRhww06sV82XwHfRzWwiITIDhVK2gaLFN2WTbtmpbnw=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "external-account", "name": "MiniMax account" }
+      ],
+      "official": true
+    },
+    {
       "name": "ast-edit",
       "extension": "@synthryn/sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",
