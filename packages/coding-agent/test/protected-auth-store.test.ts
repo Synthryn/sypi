@@ -1,0 +1,84 @@
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { PROTECTED_AUTH_DATABASE, ProtectedAuthStore } from "../src/core/protected-auth-store.ts";
+
+const roots: string[] = [];
+
+function tempRoot(): string {
+	const root = mkdtempSync(join(tmpdir(), "sypi-protected-auth-"));
+	roots.push(root);
+	return root;
+}
+
+afterEach(() => {
+	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function apiKey(key: string): { readonly type: "api_key"; readonly key: string } {
+	return { type: "api_key", key };
+}
+
+describe("protected local auth store", () => {
+	it("migrates only current state auth data into a 0600 SQLite database", async () => {
+		const root = tempRoot();
+		const agentDir = join(root, "state");
+		mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+		writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ anthropic: apiKey("secret") }), {
+			mode: 0o600,
+		});
+		const foreign = join(root, ".pi", "auth.json");
+		mkdirSync(join(root, ".pi"), { recursive: true });
+		writeFileSync(foreign, JSON.stringify({ foreign: apiKey("foreign-secret") }), { mode: 0o600 });
+
+		const store = await ProtectedAuthStore.open(agentDir);
+		try {
+			expect(await store.read("anthropic")).toEqual(apiKey("secret"));
+			expect(await store.read("foreign")).toBeUndefined();
+			expect(readFileSync(join(agentDir, "auth.json"), "utf-8")).toBe("{}");
+			expect(readFileSync(foreign, "utf-8")).toContain("foreign-secret");
+			expect(statSync(agentDir).mode & 0o777).toBe(0o700);
+			expect(statSync(join(agentDir, PROTECTED_AUTH_DATABASE)).mode & 0o777).toBe(0o600);
+		} finally {
+			store.close();
+		}
+	});
+
+	it("round-trips API and OAuth-shaped credentials without a keyring", async () => {
+		const agentDir = join(tempRoot(), "state");
+		const store = await ProtectedAuthStore.open(agentDir);
+		try {
+			await store.modify("anthropic", async () => apiKey("key-1"));
+			await store.modify("oauth", async () => ({
+				type: "oauth",
+				access: "access",
+				refresh: "refresh",
+			}));
+
+			expect(await store.read("anthropic")).toEqual(apiKey("key-1"));
+			expect(await store.read("oauth")).toEqual({
+				type: "oauth",
+				access: "access",
+				refresh: "refresh",
+			});
+			expect(await store.list()).toEqual([
+				{ providerId: "anthropic", type: "api_key" },
+				{ providerId: "oauth", type: "oauth" },
+			]);
+			await store.delete("anthropic");
+			expect(await store.read("anthropic")).toBeUndefined();
+			expect(existsSync(join(agentDir, "auth.json"))).toBe(false);
+		} finally {
+			store.close();
+		}
+	});
+});
