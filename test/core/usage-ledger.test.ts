@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -388,5 +388,26 @@ describe("core/usage-ledger config", () => {
     expect(config.warn).toBe(50);
     expect(config.critical).toBe(80);
     expect(config.windows).toEqual(["fiveHour"]);
+  });
+
+  it("applies trusted project ledger fields only when the host grants trust", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-ledger-project-"));
+    writeProfile({ name: "work", usageLedger: { warn: 50 } });
+    setActiveProfile("work");
+    mkdirSync(join(cwd, ".sypi"));
+    writeFileSync(join(cwd, ".sypi", "profile.json"), '{"usageLedger":{"warn":60}}\n');
+
+    expect(readLedgerConfig(cwd, true).warn).toBe(60);
+    expect(readLedgerConfig(cwd, false).warn).toBe(50);
+  });
+
+  it("falls back to global ledger fields for a malformed trusted project profile", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-ledger-project-"));
+    writeProfile({ name: "work", usageLedger: { warn: 50 } });
+    setActiveProfile("work");
+    mkdirSync(join(cwd, ".sypi"));
+    writeFileSync(join(cwd, ".sypi", "profile.json"), "not json\n");
+
+    expect(readLedgerConfig(cwd, true).warn).toBe(50);
   });
 });

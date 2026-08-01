@@ -4,7 +4,7 @@
  * steps are materialized into the task store. Deterministic: no LLM call, and
  * the only I/O is the profile read and the approval write.
  */
-import { readProfile, activeProfile } from "./profile.ts";
+import { resolveProfile } from "./profile.ts";
 import { materializeTasks } from "./taskstore.ts";
 
 export interface PlanState {
@@ -61,8 +61,10 @@ export function approvePlan(plan: PlanState, cwd: string): string[] {
 }
 
 /** Read defensively: the `plan` key is not (yet) in core's profile schema. */
-export function planMinSteps(cwd?: string): number {
-  const profile = readProfile(activeProfile(cwd)) as { plan?: { minSteps?: unknown } } | undefined;
+export function planMinSteps(cwd?: string, projectTrusted = false): number {
+  const profile = resolveProfile(cwd, projectTrusted) as
+    | { plan?: { minSteps?: unknown } }
+    | undefined;
   const raw = profile?.plan?.minSteps;
   if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return Math.floor(raw);
   return DEFAULT_MIN_STEPS;

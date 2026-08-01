@@ -323,7 +323,7 @@ export default function (pi: ExtensionAPI): void {
     const guidance =
       `Draft a step-by-step plan for: ${goal}\n` +
       `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
-      `the plan (tasks of ${planMinSteps(ctx.cwd)}+ steps should always be planned first).`;
+      `the plan (tasks of ${planMinSteps(ctx.cwd, ctx.isProjectTrusted())}+ steps should always be planned first).`;
     charge(guidance);
     if (ctx.isIdle()) pi.sendUserMessage(guidance);
     else pi.sendUserMessage(guidance, { deliverAs: "steer" });

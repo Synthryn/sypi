@@ -4,7 +4,7 @@
  * on macOS), the shadow scan, and the per-platform coverage claim.
  */
 import { execSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -82,6 +82,37 @@ describe("the two-axis profile field", () => {
     createHarness();
     setSandbox({ mode: "bogus" });
     expect(readSandboxConfig().kind).toBe("invalid");
+  });
+
+  it("uses trusted project sandbox fields and ignores them without trust", () => {
+    const h = createHarness();
+    setSandbox({ mode: "shadow" });
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(
+      join(h.cwd, ".sypi", "profile.json"),
+      '{"sandbox":{"mode":"enforce","approval":"on-request"}}\n',
+    );
+
+    expect(readSandboxConfig(h.cwd, true)).toMatchObject({
+      kind: "active",
+      config: { mode: "enforce", approval: "on-request" },
+    });
+    expect(readSandboxConfig(h.cwd, false)).toMatchObject({
+      kind: "active",
+      config: { mode: "shadow" },
+    });
+  });
+
+  it("falls back to the global sandbox field for a malformed trusted project profile", () => {
+    const h = createHarness();
+    setSandbox({ mode: "enforce" });
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(join(h.cwd, ".sypi", "profile.json"), "not json\n");
+
+    expect(readSandboxConfig(h.cwd, true)).toMatchObject({
+      kind: "active",
+      config: { mode: "enforce" },
+    });
   });
 });
 

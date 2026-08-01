@@ -30,6 +30,7 @@ const SANDBOX_ENTRY = "sypi.sandbox";
 interface SandboxCtx {
   cwd: string;
   hasUI: boolean;
+  isProjectTrusted: () => boolean;
   ui: {
     select: (title: string, options: readonly string[]) => Promise<string | undefined>;
     notify: (message: string, level?: "info" | "warning" | "error") => void;
@@ -70,7 +71,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     if (typeof command !== "string") return undefined;
 
     const c = ctx as unknown as SandboxCtx;
-    const resolution = readSandboxConfig(c.cwd);
+    const resolution = readSandboxConfig(c.cwd, c.isProjectTrusted());
     if (resolution.kind === "off") return undefined;
     // Malformed config fails CLOSED to shadow — warn once, then run the shadow path below.
     if (resolution.kind === "invalid" && !notifiedInvalid) {

@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../profile.ts";
+import { resolveProfile } from "../profile.ts";
 
 /** The filesystem-boundary axis. `shadow` observes, `enforce` denies (kernel). */
 export type SandboxMode = "off" | "shadow" | "enforce";
@@ -76,8 +76,8 @@ const SHADOW_FALLBACK: SandboxConfig = {
 };
 
 /** Absent `sandbox` means `off`; malformed fails CLOSED to the shadow fallback. */
-export function readSandboxConfig(cwd?: string): SandboxResolution {
-  const profile = readProfile(activeProfile(cwd));
+export function readSandboxConfig(cwd?: string, projectTrusted = false): SandboxResolution {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return { kind: "off" };
   const raw = (profile as unknown as { sandbox?: unknown }).sandbox;
   if (raw === undefined) return { kind: "off" };

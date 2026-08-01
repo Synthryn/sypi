@@ -8,7 +8,7 @@
  */
 import { join } from "node:path";
 import { Type } from "typebox";
-import { activeProfile, readProfile } from "./profile.ts";
+import { resolveProfile } from "./profile.ts";
 import { stateDir } from "./paths.ts";
 import { readJsonState, updateJsonState } from "./state.ts";
 
@@ -408,8 +408,8 @@ export function resolveLedgerConfig(raw: unknown): LedgerConfig {
  * Tunables come from the active profile's `usageLedger` block — the profile
  * kernel is the config surface; this domain owns no config file of its own.
  */
-export function readLedgerConfig(cwd?: string): LedgerConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readLedgerConfig(cwd?: string, projectTrusted = false): LedgerConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return resolveLedgerConfig(profile?.usageLedger);
 }
 
@@ -493,6 +493,8 @@ export interface SnapshotOptions {
   /** Pre-read ledger, so a caller snapshotting many providers reads disk once. */
   ledger?: Ledger;
   cwd?: string;
+  /** Host-confirmed trust gate for a project profile layer. */
+  projectTrusted?: boolean;
 }
 
 function worstWindow(windows: readonly WindowStatus[]): WindowStatus | undefined {
@@ -513,7 +515,7 @@ export function ledgerSnapshot(
   now: number,
   options?: SnapshotOptions,
 ): LedgerSnapshot {
-  const config = options?.config ?? readLedgerConfig(options?.cwd);
+  const config = options?.config ?? readLedgerConfig(options?.cwd, options?.projectTrusted);
   const ledger = options?.ledger ?? readLedger();
   const record = ledger.providers[provider];
   const thresholds: Thresholds = { warn: config.warn, critical: config.critical };

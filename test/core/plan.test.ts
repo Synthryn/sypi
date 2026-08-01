@@ -2,7 +2,7 @@
  * The plan subsystem with no extension in sight: the step model, the approval
  * pipeline that writes tasks, and the profile-tunable planning threshold.
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { profilePath, resetProfileWatch, setActiveProfile } from "../../core/profile.ts";
@@ -135,5 +135,34 @@ describe("the planning threshold", () => {
     writeFileSync(profilePath("bad"), `${JSON.stringify({ plan: { minSteps: "lots" } })}\n`);
     setActiveProfile("bad");
     expect(planMinSteps(h.cwd)).toBe(DEFAULT_MIN_STEPS);
+  });
+
+  it("uses trusted project fields without changing the global profile bytes", () => {
+    writeFileSync(profilePath("planner"), `${JSON.stringify({ plan: { minSteps: 5 } })}\n`);
+    setActiveProfile("planner");
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(join(h.cwd, ".sypi", "profile.json"), '{"plan":{"minSteps":7}}\n');
+    const globalBytes = readFileSync(profilePath("planner"), "utf8");
+
+    expect(planMinSteps(h.cwd, true)).toBe(7);
+    expect(readFileSync(profilePath("planner"), "utf8")).toBe(globalBytes);
+  });
+
+  it("does not read an untrusted project profile", () => {
+    writeFileSync(profilePath("planner"), `${JSON.stringify({ plan: { minSteps: 5 } })}\n`);
+    setActiveProfile("planner");
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(join(h.cwd, ".sypi", "profile.json"), '{"plan":{"minSteps":7}}\n');
+
+    expect(planMinSteps(h.cwd, false)).toBe(5);
+  });
+
+  it("falls back to global fields when a trusted project profile is malformed", () => {
+    writeFileSync(profilePath("planner"), `${JSON.stringify({ plan: { minSteps: 5 } })}\n`);
+    setActiveProfile("planner");
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(join(h.cwd, ".sypi", "profile.json"), "not json\n");
+
+    expect(planMinSteps(h.cwd, true)).toBe(5);
   });
 });

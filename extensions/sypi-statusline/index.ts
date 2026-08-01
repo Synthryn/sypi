@@ -305,7 +305,7 @@ export default function (pi: ExtensionAPI): void {
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
-    const surface = await readUsageSurface(PROVIDERS, ctx.cwd, now);
+    const surface = await readUsageSurface(PROVIDERS, ctx.cwd, now, ctx.isProjectTrusted());
     if (state === undefined || generation !== sessionGeneration) return;
     state = {
       ...state,
