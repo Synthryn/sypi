@@ -176,10 +176,11 @@ export async function executeBashWithOperations(
 	};
 
 	try {
-		const result = await operations.exec(command, cwd, {
-			onData,
-			signal: options?.signal,
-		});
+		const result = await operations.exec(
+			command,
+			cwd,
+			options?.signal === undefined ? { onData } : { onData, signal: options.signal },
+		);
 
 		const fullOutput = outputChunks.join("");
 		const truncationResult = truncateTail(fullOutput);
@@ -202,7 +203,7 @@ export async function executeBashWithOperations(
 			exitCode: cancelled ? undefined : (result.exitCode ?? undefined),
 			cancelled,
 			truncated: truncationResult.truncated || appliedMinimization,
-			fullOutputPath,
+			...(fullOutputPath === undefined ? {} : { fullOutputPath }),
 		};
 	} catch (err) {
 		// Check if it was an abort
@@ -212,12 +213,13 @@ export async function executeBashWithOperations(
 			if (truncationResult.truncated) {
 				ensureTempFile();
 			}
+			const fullOutputPath = await finishTempFile();
 			return {
 				output: truncationResult.truncated ? truncationResult.content : fullOutput,
 				exitCode: undefined,
 				cancelled: true,
 				truncated: truncationResult.truncated,
-				fullOutputPath: await finishTempFile(),
+				...(fullOutputPath === undefined ? {} : { fullOutputPath }),
 			};
 		}
 
