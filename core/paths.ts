@@ -5,13 +5,13 @@
  */
 import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { getAgentDir } from "../packages/coding-agent/src/config.ts";
 import {
   extensionStateDir,
+  getAgentDir,
   productStateDir,
   projectStateDir,
   projectStateKey,
-} from "../packages/coding-agent/src/core/state-paths.ts";
+} from "@synthryn/sypi-coding-agent/extension-api";
 
 const DAY_MS = 86_400_000;
 

@@ -93,6 +93,11 @@ refused before any state directory is created. Both capabilities resolve only
 through `SYPI_CODING_AGENT_DIR` or `~/.sypi`; neither inspects, migrates, or
 falls back to legacy sibling or repository-local state.
 
+`productStateDir()` exposes the same canonical global state root for a host
+adapter that must compose product-owned collections. It creates and repairs
+only that root with owner-only permissions. It does not accept a caller path,
+inspect legacy state, or grant access to unrelated profile documents.
+
 The stable SDK also exports the host's atomic object-state functions and shared
 status-surface services. Status extensions use the host activity lifecycle,
 theme binding, width clamping, meters, segment bars, framed-board lifecycle,

@@ -11,6 +11,7 @@ import {
 	inspectAgentRoster,
 	isValidExtensionApiRange,
 	parseSypiPackageManifest,
+	productStateDir,
 	projectStateDir,
 	projectStateKey,
 	satisfiesExtensionApi,
@@ -242,6 +243,21 @@ describe("extension api sdk", () => {
 		expect(statSync(directory).mode & 0o777).toBe(0o700);
 		expect(readFileSync(sentinel, "utf8")).toBe("untouched");
 		expect(existsSync(join(root, ".sypi"))).toBe(false);
+	});
+
+	it("exposes the canonical product state root without consulting legacy state", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-product-state-"));
+		roots.push(root);
+		const stateRoot = join(root, "state");
+		const legacyRoot = join(root, ".pi");
+		const sentinel = join(legacyRoot, "sentinel");
+		mkdirSync(legacyRoot);
+		writeFileSync(sentinel, "untouched");
+		process.env["SYPI_CODING_AGENT_DIR"] = stateRoot;
+
+		expect(productStateDir()).toBe(stateRoot);
+		expect(statSync(stateRoot).mode & 0o777).toBe(0o700);
+		expect(readFileSync(sentinel, "utf8")).toBe("untouched");
 	});
 
 	it("trims the product state override before creating extension state", () => {

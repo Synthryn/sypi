@@ -120,7 +120,7 @@ export function satisfiesExtensionApi(version: string, range: string): boolean {
 	return true;
 }
 
-export { extensionStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
+export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
 	analyzeWriteIntent,
 	isInsideRoots,
