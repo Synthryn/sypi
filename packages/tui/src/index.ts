@@ -54,6 +54,11 @@ export {
 	type TuiKeyInputEvent,
 	type TuiPointerInputEvent,
 } from "./input-authority.ts";
+export {
+	adaptTuiEventAuthority,
+	TuiEventAuthorityAdapter,
+	type TuiEventAuthorityAdapterOptions,
+} from "./event-authority-adapter.ts";
 export { type PointerIntent, type RenderContext, type RenderedRegion } from "./pointer-regions.ts";
 // Fuzzy matching
 export { type FuzzyMatch, fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";

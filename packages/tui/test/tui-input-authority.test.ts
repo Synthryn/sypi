@@ -1,6 +1,8 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { SelectList, type SelectListTheme } from "../src/components/select-list.ts";
+import { Editor } from "../src/components/editor.ts";
+import { adaptTuiEventAuthority } from "../src/event-authority-adapter.ts";
 import {
 	decodePointerInput,
 	InputAuthority,
@@ -10,6 +12,7 @@ import {
 } from "../src/input-authority.ts";
 import { type Component, type Focusable, TUI } from "../src/tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
+import { defaultEditorTheme } from "./test-themes.ts";
 
 const theme: SelectListTheme = {
 	selectedPrefix: (text) => text,
@@ -232,6 +235,81 @@ describe("TUI input authority", () => {
 		terminal.sendInput("\x1b[<0;1;2M");
 
 		assert.deepStrictEqual(list.selected, ["second", "second"]);
+		tui.stop();
+	});
+
+	it("adapts a list through the package event authority", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const list = new SelectListAdapter();
+		const adapter = adaptTuiEventAuthority(list);
+		tui.addChild(adapter);
+		tui.setFocus(adapter);
+		tui.start();
+
+		terminal.sendInput("\x1b[B");
+		terminal.sendInput("\r");
+
+		assert.deepStrictEqual(list.selected, ["second"]);
+		tui.stop();
+	});
+
+	it("keeps Escape, text, pointer, and focus under one package authority", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const editor = new Editor(tui, defaultEditorTheme);
+		const editorAdapter = adaptTuiEventAuthority(editor);
+		const captured: TuiInputEvent[] = [];
+		const passive: TuiInputEvent[] = [];
+		const dialog = adaptTuiEventAuthority(new LegacyComponent(), {
+			pointerPolicy: "full",
+			directPointer: true,
+			handleInput: (event) => captured.push(event),
+		});
+		const status = adaptTuiEventAuthority(new LegacyComponent(), {
+			handleInput: (event) => passive.push(event),
+		});
+		tui.addChild(editorAdapter);
+		tui.setFocus(editorAdapter);
+		tui.setCancelKeyMatcher((data) => data === "\x1b");
+		let escapes = 0;
+		tui.registerCancelClaim({
+			rung: "request",
+			isActive: () => true,
+			settle: () => {
+				escapes += 1;
+			},
+		});
+		tui.start();
+		const statusHandle = tui.showOverlay(status, { nonCapturing: true });
+		const dialogHandle = tui.showOverlay(dialog);
+
+		terminal.sendInput("\x1b");
+		terminal.sendInput("x");
+		terminal.sendInput("\x1b[<0;1;1M");
+
+		assert.strictEqual(escapes, 1);
+		assert.deepStrictEqual(captured, [
+			{ type: "key", data: "x" },
+			{
+				type: "pointer",
+				action: "press",
+				button: 0,
+				column: 0,
+				row: 0,
+				rawButton: 0,
+				data: "\x1b[<0;1;1M",
+			},
+		]);
+		assert.deepStrictEqual(passive, []);
+
+		dialogHandle.hide();
+		terminal.sendInput("a");
+
+		assert.strictEqual(editorAdapter.focused, true);
+		assert.strictEqual(editor.focused, true);
+		assert.strictEqual(editor.getText(), "a");
+		statusHandle.hide();
 		tui.stop();
 	});
 });
