@@ -63,6 +63,7 @@ import {
 } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
 import { installLoopGuard } from "./loop-guard.ts";
+import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import { cleanAssistantContent } from "./output-clean.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
@@ -447,6 +448,7 @@ export class AgentSession {
   private readonly _providerAuth: ProviderAuthHost | undefined;
   private readonly _contextAppendAdmission: ContextAppendAdmission | undefined;
   private readonly _permissionApprovalHost: PermissionApprovalHost | undefined;
+  private readonly _permissionAuthorityService = new PermissionAuthorityService();
 
   private _modelRuntime: ModelRuntime;
   private _agentDir: string;
@@ -676,6 +678,7 @@ export class AgentSession {
 
     this.agent.afterToolCall = async ({ toolCall, args, result, isError }) => {
       const runner = this._extensionRunner;
+			const authorityContext = runner.createContext();
       const originalContent = Array.isArray(result.content) ? result.content : [];
       const event = {
         type: "tool_result",
@@ -704,6 +707,12 @@ export class AgentSession {
         isError: extensionResult.isError ?? isError,
         originalContent,
       });
+
+      this._permissionAuthorityService.armToolResult(
+        toolCall.name,
+        extensionResult.isError === true,
+        authorityContext.isProjectTrusted(),
+      );
 
       if (!hookResult && !finalResult.changed) return undefined;
 
