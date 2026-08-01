@@ -12,13 +12,14 @@ export interface SourceInfo {
 }
 
 export function createSourceInfo(path: string, metadata: PathMetadata): SourceInfo {
-	return {
+	const info: SourceInfo = {
 		path,
 		source: metadata.source,
 		scope: metadata.scope,
 		origin: metadata.origin,
-		baseDir: metadata.baseDir,
 	};
+	if (metadata.baseDir !== undefined) info.baseDir = metadata.baseDir;
+	return info;
 }
 
 export function createSyntheticSourceInfo(
@@ -30,11 +31,12 @@ export function createSyntheticSourceInfo(
 		baseDir?: string;
 	},
 ): SourceInfo {
-	return {
+	const info: SourceInfo = {
 		path,
 		source: options.source,
 		scope: options.scope ?? "temporary",
 		origin: options.origin ?? "top-level",
-		baseDir: options.baseDir,
 	};
+	if (options.baseDir !== undefined) info.baseDir = options.baseDir;
+	return info;
 }
