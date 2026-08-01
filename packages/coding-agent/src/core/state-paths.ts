@@ -6,14 +6,18 @@ import { getAgentDir } from "../config.ts";
 
 const STATE_DOMAIN = /^[a-z][a-z0-9-]*$/u;
 
-function stateRoot(): string {
-	return getAgentDir();
-}
-
 function assertStateDomain(domain: string): void {
 	if (!STATE_DOMAIN.test(domain)) {
 		throw new Error("extension state domain must contain lowercase letters, digits, or hyphens");
 	}
+}
+
+/** Lazily create product state root with owner-only directory permissions. */
+export function productStateDir(): string {
+	const directory = getAgentDir();
+	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	chmodSync(directory, 0o700);
+	return directory;
 }
 
 /** Stable directory key for state scoped to one absolute project path. */
@@ -27,7 +31,7 @@ export function projectStateKey(cwd: string): string {
 /** Lazily create a per-project extension state directory below product state. */
 export function projectStateDir(domain: string, cwd: string): string {
 	assertStateDomain(domain);
-	const directory = join(stateRoot(), domain, projectStateKey(cwd));
+	const directory = join(productStateDir(), domain, projectStateKey(cwd));
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	chmodSync(directory, 0o700);
 	return directory;
@@ -36,7 +40,7 @@ export function projectStateDir(domain: string, cwd: string): string {
 /** Lazily create one extension's global state collection below product state. */
 export function extensionStateDir(domain: string): string {
 	assertStateDomain(domain);
-	const directory = join(stateRoot(), domain);
+	const directory = join(productStateDir(), domain);
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	chmodSync(directory, 0o700);
 	return directory;

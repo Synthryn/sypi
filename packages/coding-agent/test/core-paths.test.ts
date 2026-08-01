@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -85,6 +94,25 @@ describe("core/paths", () => {
     const proj = projectDir("checkpoints", "/tmp/some-repo");
     expect(existsSync(proj)).toBe(true);
     expect(proj.startsWith(join(home, "checkpoints"))).toBe(true);
+  });
+
+  it("uses package-owned state paths and repairs directory permissions", () => {
+    const home = useTempProductHome();
+    const legacy = createTemporaryDirectory("legacy-agent-");
+    const sentinel = join(legacy, "sentinel");
+    process.env["PI_CODING_AGENT_DIR"] = legacy;
+    writeFileSync(sentinel, "unchanged");
+    mkdirSync(join(home, "logs"), { recursive: true, mode: 0o755 });
+    chmodSync(join(home, "logs"), 0o755);
+
+    expect(stateDir("logs")).toBe(join(home, "logs"));
+    expect(statSync(join(home, "logs")).mode & 0o777).toBe(0o700);
+    expect(projectDir("checkpoints", "/tmp/some-repo")).toBe(
+      join(home, "checkpoints", projectSlug("/tmp/some-repo")),
+    );
+    expect(statSync(join(home, "checkpoints")).mode & 0o777).toBe(0o700);
+    expect(statSync(projectDir("checkpoints", "/tmp/some-repo")).mode & 0o777).toBe(0o700);
+    expect(readFileSync(sentinel, "utf8")).toBe("unchanged");
   });
 
   it("resolves the .sypi override only when present", () => {

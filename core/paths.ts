@@ -4,10 +4,14 @@
  * is the explicit `.sypi/` override.
  */
 import { lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { projectStateKey } from "../packages/coding-agent/src/core/state-paths.ts";
-import { normalizePath } from "../packages/coding-agent/src/utils/paths.ts";
+import { getAgentDir } from "../packages/coding-agent/src/config.ts";
+import {
+  extensionStateDir,
+  productStateDir,
+  projectStateDir,
+  projectStateKey,
+} from "../packages/coding-agent/src/core/state-paths.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -21,9 +25,7 @@ export function hostCommand(): string {
 
 /** Product state home (`~/.sypi` or SYPI_CODING_AGENT_DIR). */
 export function agentDir(): string {
-  const override = process.env["SYPI_CODING_AGENT_DIR"];
-  if (override !== undefined && override !== "") return normalizePath(override);
-  return join(homedir(), ".sypi");
+  return getAgentDir();
 }
 
 /** Where product-installed extensions live. */
@@ -42,9 +44,8 @@ export function projectSlug(cwd: string): string {
 
 /** Global state subdir, created on demand: `<home>/<sub>`. */
 export function stateDir(sub: string): string {
-  const dir = join(sypiHome(), sub);
-  mkdirSync(dir, { recursive: true });
-  return dir;
+  if (sub === ".") return productStateDir();
+  return extensionStateDir(sub);
 }
 
 /** Owner-local raw benchmark artifacts; never written into a repository. */
@@ -54,9 +55,7 @@ export function benchmarkRunsDir(): string {
 
 /** Per-project state subdir, created on demand: `<home>/<sub>/<slug>`. */
 export function projectDir(sub: string, cwd: string): string {
-  const dir = join(sypiHome(), sub, projectSlug(cwd));
-  mkdirSync(dir, { recursive: true });
-  return dir;
+  return projectStateDir(sub, cwd);
 }
 
 export function scratchRoot(): string {
