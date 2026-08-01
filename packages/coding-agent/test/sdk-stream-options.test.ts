@@ -91,12 +91,17 @@ describe("createAgentSession stream options", () => {
 		extensionSource?: string,
 	): Promise<SimpleStreamOptions | undefined> {
 		const model = createModel(api);
-		const settingsManager = SettingsManager.inMemory(settings);
+		const extensionPackages: string[] = [];
 		if (extensionSource) {
 			const extensionsDir = join(agentDir, "extensions");
 			mkdirSync(extensionsDir, { recursive: true });
 			writeFileSync(join(extensionsDir, "headers.ts"), extensionSource);
+			extensionPackages.push(agentDir);
 		}
+		const settingsManager = SettingsManager.inMemory({
+			...settings,
+			packages: [...(settings.packages ?? []), ...extensionPackages],
+		});
 
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
 		await authStorage.modify(model.provider, async () => ({ type: "api_key", key: "test-api-key" }));
@@ -228,6 +233,7 @@ describe("createAgentSession stream options", () => {
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir,
+			settingsManager: SettingsManager.inMemory({ packages: [agentDir] }),
 			modelRuntime: getModelRuntime(await createInMemoryModelRegistry(AuthStorage.inMemory())),
 			providerAuth,
 			contextAppendAdmission: { reserve, commit },
