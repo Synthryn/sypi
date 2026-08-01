@@ -2921,7 +2921,7 @@ export class InteractiveMode {
 			text = resolveBuiltinSlashCommandAlias(text);
 
 			// Handle commands
-			if (text === "/settings") {
+			if (text === "/settings" || text === "/profile") {
 				this.showSettingsSelector();
 				this.editor.setText("");
 				return;
