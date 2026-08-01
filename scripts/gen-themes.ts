@@ -12,10 +12,25 @@ import { themeSchema } from "../extensions/sypi-theme/schema.ts";
 
 const DOMAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "sypi-theme");
 const THEMES_DIR = join(DOMAIN, "themes");
+const CORE_THEMES_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "packages",
+  "coding-agent",
+  "src",
+  "modes",
+  "interactive",
+  "theme",
+);
 
 mkdirSync(THEMES_DIR, { recursive: true });
+mkdirSync(CORE_THEMES_DIR, { recursive: true });
 for (const theme of buildLibrary()) {
   writeFileSync(join(THEMES_DIR, `${theme.name}.json`), `${JSON.stringify(theme, null, 2)}\n`);
+  writeFileSync(
+    join(CORE_THEMES_DIR, `${theme.name}.json`),
+    `${JSON.stringify({ ...theme, $schema: "./theme-schema.json" }, null, 2)}\n`,
+  );
   console.log(`themes: wrote ${theme.name}`);
 }
 writeFileSync(join(DOMAIN, "gallery.json"), `${JSON.stringify(themeGalleryCatalog(), null, 2)}\n`);

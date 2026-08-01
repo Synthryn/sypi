@@ -61,6 +61,16 @@ describe("build theme environment", () => {
 		expect(getThemeByName("synthryn-16")?.name).toBe("synthryn-16");
 	});
 
+	it("ships every generated SyPi palette as a built-in theme", async () => {
+		const { getAvailableThemes, getThemeByName } = await loadThemeModule();
+
+		const names = getAvailableThemes();
+		expect(names).toContain("sypi-axis");
+		expect(names).toContain("sypi-axis-light");
+		expect(names.filter((name) => name.startsWith("sypi-"))).toHaveLength(48);
+		expect(getThemeByName("sypi-axis")?.name).toBe("sypi-axis");
+	});
+
 	it("does not expose nonexistent paths for embedded themes", async () => {
 		vi.stubEnv("SYPI_BUILD_DARK_THEME", readTheme("dark"));
 		vi.stubEnv("SYPI_BUILD_LIGHT_THEME", readTheme("light"));
