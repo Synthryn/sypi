@@ -316,6 +316,11 @@ export {
 	type TuiComponentOptions,
 	visibleWidth,
 } from "./core/tui/index.ts";
+export {
+	createUsageBoardLifecycle,
+	type UsageBoardLifecycle,
+	type UsageBoardLifecycleOptions,
+} from "./core/usage-board-lifecycle.ts";
 // Extension system
 export type {
 	AgentEndEvent,

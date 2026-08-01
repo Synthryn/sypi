@@ -5,7 +5,7 @@
  * reaches here. Keyboard and mouse are equal: ↑↓ or wheel move, enter or click
  * expands, and every state is reachable either way.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import { createUsageBoardLifecycle, type ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
 import { Key, matchesKey } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth } from "../../core/width.ts";
@@ -272,16 +272,21 @@ export type UsageBoard = Component & { readonly mouseTarget: MouseRegionTarget }
 export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
   const { fg, now, requestRender, done } = deps;
   const visible = rowBudget();
-  let surface = deps.surface;
   let thresholds = deps.thresholds;
   let selected = 0;
   let offset = 0;
-  let busy = false;
-  let failure: string | undefined;
   let painted: Painted = { lines: [], rowMap: [] };
+  const lifecycle = createUsageBoardLifecycle({
+    initial: deps.surface,
+    refresh: deps.refresh,
+    requestRender,
+    onRefreshed: (surface) => {
+      thresholds = { warn: surface.config.warn, critical: surface.config.critical };
+    },
+  });
 
   const flatItems = (): UsageItem[] =>
-    buildUsageGroups(surface, now()).flatMap((group) => group.items);
+    buildUsageGroups(lifecycle.current(), now()).flatMap((group) => group.items);
 
   const moveBy = (delta: number): void => {
     const count = flatItems().length;
@@ -292,35 +297,25 @@ export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
   };
 
   const startRefresh = (): void => {
-    if (busy) return;
-    busy = true;
-    failure = undefined;
-    requestRender();
-    void (async () => {
-      try {
-        const next = await deps.refresh();
-        surface = next;
-        thresholds = { warn: next.config.warn, critical: next.config.critical };
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-      } finally {
-        busy = false;
-        selected = Math.min(selected, Math.max(0, flatItems().length - 1));
-        requestRender();
-      }
-    })();
+    const refresh = lifecycle.refresh();
+    if (refresh === undefined) return;
+    void refresh.then(() => {
+      selected = Math.min(selected, Math.max(0, flatItems().length - 1));
+      return undefined;
+    });
   };
 
   const headerLines = (width: number): string[] => {
-    if (busy) return [fg("muted", "refreshing")];
+    if (lifecycle.isRefreshing()) return [fg("muted", "refreshing")];
+    const failure = lifecycle.refreshError();
     if (failure !== undefined) return [fg("warning", `refresh failed - ${failure}`)];
-    const groups = buildUsageGroups(surface, now());
+    const groups = buildUsageGroups(lifecycle.current(), now());
     if (groups.length === 0) return clampLines([fg("dim", USAGE_EMPTY)], width);
     return [];
   };
 
   const paint = (width: number): Painted => {
-    const groups = buildUsageGroups(surface, now());
+    const groups = buildUsageGroups(lifecycle.current(), now());
     const style: RowStyle = {
       fg,
       thresholds,
