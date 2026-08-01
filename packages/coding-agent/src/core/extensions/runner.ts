@@ -104,6 +104,8 @@ const RESERVED_KEYBINDINGS_FOR_EXTENSION_CONFLICTS = [
 	"app.editor.external",
 	"app.message.copy",
 	"app.message.followUp",
+	"app.message.dequeue",
+	"app.message.discardQueued",
 	"tui.input.submit",
 	"tui.select.confirm",
 	"tui.select.cancel",

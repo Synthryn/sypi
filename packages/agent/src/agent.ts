@@ -160,6 +160,13 @@ class PendingMessageQueue {
 	clear(): void {
 		this.messages = [];
 	}
+
+	remove(message: AgentMessage): boolean {
+		const index = this.messages.lastIndexOf(message);
+		if (index === -1) return false;
+		this.messages.splice(index, 1);
+		return true;
+	}
 }
 
 type ActiveRun = {
@@ -299,9 +306,19 @@ export class Agent {
 		this.steeringQueue.clear();
 	}
 
+	/** Remove one exact queued steering message. */
+	removeSteeringMessage(message: AgentMessage): boolean {
+		return this.steeringQueue.remove(message);
+	}
+
 	/** Remove all queued follow-up messages. */
 	clearFollowUpQueue(): void {
 		this.followUpQueue.clear();
+	}
+
+	/** Remove one exact queued follow-up message. */
+	removeFollowUpMessage(message: AgentMessage): boolean {
+		return this.followUpQueue.remove(message);
 	}
 
 	/** Remove all queued steering and follow-up messages. */

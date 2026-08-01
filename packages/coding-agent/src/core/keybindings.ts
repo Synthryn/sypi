@@ -26,6 +26,7 @@ export interface AppKeybindings {
 	"app.message.copy": true;
 	"app.message.followUp": true;
 	"app.message.dequeue": true;
+	"app.message.discardQueued": true;
 	"app.clipboard.pasteImage": true;
 	"app.session.new": true;
 	"app.session.tree": true;
@@ -100,7 +101,11 @@ export const KEYBINDINGS = {
 	},
 	"app.message.dequeue": {
 		defaultKeys: "alt+up",
-		description: "Restore queued messages",
+		description: "Edit newest queued message",
+	},
+	"app.message.discardQueued": {
+		defaultKeys: "alt+down",
+		description: "Remove newest queued message",
 	},
 	"app.clipboard.pasteImage": {
 		defaultKeys: process.platform === "win32" ? "alt+v" : "ctrl+v",
@@ -222,6 +227,7 @@ const KEYBINDING_NAME_MIGRATIONS = {
 	externalEditor: "app.editor.external",
 	followUp: "app.message.followUp",
 	dequeue: "app.message.dequeue",
+	discardQueued: "app.message.discardQueued",
 	pasteImage: "app.clipboard.pasteImage",
 	newSession: "app.session.new",
 	tree: "app.session.tree",

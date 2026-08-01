@@ -181,6 +181,22 @@ describe("AgentSession concurrent prompt guard", () => {
 		await firstPrompt.catch(() => {});
 	});
 
+	it("removes the newest composer-owned message across both lanes", async () => {
+		await createSession();
+
+		await session.steer("first steer");
+		await session.followUp("middle follow-up");
+		await session.steer("newest steer");
+
+		expect(session.removeLastQueuedMessage()).toEqual({ lane: "steer", text: "newest steer" });
+		expect(session.getSteeringMessages()).toEqual(["first steer"]);
+		expect(session.getFollowUpMessages()).toEqual(["middle follow-up"]);
+		expect(session.removeLastQueuedMessage()).toEqual({ lane: "followUp", text: "middle follow-up" });
+		expect(session.removeLastQueuedMessage()).toEqual({ lane: "steer", text: "first steer" });
+		expect(session.removeLastQueuedMessage()).toBeUndefined();
+		expect(session.pendingMessageCount).toBe(0);
+	});
+
 	it("should queue extension-origin steering messages while streaming", async () => {
 		const model = getModel("anthropic", "claude-sonnet-4-5")!;
 		let abortSignal: AbortSignal | undefined;

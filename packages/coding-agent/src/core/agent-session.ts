@@ -407,6 +407,12 @@ const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "hi
 // AgentSession Class
 // ============================================================================
 
+type PendingUserMessage = {
+  readonly message: AgentMessage;
+  readonly order: number;
+  readonly text: string;
+};
+
 export class AgentSession {
   readonly agent: Agent;
   readonly sessionManager: SessionManager;
@@ -419,10 +425,11 @@ export class AgentSession {
   private _idleWaitPromise: Promise<void> | undefined;
   private _resolveIdleWait: (() => void) | undefined;
 
-  /** Tracks pending steering messages for UI display. Removed when delivered. */
-  private _steeringMessages: string[] = [];
-  /** Tracks pending follow-up messages for UI display. Removed when delivered. */
-  private _followUpMessages: string[] = [];
+  /** Tracks pending steering messages for UI display and exact queue mutation. */
+  private _steeringMessages: PendingUserMessage[] = [];
+  /** Tracks pending follow-up messages for UI display and exact queue mutation. */
+  private _followUpMessages: PendingUserMessage[] = [];
+  private _nextQueueOrder = 0;
   /** Messages queued to be included with the next user prompt as context ("asides"). */
   private _pendingNextTurnMessages: CustomMessage[] = [];
 
@@ -925,8 +932,8 @@ export class AgentSession {
   private _emitQueueUpdate(): void {
     this._emit({
       type: "queue_update",
-      steering: [...this._steeringMessages],
-      followUp: [...this._followUpMessages],
+      steering: this._steeringMessages.map((entry) => entry.text),
+      followUp: this._followUpMessages.map((entry) => entry.text),
     });
   }
 
@@ -970,14 +977,16 @@ export class AgentSession {
       this._overflowRecoveryAttempted = false;
       const messageText = contentText(event.message.content, "");
       if (messageText) {
-        // Check steering queue first
-        const steeringIndex = this._steeringMessages.indexOf(messageText);
+        const steeringIndex = this._steeringMessages.findIndex(
+          (entry) => entry.message === event.message,
+        );
         if (steeringIndex !== -1) {
           this._steeringMessages.splice(steeringIndex, 1);
           this._emitQueueUpdate();
         } else {
-          // Check follow-up queue
-          const followUpIndex = this._followUpMessages.indexOf(messageText);
+          const followUpIndex = this._followUpMessages.findIndex(
+            (entry) => entry.message === event.message,
+          );
           if (followUpIndex !== -1) {
             this._followUpMessages.splice(followUpIndex, 1);
             this._emitQueueUpdate();
@@ -1809,34 +1818,36 @@ export class AgentSession {
    * Internal: Queue a steering message (already expanded, no extension command check).
    */
   private async _queueSteer(text: string, images?: ImageContent[]): Promise<void> {
-    this._steeringMessages.push(text);
-    this._emitQueueUpdate();
     const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
     if (images) {
       content.push(...images);
     }
-    this.agent.steer({
+    const message = {
       role: "user",
       content,
       timestamp: Date.now(),
-    });
+    } satisfies AgentMessage;
+    this._steeringMessages.push({ message, order: this._nextQueueOrder++, text });
+    this._emitQueueUpdate();
+    this.agent.steer(message);
   }
 
   /**
    * Internal: Queue a follow-up message (already expanded, no extension command check).
    */
   private async _queueFollowUp(text: string, images?: ImageContent[]): Promise<void> {
-    this._followUpMessages.push(text);
-    this._emitQueueUpdate();
     const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
     if (images) {
       content.push(...images);
     }
-    this.agent.followUp({
+    const message = {
       role: "user",
       content,
       timestamp: Date.now(),
-    });
+    } satisfies AgentMessage;
+    this._followUpMessages.push({ message, order: this._nextQueueOrder++, text });
+    this._emitQueueUpdate();
+    this.agent.followUp(message);
   }
 
   /**
@@ -1948,8 +1959,8 @@ export class AgentSession {
    * @returns Object with steering and followUp arrays
    */
   clearQueue(): { steering: string[]; followUp: string[] } {
-    const steering = [...this._steeringMessages];
-    const followUp = [...this._followUpMessages];
+    const steering = this._steeringMessages.map((entry) => entry.text);
+    const followUp = this._followUpMessages.map((entry) => entry.text);
     this._steeringMessages = [];
     this._followUpMessages = [];
     this.agent.clearAllQueues();
@@ -1964,12 +1975,37 @@ export class AgentSession {
 
   /** Get pending steering messages (read-only) */
   getSteeringMessages(): readonly string[] {
-    return this._steeringMessages;
+    return this._steeringMessages.map((entry) => entry.text);
   }
 
   /** Get pending follow-up messages (read-only) */
   getFollowUpMessages(): readonly string[] {
-    return this._followUpMessages;
+    return this._followUpMessages.map((entry) => entry.text);
+  }
+
+  /** Remove the newest composer-owned message without touching extension-origin queue entries. */
+  removeLastQueuedMessage(): { lane: "steer" | "followUp"; text: string } | undefined {
+    const steering = this._steeringMessages.at(-1);
+    const followUp = this._followUpMessages.at(-1);
+    const lane =
+      followUp !== undefined && (steering === undefined || followUp.order > steering.order)
+        ? "followUp"
+        : steering === undefined
+          ? undefined
+          : "steer";
+    if (lane === undefined) return undefined;
+
+    const entries = lane === "steer" ? this._steeringMessages : this._followUpMessages;
+    const entry = entries.at(-1);
+    if (entry === undefined) return undefined;
+    const removed =
+      lane === "steer"
+        ? this.agent.removeSteeringMessage(entry.message)
+        : this.agent.removeFollowUpMessage(entry.message);
+    if (!removed) return undefined;
+    entries.pop();
+    this._emitQueueUpdate();
+    return { lane, text: entry.text };
   }
 
   get resourceLoader(): ResourceLoader {

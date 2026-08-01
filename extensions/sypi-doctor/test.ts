@@ -371,13 +371,11 @@ describe("probeConfig", () => {
   });
 
   it("rolls a bad config value into the overall report as a distinct warn probe", () => {
-    const report = buildReport(
-      makeSeams({ activeProfileRaw: { queue: { defaultLane: "sideways" } } }),
-    );
+    const report = buildReport(makeSeams({ activeProfileRaw: { sandbox: { mode: "sideways" } } }));
     expect(report.overall).toBe("warn");
     const config = report.probes.find((p) => p.id === "config");
     expect(config?.health).toBe("warn");
-    expect(renderReport(report)).toContain("queue.defaultLane");
+    expect(renderReport(report)).toContain("sandbox.mode");
   });
 });
 

@@ -361,12 +361,6 @@ export interface NonGate {
  */
 export const DECLARED_NON_GATES: readonly NonGate[] = [
   {
-    source: "extensions/sypi-queue/index.ts",
-    shapes: ["handled"],
-    reason:
-      "defers the user's text into a lane and delivers it later - the turn is postponed, never refused",
-  },
-  {
     source: "extensions/sypi-checkpoint/index.ts",
     shapes: ["triggerTurn"],
     reason:

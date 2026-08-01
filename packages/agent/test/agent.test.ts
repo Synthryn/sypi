@@ -498,6 +498,20 @@ describe("Agent", () => {
 		expect(agent.state.messages).not.toContainEqual(message);
 	});
 
+	it("removes only the exact queued message", () => {
+		const agent = new Agent({ streamFn: unusedStreamFunction });
+		const first = { role: "user" as const, content: "same", timestamp: 1 };
+		const second = { role: "user" as const, content: "same", timestamp: 2 };
+		agent.steer(first);
+		agent.steer(second);
+
+		expect(agent.removeSteeringMessage(first)).toBe(true);
+		expect(agent.removeSteeringMessage(first)).toBe(false);
+		expect(agent.hasQueuedMessages()).toBe(true);
+		expect(agent.removeSteeringMessage(second)).toBe(true);
+		expect(agent.hasQueuedMessages()).toBe(false);
+	});
+
 	it("should handle abort controller", () => {
 		const agent = new Agent({ streamFn: unusedStreamFunction });
 

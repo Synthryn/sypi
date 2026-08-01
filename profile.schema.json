@@ -885,24 +885,6 @@
       },
       "description": "macOS seatbelt sandbox (sypi-sandbox); no-op off-macOS"
     },
-    "queue": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "arm the type-while-working queue (default off)"
-        },
-        "defaultLane": {
-          "type": "string",
-          "description": "steer | followUp (default steer)"
-        },
-        "watchdogMs": {
-          "type": "number",
-          "description": "delay before a queued line force-flushes"
-        }
-      },
-      "description": "type-while-working queue (sypi-queue)"
-    },
     "osc": {
       "type": "object",
       "properties": {

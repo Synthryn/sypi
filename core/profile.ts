@@ -419,16 +419,6 @@ const PROFILE_FIELDS = {
       { description: "macOS seatbelt sandbox (sypi-sandbox); no-op off-macOS" },
     ),
   ),
-  queue: Type.Optional(
-    Type.Object(
-      {
-        enabled: optBool("arm the type-while-working queue (default off)"),
-        defaultLane: optStr("steer | followUp (default steer)"),
-        watchdogMs: optNum("delay before a queued line force-flushes"),
-      },
-      { description: "type-while-working queue (sypi-queue)" },
-    ),
-  ),
   osc: Type.Optional(
     Type.Object(
       {

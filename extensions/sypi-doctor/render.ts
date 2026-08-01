@@ -57,7 +57,6 @@ interface ConfigValueRule {
 
 const APPROVAL_POSTURES: ReadonlySet<string> = new Set(["suggest", "copilot", "autopilot"]);
 const SANDBOX_MODES: ReadonlySet<string> = new Set(["off", "shadow", "enforce"]);
-const QUEUE_LANES: ReadonlySet<string> = new Set(["steer", "followUp"]);
 
 const CONFIG_VALUE_RULES: readonly ConfigValueRule[] = [
   {
@@ -73,13 +72,6 @@ const CONFIG_VALUE_RULES: readonly ConfigValueRule[] = [
     accepts: (v) => inSet(SANDBOX_MODES, v),
     expected: "off|shadow|enforce",
     fallback: '"off"',
-  },
-  {
-    block: "queue",
-    key: "defaultLane",
-    accepts: (v) => inSet(QUEUE_LANES, v),
-    expected: "steer|followUp",
-    fallback: '"steer"',
   },
   {
     block: "loopguard",

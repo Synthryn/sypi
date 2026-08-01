@@ -115,7 +115,6 @@ import { BorderedLoader } from "./components/bordered-loader.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
 import { CompactionSummaryMessageComponent } from "./components/compaction-summary-message.ts";
 import { ComposerEditor } from "./components/composer-editor.ts";
-import { CustomEditor } from "./components/custom-editor.ts";
 import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
 import { DaxnutsComponent } from "./components/daxnuts.ts";
@@ -444,7 +443,7 @@ export class InteractiveMode {
 	private chatContainer: Container;
 	private pendingMessagesContainer: Container;
 	private statusContainer: Container;
-	private defaultEditor: CustomEditor;
+	private defaultEditor: ComposerEditor;
 	private editor: EditorComponent;
 	private editorComponentFactory: EditorFactory | undefined;
 	private autocompleteProvider: AutocompleteProvider | undefined;
@@ -1756,6 +1755,7 @@ export class InteractiveMode {
 		const autocompleteMaxVisible = this.settingsManager.getAutocompleteMaxVisible();
 		this.defaultEditor.setPaddingX(editorPaddingX);
 		this.defaultEditor.setAutocompleteMaxVisible(autocompleteMaxVisible);
+		this.defaultEditor.setQueueActive(this.session.isStreaming || this.session.isCompacting);
 		if (this.editor !== this.defaultEditor) {
 			this.editor.setPaddingX?.(editorPaddingX);
 			this.editor.setAutocompleteMaxVisible?.(autocompleteMaxVisible);
@@ -2751,6 +2751,7 @@ export class InteractiveMode {
 		this.defaultEditor.onAction("app.message.copy", () => void this.handleCopyCommand());
 		this.defaultEditor.onAction("app.message.followUp", () => this.handleFollowUp());
 		this.defaultEditor.onAction("app.message.dequeue", () => this.handleDequeue());
+		this.defaultEditor.onAction("app.message.discardQueued", () => this.handleDiscardQueued());
 		this.defaultEditor.onAction("app.session.new", () => this.handleClearCommand());
 		this.defaultEditor.onAction("app.session.tree", () => this.showTreeSelector());
 		this.defaultEditor.onAction("app.session.fork", () => this.showUserMessageSelector());
@@ -2976,6 +2977,7 @@ export class InteractiveMode {
 
 		switch (event.type) {
 			case "agent_start":
+				this.defaultEditor.setQueueActive?.(true);
 				this.pendingTools.clear();
 				if (this.settingsManager.getShowTerminalProgress()) {
 					this.ui.terminal.setProgress(true);
@@ -3194,10 +3196,12 @@ export class InteractiveMode {
 				break;
 
 			case "agent_settled":
+				this.defaultEditor.setQueueActive?.(false);
 				await this.checkShutdownRequested();
 				break;
 
 			case "compaction_start": {
+				this.defaultEditor.setQueueActive?.(true);
 				if (this.settingsManager.getShowTerminalProgress()) {
 					this.ui.terminal.setProgress(true);
 				}
@@ -3219,6 +3223,7 @@ export class InteractiveMode {
 			}
 
 			case "compaction_end": {
+				this.defaultEditor.setQueueActive?.(this.session?.isStreaming ?? false);
 				if (this.settingsManager.getShowTerminalProgress()) {
 					this.ui.terminal.setProgress(false);
 				}
@@ -3887,12 +3892,25 @@ export class InteractiveMode {
 	}
 
 	private handleDequeue(): void {
-		const restored = this.restoreQueuedMessagesToEditor();
-		if (restored === 0) {
-			this.showStatus("No queued messages to restore");
-		} else {
-			this.showStatus(`Restored ${restored} queued message${restored > 1 ? "s" : ""} to editor`);
+		const queued = this.takeLatestQueuedMessage();
+		if (queued === undefined) {
+			this.showStatus("queue: nothing to edit");
+			return;
 		}
+		const currentText = this.editor.getText();
+		this.editor.setText([queued.text, currentText].filter((text) => text.trim()).join("\n\n"));
+		this.updatePendingMessagesDisplay();
+		this.showStatus(`queue: editing newest ${queued.mode === "followUp" ? "follow-up" : "steer"}`);
+	}
+
+	private handleDiscardQueued(): void {
+		const queued = this.takeLatestQueuedMessage();
+		if (queued === undefined) {
+			this.showStatus("queue: nothing to remove");
+			return;
+		}
+		this.updatePendingMessagesDisplay();
+		this.showStatus(`queue: removed newest ${queued.mode === "followUp" ? "follow-up" : "steer"}`);
 	}
 
 	private updateEditorBorderColor(): void {
@@ -4070,9 +4088,18 @@ export class InteractiveMode {
 				this.pendingMessagesContainer.addChild(new TruncatedText(text, 1, 0));
 			}
 			const dequeueHint = this.getAppKeyDisplay("app.message.dequeue");
-			const hintText = theme.fg("dim", `↳ ${dequeueHint} to edit all queued messages`);
+			const discardHint = this.getAppKeyDisplay("app.message.discardQueued");
+			const hintText = theme.fg("dim", `${dequeueHint} edit newest · ${discardHint} remove newest`);
 			this.pendingMessagesContainer.addChild(new TruncatedText(hintText, 1, 0));
 		}
+	}
+
+	private takeLatestQueuedMessage(): { mode: "steer" | "followUp"; text: string } | undefined {
+		const compacting = this.compactionQueuedMessages.pop();
+		if (compacting !== undefined) return compacting;
+		const queued = this.session.removeLastQueuedMessage();
+		if (queued === undefined) return undefined;
+		return { mode: queued.lane, text: queued.text };
 	}
 
 	private restoreQueuedMessagesToEditor(options?: { abort?: boolean; currentText?: string }): number {

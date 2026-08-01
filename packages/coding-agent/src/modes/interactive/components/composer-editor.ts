@@ -40,6 +40,7 @@ function isEditorRule(value: string): boolean {
 /** Package-owned composer presentation shared by source, npm, and binary builds. */
 export class ComposerEditor extends CustomEditor {
 	private readonly composerTheme: NonNullable<EditorTheme["composer"]>;
+	private queueActive = false;
 
 	constructor(tui: TUI, theme: EditorTheme, keybindings: KeybindingsManager, options?: EditorOptions) {
 		super(tui, theme, keybindings, options);
@@ -48,6 +49,12 @@ export class ComposerEditor extends CustomEditor {
 			label: theme.borderColor,
 			hint: theme.borderColor,
 		};
+	}
+
+	setQueueActive(active: boolean): void {
+		if (this.queueActive === active) return;
+		this.queueActive = active;
+		this.invalidate();
 	}
 
 	override render(width: number, context?: RenderContext): string[] {
@@ -79,7 +86,11 @@ export class ComposerEditor extends CustomEditor {
 	}
 
 	private renderLegend(width: number): string {
-		const text = this.isShowingAutocomplete() ? "tab choose  enter use  esc cancel" : "enter send  / palette  tab complete";
+		const text = this.isShowingAutocomplete()
+			? "tab choose  enter use  esc cancel"
+			: this.queueActive
+				? "enter steer  alt+enter follow-up"
+				: "enter send  / palette  tab complete";
 		return this.composerTheme.hint(padToWidth(text, width));
 	}
 

@@ -1,6 +1,6 @@
 import { TUI, type Component, type EditorComponent, visibleWidth } from "@synthryn/sypi-tui";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { ComposerEditor } from "../src/modes/interactive/components/composer-editor.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
@@ -62,6 +62,25 @@ type InteractiveModePrivate = {
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrivate;
 
+type QueueActionContext = {
+	compactionQueuedMessages: Array<{ text: string; mode: "steer" | "followUp" }>;
+	editor: TestEditor;
+	session: {
+		removeLastQueuedMessage: () => { lane: "steer" | "followUp"; text: string } | undefined;
+	};
+	showStatus: (message: string) => void;
+	updatePendingMessagesDisplay: () => void;
+	takeLatestQueuedMessage(this: QueueActionContext): { mode: "steer" | "followUp"; text: string } | undefined;
+};
+
+type InteractiveQueuePrivate = {
+	handleDequeue(this: QueueActionContext): void;
+	handleDiscardQueued(this: QueueActionContext): void;
+	takeLatestQueuedMessage(this: QueueActionContext): { mode: "steer" | "followUp"; text: string } | undefined;
+};
+
+const interactiveQueuePrototype = InteractiveMode.prototype as unknown as InteractiveQueuePrivate;
+
 describe("package composer", () => {
 	it("renders a semantic, width-safe composer at 20 columns", () => {
 		initTheme("dark");
@@ -76,6 +95,67 @@ describe("package composer", () => {
 		expect(lines.some((line) => line.includes("sypi"))).toBe(true);
 		expect(lines.some((line) => line.includes("enter send"))).toBe(true);
 		expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+	});
+
+	it("shows explicit steer and follow-up actions while work owns the composer", () => {
+		initTheme("dark");
+		const composer = new ComposerEditor(
+			new TUI(new VirtualTerminal(80, 8)),
+			getEditorTheme(),
+			KeybindingsManager.create(),
+		);
+		composer.focused = true;
+		composer.setQueueActive(true);
+
+		const lines = composer.render(80);
+		const narrowLines = composer.render(20);
+		expect(lines.some((line) => line.includes("enter steer"))).toBe(true);
+		expect(lines.some((line) => line.includes("alt+enter follow-up"))).toBe(true);
+		expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+	});
+
+	it("restores only the newest queued item without replacing the current draft", () => {
+		const statuses: string[] = [];
+		const editor = new TestEditor();
+		const context: QueueActionContext = {
+			compactionQueuedMessages: [],
+			editor,
+			session: {
+				removeLastQueuedMessage: () => ({ lane: "followUp", text: "queued" }),
+			},
+			showStatus: (message) => statuses.push(message),
+			updatePendingMessagesDisplay: vi.fn<() => void>(),
+			takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+		};
+
+		interactiveQueuePrototype.handleDequeue.call(context);
+
+		expect(editor.getText()).toBe("queued\n\ndraft");
+		expect(context.updatePendingMessagesDisplay).toHaveBeenCalledOnce();
+		expect(statuses).toEqual(["queue: editing newest follow-up"]);
+	});
+
+	it("removes the newest compaction item without changing the draft", () => {
+		const statuses: string[] = [];
+		const editor = new TestEditor();
+		const context: QueueActionContext = {
+			compactionQueuedMessages: [
+				{ text: "first", mode: "steer" },
+				{ text: "remove me", mode: "followUp" },
+			],
+			editor,
+			session: { removeLastQueuedMessage: () => undefined },
+			showStatus: (message) => statuses.push(message),
+			updatePendingMessagesDisplay: vi.fn<() => void>(),
+			takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+		};
+
+		interactiveQueuePrototype.handleDiscardQueued.call(context);
+
+		expect(context.compactionQueuedMessages).toEqual([{ text: "first", mode: "steer" }]);
+		expect(editor.getText()).toBe("draft");
+		expect(context.updatePendingMessagesDisplay).toHaveBeenCalledOnce();
+		expect(statuses).toEqual(["queue: removed newest follow-up"]);
 	});
 
 	it("keeps editor, draft, focus, and provider transaction intact when replacement fails", () => {

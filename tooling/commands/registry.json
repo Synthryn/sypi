@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 42,
+    "max": 40,
     "maxUnused": 2,
     "raises": [
       {
@@ -12,6 +12,16 @@
         "date": "2026-08-01",
         "max": 42,
         "reason": "Removed standalone clipboard and shortcut-list commands after native actions and focused hints became their owned surfaces."
+      },
+      {
+        "date": "2026-08-01",
+        "max": 41,
+        "reason": "Removed the scoped-model command after model selection became one canonical surface."
+      },
+      {
+        "date": "2026-08-01",
+        "max": 40,
+        "reason": "Removed the standalone queue command after pending input became part of the composer."
       }
     ]
   },
@@ -436,25 +446,6 @@
         "b4": true
       },
       "why": "Pinning which upstream serves a model is a routing choice with cost and latency consequences; no other surface exposes it."
-    },
-    {
-      "name": "queue",
-      "kind": "command",
-      "surface": "extensions/sypi-queue",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Typing while the agent works is a human-only behavior, and 'queue' is the word - the previous name was one letter nobody would guess."
-    },
-    {
-      "name": "q",
-      "kind": "alias",
-      "aliasOf": "queue",
-      "surface": "extensions/sypi-queue",
-      "why": "The old name, kept because it is what existing muscle memory types and an alias costs nothing but a palette row."
     },
     {
       "name": "report",
