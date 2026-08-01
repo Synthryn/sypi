@@ -1,4 +1,5 @@
 export function getSyPiUserAgent(version: string): string {
-	const runtime = process.versions.bun ? `bun/${process.versions.bun}` : `node/${process.version}`;
+	const bunVersion = process.versions.bun;
+	const runtime = bunVersion === undefined ? `node/${process.version}` : `bun/${bunVersion}`;
 	return `sypi/${version} (${process.platform}; ${runtime}; ${process.arch})`;
 }

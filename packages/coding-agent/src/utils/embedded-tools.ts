@@ -23,7 +23,7 @@ interface BunGlobal {
 }
 
 function bunGlobal(): BunGlobal | undefined {
-	if (typeof process.versions.bun !== "string") return undefined;
+	if (typeof process.versions["bun"] !== "string") return undefined;
 	const candidate = (globalThis as { Bun?: unknown }).Bun;
 	if (candidate === null || typeof candidate !== "object") return undefined;
 	const files = (candidate as { embeddedFiles?: unknown }).embeddedFiles;

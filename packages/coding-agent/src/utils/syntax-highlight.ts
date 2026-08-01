@@ -1,3 +1,5 @@
+/// <reference path="./highlight-js-lib-index.d.ts" />
+
 import hljs from "highlight.js/lib/index.js";
 import { decodeHtmlEntityAt } from "./html.ts";
 
@@ -66,7 +68,7 @@ function getActiveFormatter(scopes: Array<string | undefined>, theme: HighlightT
 			return formatter;
 		}
 	}
-	return theme.default;
+	return theme["default"];
 }
 
 function isSpanOpenTagStart(html: string, index: number): boolean {
