@@ -1,6 +1,8 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { readProfile, writeProfile } from "../../core/profile.ts";
 import { estimateTokens } from "@synthryn/sypi-ai";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -15,7 +17,7 @@ import {
   spawnStdioTransport,
 } from "./client.ts";
 import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
-import { activate, buildServerRows, classifyServers } from "./index.ts";
+import { activate, buildServerRows, classifyServers, resolveServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
 import { outputSchemaDrift } from "./validate.ts";
@@ -393,6 +395,27 @@ describe("sypi-mcp extension", () => {
     });
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe("echo: world");
+  });
+
+  it("uses an mcp project override only after project trust", async () => {
+    writeProfile({ name: "personal", mcp: { global: { command: "global-mcp", args: [] } } });
+    const overrideDir = join(h.cwd, ".sypi");
+    mkdirSync(overrideDir);
+    writeFileSync(
+      join(overrideDir, "profile.json"),
+      JSON.stringify({ mcp: { project: { command: "project-mcp", args: [] } } }),
+    );
+    const fake = makeFakeSpawn();
+    h.projectTrusted = false;
+    activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect(fake.spawns).toEqual([{ command: "global-mcp", args: [], env: undefined }]);
+
+    expect(
+      resolveServers(h.cwd, true)
+        .active.map((entry) => entry.command)
+        .toSorted(),
+    ).toEqual(["global-mcp", "project-mcp"]);
   });
 
   it("op:list surveys connected servers' tools with one-line summaries", async () => {

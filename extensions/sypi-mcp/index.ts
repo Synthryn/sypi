@@ -12,7 +12,7 @@
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile, writeProfile } from "../../core/profile.ts";
+import { activeProfile, readProfile, resolveProfile, writeProfile } from "../../core/profile.ts";
 import { boundTheme } from "../../core/tui/span.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard, pickValue } from "../../core/tui/board.ts";
@@ -201,6 +201,18 @@ export function classifyServers(
 /** All active (spawnable) servers for a profile, sorted by name. */
 export function activeServers(profile: Profile | undefined, activeName: string): ServerConfig[] {
   return classifyServers(profile, activeName).active;
+}
+
+/** Resolve MCP servers from core's active-profile and trusted-project layers. */
+export function resolveServers(
+  cwd: string,
+  projectTrusted = false,
+): ClassifiedServers & { profileName: string } {
+  const profileName = activeProfile(cwd, projectTrusted);
+  return {
+    ...classifyServers(resolveProfile(cwd, projectTrusted), profileName),
+    profileName,
+  };
 }
 
 function toToolResult(result: McpToolCallResult): ToolResult {
@@ -573,9 +585,9 @@ async function connectServers(
   ensureTool: () => void,
   onPrompts: (server: string, prompts: readonly McpPromptDefinition[]) => void,
 ): Promise<void> {
-  const activeName = activeProfile(ctx.cwd);
-  const { active, inactive } = classifyServers(readProfile(activeName), activeName);
-  state.profileName = activeName;
+  const resolved = resolveServers(ctx.cwd, ctx.isProjectTrusted());
+  const { active, inactive } = resolved;
+  state.profileName = resolved.profileName;
   state.inactive = inactive;
   if (active.length > 0) ensureTool();
   const pending = active.map((server) => connectOneServer(ctx, deps, state, server, onPrompts));
@@ -613,16 +625,18 @@ async function reconnectOne(
   state.failed = state.failed.filter((server) => server.server !== name);
   state.inactive = state.inactive.filter((server) => server.name !== name);
 
-  const activeName = activeProfile(ctx.cwd);
-  state.profileName = activeName;
-  const raw = readProfile(activeName)?.mcp?.[name];
-  const classified = classifyServer(name, raw, activeName);
-  if (classified.status === "inactive") {
-    state.inactive.push(classified.inactive);
+  const resolved = resolveServers(ctx.cwd, ctx.isProjectTrusted());
+  state.profileName = resolved.profileName;
+  const classified = [...resolved.active, ...resolved.inactive].find(
+    (server) => server.name === name,
+  );
+  if (classified === undefined) return;
+  if ("reason" in classified) {
+    state.inactive.push(classified);
     return;
   }
   ensureTool();
-  await connectOneServer(ctx, deps, state, classified.config, onPrompts);
+  await connectOneServer(ctx, deps, state, classified, onPrompts);
 }
 
 /** One-line explanation of why a configured server is inactive. */
