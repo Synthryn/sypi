@@ -1,0 +1,180 @@
+import { acceptsPointer, type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SettingsSelectorComponent, type SettingsCallbacks, type SettingsConfig } from "../src/modes/interactive/components/settings-selector.ts";
+import { ThemeGalleryComponent } from "../src/modes/interactive/components/theme-gallery.ts";
+import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+
+const widths = [20, 80, 160] as const;
+const noop = (): void => {};
+
+function context(regions: RenderedRegion[]): RenderContext {
+	const current: RenderContext = {
+		publish: (region) => regions.push(region),
+		offset: () => current,
+	};
+	return current;
+}
+
+function config(): SettingsConfig {
+	return {
+		autoCompact: false,
+		showImages: false,
+		imageWidthCells: 60,
+		autoResizeImages: true,
+		blockImages: false,
+		enableSkillCommands: true,
+		steeringMode: "all",
+		followUpMode: "all",
+		transport: "auto",
+		httpIdleTimeoutMs: 30_000,
+		thinkingLevel: "off",
+		availableThinkingLevels: ["off"],
+		currentTheme: "dark",
+		appearance: "system",
+		terminalTheme: "dark",
+		availableThemes: ["dark", "light"],
+		hideThinkingBlock: false,
+		showCacheMissNotices: true,
+		collapseChangelog: false,
+		enableInstallTelemetry: false,
+		treeFilterMode: "default",
+		showHardwareCursor: false,
+		editorPaddingX: 0,
+		outputPad: 0,
+		autocompleteMaxVisible: 5,
+		quietStartup: false,
+		defaultProjectTrust: "ask",
+		clearOnShrink: false,
+		showTerminalProgress: true,
+		warnings: {},
+	};
+}
+
+function callbacks(changes: boolean[]): SettingsCallbacks {
+	return {
+		onProfilesOpen: noop,
+		onAutoCompactChange: (value) => changes.push(value),
+		onShowImagesChange: noop,
+		onImageWidthCellsChange: noop,
+		onAutoResizeImagesChange: noop,
+		onBlockImagesChange: noop,
+		onEnableSkillCommandsChange: noop,
+		onSteeringModeChange: noop,
+		onFollowUpModeChange: noop,
+		onTransportChange: noop,
+		onHttpIdleTimeoutMsChange: noop,
+		onThinkingLevelChange: noop,
+		onThemeChange: noop,
+		onAppearanceChange: noop,
+		onHideThinkingBlockChange: noop,
+		onShowCacheMissNoticesChange: noop,
+		onCollapseChangelogChange: noop,
+		onEnableInstallTelemetryChange: noop,
+		onTreeFilterModeChange: noop,
+		onShowHardwareCursorChange: noop,
+		onEditorPaddingXChange: noop,
+		onOutputPadChange: noop,
+		onAutocompleteMaxVisibleChange: noop,
+		onQuietStartupChange: noop,
+		onDefaultProjectTrustChange: noop,
+		onClearOnShrinkChange: noop,
+		onShowTerminalProgressChange: noop,
+		onWarningsChange: noop,
+		onCancel: noop,
+	};
+}
+
+function filter(component: SettingsSelectorComponent, value: string): void {
+	for (const character of value) component.handleInput(character);
+}
+
+describe("Settings workspace parity", () => {
+	beforeEach(() => initTheme("dark"));
+	afterEach(() => vi.unstubAllEnvs());
+
+	it.each(widths)("gives keyboard, hover, wheel, and pointer activation same setting result at %i columns", (width) => {
+		const keyboardChanges: boolean[] = [];
+		const keyboard = new SettingsSelectorComponent(config(), callbacks(keyboardChanges));
+		filter(keyboard, "auto-compact");
+		keyboard.handleInput("\r");
+		expect(keyboardChanges).toEqual([true]);
+
+		const pointerChanges: boolean[] = [];
+		const pointer = new SettingsSelectorComponent(config(), callbacks(pointerChanges));
+		filter(pointer, "auto-compact");
+		const regions: RenderedRegion[] = [];
+		const lines = pointer.render(width, context(regions));
+		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+		const setting = regions.find((region) => region.id === "settings-item-autocompact");
+		expect(setting).toBeDefined();
+		setting?.handlePointer({ kind: "hover", column: 0, row: 0 });
+		setting?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+		setting?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(pointerChanges).toEqual(keyboardChanges);
+	});
+
+	it.each(widths)("keeps appearance navigation reversible by keyboard and pointer at %i columns", (width) => {
+		const keyboard = new SettingsSelectorComponent(config(), callbacks([]));
+		filter(keyboard, "appearance");
+		keyboard.handleInput("\r");
+		expect(keyboard.render(width).join("\n")).toContain("theme gallery");
+		keyboard.handleInput("\u001b");
+		expect(keyboard.render(width).join("\n")).toContain("Appearance");
+
+		const pointer = new SettingsSelectorComponent(config(), callbacks([]));
+		filter(pointer, "appearance");
+		const regions: RenderedRegion[] = [];
+		pointer.render(width, context(regions));
+		const appearance = regions.find((region) => region.id === "settings-item-theme");
+		expect(appearance).toBeDefined();
+		appearance?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(pointer.render(width).join("\n")).toContain("theme gallery");
+		pointer.handleInput("\u001b");
+		expect(pointer.render(width).join("\n")).toContain("Appearance");
+	});
+
+	it("keeps text selection outside Settings input and carries non-color cues through all capability modes", () => {
+		const shiftedClick = {
+			type: "pointer" as const,
+			action: "press" as const,
+			button: 0,
+			rawButton: 4,
+			column: 0,
+			row: 0,
+			data: "\u001b[<4;1;1M",
+		};
+		expect(acceptsPointer("full", shiftedClick)).toBe(false);
+
+		for (const colorDepth of ["truecolor", "256color", "16color"] as const) {
+			for (const reducedMotion of [false, true]) {
+				const gallery = new ThemeGalleryComponent({
+					currentTheme: "dark",
+					availableThemes: [{ name: "dark", path: undefined }, { name: "light", path: undefined }],
+					presentationCapabilities: { colorDepth, unicode: true, enhancedGlyphs: true, reducedMotion },
+					onPreview: noop,
+					onSelect: noop,
+					onCancel: noop,
+				});
+				for (const width of widths) {
+					const lines = gallery.render(width);
+					expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+					expect(lines.join("\n")).toContain("cue");
+				}
+			}
+		}
+	});
+
+	it("keeps Settings legible without color escapes when color is disabled", () => {
+		vi.stubEnv("NO_COLOR", "1");
+		initTheme("dark");
+		const selector = new SettingsSelectorComponent(config(), callbacks([]));
+		filter(selector, "appearance");
+		selector.handleInput("\r");
+		for (const width of widths) {
+			const rendered = selector.render(width).join("\n");
+			expect(rendered).toContain("theme gallery");
+			expect(rendered).toContain("cue");
+			expect(rendered).not.toMatch(/\u001b\[(?:3\d|9\d|38;|4\d|10\d|48;)/u);
+		}
+	});
+});

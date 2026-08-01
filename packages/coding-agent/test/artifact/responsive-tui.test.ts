@@ -21,8 +21,8 @@ const HOST_BINARY = join(
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const VIEWPORTS = [
 	{ columns: 20, rows: 8 },
-	{ columns: 40, rows: 12 },
 	{ columns: 80, rows: 24 },
+	{ columns: 160, rows: 48 },
 ] as const;
 
 type ArtifactKind = "source" | "packed-npm" | "compiled-binary";
