@@ -157,6 +157,30 @@ describe("check-boundaries optional workspace ownership", () => {
     expect(result.stderr).toContain("optional package deep-imports root core");
     expect(result.stderr).toContain("@synthryn/sypi-coding-agent/extension-api");
   });
+
+  it.each([
+    "@synthryn/sypi-coding-agent",
+    "@synthryn/sypi-coding-agent/dist/core/agent-session.js",
+  ])("refuses product import %s outside the public extension SDK", (specifier) => {
+    const root = boundaryTree();
+    addOptionalPackage(root, `import ${JSON.stringify(specifier)};\n`);
+
+    const result = check(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("optional package deep-imports product core");
+    expect(result.stderr).toContain(specifier);
+  });
+
+  it("refuses an import that escapes into a sibling optional package", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, 'import "../sibling/index.ts";\n');
+
+    const result = check(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("optional package escapes its owning directory");
+  });
 });
 
 describe("check-boundaries optional credential ownership", () => {
