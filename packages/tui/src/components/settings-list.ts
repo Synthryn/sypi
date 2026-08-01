@@ -1,6 +1,6 @@
 import { fuzzyFilter } from "../fuzzy.ts";
 import { getKeybindings } from "../keybindings.ts";
-import type { RenderContext } from "../pointer-regions.ts";
+import type { PointerIntent, RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
 import { Input } from "./input.ts";
@@ -85,10 +85,10 @@ export class SettingsList implements Component {
 			return this.submenuComponent.render(width, context);
 		}
 
-		return this.renderMainList(width);
+		return this.renderMainList(width, context);
 	}
 
-	private renderMainList(width: number): string[] {
+	private renderMainList(width: number, context?: RenderContext): string[] {
 		const lines: string[] = [];
 
 		if (this.searchEnabled && this.searchInput) {
@@ -142,6 +142,14 @@ export class SettingsList implements Component {
 			const valueText = this.theme.value(truncateToWidth(item.currentValue, valueMaxWidth, ""), isSelected);
 
 			lines.push(truncateToWidth(prefix + labelText + separator + valueText, width));
+			context?.publish({
+				id: `settings-item-${item.id}`,
+				column: 0,
+				row: lines.length - 1,
+				width: Math.max(1, width),
+				height: 1,
+				handlePointer: (intent) => this.handlePointerIntent(i, intent),
+			});
 		}
 
 		// Add scroll indicator if needed
@@ -164,6 +172,36 @@ export class SettingsList implements Component {
 		this.addHintLine(lines, width);
 
 		return lines;
+	}
+
+	private handlePointerIntent(index: number, intent: PointerIntent): void {
+		switch (intent.kind) {
+			case "hover":
+				this.selectIndex(index);
+				return;
+			case "activate":
+				this.selectIndex(index);
+				this.activateItem();
+				return;
+			case "dismiss":
+				this.onCancel();
+				return;
+			case "scroll":
+				this.moveSelection(intent.delta);
+			}
+	}
+
+	private selectIndex(index: number): void {
+		const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+		this.selectedIndex = Math.max(0, Math.min(index, displayItems.length - 1));
+	}
+
+	private moveSelection(delta: -1 | 1): void {
+		const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+		if (displayItems.length === 0) return;
+		const lastIndex = displayItems.length - 1;
+		const next = this.selectedIndex + delta;
+		this.selectedIndex = next < 0 ? lastIndex : next > lastIndex ? 0 : next;
 	}
 
 	handleInput(data: string): void {

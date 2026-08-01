@@ -118,7 +118,7 @@ describe("InteractiveMode.showStatus", () => {
 });
 
 describe("InteractiveMode cancellation claims", () => {
-	test("registers live work, shell mode, and empty-editor navigation behind one matcher", () => {
+	test("registers live work and shell mode behind one matcher", () => {
 		type CancellationContext = {
 			readonly session: {
 				isStreaming: boolean;
@@ -128,14 +128,12 @@ describe("InteractiveMode cancellation claims", () => {
 				abortCompaction(): void;
 				abortRetry(): void;
 			};
-			readonly settingsManager: { getDoubleEscapeAction(): "tree" };
 			readonly ui: {
 				setCancelKeyMatcher(next: (data: string) => boolean): void;
 				registerCancelClaim(claim: CancelClaim): () => void;
 			};
 			readonly keybindings: { matches(data: string, action: string): boolean };
 			readonly defaultEditor: { onEscape(): void };
-			readonly editor: { getText(): string };
 			restoreQueuedMessagesToEditor(options: { abort: true }): number;
 			abortLiveOperation(): void;
 			isBashMode: boolean;
@@ -155,12 +153,10 @@ describe("InteractiveMode cancellation claims", () => {
 			abortBash: vi.fn(),
 			abortCompaction: vi.fn(),
 			abortRetry: vi.fn(),
-			settingsManager: { getDoubleEscapeAction: (): "tree" => "tree" },
 		};
 		const privatePrototype = InteractiveMode.prototype as unknown as CancellationPrivate;
 		const context: CancellationContext = {
 			session,
-			settingsManager: session.settingsManager,
 			ui: {
 				setCancelKeyMatcher: (next: (data: string) => boolean) => {
 					matcher = next;
@@ -172,7 +168,6 @@ describe("InteractiveMode cancellation claims", () => {
 			},
 			keybindings: { matches: (data: string, action: string) => action === "app.interrupt" && data === "cancel" },
 			defaultEditor: { onEscape },
-			editor: { getText: () => "" },
 			restoreQueuedMessagesToEditor: vi.fn(() => 0),
 			abortLiveOperation: () => privatePrototype.abortLiveOperation.call(context),
 			isBashMode: false,
@@ -181,18 +176,16 @@ describe("InteractiveMode cancellation claims", () => {
 
 		privatePrototype.configureCancellation.call(context);
 		expect(matcher?.("cancel")).toBe(true);
-		expect(claims.map((claim) => claim.rung)).toEqual(["live-operation", "shell-mode", "navigation"]);
+		expect(claims.map((claim) => claim.rung)).toEqual(["live-operation", "shell-mode"]);
 
 		const live = claims[0];
 		const shell = claims[1];
-		const navigation = claims[2];
 		expect(live?.isActive()).toBe(false);
 		session.isStreaming = true;
 		expect(live?.isActive()).toBe(true);
 		live?.settle({ kind: "keyboard", data: "cancel" });
 		context.isBashMode = true;
 		expect(shell?.isActive()).toBe(true);
-		expect(navigation?.isActive()).toBe(true);
 		expect(context.restoreQueuedMessagesToEditor).toHaveBeenCalledWith({ abort: true });
 		expect(onEscape).not.toHaveBeenCalled();
 	});

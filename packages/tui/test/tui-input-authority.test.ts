@@ -1,8 +1,10 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { SelectList, type SelectListTheme } from "../src/components/select-list.ts";
+import { SettingsList, type SettingsListTheme } from "../src/components/settings-list.ts";
 import { Editor } from "../src/components/editor.ts";
 import { adaptTuiEventAuthority } from "../src/event-authority-adapter.ts";
+import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
 import {
 	decodePointerInput,
 	InputAuthority,
@@ -20,6 +22,14 @@ const theme: SelectListTheme = {
 	description: (text) => text,
 	scrollInfo: (text) => text,
 	noMatch: (text) => text,
+};
+
+const settingsTheme: SettingsListTheme = {
+	label: (text) => text,
+	value: (text) => text,
+	description: (text) => text,
+	cursor: "> ",
+	hint: (text) => text,
 };
 
 class EventComponent implements Component, Focusable {
@@ -310,6 +320,78 @@ describe("TUI input authority", () => {
 		assert.strictEqual(editor.focused, true);
 		assert.strictEqual(editor.getText(), "a");
 		statusHandle.hide();
+		tui.stop();
+	});
+});
+
+describe("SettingsList pointer interaction", () => {
+	it("matches keyboard selection, activation, scrolling, and cancellation", () => {
+		const changes: Array<{ id: string; value: string }> = [];
+		let cancels = 0;
+		const list = new SettingsList(
+			[
+				{ id: "first", label: "First", currentValue: "off", values: ["off", "on"] },
+				{ id: "second", label: "Second", currentValue: "left", values: ["left", "right"] },
+			],
+			2,
+			settingsTheme,
+			(id, value) => changes.push({ id, value }),
+			() => {
+				cancels += 1;
+			},
+		);
+		const regions: Array<{ id: string; handlePointer: (intent: PointerIntent) => void }> = [];
+		const context: RenderContext = {
+			publish: (region) => {
+				regions.push(region);
+			},
+			offset: () => context,
+		};
+
+		list.render(60, context);
+		regions[1]?.handlePointer({ kind: "hover", column: 0, row: 0 });
+		assert.match(list.render(60)[1] ?? "", /^> Second/);
+		regions[1]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		assert.deepStrictEqual(changes, [{ id: "second", value: "right" }]);
+		regions[1]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+		assert.match(list.render(60)[0] ?? "", /^> First/);
+		regions[0]?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+		assert.strictEqual(cancels, 1);
+	});
+
+	it("routes rendered settings rows through TUI mouse input", async () => {
+		const changes: Array<{ id: string; value: string }> = [];
+		let cancels = 0;
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const list = new SettingsList(
+			[
+				{ id: "first", label: "First", currentValue: "off", values: ["off", "on"] },
+				{ id: "second", label: "Second", currentValue: "left", values: ["left", "right"] },
+			],
+			2,
+			settingsTheme,
+			(id, value) => changes.push({ id, value }),
+			() => {
+				cancels += 1;
+			},
+		);
+		const surface = adaptTuiEventAuthority(list, { pointerPolicy: "full" });
+		tui.addChild(surface);
+		tui.setFocus(surface);
+		tui.start();
+		await terminal.waitForRender();
+
+		terminal.sendInput("\x1b[<0;1;2M");
+		terminal.sendInput("\x1b[<64;1;1M");
+		terminal.sendInput("\x1b[<0;1;1M");
+		terminal.sendInput("\x1b[<2;1;1M");
+
+		assert.deepStrictEqual(changes, [
+			{ id: "second", value: "right" },
+			{ id: "first", value: "on" },
+		]);
+		assert.strictEqual(cancels, 1);
 		tui.stop();
 	});
 });
