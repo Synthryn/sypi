@@ -20,6 +20,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
+import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 
 /**
  * How a rejection behaves. Declared as data rather than left to each decider's discretion, because
@@ -165,6 +166,7 @@ interface AuthorityState {
 	bypass: boolean;
 	ceiling: AuthorityCeiling | undefined;
 	sessionPosture: string;
+	permissionApprovalHost: PermissionApprovalHost | undefined;
 }
 
 const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
@@ -189,6 +191,7 @@ export class ToolAuthority {
 			bypass: false,
 			ceiling: undefined,
 			sessionPosture: "suggest",
+			permissionApprovalHost: undefined,
 		});
 	}
 
@@ -283,6 +286,14 @@ export class ToolAuthority {
 
 	authorize(request: AuthorityRequest): Promise<AuthorityDecision> {
 		return authorizeWith(this, request);
+	}
+
+	bindPermissionApprovalHost(host: PermissionApprovalHost | undefined): void {
+		stateOf(this).permissionApprovalHost = host;
+	}
+
+	permissionApprovalHost(): PermissionApprovalHost | undefined {
+		return stateOf(this).permissionApprovalHost;
 	}
 }
 

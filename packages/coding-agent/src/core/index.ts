@@ -3,6 +3,11 @@
  */
 
 export {
+	type PermissionApprovalHost,
+	type PermissionApprovalOperation,
+	type PermissionApprovalResult,
+} from "./permission-approval-host.ts";
+export {
 	PermissionGuardStore,
 	type PermissionGuardStoreOptions,
 } from "./permission-guard-store.ts";

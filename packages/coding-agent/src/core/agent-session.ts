@@ -109,6 +109,7 @@ import {
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { CheapQueryHost, ProviderAuthHost } from "./extensions/types.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
+import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import { ToolResultRedactor } from "./tool-result-redaction.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import { ModelRegistry } from "./model-registry.ts";
@@ -296,6 +297,8 @@ export interface AgentSessionConfig {
   providerAuth?: ProviderAuthHost;
   /** Session-owned admission policy for final provider-bound context. */
   contextAppendAdmission?: ContextAppendAdmission;
+  /** Credential-free permission approval transaction host. */
+  permissionApprovalHost?: PermissionApprovalHost;
   /** Optional host consent applied inside built-in edit transactions. */
   projectWriteAuthority?: ProjectWriteConsentProvider;
   /** Product state root used by core tool-result policy. */
@@ -443,6 +446,7 @@ export class AgentSession {
   private _extensionErrorUnsubscriber?: () => void;
   private readonly _providerAuth: ProviderAuthHost | undefined;
   private readonly _contextAppendAdmission: ContextAppendAdmission | undefined;
+  private readonly _permissionApprovalHost: PermissionApprovalHost | undefined;
 
   private _modelRuntime: ModelRuntime;
   private _agentDir: string;
@@ -528,6 +532,7 @@ export class AgentSession {
     this._extensionRunnerRef = config.extensionRunnerRef;
     this._providerAuth = config.providerAuth;
     this._contextAppendAdmission = config.contextAppendAdmission;
+    this._permissionApprovalHost = config.permissionApprovalHost;
     this._initialActiveToolNames = config.initialActiveToolNames;
     this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
     this._excludedToolNames = config.excludedToolNames
@@ -3120,6 +3125,7 @@ export class AgentSession {
       getSessionEntries: () => this.sessionManager.getEntries(),
       isUsingOAuth: (provider) => this._modelRuntime.isUsingOAuth(provider),
     });
+    extensionsResult.runtime.toolAuthority.bindPermissionApprovalHost(this._permissionApprovalHost);
     const previousExtensionRunner = this._extensionRunner;
     previousExtensionRunner?.invalidate();
     this._extensionRunner = nextExtensionRunner;

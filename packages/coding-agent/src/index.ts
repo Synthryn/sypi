@@ -4,6 +4,11 @@ export { type Args, parseArgs } from "./cli/args.ts";
 
 // Config paths
 export {
+	type PermissionApprovalHost,
+	type PermissionApprovalOperation,
+	type PermissionApprovalResult,
+} from "./core/permission-approval-host.ts";
+export {
 	PermissionGuardStore,
 	type PermissionGuardStoreOptions,
 } from "./core/permission-guard-store.ts";
