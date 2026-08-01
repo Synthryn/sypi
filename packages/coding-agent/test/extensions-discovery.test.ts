@@ -283,6 +283,34 @@ export default function(pi) {
 		expect(result.extensions).toHaveLength(0);
 	});
 
+	it("reports incompatible optional extensions without importing them", async () => {
+		const subdir = path.join(extensionsDir, "incompatible-package");
+		fs.mkdirSync(subdir);
+		const loadCountKey = `__sypiIncompatibleExtensionLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+		const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+		fs.writeFileSync(
+			path.join(subdir, "index.ts"),
+			`globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
+export default function() {}`,
+		);
+		fs.writeFileSync(
+			path.join(subdir, "package.json"),
+			JSON.stringify({
+				name: "incompatible-package",
+				sypi: { extensionApi: "999.0", extensions: ["index.ts"] },
+			}),
+		);
+
+		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+
+		expect(result.extensions).toEqual([]);
+		expect(result.errors).toHaveLength(1);
+		expect(result.errors[0]?.error).toContain("needs extension api 999.0");
+		expect(result.errors[0]?.error).toContain("update the extension");
+		expect(globalState[loadCountKey]).toBeUndefined();
+		delete globalState[loadCountKey];
+	});
+
 	it.each(["pi", "piConfig", "sypiConfig"])(
 		"refuses legacy %s package metadata before importing its index",
 		async (legacyNamespace) => {
