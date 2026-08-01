@@ -56,8 +56,8 @@ const bashSchema = Type.Object({
 export type BashToolInput = Static<typeof bashSchema>;
 
 export interface BashToolDetails {
-	truncation?: TruncationResult;
-	fullOutputPath?: string;
+	truncation?: TruncationResult | undefined;
+	fullOutputPath?: string | undefined;
 }
 
 /**
@@ -77,9 +77,9 @@ export interface BashOperations {
 		cwd: string,
 		options: {
 			onData: (data: Buffer) => void;
-			signal?: AbortSignal;
-			timeout?: number;
-			env?: NodeJS.ProcessEnv;
+			signal?: AbortSignal | undefined;
+			timeout?: number | undefined;
+			env?: NodeJS.ProcessEnv | undefined;
 		},
 	) => Promise<{ exitCode: number | null }>;
 }
@@ -90,7 +90,7 @@ export interface BashOperations {
  * This is useful for extensions that intercept user_bash and still want SyPi's
  * standard local shell behavior while wrapping or rewriting commands.
  */
-export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
+export function createLocalBashOperations(options?: { shellPath?: string | undefined }): BashOperations {
 	return {
 		exec: async (command, cwd, { onData, signal, timeout, env }) => {
 			const timeoutMs = resolveTimeoutMs(timeout);
@@ -175,21 +175,21 @@ function resolveSpawnContext(
 	ctx: ExtensionContext | undefined,
 ): BashSpawnContext {
 	const env = { ...getShellEnv(), ...executionEnvironment };
-	delete env.SYPI_SESSION_ID;
-	delete env.SYPI_SESSION_FILE;
-	delete env.SYPI_PROVIDER;
-	delete env.SYPI_MODEL;
-	delete env.SYPI_REASONING_LEVEL;
+	delete env["SYPI_SESSION_ID"];
+	delete env["SYPI_SESSION_FILE"];
+	delete env["SYPI_PROVIDER"];
+	delete env["SYPI_MODEL"];
+	delete env["SYPI_REASONING_LEVEL"];
 	if (exposeSessionEnvironment && ctx) {
 		const model = ctx.model;
-		env.SYPI_SESSION_ID = ctx.sessionManager.getSessionId();
+		env["SYPI_SESSION_ID"] = ctx.sessionManager.getSessionId();
 		const sessionFile = ctx.sessionManager.getSessionFile();
-		if (sessionFile) env.SYPI_SESSION_FILE = sessionFile;
+		if (sessionFile) env["SYPI_SESSION_FILE"] = sessionFile;
 		if (model) {
-			env.SYPI_PROVIDER = model.provider;
-			env.SYPI_MODEL = model.id;
+			env["SYPI_PROVIDER"] = model.provider;
+			env["SYPI_MODEL"] = model.id;
 		}
-		if (ctx.thinkingLevel) env.SYPI_REASONING_LEVEL = ctx.thinkingLevel;
+		if (ctx.thinkingLevel) env["SYPI_REASONING_LEVEL"] = ctx.thinkingLevel;
 	}
 	const baseContext: BashSpawnContext = { command, cwd, env };
 	return spawnHook ? spawnHook(baseContext) : baseContext;
@@ -402,9 +402,9 @@ export function createBashToolDefinition(
 		label: "bash",
 		description: `Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.`,
 		promptSnippet: "Execute bash commands (ls, grep, find, etc.)",
-		promptGuidelines: exposeSessionEnvironment
-			? ["Inspect SYPI_* environment variables for current model and session details."]
-			: undefined,
+		...(exposeSessionEnvironment
+			? { promptGuidelines: ["Inspect SYPI_* environment variables for current model and session details."] }
+			: {}),
 		parameters: bashSchema,
 		...createBashToolRenderer(),
 		prepareExecutionArguments(args, _signal, ctx) {
