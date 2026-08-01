@@ -1,5 +1,5 @@
 import { type AuthType, type CredentialStore, InMemoryCredentialStore } from "@synthryn/sypi-ai";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { createModelProviderAuthHost, ModelRuntime } from "../src/core/model-runtime.ts";
 
@@ -33,6 +33,21 @@ function testModel(id: string) {
 }
 
 describe("ModelRuntime auth options", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it("reports a remote catalog fallback through the runtime error surface", async () => {
+		const credentials = new InMemoryCredentialStore();
+		await credentials.modify("anthropic", async () => ({ type: "api_key", key: "test-key" }));
+		const runtime = await ModelRuntime.create({ credentials, modelsPath: null });
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("missing", { status: 404 }));
+
+		await runtime.refresh({ allowNetwork: true, force: true });
+
+		expect(runtime.getError()).toContain(
+			"Model catalog refresh: anthropic: Model catalog unavailable for anthropic: 404; using bundled catalog",
+		);
+	});
+
 	it("accepts a pi-ai CredentialStore", async () => {
 		const credentials = new InMemoryCredentialStore();
 		await credentials.modify("anthropic", async () => ({ type: "api_key", key: "stored-key" }));

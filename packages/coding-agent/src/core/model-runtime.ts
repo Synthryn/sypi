@@ -188,6 +188,7 @@ export class ModelRuntime implements Models {
 	};
 	private availabilityRefresh: Promise<void> | undefined;
 	private availabilityError: string | undefined;
+	private modelRefreshError: string | undefined;
 
 	private constructor(
 		credentials: RuntimeCredentials,
@@ -418,6 +419,7 @@ export class ModelRuntime implements Models {
 			errors.push(`Provider "${providerId}": ${error}`);
 		}
 		if (this.availabilityError) errors.push(`Availability refresh: ${this.availabilityError}`);
+		if (this.modelRefreshError) errors.push(`Model catalog refresh: ${this.modelRefreshError}`);
 		return errors.length > 0 ? errors.join("\n\n") : undefined;
 	}
 
@@ -606,6 +608,12 @@ export class ModelRuntime implements Models {
 			aborted: refreshOptions.signal?.aborted ?? false,
 			errors: new Map(),
 		};
+		this.modelRefreshError =
+			result.errors.size === 0
+				? undefined
+				: [...result.errors]
+						.map(([providerId, error]) => `${providerId}: ${error instanceof Error ? error.message : String(error)}`)
+						.join("; ");
 		this.updateModelSnapshot();
 		try {
 			await this.forceRefreshAvailability();
