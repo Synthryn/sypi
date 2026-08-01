@@ -771,6 +771,7 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
 	const resolvedColors = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 	const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
 	const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
+	const terminalBackground = resolvedColors.customMessageBg;
 	const bgColorKeys: Set<string> = new Set([
 		"selectedBg",
 		"userMessageBg",
@@ -781,23 +782,18 @@ function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string
 	]);
 	for (const [key, value] of Object.entries(resolvedColors)) {
 		if (bgColorKeys.has(key)) {
-			bgColors[key as ThemeBg] = value;
+			bgColors[key as ThemeBg] = terminalBackground;
 		} else {
 			fgColors[key as ThemeColor] = value;
 		}
 	}
-	const resolveExport = (value: ColorValue | undefined): string | number | undefined =>
-		value === undefined ? undefined : resolveVarRefs(value, themeJson.vars ?? {});
-	const pageBg = resolveExport(themeJson.export?.pageBg) ?? bgColors.toolPendingBg;
-	const cardBg = resolveExport(themeJson.export?.cardBg) ?? bgColors.selectedBg;
-	const infoBg = resolveExport(themeJson.export?.infoBg) ?? bgColors.toolPendingBg;
-	bgColors.canvasBg = pageBg;
-	bgColors.transcriptBg = pageBg;
-	bgColors.panelBg = cardBg;
-	bgColors.composerBg = cardBg;
-	bgColors.footerBg = infoBg;
-	bgColors.inputBg = cardBg;
-	bgColors.cardBg = cardBg;
+	bgColors.canvasBg = terminalBackground;
+	bgColors.transcriptBg = terminalBackground;
+	bgColors.panelBg = terminalBackground;
+	bgColors.composerBg = terminalBackground;
+	bgColors.footerBg = terminalBackground;
+	bgColors.inputBg = terminalBackground;
+	bgColors.cardBg = terminalBackground;
 	return new Theme(fgColors, bgColors, colorMode, {
 		name: themeJson.name,
 		sourcePath,

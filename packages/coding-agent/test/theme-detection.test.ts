@@ -6,12 +6,14 @@ import {
 	selectBuiltinTheme,
 	detectTerminalBackgroundTheme,
 	getThemeByName,
+	getAvailableThemesWithPaths,
 	getThemeForRgbColor,
 	loadThemeFromPath,
 	parseAutoThemeSetting,
 	resolveThemeAppearance,
 	resolveThemeSetting,
 	themeIdentityName,
+	THEME_SURFACE_ROLES,
 	visibleThemeIdentities,
 } from "../src/modes/interactive/theme/theme.ts";
 
@@ -143,6 +145,25 @@ describe("theme color mode", () => {
 		expect(ansi16.getBgAnsi("canvasBg")).toMatch(/^\x1b\[(?:4\d|10\d)m$/u);
 		expect(ansi256.getFgAnsi("accent")).toMatch(/^\x1b\[38;5;\d+m$/u);
 		expect(truecolor.getFgAnsi("accent")).toMatch(/^\x1b\[38;2;\d+;\d+;\d+m$/u);
+	});
+
+	it("keeps a neutral 16-color conversion in the bright-black slot", () => {
+		const path = fileURLToPath(new URL("../src/modes/interactive/theme/dark.json", import.meta.url));
+		const ansi16 = loadThemeFromPath(path, "16color");
+
+		expect(ansi16.getFgAnsi("muted")).toBe("\x1b[90m");
+	});
+
+	it("uses one background for every terminal surface at its authored depth", () => {
+		for (const { name, path } of getAvailableThemesWithPaths()) {
+			if (path === undefined) throw new Error(`source theme ${name} has no path`);
+			const mode = name.endsWith("-16") ? "16color" : name.endsWith("-256") ? "256color" : "truecolor";
+			const loaded = loadThemeFromPath(path, mode);
+			const backgrounds = new Set(
+				Object.values(THEME_SURFACE_ROLES).map((role) => loaded.getBgAnsi(role)),
+			);
+			expect(backgrounds, `${name}/${mode}`).toHaveLength(1);
+		}
 	});
 });
 
