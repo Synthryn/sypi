@@ -64,7 +64,7 @@ export class ModelRegistry {
 							),
 						)
 					: undefined;
-				return { ok: true, headers };
+				return headers === undefined ? { ok: true } : { ok: true, headers };
 			}
 			const headers = resolution.auth.headers
 				? Object.fromEntries(
@@ -73,7 +73,12 @@ export class ModelRegistry {
 						),
 					)
 				: undefined;
-			return { ok: true, apiKey: resolution.auth.apiKey, headers, env: resolution.env };
+			return {
+				ok: true,
+				...(resolution.auth.apiKey === undefined ? {} : { apiKey: resolution.auth.apiKey }),
+				...(headers === undefined ? {} : { headers }),
+				...(resolution.env === undefined ? {} : { env: resolution.env }),
+			};
 		} catch (error) {
 			const cause = error instanceof Error ? error.cause : undefined;
 			const message =
