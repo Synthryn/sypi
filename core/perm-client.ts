@@ -6,7 +6,7 @@
 import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	evaluate,
+  evaluate,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
