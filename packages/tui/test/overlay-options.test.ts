@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import type { Component } from "../src/tui.ts";
+import { acceptsPointer } from "../src/input-authority.ts";
 import { TUI } from "../src/tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
@@ -29,6 +30,23 @@ class EmptyContent implements Component {
 	invalidate(): void {}
 }
 
+class RecordingTerminal extends VirtualTerminal {
+	private writes: string[] = [];
+	override write(data: string): void {
+		this.writes.push(data);
+		super.write(data);
+	}
+	written(): string {
+		return this.writes.join("");
+	}
+}
+
+class SafeRecordingTerminal extends RecordingTerminal {
+	override get supportsAlternateScreen(): boolean {
+		return false;
+	}
+}
+
 async function renderAndFlush(tui: TUI, terminal: VirtualTerminal): Promise<void> {
 	tui.requestRender(true);
 	await new Promise<void>((resolve) => process.nextTick(resolve));
@@ -36,6 +54,42 @@ async function renderAndFlush(tui: TUI, terminal: VirtualTerminal): Promise<void
 }
 
 describe("TUI overlay options", () => {
+	describe("fullscreen lifecycle", () => {
+		it("isolates a fullscreen destination and restores the normal screen", async () => {
+			const terminal = new RecordingTerminal(80, 24);
+			const tui = new TUI(terminal);
+			const base = new StaticOverlay(["NORMAL"]);
+			tui.addChild(base);
+			tui.start();
+			await terminal.waitForRender();
+			const handle = tui.showOverlay(new StaticOverlay(["FULLSCREEN"]), { fullscreen: true });
+			await renderAndFlush(tui, terminal);
+			assert.ok(terminal.getViewport()[0]?.includes("FULLSCREEN"));
+			assert.ok(terminal.written().includes("\x1b[?1049h"));
+			handle.hide();
+			await renderAndFlush(tui, terminal);
+			assert.ok(terminal.getViewport()[0]?.includes("NORMAL"));
+			assert.ok(terminal.written().includes("\x1b[?1049l"));
+			tui.stop();
+		});
+
+		it("keeps shift-click out of application pointer handling", () => {
+			const event = { type: "pointer" as const, action: "press" as const, button: 0, rawButton: 4, column: 0, row: 0, data: "" };
+			assert.strictEqual(acceptsPointer("full", event), false);
+		});
+
+		it("falls back in-place when alternate screen is unavailable", async () => {
+			const terminal = new SafeRecordingTerminal(20, 10);
+			const tui = new TUI(terminal);
+			tui.addChild(new EmptyContent());
+			tui.showOverlay(new StaticOverlay(["SAFE VIEW"]), { fullscreen: true });
+			tui.start();
+			await renderAndFlush(tui, terminal);
+			assert.ok(terminal.getViewport()[0]?.includes("SAFE VIEW"));
+			assert.ok(!terminal.written().includes("\x1b[?1049h"));
+			tui.stop();
+		});
+	});
 	describe("width overflow protection", () => {
 		it("should truncate overlay lines that exceed declared width", async () => {
 			const terminal = new VirtualTerminal(80, 24);

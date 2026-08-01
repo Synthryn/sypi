@@ -50,6 +50,8 @@ export function normalizeAppleTerminalInput(data: string, isAppleTerminal: boole
  * Minimal terminal interface for TUI
  */
 export interface Terminal {
+	/** False when this host must keep temporary views in the normal buffer. */
+	readonly supportsAlternateScreen?: boolean;
 	// Start the terminal with input and resize handlers
 	start(onInput: (data: string) => void, onResize: () => void): void;
 
@@ -97,6 +99,9 @@ export interface Terminal {
  * Real terminal using process.stdin/stdout
  */
 export class ProcessTerminal implements Terminal {
+	get supportsAlternateScreen(): boolean {
+		return process.stdout.isTTY === true && process.env.SYPI_TUI_SAFE_MODE !== "1";
+	}
 	private wasRaw = false;
 	private inputHandler?: (data: string) => void;
 	private resizeHandler?: () => void;

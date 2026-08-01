@@ -97,6 +97,8 @@ export function decodePointerInput(data: string): TuiPointerInputEvent | undefin
 }
 
 export function acceptsPointer(policy: PointerPolicy, event: TuiPointerInputEvent): boolean {
+	// Shift-click belongs to terminal text selection, never application chrome.
+	if ((event.rawButton & 4) !== 0) return false;
 	if (policy === "none") return false;
 	return policy === "full" || event.action === "press" || event.action === "release";
 }

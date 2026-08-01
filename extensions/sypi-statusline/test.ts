@@ -1401,7 +1401,7 @@ describe("sypi-statusline extension wiring", () => {
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
     expect((world.footer()?.render(400) ?? [])[0]).not.toContain(bar(37));
-    expect((world.header()?.render(400) ?? []).join("")).toContain("global");
+    expect(world.header()).toBeUndefined();
   });
 
   it("uses a trusted project statusline override and profile pin", async () => {
@@ -1422,7 +1422,7 @@ describe("sypi-statusline extension wiring", () => {
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
     expect((world.footer()?.render(400) ?? [])[0]).toContain(bar(37));
-    expect((world.header()?.render(400) ?? []).join("")).toContain("pinned");
+    expect(world.header()).toBeUndefined();
   });
 
   it("replaces Pi's footer with a themed HUD that renders below the chat", async () => {
@@ -1627,16 +1627,12 @@ describe("sypi-statusline extension wiring", () => {
     expect(toolActivity.current()).toBeUndefined();
   });
 
-  it("installs the SyPi wordmark as the startup header", async () => {
+  it("leaves launch ownership to core", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
-    const header = world.header();
-    expect(header).toBeDefined();
-    const art = (header?.render(120) ?? []).filter((l) => l.includes("█"));
-    expect(art).toHaveLength(5);
-    expect(art[0]).toContain("«accent:");
+    expect(world.header()).toBeUndefined();
   });
 
   it("polls on a 1s interval and clears the timer on shutdown", async () => {

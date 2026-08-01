@@ -17,7 +17,6 @@ import {
   type HudState,
   type HudTempo,
 } from "./hud-render.ts";
-import { countInstalledSkills, renderLogo, type LoadedSummary } from "./startup-header.ts";
 import {
   buildState,
   defaultStatuslineSettings,
@@ -359,25 +358,6 @@ export default function (pi: ExtensionAPI): void {
       intervalMs: WORKING_INTERVAL_MS,
     });
     effort = readThinkingLevel(ctx.sessionManager.getEntries()) ?? effort;
-    // Startup snapshot of host-provided state and sypi's own sources (skills
-    // root, active profile, model). The
-    // start page is a one-shot banner that scrolls away, so a snapshot is right.
-    const loadedSummary: LoadedSummary = {
-      skills: countInstalledSkills(),
-      profile: ctx.activeProfileName ?? "personal",
-      model: typeof ctx.model?.name === "string" ? ctx.model.name : "model",
-    };
-    ctx.ui.setHeader((tui, theme) => ({
-      render: (width: number): string[] => {
-        // Feature-detect the terminal height (missing → compact header).
-        const rows = tui.terminal?.rows;
-        return renderLogo(theme, width, {
-          summary: loadedSummary,
-          ...(typeof rows === "number" && rows > 0 ? { rows } : {}),
-        });
-      },
-      invalidate(): void {},
-    }));
     ctx.ui.setFooter(footerFactory);
     // First paint from CHEAP state only: defer the two git spawns + the
     // provider-usage read so the footer shows up immediately instead of blocking

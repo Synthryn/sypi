@@ -312,6 +312,8 @@ function isTermuxSession(): boolean {
  * Values can be absolute numbers or percentage strings (e.g., "50%").
  */
 export interface OverlayOptions {
+	/** Borrow alternate terminal buffer while this temporary destination is visible. */
+	fullscreen?: boolean;
 	// === Sizing ===
 	/** Width in columns, or percentage of terminal width (e.g., "50%") */
 	width?: SizeValue;
@@ -490,6 +492,8 @@ export class TUI extends Container {
 	private focusOrderCounter = 0;
 	private overlayStack: OverlayStackEntry[] = [];
 	private overlayFocusRestore: OverlayFocusRestoreState = { status: "inactive" };
+	private altScreenActive = false;
+	private altPreviousLines: string[] = [];
 
 	constructor(terminal: Terminal, showHardwareCursor?: boolean, logDirectory?: string) {
 		super();
@@ -895,7 +899,9 @@ export class TUI extends Container {
 	private getPointerPolicy(owner: Component | null): PointerPolicy {
 		if (owner === null) return "none";
 		const visibleOverlay = this.overlayStack.find((entry) => entry.component === owner && this.isOverlayVisible(entry));
-		if (visibleOverlay !== undefined) return visibleOverlay.options?.pointerPolicy ?? "click-only";
+		if (visibleOverlay !== undefined) {
+			return visibleOverlay.options?.pointerPolicy ?? (visibleOverlay.options?.fullscreen ? "full" : "click-only");
+		}
 		if (owner.inputLayer !== undefined) return owner.inputLayer.pointerPolicy;
 		return owner.pointerPolicy ?? "none";
 	}
@@ -1142,6 +1148,15 @@ export class TUI extends Container {
 
 	private restoreTerminal(failures: unknown[]): void {
 		this.restorePointerTracking(failures);
+		if (this.altScreenActive) {
+			try {
+				this.terminal.write("\x1b[?1049l");
+				this.altScreenActive = false;
+				this.altPreviousLines = [];
+			} catch (error: unknown) {
+				collectFailure(failures, error);
+			}
+		}
 		if (this.terminalColorSchemeNotificationsEnabled) {
 			try {
 				this.terminal.write("\x1b[?2031l");
@@ -1411,6 +1426,9 @@ export class TUI extends Container {
 		termHeight: number,
 	): { width: number; row: number; col: number; maxHeight: number | undefined } {
 		const opt = options ?? {};
+		if (opt.fullscreen) {
+			return { width: Math.max(1, termWidth), row: 0, col: 0, maxHeight: Math.max(1, termHeight) };
+		}
 
 		// Parse margin (clamp to non-negative)
 		const margin =
@@ -1544,8 +1562,9 @@ export class TUI extends Container {
 		termWidth: number,
 		termHeight: number,
 		collector: RegionCollector,
+		entries: readonly OverlayStackEntry[] = this.overlayStack,
 	): { lines: string[]; coverage: readonly PointerCoverage[] } {
-		if (this.overlayStack.length === 0) return { lines, coverage: [] };
+		if (entries.length === 0) return { lines, coverage: [] };
 		const result = [...lines];
 
 		// Pre-render all visible overlays and calculate positions
@@ -1560,7 +1579,7 @@ export class TUI extends Container {
 		}[] = [];
 		let minLinesNeeded = result.length;
 
-		const visibleEntries = this.overlayStack.filter((e) => this.isOverlayVisible(e));
+		const visibleEntries = entries.filter((e) => this.isOverlayVisible(e));
 		visibleEntries.sort((a, b) => a.focusOrder - b.focusOrder);
 		for (const entry of visibleEntries) {
 			const { component, options } = entry;
@@ -1792,10 +1811,54 @@ export class TUI extends Container {
 		return null;
 	}
 
+	private getTopmostVisibleFullscreenOverlay(): OverlayStackEntry | undefined {
+		let topmost: OverlayStackEntry | undefined;
+		for (const entry of this.overlayStack) {
+			if (!entry.options?.fullscreen || !this.isOverlayVisible(entry)) continue;
+			if (topmost === undefined || entry.focusOrder > topmost.focusOrder) topmost = entry;
+		}
+		return topmost;
+	}
+
+	/** Fullscreen destinations repaint only their isolated alternate buffer. */
+	private renderFullscreenOverlay(entry: OverlayStackEntry, width: number, height: number): void {
+		if (!this.altScreenActive && this.terminal.supportsAlternateScreen !== false) {
+			this.terminal.write("\x1b[?1049h");
+			this.altScreenActive = true;
+			this.altPreviousLines = [];
+		}
+		const collector = new RegionCollector();
+		const composite = this.compositeOverlays([], width, height, collector, [entry]);
+		let lines = composite.lines.slice(0, height);
+		while (lines.length < height) lines.push("");
+		lines = this.applyLineResets(lines);
+		this.publishPointerRegions(collector.snapshot(), composite.coverage, 0);
+		this.syncPointerTracking();
+		if (lines.length === this.altPreviousLines.length && lines.every((line, index) => line === this.altPreviousLines[index])) return;
+		let buffer = "\x1b[?2026h\x1b[H";
+		for (let row = 0; row < height; row += 1) {
+			if (row > 0) buffer += "\r\n";
+			buffer += `\x1b[2K${lines[row] ?? ""}`;
+		}
+		this.terminal.write(buffer + "\x1b[?2026l");
+		this.altPreviousLines = lines;
+	}
+
 	private doRender(): void {
 		if (this.lifecycle !== "running") return;
 		const width = this.terminal.columns;
 		const height = this.terminal.rows;
+		const fullscreen = this.getTopmostVisibleFullscreenOverlay();
+		if (fullscreen !== undefined) {
+			this.renderFullscreenOverlay(fullscreen, width, height);
+			return;
+		}
+		if (this.altScreenActive) {
+			this.restorePointerTracking([]);
+			this.terminal.write("\x1b[?1049l");
+			this.altScreenActive = false;
+			this.altPreviousLines = [];
+		}
 		const widthChanged = this.previousWidth !== 0 && this.previousWidth !== width;
 		const heightChanged = this.previousHeight !== 0 && this.previousHeight !== height;
 		const previousBufferLength = this.previousHeight > 0 ? this.previousViewportTop + this.previousHeight : height;
