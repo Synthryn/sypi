@@ -182,7 +182,7 @@ function getAssistantUsage(msg: AgentMessage): Usage | undefined {
 export function getLastAssistantUsage(entries: SessionEntry[]): Usage | undefined {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
-		if (entry.type === "message") {
+		if (entry?.type === "message") {
 			const usage = getAssistantUsage(entry.message);
 			if (usage) return usage;
 		}
@@ -199,7 +199,9 @@ export interface ContextUsageEstimate {
 
 function getLastAssistantUsageInfo(messages: AgentMessage[]): { usage: Usage; index: number } | undefined {
 	for (let i = messages.length - 1; i >= 0; i--) {
-		const usage = getAssistantUsage(messages[i]);
+		const message = messages[i];
+		if (!message) continue;
+		const usage = getAssistantUsage(message);
 		if (usage) return { usage, index: i };
 	}
 	return undefined;
@@ -228,7 +230,8 @@ export function estimateContextTokens(messages: AgentMessage[]): ContextUsageEst
 	const usageTokens = calculateContextTokens(usageInfo.usage);
 	let trailingTokens = 0;
 	for (let i = usageInfo.index + 1; i < messages.length; i++) {
-		trailingTokens += estimateTokens(messages[i]);
+		const message = messages[i];
+		if (message) trailingTokens += estimateTokens(message);
 	}
 
 	return {
@@ -362,6 +365,7 @@ function findValidCutPoints(entries: SessionEntry[], startIndex: number, endInde
 	const cutPoints: number[] = [];
 	for (let i = startIndex; i < endIndex; i++) {
 		const entry = entries[i];
+		if (!entry) continue;
 		if (entry.type === "compaction") {
 			continue;
 		}
@@ -378,7 +382,8 @@ function findValidCutPoints(entries: SessionEntry[], startIndex: number, endInde
  */
 export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, startIndex: number): number {
 	for (let i = entryIndex; i >= startIndex; i--) {
-		if (isTurnStartEntry(entries[i])) {
+		const entry = entries[i];
+		if (entry && isTurnStartEntry(entry)) {
 			return i;
 		}
 	}
@@ -391,6 +396,7 @@ function protectedContextStartIndex(entries: SessionEntry[], startIndex: number,
 	let protectedStart: number | undefined;
 	for (let i = endIndex - 1; i >= startIndex; i--) {
 		const entry = entries[i];
+		if (!entry) continue;
 		const messages = sessionEntryToContextMessages(entry);
 		const protectedMessage = messages.some(
 			(message) => message.role === "toolResult" || (message.role === "custom" && message.customType === "sypi.plan"),
@@ -444,10 +450,13 @@ export function findCutPoint(
 
 	// Walk backwards from newest, accumulating estimated message sizes
 	let accumulatedTokens = 0;
-	let cutIndex = cutPoints[0]; // Default: keep from first message (not header)
+	const firstCutPoint = cutPoints[0];
+	if (firstCutPoint === undefined) return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
+	let cutIndex = firstCutPoint; // Default: keep from first message (not header)
 
 	for (let i = endIndex - 1; i >= startIndex; i--) {
 		const entry = entries[i];
+		if (!entry) continue;
 		const messageTokens = sessionEntryToContextMessages(entry).reduce(
 			(sum, message) => sum + estimateTokens(message),
 			0,
@@ -459,8 +468,9 @@ export function findCutPoint(
 		if (accumulatedTokens >= keepRecentTokens) {
 			// Find the closest valid cut point at or after this entry
 			for (let c = 0; c < cutPoints.length; c++) {
-				if (cutPoints[c] >= i) {
-					cutIndex = cutPoints[c];
+				const candidate = cutPoints[c];
+				if (candidate !== undefined && candidate >= i) {
+					cutIndex = candidate;
 					break;
 				}
 			}
@@ -471,6 +481,7 @@ export function findCutPoint(
 	// Scan backwards from cutIndex to include adjacent metadata entries that do not affect context.
 	while (cutIndex > startIndex) {
 		const prevEntry = entries[cutIndex - 1];
+		if (!prevEntry) break;
 		// Stop at compaction boundaries or context-visible entries.
 		if (prevEntry.type === "compaction" || sessionEntryToContextMessages(prevEntry).length > 0) {
 			break;
@@ -480,6 +491,7 @@ export function findCutPoint(
 
 	// Determine if this is a split turn
 	const cutEntry = entries[cutIndex];
+	if (!cutEntry) return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
 	const startsTurn = isTurnStartEntry(cutEntry);
 	const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
 	const protectedStart = protectedContextStartIndex(entries, startIndex, endIndex);
