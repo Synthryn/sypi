@@ -2,8 +2,10 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import {
 	type AutocompleteProvider,
+	type AutocompleteSuggestions,
 	CombinedAutocompleteProvider,
 	type PaletteCandidate,
+	type PaletteCandidateKind,
 } from "../src/autocomplete.ts";
 import { Editor } from "../src/components/editor.ts";
 import { TUI } from "../src/tui.ts";
@@ -19,15 +21,19 @@ async function flush(): Promise<void> {
 	await new Promise((resolve) => setImmediate(resolve));
 }
 
-function candidate(kind: PaletteCandidate["kind"], invocationText: string, extra: Partial<PaletteCandidate> = {}): PaletteCandidate {
+function candidate<TKind extends PaletteCandidateKind>(
+	kind: TKind,
+	invocationText: string,
+	extra?: Omit<Partial<Extract<PaletteCandidate, { readonly kind: TKind }>>, "kind">,
+): Extract<PaletteCandidate, { readonly kind: TKind }> {
 	return {
 		kind,
 		id: `${kind}:${invocationText}`,
 		displayLabel: invocationText,
 		invocationText,
 		source: "test",
-		...extra,
-	} as PaletteCandidate;
+		...(extra ?? {}),
+	} as Extract<PaletteCandidate, { readonly kind: TKind }>;
 }
 
 const applyCompletion: AutocompleteProvider["applyCompletion"] = (lines, cursorLine, cursorCol, item, prefix) => {
@@ -44,14 +50,17 @@ describe("typed palette candidates", () => {
 		const editor = createEditor();
 		let firstSignal: AbortSignal | undefined;
 		let firstSnapshotFrozen = false;
-		let resolveFirst: ((value: ReturnType<AutocompleteProvider["getSuggestions"]>) => void) | undefined;
+		let resolveFirst: ((value: AutocompleteSuggestions | null) => void) | undefined;
 		let calls = 0;
 		const provider: AutocompleteProvider = {
 			getSuggestions: async (_lines, _line, _col, options) => {
 				calls += 1;
 				if (calls > 1) return null;
 				firstSignal = options.signal;
-				firstSnapshotFrozen = Object.isFrozen(options.snapshot) && Object.isFrozen(options.snapshot.lines);
+				firstSnapshotFrozen =
+					options.snapshot !== undefined &&
+					Object.isFrozen(options.snapshot) &&
+					Object.isFrozen(options.snapshot.lines);
 				return await new Promise((resolve) => {
 					resolveFirst = resolve;
 				});
