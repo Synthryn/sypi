@@ -20,6 +20,7 @@ export { satisfiesExtensionApi } from "../extension-api.ts";
 type ExtensionApiDeclaration =
 	| { readonly status: "declared"; readonly range: string }
 	| { readonly status: "missing" }
+	| { readonly status: "legacy" }
 	| { readonly status: "invalid" };
 
 /** Owning-package declaration keyed by the directory lookup started from. */
@@ -33,7 +34,9 @@ function readDeclaration(packageJsonPath: string): ExtensionApiDeclaration {
 	try {
 		const parsed = parseSypiPackageManifest(readFileSync(packageJsonPath, "utf-8"));
 		if (parsed.status === "absent") return { status: "missing" };
-		if (parsed.status === "invalid") return { status: "invalid" };
+		if (parsed.status === "invalid") {
+			return parsed.issue === "legacy-namespace" ? { status: "legacy" } : { status: "invalid" };
+		}
 		if (parsed.manifest.kind !== "extension") return { status: "missing" };
 		return isValidExtensionApiRange(parsed.manifest.extensionApi)
 			? { status: "declared", range: parsed.manifest.extensionApi }
@@ -81,6 +84,9 @@ export function extensionApiRefusal(entryPath: string, name: string): string | u
 	}
 	if (declaration.status === "invalid") {
 		return `${name} has an invalid sypi.extensionApi declaration - set a supported major.minor range`;
+	}
+	if (declaration.status === "legacy") {
+		return `${name} uses a legacy manifest namespace - remove pi, piConfig, or sypiConfig and declare sypi.extensionApi`;
 	}
 	if (satisfiesExtensionApi(EXTENSION_API_VERSION, declaration.range)) return undefined;
 	return `${name} needs extension api ${declaration.range} but this build is ${EXTENSION_API_VERSION} - update the extension, or run a build in its range`;

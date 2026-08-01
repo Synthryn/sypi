@@ -259,6 +259,28 @@ describe("extensions discovery", () => {
 		expect(result.extensions).toHaveLength(0);
 	});
 
+	it.each(["pi", "piConfig", "sypiConfig"])(
+		"refuses legacy %s package metadata before importing its index",
+		async (legacyNamespace) => {
+			const subdir = path.join(extensionsDir, `legacy-${legacyNamespace}`);
+			fs.mkdirSync(subdir);
+			fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
+			fs.writeFileSync(
+				path.join(subdir, "package.json"),
+				JSON.stringify({
+					[legacyNamespace]: { extensionApi: "0.1", extensions: ["index.ts"] },
+				}),
+			);
+
+			const result = await discoverAndLoadExtensions([], tempDir, tempDir);
+
+			expect(result.extensions).toEqual([]);
+			expect(result.errors).toHaveLength(1);
+			expect(result.errors[0]?.error).toContain("legacy manifest namespace");
+			expect(result.errors[0]?.error).toContain("remove pi, piConfig, or sypiConfig");
+		},
+	);
+
 	it("ignores subdirectory without index or package.json", async () => {
 		const subdir = path.join(extensionsDir, "not-an-extension");
 		fs.mkdirSync(subdir);

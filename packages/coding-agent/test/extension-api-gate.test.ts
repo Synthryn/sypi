@@ -37,7 +37,6 @@ describe("extension api gate", () => {
 
 	it.each([
 		[{}, "does not declare sypi.extensionApi"],
-		[{ pi: { extensionApi: "0.1" } }, "invalid sypi.extensionApi"],
 		[{ sypi: null }, "invalid sypi.extensionApi"],
 		[{ sypi: [] }, "invalid sypi.extensionApi"],
 		[{ sypi: { extensionApi: "", extensions: ["index.ts"] } }, "invalid sypi.extensionApi"],
@@ -49,6 +48,18 @@ describe("extension api gate", () => {
 
 		expect(extensionApiRefusal(join(root, "index.ts"), "example")).toContain(message);
 	});
+
+	it.each(["pi", "piConfig", "sypiConfig"])(
+		"refuses legacy %s metadata with an owned-field remedy",
+		(legacyNamespace) => {
+			writeManifest(root, { [legacyNamespace]: { extensionApi: "0.1", extensions: ["index.ts"] } });
+
+			const refusal = extensionApiRefusal(join(root, "index.ts"), "example");
+			expect(refusal).toContain("legacy manifest namespace");
+			expect(refusal).toContain("remove pi, piConfig, or sypiConfig");
+			expect(refusal).toContain("declare sypi.extensionApi");
+		},
+	);
 
 	it("compares versions beyond Number's safe integer range exactly", () => {
 		const huge = "90071992547409931234567890.90071992547409931234567890";
