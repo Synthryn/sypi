@@ -21,6 +21,7 @@ export {
 	type AgentSessionConfig,
 	type AgentSessionEvent,
 	type AgentSessionEventListener,
+	type ContextRuntimeSnapshot,
 	type ModelCycleResult,
 	type PromptOptions,
 	type SessionStats,

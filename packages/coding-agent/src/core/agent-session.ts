@@ -315,6 +315,20 @@ export interface AgentSessionConfig {
 	agentDir?: string;
 }
 
+/** Immutable provider-bound context captured for the active request. */
+export interface ContextRuntimeSnapshot {
+	readonly systemPrompt: string;
+	readonly systemPromptOptions: BuildSystemPromptOptions;
+	readonly messages: readonly AgentMessage[];
+}
+
+function freezeContextRuntimeValue<T>(value: T, seen = new WeakSet<object>()): T {
+	if (value === null || typeof value !== "object" || seen.has(value)) return value;
+	seen.add(value);
+	for (const key of Reflect.ownKeys(value)) freezeContextRuntimeValue(Reflect.get(value, key), seen);
+	return Object.freeze(value);
+}
+
 export interface ExtensionBindings {
   uiContext?: ExtensionUIContext;
   mode?: ExtensionMode;
@@ -472,6 +486,7 @@ export class AgentSession {
   private _toolResultReadCache = new ToolResultReadCache();
   private readonly _toolResultRedactor: ToolResultRedactor;
   private readonly _cheapQueryHost: CheapQueryHost;
+  private _contextRuntimeSnapshot: ContextRuntimeSnapshot | undefined;
 
   // Tool registry for extension getTools/setTools
   private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -576,6 +591,20 @@ export class AgentSession {
   getToolResultLedger(): readonly ToolResultLedgerEntry[] {
     return this._toolResultLedger.snapshot();
   }
+
+	/** Final provider-bound context for the current request, if context assembly ran. */
+	getContextRuntimeSnapshot(): ContextRuntimeSnapshot | undefined {
+		return this._contextRuntimeSnapshot;
+	}
+
+	/** SDK context assembly calls this only after extension transforms and pair sanitization. */
+	captureContextRuntimeSnapshot(messages: readonly AgentMessage[]): void {
+		this._contextRuntimeSnapshot = freezeContextRuntimeValue({
+			systemPrompt: this.agent.state.systemPrompt,
+			systemPromptOptions: structuredClone(this._baseSystemPromptOptions),
+			messages: structuredClone(messages),
+		});
+	}
 
   private async _getRequiredRequestAuth(model: Model<any>): Promise<{
     apiKey?: string;

@@ -282,6 +282,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	).filter((name) => !excludedToolNameSet?.has(name));
 
 	let agent: Agent;
+	let session: AgentSession | undefined;
 
 	// Create convertToLlm wrapper that filters images if blockImages is enabled (defense-in-depth)
 	const convertToLlmWithBlockImages = (messages: AgentMessage[]): Message[] => {
@@ -380,8 +381,9 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		sessionId: sessionManager.getSessionId(),
 		transformContext: async (messages) => {
 			const runner = extensionRunnerRef.current;
-			if (!runner) return sanitizeToolPairs(messages);
-			return runner.emitContext(messages);
+			const transformed = runner ? await runner.emitContext(messages) : sanitizeToolPairs(messages);
+			session?.captureContextRuntimeSnapshot(transformed);
+			return transformed;
 		},
 		steeringMode: settingsManager.getSteeringMode(),
 		followUpMode: settingsManager.getFollowUpMode(),
@@ -415,7 +417,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		remember: async (operation) => { mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 }); permissionRulesetStore.append(operation.ruleset, operation.rule); return true; },
 	});
 	const permissionAuthorityService = new PermissionAuthorityService({ approvalHost: permissionApprovalHost, rulesets: permissionRulesetStore, guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }), agentDir });
-	const session = new AgentSession({
+	session = new AgentSession({
 		agent,
 		sessionManager,
 		settingsManager,
