@@ -214,6 +214,16 @@ describe("keyring-backed auth storage", () => {
 			expect(readCredentialStoreMode(agentDir, {})).toBe("auto");
 		});
 
+		test("does not let a project-scoped setting downgrade credential storage", () => {
+			const projectSettings = join(agentDir, "project", ".sypi", "settings.json");
+			mkdirSync(join(agentDir, "project", ".sypi"), { recursive: true });
+			writeFileSync(projectSettings, JSON.stringify({ credentialStore: "file" }));
+			writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ credentialStore: "keyring" }));
+
+			expect(readCredentialStoreMode(agentDir, {})).toBe("keyring");
+			expect(readFileSync(projectSettings, "utf-8")).toContain('"credentialStore":"file"');
+		});
+
 		test("reads a valid mode", () => {
 			writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ credentialStore: "keyring" }));
 			expect(readCredentialStoreMode(agentDir, {})).toBe("keyring");
