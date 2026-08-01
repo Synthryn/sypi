@@ -80,13 +80,18 @@ export async function refreshModelsDevIndex(
 
 const STORED_SCHEMA = Type.Array(Type.Object({ provider: Type.String(), id: Type.String() }));
 
-/** The refreshed index as last written; absent or malformed reads as empty. */
+/** The refreshed index as last written; an unavailable snapshot must be named to callers. */
 export function readModelsDevIndex(): readonly CatalogEntry[] {
+  const path = modelsDevIndexPath();
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(modelsDevIndexPath(), "utf8"));
-  } catch {
-    return []; // never refreshed, or unreadable — an empty source, not a crash
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ModelsDevIndexError(`refreshed index unreadable at ${path}: ${reason}`);
   }
-  return Value.Check(STORED_SCHEMA, parsed) ? (parsed as Static<typeof STORED_SCHEMA>) : [];
+  if (!Value.Check(STORED_SCHEMA, parsed)) {
+    throw new ModelsDevIndexError(`refreshed index has an invalid shape at ${path}`);
+  }
+  return parsed as Static<typeof STORED_SCHEMA>;
 }

@@ -411,7 +411,7 @@ describe("models.dev index", () => {
     await expect(refreshModelsDevIndex({ fetchIndex: async () => "not an index" })).rejects.toThrow(
       ModelsDevIndexError,
     );
-    expect(readModelsDevIndex()).toEqual([]);
+    expect(() => readModelsDevIndex()).toThrow(ModelsDevIndexError);
   });
 
   it("persists a refresh and reads it back without the network", async () => {
@@ -425,12 +425,22 @@ describe("models.dev index", () => {
     ]);
   });
 
-  it("reads nothing before the first refresh and treats a malformed file as empty", async () => {
-    expect(readModelsDevIndex()).toEqual([]);
+  it("reports an unavailable or malformed refresh rather than silently using an empty catalog", async () => {
+    expect(() => readModelsDevIndex()).toThrow("refreshed index unreadable");
     mkdirSync(dirname(modelsDevIndexPath()), { recursive: true });
     writeFileSync(modelsDevIndexPath(), "{ not json");
-    expect(readModelsDevIndex()).toEqual([]);
+    expect(() => readModelsDevIndex()).toThrow("refreshed index unreadable");
     writeFileSync(modelsDevIndexPath(), JSON.stringify({ provider: "anthropic" }));
-    await expect(diskCatalogReader("models-dev")).resolves.toEqual([]);
+    expect(() => readModelsDevIndex()).toThrow("refreshed index has an invalid shape");
+  });
+
+  it("carries the unavailable models.dev reason into catalog resolution", async () => {
+    const result = await resolveModelReference(
+      "anthropic/absent",
+      ["models-dev"],
+      diskCatalogReader,
+    );
+    expect(result).toMatchObject({ found: false });
+    expect(result.consulted[0]?.error).toContain("refreshed index unreadable");
   });
 });
