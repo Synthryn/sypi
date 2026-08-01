@@ -314,8 +314,6 @@ export function estimateTokens(message: AgentMessage): number {
 			return Math.ceil(chars / 4);
 		}
 	}
-
-	return 0;
 }
 
 function isCutPointMessage(message: AgentMessage): boolean {
@@ -330,7 +328,6 @@ function isCutPointMessage(message: AgentMessage): boolean {
 		case "toolResult":
 			return false;
 	}
-	return false;
 }
 
 function isTurnStartMessage(message: AgentMessage): boolean {
@@ -345,7 +342,6 @@ function isTurnStartMessage(message: AgentMessage): boolean {
 		case "toolResult":
 			return false;
 	}
-	return false;
 }
 
 function isTurnStartEntry(entry: SessionEntry): boolean {
