@@ -18,7 +18,17 @@ export type ContextAppendReserveResult =
 
 export interface ContextAppendAdmission {
 	reserve(candidate: ContextAppendCandidate): ContextAppendReserveResult | Promise<ContextAppendReserveResult>;
+	/**
+	 * Decide one complete context-append offer. Results retain input order so an
+	 * admission host can rank competing sources without extension load order
+	 * becoming policy.
+	 */
+	reserveAll?(
+		candidates: readonly ContextAppendCandidate[],
+	): readonly ContextAppendReserveResult[] | Promise<readonly ContextAppendReserveResult[]>;
 	commit(candidate: ContextAppendCandidate): void | Promise<void>;
+	/** Undo a successful reservation that did not reach provider-bound context. */
+	release?(candidate: ContextAppendCandidate): void | Promise<void>;
 }
 
 export interface ContextAppendReservation {
@@ -57,19 +67,50 @@ export class ContextAppendCoordinator {
 	}
 
 	async offer(candidate: ContextAppendCandidate): Promise<ContextAppendOfferResult> {
-		const candidateSnapshot = snapshot(candidate);
-		const decision = (await this.admission?.reserve(candidateSnapshot)) ?? { reserved: true };
-		if (!decision.reserved) return Object.freeze({ reserved: false, reason: decision.reason });
+		const [offered] = await this.offerAll([candidate]);
+		if (offered === undefined) throw new Error("context append offer result is missing");
+		return offered;
+	}
 
-		const reservation = Object.freeze({ candidate: candidateSnapshot });
-		this.reservations.add(reservation);
-		return Object.freeze({ reserved: true, reservation });
+	async offerAll(candidates: readonly ContextAppendCandidate[]): Promise<readonly ContextAppendOfferResult[]> {
+		const snapshots = candidates.map(snapshot);
+		const ids = new Set<string>();
+		for (const candidate of snapshots) {
+			if (ids.has(candidate.id)) throw new Error(`context append candidate id is duplicated: ${candidate.id}`);
+			ids.add(candidate.id);
+		}
+		const frozenSnapshots = Object.freeze(snapshots);
+		const decisions: readonly ContextAppendReserveResult[] = this.admission?.reserveAll
+			? await this.admission.reserveAll(frozenSnapshots)
+			: await Promise.all(
+				frozenSnapshots.map((candidate) => this.admission?.reserve(candidate) ?? ({ reserved: true } as const)),
+			);
+		if (decisions.length !== frozenSnapshots.length) {
+			throw new Error("context append admission result count does not match offered candidates");
+		}
+		return Object.freeze(decisions.map((decision, index) => {
+			if (!decision.reserved) return Object.freeze({ reserved: false, reason: decision.reason });
+			const candidate = frozenSnapshots[index];
+			if (candidate === undefined) throw new Error("context append candidate is missing");
+			const reservation = Object.freeze({ candidate });
+			this.reservations.add(reservation);
+			return Object.freeze({ reserved: true, reservation });
+		}));
 	}
 
 	async commit(reservation: ContextAppendReservation): Promise<void> {
-		if (!this.reservations.delete(reservation)) {
+		if (!this.reservations.has(reservation)) {
 			throw new Error("context append reservation is unknown or already committed");
 		}
 		await this.admission?.commit(reservation.candidate);
+		this.reservations.delete(reservation);
+	}
+
+	async discard(reservation: ContextAppendReservation): Promise<void> {
+		if (!this.reservations.has(reservation)) {
+			throw new Error("context append reservation is unknown or already settled");
+		}
+		await this.admission?.release?.(reservation.candidate);
+		this.reservations.delete(reservation);
 	}
 }

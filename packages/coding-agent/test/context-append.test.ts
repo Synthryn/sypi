@@ -70,4 +70,46 @@ describe("ContextAppendCoordinator", () => {
 		if (!offered.reserved) throw new Error("expected context append reservation");
 		await expect(coordinator.commit(offered.reservation)).resolves.toBeUndefined();
 	});
+
+	it("offers all frozen candidates to a batch admission host in source order", async () => {
+		const reserveAll = vi.fn<NonNullable<ContextAppendAdmission["reserveAll"]>>((appends) =>
+			appends.map((append) => append.value >= 5
+				? { reserved: true }
+				: { reserved: false, reason: "lower value" }),
+		);
+		const coordinator = new ContextAppendCoordinator({
+			reserve: () => ({ reserved: true }),
+			reserveAll,
+			commit: () => {},
+		});
+		const low = { ...candidate({ role: "user", content: "low", timestamp: 1 }), id: "memory:low", value: 1 };
+		const high = { ...candidate({ role: "user", content: "high", timestamp: 2 }), id: "memory:high", value: 5 };
+
+		const offered = await coordinator.offerAll([low, high]);
+
+		expect(reserveAll).toHaveBeenCalledOnce();
+		expect(reserveAll.mock.calls[0]?.[0].map((append) => append.id)).toEqual(["memory:low", "memory:high"]);
+		expect(Object.isFrozen(reserveAll.mock.calls[0]?.[0])).toBe(true);
+		expect(offered).toMatchObject([
+			{ reserved: false, reason: "lower value" },
+			{ reserved: true, reservation: { candidate: { id: "memory:high" } } },
+		]);
+	});
+
+	it("releases a discarded reservation once", async () => {
+		const release = vi.fn<NonNullable<ContextAppendAdmission["release"]>>();
+		const coordinator = new ContextAppendCoordinator({
+			reserve: () => ({ reserved: true }),
+			commit: () => {},
+			release,
+		});
+		const offered = await coordinator.offer(candidate({ role: "user", content: "discard", timestamp: 1 }));
+		if (!offered.reserved) throw new Error("expected context append reservation");
+
+		await coordinator.discard(offered.reservation);
+		expect(release).toHaveBeenCalledWith(offered.reservation.candidate);
+		await expect(coordinator.discard(offered.reservation)).rejects.toThrow(
+			"context append reservation is unknown or already settled",
+		);
+	});
 });

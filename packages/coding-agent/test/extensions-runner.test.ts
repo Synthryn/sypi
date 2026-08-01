@@ -171,6 +171,15 @@ describe("ExtensionRunner", () => {
 				pi.on("context", () => ({
 					contextAppends: [
 						{
+							id: "memory:accepted",
+							source: "memory",
+							kind: "memory",
+							content: { role: "user", content: "accepted", timestamp: 0 },
+							required: false,
+							value: 2,
+							worstCaseTokens: 2,
+						},
+						{
 							id: "memory:blocked",
 							source: "memory",
 							kind: "memory",
@@ -188,20 +197,82 @@ describe("ExtensionRunner", () => {
 			"<inline:context-refusal>",
 		);
 		const commit = vi.fn<ContextAppendAdmission["commit"]>();
+		const release = vi.fn<NonNullable<ContextAppendAdmission["release"]>>();
 		const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
 		runner.bindContextAppendAdmission({
-			reserve: () => ({ reserved: false, reason: "conversation budget exhausted" }),
+			reserve: (candidate) => candidate.id === "memory:accepted"
+				? { reserved: true }
+				: { reserved: false, reason: "conversation budget exhausted" },
 			commit,
+			release,
 		});
 		const original: AgentMessage = { role: "user", content: "original", timestamp: 2 };
 
-		expect(await runner.emitContext([original])).toEqual([original]);
-		expect(commit).not.toHaveBeenCalled();
+		expect(await runner.emitContext([original])).toMatchObject([
+			{ role: "user", content: "accepted" },
+			original,
+		]);
+		expect(commit).toHaveBeenCalledWith(expect.objectContaining({ id: "memory:accepted" }));
 		required.current = true;
 		await expect(runner.emitContext([original])).rejects.toThrow(
 			"context append refused: conversation budget exhausted",
 		);
-		expect(commit).not.toHaveBeenCalled();
+		expect(release).toHaveBeenCalledWith(expect.objectContaining({ id: "memory:accepted" }));
+	});
+
+	it("offers competing context additions together before assembling admitted content", async () => {
+		const runtime = createExtensionRuntime();
+		const extension = await loadExtensionFromFactory(
+			(pi) => {
+				pi.on("context", () => ({
+					contextAppends: [
+						{
+							id: "memory:lower-value",
+							source: "memory",
+							kind: "memory",
+							content: { role: "user", content: "lower", timestamp: 1 },
+							required: false,
+							value: 1,
+							worstCaseTokens: 2,
+						},
+						{
+							id: "memory:higher-value",
+							source: "memory",
+							kind: "memory",
+							content: { role: "user", content: "higher", timestamp: 2 },
+							required: false,
+							value: 2,
+							worstCaseTokens: 2,
+						},
+					],
+				}));
+			},
+			tempDir,
+			createEventBus(),
+			runtime,
+			"<inline:context-batch>",
+		);
+		const reserveAll = vi.fn<NonNullable<ContextAppendAdmission["reserveAll"]>>((appends) =>
+			appends.map((append) => append.value >= 2
+				? { reserved: true }
+				: { reserved: false, reason: "lower value" }),
+		);
+		const reserve = vi.fn<ContextAppendAdmission["reserve"]>();
+		const commit = vi.fn<ContextAppendAdmission["commit"]>();
+		const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
+		runner.bindContextAppendAdmission({ reserve, reserveAll, commit });
+
+		const original: AgentMessage = { role: "user", content: "original", timestamp: 3 };
+		expect(await runner.emitContext([original])).toMatchObject([
+			{ role: "user", content: "higher" },
+			{ role: "user", content: "original" },
+		]);
+		expect(reserve).not.toHaveBeenCalled();
+		expect(reserveAll.mock.calls[0]?.[0].map((append) => append.id)).toEqual([
+			"memory:lower-value",
+			"memory:higher-value",
+		]);
+		expect(commit).toHaveBeenCalledWith(expect.objectContaining({ id: "memory:higher-value" }));
 	});
 
 	it("reports only command, tool, and error telemetry signals", async () => {

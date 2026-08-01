@@ -1387,27 +1387,42 @@ export class ExtensionRunner {
 			}
 		}
 
+		const candidates = contextAppends.flatMap((append) => append ?? []);
+		const offeredAppends = await this.contextAppendCoordinator.offerAll(candidates);
 		const reservations: ContextAppendReservation[] = [];
-		for (const candidates of contextAppends) {
-			if (candidates === undefined) continue;
-			for (const candidate of candidates) {
-				const required = candidate.required === true;
-				const offered = await this.contextAppendCoordinator.offer(candidate);
+		const unsettled = new Set<ContextAppendReservation>();
+		try {
+			for (const offered of offeredAppends) {
+				if (!offered.reserved) continue;
+				reservations.push(offered.reservation);
+				unsettled.add(offered.reservation);
+			}
+			for (const [index, offered] of offeredAppends.entries()) {
+				const required = candidates[index]?.required === true;
 				if (!offered.reserved) {
 					if (required) throw new Error(`context append refused: ${offered.reason}`);
-					continue;
 				}
-				reservations.push(offered.reservation);
 			}
-		}
 
-		const retained = retainContextAppends(reservations, currentMessages);
-		const result = sanitizeToolPairs([
-			...retained.map((reservation) => reservation.candidate.content),
-			...currentMessages,
-		]);
-		for (const reservation of retained) await this.contextAppendCoordinator.commit(reservation);
-		return result;
+			const retained = retainContextAppends(reservations, currentMessages);
+			for (const reservation of reservations) {
+				if (retained.includes(reservation)) continue;
+				await this.contextAppendCoordinator.discard(reservation);
+				unsettled.delete(reservation);
+			}
+			const result = sanitizeToolPairs([
+				...retained.map((reservation) => reservation.candidate.content),
+				...currentMessages,
+			]);
+			for (const reservation of retained) {
+				await this.contextAppendCoordinator.commit(reservation);
+				unsettled.delete(reservation);
+			}
+			return result;
+		} catch (error) {
+			await Promise.all([...unsettled].map((reservation) => this.contextAppendCoordinator.discard(reservation)));
+			throw error;
+		}
 	}
 
 	async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {
