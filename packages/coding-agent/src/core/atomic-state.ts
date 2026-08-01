@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import lockfile from "proper-lockfile";
 
@@ -8,6 +8,12 @@ export type JsonObject = Record<string, unknown>;
 const LOCK_ATTEMPTS = 10;
 const LOCK_RETRY_MS = 10;
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+function ensurePrivateParent(path: string): void {
+	const parent = dirname(path);
+	mkdirSync(parent, { recursive: true, mode: 0o700 });
+	chmodSync(parent, 0o700);
+}
 
 function isJsonObject(value: unknown): value is JsonObject {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -34,7 +40,6 @@ export function readAtomicStateObject(path: string): JsonObject | undefined {
 }
 
 function writeAtomicStateObject(path: string, value: JsonObject): void {
-	mkdirSync(dirname(path), { recursive: true });
 	const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
 	try {
 		writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, {
@@ -76,7 +81,7 @@ export function updateAtomicStateObject(
 	path: string,
 	update: (current: JsonObject | undefined) => JsonObject,
 ): JsonObject {
-	mkdirSync(dirname(path), { recursive: true });
+	ensurePrivateParent(path);
 	const release = acquireStateLock(path);
 	try {
 		const next = update(readAtomicStateObject(path));
