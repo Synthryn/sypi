@@ -2716,14 +2716,15 @@ export class AgentSession {
       this.settingsManager.isProjectTrusted(),
     );
     if (!cut.promote) return false;
-    const candidates = (await this._modelRuntime.getAvailable())
-      .filter((model) => (model.contextWindow ?? 0) > (current.contextWindow ?? 0))
-      .toSorted(
-        (left, right) =>
-          (left.contextWindow ?? 0) - (right.contextWindow ?? 0) ||
-          left.provider.localeCompare(right.provider) ||
-          left.id.localeCompare(right.id),
-      );
+    const candidates = (await this._modelRuntime.getAvailable()).filter(
+      (model) => (model.contextWindow ?? 0) > (current.contextWindow ?? 0),
+    );
+    candidates.sort(
+      (left, right) =>
+        (left.contextWindow ?? 0) - (right.contextWindow ?? 0) ||
+        left.provider.localeCompare(right.provider) ||
+        left.id.localeCompare(right.id),
+    );
     for (const model of candidates) {
       if (!(await this._modelRuntime.checkAuth(model.provider))) continue;
       await this.setModel(model);
