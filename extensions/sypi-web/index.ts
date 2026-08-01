@@ -478,14 +478,16 @@ export function registerWeb(
           (message) => {
             ctx.ui.notify(message, "info");
           },
-          (paths) =>
-            ctx.ui.confirm(
+          async (disclosure) => {
+            const accepted = await ctx.ui.confirm(
               "install crawl4ai?",
-              "Crawl4AI is optional. This downloads the Python crawl4ai package and " +
-                "Playwright Chromium (about 2-3 minutes), storing both under " +
-                `${paths.root}. It needs Python 3 and internet access, but no ` +
-                "account or API key. Continue?",
-            ),
+              "Crawl4AI is optional. It requires:\n- " +
+                disclosure.requirements.join("\n- ") +
+                `\n\nInstall location: ${disclosure.installDir}\n` +
+                "No account or API key is needed. Continue?",
+            );
+            return accepted ? { disclosure, accepted: true } : undefined;
+          },
         );
       };
       const config = webConfig(ctx.cwd);

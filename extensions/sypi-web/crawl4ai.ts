@@ -8,6 +8,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { platform } from "node:os";
 import { join } from "node:path";
 import { agentDir } from "../../core/paths.ts";
 import type { PageResult } from "./content.ts";
@@ -47,8 +48,20 @@ export function crawl4aiPaths(): Crawl4aiPaths {
   };
 }
 
+/** Platforms with the tested POSIX venv layout used by this optional backend. */
+export function crawl4aiPlatformRefusal(
+  platformName: NodeJS.Platform = platform(),
+): string | undefined {
+  if (platformName === "darwin" || platformName === "linux") return undefined;
+  if (platformName === "win32") {
+    return "crawl4ai is not supported on Windows yet — use the built-in plain web backend";
+  }
+  return `crawl4ai is not supported on ${platformName} — use the built-in plain web backend`;
+}
+
 /** Installed only after Python, setup command, and successful browser setup exist. */
 export function crawl4aiInstalled(): boolean {
+  if (crawl4aiPlatformRefusal() !== undefined) return false;
   const paths = crawl4aiPaths();
   return existsSync(paths.python) && existsSync(paths.setup) && existsSync(paths.ready);
 }
@@ -71,8 +84,57 @@ export type Provisioner = (
   notify: (message: string) => void,
 ) => Promise<void>;
 
-/** Human confirmation before downloading the optional Python package and browser. */
-export type ProvisionApproval = (paths: Crawl4aiPaths) => Promise<boolean>;
+/** Every requirement shown before this optional backend writes or downloads. */
+export const CRAWL4AI_REQUIREMENTS = [
+  "Python 3 must be available on PATH",
+  "a local Python virtual environment is created",
+  "pip downloads and installs the Crawl4AI package",
+  "crawl4ai-setup downloads Playwright Chromium",
+  "network access and disk space are required",
+  "the install commands run with your user privileges",
+] as const;
+
+/** Complete, backend-scoped disclosure presented for one materialization attempt. */
+export interface Crawl4aiDisclosure {
+  readonly backend: "crawl4ai";
+  readonly installDir: string;
+  readonly requirements: readonly string[];
+}
+
+/** Explicit acceptance of the exact disclosure presented for this attempt. */
+export interface Crawl4aiConsent {
+  readonly disclosure: Crawl4aiDisclosure;
+  readonly accepted: true;
+}
+
+/** Human approval before any Crawl4AI probe, write, download, or spawn. */
+export type ProvisionApproval = (
+  disclosure: Crawl4aiDisclosure,
+) => Promise<Crawl4aiConsent | undefined>;
+
+export function crawl4aiDisclosure(paths: Crawl4aiPaths): Crawl4aiDisclosure {
+  return {
+    backend: "crawl4ai",
+    installDir: paths.root,
+    requirements: CRAWL4AI_REQUIREMENTS,
+  };
+}
+
+function matchesDisclosure(
+  consent: Crawl4aiConsent | undefined,
+  disclosure: Crawl4aiDisclosure,
+): boolean {
+  if (consent?.accepted !== true) return false;
+  const accepted = consent.disclosure;
+  return (
+    accepted.backend === disclosure.backend &&
+    accepted.installDir === disclosure.installDir &&
+    accepted.requirements.length === disclosure.requirements.length &&
+    accepted.requirements.every(
+      (requirement, index) => requirement === disclosure.requirements[index],
+    )
+  );
+}
 
 function tail(text: string): string {
   const trimmed = text.trim();
@@ -89,6 +151,8 @@ export async function runCrawl4aiInstall(
   paths: Crawl4aiPaths,
   notify: (message: string) => void,
 ): Promise<void> {
+  const platformRefusal = crawl4aiPlatformRefusal();
+  if (platformRefusal !== undefined) throw new Error(platformRefusal);
   // Invalidate prior success before repair; only final browser success restores it.
   rmSync(paths.ready, { force: true });
   let python: string | undefined;
@@ -271,6 +335,7 @@ export interface Crawl4aiManagerOptions {
   idleTtlMs?: number;
   isInstalled?: () => boolean;
   provision?: Provisioner;
+  platformRefusal?: () => string | undefined;
 }
 
 interface Waiter {
@@ -293,12 +358,14 @@ export class Crawl4aiManager {
   private readonly idleTtlMs: number;
   private readonly isInstalled: () => boolean;
   private readonly provision: Provisioner;
+  private readonly platformRefusal: () => string | undefined;
 
   constructor(options?: Crawl4aiManagerOptions) {
     this.spawner = options?.spawner ?? defaultSpawner;
     this.idleTtlMs = options?.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
     this.isInstalled = options?.isInstalled ?? crawl4aiInstalled;
     this.provision = options?.provision ?? runCrawl4aiInstall;
+    this.platformRefusal = options?.platformRefusal ?? crawl4aiPlatformRefusal;
   }
 
   get running(): boolean {
@@ -327,10 +394,13 @@ export class Crawl4aiManager {
     if (this.isInstalled()) return;
     if (this.provisioning === undefined) {
       const paths = crawl4aiPaths();
+      const disclosure = crawl4aiDisclosure(paths);
       this.provisioning = (async (): Promise<void> => {
-        if (!(await approve(paths))) {
+        const refusal = this.platformRefusal();
+        if (refusal !== undefined) throw new Error(refusal);
+        if (!matchesDisclosure(await approve(disclosure), disclosure)) {
           throw new Error(
-            "crawl4ai installation cancelled - the built-in plain web backend remains available",
+            "crawl4ai installation requires explicit acceptance - the built-in plain web backend remains available",
           );
         }
         notify("provisioning crawl4ai (one-time, ~2-3 min)…");

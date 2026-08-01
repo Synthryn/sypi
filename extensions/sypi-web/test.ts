@@ -5,8 +5,10 @@ import { createHarness } from "../../test/harness.ts";
 import { writeProfile, type Profile } from "../../core/profile.ts";
 import {
   Crawl4aiManager,
+  CRAWL4AI_REQUIREMENTS,
   crawl4aiInstalled,
   crawl4aiPaths,
+  crawl4aiPlatformRefusal,
   Crawl4aiUnavailableError,
   defaultSpawner,
   runCrawl4aiInstall,
@@ -1061,6 +1063,14 @@ function crawlProfile(web: Record<string, unknown>): void {
 }
 
 describe("sypi-web crawl4ai", () => {
+  it("states the POSIX provisioning boundary and Windows remedy", () => {
+    expect(crawl4aiPlatformRefusal("darwin")).toBeUndefined();
+    expect(crawl4aiPlatformRefusal("linux")).toBeUndefined();
+    expect(crawl4aiPlatformRefusal("win32")).toBe(
+      "crawl4ai is not supported on Windows yet — use the built-in plain web backend",
+    );
+  });
+
   it("registers no slash command; provisioning is automatic, not a command", async () => {
     const h = createHarness();
     await h.load(extension);
@@ -1137,6 +1147,33 @@ describe("sypi-web crawl4ai", () => {
         () => {},
       ),
     ).rejects.toThrow("Python 3");
+  });
+
+  it("refuses an unsupported platform before approval or provisioning", async () => {
+    let approved = false;
+    let provisioned = false;
+    const crawler = new Crawl4aiManager({
+      isInstalled: () => false,
+      platformRefusal: () =>
+        "crawl4ai is not supported on Windows yet — use the built-in plain web backend",
+      provision: async () => {
+        provisioned = true;
+      },
+    });
+
+    await expect(
+      crawler.ensureProvisioned(
+        () => Promise.resolve({ stdout: "", stderr: "", code: 0 }),
+        () => {},
+        async () => {
+          approved = true;
+          return undefined;
+        },
+      ),
+    ).rejects.toThrow("not supported on Windows yet");
+
+    expect(approved).toBe(false);
+    expect(provisioned).toBe(false);
   });
 
   it("spawns lazily on a Crawl4AI-tier call only, then reuses the process", async () => {
@@ -1267,7 +1304,7 @@ describe("sypi-web crawl4ai", () => {
     const result = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("installation cancelled");
+    expect(result.content[0]?.text).toContain("requires explicit acceptance");
     expect(provisionCalls).toBe(0);
     expect(procs).toHaveLength(0);
     expect(h.notifications).toHaveLength(0);
@@ -1278,7 +1315,40 @@ describe("sypi-web crawl4ai", () => {
         message: expect.stringContaining("Playwright Chromium"),
       },
     ]);
-    expect(h.confirmations[0]?.message).toContain("no account or API key");
+    const disclosure = h.confirmations[0]?.message ?? "";
+    expect(disclosure.toLowerCase()).toContain("no account or api key");
+    for (const requirement of CRAWL4AI_REQUIREMENTS) expect(disclosure).toContain(requirement);
+  });
+
+  it("refuses altered consent before any Crawl4AI materialization", async () => {
+    createHarness();
+    let provisionCalls = 0;
+    let notifications = 0;
+    const crawler = new Crawl4aiManager({
+      isInstalled: () => false,
+      provision: async () => {
+        provisionCalls += 1;
+      },
+    });
+
+    await expect(
+      crawler.ensureProvisioned(
+        () => {
+          throw new Error("must not probe Python before valid consent");
+        },
+        () => {
+          notifications += 1;
+        },
+        async (disclosure) => ({
+          disclosure: { ...disclosure, requirements: disclosure.requirements.slice(1) },
+          accepted: true,
+        }),
+      ),
+    ).rejects.toThrow("requires explicit acceptance");
+
+    expect(provisionCalls).toBe(0);
+    expect(notifications).toBe(0);
+    expect(existsSync(join(crawl4aiPaths().root, "venv"))).toBe(false);
   });
 
   it("single-flights concurrent provisioning: installs once for simultaneous calls", async () => {
