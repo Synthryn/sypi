@@ -1,6 +1,6 @@
 /**
  * sypi-core/bounder — byte + line budgeting for tool results, shared by
- * sypi-toolresult and sypi-compaction.
+ * coding-agent tool-result policy and sypi-compaction.
  */
 
 export type BoundUnit = "chars" | "bytes";

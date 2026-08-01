@@ -5,14 +5,7 @@ import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { stateDir, sypiHome } from "../../core/paths.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, {
-  MAX_TOOL_RESULT_CHARS,
-  NUDGE_TYPE,
-  SEGMENTS_TYPE,
-  TOOLRESULT_EXTENSION,
-  toolresultActive,
-  truncateToolResult,
-} from "./index.ts";
+import extension, { NUDGE_TYPE, SEGMENTS_TYPE } from "./index.ts";
 import {
   formatPointers,
   renderSegment,
@@ -62,13 +55,6 @@ async function emitContext(h: Harness): Promise<void> {
 const countOf = (h: Harness, customType: string): number =>
   h.sentMessages.filter((m) => (m as { customType?: string }).customType === customType).length;
 
-/**
- * Profile gate that turns sypi-toolresult off. sypi-toolresult ships next
- * to this extension, so it reads as live by default and the per-result fallback
- * truncation defers to it; gating it off is how a test exercises the fallback.
- */
-const TOOLRESULT_OFF = { disabled: [TOOLRESULT_EXTENSION] };
-
 describe("sypi-compaction", () => {
   let h: Harness;
 
@@ -89,46 +75,6 @@ describe("sypi-compaction", () => {
     await emitContext(h);
     await emitContext(h);
     expect(h.compactCalls.length).toBe(0);
-  });
-
-  describe("truncateToolResult", () => {
-    it("leaves short text unchanged", () => {
-      expect(truncateToolResult("hello", 100)).toBe("hello");
-    });
-
-    it("keeps head + tail with a marker and stays near max", () => {
-      const text = "A".repeat(5000) + "B".repeat(5000);
-      const out = truncateToolResult(text, 1000);
-      expect(out.startsWith("A".repeat(500))).toBe(true);
-      expect(out.endsWith("B".repeat(500))).toBe(true);
-      expect(out).toContain("…[9000 chars truncated]…");
-      expect(out.length).toBeLessThanOrEqual(1000 + 64);
-    });
-  });
-
-  it("defers huge tool results to packaged final policy", async () => {
-    const custom = createHarness();
-    writeProfile({ name: "personal", extensions: TOOLRESULT_OFF });
-    await custom.load(extension);
-    const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
-    const result = await custom.emitToolResult({
-      toolName: "bash",
-      toolCallId: "t1",
-      input: {},
-      content: [{ type: "text", text: huge }],
-    });
-    const text = result.content[0]?.text ?? "";
-    expect(text).toBe(huge);
-  });
-
-  it("passes short tool results through unchanged", async () => {
-    const result = await h.emitToolResult({
-      toolName: "bash",
-      toolCallId: "t2",
-      input: {},
-      content: [{ type: "text", text: "small output" }],
-    });
-    expect(result.content[0]?.text).toBe("small output");
   });
 
   describe("per-profile config overrides", () => {
@@ -195,42 +141,6 @@ describe("sypi-compaction", () => {
       await custom.emit("session_before_compact", event);
       await custom.emit("session_compact", { type: "session_compact" });
       expect(countOf(custom, SEGMENTS_TYPE)).toBe(1);
-    });
-
-    it("does not pretruncate when a custom maxToolResultChars is configured", async () => {
-      const custom = createHarness();
-      writeProfile({
-        name: "personal",
-        extensions: TOOLRESULT_OFF,
-        compaction: { maxToolResultChars: 20 },
-      });
-      await custom.load(extension);
-      const result = await custom.emitToolResult({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: {},
-        content: [{ type: "text", text: "x".repeat(100) }],
-      });
-      const text = result.content[0]?.text ?? "";
-      expect(text).toBe("x".repeat(100));
-    });
-
-    it("disables tool-result truncation when compaction.truncateToolResults is false", async () => {
-      const custom = createHarness();
-      writeProfile({
-        name: "personal",
-        extensions: TOOLRESULT_OFF,
-        compaction: { truncateToolResults: false },
-      });
-      await custom.load(extension);
-      const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
-      const result = await custom.emitToolResult({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: {},
-        content: [{ type: "text", text: huge }],
-      });
-      expect(result.content[0]?.text).toBe(huge);
     });
   });
 
@@ -486,40 +396,6 @@ describe("sypi-compaction", () => {
       expect(blockAt(out?.messages ?? [], 1)).toContain("pruned to save context");
       expect(blockAt(out?.messages ?? [], 4)).toBe("F".repeat(8_000));
       expect(h.compactCalls.length).toBe(0);
-    });
-  });
-
-  describe("toolresult ordering resolution", () => {
-    it("reads toolresult as live when it is installed and ungated", () => {
-      expect(toolresultActive()).toBe(true);
-    });
-
-    it("defers per-result truncation to sypi-toolresult when it is live", async () => {
-      const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
-      const result = await h.emitToolResult({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: {},
-        content: [{ type: "text", text: huge }],
-      });
-      // Untouched: toolresult hard-truncates and spills the true original
-      // itself, so compaction must not shorten the block ahead of it.
-      expect(result.content[0]?.text).toBe(huge);
-    });
-
-    it("defers fallback truncation to packaged policy when the profile gates toolresult off", async () => {
-      const custom = createHarness();
-      writeProfile({ name: "personal", extensions: TOOLRESULT_OFF });
-      await custom.load(extension);
-      expect(toolresultActive()).toBe(true);
-      const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
-      const result = await custom.emitToolResult({
-        toolName: "bash",
-        toolCallId: "t2",
-        input: {},
-        content: [{ type: "text", text: huge }],
-      });
-      expect(result.content[0]?.text).toBe(huge);
     });
   });
 });

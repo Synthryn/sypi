@@ -374,7 +374,7 @@ describe("summarize", () => {
       "0 matches · 0 files",
     ));
   it("grep → counts recovered from the condenser summary line (content contract)", () => {
-    // The shape sypi-toolresult's searchCondense emits.
+    // The shape coding-agent final grep condenser emits.
     const condensed = [
       "34 matches across 3 files:",
       "src/a.ts — 20 matches",

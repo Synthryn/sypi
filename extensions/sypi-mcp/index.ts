@@ -398,9 +398,8 @@ async function runOp(
   try {
     const callResult = await found.client.callTool(toolName, params.params ?? {});
     warnOnOutputDrift(found.tool, callResult, serverName, ctx);
-    // Inlined verbatim: condensing an oversized result is sypi-toolresult's
-    // `tool_result` job, which hard-truncates and spills the true original to a
-    // recovery file. Doing it here too would only condense a condensation.
+    // Inlined verbatim: final core policy condenses oversized output after
+    // extension transforms and spills the true original to a recovery file.
     return toToolResult(callResult);
   } catch (error) {
     return fail(`mcp ${serverName}/${toolName} failed: ${describeError(error)}`);

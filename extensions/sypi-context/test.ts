@@ -756,7 +756,7 @@ describe("sypi-context savings leaderboard (view d)", () => {
     const entries = [
       // sypi-compaction tool-result truncation marker (`…[N chars truncated]…`)
       { type: "message", message: { role: "tool", content: "head…[4000 chars truncated]…tail" } },
-      // sypi-toolresult truncation note, whose stats clause states both sizes
+      // Coding-agent policy truncation note, whose stats clause states both sizes
       {
         type: "message",
         message: {

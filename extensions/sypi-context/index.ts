@@ -382,14 +382,14 @@ export interface SavingsLedger {
 /** sypi-compaction's tool-result truncation marker core: `[N chars truncated]`. */
 const TRUNCATION_MARKER = /\[(\d+) chars truncated\]/g;
 /**
- * sypi-toolresult's truncation note. Its stats clause states both sides of
+ * coding-agent tool-result policy truncation note. Its stats clause states both sides of
  * the trade — `kept <N> of <M> lines, <kept size> of <original size>` — so the
  * saving reads off the note itself.
  */
 const TRUNCATION_NOTE =
   /\[sypi: [^\n]*? - kept \d+ of \d+ lines, ([\d.]+) (B|kB|MB) of ([\d.]+) (B|kB|MB) - /g;
 
-/** The units sypi-toolresult's note formats sizes in, in bytes. */
+/** The units coding-agent policy note formats sizes in, in bytes. */
 const BYTE_UNITS: Readonly<Record<string, number>> = { B: 1, kB: 1024, MB: 1024 * 1024 };
 
 /** One `<number> <unit>` size out of a truncation note, in bytes; undefined if unreadable. */
@@ -441,7 +441,7 @@ export function compactionSavings(strings: readonly string[]): {
 }
 
 /**
- * Chars saved by sypi-toolresult's condensers: per truncation note, the
+ * Chars saved by coding-agent tool-result condensers: per truncation note, the
  * original size minus what survived. kB/MB figures are rounded to one decimal
  * in the note, so a large result's saving is approximate — never fabricated.
  */

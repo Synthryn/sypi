@@ -621,7 +621,7 @@ const PROFILE_FIELDS = {
           "hard byte ceiling on one result's structured details (default 16384)",
         ),
       },
-      { description: "tool-result condenser thresholds (sypi-toolresult)" },
+      { description: "coding-agent tool-result policy thresholds" },
     ),
   ),
   swagger: Type.Optional(

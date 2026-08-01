@@ -131,7 +131,7 @@ function diffCounts(diff: string): { added: number; removed: number } {
 }
 
 /** Leading summary line of a condensed grep result: a content contract with
- * sypi-toolresult's `searchCondense`, which rewrites an oversized grep result
+ * coding-agent final grep condenser, which rewrites an oversized grep result
  * to "N matches across M files:" before render. Keep in lockstep with its format. */
 const CONDENSED_GREP = /^(\d+) matches across (\d+) files?:/;
 

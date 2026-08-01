@@ -1050,7 +1050,7 @@ describe("sypi-mcp spawnStdioTransport", () => {
   });
 });
 
-// ── result pass-through (condensing belongs to sypi-toolresult) ───
+// ── result pass-through (final core policy condenses after extensions) ───
 
 describe("sypi-mcp result pass-through", () => {
   it("inlines an oversized MCP result verbatim", async () => {
@@ -1059,9 +1059,8 @@ describe("sypi-mcp result pass-through", () => {
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    // Nothing is held back here: sypi-toolresult's `tool_result` hook owns
-    // oversized handling and spills the true original to a recovery file, so
-    // condensing on this surface would only condense a condensation.
+    // Nothing is held back here: final core policy owns oversized handling and
+    // spills the true original after extension transforms.
     const big = "x".repeat(8000);
     const result = await h.callTool("mcp", {
       op: "call",

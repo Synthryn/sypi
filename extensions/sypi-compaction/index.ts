@@ -11,7 +11,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CORE_TOOL_RESULT_POLICY_ACTIVE,
   EMPTY_RULES,
   type ExtensionAPI,
   type ExtensionContext,
@@ -23,7 +22,6 @@ import { resolveProfile } from "../../core/profile.ts";
 import { agentDir, stateDir } from "../../core/paths.ts";
 import { contextFillPercent } from "../../core/context-fill.ts";
 import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
-import { middleOut } from "../../core/bounder.ts";
 import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {
   formatPointers,
@@ -32,24 +30,8 @@ import {
   writeSegments,
 } from "./segments.ts";
 
-/** Whether stale and oversized tool output is pruned (code-default fallback). */
+/** Whether stale tool output is pruned (code-default fallback). */
 const TRUNCATE_TOOL_RESULTS_ENABLED: boolean = true;
-
-/** Max chars a single text tool-result block may occupy (code-default fallback). */
-export const MAX_TOOL_RESULT_CHARS = 8000;
-/**
- * Ordering resolution: sypi-toolresult also hooks `tool_result` and hard-
- * truncates an oversized result, spilling the TRUE original to a recovery file
- * first. `tool_result` handlers chain in extension load order and toolresult
- * loads after this extension, so truncating here would hand it already-shortened
- * text to spill — the recovery file would preserve our truncation, not the
- * original. So our per-result fallback truncation defers entirely whenever
- * toolresult is live, and only fires as a safety net when it is not.
- *
- * The packaged session policy runs after extension hooks and owns the final
- * hard bound, so the fallback defers when that policy is present.
- */
-export const TOOLRESULT_EXTENSION = "sypi-toolresult";
 
 /** Fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
 export const NUDGE_PERCENT = 85;
@@ -97,17 +79,6 @@ export function summarizeFromHere(
   customInstructions?: string,
 ): void {
   ctx.compact(customInstructions === undefined ? {} : { customInstructions });
-}
-
-/**
- * Pure middle-out truncation: keep head + tail around a marker. Delegates
- * to core's `middleOut`; the marker text is pinned here because
- * sypi-context parses the `[N chars truncated]` shape to tally saved tokens.
- */
-export function truncateToolResult(text: string, max: number): string {
-  return middleOut(text, max, {
-    sizeMarker: (removed) => `…[${removed} chars truncated]…`,
-  }).text;
 }
 
 /**
@@ -231,35 +202,4 @@ export default function (pi: ExtensionAPI): void {
     });
     pendingSegments = [];
   });
-
-  // Per-result FALLBACK: trim a single huge text block before it lands in
-  // context. This defers ENTIRELY to sypi-toolresult when it's live — that
-  // extension hard-truncates an oversized result and spills the true original to
-  // a recovery file FIRST, so truncating here would leave it spilling our
-  // truncation instead (an ordering bug). It only fires as a safety net when
-  // toolresult is absent; the primary mechanism is the aggregate smart-prune
-  // in the context hook.
-  pi.on("tool_result", (event, ctx) => {
-    const compaction = resolveProfile(ctx.cwd, ctx.isProjectTrusted())?.compaction;
-    const truncateEnabled = compaction?.truncateToolResults ?? TRUNCATE_TOOL_RESULTS_ENABLED;
-    const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
-    if (!truncateEnabled) return undefined;
-    if (toolresultActive()) return undefined;
-    let changed = false;
-    const content = event.content.map((item) => {
-      if (item.type !== "text" || item.text.length <= maxToolResultChars) return item;
-      changed = true;
-      return { ...item, text: truncateToolResult(item.text, maxToolResultChars) };
-    });
-    return changed ? { content } : undefined;
-  });
-}
-
-/**
- * Does the packaged session provide final tool-result bounds? This deliberately
- * avoids checkout-path or extension-gate inspection: extension order remains
- * unchanged, while core enforces the terminal safety boundary.
- */
-export function toolresultActive(): boolean {
-  return CORE_TOOL_RESULT_POLICY_ACTIVE;
 }
