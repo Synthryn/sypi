@@ -35,7 +35,6 @@
       "sypi-profile/index.ts",
       "sypi-prompt/index.ts",
       "sypi-queue/index.ts",
-      "sypi-redact/index.ts",
       "sypi-report/index.ts",
       "sypi-rtk/index.ts",
       "sypi-sandbox/index.ts",

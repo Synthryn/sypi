@@ -9,7 +9,6 @@ import {
   getModel,
 } from "@synthryn/sypi-ai/compat";
 import { afterEach, describe, expect, it } from "vitest";
-import redactExtension from "../../../extensions/sypi-redact/index.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { AgentSession } from "../src/core/agent-session.ts";
 import { auditLogPath, readAuditLog } from "../src/core/audit-log.ts";
@@ -132,14 +131,9 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
     expect(redactBashOutput(`value=${SECRET}`, {})).toBe(`value=${SECRET}`);
   });
 
-  it.each([
-    { projectTrusted: true, redactInstalled: true },
-    { projectTrusted: true, redactInstalled: false },
-    { projectTrusted: false, redactInstalled: true },
-    { projectTrusted: false, redactInstalled: false },
-  ])(
-    "keeps dotenv and marker values out of immutable authority and audit inputs ($projectTrusted, extension: $redactInstalled)",
-    async ({ projectTrusted, redactInstalled }) => {
+  it.each([{ projectTrusted: true }, { projectTrusted: false }])(
+    "keeps dotenv and marker values out of immutable authority and audit inputs ($projectTrusted)",
+    async ({ projectTrusted }) => {
       tempDir = mkdtempSync(join(tmpdir(), `sypi-bash-redaction-${String(projectTrusted)}-`));
       const agentDir = join(tempDir, "agent");
       mkdirSync(agentDir, { recursive: true });
@@ -165,7 +159,7 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
         cwd: tempDir,
         agentDir,
         settingsManager,
-        extensionFactories: [...(redactInstalled ? [redactExtension] : []), authorityExtension],
+        extensionFactories: [authorityExtension],
       });
       await resourceLoader.reload();
 
@@ -227,7 +221,7 @@ describe.skipIf(process.platform === "win32")("built-in bash secret preparation"
       expect(bashOutput).toBe(projectTrusted ? `[redacted:${maskValue(SECRET)}]` : "unavailable");
       expect(bashOutput).not.toContain(SECRET);
       expect(session.hasExtensionHandlers("tool_call")).toBe(false);
-      expect(session.hasExtensionHandlers("tool_result")).toBe(redactInstalled);
+      expect(session.hasExtensionHandlers("tool_result")).toBe(false);
       expect(immutableInputs).toEqual([true, true]);
       expect(authorizationCommands).toHaveLength(1);
       expect(authorizationCommands[0]).toContain("[redacted:");
