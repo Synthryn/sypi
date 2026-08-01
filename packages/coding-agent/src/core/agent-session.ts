@@ -778,11 +778,18 @@ export class AgentSession {
         originalContent,
       });
 
-      this._permissionAuthorityService?.armToolResult(
+      const armedQuarantine = this._permissionAuthorityService?.armToolResult(
         toolCall.name,
         isError === true,
         authorityContext.isProjectTrusted(),
       );
+      if (armedQuarantine) {
+        const state = this._permissionAuthorityService?.quarantineState();
+        this.sessionManager.appendCustomEntry(
+          "sypi.taint",
+          state?.source === undefined ? { tainted: true } : state,
+        );
+      }
 
       if (!hookResult && !finalResult.changed) return undefined;
 

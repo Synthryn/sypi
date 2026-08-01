@@ -3,6 +3,7 @@ import { normalize, type GuardConfig } from "./permission-command-guard.ts";
 import { classifyPermission } from "./permission-classification.ts";
 import { loadLearnedDenies, recordDenial } from "./permission-learned.ts";
 import { SessionQuarantine } from "./permission-quarantine.ts";
+import type { QuarantineState } from "./permission-quarantine.ts";
 import type { PermissionQuery, PermissionRule } from "./permission-rules.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import type { PermissionGuardStore } from "./permission-guard-store.ts";
@@ -190,6 +191,10 @@ export class PermissionAuthorityService {
 
 	rearm(): boolean {
 		return this.#quarantine.rearm();
+	}
+
+	quarantineState(): QuarantineState {
+		return this.#quarantine.state;
 	}
 
 	resetSession(): void {

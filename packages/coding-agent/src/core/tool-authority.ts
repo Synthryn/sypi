@@ -22,6 +22,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
 import { bindPermissionApprovalRequest, type PermissionApprovalHost } from "./permission-approval-host.ts";
 import type { PermissionAuthorityService } from "./permission-authority-service.ts";
+import type { QuarantineState } from "./permission-quarantine.ts";
 
 /**
  * How a rejection behaves. Declared as data rather than left to each decider's discretion, because
@@ -400,6 +401,16 @@ export function authorityBypassed(): boolean {
 /** True only when this session has package-owned mandatory permission policy. */
 export function hasCorePermissionAuthorityService(): boolean {
 	return activeAuthority().permissionAuthorityService() !== undefined;
+}
+
+/** Read package-owned quarantine state for the compatibility status adapter. */
+export function corePermissionQuarantineState(): QuarantineState | undefined {
+	return activeAuthority().permissionAuthorityService()?.quarantineState();
+}
+
+/** Rearm package-owned quarantine from the compatibility command adapter. */
+export function rearmCorePermissionQuarantine(): boolean {
+	return activeAuthority().permissionAuthorityService()?.rearm() ?? false;
 }
 
 /** Record a policy-layer posture change so the log shows what authority was in force and when. */

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ToolAuthority, type AuthorityDecider, type AuthorityRequest } from "../src/core/tool-authority.ts";
+import {
+	corePermissionQuarantineState,
+	rearmCorePermissionQuarantine,
+	runWithToolAuthority,
+	ToolAuthority,
+	type AuthorityDecider,
+	type AuthorityRequest,
+} from "../src/core/tool-authority.ts";
 import type { PermissionApprovalHost } from "../src/core/permission-approval-host.ts";
 import { PermissionAuthorityService } from "../src/core/permission-authority-service.ts";
 import { PermissionGuardStore } from "../src/core/permission-guard-store.ts";
@@ -117,5 +124,18 @@ describe("permission approval host binding", () => {
 		authority.bindPermissionApprovalHost(host);
 		await expect(authority.authorize(request({ prompt: async () => "allow once" }))).resolves.toEqual({ authorized: true });
 		expect(basePromptCalls).toBe(0);
+	});
+
+	it("exposes only core-owned quarantine state to the compatibility adapter", () => {
+		const authority = new ToolAuthority();
+		const service = policyService({ operate: async () => ({ op: "clearLedger" }) });
+		authority.bindPermissionAuthorityService(service);
+		expect(service.armToolResult("web", false, true)).toBe(true);
+
+		runWithToolAuthority(authority, () => {
+			expect(corePermissionQuarantineState()).toEqual({ tainted: true, source: "web" });
+			expect(rearmCorePermissionQuarantine()).toBe(true);
+			expect(corePermissionQuarantineState()).toEqual({ tainted: false });
+		});
 	});
 });
