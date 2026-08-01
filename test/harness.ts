@@ -102,7 +102,7 @@ export function cleanupActiveHarnesses(): void {
 /** Pi's stale-ctx guard message (mirrors ExtensionRunner.invalidate's default). */
 const STALE_CTX_MESSAGE =
   "This extension ctx is stale after session replacement or reload. Do not use a " +
-  "captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), " +
+  "captured extension API or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), " +
   "or ctx.reload().";
 
 export interface ModelInfo {
