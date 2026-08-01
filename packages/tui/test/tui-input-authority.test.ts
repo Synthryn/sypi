@@ -37,10 +37,10 @@ class EventComponent implements Component, Focusable {
 	readonly events: TuiInputEvent[] = [];
 	readonly inputLayer: TuiInputLayer;
 
-	constructor(pointerPolicy: PointerPolicy) {
+	constructor(pointerPolicy: PointerPolicy, directPointer = true) {
 		this.inputLayer = {
 			pointerPolicy,
-			directPointer: true,
+			directPointer,
 			handleInput: (event) => this.events.push(event),
 		};
 	}
@@ -229,6 +229,53 @@ describe("TUI input authority", () => {
 		assert.strictEqual(editor.events.length, 2);
 		assert.strictEqual(status.events.length, 0);
 		statusHandle.hide();
+		tui.stop();
+	});
+
+	it("keeps a declared overlay descendant's full pointer lease until the overlay closes", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const editor = new EventComponent("none");
+		const delegate = new EventComponent("none", true);
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+
+		const handle = tui.showOverlay(new LegacyComponent(), {
+			pointerPolicy: "full",
+			focusDescendants: [delegate],
+		});
+		tui.setFocus(delegate);
+		terminal.sendInput("x");
+		terminal.sendInput("\x1b[<32;1;1M");
+		terminal.sendInput("\x1b[<64;1;1M");
+
+		assert.strictEqual(delegate.focused, true);
+		assert.deepStrictEqual(delegate.events, [
+			{ type: "key", data: "x" },
+			{
+				type: "pointer",
+				action: "move",
+				button: 0,
+				column: 0,
+				row: 0,
+				rawButton: 32,
+				data: "\x1b[<32;1;1M",
+			},
+			{
+				type: "pointer",
+				action: "wheel",
+				delta: -1,
+				column: 0,
+				row: 0,
+				rawButton: 64,
+				data: "\x1b[<64;1;1M",
+			},
+		]);
+
+		handle.hide();
+		terminal.sendInput("\x1b[<32;1;1M");
+		assert.strictEqual(editor.events.length, 0);
 		tui.stop();
 	});
 

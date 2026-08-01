@@ -927,7 +927,11 @@ export class TUI extends Container {
 
 	private getPointerPolicy(owner: Component | null): PointerPolicy {
 		if (owner === null) return "none";
-		const visibleOverlay = this.overlayStack.find((entry) => entry.component === owner && this.isOverlayVisible(entry));
+		const visibleOverlay = this.overlayStack.find(
+			(entry) =>
+				this.isOverlayVisible(entry) &&
+				(entry.component === owner || entry.options?.focusDescendants?.includes(owner) === true),
+		);
 		if (visibleOverlay !== undefined) {
 			return visibleOverlay.options?.pointerPolicy ?? (visibleOverlay.options?.fullscreen ? "full" : "click-only");
 		}
@@ -1022,13 +1026,17 @@ export class TUI extends Container {
 		if (owner === null) return "unhandled";
 		if (!acceptsPointer(this.getPointerPolicy(owner), event)) return "filtered";
 		if (this.pointerRegionsWidth !== this.terminal.columns || this.pointerRegionsHeight !== this.terminal.rows) {
-			if (owner.inputLayer?.directPointer === true) return this.inputAuthority.dispatchPointer(event);
+			if (owner.inputLayer?.directPointer === true) {
+				return this.inputAuthority.dispatchPointer(event, this.getPointerPolicy(owner));
+			}
 			return "filtered";
 		}
 
 		const region = this.findPointerRegion(event.column, event.row);
 		if (region === undefined) {
-			if (owner.inputLayer?.directPointer === true) return this.inputAuthority.dispatchPointer(event);
+			if (owner.inputLayer?.directPointer === true) {
+				return this.inputAuthority.dispatchPointer(event, this.getPointerPolicy(owner));
+			}
 			return "filtered";
 		}
 		const intent = this.toPointerIntent(event, region);

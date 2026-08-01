@@ -116,11 +116,11 @@ export class InputAuthority<Owner extends TuiInputOwner> {
 	}
 
 	/** Dispatch a previously decoded pointer report without parsing it again. */
-	dispatchPointer(event: TuiPointerInputEvent): InputDispatchResult {
+	dispatchPointer(event: TuiPointerInputEvent, policy?: PointerPolicy): InputDispatchResult {
 		const owner = this.currentOwner;
 		if (owner === null) return "unhandled";
 		const layer = owner.inputLayer;
-		if (layer === undefined || !acceptsPointer(layer.pointerPolicy, event)) return "filtered";
+		if (layer === undefined || !acceptsPointer(policy ?? layer.pointerPolicy, event)) return "filtered";
 		layer.handleInput(event);
 		return "delivered";
 	}
