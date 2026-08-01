@@ -101,7 +101,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-playbook@0.2.0",
-        "integrity": "sha512-BKfA9KzcpT2Tjc8Cf/ppCMn3iXIgQyexIrZevAO2jxeJiUe0u0Q5Q9xHI3t+1nV/An3yvEZZPR/rS6jU5yqhzw=="
+        "integrity": "sha512-Y9EzvGKQxwt5X2K6TAnMLSZbHGUSHYdNcor7TCENTz/jxddyNfln7wpakPB3B7i/f6xrTSzPG0HfNmz4TaNp1A=="
       },
       "requirements": [{ "kind": "system-tool", "name": "npm" }],
       "official": true

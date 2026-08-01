@@ -181,7 +181,7 @@ export function matchPlaybooks(playbooks, input) {
     const globs = playbook.trigger.pathGlobs ?? [];
     const words = playbook.trigger.keywords ?? [];
     return (
-      globs.some((glob) => globToRegExp(glob).test(inputPaths.join("\n"))) ||
+      globs.some((glob) => inputPaths.some((path) => globToRegExp(glob).test(path))) ||
       words.some((word) => haystack.includes(word.toLowerCase()))
     );
   });
