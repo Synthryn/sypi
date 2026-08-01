@@ -3,8 +3,8 @@
  * state lives under `~/.sypi/`; the only in-repo path ever read
  * is the explicit `.sypi/` override.
  */
-import { lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentDir } from "../packages/coding-agent/src/config.ts";
 import {
   extensionStateDir,
@@ -45,7 +45,23 @@ export function projectSlug(cwd: string): string {
 /** Global state subdir, created on demand: `<home>/<sub>`. */
 export function stateDir(sub: string): string {
   if (sub === ".") return productStateDir();
-  return extensionStateDir(sub);
+  const root = productStateDir();
+  const directory = resolve(root, sub);
+  const stateRelative = relative(root, directory);
+  if (
+    stateRelative === "" ||
+    stateRelative === ".." ||
+    stateRelative.startsWith(`..${sep}`) ||
+    isAbsolute(stateRelative)
+  ) {
+    throw new Error("state directory must stay below product state root");
+  }
+  const [domain] = stateRelative.split(sep);
+  if (domain === undefined) throw new Error("state directory requires a domain");
+  extensionStateDir(domain);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  chmodSync(directory, 0o700);
+  return directory;
 }
 
 /** Owner-local raw benchmark artifacts; never written into a repository. */

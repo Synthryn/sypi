@@ -96,6 +96,17 @@ describe("core/paths", () => {
     expect(proj.startsWith(join(home, "checkpoints"))).toBe(true);
   });
 
+  it("creates nested state collections without allowing root escape", () => {
+    const home = useTempProductHome();
+    const segments = stateDir(join("compaction", "segments", "session-a"));
+
+    expect(segments).toBe(join(home, "compaction", "segments", "session-a"));
+    expect(statSync(segments).mode & 0o777).toBe(0o700);
+    expect(() => stateDir(join("..", "outside"))).toThrow(
+      "state directory must stay below product state root",
+    );
+  });
+
   it("uses package-owned state paths and repairs directory permissions", () => {
     const home = useTempProductHome();
     const legacy = createTemporaryDirectory("legacy-agent-");
