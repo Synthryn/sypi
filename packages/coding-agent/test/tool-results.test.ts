@@ -52,23 +52,94 @@ describe("tool-result profile limits", () => {
 		const agentDir = join(root, "state");
 		const cwd = join(root, "project");
 		mkdirSync(join(cwd, ".sypi"), { recursive: true });
-		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ toolresult: { virtualRead: true } }));
+		writeFileSync(
+			join(cwd, ".sypi", "profile.json"),
+			JSON.stringify({ toolresult: { virtualRead: true } }),
+		);
 		const store = new ToolResultStateStore(agentDir);
 		const path = store.write("retained output");
 		if (path === undefined) throw new Error("spill fixture unavailable");
 		const id = path.slice(path.lastIndexOf("/") + 1, -4);
 
-		expect(createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: false })).toBeUndefined();
+		expect(
+			createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: false }),
+		).toBeUndefined();
 		const resolver = createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: true });
 		if (resolver === undefined) throw new Error("trusted resolver unavailable");
-		expect(resolver({ path: `sypi://toolresult/${id}`, offset: undefined, limit: undefined })).toEqual({
+		expect(
+			resolver({ path: `sypi://toolresult/${id}`, offset: undefined, limit: undefined }),
+		).toEqual({
 			kind: "text",
 			text: "retained output",
 		});
-		expect(resolver({ path: "sypi://toolresult/not-valid", offset: undefined, limit: undefined })).toEqual({
+		expect(
+			resolver({ path: "sypi://toolresult/not-valid", offset: undefined, limit: undefined }),
+		).toEqual({
 			kind: "schema-correction",
 			message: "use sypi://toolresult/<12-hex-id>",
 		});
+	});
+
+	it("pages virtual results with an exact next selector and range correction", () => {
+		const root = tempRoot();
+		const agentDir = join(root, "state");
+		const cwd = join(root, "project");
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".sypi", "profile.json"),
+			JSON.stringify({ toolresult: { virtualRead: true } }),
+		);
+		const store = new ToolResultStateStore(agentDir);
+		const path = store.write(
+			Array.from({ length: 405 }, (_unused, index) => `line ${index + 1}`).join("\n"),
+		);
+		if (path === undefined) throw new Error("spill fixture unavailable");
+		const id = path.slice(path.lastIndexOf("/") + 1, -4);
+		const virtualPath = `sypi://toolresult/${id}`;
+		const resolver = createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: true });
+		if (resolver === undefined) throw new Error("trusted resolver unavailable");
+
+		const first = resolver({ path: virtualPath, offset: undefined, limit: undefined });
+		expect(first).toEqual({
+			kind: "text",
+			text: expect.stringContaining(`re-read ${virtualPath}:201-400`),
+		});
+		if (first?.kind !== "text") throw new Error("virtual page missing");
+		expect(first.text).toContain("line 1");
+		expect(first.text).toContain("line 200");
+		expect(first.text).not.toContain("line 201");
+
+		expect(resolver({ path: virtualPath, offset: 201, limit: 20 })).toEqual({
+			kind: "text",
+			text: expect.stringContaining(`re-read ${virtualPath}:221-240`),
+		});
+		expect(resolver({ path: virtualPath, offset: 0, limit: 20 })).toEqual({
+			kind: "schema-correction",
+			message: `use ${virtualPath}:1-405 with positive integer offset and limit`,
+		});
+	});
+
+	it("bounds oversized virtual lines without losing their recovery selector", () => {
+		const root = tempRoot();
+		const agentDir = join(root, "state");
+		const cwd = join(root, "project");
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".sypi", "profile.json"),
+			JSON.stringify({ toolresult: { virtualRead: true } }),
+		);
+		const store = new ToolResultStateStore(agentDir);
+		const path = store.write("x".repeat(20_000));
+		if (path === undefined) throw new Error("spill fixture unavailable");
+		const id = path.slice(path.lastIndexOf("/") + 1, -4);
+		const virtualPath = `sypi://toolresult/${id}`;
+		const resolver = createToolResultVirtualReadResolver({ cwd, agentDir, projectTrusted: true });
+		if (resolver === undefined) throw new Error("trusted resolver unavailable");
+
+		const result = resolver({ path: virtualPath, offset: undefined, limit: undefined });
+		if (result?.kind !== "text") throw new Error("virtual page missing");
+		expect(Buffer.byteLength(result.text, "utf8")).toBeLessThanOrEqual(16 * 1024);
+		expect(result.text).toContain(`re-read ${virtualPath}:1-1 with a narrower limit`);
 	});
 
 	it("accepts safe overrides and rejects invalid values", () => {
@@ -98,7 +169,9 @@ describe("tool-result profile limits", () => {
 		expect(readToolResultLimits({ cwd, agentDir, projectTrusted: false }).condenserMinTokens).toBe(
 			DEFAULT_TOOL_RESULT_LIMITS.condenserMinTokens,
 		);
-		expect(readToolResultLimits({ cwd, agentDir, projectTrusted: true }).condenserMinTokens).toBe(3);
+		expect(readToolResultLimits({ cwd, agentDir, projectTrusted: true }).condenserMinTokens).toBe(
+			3,
+		);
 	});
 });
 
@@ -133,13 +206,19 @@ describe("tool-result condensation", () => {
 		).join("\n");
 		const result = condenseToolResult("grep", text, false, DEFAULT_TOOL_RESULT_LIMITS);
 		expect(result).toMatchObject({ lossy: true });
-		expect(result?.text).toBe("300 matches across 2 files:\nsrc/b.ts — 200 matches\nsrc/a.ts — 100 matches");
+		expect(result?.text).toBe(
+			"300 matches across 2 files:\nsrc/b.ts — 200 matches\nsrc/a.ts — 100 matches",
+		);
 		expect(result?.notes).toEqual(["300 grep matches summarized to per-file counts"]);
 	});
 
 	it("leaves small and non-search output unchanged", () => {
-		expect(condenseToolResult("grep", "src/a.ts:1:match", false, DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
-		expect(condenseToolResult("bash", "x".repeat(5000), false, DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
+		expect(
+			condenseToolResult("grep", "src/a.ts:1:match", false, DEFAULT_TOOL_RESULT_LIMITS),
+		).toBeUndefined();
+		expect(
+			condenseToolResult("bash", "x".repeat(5000), false, DEFAULT_TOOL_RESULT_LIMITS),
+		).toBeUndefined();
 	});
 
 	it("does not summarize errors and accepts colon-containing paths", () => {
@@ -151,8 +230,9 @@ describe("tool-result condensation", () => {
 	});
 
 	it("caps distinct files while retaining the total", () => {
-		const output = Array.from({ length: 150 }, (_unused, index) =>
-			`src/file-${index.toString().padStart(3, "0")}.ts:1:match`,
+		const output = Array.from(
+			{ length: 150 },
+			(_unused, index) => `src/file-${index.toString().padStart(3, "0")}.ts:1:match`,
 		).join("\n");
 		const result = condenseToolResult("grep", output, false, {
 			...DEFAULT_TOOL_RESULT_LIMITS,
@@ -190,7 +270,9 @@ describe("tool-result condensation", () => {
 			lossy: false,
 			notes: [],
 		});
-		expect(condenseWebToolResult("web", "short\n\n\ntext", DEFAULT_TOOL_RESULT_LIMITS)).toBeUndefined();
+		expect(
+			condenseWebToolResult("web", "short\n\n\ntext", DEFAULT_TOOL_RESULT_LIMITS),
+		).toBeUndefined();
 	});
 
 	it("keeps schema and configured leading rows from an oversized MySQL result", () => {
@@ -248,7 +330,9 @@ describe("tool-result condensation", () => {
 			...DEFAULT_TOOL_RESULT_LIMITS,
 			condenserMinTokens: 1,
 		});
-		expect(result?.text).toBe("OpenAPI endpoints (2):\nGET /pets — List pets\nDELETE /pets/{id} — deletePet");
+		expect(result?.text).toBe(
+			"OpenAPI endpoints (2):\nGET /pets — List pets\nDELETE /pets/{id} — deletePet",
+		);
 		expect(result?.notes).toEqual(["swagger spec condensed to 2 endpoints"]);
 	});
 });
@@ -270,7 +354,12 @@ describe("tool-result read cache", () => {
 
 	it("accepts file_path, ignores failures, and clears with its session", () => {
 		const cache = new ToolResultReadCache();
-		const aliased = { toolName: "read", isError: false, text: "body", input: { file_path: "a.ts" } };
+		const aliased = {
+			toolName: "read",
+			isError: false,
+			text: "body",
+			input: { file_path: "a.ts" },
+		};
 		expect(cache.matches(aliased)).toBe(true);
 		expect(cache.apply(aliased)).toBeUndefined();
 		expect(cache.apply(aliased)).toContain("unchanged since an earlier read");
@@ -354,7 +443,6 @@ describe("tool-result private state", () => {
 
 		expect(readFileSync(nestedStale, "utf8")).toBe("outside directory");
 	});
-
 });
 
 describe("tool-result session ledger", () => {
@@ -362,7 +450,9 @@ describe("tool-result session ledger", () => {
 		const ledger = createToolResultSessionLedger();
 		ledger.record({ toolName: "bash", originalTokens: 10, finalTokens: 2, lossy: true });
 		const snapshot = ledger.snapshot();
-		expect(snapshot).toEqual([{ toolName: "bash", originalTokens: 10, finalTokens: 2, lossy: true }]);
+		expect(snapshot).toEqual([
+			{ toolName: "bash", originalTokens: 10, finalTokens: 2, lossy: true },
+		]);
 		ledger.clear();
 		expect(ledger.snapshot()).toEqual([]);
 	});

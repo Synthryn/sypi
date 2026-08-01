@@ -590,15 +590,72 @@ export class ToolResultStateStore {
 
 const TOOL_RESULT_VIRTUAL_PREFIX = "sypi://toolresult/";
 const TOOL_RESULT_VIRTUAL_ID = /^[a-f0-9]{12}$/;
+const TOOL_RESULT_VIRTUAL_DEFAULT_LINES = 200;
+const TOOL_RESULT_VIRTUAL_MAX_BYTES = 16 * 1024;
+
+function virtualRangeCorrection(
+	path: string,
+	lineCount: number,
+): {
+	readonly kind: "schema-correction";
+	readonly message: string;
+} {
+	return {
+		kind: "schema-correction",
+		message: `use ${path}:1-${Math.max(1, lineCount)} with positive integer offset and limit`,
+	};
+}
+
+function virtualToolResultPage(
+	path: string,
+	payload: string,
+	offset: number | undefined,
+	limit: number | undefined,
+):
+	| { readonly kind: "text"; readonly text: string }
+	| { readonly kind: "schema-correction"; readonly message: string } {
+	const lines = payload.split("\n");
+	const start = offset ?? 1;
+	const count = limit ?? TOOL_RESULT_VIRTUAL_DEFAULT_LINES;
+	if (!Number.isSafeInteger(start) || start < 1 || !Number.isSafeInteger(count) || count < 1) {
+		return virtualRangeCorrection(path, lines.length);
+	}
+	if (start > lines.length) return virtualRangeCorrection(path, lines.length);
+	const end = Math.min(lines.length, start - 1 + count);
+	const next =
+		end === lines.length
+			? ""
+			: `\n[sypi: ${lines.length - end} lines elided; re-read ${path}:${end + 1}-${Math.min(lines.length, end + count)}]\n`;
+	const contentBudget = Math.max(
+		0,
+		TOOL_RESULT_VIRTUAL_MAX_BYTES - Buffer.byteLength(next, "utf8"),
+	);
+	const bounded = boundToolResultText(
+		lines.slice(start - 1, end).join("\n"),
+		contentBudget,
+		(removedBytes) =>
+			`\n[sypi: ${removedBytes} bytes elided; re-read ${path}:${start}-${end} with a narrower limit]\n`,
+	);
+	return { kind: "text", text: `${bounded.text}${next}` };
+}
 
 /** Private read-route provider for retained tool-result spill files. */
-export function createToolResultVirtualReadResolver(options: EffectiveProfileOptions):
-	| ((request: { readonly path: string; readonly offset: number | undefined; readonly limit: number | undefined }) =>
+export function createToolResultVirtualReadResolver(
+	options: EffectiveProfileOptions,
+):
+	| ((request: {
+			readonly path: string;
+			readonly offset: number | undefined;
+			readonly limit: number | undefined;
+	  }) =>
 			| { readonly kind: "text"; readonly text: string }
 			| { readonly kind: "schema-correction"; readonly message: string }
 			| undefined)
 	| undefined {
-	if (!options.projectTrusted || readProfileBlock(options, "toolresult")?.["virtualRead"] !== true) {
+	if (
+		!options.projectTrusted ||
+		readProfileBlock(options, "toolresult")?.["virtualRead"] !== true
+	) {
 		return undefined;
 	}
 	const store = new ToolResultStateStore(options.agentDir);
@@ -609,7 +666,12 @@ export function createToolResultVirtualReadResolver(options: EffectiveProfileOpt
 			return { kind: "schema-correction", message: "use sypi://toolresult/<12-hex-id>" };
 		}
 		try {
-			return { kind: "text", text: readFileSync(join(store.directory, `${id}.txt`), "utf8") };
+			return virtualToolResultPage(
+				request.path,
+				readFileSync(join(store.directory, `${id}.txt`), "utf8"),
+				request.offset,
+				request.limit,
+			);
 		} catch {
 			return { kind: "schema-correction", message: "tool-result capture is unavailable" };
 		}
