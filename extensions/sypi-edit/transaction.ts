@@ -13,7 +13,6 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
-  existsSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -403,7 +402,15 @@ interface Applied {
  * file rolls back by removal, so it strands nothing.
  */
 function displacedByAnotherWriter(entry: Applied): boolean {
-  if (entry.next === undefined) return existsSync(entry.snap.resolved);
+  if (entry.next === undefined) {
+    try {
+      lstatSync(entry.snap.resolved);
+      return true;
+    } catch (error) {
+      const code = errno(error);
+      return code !== "ENOENT" && code !== "ENOTDIR";
+    }
+  }
   try {
     return contentSha(readFileSync(entry.snap.resolved, "utf8")) !== contentSha(entry.next);
   } catch {

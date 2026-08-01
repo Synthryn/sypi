@@ -495,6 +495,40 @@ describe("edit transaction", () => {
     expect(readFileSync(stranded?.recovery ?? "", "utf8")).toBe("original a\n");
   });
 
+  it("does not replace a dangling symlink another writer adds after a delete", () => {
+    const a = write("a.ts", "original a\n");
+    const b = write("b.ts", "original b\n");
+    const outside = join(root, "outside.ts");
+    const snaps = [snapshot(a, root), snapshot(b, root)];
+    const changes: Change[] = [
+      { resolved: snaps[0]?.resolved ?? "", next: undefined },
+      { resolved: snaps[1]?.resolved ?? "", next: "edited b\n" },
+    ];
+    const fs: TxFs = {
+      rename: (_from, to) => {
+        if (to === snaps[1]?.resolved) {
+          symlinkSync(outside, a);
+          throw new Error("ENOSPC");
+        }
+        throw new Error(`unexpected rename to ${to}`);
+      },
+      unlink: (path) => unlinkSync(path),
+    };
+
+    let caught: EditTransactionError | undefined;
+    try {
+      commit(snaps, changes, options(fs));
+    } catch (error) {
+      caught = error as EditTransactionError;
+    }
+    expect(caught?.code).toBe("rollback-failed");
+    expect(lstatSync(a).isSymbolicLink()).toBe(true);
+    expect(existsSync(outside)).toBe(false);
+    const stranded = caught?.stranded[0];
+    expect(stranded?.path).toBe(snaps[0]?.resolved);
+    expect(readFileSync(stranded?.recovery ?? "", "utf8")).toBe("original a\n");
+  });
+
   it("leaves no staging file behind on the success path", () => {
     const path = write("clean.ts", "old\n");
     const snap = snapshot(path, root);
