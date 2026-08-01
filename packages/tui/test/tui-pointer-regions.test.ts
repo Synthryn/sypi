@@ -90,7 +90,15 @@ class TranscriptAction implements Component {
 				if (intent.kind === "activate") this.activations.push("open");
 			},
 		});
-		return ["open transcript action"];
+		return ["open action"];
+	}
+
+	invalidate(): void {}
+}
+
+class OverlayCover implements Component {
+	render(): string[] {
+		return ["cover"];
 	}
 
 	invalidate(): void {}
@@ -211,6 +219,38 @@ describe("TUI rendered pointer regions", () => {
 
 		assert.deepStrictEqual(transcript.activations, ["open"]);
 		assert.strictEqual(editor.getText(), "x");
+		tui.stop();
+	});
+
+	it("restores native selection while a noncapturing overlay covers every transcript action", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const transcript = new TranscriptAction();
+		const editor = new Editor(tui, defaultEditorTheme);
+		tui.addChild(transcript);
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		await settleFrame();
+
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+		const cover = tui.showOverlay(new OverlayCover(), {
+			col: 0,
+			row: 0,
+			width: 20,
+			nonCapturing: true,
+		});
+		await settleFrame();
+
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(transcript.activations, []);
+
+		cover.hide();
+		await settleFrame();
+		assert.strictEqual(terminal.writes.filter((write) => write === POINTER_TRACKING_CLICK).length, 2);
+		terminal.sendInput("\x1b[<0;1;1M");
+		assert.deepStrictEqual(transcript.activations, ["open"]);
 		tui.stop();
 	});
 

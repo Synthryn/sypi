@@ -910,8 +910,43 @@ export class TUI extends Container {
 	private hasReachablePointerRegion(): boolean {
 		const capturingOverlay = this.getTopmostVisibleOverlay();
 		return this.pointerRegions.some(
-			(region) => capturingOverlay === undefined || region.owner === capturingOverlay.component,
+			(region) =>
+				(capturingOverlay === undefined || region.owner === capturingOverlay.component) &&
+				!this.isPointerRegionFullyCovered(region),
 		);
+	}
+
+	/** Keep terminal selection available when an overlay hides every actionable cell. */
+	private isPointerRegionFullyCovered(region: PublishedPointerRegion): boolean {
+		let remaining: PointerCoverage[] = [region];
+		for (const coverage of this.pointerCoverage) {
+			if (coverage.owner === region.owner) continue;
+			const next: PointerCoverage[] = [];
+			for (const uncovered of remaining) {
+				next.push(...this.subtractPointerCoverage(uncovered, coverage));
+			}
+			remaining = next;
+			if (remaining.length === 0) return true;
+		}
+		return false;
+	}
+
+	private subtractPointerCoverage(region: PointerCoverage, coverage: PointerCoverage): PointerCoverage[] {
+		const left = Math.max(region.column, coverage.column);
+		const right = Math.min(region.column + region.width, coverage.column + coverage.width);
+		const top = Math.max(region.row, coverage.row);
+		const bottom = Math.min(region.row + region.height, coverage.row + coverage.height);
+		if (left >= right || top >= bottom) return [region];
+
+		const remaining: PointerCoverage[] = [];
+		const add = (column: number, row: number, width: number, height: number): void => {
+			if (width > 0 && height > 0) remaining.push({ owner: region.owner, column, row, width, height });
+		};
+		add(region.column, region.row, region.width, top - region.row);
+		add(region.column, bottom, region.width, region.row + region.height - bottom);
+		add(region.column, top, left - region.column, bottom - top);
+		add(right, top, region.column + region.width - right, bottom - top);
+		return remaining;
 	}
 
 	private syncPointerTracking(): void {
