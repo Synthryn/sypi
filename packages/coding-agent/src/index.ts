@@ -4,6 +4,10 @@ export { type Args, parseArgs } from "./cli/args.ts";
 
 // Config paths
 export {
+	PermissionGuardStore,
+	type PermissionGuardStoreOptions,
+} from "./core/permission-guard-store.ts";
+export {
 	PermissionRulesetError,
 	PermissionRulesetStore,
 	type PermissionRulesetStoreOptions,

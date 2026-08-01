@@ -3,6 +3,10 @@
  */
 
 export {
+	PermissionGuardStore,
+	type PermissionGuardStoreOptions,
+} from "./permission-guard-store.ts";
+export {
 	PermissionRulesetError,
 	PermissionRulesetStore,
 	type PermissionRulesetStoreOptions,
