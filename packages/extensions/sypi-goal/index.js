@@ -41,8 +41,8 @@ export function readGoalConfig(ctx) {
   };
 }
 
-export function formatGoal(goal) {
-  return `goal: ${goal.text}${goal.criteria === undefined ? "" : `\ncriteria: ${goal.criteria}`}`;
+export function formatGoal(activeGoal) {
+  return `goal: ${activeGoal.text}${activeGoal.criteria === undefined ? "" : `\ncriteria: ${activeGoal.criteria}`}`;
 }
 
 export function isGoalEntry(entry) {
@@ -50,25 +50,25 @@ export function isGoalEntry(entry) {
   if (record?.type !== "custom" || record.customType !== ENTRY_TYPE) return false;
   const data = asRecord(record.data);
   if (data?.goal === null) return true;
-  const goal = asRecord(data?.goal);
+  const entryGoal = asRecord(data?.goal);
   return (
-    typeof goal?.text === "string" &&
-    goal.text.trim() !== "" &&
-    positiveInteger(goal.continuations) !== undefined
+    typeof entryGoal?.text === "string" &&
+    entryGoal.text.trim() !== "" &&
+    positiveInteger(entryGoal.continuations) !== undefined
   );
 }
 
 export function goalFromEntry(entry) {
   if (!isGoalEntry(entry)) return undefined;
-  const goal = asRecord(asRecord(entry).data?.goal);
-  if (goal === undefined) return null;
+  const entryGoal = asRecord(asRecord(entry).data?.goal);
+  if (entryGoal === undefined) return null;
   return {
-    text: goal.text.trim(),
-    continuations: goal.continuations,
-    ...(typeof goal.criteria === "string" ? { criteria: goal.criteria } : {}),
-    ...(positiveInteger(goal.tokenBaseline) === undefined
+    text: entryGoal.text.trim(),
+    continuations: entryGoal.continuations,
+    ...(typeof entryGoal.criteria === "string" ? { criteria: entryGoal.criteria } : {}),
+    ...(positiveInteger(entryGoal.tokenBaseline) === undefined
       ? {}
-      : { tokenBaseline: goal.tokenBaseline }),
+      : { tokenBaseline: entryGoal.tokenBaseline }),
   };
 }
 
@@ -77,25 +77,25 @@ function outputTokens(ctx) {
 }
 
 export function setup(pi) {
-  let goal = null;
+  let activeGoal = null;
 
   const persist = () => {
-    pi.appendEntry(ENTRY_TYPE, { goal });
+    pi.appendEntry(ENTRY_TYPE, { goal: activeGoal });
   };
 
   const render = (ctx) => {
-    ctx.ui.setStatus(STATUS_KEY, goal === null ? undefined : ` ${goal.text}`);
+    ctx.ui.setStatus(STATUS_KEY, activeGoal === null ? undefined : ` ${activeGoal.text}`);
   };
 
   const clear = () => {
-    const prior = goal?.text;
-    goal = null;
+    const prior = activeGoal?.text;
+    activeGoal = null;
     persist();
     return prior;
   };
 
   const set = (text, criteria, ctx) => {
-    goal = {
+    activeGoal = {
       text: text.trim(),
       continuations: 0,
       tokenBaseline: outputTokens(ctx),
@@ -122,7 +122,10 @@ export function setup(pi) {
           };
         }
         set(params.text, typeof params.criteria === "string" ? params.criteria : undefined, ctx);
-        return { content: [{ type: "text", text: `goal set: ${goal.text}` }], details: { goal } };
+        return {
+          content: [{ type: "text", text: `goal set: ${activeGoal.text}` }],
+          details: { goal: activeGoal },
+        };
       }
       if (params.op === "clear") {
         const prior = clear();
@@ -138,8 +141,10 @@ export function setup(pi) {
         };
       }
       return {
-        content: [{ type: "text", text: goal === null ? "no active goal" : formatGoal(goal) }],
-        details: { goal },
+        content: [
+          { type: "text", text: activeGoal === null ? "no active goal" : formatGoal(activeGoal) },
+        ],
+        details: { goal: activeGoal },
       };
     },
   });
@@ -149,7 +154,7 @@ export function setup(pi) {
     handler: async (args, ctx) => {
       const text = args.trim();
       if (text === "") {
-        ctx.ui.notify(goal === null ? "no goal" : formatGoal(goal), "info");
+        ctx.ui.notify(activeGoal === null ? "no goal" : formatGoal(activeGoal), "info");
         return;
       }
       if (text.toLowerCase() === "clear" || text.toLowerCase() === "done") {
@@ -162,7 +167,7 @@ export function setup(pi) {
         return;
       }
       set(text, undefined, ctx);
-      ctx.ui.notify(`goal set: ${goal.text}`, "info");
+      ctx.ui.notify(`goal set: ${activeGoal.text}`, "info");
       pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
     },
   });
@@ -170,22 +175,22 @@ export function setup(pi) {
   pi.on("session_start", async (_event, ctx) => {
     for (const entry of ctx.sessionManager.getEntries()) {
       const restored = goalFromEntry(entry);
-      if (restored !== undefined) goal = restored;
+      if (restored !== undefined) activeGoal = restored;
     }
     render(ctx);
   });
 
   pi.on("agent_settled", async (_event, ctx) => {
-    if (goal === null) return;
+    if (activeGoal === null) return;
     const config = readGoalConfig(ctx);
-    if (goal.continuations >= config.maxContinuations) return;
-    if (outputTokens(ctx) - (goal.tokenBaseline ?? 0) >= config.maxOutputTokens) return;
-    goal.continuations += 1;
+    if (activeGoal.continuations >= config.maxContinuations) return;
+    if (outputTokens(ctx) - (activeGoal.tokenBaseline ?? 0) >= config.maxOutputTokens) return;
+    activeGoal.continuations += 1;
     persist();
     pi.sendMessage(
       {
         customType: "sypi-goal",
-        content: `${formatGoal(goal)}\nContinue working toward it, or call goal op:clear once criteria hold.`,
+        content: `${formatGoal(activeGoal)}\nContinue working toward it, or call goal op:clear once criteria hold.`,
         display: true,
       },
       { triggerTurn: true, deliverAs: "followUp" },
@@ -193,11 +198,11 @@ export function setup(pi) {
   });
 
   pi.on("session_compact", async () => {
-    if (goal === null) return;
-    pi.sendMessage({ customType: "sypi-goal", content: formatGoal(goal), display: false });
+    if (activeGoal === null) return;
+    pi.sendMessage({ customType: "sypi-goal", content: formatGoal(activeGoal), display: false });
   });
 }
 
-export default function goal(pi) {
+export default function goalExtension(pi) {
   setup(pi);
 }
