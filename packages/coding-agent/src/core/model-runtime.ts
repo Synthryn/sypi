@@ -234,7 +234,7 @@ export class ModelRuntime implements Models {
 			modelsPath,
 			modelsStore,
 			providers,
-			process.env.SYPI_OFFLINE === undefined,
+			process.env["SYPI_OFFLINE"] === undefined,
 		);
 		runtime.configureRadiusProviders();
 		runtime.rebuildProviders();
@@ -244,7 +244,9 @@ export class ModelRuntime implements Models {
 			? setTimeout(() => controller.abort(), options.modelRefreshTimeoutMs ?? 15_000)
 			: undefined;
 		try {
-			await runtime.refresh({ allowNetwork: refreshFromNetwork, signal: controller?.signal });
+			const refreshOptions: ModelsRefreshOptions = { allowNetwork: refreshFromNetwork };
+			if (controller !== undefined) refreshOptions.signal = controller.signal;
+			await runtime.refresh(refreshOptions);
 		} finally {
 			if (timeout) clearTimeout(timeout);
 		}
@@ -465,14 +467,14 @@ export class ModelRuntime implements Models {
 			providerOrModel,
 			this.config.getProvider(providerOrModel.provider),
 			this.extensionProviders.get(providerOrModel.provider),
-			{ ...(resolution.env ?? {}), ...(overrides.env ?? {}) },
+			{ ...resolution.env, ...overrides.env },
 		);
+		const headers = mergeHeaders(resolution.auth.headers, configuredHeaders);
+		const auth = { ...resolution.auth };
+		if (headers !== undefined) auth.headers = headers;
 		return {
 			...resolution,
-			auth: {
-				...resolution.auth,
-				headers: mergeHeaders(resolution.auth.headers, configuredHeaders),
-			},
+			auth,
 		};
 	}
 
@@ -513,7 +515,10 @@ export class ModelRuntime implements Models {
 		);
 		if (configured) return configured;
 		const check = this.snapshot.auth.get(providerId);
-		return check ? { configured: true, source: "environment", label: check.source } : { configured: false };
+		if (!check) return { configured: false };
+		const status: AuthStatus = { configured: true, source: "environment" };
+		if (check.source !== undefined) status.label = check.source;
+		return status;
 	}
 
 	private async prepareRequest(
@@ -522,7 +527,10 @@ export class ModelRuntime implements Models {
 	): Promise<{ provider: Provider; model: Model<Api>; options: StreamOptions }> {
 		const provider = this.models.getProvider(model.provider);
 		if (!provider) throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
-		const resolution = await this.getAuth(model, { apiKey: options?.apiKey, env: options?.env });
+		const authOverrides: ModelRuntimeAuthOverrides = {};
+		if (options?.apiKey !== undefined) authOverrides.apiKey = options.apiKey;
+		if (options?.env !== undefined) authOverrides.env = options.env;
+		const resolution = await this.getAuth(model, authOverrides);
 		if (!resolution) throw new ModelsError("auth", `Provider is not configured: ${model.provider}`);
 
 		const { transformHeaders, ...providerOptions } = options ?? {};
@@ -530,17 +538,17 @@ export class ModelRuntime implements Models {
 		if (transformHeaders) headers = await transformHeaders(headers ?? {});
 		const env =
 			resolution.env || providerOptions.env
-				? { ...(resolution.env ?? {}), ...(providerOptions.env ?? {}) }
+				? { ...resolution.env, ...providerOptions.env }
 				: undefined;
+		const requestOptions: StreamOptions = { ...providerOptions };
+		const apiKey = providerOptions.apiKey ?? resolution.auth.apiKey;
+		if (apiKey !== undefined) requestOptions.apiKey = apiKey;
+		if (headers !== undefined) requestOptions.headers = headers;
+		if (env !== undefined) requestOptions.env = env;
 		return {
 			provider,
 			model: resolution.auth.baseUrl ? { ...model, baseUrl: resolution.auth.baseUrl } : model,
-			options: {
-				...providerOptions,
-				apiKey: providerOptions.apiKey ?? resolution.auth.apiKey,
-				headers,
-				env,
-			},
+			options: requestOptions,
 		};
 	}
 
