@@ -93,6 +93,35 @@ describe("ExtensionRunner", () => {
 		expect(await runner.emitContext(messages)).toEqual([]);
 	});
 
+	it("runs configured hooks through lifecycle event dispatch", async () => {
+		const agentDir = path.join(tempDir, "agent");
+		const receipt = path.join(tempDir, "hook-receipt.json");
+		writeRunnerProfile(agentDir, {
+			hooks: {
+				session_start: [
+					{
+						command: process.execPath,
+						args: [
+							"-e",
+							"require('node:fs').writeFileSync(process.argv[1], JSON.stringify({ cwd: process.cwd(), event: process.env.SYPI_HOOK_EVENT }))",
+							receipt,
+						],
+						gate: "blocking",
+					},
+				],
+			},
+		});
+		const runtime = createExtensionRuntime();
+		const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry, agentDir);
+
+		await runner.emit({ type: "session_start", reason: "startup" });
+
+		expect(JSON.parse(fs.readFileSync(receipt, "utf-8"))).toEqual({
+			cwd: fs.realpathSync(tempDir),
+			event: "session_start",
+		});
+	});
+
 	it("admits only metadata-bearing context additions and commits accepted content", async () => {
 		const runtime = createExtensionRuntime();
 		const extension = await loadExtensionFromFactory(
