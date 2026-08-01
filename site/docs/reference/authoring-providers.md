@@ -19,33 +19,33 @@ import { createProvider, defineProviderDeclarations, type Provider } from "../mo
 import { ACME_MODELS } from "./acme.models.ts";
 
 const acmeCatalog = {
-	envVars: ["ACME_API_KEY"],
-	baseUrl: "https://api.acme.example/v1",
-	models: Object.values(ACME_MODELS),
-	api: openAICompletionsApi(),
+  envVars: ["ACME_API_KEY"],
+  baseUrl: "https://api.acme.example/v1",
+  models: Object.values(ACME_MODELS),
+  api: openAICompletionsApi(),
 } as const;
 
 const acmeDeclarations = defineProviderDeclarations({
-	catalog: { acme: acmeCatalog },
-	auth: {
-		acme: {
-			name: "Acme API key",
-			auth: { apiKey: envApiKeyAuth("Acme API key", acmeCatalog.envVars) },
-		},
-	},
+  catalog: { acme: acmeCatalog },
+  auth: {
+    acme: {
+      name: "Acme API key",
+      auth: { apiKey: envApiKeyAuth("Acme API key", acmeCatalog.envVars) },
+    },
+  },
 });
 
 export function acmeProvider(): Provider<"openai-completions"> {
-	const catalog = acmeDeclarations.catalog.acme;
-	const auth = acmeDeclarations.auth.acme;
-	return createProvider({
-		id: "acme",
-		name: auth.name,
-		baseUrl: catalog.baseUrl,
-		auth: auth.auth,
-		models: catalog.models,
-		api: catalog.api,
-	});
+  const catalog = acmeDeclarations.catalog.acme;
+  const auth = acmeDeclarations.auth.acme;
+  return createProvider({
+    id: "acme",
+    name: auth.name,
+    baseUrl: catalog.baseUrl,
+    auth: auth.auth,
+    models: catalog.models,
+    api: catalog.api,
+  });
 }
 ```
 
@@ -88,8 +88,8 @@ operation instead of importing provider internals:
 
 ```ts
 const result = await ctx.providerAuth({
-	op: "authenticate",
-	provider: "acme",
+  op: "authenticate",
+  provider: "acme",
 });
 ```
 
