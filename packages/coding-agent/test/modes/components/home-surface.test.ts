@@ -71,7 +71,7 @@ describe("startup diagnostics inbox", () => {
     });
 
     const collapsed = plain(inbox.render(80));
-    expect(collapsed).toContain("enter review");
+    expect(collapsed).toContain("/settings");
     expect(collapsed).not.toContain("repair credentials");
 
     inbox.handleInput("\n");

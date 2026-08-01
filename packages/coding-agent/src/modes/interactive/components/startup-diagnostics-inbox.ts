@@ -47,9 +47,16 @@ function compactSummary(diagnostics: readonly StartupDiagnostic[]): string {
   return parts.join(" · ");
 }
 
+function actionHint(action: StartupDiagnosticAction): string {
+  if (action.id.startsWith("command:")) return action.id.slice("command:".length);
+  if (action.id === "settings" || action.id.startsWith("settings/")) return "/settings";
+  return action.label;
+}
+
 /**
  * Collapsed by default so recoverable startup faults do not become transcript
- * noise. Selecting an item gives its remedy an explicit, keyboardable route.
+ * noise. The idle surface stays passive: its action text names an executable
+ * command instead of advertising focus that belongs to the composer.
  */
 export class StartupDiagnosticsInboxComponent implements Component {
   private diagnostics: readonly StartupDiagnostic[];
@@ -113,7 +120,7 @@ export class StartupDiagnosticsInboxComponent implements Component {
     if (!this.expanded) {
       const first = this.diagnostics[0];
       if (!first) return [];
-      const line = `${compactSummary(this.diagnostics)} — ${first.summary} · enter review`;
+      const line = `${compactSummary(this.diagnostics)} — ${first.summary} · ${actionHint(first.action)}`;
       return [
         theme.surface(
           "panelBg",
