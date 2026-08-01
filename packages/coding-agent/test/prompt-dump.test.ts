@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DUMP_PROMPT_ENV, dumpPrompt, dumpPromptTarget } from "../../../core/prompt-dump.ts";
+import { DUMP_PROMPT_ENV, dumpPrompt, dumpPromptTarget } from "../src/index.ts";
 import { scratchRoot } from "../../../core/paths.ts";
 import { createHarness } from "../../../test/harness.ts";
 
-describe("core/prompt-dump", () => {
+describe("package prompt-dump", () => {
   it("is off when the env var is unset or empty", () => {
     createHarness();
     expect(dumpPromptTarget({})).toBeUndefined();

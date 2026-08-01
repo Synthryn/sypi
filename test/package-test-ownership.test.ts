@@ -28,7 +28,6 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/picker.test.ts": "packages/coding-agent/test/picker.test.ts",
   "test/core/profile-config.test.ts": "packages/coding-agent/test/profile-config.test.ts",
   "test/core/profile.test.ts": "packages/coding-agent/test/profile.test.ts",
-  "test/core/prompt-dump.test.ts": "packages/coding-agent/test/prompt-dump.test.ts",
   "test/core/prompt.test.ts": "packages/coding-agent/test/prompt.test.ts",
   "test/core/provider-auth.test.ts": "packages/coding-agent/test/provider-auth.test.ts",
   "test/core/review.test.ts": "packages/coding-agent/test/review.test.ts",

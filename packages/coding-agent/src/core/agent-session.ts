@@ -134,6 +134,7 @@ import type {
   ProjectWriteConsentProvider,
 } from "./project-write-authority.ts";
 import { composeSessionPrompt, readSessionPromptSwitches } from "./session-prompt.ts";
+import { dumpPrompt } from "./prompt-dump.ts";
 import type {
   BranchSummaryEntry,
   CompactionEntry,
@@ -1729,6 +1730,7 @@ export class AgentSession {
         this._systemPromptOverride = coreSystemPrompt;
         this.agent.state.systemPrompt = coreSystemPrompt;
       }
+      dumpPrompt(`before_agent_start model=${this.model.id || "unknown"}`, this.agent.state.systemPrompt);
     } catch (error) {
       preflightResult?.(false);
       throw error;

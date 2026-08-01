@@ -878,6 +878,22 @@ describe("AgentSession model and extension characterization", () => {
     ).toBe(true);
   });
 
+  it("applies the package prompt policy with no extensions", async () => {
+    const harness = await createHarness({ extensionFactories: [] });
+    harnesses.push(harness);
+    let providerSystemPrompt = "";
+    harness.setResponses([
+      (context) => {
+        providerSystemPrompt = context.systemPrompt ?? "";
+        return fauxAssistantMessage("done");
+      },
+    ]);
+
+    await harness.session.prompt("hello");
+
+    expect(providerSystemPrompt).toContain("sypi:\n- Intent:");
+  });
+
   it("bindExtensions emits session_start and reload emits session_shutdown then session_start", async () => {
     const lifecycleEvents: string[] = [];
     const harness = await createHarness({

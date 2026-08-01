@@ -26,6 +26,7 @@ export {
 	type PermissionQuery,
 	type PermissionRule,
 } from "./core/permission-rules.ts";
+export { DUMP_PROMPT_ENV, dumpPrompt, dumpPromptTarget } from "./core/prompt-dump.ts";
 export {
 	CONFIG_DIR_NAME,
 	getAgentDir,
