@@ -52,12 +52,14 @@ const CODE_FRAME = /^\s*(?:\d+\s*[|:]|[>|^~])/;
 const GIT_PROGRESS = /^(?:Enumerating objects|Counting objects|Compressing objects|Writing objects|Receiving objects|Resolving deltas):/;
 
 function commandProgram(command: string): BashProgram | undefined {
-	const tokens = command.trim().split(/\s+/);
-	for (const token of tokens) {
-		const name = token.split("/").at(-1)?.replace(/\.cmd$/i, "");
-		if (name !== undefined && PROGRAMS.has(name as BashProgram)) return name as BashProgram;
-	}
-	return undefined;
+	const segment = command.split(/[;\n]/).at(-1)?.trim();
+	if (!segment) return undefined;
+	const tokens = segment.split(/\s+/);
+	let index = 0;
+	while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[index] ?? "")) index += 1;
+	if (tokens[index] === "command") index += 1;
+	const name = tokens[index]?.split("/").at(-1)?.replace(/\.cmd$/i, "");
+	return name !== undefined && PROGRAMS.has(name as BashProgram) ? (name as BashProgram) : undefined;
 }
 
 function retainProgramLines(program: BashProgram, lines: readonly string[]): string[] {

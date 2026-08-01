@@ -115,6 +115,7 @@ describe("bash output minimizer", () => {
 
 			expect(result.output).toContain(retained);
 			expect(result.output).toContain(`SyPi minimized ${program} output`);
+			expect(result.output.length).toBeLessThan(output.length * 0.75);
 			const rawPath = result.fullOutputPath;
 			if (rawPath === undefined) throw new Error(`expected ${program} raw output path`);
 			rawPaths.push(rawPath);
@@ -131,5 +132,27 @@ describe("bash output minimizer", () => {
 		expect(result.output).toBe(output);
 		expect(result.truncated).toBe(false);
 		expect(result.fullOutputPath).toBeUndefined();
+	});
+
+	it("does not mistake a program name in arguments for an executable", async () => {
+		const output = Array.from({ length: 12 }, () => "git verbose progress").join("\n");
+		const result = await executeBashWithOperations("echo git", "/work", operations(output), {
+			minimizeOutput: true,
+		});
+
+		expect(result.output).toBe(output);
+		expect(result.truncated).toBe(false);
+	});
+
+	it("recognizes the command after a shell setup prefix", async () => {
+		const rawDirectory = mkdtempSync(join(tmpdir(), "sypi-bash-test-"));
+		rawDirectories.push(rawDirectory);
+		const output = Array.from({ length: 12 }, () => "verbose progress").concat("Tests 1 passed (1)").join("\n");
+		const result = await executeBashWithOperations("set -e\nnpm test", "/work", operations(output), {
+			minimizeOutput: true,
+			rawOutputDirectory: rawDirectory,
+		});
+
+		expect(result.output).toContain("SyPi minimized npm output");
 	});
 });
