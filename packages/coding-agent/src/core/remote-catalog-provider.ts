@@ -17,7 +17,7 @@ function mergeModels(baseline: readonly Model<Api>[], dynamic: readonly Model<Ap
 
 function hasModelId(entry: unknown): entry is Model<Api> {
 	if (entry === null || typeof entry !== "object") return false;
-	const id = (entry as Record<string, unknown>).id;
+	const id = (entry as Record<string, unknown>)["id"];
 	return typeof id === "string" && id.trim().length > 0;
 }
 
@@ -83,7 +83,7 @@ export function withRemoteCatalog(
 							"User-Agent": getSyPiUserAgent(VERSION),
 							...(validator ? { "if-none-match": validator } : {}),
 						},
-						signal: context.signal,
+						...(context.signal === undefined ? {} : { signal: context.signal }),
 					});
 					if (context.signal?.aborted) return;
 					const checkedAt = Date.now();
@@ -94,11 +94,11 @@ export function withRemoteCatalog(
 						return;
 					}
 					if (response.status === 404 || response.status === 501) {
+						const { etag: _etag, ...unavailable } = stored ?? { models: [] };
 						await context.store.write({
-							...(stored ?? { models: [] }),
+							...unavailable,
 							checkedAt,
 							lastModified: 0,
-							etag: undefined,
 						});
 						throw new Error(
 							`Model catalog unavailable for ${provider.id}: ${response.status}; using bundled catalog`,
@@ -113,11 +113,12 @@ export function withRemoteCatalog(
 					const refreshed = parseCatalog(provider.id, await response.json());
 					const lastModified = Date.parse(response.headers.get("last-modified") ?? "");
 					if (context.signal?.aborted) return;
-					const entry = {
+					const etag = response.headers.get("etag") ?? undefined;
+					const entry: ModelsStoreEntry = {
 						models: refreshed,
 						checkedAt,
 						lastModified: Number.isNaN(lastModified) ? 0 : lastModified,
-						etag: response.headers.get("etag") ?? undefined,
+						...(etag === undefined ? {} : { etag }),
 					};
 					dynamicModels = remoteModels(entry, localGeneratedAt);
 					await context.store.write(entry);
