@@ -360,6 +360,26 @@ describe("first-run completion settings", () => {
 		);
 		expect(JSON.parse(readFileSync(settingsPath, "utf8"))).toEqual({ theme: "external" });
 	});
+
+	it("refuses repair when a malformed receipt changes after it was observed", async () => {
+		const settingsPath = join(agentDir, "settings.json");
+		const observed = JSON.stringify({
+			defaultModel: "mock/model",
+			firstRun: { completedAt: -1 },
+		});
+		const changed = JSON.stringify({
+			defaultModel: "mock/model",
+			firstRun: { completedAt: -2 },
+		});
+		writeFileSync(settingsPath, observed, "utf8");
+		const manager = SettingsManager.create(projectDir, agentDir);
+		writeFileSync(settingsPath, changed, "utf8");
+
+		await expect(manager.repairFirstRun({}, "dark", false, 123)).rejects.toThrow(
+			"settings changed; reload before repair",
+		);
+		expect(readFileSync(settingsPath, "utf8")).toBe(changed);
+	});
 });
 
 describe("first-run startup bootstrap", () => {

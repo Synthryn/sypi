@@ -405,6 +405,7 @@ export class SettingsManager {
 	private modifiedProjectFields = new Set<keyof Settings>(); // Track project fields modified during session
 	private modifiedProjectNestedFields = new Map<keyof Settings, Set<string>>(); // Track project nested field modifications
 	private globalSettingsLoadError: Error | null = null; // Track if global settings file had parse errors
+	private firstRunRepairSnapshot: string | undefined;
 	private projectSettingsLoadError: Error | null = null; // Track if project settings file had parse errors
 	private writeQueue: Promise<void> = Promise.resolve();
 	private errors: SettingsError[];
@@ -419,12 +420,16 @@ export class SettingsManager {
 		initialErrors: SettingsError[] = [],
 		projectTrusted = true,
 		firstRunDefaults: FirstRunDefaults = { shareAnalytics: false },
+		globalSettingsSnapshot: string | undefined,
 	) {
 		this.storage = storage;
 		this.globalSettings = initialGlobal;
 		this.projectSettings = initialProject;
 		this.projectTrusted = projectTrusted;
 		this.globalSettingsLoadError = globalLoadError;
+		this.firstRunRepairSnapshot = this.needsFirstRunRepair()
+			? globalSettingsSnapshot
+			: undefined;
 		this.projectSettingsLoadError = projectLoadError;
 		this.errors = [...initialErrors];
 		this.firstRunDefaults = firstRunDefaults;
@@ -472,6 +477,7 @@ export class SettingsManager {
 			initialErrors,
 			projectTrusted,
 			firstRunDefaults,
+			globalLoad.snapshot,
 		);
 	}
 
@@ -488,13 +494,13 @@ export class SettingsManager {
 		return SettingsManager.fromStorage(storage, options);
 	}
 
-	private static loadFromStorage(
+	private static readStorageSnapshot(
 		storage: SettingsStorage,
 		scope: SettingsScope,
 		projectTrusted = true,
-	): Settings {
+	): string | undefined {
 		if (scope === "project" && !projectTrusted) {
-			return {};
+			return undefined;
 		}
 
 		let content: string | undefined;
@@ -503,25 +509,26 @@ export class SettingsManager {
 			return undefined;
 		});
 
-		if (!content) {
-			return {};
-		}
-		const settings = JSON.parse(content);
-		return SettingsManager.migrateSettings(settings);
+		return content;
 	}
 
 	private static tryLoadFromStorage(
 		storage: SettingsStorage,
 		scope: SettingsScope,
 		projectTrusted = true,
-	): { settings: Settings; error: Error | null } {
+	): { settings: Settings; error: Error | null; snapshot: string | undefined } {
+		let snapshot: string | undefined;
 		try {
+			snapshot = SettingsManager.readStorageSnapshot(storage, scope, projectTrusted);
 			return {
-				settings: SettingsManager.loadFromStorage(storage, scope, projectTrusted),
+				settings: snapshot
+					? SettingsManager.migrateSettings(JSON.parse(snapshot) as Record<string, unknown>)
+					: {},
 				error: null,
+				snapshot,
 			};
 		} catch (error) {
-			return { settings: {}, error: error as Error };
+			return { settings: {}, error: error as Error, snapshot };
 		}
 	}
 
@@ -689,6 +696,9 @@ export class SettingsManager {
 			this.globalSettingsLoadError = globalLoad.error;
 			this.recordError("global", globalLoad.error);
 		}
+		this.firstRunRepairSnapshot = this.needsFirstRunRepair()
+			? globalLoad.snapshot
+			: undefined;
 
 		this.modifiedFields.clear();
 		this.modifiedNestedFields.clear();
@@ -1213,6 +1223,13 @@ export class SettingsManager {
 		return undefined;
 	}
 
+	private needsFirstRunRepair(): boolean {
+		return (
+			this.globalSettingsLoadError !== null ||
+			(this.globalSettings.firstRun !== undefined && !isFirstRunCompletion(this.globalSettings.firstRun))
+		);
+	}
+
 	getTrackingId(): string | undefined {
 		return this.settings.trackingId;
 	}
@@ -1298,7 +1315,7 @@ export class SettingsManager {
 
 		let repaired: Settings | undefined;
 		this.storage.withLock("global", (current) => {
-			if (current === undefined) {
+			if (current === undefined || current !== this.firstRunRepairSnapshot) {
 				throw new Error("settings: global settings changed; reload before repair");
 			}
 			let currentSettings: Settings | undefined;
@@ -1333,6 +1350,7 @@ export class SettingsManager {
 
 		this.globalSettings = repaired;
 		this.globalSettingsLoadError = null;
+		this.firstRunRepairSnapshot = undefined;
 		this.modifiedFields.clear();
 		this.modifiedNestedFields.clear();
 		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
