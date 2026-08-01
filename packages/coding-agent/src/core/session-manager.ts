@@ -326,8 +326,9 @@ export function parseSessionEntries(content: string): FileEntry[] {
 
 export function getLatestCompactionEntry(entries: SessionEntry[]): CompactionEntry | null {
 	for (let i = entries.length - 1; i >= 0; i--) {
-		if (entries[i].type === "compaction") {
-			return entries[i] as CompactionEntry;
+		const entry = entries[i];
+		if (entry?.type === "compaction") {
+			return entry;
 		}
 	}
 	return null;
@@ -453,6 +454,7 @@ export function buildContextEntries(
 	let foundFirstKept = false;
 	for (let i = 0; i < compactionIdx; i++) {
 		const entry = path[i];
+		if (!entry) continue;
 		if (entry.id === compaction.firstKeptEntryId) {
 			foundFirstKept = true;
 		}
@@ -559,7 +561,7 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 	// Validate session header
 	if (entries.length === 0) return entries;
 	const header = entries[0];
-	if (header.type !== "session" || typeof (header as { id?: unknown }).id !== "string") {
+	if (!header || header.type !== "session" || typeof (header as { id?: unknown }).id !== "string") {
 		return [];
 	}
 
@@ -696,17 +698,18 @@ function getMessageActivityTime(entry: SessionMessageEntry): number | undefined 
 }
 
 function sessionInfoFromSummary(filePath: string, summary: SessionSummary): SessionInfo {
-	return {
+	const info: SessionInfo = {
 		path: filePath,
 		id: summary.id,
 		cwd: summary.cwd,
-		name: summary.name,
-		parentSessionPath: summary.parentSessionPath,
 		created: new Date(summary.createdMs),
 		modified: new Date(summary.modifiedMs),
 		messageCount: summary.messageCount,
 		firstMessage: summary.firstMessage,
 	};
+	if (summary.name !== undefined) info.name = summary.name;
+	if (summary.parentSessionPath !== undefined) info.parentSessionPath = summary.parentSessionPath;
+	return info;
 }
 
 async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
@@ -772,16 +775,16 @@ async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
 					? new Date(headerTime)
 					: stats.mtime;
 
-		const summary: SessionSummary = {
-			id: header.id,
-			cwd,
-			name,
-			parentSessionPath,
-			createdMs: new Date(header.timestamp).getTime(),
-			modifiedMs: modified.getTime(),
-			messageCount,
-			firstMessage: firstMessage || "(no messages)",
-		};
+			const summary: SessionSummary = {
+				id: header.id,
+				cwd,
+				createdMs: new Date(header.timestamp).getTime(),
+				modifiedMs: modified.getTime(),
+				messageCount,
+				firstMessage: firstMessage || "(no messages)",
+			};
+			if (name !== undefined) summary.name = name;
+			if (parentSessionPath !== undefined) summary.parentSessionPath = parentSessionPath;
 		recordSessionSummary(filePath, stats.mtimeMs, stats.size, summary);
 		return sessionInfoFromSummary(filePath, summary);
 	} catch {
@@ -1018,8 +1021,8 @@ export class SessionManager {
 			id: this.sessionId,
 			timestamp,
 			cwd: this.cwd,
-			parentSession: options?.parentSession,
 		};
+		if (options?.parentSession !== undefined) header.parentSession = options.parentSession;
 		this.fileEntries = [header];
 		this.byId.clear();
 		this.labelsById.clear();
@@ -1189,10 +1192,10 @@ export class SessionManager {
 			summary,
 			firstKeptEntryId,
 			tokensBefore,
-			details,
-			usage,
-			fromHook,
 		};
+		if (details !== undefined) entry.details = details;
+		if (usage !== undefined) entry.usage = usage;
+		if (fromHook !== undefined) entry.fromHook = fromHook;
 		this._appendEntry(entry);
 		return entry.id;
 	}
@@ -1232,7 +1235,7 @@ export class SessionManager {
 		const entries = this.getEntries();
 		for (let i = entries.length - 1; i >= 0; i--) {
 			const entry = entries[i];
-			if (entry.type === "session_info") {
+			if (entry?.type === "session_info") {
 				return entry.name?.trim() || undefined;
 			}
 		}
@@ -1258,11 +1261,11 @@ export class SessionManager {
 			customType,
 			content,
 			display,
-			details,
 			id: generateId(this.byId),
 			parentId: this.leafId,
 			timestamp: new Date().toISOString(),
 		};
+		if (details !== undefined) entry.details = details;
 		this._appendEntry(entry);
 		return entry.id;
 	}
@@ -1395,7 +1398,10 @@ export class SessionManager {
 		for (const entry of entries) {
 			const label = this.labelsById.get(entry.id);
 			const labelTimestamp = this.labelTimestampsById.get(entry.id);
-			nodeMap.set(entry.id, { entry, children: [], label, labelTimestamp });
+			const node: SessionTreeNode = { entry, children: [] };
+			if (label !== undefined) node.label = label;
+			if (labelTimestamp !== undefined) node.labelTimestamp = labelTimestamp;
+			nodeMap.set(entry.id, node);
 		}
 
 		// Build tree
@@ -1475,10 +1481,10 @@ export class SessionManager {
 			timestamp: new Date().toISOString(),
 			fromId: branchFromId ?? "root",
 			summary,
-			details,
-			usage,
-			fromHook,
 		};
+		if (details !== undefined) entry.details = details;
+		if (usage !== undefined) entry.usage = usage;
+		if (fromHook !== undefined) entry.fromHook = fromHook;
 		this._appendEntry(entry);
 		return entry.id;
 	}
@@ -1517,8 +1523,8 @@ export class SessionManager {
 			id: newSessionId,
 			timestamp,
 			cwd: this.cwd,
-			parentSession: this.persist ? previousSessionFile : undefined,
 		};
+		if (this.persist && previousSessionFile !== undefined) header.parentSession = previousSessionFile;
 
 		// Collect labels for entries in the path
 		const pathEntryIds = new Set(pathWithoutLabels.map((e) => e.id));
