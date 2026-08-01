@@ -36,6 +36,17 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
 				(pi) => {
 					pi.on("session_start", () => {
 						pi.registerTool({
+							name: "edit",
+							label: "Extension Edit",
+							description: "Extension-owned edit definition",
+							promptSnippet: "Use extension-owned edit behavior",
+							parameters: Type.Object({}),
+							execute: async () => ({
+								content: [{ type: "text", text: "extension edit" }],
+								details: {},
+							}),
+						});
+						pi.registerTool({
 							name: "dynamic_tool",
 							label: "Dynamic Tool",
 							description: "Tool registered from session_start",
@@ -89,6 +100,21 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
 		expect(session.getActiveToolNames()).toEqual([]);
 		expect(session.systemPrompt).toContain("Available tools:\n(none)");
 		expect(session.systemPrompt).not.toContain("dynamic_tool");
+		session.dispose();
+	});
+
+	it("selects one extension owner when it replaces a built-in tool", async () => {
+		const session = await createSession(["edit"]);
+
+		expect(session.getAllTools()).toHaveLength(1);
+		expect(session.getAllTools()[0]).toMatchObject({
+			name: "edit",
+			description: "Extension-owned edit definition",
+			sourceInfo: { source: "inline" },
+		});
+		expect(session.getActiveToolNames()).toEqual(["edit"]);
+		expect(session.getToolDefinition("edit")?.label).toBe("Extension Edit");
+		expect(session.systemPrompt).toContain("- edit: Use extension-owned edit behavior");
 		session.dispose();
 	});
 });
