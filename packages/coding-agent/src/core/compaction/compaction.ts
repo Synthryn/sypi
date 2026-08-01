@@ -763,13 +763,15 @@ export function prepareCompaction(
 	pathEntries: SessionEntry[],
 	settings: CompactionSettings,
 ): CompactionPreparation | undefined {
-	if (pathEntries.length > 0 && pathEntries[pathEntries.length - 1].type === "compaction") {
+	const lastEntry = pathEntries.at(-1);
+	if (lastEntry?.type === "compaction") {
 		return undefined;
 	}
 
 	let prevCompactionIndex = -1;
 	for (let i = pathEntries.length - 1; i >= 0; i--) {
-		if (pathEntries[i].type === "compaction") {
+		const entry = pathEntries[i];
+		if (entry?.type === "compaction") {
 			prevCompactionIndex = i;
 			break;
 		}
@@ -778,7 +780,8 @@ export function prepareCompaction(
 	let previousSummary: string | undefined;
 	let boundaryStart = 0;
 	if (prevCompactionIndex >= 0) {
-		const prevCompaction = pathEntries[prevCompactionIndex] as CompactionEntry;
+		const prevCompaction = pathEntries[prevCompactionIndex];
+		if (!prevCompaction || prevCompaction.type !== "compaction") return undefined;
 		previousSummary = prevCompaction.summary;
 		const firstKeptEntryIndex = pathEntries.findIndex((entry) => entry.id === prevCompaction.firstKeptEntryId);
 		boundaryStart = firstKeptEntryIndex >= 0 ? firstKeptEntryIndex : prevCompactionIndex + 1;
@@ -801,7 +804,9 @@ export function prepareCompaction(
 	// Messages to summarize (will be discarded after summary)
 	const messagesToSummarize: AgentMessage[] = [];
 	for (let i = boundaryStart; i < historyEnd; i++) {
-		const msg = getMessageFromEntryForCompaction(pathEntries[i]);
+		const entry = pathEntries[i];
+		if (!entry) continue;
+		const msg = getMessageFromEntryForCompaction(entry);
 		if (msg) messagesToSummarize.push(msg);
 	}
 
@@ -809,7 +814,9 @@ export function prepareCompaction(
 	const turnPrefixMessages: AgentMessage[] = [];
 	if (cutPoint.isSplitTurn) {
 		for (let i = cutPoint.turnStartIndex; i < cutPoint.firstKeptEntryIndex; i++) {
-			const msg = getMessageFromEntryForCompaction(pathEntries[i]);
+			const entry = pathEntries[i];
+			if (!entry) continue;
+			const msg = getMessageFromEntryForCompaction(entry);
 			if (msg) turnPrefixMessages.push(msg);
 		}
 	}
