@@ -14,7 +14,7 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import { createSubagentActivityStrip, getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { activeProfile, DEFAULT_PROFILE, listProfiles } from "../../core/profile.ts";
 import { mountBoard } from "../../core/tui/board.ts";
@@ -85,7 +85,6 @@ import {
   worktreeToken,
 } from "../../core/subagents/index.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
-import { createActivityStrip } from "./activity-strip.ts";
 import {
   createAgentPicker,
   createToolsToggle,
@@ -619,10 +618,17 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         pokeWidget = (): void => {
           tui.requestRender();
         };
-        return createActivityStrip({
+        return createSubagentActivityStrip({
           snapshot: () => {
             const mgr = liveCtx === undefined ? undefined : managers.get(managerKey(liveCtx));
-            return mgr?.activity() ?? { current: [], active: [], timeline: [] };
+            return {
+              active: (mgr?.activity().active ?? []).map(({ name, task, status, startedAt }) => ({
+                name,
+                task,
+                status,
+                startedAt,
+              })),
+            };
           },
           now: () => Date.now(),
           fg: boundTheme(theme).fg,

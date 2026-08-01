@@ -1,0 +1,123 @@
+import type { Component } from "@synthryn/sypi-tui";
+import { clampLines, truncateToWidth } from "./tui/width.ts";
+
+const WIDE_ROWS = 3;
+const NARROW_ROWS = 2;
+const NARROW_WIDTH = 40;
+const META_WIDTH = 56;
+
+export type SubagentActivityStatus = "running" | "needs-approval" | "done" | "failed";
+
+export interface SubagentActivityRecord {
+	readonly name: string;
+	readonly task: string;
+	readonly status: SubagentActivityStatus;
+	readonly startedAt: number;
+}
+
+export interface SubagentActivitySnapshot {
+	readonly active: readonly SubagentActivityRecord[];
+}
+
+export type SubagentActivityForeground = (color: SubagentActivityColor, text: string) => string;
+
+export interface SubagentActivityStripOptions {
+	readonly snapshot: () => SubagentActivitySnapshot;
+	readonly now: () => number;
+	readonly fg: SubagentActivityForeground;
+}
+
+type SubagentActivityColor =
+	| "accent"
+	| "dim"
+	| "error"
+	| "success"
+	| "syntaxType";
+
+function countLabel(count: number): string {
+	return `${count} agent${count === 1 ? "" : "s"}`;
+}
+
+function header(count: number, width: number): string {
+	return width < NARROW_WIDTH
+		? `${count} · alt+a open`
+		: `subagents · ${countLabel(count)} active · alt+a details`;
+}
+
+function collapse(text: string): string {
+	return text.replaceAll(/\s+/gu, " ").trim();
+}
+
+function formatElapsed(ms: number): string {
+	const seconds = Math.max(0, Math.floor(ms / 1_000));
+	if (seconds < 60) return `${seconds}s`;
+	const minutes = Math.floor(seconds / 60);
+	if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+function statusColor(status: SubagentActivityStatus): SubagentActivityColor {
+	switch (status) {
+		case "needs-approval":
+			return "syntaxType";
+		case "done":
+			return "success";
+		case "failed":
+			return "error";
+		default:
+			return "accent";
+	}
+}
+
+function statusGlyph(status: SubagentActivityStatus): string {
+	switch (status) {
+		case "needs-approval":
+			return "";
+		case "done":
+			return "";
+		case "failed":
+			return "";
+		default:
+			return "";
+	}
+}
+
+function statusLabel(status: SubagentActivityStatus): string {
+	return status === "needs-approval" ? "needs you" : status;
+}
+
+function activityRow(record: SubagentActivityRecord, now: number, fg: SubagentActivityForeground, width: number): string {
+	const nameWidth = Math.max(4, Math.min(18, Math.floor(width * 0.32)));
+	const color = statusColor(record.status);
+	const prefix = `${fg(color, statusGlyph(record.status))} ${fg(color, truncateToWidth(record.name, nameWidth, "…"))} · `;
+	const task = collapse(record.task) || "intent unavailable";
+	const meta =
+		width >= META_WIDTH
+			? ` · ${statusLabel(record.status)} · ${formatElapsed(now - record.startedAt)}`
+			: "";
+	return clampLines([`${prefix}${fg("dim", task)}${fg("dim", meta)}`], width)[0] ?? "";
+}
+
+export function renderSubagentActivityStrip(
+	snapshot: SubagentActivitySnapshot,
+	now: number,
+	fg: SubagentActivityForeground,
+	width: number,
+): string[] {
+	if (snapshot.active.length === 0) return [];
+	const maxRows = width < NARROW_WIDTH ? NARROW_ROWS : WIDE_ROWS;
+	const shown = snapshot.active.slice(0, maxRows);
+	const lines = [fg("dim", header(snapshot.active.length, width))];
+	for (const record of shown) lines.push(activityRow(record, now, fg, width));
+	const hidden = snapshot.active.length - shown.length;
+	if (hidden > 0) lines.push(fg("dim", `  +${hidden} more · alt+a details`));
+	return clampLines(lines, width);
+}
+
+export function createSubagentActivityStrip(options: SubagentActivityStripOptions): Component {
+	return {
+		render: (width): string[] =>
+			renderSubagentActivityStrip(options.snapshot(), options.now(), options.fg, width),
+		invalidate: (): void => {},
+	};
+}

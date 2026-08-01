@@ -79,6 +79,15 @@ export {
 	setAuthorityBypass,
 	setSessionPosture,
 } from "./core/tool-authority.ts";
+export {
+	createSubagentActivityStrip,
+	renderSubagentActivityStrip,
+	type SubagentActivityForeground,
+	type SubagentActivityRecord,
+	type SubagentActivitySnapshot,
+	type SubagentActivityStatus,
+	type SubagentActivityStripOptions,
+} from "./core/subagent-activity-strip.ts";
 export { readStoredCredential, writeStoredCredentialIfAbsent } from "./core/auth-storage.ts";
 export {
 	applyCommandRules,
