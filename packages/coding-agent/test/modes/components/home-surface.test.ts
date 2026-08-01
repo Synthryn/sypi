@@ -1,0 +1,92 @@
+import { visibleWidth } from "@synthryn/sypi-tui";
+import { beforeEach, describe, expect, it } from "vitest";
+import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
+import {
+  StartupDiagnosticsInboxComponent,
+  type StartupDiagnostic,
+} from "../../../src/modes/interactive/components/startup-diagnostics-inbox.ts";
+import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
+
+function plain(lines: readonly string[]): string {
+  return lines.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+function expectWidthBound(lines: readonly string[], width: number): void {
+  for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+}
+
+const diagnostics: readonly StartupDiagnostic[] = [
+  {
+    id: "model-catalog",
+    severity: "error",
+    summary: "model catalog needs attention",
+    detail:
+      "provider credentials could not be resolved; choose a configured provider or repair credentials",
+    action: { id: "settings/providers", label: "open provider settings" },
+  },
+  {
+    id: "tool-roster",
+    severity: "warning",
+    summary: "one local roster entry is unavailable",
+    detail: "review installed tools before assigning that role",
+    action: { id: "doctor", label: "run doctor" },
+  },
+];
+
+describe("home surface", () => {
+  beforeEach(() => {
+    initTheme("dark");
+  });
+
+  it("keeps an intentional useful idle surface at 20, 80, and 160 columns", () => {
+    const home = new HomeSurfaceComponent({
+      version: "0.2.0",
+      profile: "personal",
+      model: "choose model",
+      skillCount: 3,
+      diagnosticCount: 2,
+    });
+
+    for (const width of [20, 80, 160]) {
+      const lines = home.render(width);
+      expectWidthBound(lines, width);
+      const output = plain(lines);
+      expect(output).toContain("sypi");
+      expect(output).toContain("type a request");
+      expect(output).not.toContain("[Extensions]");
+      expect(output).not.toContain("[Themes]");
+    }
+  });
+});
+
+describe("startup diagnostics inbox", () => {
+  beforeEach(() => {
+    initTheme("dark");
+  });
+
+  it("stays compact until requested, then selects a concrete remedy", () => {
+    const opened: string[] = [];
+    const inbox = new StartupDiagnosticsInboxComponent(diagnostics, {
+      onAction: (diagnostic) => opened.push(diagnostic.action.id),
+    });
+
+    const collapsed = plain(inbox.render(80));
+    expect(collapsed).toContain("enter review");
+    expect(collapsed).not.toContain("repair credentials");
+
+    inbox.handleInput("\n");
+    const expanded = plain(inbox.render(80));
+    expect(expanded).toContain("repair credentials");
+    expect(expanded).toContain("open provider settings");
+    inbox.handleInput("\n");
+    expect(opened).toEqual(["settings/providers"]);
+  });
+
+  it("reflows inbox at 20, 80, and 160 columns", () => {
+    const inbox = new StartupDiagnosticsInboxComponent(diagnostics);
+    inbox.setExpanded(true);
+    for (const width of [20, 80, 160]) {
+      expectWidthBound(inbox.render(width), width);
+    }
+  });
+});
