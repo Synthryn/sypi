@@ -512,7 +512,7 @@ describe("package commands", () => {
 		const createSettingsManager = vi.spyOn(SettingsManager, "create");
 
 		try {
-			for (const args of [["update"], ["update", "--self"], ["update", "self"], ["update", "pi"], ["update", "--all"]]) {
+			for (const args of [["update"], ["update", "--self"], ["update", "self"], ["update", "--all"]]) {
 				process.exitCode = undefined;
 				await expect(runPackageCommandDirectly(args)).resolves.toBeUndefined();
 				expect(process.exitCode).toBe(1);
@@ -522,6 +522,23 @@ describe("package commands", () => {
 			expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
 				"Self-update is unavailable. Install a new release manually.",
 			);
+		} finally {
+			errorSpy.mockRestore();
+		}
+	});
+
+	it("does not treat a package source as an inherited self-update alias", async () => {
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const createSettingsManager = vi.spyOn(SettingsManager, "create");
+
+		try {
+			await expect(main(["update", "pi"])).resolves.toBeUndefined();
+
+			expect(createSettingsManager).toHaveBeenCalled();
+			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
+			expect(stderr).toContain("No matching package found for pi");
+			expect(stderr).not.toContain("Self-update is unavailable");
+			expect(process.exitCode).toBe(1);
 		} finally {
 			errorSpy.mockRestore();
 		}

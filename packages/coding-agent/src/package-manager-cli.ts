@@ -285,7 +285,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 	let updateTarget: UpdateTarget | undefined;
 	const selfUpdateRequested =
 		command === "update" &&
-		(selfFlag || allFlag || source === "self" || source === "pi" || (!source && !extensionsFlag && !modelsFlag && !extensionFlagSource));
+		(selfFlag || allFlag || source === "self" || (!source && !extensionsFlag && !modelsFlag && !extensionFlagSource));
 	if (command === "update") {
 		if (allFlag && (selfFlag || extensionsFlag || modelsFlag || extensionFlagSource)) {
 			conflictingOptions =
@@ -314,7 +314,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 			}
 			updateTarget = { type: "extensions", source: extensionFlagSource };
 		} else if (source) {
-			const sourceIsSelf = source === "self" || source === "pi";
+			const sourceIsSelf = source === "self";
 			if (sourceIsSelf) {
 			} else {
 				if (extensionsFlag || selfFlag || allFlag) {

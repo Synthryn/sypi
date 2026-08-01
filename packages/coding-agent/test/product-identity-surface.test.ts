@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 const SURFACES = [
 	"../src/cli/credential-print.ts",
 	"../src/cli/config-selector.ts",
+	"../src/package-manager-cli.ts",
 	"../src/modes/print-mode.ts",
 	"../src/modes/interactive/external-editor.ts",
 	"../src/modes/interactive/interactive-mode.ts",
