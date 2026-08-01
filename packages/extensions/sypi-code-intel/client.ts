@@ -100,11 +100,12 @@ export class LspClient {
   private failure: Error | undefined;
   private readonly failureHandlers = new Set<(error: Error) => void>();
   private serverCapabilities: Record<string, unknown> = {};
+  private readonly transport: Transport;
+  private readonly applyWorkspaceEdit: ApplyWorkspaceEditHandler | undefined;
 
-  constructor(
-    private readonly transport: Transport,
-    private readonly applyWorkspaceEdit?: ApplyWorkspaceEditHandler,
-  ) {
+  constructor(transport: Transport, applyWorkspaceEdit?: ApplyWorkspaceEditHandler) {
+    this.transport = transport;
+    this.applyWorkspaceEdit = applyWorkspaceEdit;
     this.transport.onData((chunk) => {
       for (const message of this.buffer.append(chunk)) this.dispatch(message);
     });

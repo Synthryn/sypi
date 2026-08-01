@@ -1,0 +1,28 @@
+{
+  "name": "@synthryn/sypi-code-intel",
+  "version": "0.2.0",
+  "description": "Optional language-server intelligence for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "backend.ts",
+    "client.ts",
+    "edits.ts",
+    "index.ts",
+    "rpc.ts",
+    "servers.ts",
+    "tool.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.2.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.1 <0.2",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

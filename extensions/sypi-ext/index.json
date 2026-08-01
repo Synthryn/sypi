@@ -100,11 +100,20 @@
     },
     {
       "name": "code-intel",
-      "extension": "sypi-code-intel",
+      "extension": "@synthryn/sypi-code-intel",
       "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
       "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-code-intel" },
-      "requirements": []
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-code-intel@0.2.0",
+        "integrity": "sha512-WBHeeQUSFVfRS65kF4VfVC2nhG4B7taDDTkZvkMbZsvKLqFjJ4aVUZNtPCkE5tw7XMHl1eFXE0YMbsAzMJVUgw=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "typescript-language-server on PATH for TS/JS" },
+        { "kind": "system-tool", "name": "configured language server on PATH for other languages" }
+      ],
+      "official": true
     },
     {
       "name": "codegraph",

@@ -687,7 +687,7 @@
       "name": "code_intel",
       "domain": "code-intel",
       "optional": true,
-      "surface": "extensions/sypi-code-intel",
+      "surface": "packages/extensions/sypi-code-intel",
       "why": "Rename, diagnostics, defs and refs behind one op union."
     },
     {

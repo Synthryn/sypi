@@ -1,8 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createHarness } from "../../test/harness.ts";
-import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/profile.ts";
+import { createHarness } from "../../../test/harness.ts";
 import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
 import {
   applyTextEdits,
@@ -18,6 +17,7 @@ import extension, {
   type CodeIntelBackend,
   type LanguageServer,
   registerCodeIntel,
+  resetCodeIntelConfigWarnings,
   resolveCodeIntelConfig,
   serverFor,
   SpawnBackend,
@@ -821,6 +821,55 @@ async function withLspCommand(command: string, body: () => Promise<void>): Promi
   }
 }
 
+describe("code-intel CLI smoke", () => {
+  it("negotiates with a hermetic language-server process", async () => {
+    const h = createHarness();
+    const server = join(h.home, "fake-language-server");
+    writeFileSync(
+      server,
+      `#!/usr/bin/env node
+let buffered = Buffer.alloc(0);
+function send(value) {
+  const body = Buffer.from(JSON.stringify(value));
+  process.stdout.write(Buffer.concat([Buffer.from("Content-Length: " + body.length + "\\r\\n\\r\\n"), body]));
+}
+process.stdin.on("data", (chunk) => {
+  buffered = Buffer.concat([buffered, chunk]);
+  for (;;) {
+    const end = buffered.indexOf("\\r\\n\\r\\n");
+    if (end < 0) return;
+    const match = /Content-Length: (\\d+)/i.exec(buffered.subarray(0, end).toString());
+    if (!match) process.exit(2);
+    const length = Number(match[1]);
+    const start = end + 4;
+    if (buffered.length < start + length) return;
+    const message = JSON.parse(buffered.subarray(start, start + length).toString());
+    buffered = buffered.subarray(start + length);
+    if (message.method === "initialize") send({ id: message.id, result: { capabilities: { definitionProvider: true } } });
+    if (message.method === "textDocument/definition") {
+      send({ id: message.id, result: [] });
+      setTimeout(() => process.exit(0), 20);
+    }
+  }
+});
+`,
+    );
+    chmodSync(server, 0o755);
+    writeFileSync(join(h.home, "a.ts"), "const value = 1;\n");
+    await withLspCommand(server, async () => {
+      await h.load(extension);
+      const result = await h.callTool("code_intel", {
+        op: "defs",
+        path: "a.ts",
+        line: 0,
+        character: 6,
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.content[0]?.text).toBe("no defs");
+    });
+  });
+});
+
 describe("code-intel spawn failure (real SpawnBackend)", () => {
   it("returns a tool error, not a crash, when the server binary is missing", async () => {
     await withLspCommand("/nonexistent/sypi-missing-lsp", async () => {
@@ -1035,7 +1084,7 @@ describe("code-intel server config (profile-first, env override)", () => {
   });
 
   it("warns once and falls back to {} on a malformed servers value", () => {
-    resetExtConfigWarnings();
+    resetCodeIntelConfigWarnings();
     const warnings: { message: string; key: string }[] = [];
     const onBadKey = (message: string, key: string): void => {
       warnings.push({ message, key });
@@ -1054,7 +1103,7 @@ describe("code-intel server config (profile-first, env override)", () => {
   });
 
   it("rejects a map with a non-string command value", () => {
-    resetExtConfigWarnings();
+    resetCodeIntelConfigWarnings();
     const warnings: string[] = [];
     expect(
       resolveCodeIntelConfig({ servers: { typescript: 123 } }, (message) => {
@@ -1064,33 +1113,23 @@ describe("code-intel server config (profile-first, env override)", () => {
     expect(warnings).toHaveLength(1);
   });
 
-  it("reads launch commands from the active profile end to end", async () => {
+  it("reads launch commands from host-resolved settings end to end", async () => {
     const h = createHarness();
-    // `codeIntel` is a defensively-read block, not on the Profile type; the strict
-    // body schema is permissive so readProfile round-trips it.
-    writeProfile({
-      name: "personal",
-      codeIntel: { servers: { typescript: "my-tsserver --stdio" } },
-    } as unknown as Parameters<typeof writeProfile>[0]);
-    setActiveProfile("personal");
-    const filePath = join(h.home, "a.ts");
-    const files = new Map([[filePath, "const x = 1;\n"]]);
+    h.scopedSettings.set("codeIntel", {
+      servers: { typescript: "my-tsserver --stdio" },
+    });
     const captured: LanguageServer[] = [];
-    const backend = new SpawnBackend(
-      h.home,
-      (server) => {
-        captured.push(server);
-        return scriptedServer({}, {});
-      },
-      mapIO(files),
-    );
-    await backend.definitions(filePath, { line: 0, character: 0 });
+    registerCodeIntel(h.pi, (_root, servers) => {
+      const server = serverFor("/proj/a.ts", servers);
+      if (server !== undefined) captured.push(server);
+      return fakeBackend();
+    });
+    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
     expect(captured[0]?.command).toBe("my-tsserver");
     expect(captured[0]?.args).toEqual(["--stdio"]);
-    backend.dispose();
   });
 
-  it("honors a project server override only after project trust", async () => {
+  it("never reads a project profile without host-resolved settings", async () => {
     const h = createHarness();
     const overrideDir = join(h.home, ".sypi");
     mkdirSync(overrideDir);
@@ -1098,47 +1137,33 @@ describe("code-intel server config (profile-first, env override)", () => {
       join(overrideDir, "profile.json"),
       JSON.stringify({ codeIntel: { servers: { typescript: "project-tsserver --stdio" } } }),
     );
-    const filePath = join(h.home, "a.ts");
-    const files = new Map([[filePath, "const x = 1;\n"]]);
     const commands: string[] = [];
-    const connect = (server: LanguageServer): Transport => {
-      commands.push(server.command);
-      return scriptedServer({}, {});
-    };
-
-    const untrusted = new SpawnBackend(h.home, connect, mapIO(files));
-    await untrusted.definitions(filePath, { line: 0, character: 0 });
-    expect(commands).toEqual(["typescript-language-server"]);
-    untrusted.dispose();
-
-    const trusted = new SpawnBackend(h.home, connect, mapIO(files), true);
-    await trusted.definitions(filePath, { line: 0, character: 0 });
-    expect(commands).toEqual(["typescript-language-server", "project-tsserver"]);
-    trusted.dispose();
-  });
-
-  it("does not reuse an untrusted backend after project trust changes", async () => {
-    const h = createHarness();
-    const trusted: boolean[] = [];
-    registerCodeIntel(h.pi, (_root, projectTrusted) => {
-      trusted.push(projectTrusted);
+    registerCodeIntel(h.pi, (_root, servers) => {
+      const server = serverFor("/proj/a.ts", servers);
+      if (server !== undefined) commands.push(server.command);
       return fakeBackend();
     });
-    h.projectTrusted = false;
     await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
-    h.projectTrusted = true;
-    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
-    expect(trusted).toEqual([false, true]);
+    expect(commands).toEqual(["typescript-language-server"]);
   });
 
-  it("warns the user through ctx.ui.notify when the profile block is malformed", async () => {
-    resetExtConfigWarnings();
+  it("does not reuse a backend after host-resolved settings change", async () => {
     const h = createHarness();
-    writeProfile({
-      name: "personal",
-      codeIntel: { servers: "not-a-map" },
-    } as unknown as Parameters<typeof writeProfile>[0]);
-    setActiveProfile("personal");
+    const commands: Array<string | undefined> = [];
+    registerCodeIntel(h.pi, (_root, servers) => {
+      commands.push(servers["typescript"]);
+      return fakeBackend();
+    });
+    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+    h.scopedSettings.set("codeIntel", { servers: { typescript: "trusted-lsp --stdio" } });
+    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+    expect(commands).toEqual([undefined, "trusted-lsp --stdio"]);
+  });
+
+  it("warns the user through ctx.ui.notify when scoped settings are malformed", async () => {
+    resetCodeIntelConfigWarnings();
+    const h = createHarness();
+    h.scopedSettings.set("codeIntel", { servers: "not-a-map" });
     registerCodeIntel(h.pi, () => fakeBackend());
     await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
     const warning = h.notifications.find(

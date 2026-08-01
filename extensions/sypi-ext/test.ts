@@ -91,6 +91,7 @@ const OFFICIAL_NAMES = [
   "ast-edit",
   "cacheaudit",
   "hashline",
+  "code-intel",
   "codegraph",
   "goal",
   "loopguard",
@@ -160,6 +161,23 @@ describe("sypi-ext index", () => {
           "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "code-intel")).toMatchObject({
+      name: "code-intel",
+      extension: "@synthryn/sypi-code-intel",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-code-intel@0.2.0",
+        integrity:
+          "sha512-WBHeeQUSFVfRS65kF4VfVC2nhG4B7taDDTkZvkMbZsvKLqFjJ4aVUZNtPCkE5tw7XMHl1eFXE0YMbsAzMJVUgw==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "typescript-language-server on PATH for TS/JS" },
+        { kind: "system-tool", name: "configured language server on PATH for other languages" },
+      ],
       official: true,
     });
     expect(index.extensions.find((entry) => entry.name === "codegraph")).toMatchObject({
