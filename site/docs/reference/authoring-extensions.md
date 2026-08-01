@@ -67,6 +67,22 @@ The loader reads the nearest owning package manifest. A missing, malformed, or
 incompatible declaration is refused before the module is imported. There is no
 fallback to a parent workspace or product manifest.
 
+## Keep product metadata separate
+
+Only the product package declares its state root. Its `sypi` object is distinct
+from an optional package declaration and cannot contain extension entries:
+
+```json
+{
+  "sypi": {
+    "stateDir": ".sypi"
+  }
+}
+```
+
+Do not use `pi`, `piConfig`, or `sypiConfig`. These inherited manifest fields
+are rejected rather than treated as compatibility aliases.
+
 ## Keep package state scoped
 
 Use documented extension context and SDK facilities for session or product

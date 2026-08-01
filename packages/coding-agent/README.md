@@ -394,13 +394,19 @@ Create a package by adding a `sypi` key to `package.json`:
 {
   "name": "my-sypi-package",
   "sypi": {
-    "extensions": ["./extensions"],
+    "extensionApi": ">=0.1 <1.0",
+    "extensions": ["./extensions/index.ts"],
     "skills": ["./skills"],
     "prompts": ["./prompts"],
     "themes": ["./themes"]
   }
 }
 ```
+
+Optional packages declare both `extensionApi` and a non-empty `extensions`
+list. Product metadata is a separate shape: only the product package declares
+`"sypi": { "stateDir": ".sypi" }`. Do not use `pi`, `piConfig`, or
+`sypiConfig`; those legacy fields are rejected.
 
 Without a `sypi` manifest, SyPi auto-discovers from conventional directories (`extensions/`, `skills/`, `prompts/`, `themes/`).
 
