@@ -374,7 +374,11 @@ export interface StorageFactory {
 }
 
 class StorageStatementImpl implements StorageStatement {
-  constructor(private readonly statement: SqliteStatement) {}
+  private readonly statement: SqliteStatement;
+
+  constructor(statement: SqliteStatement) {
+    this.statement = statement;
+  }
 
   async run(...params: unknown[]): Promise<StorageRunResult> {
     const result = this.statement.run(...bindable(params));
@@ -391,7 +395,11 @@ class StorageStatementImpl implements StorageStatement {
 }
 
 class StorageDatabaseImpl implements StorageDatabase {
-  constructor(private readonly db: SqliteDatabase) {}
+  private readonly db: SqliteDatabase;
+
+  constructor(db: SqliteDatabase) {
+    this.db = db;
+  }
 
   async exec(sql: string): Promise<void> {
     for (const statement of splitStatements(sql)) this.db.exec(statement);

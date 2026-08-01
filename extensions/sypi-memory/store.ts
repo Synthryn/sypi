@@ -179,10 +179,13 @@ function ensureColumn(db: SqliteDatabase, table: string, column: string, type: s
 
 /** sqlite-vec backed store: native cosine KNN over a single file. */
 export class SqliteVecStore implements MemoryStore {
-  private constructor(
-    private readonly db: SqliteDatabase,
-    private readonly dim: number,
-  ) {}
+  private readonly db: SqliteDatabase;
+  private readonly dim: number;
+
+  private constructor(db: SqliteDatabase, dim: number) {
+    this.db = db;
+    this.dim = dim;
+  }
 
   /** Open (or create) the store at `path`. Throws if sqlite-vec can't load. */
   static async open(path: string, dim: number): Promise<SqliteVecStore> {

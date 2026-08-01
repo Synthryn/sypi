@@ -126,12 +126,14 @@ export function activityPhrase(
  * having to sequence it.
  */
 export class ActivityTracker {
+  private readonly registry: ActivityRegistry;
+  private readonly now: () => number;
   private readonly live = new Map<string, LiveActivity>();
 
-  constructor(
-    private readonly registry: ActivityRegistry = declaredActivities,
-    private readonly now: () => number = Date.now,
-  ) {}
+  constructor(registry: ActivityRegistry = declaredActivities, now: () => number = Date.now) {
+    this.registry = registry;
+    this.now = now;
+  }
 
   /**
    * Start tracking a call. Returns false when its tool declared no phrasing,

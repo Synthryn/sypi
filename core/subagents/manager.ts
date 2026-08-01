@@ -153,6 +153,7 @@ export function renderPill(records: readonly AgentRecord[]): string | undefined 
 }
 
 export class AgentManager {
+  private readonly deps: ManagerDeps;
   private readonly records = new Map<string, AgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
@@ -167,7 +168,9 @@ export class AgentManager {
   /** Monotonic sequence for parent→child note ids (drives drain ordering). */
   private noteSeq = 0;
 
-  constructor(private readonly deps: ManagerDeps) {}
+  constructor(deps: ManagerDeps) {
+    this.deps = deps;
+  }
 
   private emit(): void {
     this.deps.onChange([...this.records.values()]);

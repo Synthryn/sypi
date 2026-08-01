@@ -79,14 +79,15 @@ function ruleAt(width: number, frame: number): string {
  * `builder()` through `tuiComponent`; `skip()` jumps to the settled frame.
  */
 export class Intro {
+  private readonly options: IntroSpec;
+  private readonly now: () => number;
   private readonly animates: boolean;
   private startedAt: number | undefined;
   private skipped = false;
 
-  constructor(
-    private readonly options: IntroSpec,
-    private readonly now: () => number = Date.now,
-  ) {
+  constructor(options: IntroSpec, now: () => number = Date.now) {
+    this.options = options;
+    this.now = now;
     this.animates = motionAllowed(
       options.level,
       INTRO_MOTION.intensity,

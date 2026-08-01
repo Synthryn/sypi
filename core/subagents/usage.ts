@@ -122,6 +122,7 @@ const DEFAULT_HEARTBEAT_MS = 2_000;
  * than once per {@link AccountantDeps.heartbeatMs}.
  */
 export class UsageAccountant implements UsageReporter {
+  private readonly deps: AccountantDeps;
   private readonly window: WindowSample[] = [];
   private active = 0;
   private cumulativeOutput = 0;
@@ -129,7 +130,8 @@ export class UsageAccountant implements UsageReporter {
   private readonly windowMs: number;
   private readonly heartbeatMs: number;
 
-  constructor(private readonly deps: AccountantDeps) {
+  constructor(deps: AccountantDeps) {
+    this.deps = deps;
     this.windowMs = deps.windowMs ?? DEFAULT_WINDOW_MS;
     this.heartbeatMs = deps.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   }
