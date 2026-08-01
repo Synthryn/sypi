@@ -183,7 +183,9 @@ function useExtensionCacheCwd(cwd: string): ExtensionCacheToken {
  * Create a runtime with throwing stubs for action methods.
  * Runner.bindCore() replaces these with real implementations.
  */
-export function createExtensionRuntime(): ExtensionRuntime {
+export function createExtensionRuntime(
+	readRegistrationScopedSettings: ExtensionRuntime["readRegistrationScopedSettings"] = () => undefined,
+): ExtensionRuntime {
 	const notInitialized = () => {
 		throw new Error("Extension runtime not initialized. Action methods cannot be called during extension loading.");
 	};
@@ -196,6 +198,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 
 	const runtime: ExtensionRuntime = {
 		toolAuthority: new ToolAuthority(),
+		readRegistrationScopedSettings,
 		sendMessage: notInitialized,
 		sendUserMessage: notInitialized,
 		appendEntry: notInitialized,
@@ -251,6 +254,11 @@ function createExtensionAPI(
 	eventBus: EventBus,
 ): ExtensionAPI {
 	const api = {
+		readRegistrationScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined {
+			runtime.assertActive();
+			return runtime.readRegistrationScopedSettings(name);
+		},
+
 		// Registration methods - write to extension
 		on(event: string, handler: HandlerFn): void {
 			runtime.assertActive();

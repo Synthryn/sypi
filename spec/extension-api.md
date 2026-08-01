@@ -68,6 +68,15 @@ patch must not break an independently installed optional package.
 Host libraries are resolved from peer dependencies and aliased to the host
 install. An extension never bundles them.
 
+`ExtensionAPI.readRegistrationScopedSettings(name)` reads one object-valued
+block while the extension factory defines tools, flags, and other registered
+behavior. The host resolves the active working directory, profile, and project
+trust; callers cannot provide or override any of them. Only the requested block
+is returned, and changing the returned value cannot change persisted settings.
+An unreadable or malformed profile or a non-object block returns `undefined`.
+An untrusted project profile is excluded, leaving only the global block or
+`undefined`. The API never exposes the raw profile.
+
 The stable SDK exposes two state-path capabilities. `extensionStateDir(domain)`
 lazily creates the extension's global collection at `<state>/<domain>/`;
 `projectStateDir(domain, cwd)` lazily creates its project collection at

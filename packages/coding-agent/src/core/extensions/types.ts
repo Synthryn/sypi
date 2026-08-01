@@ -1261,6 +1261,9 @@ export type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionContex
  * ExtensionAPI passed to extension factory functions.
  */
 export interface ExtensionAPI {
+	/** Read one named settings block while defining registration-time behavior such as a tool schema. */
+	readRegistrationScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
+
 	// =========================================================================
 	// Event Subscription
 	// =========================================================================
@@ -1654,6 +1657,10 @@ export type SetLabelHandler = (entryId: string, label: string | undefined) => vo
 export interface ExtensionRuntimeState {
 	/** Tool-call authority owned by this runtime. */
 	readonly toolAuthority: ToolAuthority;
+	/** Host-owned profile projection available while extension factories register behavior. */
+	readonly readRegistrationScopedSettings: (
+		name: string,
+	) => Readonly<Record<string, unknown>> | undefined;
 	flagValues: Map<string, boolean | string>;
 	/** Legacy provider-config registrations queued during extension loading, processed when runner binds. */
 	pendingProviderRegistrations: Array<{ name: string; config: ProviderConfig; extensionPath: string }>;

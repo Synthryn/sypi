@@ -11,6 +11,7 @@ import {
 	projectStateKey,
 	satisfiesExtensionApi,
 	type CheapQueryHost,
+	type ExtensionAPI,
 	type ExtensionContext,
 	type OverlayFactory,
 	type OverlayHost,
@@ -92,6 +93,9 @@ const providerAuthHost: ProviderAuthHost = async (request) => {
 const sdkScopedSettingsReader: ExtensionContext["readScopedSettings"] = (name) =>
 	name === "notify" ? { enabled: true } : undefined;
 
+const sdkRegistrationSettingsReader: ExtensionAPI["readRegistrationScopedSettings"] = (name) =>
+	name === "tracker" ? { readOnly: true } : undefined;
+
 const sdkCheapQuery: CheapQueryHost = async (request) => ({ status: "ok", text: request.prompt });
 
 describe("extension api sdk", () => {
@@ -129,6 +133,11 @@ describe("extension api sdk", () => {
 	it("exports the named scoped-settings context contract", () => {
 		expect(sdkScopedSettingsReader("notify")).toEqual({ enabled: true });
 		expect(sdkScopedSettingsReader("sibling")).toBeUndefined();
+	});
+
+	it("exports the registration-time scoped-settings contract", () => {
+		expect(sdkRegistrationSettingsReader("tracker")).toEqual({ readOnly: true });
+		expect(sdkRegistrationSettingsReader("sibling")).toBeUndefined();
 	});
 
 	it("exports the host-owned cheap-query contract", async () => {

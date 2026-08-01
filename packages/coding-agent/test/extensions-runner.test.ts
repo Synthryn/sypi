@@ -456,6 +456,29 @@ describe("ExtensionRunner", () => {
 		});
 	});
 
+	describe("registration scoped settings", () => {
+		it("projects only the named host block into the extension factory", async () => {
+			const runtime = createExtensionRuntime((name) =>
+				name === "tracker" ? { readOnly: true } : undefined,
+			);
+			let tracker: Readonly<Record<string, unknown>> | undefined;
+			let sibling: Readonly<Record<string, unknown>> | undefined;
+
+			await loadExtensionFromFactory(
+				(pi) => {
+					tracker = pi.readRegistrationScopedSettings("tracker");
+					sibling = pi.readRegistrationScopedSettings("sibling");
+				},
+				tempDir,
+				createEventBus(),
+				runtime,
+			);
+
+			expect(tracker).toEqual({ readOnly: true });
+			expect(sibling).toBeUndefined();
+		});
+	});
+
 	describe("project_trust", () => {
 		it("continues past undecided handlers and returns the first yes/no decision", async () => {
 			const undecidedPath = path.join(extensionsDir, "undecided.ts");

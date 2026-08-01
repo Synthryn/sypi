@@ -190,6 +190,88 @@ Project skill`,
 			expect(extensionsResult.errors).toEqual([]);
 		});
 
+		it("should resolve registration settings through active profile trust", async () => {
+			const extensionDir = join(agentDir, "extensions", "registration-settings");
+			mkdirSync(extensionDir, { recursive: true });
+			writeFileSync(
+				join(extensionDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+			);
+			writeFileSync(
+				join(extensionDir, "index.ts"),
+				`export default function(pi) {
+	const tracker = pi.readRegistrationScopedSettings("tracker");
+	pi.registerFlag("tracker-read-only", {
+		type: "boolean",
+		default: tracker?.readOnly === true,
+	});
+	pi.registerFlag("tracker-isolated", {
+		type: "boolean",
+		default: tracker !== undefined && !("sibling" in tracker),
+	});
+}`,
+			);
+			const profilesDir = join(agentDir, "profiles");
+			mkdirSync(profilesDir, { recursive: true });
+			writeFileSync(
+				join(profilesDir, "personal.json"),
+				JSON.stringify({ tracker: { readOnly: false, inherited: true }, sibling: { secret: true } }),
+			);
+			mkdirSync(join(cwd, ".sypi"), { recursive: true });
+			writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ tracker: { readOnly: true } }));
+
+			const settingsManager = SettingsManager.inMemory(
+				{ packages: [extensionDir] },
+				{ projectTrusted: false },
+			);
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
+			await loader.reload();
+
+			let extension = loader
+				.getExtensions()
+				.extensions.find((candidate) => candidate.resolvedPath === join(extensionDir, "index.ts"));
+			expect(extension?.flags.get("tracker-read-only")?.default).toBe(false);
+			expect(extension?.flags.get("tracker-isolated")?.default).toBe(true);
+
+			settingsManager.setProjectTrusted(true);
+			await loader.reload();
+			extension = loader
+				.getExtensions()
+				.extensions.find((candidate) => candidate.resolvedPath === join(extensionDir, "index.ts"));
+			expect(extension?.flags.get("tracker-read-only")?.default).toBe(true);
+			expect(readFileSync(join(profilesDir, "personal.json"), "utf-8")).toContain('"readOnly":false');
+		});
+
+		it("should return undefined for malformed registration settings", async () => {
+			const extensionDir = join(agentDir, "extensions", "registration-settings");
+			mkdirSync(extensionDir, { recursive: true });
+			writeFileSync(
+				join(extensionDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+			);
+			writeFileSync(
+				join(extensionDir, "index.ts"),
+				`export default function(pi) {
+	pi.registerFlag("tracker-available", {
+		type: "boolean",
+		default: pi.readRegistrationScopedSettings("tracker") !== undefined,
+	});
+}`,
+			);
+			const profilesDir = join(agentDir, "profiles");
+			mkdirSync(profilesDir, { recursive: true });
+			writeFileSync(join(profilesDir, "personal.json"), JSON.stringify({ tracker: "invalid" }));
+
+			const settingsManager = SettingsManager.inMemory({ packages: [extensionDir] });
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
+			await loader.reload();
+
+			const extension = loader
+				.getExtensions()
+				.extensions.find((candidate) => candidate.resolvedPath === join(extensionDir, "index.ts"));
+			expect(extension?.flags.get("tracker-available")?.default).toBe(false);
+		});
+
 		it("should load user extensions before trust and reuse them after trust resolves", async () => {
 			const userExtDir = join(agentDir, "extensions");
 			const projectExtDir = join(cwd, ".sypi", "extensions");

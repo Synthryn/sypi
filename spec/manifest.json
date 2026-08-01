@@ -3,8 +3,8 @@
   "extensionApi": "0.1",
   "files": {
     "extension-api.md": {
-      "revision": 14,
-      "hash": "sha256:ac76549f4f67466e445c1165d1c4c5c18e83709caff9113a08119af8064138ac",
+      "revision": 15,
+      "hash": "sha256:b8e115d6b96cd49b4fd7f120feb80b86a4b541d91e52b57a28d0c064cdf4ebfa",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
