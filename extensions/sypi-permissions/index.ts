@@ -450,6 +450,10 @@ interface TaintEntry {
   source?: string;
 }
 
+function corePermissionPolicy(): boolean {
+  return hasCorePermissionAuthorityService();
+}
+
 /**
  * The two profile rulesets, seeded on session start. JSONL, first match
  * wins, unmatched → ask. Comment lines are kept verbatim, so these are
@@ -726,13 +730,12 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     pi.appendEntry(FUCKIT_ENTRY, { bypass: authorityBypassed() } satisfies FuckitEntry);
   };
 
-  const corePermissionPolicy = hasCorePermissionAuthorityService();
-  const quarantine = corePermissionPolicy ? undefined : new SessionQuarantine();
+  const quarantine = new SessionQuarantine();
 
   const persistTaint = (): void => {
-    const state = corePermissionPolicy
+    const state = corePermissionPolicy()
       ? (corePermissionQuarantineState() ?? { tainted: false })
-      : (quarantine?.state ?? { tainted: false });
+      : quarantine.state;
     const entry: TaintEntry = state.source === undefined ? { tainted: state.tainted } : state;
     pi.appendEntry(TAINT_ENTRY, entry);
   };
@@ -926,8 +929,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // blocked by itself; it only gates FUTURE high-risk egress. Content-bearing
   // (non-error) results only — a failed fetch adds no untrusted content.
   pi.on("tool_result", async (event, ctx) => {
-    if (corePermissionPolicy) return undefined;
-    if (quarantine?.state.tainted) return undefined; // already armed — nothing to change
+    if (corePermissionPolicy()) return undefined;
+    if (quarantine.state.tainted) return undefined; // already armed — nothing to change
     const typed = event as unknown as ToolResultEvent;
     const c = ctx as unknown as {
       hasUI?: boolean;
@@ -938,7 +941,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // having said yes, so a missing resolver arms the quarantine rather than
     // quietly disabling the file-read half of it.
     const projectTrusted = c.isProjectTrusted?.() === true;
-    if (!quarantine?.arm(typed.toolName, typed.isError === true, { projectTrusted })) {
+    if (!quarantine.arm(typed.toolName, typed.isError === true, { projectTrusted })) {
       return undefined;
     }
     persistTaint();
@@ -997,7 +1000,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // both must reflect a clean session on the first frame.
     persistBypass();
     // Quarantine is session-scoped too: a fresh session starts clean.
-    quarantine?.reset();
+    if (!corePermissionPolicy()) quarantine.reset();
     persistTaint();
     // Seed before the handler returns. A detached timer could run after this
     // session is disposed and write through a later session's state root.
@@ -1021,7 +1024,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       // `/permissions rearm` — the human re-arm for the quarantine: clear
       // the taint so high-risk egress is allowed again this session.
       if (sub === "rearm") {
-        if (corePermissionPolicy ? rearmCorePermissionQuarantine() : quarantine?.rearm() === true) {
+        if (corePermissionPolicy() ? rearmCorePermissionQuarantine() : quarantine.rearm()) {
           persistTaint();
           // The authority replays a quarantine rejection for the session, so the
           // re-arm has to reach it too or the cleared taint would change nothing.
