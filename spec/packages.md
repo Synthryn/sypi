@@ -33,6 +33,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
 | `@synthryn/sypi-digest`              | `.`                                                              | -             |
 | `@synthryn/sypi-drift`               | `.`                                                              | -             |
+| `@synthryn/sypi-goal`                | `.`                                                              | -             |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
@@ -46,6 +47,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
 | `@synthryn/sypi-telemetry`           | `.`                                                              | -             |
 | `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |
+| `@synthryn/sypi-tracker`             | `.`                                                              | -             |
 | `@synthryn/sypi-tui`                 | package root                                                     | -             |
 
 Every binary carries this project's name. None is the name of the tree it

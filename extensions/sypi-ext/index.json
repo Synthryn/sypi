@@ -91,6 +91,19 @@
       "requirements": []
     },
     {
+      "name": "goal",
+      "extension": "@synthryn/sypi-goal",
+      "summary": "one active persistent goal with bounded continuation backstops",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-goal@0.2.0",
+        "integrity": "sha512-Lz5qOrkCXjPwyT584qvfzTAyC9Dy3NJGv+BQk61+FH93gZwHcDb9ZM/gEcQ8jOmHyQyjIjlnP2n4CDJJ6wcvCw=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "loopguard",
       "extension": "@synthryn/sypi-loopguard",
       "summary": "block repeated non-read tool calls and configured session API-spend caps",
