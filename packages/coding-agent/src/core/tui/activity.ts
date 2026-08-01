@@ -140,6 +140,13 @@ export class ActivityService {
 		this.emit();
 	}
 
+	/** Clear live calls at a session boundary without dropping tool declarations. */
+	clearLive(): void {
+		if (this.live.size === 0) return;
+		this.live.clear();
+		this.emit();
+	}
+
 	current(): LiveActivity | undefined {
 		let latest: LiveActivity | undefined;
 		for (const activity of this.live.values()) latest = activity;

@@ -27,6 +27,12 @@ export {
 	VERSION,
 } from "./config.ts";
 export {
+	readAtomicStateObject,
+	updateAtomicStateObject,
+	type JsonObject,
+} from "./core/atomic-state.ts";
+export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
+export {
 	AgentSession,
 	type AgentSessionConfig,
 	type AgentSessionEvent,
@@ -204,9 +210,17 @@ export {
 export {
 	assistantUsageMessage,
 	cacheHitPercent,
+	createSessionFold,
+	createTpsTracker,
+	foldSessionUsage,
 	sessionCost,
 	sessionTotals,
+	TPS_WINDOW_MS,
+	type SessionFold,
+	type SessionFoldReader,
 	type SessionTotals,
+	type TpsSample,
+	type TpsTracker,
 } from "./core/session-usage.ts";
 // Compaction
 export {
@@ -303,6 +317,10 @@ export {
 	centeredOverlayMaxHeight,
 	centeredOverlayOptions,
 	centeredOverlayWidth,
+	createSegmentBar,
+	type FillMeterOptions,
+	fillMeter,
+	FRAME_HORIZONTAL,
 	type Align,
 	type BoardRoute,
 	type BoardRun,
@@ -317,8 +335,14 @@ export {
 	type OverlayHost,
 	type OverlayHostOptions,
 	type OverlayViewport,
+	openBoardCount,
+	rule,
 	runBoard,
 	rowBudget,
+	type SegmentBar,
+	type SegmentBarOptions,
+	type SegmentProvider,
+	type SegmentSpec,
 	type RunBoardOptions,
 	renderStyledText,
 	span,

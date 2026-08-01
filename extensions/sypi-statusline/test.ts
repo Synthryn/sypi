@@ -4,18 +4,21 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   VERSION,
+  openBoardCount,
+  runBoard,
+  toolActivity,
+  type OverlayHost,
   type ExtensionContext,
   type ExtensionUIContext,
   type Theme,
   type UsageSnapshot,
   type UsageSnapshotOptions,
-} from "@synthryn/sypi-coding-agent";
-import { boardWithSeparator, resetOpenBoards } from "../../core/tui/board.ts";
-import { cacheHitPercent, type SessionTotals } from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { resetOpenBoards } from "../../core/tui/board.ts";
+import { cacheHitPercent, type SessionTotals } from "@synthryn/sypi-coding-agent/session-usage";
 import { clampLines, visibleWidth } from "../../core/width.ts";
-import { contextFillLevel, contextFillPercent } from "@synthryn/sypi-coding-agent";
-import { declaredActivities, liveActivities } from "../../core/tui/activity.ts";
-import { profilePath, resetExtConfigWarnings, writeState } from "../../core/profile.ts";
+import { contextFillLevel, contextFillPercent } from "@synthryn/sypi-coding-agent/extension-api";
+import { activeProfile, profilePath, resolveProfile, writeState } from "../../core/profile.ts";
 import {
   gateTps,
   MAX_PLAUSIBLE_TPS,
@@ -49,6 +52,7 @@ import statusline, {
   readActiveAgent,
   readFuckit,
   readStatuslineSettings,
+  resetStatuslineSettingsWarnings,
   readSubagentActive,
   readSubagentTps,
   readThinkingLevel,
@@ -75,7 +79,7 @@ import {
   usageReading,
   type UsageReading,
 } from "./usage.ts";
-import type { UsageSurface as CoreUsageSurface } from "@synthryn/sypi-coding-agent";
+import type { UsageSurface as CoreUsageSurface } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   buildUsageGroups,
   createUsageBoard,
@@ -97,9 +101,9 @@ const pathArg = (args: unknown): string => String((args as { path?: string }).pa
 const commandArg = (args: unknown): string => String((args as { command?: string }).command ?? "");
 
 function declareToolActivities(): void {
-  declaredActivities.declare("read", { verb: "reading", subject: pathArg });
-  declaredActivities.declare("edit", { verb: "editing", subject: pathArg });
-  declaredActivities.declare("bash", { verb: "running", subject: commandArg });
+  toolActivity.declare("read", { verb: "reading", subject: pathArg });
+  toolActivity.declare("edit", { verb: "editing", subject: pathArg });
+  toolActivity.declare("bash", { verb: "running", subject: commandArg });
 }
 
 /** A fresh ledger reading with a 5h window and an optional 7d one. */
@@ -579,7 +583,7 @@ describe("sypi-statusline pure rendering", () => {
     expect(secret).not.toContain("hunter2");
     // the amber pulse steps through theme tokens only — colors stay theme-driven
     expect(WORKING_FRAME_TOKENS.length).toBeGreaterThan(1);
-    declaredActivities.clear();
+    toolActivity.reset();
   });
 
   // ── enhancement pack ────────────────────────────────────────────────
@@ -692,7 +696,7 @@ describe("sypi-statusline pure rendering", () => {
   });
 
   it("a mistyped key degrades that key only and warns once — siblings survive", () => {
-    resetExtConfigWarnings();
+    resetStatuslineSettingsWarnings();
     const warns: string[] = [];
     const bad = readStatuslineSettings(
       { latency: "yes", follow: 1, egress: true, thresholds: { usage: { warn: 80 } } },
@@ -708,7 +712,7 @@ describe("sypi-statusline pure rendering", () => {
     expect(warns).toHaveLength(2);
     expect(warns.join("\n")).toContain("statusline.latency");
     expect(warns.join("\n")).toContain("statusline.follow");
-    resetExtConfigWarnings();
+    resetStatuslineSettingsWarnings();
   });
 
   it("renders each segment, and drops each cleanly when its field is absent", () => {
@@ -1258,6 +1262,16 @@ function makeWorld(options?: {
     },
     getContextUsage: () => ({ tokens: 3700, contextWindow: 10_000, percent: 37 }),
     isProjectTrusted: (): boolean => options?.projectTrusted === true,
+    get activeProfileName(): string {
+      return activeProfile(home, options?.projectTrusted === true);
+    },
+    readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined => {
+      const profile = resolveProfile(home, options?.projectTrusted === true);
+      const block = profile?.[name as keyof typeof profile];
+      return typeof block === "object" && block !== null
+        ? (block as Readonly<Record<string, unknown>>)
+        : undefined;
+    },
     ui: {
       theme: fakeTheme,
       setHeader: (
@@ -1356,7 +1370,7 @@ describe("sypi-statusline extension wiring", () => {
     clearDiffCache();
     clearGitStatusCache();
     resetOpenBoards();
-    resetExtConfigWarnings();
+    resetStatuslineSettingsWarnings();
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
     // windowed tok/s tracker — tests drive time, never sleep.
     vi.useFakeTimers({
@@ -1366,8 +1380,7 @@ describe("sypi-statusline extension wiring", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
-    declaredActivities.clear();
-    liveActivities.clear();
+    toolActivity.reset();
   });
 
   it("ignores a project statusline override and profile pin when the project is untrusted", async () => {
@@ -1611,7 +1624,7 @@ describe("sypi-statusline extension wiring", () => {
     await world.emit("agent_start", { type: "agent_start" });
 
     expect(world.working.at(-1)).toBeUndefined();
-    expect(liveActivities.current()).toBeUndefined();
+    expect(toolActivity.current()).toBeUndefined();
   });
 
   it("installs the SyPi wordmark as the startup header", async () => {
@@ -1679,7 +1692,7 @@ describe("sypi-statusline extension wiring", () => {
     expect(idle[0]).not.toContain("tok/s");
   });
 
-  it("shows a separator rule while a Convention-A board is open (core seam)", async () => {
+  it("shows a separator rule while a package-routed board is open", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1687,17 +1700,28 @@ describe("sypi-statusline extension wiring", () => {
     const before = world.footer()?.render(400) ?? [];
     expect(before[0]).not.toContain("─");
 
-    // any extension mounting a board through the core chrome flips the signal
-    const board = boardWithSeparator({
-      render: (): string[] => ["list"],
-      invalidate: (): void => {},
-    }) as { dispose?: () => void };
+    let close: (() => void) | undefined;
+    const pending = runBoard<undefined>({
+      runtime: { hasUI: true, mode: "tui" },
+      host: {
+        custom: () =>
+          new Promise<undefined>((resolve) => {
+            close = () => resolve(undefined);
+          }),
+      } as unknown as OverlayHost,
+      factory: () => ({ render: () => ["list"], invalidate: (): void => {} }),
+      frame: { title: "test", cancelValue: () => undefined },
+      dialog: async () => undefined,
+      headless: () => undefined,
+    });
+    await vi.waitFor(() => expect(openBoardCount()).toBe(1));
     const during = world.footer()?.render(400) ?? [];
     expect(during[0]).toContain("«dim:───");
     expect(during[1]).toContain("«accent:Claude Test»");
 
-    // the host disposing the board (close) drops the rule again
-    board.dispose?.();
+    if (close === undefined) throw new Error("board host did not expose its close callback");
+    close();
+    await pending;
     const after = world.footer()?.render(400) ?? [];
     expect(after[0]).not.toContain("─");
   });

@@ -16,7 +16,12 @@ import {
 } from "../context-append.ts";
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
-import { applyCommandRules, createScopedSettingsReader, readCommandRules } from "../profile.ts";
+import {
+	applyCommandRules,
+	createScopedSettingsReader,
+	readCommandRules,
+	resolveProfileName,
+} from "../profile.ts";
 import { isUserHookEvent, readUserHooks, UserHookDispatcher, type UserHookEvent } from "../user-hooks.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
@@ -1048,6 +1053,14 @@ export class ExtensionRunner {
 			isProjectTrusted: () => {
 				runner.assertActive();
 				return runner.isProjectTrustedFn();
+			},
+			get activeProfileName() {
+				runner.assertActive();
+				return resolveProfileName({
+					cwd: runner.cwd,
+					agentDir: runner.agentDir,
+					projectTrusted: runner.isProjectTrustedFn(),
+				});
 			},
 			readScopedSettings: (name) => {
 				runner.assertActive();

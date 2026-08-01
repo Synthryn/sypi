@@ -1,26 +1,14 @@
 import { performance } from "node:perf_hooks";
 import {
-  contextFillLevel,
+  activityMessage,
+  clampLines,
+  openBoardCount,
+  toolActivity,
   usageSurfaceFromSnapshot,
   type ExtensionAPI,
   type ExtensionContext,
-} from "@synthryn/sypi-coding-agent";
-import { activeProfile, readExtConfig, resolveProfile } from "../../core/profile.ts";
-import {
-  activityMessage,
-  activityPhrase,
-  declaredActivities,
-  liveActivities,
-} from "../../core/tui/activity.ts";
-import { boundTheme } from "../../core/tui/span.ts";
-import { cacheHitPercent, createSessionFold, createTpsTracker } from "../../core/session-usage.ts";
-import { clampLines, visibleWidth } from "../../core/width.ts";
-import { fillMeter } from "../../core/tui/meter.ts";
-import { openBoardCount } from "../../core/tui/board.ts";
-import { sypiHome, stateDir } from "../../core/paths.ts";
-import { readJsonState, writeJsonState } from "../../core/state.ts";
-import { rule } from "../../core/tui/frame.ts";
-import { createSegmentBar } from "../../core/tui/segment.ts";
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { createTpsTracker } from "@synthryn/sypi-coding-agent/session-usage";
 import {
   ICONS,
   paint,
@@ -50,31 +38,6 @@ import {
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
 import { registerUsageCommand } from "./usage-command.ts";
-
-export const statuslineCore = {
-  activeProfile,
-  activityMessage,
-  activityPhrase,
-  boundTheme,
-  cacheHitPercent,
-  clampLines,
-  contextFillLevel,
-  createSegmentBar,
-  createSessionFold,
-  createTpsTracker,
-  declaredActivities,
-  fillMeter,
-  liveActivities,
-  openBoardCount,
-  readExtConfig,
-  readJsonState,
-  resolveProfile,
-  rule,
-  sypiHome,
-  stateDir,
-  visibleWidth,
-  writeJsonState,
-};
 
 export * from "./hud-render.ts";
 export * from "./startup-header.ts";
@@ -172,7 +135,14 @@ export default function (pi: ExtensionAPI): void {
     if (!reading.learnable || reading.tps === undefined || modelId === "") return;
     if (reading.tps > (learnedCaps.get(modelId) ?? 0)) {
       learnedCaps.set(modelId, reading.tps);
-      saveTempoCache(learnedCaps);
+      try {
+        saveTempoCache(learnedCaps);
+      } catch (error) {
+        ctx.ui.notify(
+          `statusline: ${error instanceof Error ? error.message : String(error)}`,
+          "warning",
+        );
+      }
     }
   };
   // working indicator: the live ctx (for entries + ui between events),
@@ -198,7 +168,7 @@ export default function (pi: ExtensionAPI): void {
   const resetWorking = (ctx?: ExtensionContext): void => {
     currentTool = undefined;
     workStartedAt = undefined;
-    liveActivities.clear();
+    toolActivity.clearLive();
     if (lastWorking !== undefined) {
       lastWorking = undefined;
       ctx?.ui.setWorkingMessage();
@@ -213,7 +183,7 @@ export default function (pi: ExtensionAPI): void {
     // The card seam reports a call from its first streamed argument, which is
     // earlier than tool_execution_start; the event-driven label is the fallback
     // for a tool that renders through something other than the shared card.
-    const live = liveActivities.current();
+    const live = toolActivity.current();
     let label = live !== undefined ? activityMessage(live, WORKING_MAX_COLUMNS) : currentTool;
     if (label === undefined) {
       const active =
@@ -366,14 +336,20 @@ export default function (pi: ExtensionAPI): void {
     // the tempo ledger and the enhancement-pack segments are opt-in
     // via the profile's `statusline` block (no new slash command). A mistyped
     // key falls to its default and warns once, per-key (never zeroing the block).
-    const projectTrusted = ctx.isProjectTrusted();
-    const profileStatusline = resolveProfile(ctx.cwd, projectTrusted)?.statusline;
+    const profileStatusline = ctx.readScopedSettings("statusline");
     settings = readStatuslineSettings(profileStatusline, {
       onBadKey: (message) => ctx.ui.notify(`sypi-statusline: ${message}`, "warning"),
     });
     tempoEnabled = settings.tempo;
     if (tempoEnabled && learnedCaps.size === 0) {
-      for (const [id, cap] of loadTempoCache()) learnedCaps.set(id, cap);
+      try {
+        for (const [id, cap] of loadTempoCache()) learnedCaps.set(id, cap);
+      } catch (error) {
+        ctx.ui.notify(
+          `statusline: ${error instanceof Error ? error.message : String(error)}`,
+          "warning",
+        );
+      }
     }
     liveCtx = ctx;
     // amber pulse — frames carry ANSI from the (just-applied) theme's
@@ -388,7 +364,7 @@ export default function (pi: ExtensionAPI): void {
     // start page is a one-shot banner that scrolls away, so a snapshot is right.
     const loadedSummary: LoadedSummary = {
       skills: countInstalledSkills(),
-      profile: activeProfile(ctx.cwd, projectTrusted),
+      profile: ctx.activeProfileName ?? "personal",
       model: typeof ctx.model?.name === "string" ? ctx.model.name : "model",
     };
     ctx.ui.setHeader((tui, theme) => ({
@@ -487,10 +463,9 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   });
 
-  pi.on("tool_execution_end", (event, ctx) => {
+  pi.on("tool_execution_end", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     currentTool = undefined;
-    liveActivities.end(event.toolName);
     updateWorking(Date.now());
   });
 

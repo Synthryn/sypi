@@ -1,10 +1,10 @@
 import {
+  bindTheme,
   usageSurfaceFromSnapshot,
   type ExtensionAPI,
   type UsageSurface,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { AutocompleteItem } from "@synthryn/sypi-tui";
-import { boundTheme } from "./statusline-core.ts";
 import { PROVIDERS, type StatuslineSettings } from "./statusline-state.ts";
 import { resolveThresholds } from "./usage.ts";
 import { createUsageBoard, USAGE_LEGEND, usageSummaryLine } from "./usage-board.ts";
@@ -69,7 +69,7 @@ export function registerUsageCommand(pi: ExtensionAPI, current: () => Statusline
               surface.thresholds,
               settings.usageThresholdsSet ? settings.usageThresholds : undefined,
             ),
-            fg: boundTheme(ctx.ui.theme).fg,
+            fg: bindTheme(ctx.ui.theme).fg,
             now: Date.now,
             refresh: read,
             requestRender: () => tui.requestRender(),

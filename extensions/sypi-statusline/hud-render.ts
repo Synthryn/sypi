@@ -1,11 +1,13 @@
-import type { ExtensionUIContext, Theme, ThemeColor } from "@synthryn/sypi-coding-agent";
 import {
   contextFillLevel,
   createSegmentBar,
   fillMeter,
   rule,
   visibleWidth,
-} from "./statusline-core.ts";
+  type ExtensionUIContext,
+  type Theme,
+  type ThemeColor,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { TPS_NONE } from "./tempo.ts";
 import {
   blockedFor,

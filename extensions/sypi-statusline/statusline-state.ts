@@ -1,20 +1,15 @@
 import { homedir } from "node:os";
 import { basename, sep } from "node:path";
 import {
+  activityMessage,
+  toolActivity,
   usageSurfaceFromSnapshot,
   type ExtensionAPI,
   type ExtensionContext,
   type ThemeColor,
   type UsageSurface,
-} from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  activityMessage,
-  cacheHitPercent,
-  createSessionFold,
-  readExtConfig,
-  toolActivityPhrase,
-} from "./statusline-core.ts";
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { cacheHitPercent, createSessionFold } from "@synthryn/sypi-coding-agent/session-usage";
 import {
   DEFAULT_CONTEXT_THRESHOLDS,
   ICONS,
@@ -310,7 +305,7 @@ export async function buildState(
 
   return {
     modelName,
-    profile: activeProfile(ctx.cwd, ctx.isProjectTrusted()),
+    profile: ctx.activeProfileName ?? "personal",
     dir: tildify(ctx.cwd),
     usage: [],
     ...(surface !== undefined ? usageFields(surface, live.settings) : {}),
@@ -374,7 +369,7 @@ const WORKING_MAX_COLUMNS = 48;
  * an inline secret out of a footer that stays on screen.
  */
 export function toolLabel(toolName: string, args: unknown): string | undefined {
-  const phrase = toolActivityPhrase(toolName, args);
+  const phrase = toolActivity.phrase(toolName, args);
   return phrase === undefined ? undefined : activityMessage(phrase, WORKING_MAX_COLUMNS);
 }
 
@@ -435,34 +430,72 @@ const asBool = (raw: unknown): boolean | undefined => (typeof raw === "boolean" 
 const asRecord = (raw: unknown): Record<string, unknown> | undefined =>
   typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : undefined;
 
+const warnedSettings = new Set<string>();
+
+/** Drop one-shot setting warnings between isolated test sessions. */
+export function resetStatuslineSettingsWarnings(): void {
+  warnedSettings.clear();
+}
+
+function describeSetting(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function statuslineConfig(
+  block: unknown,
+  onBadKey: ((message: string) => void) | undefined,
+): {
+  tempo: boolean;
+  latency: boolean;
+  usageLimit: boolean;
+  contextMeter: boolean;
+  follow: boolean;
+  egress: boolean;
+  thresholds: Record<string, unknown>;
+} {
+  const record =
+    typeof block === "object" && block !== null ? (block as Record<string, unknown>) : undefined;
+  const invalid = (key: string, raw: unknown): void => {
+    if (!warnedSettings.has(key)) {
+      warnedSettings.add(key);
+      onBadKey?.(
+        `profile setting "statusline.${key}" is invalid (got ${describeSetting(raw)}) — using the default`,
+      );
+    }
+  };
+  const boolean = (key: string): boolean => {
+    const raw = record?.[key];
+    if (raw === undefined) return false;
+    const accepted = asBool(raw);
+    if (accepted !== undefined) return accepted;
+    invalid(key, raw);
+    return false;
+  };
+  const rawThresholds = record?.["thresholds"];
+  const thresholds = rawThresholds === undefined ? {} : asRecord(rawThresholds);
+  if (rawThresholds !== undefined && thresholds === undefined) invalid("thresholds", rawThresholds);
+  return {
+    tempo: boolean("tempo"),
+    latency: boolean("latency"),
+    usageLimit: boolean("usageLimit"),
+    contextMeter: boolean("contextMeter"),
+    follow: boolean("follow"),
+    egress: boolean("egress"),
+    thresholds: thresholds ?? {},
+  };
+}
+
 /** Resolve the segment toggles + thresholds via the shared per-key defensive
  *  read: a bad value in one key falls back to its default, never the siblings. */
 export function readStatuslineSettings(
   statusline: unknown,
   options?: { onBadKey?: (message: string) => void },
 ): StatuslineSettings {
-  const parsed = readExtConfig(
-    statusline,
-    {
-      tempo: asBool,
-      latency: asBool,
-      usageLimit: asBool,
-      contextMeter: asBool,
-      follow: asBool,
-      egress: asBool,
-      thresholds: asRecord,
-    },
-    {
-      tempo: false,
-      latency: false,
-      usageLimit: false,
-      contextMeter: false,
-      follow: false,
-      egress: false,
-      thresholds: {} as Record<string, unknown>,
-    },
-    { scope: "statusline", ...options },
-  );
+  const parsed = statuslineConfig(statusline, options?.onBadKey);
   const { thresholds, ...toggles } = parsed;
   return {
     ...toggles,

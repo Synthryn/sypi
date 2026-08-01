@@ -1,8 +1,12 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Theme } from "@synthryn/sypi-coding-agent";
-import { VERSION } from "@synthryn/sypi-coding-agent";
-import { clampLines, sypiHome, visibleWidth } from "./statusline-core.ts";
+import {
+  clampLines,
+  getAgentDir,
+  VERSION,
+  visibleWidth,
+  type Theme,
+} from "@synthryn/sypi-coding-agent/extension-api";
 
 // ── startup header (SyPi wordmark) ───────────────────────────────────────
 
@@ -145,7 +149,7 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
  *  user skills root. Guarded: a missing dir or read error yields 0. */
 export function countInstalledSkills(): number {
   try {
-    const dir = join(sypiHome(), "skills");
+    const dir = join(getAgentDir(), "skills");
     if (!existsSync(dir)) return 0;
     let count = 0;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

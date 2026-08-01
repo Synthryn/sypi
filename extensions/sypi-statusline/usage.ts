@@ -10,7 +10,7 @@ import type {
   UsageSurface,
   UsageSurfaceRow,
   UsageThresholds,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 
 /**
  * Per-segment warn/critical thresholds (percent). A value ≥ `critical` colors a

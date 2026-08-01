@@ -1,6 +1,59 @@
 import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from "./core/tools/hashline.ts";
 export { getBundledRosterDir, inspectAgentRoster, type RosterInspection, type RosterInspectionOptions } from "./core/roster-inspection.ts";
-export { getSelectListTheme, type ThemeColor } from "./modes/interactive/theme/theme.ts";
+export { getAgentDir, VERSION } from "./config.ts";
+export {
+	readAtomicStateObject,
+	updateAtomicStateObject,
+	type JsonObject,
+} from "./core/atomic-state.ts";
+export {
+	activityMessage,
+	type ActivityPhrase,
+	toolActivity,
+} from "./core/tui/activity.ts";
+export { contextFillLevel, contextFillPercent } from "./core/context-fill.ts";
+export { FRAME_HORIZONTAL, rule } from "./core/tui/frame.ts";
+export { fillMeter, type FillMeterOptions } from "./core/tui/meter.ts";
+export {
+	openBoardCount,
+	runBoard,
+	type BoardRun,
+	type FramedOverlayOptions,
+	type OverlayFactory,
+	type OverlayHost,
+} from "./core/tui/overlay.ts";
+export {
+	createSegmentBar,
+	type SegmentBar,
+	type SegmentBarOptions,
+	type SegmentProvider,
+	type SegmentSpec,
+} from "./core/tui/segment.ts";
+export { bindTheme, type BoundTheme } from "./core/tui/span.ts";
+export { clampLines, visibleWidth } from "./core/tui/width.ts";
+export {
+	createUsageBoardLifecycle,
+	type UsageBoardLifecycle,
+	type UsageBoardLifecycleOptions,
+} from "./core/usage-board-lifecycle.ts";
+export {
+	clampUsageLines,
+	fillUsageMeter,
+	padUsageLabel,
+	remainingUsageMs,
+	usageBoardRowBudget,
+	usageSurfaceFromSnapshot,
+	usageThresholdColor,
+	usageWindowLabel,
+	type UsageSurface,
+	type UsageSurfaceRow,
+	type UsageThresholds,
+} from "./core/usage-surface.ts";
+export {
+	getSelectListTheme,
+	type Theme,
+	type ThemeColor,
+} from "./modes/interactive/theme/theme.ts";
 
 /** Runtime version and stable types for independently installed extensions. */
 export const EXTENSION_API_VERSION = "0.1";
@@ -107,6 +160,7 @@ export type {
 	ExtensionContext,
 	ExtensionFactory,
 	ExtensionHandler,
+	ExtensionUIContext,
 	ProviderAuthCatalogEntry,
 	ProviderAuthHost,
 	ProviderAuthMethod,
@@ -114,7 +168,6 @@ export type {
 	ProviderAuthResult,
 	ProviderAuthStatus,
 } from "./core/extensions/types.ts";
-export type { BoardRun, FramedOverlayOptions, OverlayFactory, OverlayHost } from "./core/tui/overlay.ts";
 export type {
 	SypiExtensionManifest,
 	SypiManifestIssue,

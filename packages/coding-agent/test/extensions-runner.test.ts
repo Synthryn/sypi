@@ -449,6 +449,16 @@ describe("ExtensionRunner", () => {
 			expect(context.readScopedSettings("notify")).toEqual({ enabled: true });
 		});
 
+		it("exposes the host-resolved active profile name", async () => {
+			const { agentDir, context } = await contextWithSettings(false);
+			const profilesDir = path.join(agentDir, "profiles");
+			fs.mkdirSync(profilesDir, { recursive: true });
+			fs.writeFileSync(path.join(profilesDir, "work.json"), "{}");
+			fs.writeFileSync(path.join(agentDir, "state.json"), JSON.stringify({ activeProfile: "work" }));
+
+			expect(context.activeProfileName).toBe("work");
+		});
+
 		it("layers a trusted project block over the global block", async () => {
 			const { agentDir, context } = await contextWithSettings(true);
 			writeRunnerProfile(agentDir, { notify: { source: "global", inherited: true } });

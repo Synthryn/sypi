@@ -89,6 +89,12 @@ const CENTERED_BODY_PADDING = 2;
 const CENTERED_CHROME_ROWS = 5;
 const ROW_BUDGET_FLOOR = 3;
 const ROW_BUDGET_MAX = 12;
+let openBoards = 0;
+
+/** Number of package-routed boards whose focused lifecycle is still open. */
+export function openBoardCount(): number {
+	return openBoards;
+}
 
 /** Visible list rows after centered-board chrome, capped for stable navigation. */
 export function rowBudget(rows: number | undefined = process.stdout.rows): number {
@@ -315,8 +321,13 @@ export async function runBoard<T>(options: RunBoardOptions<T>): Promise<BoardRun
 	if (options.runtime.mode !== "tui") {
 		return { route: "dialog", value: await options.dialog() };
 	}
-	return {
-		route: "overlay",
-		value: await mountFramedOverlay(options.host, options.factory, options.frame).result,
-	};
+	openBoards += 1;
+	try {
+		return {
+			route: "overlay",
+			value: await mountFramedOverlay(options.host, options.factory, options.frame).result,
+		};
+	} finally {
+		openBoards -= 1;
+	}
 }

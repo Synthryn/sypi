@@ -18,7 +18,7 @@ import {
   type UsageSurface,
   type UsageSurfaceRow,
   type UsageThresholds,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
 import { Key, matchesKey, truncateToWidth } from "@synthryn/sypi-tui";
 

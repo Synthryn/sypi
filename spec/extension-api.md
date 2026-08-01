@@ -77,6 +77,13 @@ An unreadable or malformed profile or a non-object block returns `undefined`.
 An untrusted project profile is excluded, leaving only the global block or
 `undefined`. The API never exposes the raw profile.
 
+The session context exposes the same host-owned profile decision without raw
+profile access. `ExtensionContext.activeProfileName` is the effective profile
+name after the global selection and any trusted project pin are resolved.
+`ExtensionContext.readScopedSettings(name)` returns one merged object-valued
+block from that profile. Callers cannot choose a different profile or override
+the trust decision.
+
 The stable SDK exposes two state-path capabilities. `extensionStateDir(domain)`
 lazily creates the extension's global collection at `<state>/<domain>/`;
 `projectStateDir(domain, cwd)` lazily creates its project collection at
@@ -85,6 +92,18 @@ contains only lowercase letters, digits, or hyphens. Invalid domains are
 refused before any state directory is created. Both capabilities resolve only
 through `SYPI_CODING_AGENT_DIR` or `~/.sypi`; neither inspects, migrates, or
 falls back to legacy sibling or repository-local state.
+
+The stable SDK also exports the host's atomic object-state functions and shared
+status-surface services. Status extensions use the host activity lifecycle,
+theme binding, width clamping, meters, segment bars, framed-board lifecycle,
+and usage-snapshot projection rather than importing or copying product core.
+These services are storage-neutral: provider usage reaches an extension only
+through `ExtensionUIContext.readUsageSnapshot`, and board mounting remains
+owned by `ExtensionUIContext.runBoard`. Ordinary status rendering reads the
+durable snapshot; a refresh occurs only when an explicit user action requests
+it. The documented `@synthryn/sypi-coding-agent/session-usage` subpath exports
+the pure transcript fold and live-output rate tracker used by status surfaces;
+it exposes no session storage or provider credentials.
 
 `analyzeWriteIntent(command, cwd, roots)` exposes the host's bounded shell-write
 classifier without exposing or changing sandbox policy. It returns only write

@@ -19,6 +19,7 @@ export {
 	modalOverlayMaxHeight,
 	modalOverlayOptions,
 	modalOverlayWidth,
+	openBoardCount,
 	rowBudget,
 	type BoardRoute,
 	type BoardRun,
@@ -89,3 +90,12 @@ export {
 	type MotionSurface,
 } from "./motion.ts";
 export { clampLines, truncateToWidth, visibleWidth } from "./width.ts";
+export { fillMeter, type FillMeterOptions } from "./meter.ts";
+export { FRAME_HORIZONTAL, rule } from "./frame.ts";
+export {
+	createSegmentBar,
+	type SegmentBar,
+	type SegmentBarOptions,
+	type SegmentProvider,
+	type SegmentSpec,
+} from "./segment.ts";

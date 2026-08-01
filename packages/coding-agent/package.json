@@ -20,6 +20,10 @@
 			"types": "./dist/extension-api.d.ts",
 			"import": "./dist/extension-api.js"
 		},
+		"./session-usage": {
+			"types": "./dist/core/session-usage.d.ts",
+			"import": "./dist/core/session-usage.js"
+		},
 		"./rpc-entry": {
 			"import": "./dist/rpc-entry.js"
 		}

@@ -395,6 +395,8 @@ export interface ExtensionContext {
 	isIdle(): boolean;
 	/** Whether project-local trust is active for this context. */
 	isProjectTrusted(): boolean;
+	/** Host-resolved active profile name for status and settings surfaces. */
+	readonly activeProfileName?: string;
 	/** Read one block from the active global profile and its trusted project layer. */
 	readScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
 	/** The current abort signal, or undefined when the agent is not streaming. */
