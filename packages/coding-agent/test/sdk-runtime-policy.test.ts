@@ -276,6 +276,10 @@ describe("SDK runtime policy", () => {
 				authorized: false,
 				reason: expect.stringContaining("untrusted-content quarantine"),
 			});
+			await session.reload();
+			const service = extensionsResult.runtime.toolAuthority.permissionAuthorityService();
+			if (service === undefined) throw new Error("expected core permission authority service after reload");
+			expect(service.quarantineState()).toEqual({ tainted: false });
 		} finally {
 			session.dispose();
 		}

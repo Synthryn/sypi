@@ -3364,6 +3364,9 @@ export class AgentSession {
     this.syncQueueModesFromSettings();
     resetApiProviders();
     await this._resourceLoader.reload();
+    // Quarantine is session-scoped policy, never reload-scoped extension state.
+    // Reset before binding the replacement authority so no taint survives reload.
+    this._permissionAuthorityService?.resetSession();
     this._buildRuntime({
       activeToolNames: this.getActiveToolNames(),
       flagValues: previousFlagValues,
