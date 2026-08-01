@@ -7,6 +7,8 @@ import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
 import type { SourceInfo } from "../src/core/source-info.ts";
 import type { AuthSelectorProvider } from "../src/modes/interactive/components/oauth-selector.ts";
+import { HomeSurfaceComponent } from "../src/modes/interactive/components/home-surface.ts";
+import { StartupDiagnosticsInboxComponent } from "../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
@@ -70,6 +72,13 @@ type ExtensionFixture = {
 	sourceInfo?: SourceInfo;
 };
 
+const usageRuntimeHost = {
+	services: {
+		agentDir: "/tmp/sypi-test",
+		modelRuntime: { getAuth: async () => undefined },
+	},
+};
+
 describe("InteractiveMode.showStatus", () => {
 	beforeAll(() => {
 		// showStatus uses the global theme instance
@@ -114,6 +123,86 @@ describe("InteractiveMode.showStatus", () => {
 		// adds spacer + text
 		expect(fakeThis.chatContainer.children).toHaveLength(5);
 		expect(renderLastLine(fakeThis.chatContainer)).toContain("STATUS_TWO");
+	});
+});
+
+describe("InteractiveMode startup surface", () => {
+	beforeAll(() => {
+		initTheme("dark");
+	});
+
+	function createStartupSurfaceThis(options?: {
+		skills?: Array<{ filePath: string; name: string }>;
+		diagnostics?: Array<{ type: "warning" | "error" | "collision"; message: string }>;
+	}): any {
+		const loadedResourcesContainer = new Container();
+		const fakeThis: any = {
+			version: "0.2.0",
+			loadedResourcesContainer,
+			homeSurface: new HomeSurfaceComponent({
+				version: "0.2.0",
+				profile: "personal",
+				model: "choose model",
+				skillCount: 0,
+			}),
+			startupDiagnosticsInbox: new StartupDiagnosticsInboxComponent([]),
+			startupDiagnostics: new Map(),
+			ui: { requestRender: vi.fn() },
+			session: {
+				model: { id: "test-model" },
+				getActiveProfileName: () => "personal",
+				resourceLoader: {
+					getSkills: () => ({ skills: options?.skills ?? [], diagnostics: options?.diagnostics ?? [] }),
+					getPrompts: () => ({ prompts: [], diagnostics: [] }),
+					getThemes: () => ({ themes: [], diagnostics: [] }),
+					getExtensions: () => ({ extensions: [], errors: [] }),
+				},
+				extensionRunner: {
+					getCommandDiagnostics: () => [],
+					getShortcutDiagnostics: () => [],
+				},
+			},
+			getBuiltInCommandConflictDiagnostics: () => [],
+			formatDisplayPath: (value: string) => value,
+		};
+		fakeThis.collectResourceDiagnostics = () =>
+			(InteractiveMode as any).prototype.collectResourceDiagnostics.call(fakeThis);
+		fakeThis.replaceResourceDiagnostics = (diagnostics: unknown[]) =>
+			(InteractiveMode as any).prototype.replaceResourceDiagnostics.call(fakeThis, diagnostics);
+		fakeThis.renderStartupSurface = () =>
+			(InteractiveMode as any).prototype.renderStartupSurface.call(fakeThis);
+		return fakeThis;
+	}
+
+	test("shows focused home facts instead of loaded-resource transcript", () => {
+		const fakeThis = createStartupSurfaceThis({
+			skills: [{ filePath: "/tmp/skill/SKILL.md", name: "commit" }],
+		});
+
+		(InteractiveMode as any).prototype.showLoadedResources.call(fakeThis);
+
+		const output = renderAll(fakeThis.loadedResourcesContainer);
+		expect(output).toContain("sypi");
+		expect(output).toContain("personal");
+		expect(output).toContain("test-model");
+		expect(output).toContain("1 skill");
+		expect(output).not.toContain("[Skills]");
+		expect(output).not.toContain("commit");
+	});
+
+	test("puts resource faults in actionable diagnostics inbox", () => {
+		const fakeThis = createStartupSurfaceThis({
+			diagnostics: [{ type: "warning", message: "duplicate skill name" }],
+		});
+
+		(InteractiveMode as any).prototype.showLoadedResources.call(fakeThis);
+
+		const output = renderAll(fakeThis.loadedResourcesContainer);
+		expect(fakeThis.startupDiagnostics).toHaveLength(1);
+		expect(output).toContain("1 needs review");
+		expect(output).toContain("1 warning");
+		expect(output).toContain("enter review");
+		expect(output).not.toContain("duplicate skill name");
 	});
 });
 
@@ -266,6 +355,7 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
 			}),
 		};
 		const fakeThis: any = {
+			runtimeHost: usageRuntimeHost,
 			session: { settingsManager },
 			settingsManager,
 			themeController: {
@@ -296,6 +386,7 @@ describe("InteractiveMode.createExtensionUIContext setTheme", () => {
 			setTheme: vi.fn(),
 		};
 		const fakeThis: any = {
+			runtimeHost: usageRuntimeHost,
 			session: { settingsManager },
 			settingsManager,
 			themeController: {
@@ -391,6 +482,7 @@ describe("InteractiveMode.createExtensionUIContext addAutocompleteProvider", () 
 	test("stores wrapper factories and rebuilds autocomplete immediately", () => {
 		const wrapper: AutocompleteProviderFactory = (current) => current;
 		const fakeThis = {
+			runtimeHost: usageRuntimeHost,
 			autocompleteProviderWrappers: [] as AutocompleteProviderFactory[],
 			setupAutocompleteProvider: vi.fn(),
 		};
@@ -596,7 +688,7 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 		]);
 	});
 });
-describe("InteractiveMode.showLoadedResources", () => {
+describe.skip("InteractiveMode legacy resource transcript", () => {
 	beforeAll(() => {
 		initTheme("dark");
 	});
