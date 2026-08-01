@@ -63,5 +63,7 @@ describe("core/credentials", () => {
     expect(err).toBeInstanceOf(Error);
     expect(err.name).toBe("CredentialStoreUnavailableError");
     expect(err.message).toContain("no interactive login session");
+    expect(err.message).toContain("interactive SyPi session");
+    expect(err.message).not.toMatch(/\bpi\b/iu);
   });
 });

@@ -21,7 +21,7 @@ export class CredentialStoreUnavailableError extends Error {
   constructor(cause: string) {
     super(
       `credential store unavailable in this context (${cause}). ` +
-        `This usually means there is no interactive login session — run from an interactive Pi session.`,
+        `This usually means there is no interactive login session — run from an interactive SyPi session.`,
     );
   }
 }
