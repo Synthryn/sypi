@@ -620,7 +620,7 @@ pi --thinking high "Solve this complex problem"
 | Variable | Description |
 |----------|-------------|
 | `SYPI_CODING_AGENT` | Set to `true` by the CLI and RPC entry points so child processes can detect that they run inside SyPi |
-| `SYPI_CODING_AGENT_DIR` | Override config directory (default: `~/.sypi/agent`) |
+| `SYPI_CODING_AGENT_DIR` | Override config directory (default: `~/.sypi`) |
 | `SYPI_CODING_AGENT_SESSION_DIR` | Override session storage directory (overridden by `--session-dir`) |
 | `SYPI_PACKAGE_DIR` | Override package directory (useful for Nix/Guix where store paths tokenize poorly) |
 | `SYPI_OFFLINE` | Disable startup network operations, including update checks and package update checks |

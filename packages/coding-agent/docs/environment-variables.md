@@ -73,7 +73,7 @@ These variables are read by SyPi itself:
 
 | Variable | Description |
 |----------|-------------|
-| `SYPI_CODING_AGENT_DIR` | Override the config directory; default is `~/.sypi/agent` |
+| `SYPI_CODING_AGENT_DIR` | Override the config directory; default is `~/.sypi` |
 | `SYPI_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir` |
 | `SYPI_PACKAGE_DIR` | Override the package directory, useful for Nix/Guix store paths |
 | `SYPI_OFFLINE` | Disable startup network operations, including update checks and package updates |
