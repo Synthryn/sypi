@@ -45,6 +45,26 @@ describe("applyPatchTransaction", () => {
 		await expect(readFile(join(cwd, "old.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
+	it("writes either a new or existing target through one mutation kind", async () => {
+		const cwd = await tempDir();
+		await writeFile(join(cwd, "existing.txt"), "before\n");
+
+		const changes = await applyPatchTransaction(
+			[
+				{ type: "write", path: "created.txt", content: "created\n" },
+				{ type: "write", path: "existing.txt", content: "after\n" },
+			],
+			{ cwd },
+		);
+
+		expect(changes).toEqual([
+			{ type: "write", path: "created.txt" },
+			{ type: "write", path: "existing.txt" },
+		]);
+		expect(await readFile(join(cwd, "created.txt"), "utf8")).toBe("created\n");
+		expect(await readFile(join(cwd, "existing.txt"), "utf8")).toBe("after\n");
+	});
+
 	it("validates every mutation before writing any file", async () => {
 		const cwd = await tempDir();
 		await expect(

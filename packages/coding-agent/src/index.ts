@@ -836,6 +836,7 @@ export {
 	type DeletePatchMutation,
 	type UpdatePatchMutation,
 	type WriteOperations,
+	type WritePatchMutation,
 	type WriteToolInput,
 	type WriteToolOptions,
 	withFileMutationQueue,

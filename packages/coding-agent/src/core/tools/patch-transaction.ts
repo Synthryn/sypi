@@ -105,6 +105,13 @@ export interface AddPatchMutation {
 	content: string;
 }
 
+/** Create or replace one file as a single transactional mutation. */
+export interface WritePatchMutation {
+	type: "write";
+	path: string;
+	content: string;
+}
+
 export interface UpdatePatchMutation {
 	type: "update";
 	path: string;
@@ -117,7 +124,7 @@ export interface DeletePatchMutation {
 	validate?(original: string): void;
 }
 
-export type PatchMutation = AddPatchMutation | UpdatePatchMutation | DeletePatchMutation;
+export type PatchMutation = AddPatchMutation | WritePatchMutation | UpdatePatchMutation | DeletePatchMutation;
 
 export interface PatchTransactionOptions {
 	cwd: string;
@@ -178,6 +185,9 @@ async function prepareMutation(
 		if (exists) throw new PatchTransactionError(`Add File ${mutation.path}: already exists`);
 		return { mutation, absolutePath, snapshot, nextContent: mutation.content, parentIdentities };
 	}
+	if (mutation.type === "write") {
+		return { mutation, absolutePath, snapshot, nextContent: mutation.content, parentIdentities };
+	}
 	if (!exists || content === undefined) {
 		const operation = mutation.type === "update" ? "Update" : "Delete";
 		throw new PatchTransactionError(`${operation} File ${mutation.path}: does not exist`);
@@ -205,18 +215,10 @@ function sameParentIdentities(
 	left: readonly PatchTransactionParentIdentity[],
 	right: readonly PatchTransactionParentIdentity[],
 ): boolean {
-	return (
-		left.length === right.length &&
-		left.every((identity, index) => {
-			const current = right[index];
-			return (
-				current !== undefined &&
-				identity.path === current.path &&
-				identity.device === current.device &&
-				identity.inode === current.inode
-			);
-		})
-	);
+	return left.every((identity) => {
+		const current = right.find((candidate) => candidate.path === identity.path);
+		return current !== undefined && current.device === identity.device && current.inode === identity.inode;
+	});
 }
 
 async function verifyParentIdentities(prepared: PreparedMutation, fs: PatchTransactionFs): Promise<void> {

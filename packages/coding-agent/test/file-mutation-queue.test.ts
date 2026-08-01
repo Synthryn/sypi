@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEditTool } from "../src/core/tools/edit.ts";
 import { withFileMutationQueue } from "../src/core/tools/file-mutation-queue.ts";
+import type { PatchTransactionFs } from "../src/core/tools/patch-transaction.ts";
 import { createWriteTool } from "../src/core/tools/write.ts";
 
 function delay(ms: number): Promise<void> {
@@ -16,6 +17,22 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
 		resolve = promiseResolve;
 	});
 	return { promise, resolve };
+}
+
+function createWriteFs(write: (path: string, content: string) => Promise<void>): PatchTransactionFs {
+	return {
+		exists: async (path) => {
+			try {
+				await access(path);
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		read: (path) => readFile(path, "utf8"),
+		write: (path, content) => write(path, content),
+		remove: (path) => rm(path),
+	};
 }
 
 async function resolvesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
@@ -182,6 +199,30 @@ describe("built-in edit and write tools", () => {
 		expect(await readFile(filePath, "utf8")).toBe("before\n");
 	});
 
+	it("authorizes write inside the shared transaction before replacing bytes", async () => {
+		const dir = await createTempDir();
+		const filePath = join(dir, "denied-write.txt");
+		await writeFile(filePath, "before\n", "utf8");
+		let authorizationCalls = 0;
+		const writeTool = createWriteTool(dir, {
+			projectWrite: {
+				authority: {
+					resolveTrust: () => ({ projectRoot: dir, projectTrusted: false }),
+					authorize: () => {
+						authorizationCalls += 1;
+						return { outcome: "reject", reason: "write denied" };
+					},
+				},
+			},
+		});
+
+		await expect(writeTool.execute("write-denied", { path: filePath, content: "after\n" })).rejects.toThrow(
+			"write denied",
+		);
+		expect(authorizationCalls).toBe(1);
+		expect(await readFile(filePath, "utf8")).toBe("before\n");
+	});
+
 	it("rolls back edit when its transaction write fails", async () => {
 		const dir = await createTempDir();
 		const filePath = join(dir, "failed-edit.txt");
@@ -244,11 +285,10 @@ describe("built-in edit and write tools", () => {
 		});
 		const writeTool = createWriteTool(dir, {
 			operations: {
-				mkdir: async () => {},
-				writeFile: async (path, content) => {
+				fs: createWriteFs(async (path, content) => {
 					await delay(10);
 					await writeFile(path, content, "utf8");
-				},
+				}),
 			},
 		});
 
@@ -278,8 +318,7 @@ describe("built-in edit and write tools", () => {
 
 		const writeTool = createWriteTool(dir, {
 			operations: {
-				mkdir: async () => {},
-				writeFile: async (path, content) => {
+				fs: createWriteFs(async (path, content) => {
 					if (content === "first\n") {
 						firstWriteStarted.resolve();
 						await finishFirstWrite.promise;
@@ -293,7 +332,7 @@ describe("built-in edit and write tools", () => {
 						secondWriteStarted.resolve();
 					}
 					await writeFile(path, content, "utf8");
-				},
+				}),
 			},
 		});
 

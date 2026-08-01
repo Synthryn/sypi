@@ -75,6 +75,7 @@ export {
 	type PatchTransactionOptions,
 	reconcileModelToolPolicy,
 	type UpdatePatchMutation,
+	type WritePatchMutation,
 } from "./patch-transaction.ts";
 export {
 	createFindTool,

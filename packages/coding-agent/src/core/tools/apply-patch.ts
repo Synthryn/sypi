@@ -6,7 +6,6 @@ import { bindTheme, card, span, tuiComponent } from "../tui/index.ts";
 import {
 	applyPatchTransaction,
 	type PatchModel,
-	type PatchTransactionChange,
 	type PatchTransactionFs,
 } from "./patch-transaction.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -245,7 +244,12 @@ export async function applyParsedPatch(
 		}),
 		options,
 	);
-	return changes.map((change: PatchTransactionChange) => ({ op: change.type, path: change.path }));
+	return changes.map((change) => {
+		if (change.type === "write") {
+			throw new ApplyPatchError("Apply-patch transaction returned an invalid write change");
+		}
+		return { op: change.type, path: change.path };
+	});
 }
 
 export function isApplyPatchModel(model: PatchModel | undefined): boolean {

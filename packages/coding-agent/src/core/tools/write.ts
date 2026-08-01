@@ -1,13 +1,11 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Container, Text } from "@synthryn/sypi-tui";
-import { mkdir as fsMkdir, writeFile as fsWriteFile } from "fs/promises";
-import { dirname } from "path";
 import { type Static, Type } from "typebox";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
 import { getLanguageFromPath, highlightCode, type Theme } from "../../modes/interactive/theme/theme.ts";
+import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
-import { withFileMutationQueue } from "./file-mutation-queue.ts";
-import { resolveToCwd } from "./path-utils.ts";
+import { applyPatchTransaction, PatchTransactionError, type PatchTransactionFs } from "./patch-transaction.ts";
 import { normalizeDisplayText, renderToolPath, replaceTabs, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
@@ -23,20 +21,15 @@ export type WriteToolInput = Static<typeof writeSchema>;
  * Override these to delegate file writing to remote systems (for example SSH).
  */
 export interface WriteOperations {
-	/** Write content to a file */
-	writeFile: (absolutePath: string, content: string) => Promise<void>;
-	/** Create directory recursively */
-	mkdir: (dir: string) => Promise<void>;
+	/** Transactional filesystem adapter for remote or virtual filesystems. */
+	fs: PatchTransactionFs;
 }
 
-const defaultWriteOperations: WriteOperations = {
-	writeFile: (path, content) => fsWriteFile(path, content, "utf-8"),
-	mkdir: (dir) => fsMkdir(dir, { recursive: true }).then(() => {}),
-};
-
 export interface WriteToolOptions {
-	/** Custom operations for file writing. Default: local filesystem */
+	/** Custom transactional filesystem adapter. Default: atomic local filesystem. */
 	operations?: WriteOperations;
+	/** Optional project-write authority applied inside the write transaction. */
+	projectWrite?: AuthorizeProjectWriteOptions;
 }
 
 type WriteHighlightCache = {
@@ -225,7 +218,6 @@ export function createWriteToolDefinition(
 	cwd: string,
 	options?: WriteToolOptions,
 ): ToolDefinition<typeof writeSchema, undefined> {
-	const ops = options?.operations ?? defaultWriteOperations;
 	return {
 		name: "write",
 		label: "write",
@@ -242,31 +234,27 @@ export function createWriteToolDefinition(
 			_onUpdate?,
 			_ctx?,
 		) {
-			const absolutePath = resolveToCwd(path, cwd);
-			return withFileMutationQueue(absolutePath, async (canonicalPath) => {
-				const dir = dirname(canonicalPath);
-				// Do not reject from an abort event listener here: that would release the
-				// mutation queue while an in-flight filesystem operation may still finish.
-				// Checking signal.aborted after each await observes the same aborts while
-				// keeping the queue locked until the current operation has settled.
-				const throwIfAborted = (): void => {
-					if (signal?.aborted) throw new Error("Operation aborted");
-				};
+			try {
+				await applyPatchTransaction(
+					[{ type: "write", path, content }],
+					{
+						cwd,
+						...(options?.operations === undefined ? {} : { fs: options.operations.fs }),
+						...(options?.projectWrite === undefined ? {} : { projectWrite: options.projectWrite }),
+						...(signal === undefined ? {} : { signal }),
+					},
+				);
+			} catch (error) {
+				if (error instanceof PatchTransactionError && error.message === "Patch transaction aborted") {
+					throw new Error("Operation aborted", { cause: error });
+				}
+				throw error;
+			}
 
-				throwIfAborted();
-				// Create parent directories if needed.
-				await ops.mkdir(dir);
-				throwIfAborted();
-
-				// Write the file contents.
-				await ops.writeFile(canonicalPath, content);
-				throwIfAborted();
-
-				return {
-					content: [{ type: "text", text: `Successfully wrote ${content.length} bytes to ${path}` }],
-					details: undefined,
-				};
-			});
+			return {
+				content: [{ type: "text", text: `Successfully wrote ${content.length} bytes to ${path}` }],
+				details: undefined,
+			};
 		},
 	};
 }
