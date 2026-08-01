@@ -65,6 +65,14 @@ describe("embedded package metadata", () => {
 		JSON.stringify({ name: "missing-version", sypi: { stateDir: ".sypi" } }),
 		JSON.stringify({ version: "1.0.0", sypi: { stateDir: ".sypi" } }),
 		JSON.stringify({ name: "wrong-state", version: "1.0.0", sypi: { stateDir: "state" } }),
+		...(["pi", "piConfig", "sypiConfig"] as const).map((legacyNamespace) =>
+			JSON.stringify({
+				name: "legacy-shadow",
+				version: "1.0.0",
+				sypi: { stateDir: ".sypi" },
+				[legacyNamespace]: {},
+			}),
+		),
 	])(
 		"refuses invalid compiler metadata: %s",
 		async (metadata) => {
