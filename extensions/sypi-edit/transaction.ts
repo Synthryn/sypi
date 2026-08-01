@@ -111,6 +111,8 @@ export interface CommitReport {
 export interface TxFs {
   rename(from: string, to: string): void;
   unlink(path: string): void;
+  /** Test seam for directory durability after a namespace change. */
+  syncDirectory?(path: string): void;
 }
 
 const nodeTxFs: TxFs = {
@@ -331,7 +333,11 @@ function stage(target: string, text: string, mode: number | undefined): StagedFi
   }
 }
 
-function syncDir(dir: string): void {
+function syncDir(dir: string, fs: TxFs): void {
+  if (fs.syncDirectory !== undefined) {
+    fs.syncDirectory(dir);
+    return;
+  }
   let fd: number | undefined;
   try {
     fd = openSync(dir, "r");
@@ -484,6 +490,9 @@ function rollback(applied: readonly Applied[], recoveryDir: string, fs: TxFs): S
       stranded.push({ path: snap.resolved, recovery: dump(snap, recoveryDir) });
     }
   }
+  for (const dir of new Set(applied.map((entry) => dirname(entry.snap.resolved)))) {
+    syncDir(dir, fs);
+  }
   return stranded;
 }
 
@@ -631,7 +640,7 @@ export function commit(
     );
   }
 
-  for (const dir of new Set(applied.map((entry) => dirname(entry.snap.resolved)))) syncDir(dir);
+  for (const dir of new Set(applied.map((entry) => dirname(entry.snap.resolved)))) syncDir(dir, fs);
   return report;
 }
 

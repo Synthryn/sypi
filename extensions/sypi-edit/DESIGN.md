@@ -124,7 +124,8 @@ Phases, in order. Nothing before phase 5 touches the tree.
 6. **Verify** that no source moved since phase 2, by re-reading and re-hashing.
 7. **Stage** every new content into a sibling `.<name>.sypi-edit-<hex>.tmp`,
    fsynced, with the original's permission bits restored explicitly.
-8. **Commit** by `rename` in order, then fsync each touched directory.
+8. **Commit** by `rename` in order, then fsync each touched directory. A
+   rollback also fsyncs every directory it restored.
 
 ### The guarantee, stated exactly
 

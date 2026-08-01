@@ -572,6 +572,54 @@ describe("edit transaction", () => {
     expect(readdirSync(root).filter(isStagedLeftover)).toEqual([]);
   });
 
+  it("syncs every touched directory after a successful commit", () => {
+    const first = write("first.ts", "old\n");
+    const nested = join(root, "nested", "second.ts");
+    const snaps = [snapshot(first, root), snapshot(nested, root)];
+    const synced: string[] = [];
+    const fs: TxFs = {
+      rename: (from, to) => renameSync(from, to),
+      unlink: (path) => unlinkSync(path),
+      syncDirectory: (path) => synced.push(path),
+    };
+
+    commit(
+      snaps,
+      snaps.map((snap) => ({ resolved: snap.resolved, next: "new\n" })),
+      options(fs),
+    );
+
+    expect(synced).toEqual(snaps.map((snap) => dirname(snap.resolved)));
+  });
+
+  it("syncs restored directories after a failed commit rolls back", () => {
+    const first = write("first.ts", "old first\n");
+    const second = write("second.ts", "old second\n");
+    const snaps = [snapshot(first, root), snapshot(second, root)];
+    let renames = 0;
+    const synced: string[] = [];
+    const fs: TxFs = {
+      rename: (from, to) => {
+        renames += 1;
+        if (renames === 2) throw new Error("ENOSPC");
+        renameSync(from, to);
+      },
+      unlink: (path) => unlinkSync(path),
+      syncDirectory: (path) => synced.push(path),
+    };
+
+    expect(() =>
+      commit(
+        snaps,
+        snaps.map((snap) => ({ resolved: snap.resolved, next: "new\n" })),
+        options(fs),
+      ),
+    ).toThrowError(expect.objectContaining({ code: "commit-failed" }));
+
+    expect(synced).toEqual([dirname(snaps[0]?.resolved ?? "")]);
+    expect(readFileSync(first, "utf8")).toBe("old first\n");
+  });
+
   it("recognises its own staging files for a crash sweep", () => {
     expect(isStagedLeftover(".a.ts.sypi-edit-deadbeef.tmp")).toBe(true);
     expect(isStagedLeftover("a.ts")).toBe(false);
