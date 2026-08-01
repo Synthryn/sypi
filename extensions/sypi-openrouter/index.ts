@@ -42,6 +42,7 @@ import {
   type ConfigCoercers,
   readExtConfig,
   readProfile,
+  resolveProfile,
   writeProfile,
 } from "../../core/profile.ts";
 import { stateDir } from "../../core/paths.ts";
@@ -68,9 +69,9 @@ const PINS_COERCERS: ConfigCoercers<OpenRouterConfig> = {
     Check(PinsSchema, raw) ? raw : undefined,
 };
 
-/** Read the active profile's `openrouter` block (core's Profile type omits it). */
-function openrouterBlock(cwd: string | undefined): unknown {
-  const profile = readProfile(activeProfile(cwd));
+/** Read the active profile's `openrouter` block through trusted project resolution. */
+function openrouterBlock(cwd: string | undefined, projectTrusted = false): unknown {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return undefined;
   return (profile as unknown as { openrouter?: unknown }).openrouter;
 }
@@ -83,8 +84,12 @@ function blockHasPins(block: unknown): boolean {
 /**
  * A malformed value warns once via `onBadKey`; an absent block has no pins.
  */
-export function loadPins(cwd: string | undefined, onBadKey?: BadKeyWarner): Record<string, string> {
-  const block = openrouterBlock(cwd);
+export function loadPins(
+  cwd: string | undefined,
+  onBadKey?: BadKeyWarner,
+  projectTrusted = false,
+): Record<string, string> {
+  const block = openrouterBlock(cwd, projectTrusted);
   if (blockHasPins(block)) {
     return readExtConfig<OpenRouterConfig>(
       block,
@@ -360,7 +365,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
     ctx.ui.notify("no OpenRouter models available — configure OpenRouter auth first", "warning");
     return;
   }
-  const pins = loadPins(ctx.cwd, warn);
+  const pins = loadPins(ctx.cwd, warn, ctx.isProjectTrusted());
   const modelItems: SelectItem[] = models.map((id) => {
     const pinned = pins[id];
     return {
@@ -402,9 +407,13 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 
 export default function (pi: ExtensionAPI): void {
   pi.on("before_provider_request", (event, ctx) => {
-    const pins = loadPins(ctx.cwd, (message) => {
-      ctx.ui.notify(message, "warning");
-    });
+    const pins = loadPins(
+      ctx.cwd,
+      (message) => {
+        ctx.ui.notify(message, "warning");
+      },
+      ctx.isProjectTrusted(),
+    );
     if (Object.keys(pins).length === 0) return undefined;
     const next = applyRouting(event.payload, pins);
     return next === event.payload ? undefined : next;

@@ -226,6 +226,31 @@ describe("extension wiring", () => {
     expect(result).toBeUndefined();
   });
 
+  it("uses project pins only after project trust", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    setPin(h.cwd, "deepseek/v3", "deepinfra");
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(
+      join(h.cwd, ".sypi", "profile.json"),
+      JSON.stringify({ openrouter: { pins: { "deepseek/v3": "together" } } }),
+    );
+
+    h.projectTrusted = false;
+    const [untrusted] = await h.emit("before_provider_request", {
+      type: "before_provider_request",
+      payload: { model: "deepseek/v3" },
+    });
+    expect(untrusted).toMatchObject({ provider: { only: ["deepinfra"] } });
+
+    h.projectTrusted = true;
+    const [trusted] = await h.emit("before_provider_request", {
+      type: "before_provider_request",
+      payload: { model: "deepseek/v3" },
+    });
+    expect(trusted).toMatchObject({ provider: { only: ["together"] } });
+  });
+
   it("/provider fast-path sets and clears a pin", async () => {
     const h = createHarness();
     await h.load(extension);
