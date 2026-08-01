@@ -60,6 +60,32 @@ export interface ReadToolOptions {
 	autoResizeImages?: boolean;
 	/** Custom operations for file reading. Default: local filesystem */
 	operations?: ReadOperations;
+	/** Optional internal route resolver, checked before filesystem path resolution. */
+	virtualResolver?: VirtualReadResolver;
+}
+
+interface VirtualReadRequest {
+	readonly path: string;
+	readonly offset: number | undefined;
+	readonly limit: number | undefined;
+}
+
+type VirtualReadResponse =
+	| { readonly kind: "text"; readonly text: string }
+	| { readonly kind: "schema-correction"; readonly message: string };
+
+type VirtualReadResolver = (
+	request: VirtualReadRequest,
+) => Promise<VirtualReadResponse | undefined> | VirtualReadResponse | undefined;
+
+function virtualReadText(response: unknown): string | undefined {
+	if (typeof response !== "object" || response === null) return undefined;
+	const record = response as Record<string, unknown>;
+	if (record["kind"] === "text" && typeof record["text"] === "string") return record["text"];
+	if (record["kind"] === "schema-correction" && typeof record["message"] === "string") {
+		return `[Virtual read request needs correction: ${record["message"]}]`;
+	}
+	return undefined;
 }
 
 type ReadRenderArgs = { path?: string; file_path?: string; offset?: number; limit?: number };
@@ -229,6 +255,7 @@ export function createReadToolDefinition(
 ): ToolDefinition<typeof readSchema, ReadToolDetails | undefined> {
 	const autoResizeImages = options?.autoResizeImages ?? true;
 	const ops = options?.operations ?? defaultReadOperations;
+	const virtualResolver = options?.virtualResolver;
 	return {
 		name: "read",
 		label: "read",
@@ -259,6 +286,24 @@ export function createReadToolDefinition(
 
 					(async () => {
 						try {
+							if (virtualResolver !== undefined) {
+								const virtual = await virtualResolver({ path, offset, limit });
+								if (virtual !== undefined) {
+									const text = virtualReadText(virtual);
+									resolve({
+										content: [
+											{
+												type: "text",
+												text:
+													text ??
+													"[Virtual read resolver returned an invalid response. Expected { kind: \\\"text\\\", text: string } or { kind: \\\"schema-correction\\\", message: string }.]",
+											},
+										],
+										details: undefined,
+									});
+									return;
+								}
+							}
 							const absolutePath = await resolveReadPathAsync(path, cwd);
 							if (aborted) return;
 							// Check if file exists and is readable.

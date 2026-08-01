@@ -71,6 +71,48 @@ describe("Coding Agent Tools", () => {
 	});
 
 	describe("read tool", () => {
+		it("reads typed virtual content before filesystem resolution", async () => {
+			const resolver = vi.fn(async (request: { path: string; offset: number | undefined; limit: number | undefined }) => {
+				expect(request).toEqual({ path: "sypi://device", offset: 3, limit: 2 });
+				return { kind: "text" as const, text: "virtual content" };
+			});
+			const tool = createReadTool(testDir, {
+				virtualResolver: resolver,
+				operations: {
+					access: async () => Promise.reject(new Error("filesystem must not run")),
+					readFile: async () => Promise.reject(new Error("filesystem must not run")),
+				},
+			});
+
+			const result = await tool.execute("virtual-read", { path: "sypi://device", offset: 3, limit: 2 });
+			expect(getTextOutput(result)).toBe("virtual content");
+			expect(resolver).toHaveBeenCalledTimes(1);
+		});
+
+		it("returns virtual schema corrections and deterministic malformed-resolver guidance", async () => {
+			const correction = createReadTool(testDir, {
+				virtualResolver: () => ({ kind: "schema-correction", message: "use sypi://device/name" }),
+			});
+			const malformed = createReadTool(testDir, {
+				virtualResolver: (() => ({ kind: "unknown" })) as never,
+			});
+
+			expect(getTextOutput(await correction.execute("correct", { path: "sypi://bad" }))).toBe(
+				"[Virtual read request needs correction: use sypi://device/name]",
+			);
+			expect(getTextOutput(await malformed.execute("malformed", { path: "sypi://bad" }))).toContain(
+				"Virtual read resolver returned an invalid response",
+			);
+		});
+
+		it("falls through to filesystem reads when virtual resolver returns undefined", async () => {
+			const testFile = join(testDir, "fallback.txt");
+			writeFileSync(testFile, "filesystem content");
+			const tool = createReadTool(testDir, { virtualResolver: () => undefined });
+
+			expect(getTextOutput(await tool.execute("fallback", { path: testFile }))).toBe("filesystem content");
+		});
+
 		it("should read file contents that fit within limits", async () => {
 			const testFile = join(testDir, "test.txt");
 			const content = "Hello, world!\nLine 2\nLine 3";
