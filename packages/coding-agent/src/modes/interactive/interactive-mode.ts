@@ -98,6 +98,7 @@ import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
 import {
+	mountFramedOverlay,
 	runBoard,
 	type OverlayFactory,
 	type OverlayHost,
@@ -4273,7 +4274,13 @@ export class InteractiveMode {
 	}
 
 	private showSettingsSelector(): void {
-		this.showSelector((done) => {
+		const controller = mountFramedOverlay<void>(
+			{
+				custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
+					this.showExtensionCustom<T>(factory, options),
+				notify: (message) => this.showWarning(message),
+			},
+			(_tui, _theme, _keybindings, done) => {
 			const selector = new SettingsSelectorComponent(
 				{
 					autoCompact: this.session.autoCompactionEnabled,
@@ -4455,11 +4462,21 @@ export class InteractiveMode {
 					},
 					onCancel: () => {
 						done();
-						this.ui.requestRender();
 					},
 				},
 			);
-			return { component: selector, focus: selector.getSettingsList() };
+			return selector;
+			},
+			{
+				title: "Settings",
+				size: "normal",
+				legend: () => ["up/down navigate  enter change  esc close"],
+				cancelValue: () => undefined,
+				viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
+			},
+		);
+		void controller.result.catch((error: unknown) => {
+			this.showError(error instanceof Error ? error.message : String(error));
 		});
 	}
 

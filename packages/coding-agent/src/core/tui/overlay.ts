@@ -43,11 +43,16 @@ export interface OverlayViewport {
 
 export interface FramedOverlayOptions<T> {
 	readonly title: string;
+	/** Semantic modal footprint. Normal is the default comfortable board. */
+	readonly size?: ModalSize;
 	readonly legend?: LineBuilder;
 	readonly cancelValue: () => T;
 	readonly onHandle?: (handle: OverlayHandle) => void;
 	readonly viewport?: () => OverlayViewport;
 }
+
+/** Shared modal footprints. Callers name intent; this module owns terminal geometry. */
+export type ModalSize = "normal" | "large" | "fullscreen";
 
 export type BoardRoute = "overlay" | "dialog" | "headless";
 
@@ -70,39 +75,67 @@ export interface BoardRun<T> {
 	readonly value: T;
 }
 
-const CENTERED_WIDTH_CAP = 90;
-const CENTERED_WIDTH_FRACTION = 0.7;
-const CENTERED_MIN_WIDTH = 40;
-const CENTERED_NARROW_COLUMNS = 60;
-const CENTERED_SHORT_ROWS = 20;
-const CENTERED_MAX_HEIGHT: SizeValue = "80%";
+const NORMAL_WIDTH_CAP = 90;
+const NORMAL_WIDTH_FRACTION = 0.7;
+const NORMAL_MIN_WIDTH = 40;
+const LARGE_WIDTH_CAP = 120;
+const LARGE_WIDTH_FRACTION = 0.9;
+const LARGE_MIN_WIDTH = 60;
+const NARROW_COLUMNS = 60;
+const SHORT_ROWS = 20;
+const NORMAL_MAX_HEIGHT: SizeValue = "80%";
+const LARGE_MAX_HEIGHT: SizeValue = "90%";
 const CENTERED_BODY_PADDING = 2;
 
-export function centeredOverlayWidth(columns: number | undefined): SizeValue {
-	if (columns === undefined || !Number.isFinite(columns) || columns <= 0) return "70%";
+/** Resolve shared modal width without leaking terminal-capability variants to callers. */
+export function modalOverlayWidth(size: ModalSize, columns: number | undefined): SizeValue {
+	if (size === "fullscreen") {
+		return columns === undefined || !Number.isFinite(columns) || columns <= 0 ? "100%" : Math.floor(columns);
+	}
+	if (columns === undefined || !Number.isFinite(columns) || columns <= 0) {
+		return size === "large" ? "90%" : "70%";
+	}
 	const available = Math.floor(columns);
-	if (available < CENTERED_NARROW_COLUMNS) return available;
+	if (available < NARROW_COLUMNS) return available;
+	const [minimum, cap, fraction] =
+		size === "large"
+			? [LARGE_MIN_WIDTH, LARGE_WIDTH_CAP, LARGE_WIDTH_FRACTION]
+			: [NORMAL_MIN_WIDTH, NORMAL_WIDTH_CAP, NORMAL_WIDTH_FRACTION];
 	return Math.min(
 		available,
-		Math.max(
-			CENTERED_MIN_WIDTH,
-			Math.min(CENTERED_WIDTH_CAP, Math.floor(available * CENTERED_WIDTH_FRACTION)),
-		),
+		Math.max(minimum, Math.min(cap, Math.floor(available * fraction))),
 	);
 }
 
-export function centeredOverlayMaxHeight(rows: number | undefined): SizeValue {
-	return rows !== undefined && Number.isFinite(rows) && rows > 0 && rows < CENTERED_SHORT_ROWS
-		? "100%"
-		: CENTERED_MAX_HEIGHT;
+/** Resolve shared modal maximum height, expanding only when viewport requires it. */
+export function modalOverlayMaxHeight(size: ModalSize, rows: number | undefined): SizeValue {
+	if (size === "fullscreen") return "100%";
+	if (rows !== undefined && Number.isFinite(rows) && rows > 0 && rows < SHORT_ROWS) return "100%";
+	return size === "large" ? LARGE_MAX_HEIGHT : NORMAL_MAX_HEIGHT;
 }
 
-export function centeredOverlayOptions(viewport: OverlayViewport = {}): OverlayOptions {
+/** Build centered overlay options from semantic modal size and current viewport. */
+export function modalOverlayOptions(size: ModalSize, viewport: OverlayViewport = {}): OverlayOptions {
 	return {
 		anchor: "center",
-		width: centeredOverlayWidth(viewport.columns),
-		maxHeight: centeredOverlayMaxHeight(viewport.rows),
+		width: modalOverlayWidth(size, viewport.columns),
+		maxHeight: modalOverlayMaxHeight(size, viewport.rows),
 	};
+}
+
+/** @deprecated Use {@link modalOverlayWidth} with a semantic modal size. */
+export function centeredOverlayWidth(columns: number | undefined): SizeValue {
+	return modalOverlayWidth("normal", columns);
+}
+
+/** @deprecated Use {@link modalOverlayMaxHeight} with a semantic modal size. */
+export function centeredOverlayMaxHeight(rows: number | undefined): SizeValue {
+	return modalOverlayMaxHeight("normal", rows);
+}
+
+/** @deprecated Use {@link modalOverlayOptions} with a semantic modal size. */
+export function centeredOverlayOptions(viewport: OverlayViewport = {}): OverlayOptions {
+	return modalOverlayOptions("normal", viewport);
 }
 
 function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOverlayOptions<unknown>): OverlayComponent {
@@ -229,7 +262,8 @@ export function mountFramedOverlay<T>(
 				...(overlay
 					? {
 							overlayOptions: () =>
-								centeredOverlayOptions(
+								modalOverlayOptions(
+									options.size ?? "normal",
 									options.viewport?.() ?? {
 										columns: process.stdout.columns,
 										rows: process.stdout.rows,

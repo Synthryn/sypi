@@ -23,6 +23,9 @@ import {
 	genericToolCard,
 	mountFramedOverlay,
 	mountOverlay,
+	modalOverlayMaxHeight,
+	modalOverlayOptions,
+	modalOverlayWidth,
 	renderStyledText,
 	runBoard,
 	span,
@@ -289,6 +292,26 @@ describe("mountOverlay", () => {
 });
 
 describe("mountFramedOverlay", () => {
+	it("maps semantic modal sizes to responsive centered geometry", () => {
+		expect(modalOverlayWidth("normal", 80)).toBe(56);
+		expect(modalOverlayMaxHeight("normal", 24)).toBe("80%");
+		expect(modalOverlayOptions("large", { columns: 80, rows: 24 })).toEqual({
+			anchor: "center",
+			width: 72,
+			maxHeight: "90%",
+		});
+		expect(modalOverlayOptions("fullscreen", { columns: 80, rows: 24 })).toEqual({
+			anchor: "center",
+			width: 80,
+			maxHeight: "100%",
+		});
+		expect(modalOverlayOptions("large", { columns: 20, rows: 10 })).toEqual({
+			anchor: "center",
+			width: 20,
+			maxHeight: "100%",
+		});
+	});
+
 	it("derives responsive centered dimensions", () => {
 		expect(centeredOverlayWidth(undefined)).toBe("70%");
 		expect(centeredOverlayWidth(20)).toBe(20);
