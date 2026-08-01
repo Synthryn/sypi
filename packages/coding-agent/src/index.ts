@@ -42,6 +42,19 @@ export {
 } from "./core/atomic-state.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	SETUP_SURFACE_PRESENTATION_MATRIX,
+	SetupSurface,
+	renderSetupSurface,
+	setupSurfaceActionForInput,
+	type SetupSurfaceAction,
+	type SetupSurfaceColorDepth,
+	type SetupSurfaceInput,
+	type SetupSurfaceMotion,
+	type SetupSurfaceOptions,
+	type SetupSurfacePresentation,
+	type SetupSurfaceSnapshot,
+} from "./core/setup-surface.ts";
+export {
 	GLYPH_RENDERING_MODES,
 	SETUP_APPEARANCE_PRESENTATION_MATRIX,
 	SetupAppearanceController,
