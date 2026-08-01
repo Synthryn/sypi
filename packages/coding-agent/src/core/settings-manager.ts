@@ -134,31 +134,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isFirstRunModelSelection(value: unknown): value is FirstRunModelSelection {
 	if (!isRecord(value)) return false;
-	return isNonBlankString(value.provider) && isNonBlankString(value.model);
+	return isNonBlankString(value["provider"]) && isNonBlankString(value["model"]);
 }
 
 function isFirstRunAnswers(value: unknown): value is FirstRunAnswers {
 	if (!isRecord(value)) return false;
-	if (!isNonBlankString(value.theme) || typeof value.shareAnalytics !== "boolean") return false;
-	return !("modelSelection" in value) || isFirstRunModelSelection(value.modelSelection);
+	if (!isNonBlankString(value["theme"]) || typeof value["shareAnalytics"] !== "boolean") return false;
+	return !("modelSelection" in value) || isFirstRunModelSelection(value["modelSelection"]);
 }
 
 function isFirstRunCompletion(value: unknown): value is FirstRunCompletion {
 	if (!isRecord(value) || !("completedAt" in value)) return false;
 	if (
-		typeof value.completedAt !== "number" ||
-		!Number.isSafeInteger(value.completedAt) ||
-		value.completedAt < 0
+		typeof value["completedAt"] !== "number" ||
+		!Number.isSafeInteger(value["completedAt"]) ||
+		value["completedAt"] < 0
 	) {
 		return false;
 	}
-	if ("sceneRevision" in value && value.sceneRevision !== FIRST_RUN_SCENE_REVISION) return false;
-	if ("revision" in value && value.revision !== FIRST_RUN_SCENE_REVISION) return false;
-	if ("outcome" in value && value.outcome !== "completed" && value.outcome !== "skipped") {
+	if ("sceneRevision" in value && value["sceneRevision"] !== FIRST_RUN_SCENE_REVISION) return false;
+	if ("revision" in value && value["revision"] !== FIRST_RUN_SCENE_REVISION) return false;
+	if ("outcome" in value && value["outcome"] !== "completed" && value["outcome"] !== "skipped") {
 		return false;
 	}
-	if ("answers" in value && !isFirstRunAnswers(value.answers)) return false;
-	return !(value.outcome === "skipped" && "answers" in value);
+	if ("answers" in value && !isFirstRunAnswers(value["answers"])) return false;
+	return !(value["outcome"] === "skipped" && "answers" in value);
 }
 
 function firstRunModelSelectionFromSettings(settings: Settings): FirstRunModelSelection | undefined {
@@ -535,12 +535,12 @@ export class SettingsManager {
 	/** Migrate old settings format to new format */
 	private static migrateSettings(settings: Record<string, unknown>): Settings {
 		if (Object.hasOwn(settings, "extensions")) {
-			const legacyExtensions = settings.extensions;
+			const legacyExtensions = settings["extensions"];
 			if (!Array.isArray(legacyExtensions)) {
 				throw new Error("extensions settings must migrate to package sources in packages");
 			}
 
-			const packages = Array.isArray(settings.packages) ? [...settings.packages] : [];
+			const packages = Array.isArray(settings["packages"]) ? [...settings["packages"]] : [];
 			for (const entry of legacyExtensions) {
 				if (
 					typeof entry !== "string" ||
@@ -556,94 +556,96 @@ export class SettingsManager {
 				const alreadyConfigured = packages.some(
 					(candidate) =>
 						candidate === entry ||
-						(isRecord(candidate) && typeof candidate.source === "string" && candidate.source === entry),
+						(isRecord(candidate) &&
+							typeof candidate["source"] === "string" &&
+							candidate["source"] === entry),
 				);
 				if (!alreadyConfigured) packages.push(entry);
 			}
-			settings.packages = packages;
-			delete settings.extensions;
+			settings["packages"] = packages;
+			delete settings["extensions"];
 		}
 
 		// Migrate queueMode -> steeringMode
 		if ("queueMode" in settings && !("steeringMode" in settings)) {
-			settings.steeringMode = settings.queueMode;
-			delete settings.queueMode;
+			settings["steeringMode"] = settings["queueMode"];
+			delete settings["queueMode"];
 		}
 
 		// Migrate legacy websockets boolean -> transport enum
-		if (!("transport" in settings) && typeof settings.websockets === "boolean") {
-			settings.transport = settings.websockets ? "websocket" : "sse";
-			delete settings.websockets;
+		if (!("transport" in settings) && typeof settings["websockets"] === "boolean") {
+			settings["transport"] = settings["websockets"] ? "websocket" : "sse";
+			delete settings["websockets"];
 		}
 
 		// Migrate old skills object format to new array format
 		if (
 			"skills" in settings &&
-			typeof settings.skills === "object" &&
-			settings.skills !== null &&
-			!Array.isArray(settings.skills)
+			typeof settings["skills"] === "object" &&
+			settings["skills"] !== null &&
+			!Array.isArray(settings["skills"])
 		) {
-			const skillsSettings = settings.skills as {
+			const skillsSettings = settings["skills"] as {
 				enableSkillCommands?: boolean;
 				customDirectories?: unknown;
 			};
 			if (
 				skillsSettings.enableSkillCommands !== undefined &&
-				settings.enableSkillCommands === undefined
+				settings["enableSkillCommands"] === undefined
 			) {
-				settings.enableSkillCommands = skillsSettings.enableSkillCommands;
+				settings["enableSkillCommands"] = skillsSettings.enableSkillCommands;
 			}
 			if (
 				Array.isArray(skillsSettings.customDirectories) &&
 				skillsSettings.customDirectories.length > 0
 			) {
-				settings.skills = skillsSettings.customDirectories;
+				settings["skills"] = skillsSettings.customDirectories;
 			} else {
-				delete settings.skills;
+				delete settings["skills"];
 			}
 		}
 
 		// Migrate retry.maxDelayMs -> retry.provider.maxRetryDelayMs
 		if (
 			"retry" in settings &&
-			typeof settings.retry === "object" &&
-			settings.retry !== null &&
-			!Array.isArray(settings.retry)
+			typeof settings["retry"] === "object" &&
+			settings["retry"] !== null &&
+			!Array.isArray(settings["retry"])
 		) {
-			const retrySettings = settings.retry as Record<string, unknown>;
+			const retrySettings = settings["retry"] as Record<string, unknown>;
 			const providerSettings =
-				typeof retrySettings.provider === "object" && retrySettings.provider !== null
-					? (retrySettings.provider as Record<string, unknown>)
+				typeof retrySettings["provider"] === "object" && retrySettings["provider"] !== null
+					? (retrySettings["provider"] as Record<string, unknown>)
 					: undefined;
 			if (
-				typeof retrySettings.maxDelayMs === "number" &&
-				(providerSettings?.maxRetryDelayMs === undefined ||
-					providerSettings?.maxRetryDelayMs === null)
+				typeof retrySettings["maxDelayMs"] === "number" &&
+				(providerSettings?.["maxRetryDelayMs"] === undefined ||
+					providerSettings?.["maxRetryDelayMs"] === null)
 			) {
-				retrySettings.provider = {
+				retrySettings["provider"] = {
 					...(providerSettings ?? {}),
-					maxRetryDelayMs: retrySettings.maxDelayMs,
+					maxRetryDelayMs: retrySettings["maxDelayMs"],
 				};
 			}
-			delete retrySettings.maxDelayMs;
+			delete retrySettings["maxDelayMs"];
 		}
 
-		const firstRun = settings.firstRun;
+		const firstRun = settings["firstRun"];
 		if (isFirstRunCompletion(firstRun) && isRecord(firstRun)) {
 			const receipt: Record<string, unknown> = { ...firstRun };
-			if (receipt.sceneRevision === undefined && receipt.revision === FIRST_RUN_SCENE_REVISION) {
-				receipt.sceneRevision = FIRST_RUN_SCENE_REVISION;
-				delete receipt.revision;
+			if (receipt["sceneRevision"] === undefined && receipt["revision"] === FIRST_RUN_SCENE_REVISION) {
+				receipt["sceneRevision"] = FIRST_RUN_SCENE_REVISION;
+				delete receipt["revision"];
 			}
-			const outcome = receipt.outcome ?? "completed";
-			if (outcome === "completed" && receipt.answers === undefined && isNonBlankString(settings.theme)) {
-				receipt.answers = createFirstRunAnswers(
-					settings.theme,
-					settings.enableAnalytics === true,
+			const outcome = receipt["outcome"] ?? "completed";
+			if (outcome === "completed" && receipt["answers"] === undefined && isNonBlankString(settings["theme"])) {
+				receipt["answers"] = createFirstRunAnswers(
+					settings["theme"],
+					settings["enableAnalytics"] === true,
 					firstRunModelSelectionFromSettings(settings as Settings),
 				);
 			}
-			settings.firstRun = receipt;
+			settings["firstRun"] = receipt;
 		}
 
 		return settings as Settings;
@@ -950,7 +952,7 @@ export class SettingsManager {
 	}
 
 	getThemeSetting(): string | undefined {
-		const value = this.settings.theme;
+		const value = this.settings["theme"];
 		if (typeof value === "string") return value;
 		return undefined;
 	}
@@ -983,7 +985,7 @@ export class SettingsManager {
 	}
 
 	getTransport(): TransportSetting {
-		return this.settings.transport ?? "auto";
+		return this.settings["transport"] ?? "auto";
 	}
 
 	setTransport(transport: TransportSetting): void {
@@ -1033,7 +1035,7 @@ export class SettingsManager {
 	}
 
 	getRetryEnabled(): boolean {
-		return this.settings.retry?.enabled ?? true;
+		return this.settings["retry"]?.enabled ?? true;
 	}
 
 	setRetryEnabled(enabled: boolean): void {
@@ -1048,8 +1050,8 @@ export class SettingsManager {
 	getRetrySettings(): { enabled: boolean; maxRetries: number; baseDelayMs: number } {
 		return {
 			enabled: this.getRetryEnabled(),
-			maxRetries: this.settings.retry?.maxRetries ?? 3,
-			baseDelayMs: this.settings.retry?.baseDelayMs ?? 2000,
+			maxRetries: this.settings["retry"]?.maxRetries ?? 3,
+			baseDelayMs: this.settings["retry"]?.baseDelayMs ?? 2000,
 		};
 	}
 
@@ -1070,10 +1072,11 @@ export class SettingsManager {
 	}
 
 	getProviderRetrySettings(): { timeoutMs?: number; maxRetries?: number; maxRetryDelayMs: number } {
+		const provider = this.settings["retry"]?.provider;
 		return {
-			timeoutMs: this.settings.retry?.provider?.timeoutMs,
-			maxRetries: this.settings.retry?.provider?.maxRetries,
-			maxRetryDelayMs: this.settings.retry?.provider?.maxRetryDelayMs ?? 60000,
+			...(provider?.timeoutMs === undefined ? {} : { timeoutMs: provider.timeoutMs }),
+			...(provider?.maxRetries === undefined ? {} : { maxRetries: provider.maxRetries }),
+			maxRetryDelayMs: provider?.maxRetryDelayMs ?? 60000,
 		};
 	}
 
@@ -1097,7 +1100,7 @@ export class SettingsManager {
 		if (typeof configuredEditor === "string" && configuredEditor.trim() !== "") {
 			return configuredEditor;
 		}
-		const environmentEditor = process.env.VISUAL || process.env.EDITOR;
+		const environmentEditor = process.env["VISUAL"] || process.env["EDITOR"];
 		if (environmentEditor) {
 			return environmentEditor;
 		}
@@ -1122,7 +1125,8 @@ export class SettingsManager {
 	}
 
 	setShellPath(path: string | undefined): void {
-		this.globalSettings.shellPath = path;
+		if (path === undefined) delete this.globalSettings.shellPath;
+		else this.globalSettings.shellPath = path;
 		this.markModified("shellPath");
 		this.save();
 	}
@@ -1153,7 +1157,8 @@ export class SettingsManager {
 	}
 
 	setShellCommandPrefix(prefix: string | undefined): void {
-		this.globalSettings.shellCommandPrefix = prefix;
+		if (prefix === undefined) delete this.globalSettings.shellCommandPrefix;
+		else this.globalSettings.shellCommandPrefix = prefix;
 		this.markModified("shellCommandPrefix");
 		this.save();
 	}
@@ -1163,7 +1168,8 @@ export class SettingsManager {
 	}
 
 	setNpmCommand(command: string[] | undefined): void {
-		this.globalSettings.npmCommand = command ? [...command] : undefined;
+		if (command === undefined) delete this.globalSettings.npmCommand;
+		else this.globalSettings.npmCommand = [...command];
 		this.markModified("npmCommand");
 		this.save();
 	}
@@ -1189,7 +1195,7 @@ export class SettingsManager {
 	}
 
 	getEnableAnalytics(): boolean {
-		return this.settings.enableAnalytics ?? false;
+		return this.settings["enableAnalytics"] ?? false;
 	}
 
 	getFirstRunCompletion(): FirstRunCompletion | undefined {
@@ -1357,11 +1363,11 @@ export class SettingsManager {
 	}
 
 	private hasMalformedFirstRunCompletion(settings: Settings): boolean {
-		return settings.firstRun !== undefined && !isFirstRunCompletion(settings.firstRun);
+		return settings["firstRun"] !== undefined && !isFirstRunCompletion(settings["firstRun"]);
 	}
 
 	getPackages(): PackageSource[] {
-		return [...(this.settings.packages ?? [])];
+		return [...(this.settings["packages"] ?? [])];
 	}
 
 	setPackages(packages: PackageSource[]): void {
@@ -1372,7 +1378,7 @@ export class SettingsManager {
 
 	setProjectPackages(packages: PackageSource[]): void {
 		this.updateProjectSettings("packages", (settings) => {
-			settings.packages = packages;
+			settings["packages"] = packages;
 		});
 	}
 
@@ -1389,7 +1395,7 @@ export class SettingsManager {
 	}
 
 	getSkillPaths(): string[] {
-		return [...(this.settings.skills ?? [])];
+		return [...(this.settings["skills"] ?? [])];
 	}
 
 	setSkillPaths(paths: string[]): void {
@@ -1400,7 +1406,7 @@ export class SettingsManager {
 
 	setProjectSkillPaths(paths: string[]): void {
 		this.updateProjectSettings("skills", (settings) => {
-			settings.skills = paths;
+			settings["skills"] = paths;
 		});
 	}
 
@@ -1437,7 +1443,7 @@ export class SettingsManager {
 	}
 
 	getEnableSkillCommands(): boolean {
-		return this.settings.enableSkillCommands ?? true;
+		return this.settings["enableSkillCommands"] ?? true;
 	}
 
 	setEnableSkillCommands(enabled: boolean): void {
@@ -1485,7 +1491,7 @@ export class SettingsManager {
 		if (this.settings.terminal?.clearOnShrink !== undefined) {
 			return this.settings.terminal.clearOnShrink;
 		}
-		return process.env.SYPI_CLEAR_ON_SHRINK === "1";
+		return process.env["SYPI_CLEAR_ON_SHRINK"] === "1";
 	}
 
 	setClearOnShrink(enabled: boolean): void {
@@ -1541,7 +1547,8 @@ export class SettingsManager {
 	}
 
 	setEnabledModels(patterns: string[] | undefined): void {
-		this.globalSettings.enabledModels = patterns;
+		if (patterns === undefined) delete this.globalSettings.enabledModels;
+		else this.globalSettings.enabledModels = patterns;
 		this.markModified("enabledModels");
 		this.save();
 	}
@@ -1569,7 +1576,7 @@ export class SettingsManager {
 	}
 
 	getShowHardwareCursor(): boolean {
-		return this.settings.showHardwareCursor ?? process.env.SYPI_HARDWARE_CURSOR === "1";
+		return this.settings.showHardwareCursor ?? process.env["SYPI_HARDWARE_CURSOR"] === "1";
 	}
 
 	setShowHardwareCursor(enabled: boolean): void {
