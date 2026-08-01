@@ -93,6 +93,12 @@ export {
 	type UntrustedSourceContext,
 } from "./permission-quarantine.ts";
 export {
+	CheckpointLifecycle,
+	type CheckpointLifecycleOptions,
+	type CheckpointSnapshotRequest,
+	type CheckpointStorePort,
+} from "./checkpoint-lifecycle.ts";
+export {
 	CHECKPOINT_LIST_LIMIT,
 	NESTED_REPO_MESSAGE,
 	CheckpointStore,

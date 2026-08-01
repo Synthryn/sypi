@@ -11,9 +11,8 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
-  CheckpointStore,
+  CheckpointLifecycle,
   AGAINST,
-  canSnapshot,
   deriveIntentLabel,
   extractTicket,
   findCheckpointSessionEntry,
@@ -25,7 +24,6 @@ import {
   validateLabel,
   validateTicket,
   type CheckpointCommandRunner,
-  type CheckpointSessionEntryData,
   type SnapshotOutcome,
   type ReviewCommandRunner,
   type ReviewRefusal,
@@ -257,21 +255,19 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 
 export default function sypiCheckpoint(pi: ExtensionAPI): void {
   const run: CheckpointCommandRunner = (command, args) => pi.exec(command, args);
-  /** One store per cwd: each shadow repo needs its own serialization chain. */
-  const stores = new Map<string, CheckpointStore>();
-  const storeFor = (ctx: ExtensionContext): CheckpointStore => {
-    const existing = stores.get(ctx.cwd);
-    if (existing !== undefined) return existing;
-    const created = new CheckpointStore(run, ctx.cwd, () => {
-      const config = readCheckpointConfig(ctx.cwd, ctx.isProjectTrusted());
+  const projectTrustByCwd = new Map<string, boolean>();
+  const lifecycle = new CheckpointLifecycle({
+    run,
+    config: (cwd) => {
+      const config = readCheckpointConfig(cwd, projectTrustByCwd.get(cwd) === true);
       return { listLimit: config.listLimit, execOutputClamp: config.execOutputClamp };
-    });
-    stores.set(ctx.cwd, created);
-    return created;
+    },
+    record: (data) => pi.appendEntry(ENTRY_TYPE, data),
+  });
+  const storeFor = (ctx: ExtensionContext) => {
+    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    return lifecycle.storeFor(ctx.cwd);
   };
-
-  /** Shadow commit the current turn began at — the files-only target of `/undo`. */
-  let preTurnCommit: string | undefined;
 
   /** Snapshot, and record the session entry that maps it back to the conversation. */
   const snapshot = async (
@@ -279,15 +275,14 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     trigger: string,
     entryId?: string,
   ): Promise<SnapshotOutcome> => {
-    const outcome = await storeFor(ctx).snapshot(trigger);
-    if (outcome.kind === "committed") {
-      const mappedId = entryId ?? lastSessionEntryId(ctx.sessionManager.getEntries());
-      pi.appendEntry(ENTRY_TYPE, {
-        commit: outcome.commit,
-        trigger,
-        ...(mappedId !== undefined ? { entryId: mappedId } : {}),
-      } satisfies CheckpointSessionEntryData);
-    }
+    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    const mappedId = entryId ?? lastSessionEntryId(ctx.sessionManager.getEntries());
+    const outcome = await lifecycle.snapshot({
+      cwd: ctx.cwd,
+      trigger,
+      ...(mappedId === undefined ? {} : { entryId: mappedId }),
+    });
+    if (outcome === undefined) throw new Error("checkpoint: working tree unavailable");
     return outcome;
   };
 
@@ -376,36 +371,29 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
   // timeline. Never blocks: failures are swallowed (a safety net, not a gate).
   pi.on("tool_result", async (event, ctx): Promise<undefined> => {
     if (event.isError || !MUTATING_TOOLS.has(event.toolName)) return undefined;
-    if (!canSnapshot(ctx.cwd)) return undefined;
-    try {
-      await snapshot(ctx, deriveIntentLabel(event.toolName, event.input));
-    } catch {
-      // Auto-snapshot must never break the tool result chain.
-    }
+    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    await lifecycle.onSuccessfulToolResult({
+      cwd: ctx.cwd,
+      trigger: deriveIntentLabel(event.toolName, event.input),
+      ...(lastSessionEntryId(ctx.sessionManager.getEntries()) === undefined ? {} : {
+        entryId: lastSessionEntryId(ctx.sessionManager.getEntries()),
+      }),
+    });
     return undefined;
   });
 
   // Snapshot the tree as each turn begins and remember that commit — the honest,
   // files-only target of `/undo`. Dedup keeps it quiet when nothing has drifted.
   pi.on("turn_start", async (_event, ctx): Promise<undefined> => {
-    if (!canSnapshot(ctx.cwd)) return undefined;
-    try {
-      const outcome = await snapshot(ctx, "turn start");
-      preTurnCommit = outcome.kind === "committed" ? outcome.commit : await storeFor(ctx).head();
-    } catch {
-      // A snapshot is a safety net, never a gate on the turn.
-    }
+    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    await lifecycle.onTurnStart(ctx.cwd, lastSessionEntryId(ctx.sessionManager.getEntries()));
     return undefined;
   });
 
   // Snapshot before a fork so the pre-fork tree is recoverable; never cancels.
   pi.on("session_before_fork", async (event, ctx): Promise<undefined> => {
-    if (!canSnapshot(ctx.cwd)) return undefined;
-    try {
-      await snapshot(ctx, "fork", event.entryId);
-    } catch {
-      // Never block the fork.
-    }
+    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    await lifecycle.onBeforeFork(ctx.cwd, event.entryId);
     return undefined;
   });
 
@@ -416,10 +404,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     description:
       "Revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
     handler: async (_args: string, ctx: ExtensionContext): Promise<void> => {
-      if (!canSnapshot(ctx.cwd)) {
-        ctx.ui.notify("undo: nothing to revert (no working tree)", "error");
-        return;
-      }
+      const preTurnCommit = lifecycle.preTurnCommit(ctx.cwd);
       if (preTurnCommit === undefined) {
         ctx.ui.notify("undo: no pre-turn snapshot yet — nothing to revert", "info");
         return;
