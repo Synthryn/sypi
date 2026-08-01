@@ -300,6 +300,7 @@ export interface AgentSessionConfig {
   contextAppendAdmission?: ContextAppendAdmission;
   /** Credential-free permission approval transaction host. */
   permissionApprovalHost?: PermissionApprovalHost;
+	permissionAuthorityService?: PermissionAuthorityService;
   /** Optional host consent applied inside built-in edit transactions. */
   projectWriteAuthority?: ProjectWriteConsentProvider;
   /** Product state root used by core tool-result policy. */
@@ -448,7 +449,7 @@ export class AgentSession {
   private readonly _providerAuth: ProviderAuthHost | undefined;
   private readonly _contextAppendAdmission: ContextAppendAdmission | undefined;
   private readonly _permissionApprovalHost: PermissionApprovalHost | undefined;
-  private readonly _permissionAuthorityService = new PermissionAuthorityService();
+  private readonly _permissionAuthorityService: PermissionAuthorityService | undefined;
 
   private _modelRuntime: ModelRuntime;
   private _agentDir: string;
@@ -535,6 +536,7 @@ export class AgentSession {
     this._providerAuth = config.providerAuth;
     this._contextAppendAdmission = config.contextAppendAdmission;
     this._permissionApprovalHost = config.permissionApprovalHost;
+    this._permissionAuthorityService = config.permissionAuthorityService;
     this._initialActiveToolNames = config.initialActiveToolNames;
     this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
     this._excludedToolNames = config.excludedToolNames
@@ -708,7 +710,7 @@ export class AgentSession {
         originalContent,
       });
 
-      this._permissionAuthorityService.armToolResult(
+      this._permissionAuthorityService?.armToolResult(
         toolCall.name,
         extensionResult.isError === true,
         authorityContext.isProjectTrusted(),
@@ -3135,6 +3137,7 @@ export class AgentSession {
       isUsingOAuth: (provider) => this._modelRuntime.isUsingOAuth(provider),
     });
     extensionsResult.runtime.toolAuthority.bindPermissionApprovalHost(this._permissionApprovalHost);
+		extensionsResult.runtime.toolAuthority.bindPermissionAuthorityService(this._permissionAuthorityService);
     const previousExtensionRunner = this._extensionRunner;
     previousExtensionRunner?.invalidate();
     this._extensionRunner = nextExtensionRunner;

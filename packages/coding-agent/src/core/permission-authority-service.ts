@@ -2,7 +2,17 @@
 import { normalize } from "./permission-command-guard.ts";
 import { SessionQuarantine } from "./permission-quarantine.ts";
 import type { PermissionQuery } from "./permission-rules.ts";
+import type { PermissionApprovalHost } from "./permission-approval-host.ts";
+import type { PermissionGuardStore } from "./permission-guard-store.ts";
+import type { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import type { AuthorityRequest, AuthorityVerdict } from "./tool-authority.ts";
+
+export interface PermissionAuthorityServiceOptions {
+	readonly approvalHost: PermissionApprovalHost;
+	readonly rulesets: PermissionRulesetStore;
+	readonly guards: PermissionGuardStore;
+	readonly agentDir: string;
+}
 
 function queryFromRequest(request: AuthorityRequest): PermissionQuery {
 	const query: PermissionQuery = { tool: request.tool };
@@ -16,6 +26,15 @@ function queryFromRequest(request: AuthorityRequest): PermissionQuery {
 /** Package-owned state for quarantine decisions and post-result tainting. */
 export class PermissionAuthorityService {
 	readonly #quarantine = new SessionQuarantine();
+	readonly #options: PermissionAuthorityServiceOptions;
+
+	constructor(options: PermissionAuthorityServiceOptions) {
+		this.#options = options;
+	}
+
+	dependencies(): PermissionAuthorityServiceOptions {
+		return this.#options;
+	}
 
 	async decide(request: AuthorityRequest): Promise<AuthorityVerdict> {
 		const query = queryFromRequest(request);

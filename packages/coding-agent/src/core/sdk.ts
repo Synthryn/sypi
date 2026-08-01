@@ -8,6 +8,8 @@ import { AgentSession } from "./agent-session.ts";
 import { createPermissionApprovalHost, readPermissionApprovalConfig } from "./permission-approval-provider.ts";
 import { canAutoApprovePermission } from "./permission-auto-approval.ts";
 import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
+import { PermissionGuardStore } from "./permission-guard-store.ts";
+import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
@@ -405,28 +407,22 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	const permissionRulesetStore = new PermissionRulesetStore({
 		directory: () => join(agentDir, "permissions"),
 	});
+	const permissionApprovalHost = createPermissionApprovalHost({
+		cwd,
+		agentDir,
+		isProjectTrusted: () => settingsManager.isProjectTrusted(),
+		autoApprove: (operation) => canAutoApprovePermission(readPermissionApprovalConfig({ cwd, agentDir, projectTrusted: settingsManager.isProjectTrusted() }), operation.query, operation.commands, operation.cwd),
+		remember: async (operation) => { mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 }); permissionRulesetStore.append(operation.ruleset, operation.rule); return true; },
+	});
+	const permissionAuthorityService = new PermissionAuthorityService({ approvalHost: permissionApprovalHost, rulesets: permissionRulesetStore, guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }), agentDir });
 	const session = new AgentSession({
 		agent,
 		sessionManager,
 		settingsManager,
 		cwd,
 		agentDir,
-		permissionApprovalHost: createPermissionApprovalHost({
-			cwd,
-			agentDir,
-			isProjectTrusted: () => settingsManager.isProjectTrusted(),
-			autoApprove: (operation) => canAutoApprovePermission(
-				readPermissionApprovalConfig({ cwd, agentDir, projectTrusted: settingsManager.isProjectTrusted() }),
-				operation.query,
-				operation.commands,
-				operation.cwd,
-			),
-			remember: async (operation) => {
-				mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
-				permissionRulesetStore.append(operation.ruleset, operation.rule);
-				return true;
-			},
-		}),
+		permissionApprovalHost,
+		permissionAuthorityService,
 		scopedModels: options.scopedModels,
 		resourceLoader,
 		customTools: options.customTools,

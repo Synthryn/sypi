@@ -21,6 +21,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
 import { bindPermissionApprovalRequest, type PermissionApprovalHost } from "./permission-approval-host.ts";
+import type { PermissionAuthorityService } from "./permission-authority-service.ts";
 
 /**
  * How a rejection behaves. Declared as data rather than left to each decider's discretion, because
@@ -167,6 +168,7 @@ interface AuthorityState {
 	ceiling: AuthorityCeiling | undefined;
 	sessionPosture: string;
 	permissionApprovalHost: PermissionApprovalHost | undefined;
+	permissionAuthorityService: PermissionAuthorityService | undefined;
 }
 
 const authorityStates = new WeakMap<ToolAuthority, AuthorityState>();
@@ -192,6 +194,7 @@ export class ToolAuthority {
 			ceiling: undefined,
 			sessionPosture: "suggest",
 			permissionApprovalHost: undefined,
+			permissionAuthorityService: undefined,
 		});
 	}
 
@@ -294,6 +297,14 @@ export class ToolAuthority {
 
 	permissionApprovalHost(): PermissionApprovalHost | undefined {
 		return stateOf(this).permissionApprovalHost;
+	}
+
+	bindPermissionAuthorityService(service: PermissionAuthorityService | undefined): void {
+		stateOf(this).permissionAuthorityService = service;
+	}
+
+	permissionAuthorityService(): PermissionAuthorityService | undefined {
+		return stateOf(this).permissionAuthorityService;
 	}
 
 	/** Private bridge for mandatory policy. Extensions receive neither UI nor ledger access. */
