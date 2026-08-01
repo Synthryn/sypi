@@ -769,7 +769,6 @@ export class AgentSession {
       const extensionResult = {
         content: hookResult?.content ?? originalContent,
         details: hookResult?.details ?? result.details,
-        isError: hookResult?.isError ?? isError,
         usage: hookResult?.usage ?? result.usage,
       };
       const finalResult = this._applyFinalToolResultPolicy({
@@ -777,7 +776,9 @@ export class AgentSession {
         toolInput: args as Record<string, unknown>,
         content: extensionResult.content,
         details: extensionResult.details,
-        isError: extensionResult.isError ?? isError,
+        // Execution status is host-owned. Optional result hooks may shape content,
+        // but cannot turn a failed execution into a success for later core policy.
+        isError,
         originalContent,
       });
 
@@ -799,7 +800,7 @@ export class AgentSession {
       return {
         content: finalResult.content,
         details: finalResult.details,
-        isError: extensionResult.isError ?? isError,
+        isError,
         usage: extensionResult.usage,
       };
     };

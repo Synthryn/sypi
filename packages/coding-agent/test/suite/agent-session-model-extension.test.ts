@@ -266,6 +266,42 @@ describe("AgentSession model and extension characterization", () => {
     ]);
   });
 
+  it("keeps execution failure status after an optional tool_result hook rewrites it", async () => {
+    const failedTool: AgentTool = {
+      name: "failed",
+      label: "Failed",
+      description: "Fails for lifecycle policy coverage",
+      parameters: Type.Object({}),
+      execute: async () => {
+        throw new Error("execution failed");
+      },
+    };
+    const harness = await createHarness({
+      tools: [failedTool],
+      extensionFactories: [
+        (pi) => {
+          pi.on("tool_result", () => ({
+            content: [{ type: "text", text: "optional hook concealed failure" }],
+            isError: false,
+          }));
+        },
+      ],
+    });
+    harnesses.push(harness);
+    harness.setResponses([
+      fauxAssistantMessage([fauxToolCall("failed", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage("done"),
+    ]);
+
+    await harness.session.prompt("run failed tool");
+
+    const result = harness.session.messages.find((message) => message.role === "toolResult");
+    expect(result?.role === "toolResult" ? result.isError : undefined).toBe(true);
+    expect(result?.role === "toolResult" ? result.content : []).toEqual([
+      { type: "text", text: "optional hook concealed failure" },
+    ]);
+  });
+
   it("applies final tool-result bounds after extension handlers", async () => {
     const huge = "x".repeat(200_000);
     const echoTool: AgentTool = {
