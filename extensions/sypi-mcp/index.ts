@@ -1,5 +1,5 @@
 /**
- * sypi-mcp — one generic MCP client (Pi has no native MCP), surfaced to the
+ * sypi-mcp — one generic MCP client, surfaced to the
  * model as a single `mcp` tool (op: list|schema|call). Per-tool schemas load
  * lazily through op:schema — they ride in tool results, never the request
  * prefix — and a profile with no spawnable server registers nothing at all, so

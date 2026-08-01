@@ -1,10 +1,10 @@
 /**
- * Compact, maple-themed rendering for Pi's built-in tools (read/grep/find/ls/
+ * Compact, maple-themed rendering for SyPi's built-in tools (read/grep/find/ls/
  * write/edit/bash): re-registers each with the shared card renderers from
  * `core/toolcard`. Execute, schema, and prompt metadata are inherited
- * untouched (zero added tokens; only the TUI block changes). Pi's officially
- * supported "Overriding Built-in Tools" path; remove the extension (or run
- * `sypi --no-builtin-tools`) to restore native rendering.
+ * untouched (zero added tokens; only the TUI block changes). Host-supported
+ * built-in override path; remove extension (or run `sypi --no-builtin-tools`)
+ * to restore host rendering.
  */
 import type { TSchema } from "typebox";
 import type { ExtensionAPI, ThemeColor, ToolDefinition } from "@synthryn/sypi-coding-agent";

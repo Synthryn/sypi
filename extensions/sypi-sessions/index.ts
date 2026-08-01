@@ -170,7 +170,7 @@ function defaultResolveSessionsDir(ctx: ExtensionContext): string | undefined {
 }
 
 /**
- * Default resume via Pi's native session switch. Outside a command context
+ * Default resume via host session switch. Outside a command context
  * (e.g. the test harness) `switchSession` is absent — degrade to telling the
  * user how to resume by hand rather than throwing.
  */

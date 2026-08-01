@@ -135,7 +135,7 @@ function skillGate(cwd: string, projectTrusted: boolean): ToggleGate {
   return { disabled: [...readDisabled()].toSorted() };
 }
 
-/** Global switch — Pi's native `enableSkillCommands`, read from GLOBAL
+/** Global switch — host `enableSkillCommands`, read from GLOBAL
  * settings only so a repo can't re-enable skills the user switched off. */
 function skillsGloballyOn(cwd: string): boolean {
   return SettingsManager.create(cwd, agentDir()).getGlobalSettings().enableSkillCommands ?? true;
@@ -156,7 +156,7 @@ function sypiRoots(
   return roots;
 }
 
-/** Enumerate sypi-root skills with Pi's native loader; first root wins name collisions. */
+/** Enumerate SyPi-root skills with host loader; first root wins name collisions. */
 function loadSypiSkills(cwd: string, projectTrusted: boolean): SypiSkill[] {
   const byName = new Map<string, SypiSkill>();
   for (const root of sypiRoots(cwd, projectTrusted)) {
@@ -175,9 +175,9 @@ function enabledSkills(cwd: string, projectTrusted: boolean): SypiSkill[] {
 }
 
 /**
- * Matches Pi's native `<available_skills>` system-prompt block (optional prose
- * preamble + the XML block). Anchored on the spec-defined tags (agentskills.io),
- * not Pi's prose, so a wording change in Pi cannot let a skill leak through.
+ * Matches host `<available_skills>` system-prompt block (optional prose
+ * preamble + XML block). Anchored on spec-defined tags (agentskills.io), so a
+ * host wording change cannot let a skill leak through.
  */
 const NATIVE_SKILLS_BLOCK =
   /\n*(?:The following skills provide specialized instructions[\s\S]*?)?<available_skills>[\s\S]*?<\/available_skills>/g;
@@ -678,7 +678,7 @@ export default function (pi: ExtensionAPI): void {
       );
       return { action: "handled" };
     }
-    // Same block shape Pi's native _expandSkillCommand produces.
+    // Same block shape host _expandSkillCommand produces.
     const block =
       `<skill name="${entry.skill.name}" location="${entry.skill.filePath}">\n` +
       `References are relative to ${entry.skill.baseDir}.\n\n${body}\n</skill>`;

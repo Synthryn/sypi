@@ -2,7 +2,7 @@
  * sypi-core/subagents/auth — provider auth detection + gated offering + the
  * fallback walk.
  *
- * Reads Pi's native credential store (`auth.json`). Models are only offered
+ * Reads host credential store (`auth.json`). Models are only offered
  * for authed providers; when a primary's provider isn't authed, the ordered
  * fallback chain is walked per the preset's routing policy. "Authed but
  * engine unavailable" (a known GPT-5.6 Luna / ChatGPT-OAuth quirk) is a
