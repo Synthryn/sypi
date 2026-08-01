@@ -116,7 +116,7 @@ describe("sypi-ext index", () => {
     resetStateCache();
   });
 
-  it("does not offer checkout-relative bundled entries", () => {
+  it("offers only declared versioned optional sources", () => {
     createHarness();
     const index = readIndex(process.cwd());
     expect(index.extensions).toHaveLength(OFFICIAL_NAMES.length);
@@ -270,17 +270,17 @@ describe("sypi-ext index", () => {
     });
   });
 
-  it("never resolves a stale bundled entry against this checkout", () => {
-    expect(() =>
+  it("returns a declared remote source without resolving a local path", () => {
+    expect(
       entrySource({
-        name: "legacy",
-        extension: "sypi-legacy",
-        summary: "legacy checkout entry",
+        name: "published",
+        extension: "sypi-published",
+        summary: "published optional",
         extensionApi: ">=0.1",
-        source: { kind: "bundled", path: "extensions/sypi-legacy" },
+        source: { kind: "remote", spec: "npm:sypi-published@0.2.0" },
         requirements: [],
       }),
-    ).toThrow("checkout-relative source");
+    ).toBe("npm:sypi-published@0.2.0");
   });
 
   it("seeds no checkout-relative entry and leaves a user's edits alone", () => {
@@ -318,7 +318,7 @@ describe("sypi-ext index", () => {
     expect(readIndex(h.cwd).extensions.map((e) => e.name)).toEqual(["local"]);
   });
 
-  it("filters checkout-relative and unshipped entries from stale indexes", () => {
+  it("fails closed on a stale checkout-relative index", () => {
     const h = createHarness();
     const indexDir = join(sypiHome(), "ext");
     mkdirSync(indexDir, { recursive: true });
@@ -354,7 +354,7 @@ describe("sypi-ext index", () => {
         ],
       }),
     );
-    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["published"]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(OFFICIAL_NAMES);
   });
 
   it("ignores a malformed layer rather than failing the session", () => {

@@ -91,14 +91,6 @@
       "official": true
     },
     {
-      "name": "atlassian",
-      "extension": "sypi-atlassian",
-      "summary": "jira and confluence as one tool, zero-config oauth",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-atlassian" },
-      "requirements": []
-    },
-    {
       "name": "code-intel",
       "extension": "@synthryn/sypi-code-intel",
       "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
@@ -194,22 +186,6 @@
       "official": true
     },
     {
-      "name": "mcp",
-      "extension": "sypi-mcp",
-      "summary": "connect to the mcp servers the active profile lists",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-mcp" },
-      "requirements": []
-    },
-    {
-      "name": "memory",
-      "extension": "sypi-memory",
-      "summary": "local vector memory with on-device embedding",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-memory" },
-      "requirements": []
-    },
-    {
       "name": "scratch",
       "extension": "@synthryn/sypi-scratch",
       "summary": "a per-session throwaway workspace outside any repo",
@@ -249,14 +225,6 @@
       "official": true
     },
     {
-      "name": "skills",
-      "extension": "sypi-skills",
-      "summary": "point the native skills machinery at the sypi roots",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-skills" },
-      "requirements": []
-    },
-    {
       "name": "slop",
       "extension": "@synthryn/sypi-slop",
       "summary": "scan a repo or diff for ai-slop tells against editable rules",
@@ -271,14 +239,6 @@
         { "kind": "system-tool", "name": "git on PATH" }
       ],
       "official": true
-    },
-    {
-      "name": "swagger",
-      "extension": "sypi-swagger",
-      "summary": "query an openapi spec without reading the whole document",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-swagger" },
-      "requirements": []
     },
     {
       "name": "tasks",
@@ -380,22 +340,6 @@
         { "kind": "external-account", "name": "GitHub account authenticated with gh auth login" }
       ],
       "official": true
-    },
-    {
-      "name": "view",
-      "extension": "sypi-view",
-      "summary": "render markdown inline in the chat",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-view" },
-      "requirements": []
-    },
-    {
-      "name": "web",
-      "extension": "sypi-web",
-      "summary": "key-free web fetch and search, ssrf-safe",
-      "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-web" },
-      "requirements": []
     }
   ]
 }

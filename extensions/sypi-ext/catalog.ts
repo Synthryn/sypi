@@ -8,7 +8,6 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import {
@@ -28,14 +27,11 @@ import {
 } from "../../core/profile.ts";
 import { projectOverrideDir, settingsPath, stateDir } from "../../core/paths.ts";
 
-const SourceSchema = Type.Union([
-  Type.Object({ kind: Type.Literal("bundled"), path: Type.String() }),
-  Type.Object({
-    kind: Type.Literal("remote"),
-    spec: Type.String(),
-    integrity: Type.Optional(Type.String({ pattern: "^sha512-[A-Za-z0-9+/]+={0,2}$" })),
-  }),
-]);
+const SourceSchema = Type.Object({
+  kind: Type.Literal("remote"),
+  spec: Type.String(),
+  integrity: Type.Optional(Type.String({ pattern: "^sha512-[A-Za-z0-9+/]+={0,2}$" })),
+});
 
 const RequirementKindSchema = Type.Union([
   Type.Literal("external-account"),
@@ -79,9 +75,6 @@ const UNSHIPPED_NAMES = new Set(["mysql", "sypi-mysql"]);
 const UNSHIPPED_PACKAGES = new Set(["sypi-mysql"]);
 
 function isUnavailableEntry(entry: IndexEntry): boolean {
-  // A bundled source only works from this checkout. A released install has no
-  // such tree, so it must never become an offered or persisted optional.
-  if (entry.source.kind === "bundled") return true;
   if (UNSHIPPED_NAMES.has(entry.name) || UNSHIPPED_PACKAGES.has(entry.extension)) return true;
   return false;
 }
@@ -90,9 +83,7 @@ function installableIndex(index: ExtensionIndex): ExtensionIndex {
   return { ...index, extensions: index.extensions.filter((entry) => !isUnavailableEntry(entry)) };
 }
 
-function bundledIndexPath(): string {
-  return fileURLToPath(new URL(INDEX_FILE, import.meta.url));
-}
+const defaultIndexPath = join(import.meta.dirname, INDEX_FILE);
 
 function readIndexFile(path: string): ExtensionIndex | undefined {
   try {
@@ -130,16 +121,16 @@ function hasValidOfficialMetadata(index: ExtensionIndex): boolean {
 export function seedIndex(): void {
   const target = join(stateDir(DOMAIN), INDEX_FILE);
   if (existsSync(target)) return;
-  const bundled = readIndexFile(bundledIndexPath());
-  if (bundled === undefined) return;
-  writeFileSync(target, `${JSON.stringify(installableIndex(bundled), null, 2)}\n`);
+  const defaults = readIndexFile(defaultIndexPath);
+  if (defaults === undefined) return;
+  writeFileSync(target, `${JSON.stringify(installableIndex(defaults), null, 2)}\n`);
 }
 
-/** Load the index later-wins: bundled defaults, global state, project override. */
+/** Load the index later-wins: package defaults, global state, project override. */
 export function readIndex(cwd: string, projectTrusted = false): ExtensionIndex {
   const override = projectTrusted ? projectOverrideDir(cwd) : undefined;
   const layers = [
-    bundledIndexPath(),
+    defaultIndexPath,
     join(stateDir(DOMAIN), INDEX_FILE),
     ...(override === undefined ? [] : [join(override, DOMAIN, INDEX_FILE)]),
   ];
@@ -153,9 +144,6 @@ export function readIndex(cwd: string, projectTrusted = false): ExtensionIndex {
 
 /** The package-layer source string an index entry installs as. */
 export function entrySource(entry: IndexEntry): string {
-  if (entry.source.kind === "bundled") {
-    throw new Error(`ext ${entry.name} has a checkout-relative source and is not installable`);
-  }
   return entry.source.spec;
 }
 
@@ -203,8 +191,8 @@ function installedSources(settings: Settings): string[] {
 
 function sameSource(a: string, b: string): boolean {
   if (a === b) return true;
-  // A bundled entry is stored absolute; compare resolved so a hand-written
-  // relative entry for the same directory still counts as installed.
+  // Explicit local sources compare resolved so equivalent relative entries
+  // still count as installed.
   const local = (s: string): string | undefined => (SOURCE_SCHEME.test(s) ? undefined : resolve(s));
   const ra = local(a);
   const rb = local(b);
