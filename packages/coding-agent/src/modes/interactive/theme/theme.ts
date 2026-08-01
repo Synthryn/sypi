@@ -189,11 +189,17 @@ const CUBE_VALUES = [0, 95, 135, 175, 215, 255];
 // Grayscale ramp values (indices 232-255, 24 grays from 8 to 238)
 const GRAY_VALUES = Array.from({ length: 24 }, (_, i) => 8 + i * 10);
 
+function colorRampValue(ramp: readonly number[], index: number): number {
+	const value = ramp[index];
+	if (value === undefined) throw new Error(`Invalid theme color ramp index: ${index}`);
+	return value;
+}
+
 function findClosestCubeIndex(value: number): number {
 	let minDist = Infinity;
 	let minIdx = 0;
 	for (let i = 0; i < CUBE_VALUES.length; i++) {
-		const dist = Math.abs(value - CUBE_VALUES[i]);
+		const dist = Math.abs(value - colorRampValue(CUBE_VALUES, i));
 		if (dist < minDist) {
 			minDist = dist;
 			minIdx = i;
@@ -206,7 +212,7 @@ function findClosestGrayIndex(gray: number): number {
 	let minDist = Infinity;
 	let minIdx = 0;
 	for (let i = 0; i < GRAY_VALUES.length; i++) {
-		const dist = Math.abs(gray - GRAY_VALUES[i]);
+		const dist = Math.abs(gray - colorRampValue(GRAY_VALUES, i));
 		if (dist < minDist) {
 			minDist = dist;
 			minIdx = i;
@@ -228,16 +234,16 @@ function rgbTo256(r: number, g: number, b: number): number {
 	const rIdx = findClosestCubeIndex(r);
 	const gIdx = findClosestCubeIndex(g);
 	const bIdx = findClosestCubeIndex(b);
-	const cubeR = CUBE_VALUES[rIdx];
-	const cubeG = CUBE_VALUES[gIdx];
-	const cubeB = CUBE_VALUES[bIdx];
+	const cubeR = colorRampValue(CUBE_VALUES, rIdx);
+	const cubeG = colorRampValue(CUBE_VALUES, gIdx);
+	const cubeB = colorRampValue(CUBE_VALUES, bIdx);
 	const cubeIndex = 16 + 36 * rIdx + 6 * gIdx + bIdx;
 	const cubeDist = colorDistance(r, g, b, cubeR, cubeG, cubeB);
 
 	// Find closest grayscale
 	const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
 	const grayIdx = findClosestGrayIndex(gray);
-	const grayValue = GRAY_VALUES[grayIdx];
+	const grayValue = colorRampValue(GRAY_VALUES, grayIdx);
 	const grayIndex = 232 + grayIdx;
 	const grayDist = colorDistance(r, g, b, grayValue, grayValue, grayValue);
 
@@ -310,11 +316,12 @@ function resolveVarRefs(
 	if (visited.has(value)) {
 		throw new Error(`Circular variable reference detected: ${value}`);
 	}
-	if (!(value in vars)) {
+	const referencedValue = vars[value];
+	if (referencedValue === undefined) {
 		throw new Error(`Variable reference not found: ${value}`);
 	}
 	visited.add(value);
-	return resolveVarRefs(vars[value], vars, visited);
+	return resolveVarRefs(referencedValue, vars, visited);
 }
 
 function resolveThemeColors<T extends Record<string, ColorValue>>(
@@ -337,9 +344,9 @@ function withThemeColorFallbacks(colors: ThemeJson["colors"]): ThemeJson["colors
 // ============================================================================
 
 export class Theme {
-	readonly name?: string;
-	readonly sourcePath?: string;
-	sourceInfo?: SourceInfo;
+	readonly name: string | undefined;
+	readonly sourcePath: string | undefined;
+	sourceInfo: SourceInfo | undefined;
 	private fgColors: Map<ThemeColor, string>;
 	private bgColors: Map<ThemeBg, string>;
 	private mode: ColorMode;
@@ -348,7 +355,7 @@ export class Theme {
 		fgColors: Record<ThemeColor, string | number>,
 		bgColors: Record<ThemeBg, string | number>,
 		mode: ColorMode,
-		options: { name?: string; sourcePath?: string; sourceInfo?: SourceInfo } = {},
+		options: { name?: string | undefined; sourcePath?: string | undefined; sourceInfo?: SourceInfo | undefined } = {},
 	) {
 		this.name = options.name;
 		this.sourcePath = options.sourcePath;
@@ -450,9 +457,9 @@ let BUILTIN_THEMES_ARE_EMBEDDED = false;
 function getBuiltinThemes(): Record<string, ThemeJson> {
 	if (!BUILTIN_THEMES) {
 		const embeddedThemes = getEmbeddedBuiltinThemes(
-			process.env.SYPI_BUILD_THEMES,
-			process.env.SYPI_BUILD_DARK_THEME,
-			process.env.SYPI_BUILD_LIGHT_THEME,
+			process.env["SYPI_BUILD_THEMES"],
+			process.env["SYPI_BUILD_DARK_THEME"],
+			process.env["SYPI_BUILD_LIGHT_THEME"],
 		);
 		if (embeddedThemes) {
 			BUILTIN_THEMES = embeddedThemes;
@@ -637,8 +644,9 @@ function parseThemeJsonContent(label: string, content: string): ThemeJson {
 
 function loadThemeJson(name: string): ThemeJson {
 	const builtinThemes = getBuiltinThemes();
-	if (name in builtinThemes) {
-		return builtinThemes[name];
+	const builtinTheme = builtinThemes[name];
+	if (builtinTheme !== undefined) {
+		return builtinTheme;
 	}
 	const registeredTheme = registeredThemes.get(name);
 	if (registeredTheme?.sourcePath) {
@@ -660,7 +668,7 @@ function loadThemeJson(name: string): ThemeJson {
 function createTheme(themeJson: ThemeJson, mode?: ColorMode, sourcePath?: string): Theme {
 	const colorMode =
 		mode ??
-		(getCapabilities().trueColor ? "truecolor" : (process.env.TERM ?? "").includes("256color") ? "256color" : "16color");
+		(getCapabilities().trueColor ? "truecolor" : (process.env["TERM"] ?? "").includes("256color") ? "256color" : "16color");
 	const resolvedColors = resolveThemeColors(withThemeColorFallbacks(themeJson.colors), themeJson.vars);
 	const fgColors: Record<ThemeColor, string | number> = {} as Record<ThemeColor, string | number>;
 	const bgColors: Record<ThemeBg, string | number> = {} as Record<ThemeBg, string | number>;
@@ -748,7 +756,7 @@ export interface TerminalThemeDetection {
 }
 
 export interface TerminalThemeDetectionOptions {
-	env?: NodeJS.ProcessEnv;
+	env?: NodeJS.ProcessEnv | undefined;
 }
 
 export interface TerminalBackgroundThemeDetector {
@@ -772,7 +780,9 @@ export interface TerminalAutoThemeDetectionOptions extends TerminalThemeDetectio
 function getColorFgBgBackgroundIndex(colorfgbg: string): number | undefined {
 	const parts = colorfgbg.split(";");
 	for (let i = parts.length - 1; i >= 0; i--) {
-		const bg = parseInt(parts[i].trim(), 10);
+		const part = parts[i];
+		if (part === undefined) continue;
+		const bg = parseInt(part.trim(), 10);
 		if (Number.isInteger(bg) && bg >= 0 && bg <= 255) {
 			return bg;
 		}
@@ -798,7 +808,7 @@ export function getThemeForRgbColor(rgb: RgbColor): TerminalTheme {
 
 export function detectTerminalBackgroundFromEnv(options: TerminalThemeDetectionOptions = {}): TerminalThemeDetection {
 	const env = options.env ?? process.env;
-	const colorfgbg = env.COLORFGBG || "";
+	const colorfgbg = env["COLORFGBG"] || "";
 	const bg = getColorFgBgBackgroundIndex(colorfgbg);
 	if (bg !== undefined) {
 		return {
@@ -859,7 +869,7 @@ export function selectBuiltinTheme(
 	available: readonly string[] = Object.keys(getBuiltinThemes()),
 ): string {
 	const base = detectTerminalBackgroundFromEnv({ env }).theme === "light" ? "synthryn-light" : DEFAULT_THEME;
-	const name = trueColor ? base : (env.TERM ?? "").includes("256color") ? `${base}-256` : `${base}-16`;
+	const name = trueColor ? base : (env["TERM"] ?? "").includes("256color") ? `${base}-256` : `${base}-16`;
 	return available.includes(name) ? name : DEFAULT_THEME;
 }
 
@@ -1069,7 +1079,9 @@ function ansi256ToHex(index: number): string {
 		"#ffffff",
 	];
 	if (index < 16) {
-		return basicColors[index];
+		const color = basicColors[index];
+		if (color !== undefined) return color;
+		throw new Error(`Invalid ANSI color index: ${index}`);
 	}
 
 	// Color cube (16-231): 6x6x6 = 216 colors
@@ -1128,9 +1140,9 @@ export function isLightTheme(themeName?: string): boolean {
  * Returns undefined for each color that isn't explicitly set.
  */
 export function getThemeExportColors(themeName?: string): {
-	pageBg?: string;
-	cardBg?: string;
-	infoBg?: string;
+	pageBg?: string | undefined;
+	cardBg?: string | undefined;
+	infoBg?: string | undefined;
 } {
 	const name = themeName ?? currentThemeName ?? getDefaultTheme();
 	try {
