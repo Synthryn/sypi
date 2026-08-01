@@ -107,6 +107,50 @@ describe("core apply_patch", () => {
 		expect(await readFile(join(cwd, "existing.txt"), "utf8")).toBe("before\n");
 	});
 
+	it("does not commit an earlier section when a later section is invalid", async () => {
+		const cwd = await tempDir();
+		const result = await definition(cwd).execute(
+			"patch-atomic-validation",
+			{
+				patch: `*** Begin Patch
+*** Add File: made.ts
++export const made = true;
+*** Update File: absent.ts
+@@
+-before
++after
+*** End Patch`,
+			},
+			undefined,
+			undefined,
+			context("openai", "gpt-5-codex"),
+		);
+
+		expect(result).toMatchObject({ isError: true });
+		await expect(readFile(join(cwd, "made.ts"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("does not commit any section when cancellation is already requested", async () => {
+		const cwd = await tempDir();
+		const controller = new AbortController();
+		controller.abort();
+		const result = await definition(cwd).execute(
+			"patch-cancelled",
+			{
+				patch: `*** Begin Patch
+*** Add File: made.ts
++export const made = true;
+*** End Patch`,
+			},
+			controller.signal,
+			undefined,
+			context("openai", "gpt-5-codex"),
+		);
+
+		expect(result).toMatchObject({ isError: true });
+		await expect(readFile(join(cwd, "made.ts"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
 	it("keeps parser and model gate deterministic", () => {
 		expect(isApplyPatchModel({ provider: "openai", id: "other" })).toBe(true);
 		expect(isApplyPatchModel({ provider: "custom", id: "codex-mini" })).toBe(true);
