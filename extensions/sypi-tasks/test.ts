@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -311,18 +312,17 @@ describe("config", () => {
     expect(() => readConfig(root)).toThrow(/tasksDir must be a nonempty relative path/);
   });
 
-  it("rejects a task directory symlinked outside the project", () => {
+  it("rejects a task directory symlink even when its target stays in the project", () => {
     const root = makeProject();
-    const outside = `${root}-outside`;
-    mkdirSync(outside);
+    const target = join(root, "real-tasks");
+    mkdirSync(target);
     try {
-      symlinkSync(outside, join(root, "linked-tasks"), "dir");
+      symlinkSync(target, join(root, "linked-tasks"), "dir");
       writeFileSync(join(root, ".ordna", "config.yaml"), "tasksDir: linked-tasks\n");
 
       expect(() => openStore(root)).toThrow(/tasksDir must be a nonempty relative path/);
     } finally {
       rmSync(join(root, "linked-tasks"), { recursive: true, force: true });
-      rmSync(outside, { recursive: true, force: true });
     }
   });
 });
@@ -540,6 +540,23 @@ updated_at: ${today}
       expect(() => writeTask(store, doc)).toThrow(/not an unlinked regular file/);
       expect(readFileSync(target, "utf8")).toBe("outside stays unchanged");
     } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("revalidates a task directory before writes after it becomes a symlink", () => {
+    const store = openStore(makeProject());
+    const outside = mkdtempSync(join(tmpdir(), "sypi-linked-dir-outside-"));
+    try {
+      rmSync(store.tasksDir, { recursive: true, force: true });
+      symlinkSync(outside, store.tasksDir, "dir");
+
+      expect(() => createTask(store, { title: "must stay in project" })).toThrow(
+        /tasksDir must be a nonempty relative path/,
+      );
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      rmSync(store.tasksDir, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
     }
   });

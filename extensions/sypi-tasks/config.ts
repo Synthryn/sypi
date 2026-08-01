@@ -2,7 +2,7 @@
  * `.ordna/config.yaml` reader — all keys optional, defaults match ordna's.
  * Only the `file` storage backend is supported (git-ref/hybrid out of scope).
  */
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { parseYamlBlock, type YamlValue } from "./yaml.ts";
 
@@ -49,8 +49,8 @@ function pickStringList(record: Record<string, YamlValue>, key: string): string[
   return value.map((item) => String(item));
 }
 
-/** Reject task directories that could escape or select the project root. */
-function validateTasksDir(root: string, tasksDir: string): void {
+/** Resolve a task directory only when every existing segment is a real directory. */
+export function resolveTasksDir(root: string, tasksDir: string): string {
   const resolved = resolve(root, tasksDir);
   const relativePath = relative(root, resolved);
   if (
@@ -67,21 +67,15 @@ function validateTasksDir(root: string, tasksDir: string): void {
     throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
   }
 
-  const realRoot = realpathSync(root);
   let current = root;
   for (const segment of relativePath.split(sep)) {
     current = join(current, segment);
     if (!existsSync(current)) break;
-    if (!lstatSync(current).isSymbolicLink()) continue;
-    const targetRelative = relative(realRoot, realpathSync(current));
-    if (
-      targetRelative === ".." ||
-      targetRelative.startsWith(`..${sep}`) ||
-      isAbsolute(targetRelative)
-    ) {
+    if (lstatSync(current).isSymbolicLink()) {
       throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
     }
   }
+  return resolved;
 }
 
 export function readConfig(root: string): OrdnaConfig {
@@ -100,6 +94,6 @@ export function readConfig(root: string): OrdnaConfig {
   if (config.storage !== "file") {
     throw new Error(`ordna storage "${config.storage}" not supported (file backend only)`);
   }
-  validateTasksDir(root, config.tasksDir);
+  resolveTasksDir(root, config.tasksDir);
   return config;
 }

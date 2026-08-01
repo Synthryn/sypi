@@ -17,7 +17,13 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
-import { DEFAULT_CONFIG, findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
+import {
+  DEFAULT_CONFIG,
+  findOrdnaRoot,
+  readConfig,
+  resolveTasksDir,
+  type OrdnaConfig,
+} from "./config.ts";
 import { parseTask, serializeTask, type TaskDoc, type TaskMeta } from "./frontmatter.ts";
 
 /** interop = an in-repo task source; native = per-repo product state. */
@@ -58,7 +64,7 @@ function isUnlinkedTaskFile(dir: string, name: string): boolean {
  */
 function hasTaskFiles(dir: string): boolean {
   try {
-    if (!existsSync(dir)) return false;
+    if (!existsSync(dir) || lstatSync(dir).isSymbolicLink()) return false;
     for (const name of readdirSync(dir)) {
       if (!TASK_FILE.test(name)) continue;
       if (!isUnlinkedTaskFile(dir, name)) continue;
@@ -95,7 +101,12 @@ export function openStore(cwd: string): TaskStore {
   const ordnaRoot = findOrdnaRoot(cwd);
   if (ordnaRoot !== undefined) {
     const config = readConfig(ordnaRoot);
-    return { root: ordnaRoot, config, tasksDir: join(ordnaRoot, config.tasksDir), mode: "interop" };
+    return {
+      root: ordnaRoot,
+      config,
+      tasksDir: resolveTasksDir(ordnaRoot, config.tasksDir),
+      mode: "interop",
+    };
   }
   const bareRoot = findBareTasksRoot(cwd);
   if (bareRoot !== undefined) {
@@ -220,19 +231,30 @@ export function readTask(store: TaskStore, id: string): TaskDoc {
   return parseTask(readFileSync(join(store.tasksDir, name), "utf8"));
 }
 
-export function writeTask(store: TaskStore, doc: TaskDoc): void {
+function isErrorCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+function revalidateTaskDirectory(store: TaskStore): void {
+  if (store.mode !== "interop") return;
+  resolveTasksDir(store.root, relative(store.root, store.tasksDir));
+}
+
+export function writeTask(store: TaskStore, doc: TaskDoc, exclusive: boolean = false): void {
   // Filename is derived from the id — reject a poisoned/traversal id
   // (`../../etc/foo`) before it escapes tasksDir.
   if (!VALID_ID.test(doc.meta.id)) {
     throw new Error(`invalid task id "${doc.meta.id}" — must be PREFIX-NUMBER (e.g. T-001)`);
   }
+  revalidateTaskDirectory(store);
   mkdirSync(store.tasksDir, { recursive: true });
+  revalidateTaskDirectory(store);
   const name = `${doc.meta.id}.md`;
   const path = join(store.tasksDir, name);
   if (existsSync(path) && !isUnlinkedTaskFile(store.tasksDir, name)) {
     throw new Error(`task ${doc.meta.id} is not an unlinked regular file`);
   }
-  writeFileSync(path, serializeTask(doc));
+  writeFileSync(path, serializeTask(doc), exclusive ? { flag: "wx" } : undefined);
 }
 
 /** Next free id for the config prefix: max existing number + 1, zero-padded. */
@@ -282,23 +304,30 @@ export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
     throw new Error(`invalid priority "${input.priority}" (${PRIORITIES.join(" | ")})`);
   }
   const today = utcToday();
-  const meta: TaskMeta = {
-    id: nextId(store),
-    // Collapse every whitespace run (incl. embedded newlines/tabs) to a single
-    // space so a multi-line title can't emit an unparseable multi-line
-    // frontmatter line. A plain single-line title is byte-unchanged.
-    title: input.title.trim().replace(/\s+/g, " "),
-    status,
-    assignee: input.assignee ?? null,
-    priority: input.priority ?? null,
-    tags: input.tags ?? [],
-    depends_on: (input.dependsOn ?? []).map((id) => normalizeId(store, id)),
-    created_at: today,
-    updated_at: today,
-  };
-  const doc: TaskDoc = { meta, body: TEMPLATE_BODY };
-  writeTask(store, doc);
-  return doc;
+  for (;;) {
+    const meta: TaskMeta = {
+      id: nextId(store),
+      // Collapse every whitespace run (incl. embedded newlines/tabs) to a single
+      // space so a multi-line title can't emit an unparseable multi-line
+      // frontmatter line. A plain single-line title is byte-unchanged.
+      title: input.title.trim().replace(/\s+/g, " "),
+      status,
+      assignee: input.assignee ?? null,
+      priority: input.priority ?? null,
+      tags: input.tags ?? [],
+      depends_on: (input.dependsOn ?? []).map((id) => normalizeId(store, id)),
+      created_at: today,
+      updated_at: today,
+    };
+    const doc: TaskDoc = { meta, body: TEMPLATE_BODY };
+    try {
+      writeTask(store, doc, true);
+      return doc;
+    } catch (error) {
+      if (isErrorCode(error, "EEXIST")) continue;
+      throw error;
+    }
+  }
 }
 
 export function moveTask(store: TaskStore, id: string, status: string): TaskDoc {
