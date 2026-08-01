@@ -13,10 +13,12 @@ afterEach(() => {
 	for (const path of rawDirectories.splice(0)) rmSync(path, { force: true, recursive: true });
 });
 
-function operations(output: string): BashOperations {
+function operations(...outputs: readonly (Buffer | string)[]): BashOperations {
 	return {
 		exec: async (_command, _cwd, options) => {
-			options.onData(Buffer.from(output));
+			for (const output of outputs) {
+				options.onData(typeof output === "string" ? Buffer.from(output) : output);
+			}
 			return { exitCode: 0 };
 		},
 	};
@@ -154,5 +156,25 @@ describe("bash output minimizer", () => {
 		});
 
 		expect(result.output).toContain("SyPi minimized npm output");
+	});
+
+	it("flushes split UTF-8 output into minimized results and raw captures", async () => {
+		const rawDirectory = mkdtempSync(join(tmpdir(), "sypi-bash-test-"));
+		rawDirectories.push(rawDirectory);
+		const output = [...Array.from({ length: 12 }, () => "verbose progress"), "Tests 1 passed (1) \u{1f9ea}"].join("\n");
+		const bytes = Buffer.from(output);
+		const emojiStart = bytes.indexOf(Buffer.from("\u{1f9ea}"));
+		const result = await executeBashWithOperations(
+			"vitest run",
+			"/work",
+			operations(bytes.subarray(0, emojiStart + 2), bytes.subarray(emojiStart + 2)),
+			{ minimizeOutput: true, rawOutputDirectory: rawDirectory },
+		);
+
+		expect(result.output).toContain("Tests 1 passed (1) \u{1f9ea}");
+		const rawPath = result.fullOutputPath;
+		if (rawPath === undefined) throw new Error("expected raw output path");
+		rawPaths.push(rawPath);
+		expect(readFileSync(rawPath, "utf8")).toBe(output);
 	});
 });

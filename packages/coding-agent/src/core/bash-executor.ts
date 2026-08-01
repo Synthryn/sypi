@@ -147,6 +147,37 @@ export async function executeBashWithOperations(
 	};
 
 	const decoder = new TextDecoder();
+	let decoderFlushed = false;
+
+	const recordText = (text: string) => {
+		if (text === "") {
+			return;
+		}
+
+		if (tempFileStream) {
+			tempFileStream.write(text);
+		}
+
+		outputChunks.push(text);
+		outputBytes += text.length;
+		while (outputBytes > maxOutputBytes && outputChunks.length > 1) {
+			const removed = outputChunks.shift();
+			if (removed === undefined) break;
+			outputBytes -= removed.length;
+		}
+
+		if (options?.onChunk) {
+			options.onChunk(text);
+		}
+	};
+
+	const flushDecoder = () => {
+		if (decoderFlushed) {
+			return;
+		}
+		decoderFlushed = true;
+		recordText(sanitizeBinaryOutput(stripAnsi(decoder.decode())).replace(/\r/g, ""));
+	};
 
 	const onData = (data: Buffer) => {
 		totalBytes += data.length;
@@ -159,23 +190,7 @@ export async function executeBashWithOperations(
 			ensureTempFile();
 		}
 
-		if (tempFileStream) {
-			tempFileStream.write(text);
-		}
-
-		// Keep rolling buffer
-		outputChunks.push(text);
-		outputBytes += text.length;
-		while (outputBytes > maxOutputBytes && outputChunks.length > 1) {
-			const removed = outputChunks.shift();
-			if (removed === undefined) break;
-			outputBytes -= removed.length;
-		}
-
-		// Stream to callback
-		if (options?.onChunk) {
-			options.onChunk(text);
-		}
+		recordText(text);
 	};
 
 	try {
@@ -185,6 +200,7 @@ export async function executeBashWithOperations(
 			options?.signal === undefined ? { onData } : { onData, signal: options.signal },
 		);
 
+		flushDecoder();
 		const fullOutput = outputChunks.join("");
 		const truncationResult = truncateTail(fullOutput);
 		const minimized = options?.minimizeOutput ? minimizeBashOutput(command, fullOutput) : undefined;
@@ -209,6 +225,7 @@ export async function executeBashWithOperations(
 			...(fullOutputPath === undefined ? {} : { fullOutputPath }),
 		};
 	} catch (err) {
+		flushDecoder();
 		// Check if it was an abort
 		if (options?.signal?.aborted) {
 			const fullOutput = outputChunks.join("");
