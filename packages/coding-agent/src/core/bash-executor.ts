@@ -85,7 +85,8 @@ function minimizeBashOutput(command: string, output: string): { program: BashPro
 }
 
 function minimizationNotice(program: BashProgram, rawOutputPath: string): string {
-	return `\n\n[SyPi minimized ${program} output; raw capture: ${rawOutputPath}; retrieve with \`sed -n '1,240p' ${rawOutputPath}\`]`;
+	const shellPath = `'${rawOutputPath.replaceAll("'", "'\"'\"'")}'`;
+	return `\n\n[SyPi minimized ${program} output; raw capture: ${rawOutputPath}; retrieve with \`sed -n '1,240p' ${shellPath}\`]`;
 }
 
 // ============================================================================

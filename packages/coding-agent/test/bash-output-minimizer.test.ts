@@ -24,7 +24,7 @@ function operations(output: string): BashOperations {
 
 describe("bash output minimizer", () => {
 	it("minimizes verbose test output and retains raw capture with retrieval instruction", async () => {
-		const rawDirectory = mkdtempSync(join(tmpdir(), "sypi-bash-test-"));
+		const rawDirectory = mkdtempSync(join(tmpdir(), "sypi bash's test-"));
 		rawDirectories.push(rawDirectory);
 		const output = [
 			" RUN  v4.1.0 /work",
@@ -63,7 +63,7 @@ describe("bash output minimizer", () => {
 		if (rawPath === undefined) throw new Error("expected raw output path");
 		rawPaths.push(rawPath);
 		expect(rawPath.startsWith(`${rawDirectory}/`)).toBe(true);
-		expect(result.output).toContain(`sed -n '1,240p' ${rawPath}`);
+		expect(result.output).toContain(`sed -n '1,240p' '${rawPath.replaceAll("'", "'\"'\"'")}'`);
 		expect(readFileSync(rawPath, "utf8")).toBe(output);
 	});
 
