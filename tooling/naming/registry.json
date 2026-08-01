@@ -17,18 +17,7 @@
     "A name that fits no category is not a carve-out. It is an edit."
   ],
   "advisoryDebt": {
-    "deadPermits": [
-      "host-state-path: \".pi\" on \"core/**\" covers nothing",
-      "host-platform-advisories: \"pi-coding-agent\" on \"site/docs/reference/security.md\" covers nothing",
-      "host-platform-advisories: \"earendil-works\" on \"site/docs/reference/security.md\" covers nothing",
-      "host-platform-schema: \"earendil-works\" on \"extensions/sypi-theme/themes/*.json\" covers nothing",
-      "kimi-first-party-identity: \"kimi-code\" on \"site/docs/reference/extensions.md\" covers nothing",
-      "kimi-first-party-identity: \"kimi-code\" on \"site/docs/reference/profile-config.md\" covers nothing",
-      "google-first-party-identity: \"gemini-cli\" on \"site/docs/reference/extensions.md\" covers nothing",
-      "credential-reuse-source: \"claude code\" on \"site/docs/reference/extensions.md\" covers nothing",
-      "openai-model-family: \"codex\" on \"core/prompt.ts\" covers nothing",
-      "openai-model-family: \"codex\" on \"site/docs/reference/extensions.md\" covers nothing"
-    ]
+    "deadPermits": []
   },
   "withheld": [
     {
@@ -121,36 +110,18 @@
       "surfaces": ["**"]
     },
     {
-      "name": "host-platform-advisories",
-      "category": "host-platform",
-      "reason": "a transitive advisory has to name the dependency path it arrives through or the row is unactionable",
-      "match": ["pi-coding-agent", "earendil-works"],
-      "surfaces": ["site/docs/reference/security.md"]
-    },
-    {
-      "name": "host-platform-schema",
-      "category": "host-platform",
-      "reason": "one inherited theme still points at the host's published schema, and that URL is the schema's only address",
-      "match": ["earendil-works"],
-      "surfaces": ["extensions/sypi-theme/themes/*.json"]
-    },
-    {
       "name": "kimi-first-party-identity",
       "category": "wire-literal",
       "reason": "the same first-party requirement at a second provider - client id, user agent and platform string are its wire contract, and the profile keys that select them are documented config (L14)",
       "match": ["kimi-code"],
-      "surfaces": [
-        "extensions/sypi-kimi-oauth/**",
-        "site/docs/reference/extensions.md",
-        "site/docs/reference/profile-config.md"
-      ]
+      "surfaces": ["extensions/sypi-kimi-oauth/**"]
     },
     {
       "name": "google-first-party-identity",
       "category": "wire-literal",
       "reason": "the same first-party requirement at a third provider - the host provider id is both the key the credential is stored under and the argument the user types to log in, and the client id, user agent and Client-Metadata block are the wire contract Google refuses the request without (L14)",
       "match": ["gemini-cli"],
-      "surfaces": ["extensions/sypi-google-oauth/**", "site/docs/reference/extensions.md"]
+      "surfaces": ["extensions/sypi-google-oauth/**"]
     },
     {
       "name": "openai-model-family",

@@ -231,9 +231,10 @@ describe("naming scan", () => {
     ]);
   });
 
-  it("keeps live carve-outs tight enough for the shipped scan", () => {
+  it("keeps every shipped carve-out live", () => {
     const registry = loadRegistry(ROOT);
     const { used } = scanTree(ROOT, registry);
+    expect(deadPermits(registry, used)).toEqual([]);
     expect(advisoryDebtFailures(registry, deadPermits(registry, used))).toEqual([]);
   });
 
