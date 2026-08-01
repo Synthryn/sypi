@@ -7,7 +7,14 @@
  * `idPrefix`, every existing prefix is still listed and looked up.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import { DEFAULT_CONFIG, findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
@@ -34,6 +41,16 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** A task leaf is safe only when it is an unlinked regular file. */
+function isUnlinkedTaskFile(dir: string, name: string): boolean {
+  try {
+    const stat = lstatSync(join(dir, name));
+    return stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when `dir` holds at least one file that both looks like a task
  * (`<prefix>-<n>.md`) AND parses as one. The parse check stops a docs repo
@@ -44,6 +61,7 @@ function hasTaskFiles(dir: string): boolean {
     if (!existsSync(dir)) return false;
     for (const name of readdirSync(dir)) {
       if (!TASK_FILE.test(name)) continue;
+      if (!isUnlinkedTaskFile(dir, name)) continue;
       try {
         const doc = parseTask(readFileSync(join(dir, name), "utf8"));
         if (doc.meta.id !== "" && doc.meta.status !== "") return true;
@@ -134,7 +152,12 @@ function findTaskFilename(store: TaskStore, id: string): string | undefined {
   const key = requestKey(store, id);
   if (key === undefined || !existsSync(store.tasksDir)) return undefined;
   for (const name of readdirSync(store.tasksDir)) {
-    if (TASK_FILE.test(name) && idKey(name.slice(0, -3)) === key) return name;
+    if (
+      TASK_FILE.test(name) &&
+      isUnlinkedTaskFile(store.tasksDir, name) &&
+      idKey(name.slice(0, -3)) === key
+    )
+      return name;
   }
   return undefined;
 }
@@ -172,6 +195,10 @@ export function listTasksWithDiagnostics(store: TaskStore): TaskListing {
   const skipped: SkippedTask[] = [];
   for (const name of readdirSync(store.tasksDir).toSorted()) {
     if (!TASK_FILE.test(name)) continue;
+    if (!isUnlinkedTaskFile(store.tasksDir, name)) {
+      skipped.push({ file: name, error: "task file must be an unlinked regular file" });
+      continue;
+    }
     try {
       docs.push(parseTask(readFileSync(join(store.tasksDir, name), "utf8")));
     } catch (error) {
@@ -200,7 +227,12 @@ export function writeTask(store: TaskStore, doc: TaskDoc): void {
     throw new Error(`invalid task id "${doc.meta.id}" — must be PREFIX-NUMBER (e.g. T-001)`);
   }
   mkdirSync(store.tasksDir, { recursive: true });
-  writeFileSync(join(store.tasksDir, `${doc.meta.id}.md`), serializeTask(doc));
+  const name = `${doc.meta.id}.md`;
+  const path = join(store.tasksDir, name);
+  if (existsSync(path) && !isUnlinkedTaskFile(store.tasksDir, name)) {
+    throw new Error(`task ${doc.meta.id} is not an unlinked regular file`);
+  }
+  writeFileSync(path, serializeTask(doc));
 }
 
 /** Next free id for the config prefix: max existing number + 1, zero-padded. */

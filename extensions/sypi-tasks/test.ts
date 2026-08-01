@@ -45,6 +45,7 @@ import {
   updateTask,
   utcToday,
   visibleTasks,
+  writeTask,
 } from "./store.ts";
 import { parseYamlBlock } from "./yaml.ts";
 import extension, {
@@ -227,10 +228,17 @@ describe("yaml subset", () => {
 describe("task board SDK boundary", () => {
   it("uses public theme and TUI helpers rather than core representations", () => {
     const source = readFileSync(new URL("./board.ts", import.meta.url), "utf8");
-    expect(source).toContain('from "@synthryn/sypi-coding-agent"');
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
     expect(source).toContain('from "@synthryn/sypi-tui"');
+    expect(source).not.toContain('from "@synthryn/sypi-coding-agent"');
     expect(source).not.toContain('from "../../core/markdown.ts"');
     expect(source).not.toContain('from "../../core/width.ts"');
+  });
+
+  it("takes task command theme helpers from the public extension SDK", () => {
+    const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+    expect(source).not.toContain('from "@synthryn/sypi-coding-agent"');
   });
 });
 
@@ -335,6 +343,24 @@ describe("store detection", () => {
     expect(store.mode).toBe("interop");
     expect(store.tasksDir).toBe(join(root, "tasks"));
     expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001"]);
+  });
+
+  it("does not adopt a bare task root from a linked task file", () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-bare-linked-task-"));
+    const h = createHarness({ cwd: root });
+    const outside = mkdtempSync(join(tmpdir(), "sypi-bare-task-outside-"));
+    const tasks = join(root, "tasks");
+    const target = join(outside, "T-001.md");
+    mkdirSync(tasks);
+    writeFileSync(target, taskMd({ id: "T-001", title: "outside task" }));
+    symlinkSync(target, join(tasks, "T-001.md"));
+
+    try {
+      expect(openStore(h.cwd).mode).toBe("native");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("falls back to the SDK-owned native store when no in-repo source exists", () => {
@@ -493,6 +519,29 @@ updated_at: ${today}
     expect(skipped[0]?.error).toMatch(/frontmatter/);
     // The convenience wrapper hides the corrupt file too, and never throws.
     expect(listTasks(store).map((doc) => doc.meta.id)).toEqual(["T-001", "T-002"]);
+  });
+
+  it("does not read or overwrite a linked task file", () => {
+    const store = openStore(makeProject());
+    const outside = mkdtempSync(join(tmpdir(), "sypi-linked-task-outside-"));
+    const target = join(outside, "sentinel.md");
+    const linked = join(store.tasksDir, "T-001.md");
+    const doc = parseTask(taskMd({ id: "T-001", title: "safe task" }));
+    writeFileSync(target, "outside stays unchanged");
+    symlinkSync(target, linked);
+
+    try {
+      const { docs, skipped } = listTasksWithDiagnostics(store);
+      expect(docs).toEqual([]);
+      expect(skipped).toEqual([
+        { file: "T-001.md", error: "task file must be an unlinked regular file" },
+      ]);
+      expect(() => readTask(store, "T-001")).toThrow(/not found/);
+      expect(() => writeTask(store, doc)).toThrow(/not an unlinked regular file/);
+      expect(readFileSync(target, "utf8")).toBe("outside stays unchanged");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("commit stages tasksDir and commits; no-op when clean; native store is a no-op", () => {
