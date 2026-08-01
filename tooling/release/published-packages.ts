@@ -13,6 +13,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/coding-agent", name: "@synthryn/sypi-coding-agent" },
   { path: "packages/extensions/sypi-ast-edit", name: "@synthryn/sypi-ast-edit" },
   { path: "packages/extensions/sypi-notify", name: "@synthryn/sypi-notify" },
+  { path: "packages/extensions/sypi-telemetry", name: "@synthryn/sypi-telemetry" },
   { path: "packages/server", name: "@synthryn/sypi-server" },
   { path: "packages/theme-pack-ember", name: "@synthryn/sypi-theme-pack-ember" },
 ];

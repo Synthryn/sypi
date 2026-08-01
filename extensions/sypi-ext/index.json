@@ -114,11 +114,19 @@
     },
     {
       "name": "telemetry",
-      "extension": "sypi-telemetry",
+      "extension": "@synthryn/sypi-telemetry",
       "summary": "durable local metrics about sessions, tools and spend",
       "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-telemetry" },
-      "requirements": []
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-telemetry@0.2.0",
+        "integrity": "sha512-Tk64Je60tLc85cCN9Ldp4jJm7dj+S/r9SUfdJh6QSLOgDMaunGrmX1Jr7jwjlSTntst68HKfFw2Rn7sL5CM+Eg=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "Node.js >=22.5.0 for SQLite recording" }
+      ],
+      "official": true
     },
     {
       "name": "tracker",

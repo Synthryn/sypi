@@ -1,0 +1,29 @@
+{
+  "name": "@synthryn/sypi-telemetry",
+  "version": "0.2.0",
+  "description": "Optional durable local run metrics for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "*.d.ts",
+    "index.js",
+    "sqlite.js",
+    "store.js",
+    "summary-card.js"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.2.0"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.1 <0.2",
+    "extensions": [
+      "index.js"
+    ]
+  }
+}

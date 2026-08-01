@@ -84,6 +84,8 @@ function writeLocalExtension(root: string, name: string): string {
   return dir;
 }
 
+const OFFICIAL_NAMES = ["ember", "notify", "ast-edit", "telemetry"];
+
 describe("sypi-ext index", () => {
   beforeEach(() => {
     resetStateCache();
@@ -92,7 +94,7 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(2);
+    expect(index.extensions).toHaveLength(4);
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
@@ -124,6 +126,22 @@ describe("sypi-ext index", () => {
       ],
       official: true,
     });
+    expect(index.extensions.find((entry) => entry.name === "telemetry")).toMatchObject({
+      name: "telemetry",
+      extension: "@synthryn/sypi-telemetry",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-telemetry@0.2.0",
+        integrity:
+          "sha512-Tk64Je60tLc85cCN9Ldp4jJm7dj+S/r9SUfdJh6QSLOgDMaunGrmX1Jr7jwjlSTntst68HKfFw2Rn7sL5CM+Eg==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "system-tool", name: "Node.js >=22.5.0 for SQLite recording" },
+      ],
+      official: true,
+    });
   });
 
   it("never resolves a stale bundled entry against this checkout", () => {
@@ -148,6 +166,8 @@ describe("sypi-ext index", () => {
       extensions: [
         { name: "ember", official: true },
         { name: "notify", official: true },
+        { name: "ast-edit", official: true },
+        { name: "telemetry", official: true },
       ],
     });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
@@ -220,7 +240,7 @@ describe("sypi-ext index", () => {
     const h = createHarness();
     mkdirSync(join(sypiHome(), "ext"), { recursive: true });
     writeFileSync(join(sypiHome(), "ext", "index.json"), "{ not json");
-    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember", "notify"]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(OFFICIAL_NAMES);
   });
 
   it("rejects a legacy index entry without explicit requirements", () => {
@@ -241,7 +261,7 @@ describe("sypi-ext index", () => {
         ],
       }),
     );
-    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(["ember", "notify"]);
+    expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(OFFICIAL_NAMES);
   });
 
   it("rejects official records without immutable source, integrity, bounded api, or npm requirement", () => {
@@ -273,10 +293,9 @@ describe("sypi-ext index", () => {
         join(indexDir, "index.json"),
         JSON.stringify({ version: 1, extensions: [entry] }),
       );
-      expect(readIndex(h.cwd).extensions.map((candidate) => candidate.name)).toEqual([
-        "ember",
-        "notify",
-      ]);
+      expect(readIndex(h.cwd).extensions.map((candidate) => candidate.name)).toEqual(
+        OFFICIAL_NAMES,
+      );
     }
   });
 

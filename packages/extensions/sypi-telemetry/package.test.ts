@@ -1,0 +1,79 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+
+const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const caches: string[] = [];
+
+afterEach(() => {
+  for (const cache of caches.splice(0)) rmSync(cache, { recursive: true, force: true });
+});
+
+function packed(): {
+  readonly integrity: string;
+  readonly files: readonly { readonly path: string }[];
+} {
+  const cache = mkdtempSync(join(tmpdir(), "sypi-telemetry-npm-"));
+  caches.push(cache);
+  const stdout = execFileSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
+    {
+      cwd: PACKAGE_DIR,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_cache: cache },
+    },
+  );
+  const entries: unknown = JSON.parse(stdout);
+  if (!Array.isArray(entries) || entries.length !== 1)
+    throw new Error("telemetry package did not pack once");
+  return entries[0] as {
+    readonly integrity: string;
+    readonly files: readonly { readonly path: string }[];
+  };
+}
+
+describe("sypi-telemetry package", () => {
+  it("ships only package files and matches immutable consent catalog record", () => {
+    const archive = packed();
+    const parsed: unknown = JSON.parse(
+      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+    );
+    const entries = (parsed as { extensions: readonly unknown[] }).extensions;
+    const record = entries.find(
+      (
+        entry,
+      ): entry is {
+        readonly extension: string;
+        readonly source: unknown;
+        readonly requirements: unknown;
+      } =>
+        typeof entry === "object" &&
+        entry !== null &&
+        (entry as { extension?: unknown }).extension === "@synthryn/sypi-telemetry",
+    );
+    expect(record).toBeDefined();
+    expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "README.md",
+      "index.d.ts",
+      "index.js",
+      "package.json",
+      "sqlite.js",
+      "store.js",
+      "summary-card.js",
+    ]);
+    expect(record?.source).toEqual({
+      kind: "remote",
+      spec: "npm:@synthryn/sypi-telemetry@0.2.0",
+      integrity: archive.integrity,
+    });
+    expect(record?.requirements).toEqual([
+      { kind: "system-tool", name: "npm" },
+      { kind: "system-tool", name: "Node.js >=22.5.0 for SQLite recording" },
+    ]);
+  });
+});
