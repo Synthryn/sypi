@@ -21,9 +21,11 @@ import {
 	productStateDir,
 	projectStateDir,
 	projectStateKey,
+	readAtomicStateObject,
 	satisfiesExtensionApi,
 	sessionStyleBlocks,
 	TERSE_OUTPUT_RULE,
+	updateAtomicStateObject,
 	type CheapQueryHost,
 	type ContextUsageLike,
 	type ExtensionAPI,
@@ -328,6 +330,18 @@ describe("extension api sdk", () => {
 
 		expect(statSync(stateRoot).mode & 0o777).toBe(0o700);
 		expect(readFileSync(sentinel, "utf8")).toBe("untouched");
+	});
+
+	it("writes public SDK state atomically with private permissions", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-extension-atomic-state-"));
+		roots.push(root);
+		process.env["SYPI_CODING_AGENT_DIR"] = root;
+		const path = join(productStateDir(), "sdk-state.json");
+
+		expect(updateAtomicStateObject(path, () => ({ revision: 1 }))).toEqual({ revision: 1 });
+		expect(readAtomicStateObject(path)).toEqual({ revision: 1 });
+		expect(statSync(path).mode & 0o777).toBe(0o600);
+		expect(readdirSync(root)).toEqual(["sdk-state.json"]);
 	});
 
 	it("trims the product state override before creating extension state", () => {
