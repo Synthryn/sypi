@@ -1,4 +1,5 @@
 import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from "./core/tools/hashline.ts";
+export { getBundledRosterDir, inspectAgentRoster, type RosterInspection, type RosterInspectionOptions } from "./core/roster-inspection.ts";
 export { getSelectListTheme, type ThemeColor } from "./modes/interactive/theme/theme.ts";
 
 /** Runtime version and stable types for independently installed extensions. */

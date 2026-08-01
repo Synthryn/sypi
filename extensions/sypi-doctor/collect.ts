@@ -8,14 +8,10 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getAgentDir } from "@synthryn/sypi-coding-agent";
+import { inspectAgentRoster } from "@synthryn/sypi-coding-agent/extension-api";
 import { activeProfile, profileDiagnostics, type Profile } from "../../core/profile.ts";
-import { sypiHome, projectSlug, statePath } from "../../core/paths.ts";
-import {
-  BUILTIN_TOOL_NAMES,
-  lintAgentDef,
-  loadAgentDefsFromDirs,
-  repoAgentsDir,
-} from "../../core/subagents/index.ts";
+import { projectSlug, statePath } from "../../core/paths.ts";
 import { discoverGate } from "../../core/gate.ts";
 import { VERSION } from "@synthryn/sypi-coding-agent";
 import {
@@ -46,7 +42,9 @@ function isExecutable(path: string): boolean {
 const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 
 function profileFile(name: string): string | undefined {
-  return PROFILE_NAME_PATTERN.test(name) ? join(sypiHome(), "profiles", `${name}.json`) : undefined;
+  return PROFILE_NAME_PATTERN.test(name)
+    ? join(getAgentDir(), "profiles", `${name}.json`)
+    : undefined;
 }
 
 /** Read profile bytes without `stateDir()`, which creates absent directories. */
@@ -62,7 +60,7 @@ function readProfileReadOnly(name: string): Profile | undefined {
 
 function listProfilesReadOnly(): string[] {
   try {
-    return readdirSync(join(sypiHome(), "profiles"))
+    return readdirSync(join(getAgentDir(), "profiles"))
       .filter((name) => name.endsWith(".json"))
       .map((name) => name.slice(0, -".json".length))
       .filter((name) => PROFILE_NAME_PATTERN.test(name))
@@ -74,7 +72,7 @@ function listProfilesReadOnly(): string[] {
 
 function listRulesetsReadOnly(): string[] {
   try {
-    return readdirSync(join(sypiHome(), "permissions"))
+    return readdirSync(join(getAgentDir(), "permissions"))
       .filter((name) => name.endsWith(".jsonl"))
       .map((name) => name.slice(0, -".jsonl".length))
       .filter((name) => PROFILE_NAME_PATTERN.test(name))
@@ -153,7 +151,7 @@ const SCRATCH_NODE_CAP = 100_000;
  * session subdirectories. Bounded by {@link SCRATCH_NODE_CAP} (size becomes a
  * floor past that); symlinks are never followed, so the walk can't escape the root.
  */
-export function measureScratch(root: string = join(sypiHome(), "scratch")): ScratchUsage {
+export function measureScratch(root: string = join(getAgentDir(), "scratch")): ScratchUsage {
   let bytes = 0;
   let visited = 0;
   let truncated = false;
@@ -236,7 +234,7 @@ export function readProfileRaw(name: string): Record<string, unknown> | undefine
  */
 export function listThemes(): readonly string[] | undefined {
   try {
-    return readdirSync(join(sypiHome(), "themes"))
+    return readdirSync(join(getAgentDir(), "themes"))
       .filter((f) => f.endsWith(".json"))
       .map((f) => f.slice(0, -".json".length));
   } catch {
@@ -274,7 +272,7 @@ const EMPTY_CODEGRAPH_SNAPSHOT: CodegraphSnapshot = {
  * shared `core/paths` convention). Any read/shape failure yields "not present".
  */
 export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
-  const path = join(sypiHome(), "codegraph", `${projectSlug(cwd)}.json`);
+  const path = join(getAgentDir(), "codegraph", `${projectSlug(cwd)}.json`);
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -328,19 +326,12 @@ export function inspectRoster(
   profileNames: readonly string[],
   toolNames: readonly string[] | undefined,
 ): RosterSnapshot {
-  const defs = loadAgentDefsFromDirs([
-    repoAgentsDir(),
-    join(sypiHome(), "subagents", "roster"),
-  ]).defs;
-  const knownTools =
-    toolNames === undefined ? undefined : new Set<string>([...BUILTIN_TOOL_NAMES, ...toolNames]);
-  const knownProfiles = new Set<string>([...profileNames, activeProfileName]);
-  const issues = [...defs.entries()]
-    .flatMap(([name, def]) =>
-      lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, activeProfileName),
-    )
-    .toSorted();
-  return { agents: defs.size, issues, toolNames };
+  const roster = inspectAgentRoster({
+    activeProfile: activeProfileName,
+    profileNames,
+    ...(toolNames === undefined ? {} : { toolNames }),
+  });
+  return { ...roster, toolNames };
 }
 
 /** Gather the live seams for the current working directory. Read-only. */

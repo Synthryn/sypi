@@ -8,12 +8,12 @@
  * reported as a diagnostic, never crashing the load.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { parseFrontmatter } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import { getBundledRosterDir } from "@synthryn/sypi-coding-agent/extension-api";
 import { agentDir, projectOverrideDir, stateDir } from "../paths.ts";
 import { DEFAULT_PROFILE } from "../profile.ts";
 
@@ -286,7 +286,7 @@ export function rewriteToolsFrontmatter(
 /** Built-in `agents/` dir (the roster roles, source of truth). Resolved
  *  relative to this file, so it never collides with Pi's user agents dir. */
 export function repoAgentsDir(): string {
-  return join(dirname(fileURLToPath(import.meta.url)), "agents");
+  return getBundledRosterDir();
 }
 
 /** Retired user-agent location, kept

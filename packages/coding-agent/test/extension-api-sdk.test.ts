@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import {
 	EXTENSION_API_VERSION,
 	extensionStateDir,
 	getSelectListTheme,
+	inspectAgentRoster,
 	isValidExtensionApiRange,
 	parseSypiPackageManifest,
 	projectStateDir,
@@ -109,6 +110,31 @@ describe("extension api sdk", () => {
 		if (originalStateDir === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
 		else process.env["SYPI_CODING_AGENT_DIR"] = originalStateDir;
 		for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	});
+
+	it("exposes read-only roster inspection without extension deep imports", () => {
+		const root = mkdtempSync(join(tmpdir(), "sypi-roster-inspection-"));
+		roots.push(root);
+		const bundled = join(root, "bundled");
+		const roster = join(root, "subagents", "roster");
+		mkdirSync(bundled, { recursive: true });
+		mkdirSync(roster, { recursive: true });
+		writeFileSync(join(bundled, "base.md"), "---\nname: base\ntools: read\n---\nbase");
+		writeFileSync(join(roster, "review.md"), "---\nname: review\ntools: typo\n---\nreview");
+
+		const result = inspectAgentRoster({
+			activeProfile: "personal",
+			profileNames: ["personal"],
+			toolNames: ["bash"],
+			agentDir: root,
+			bundledRosterDir: bundled,
+		});
+
+		expect(result).toEqual({
+			agents: 2,
+			issues: ['roster: review.md — unknown tool "typo"'],
+		});
+		expect(readdirSync(roster)).toEqual(["review.md"]);
 	});
 
 	it("exposes the owned manifest parser and discriminated extension metadata", () => {

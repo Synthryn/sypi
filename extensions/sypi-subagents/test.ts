@@ -1618,12 +1618,12 @@ describe("subagents override chain (rewired to rosterDir())", () => {
 });
 
 describe("subagents built-in agents dir", () => {
-  it("resolves the built-in roster beside its own module, never the user agents dir", () => {
+  it("resolves the built-in roster from the coding-agent package, never the user agents dir", () => {
     createHarness(); // temp PI_CODING_AGENT_DIR so userAgentsDir/rosterDir are deterministic
-    // The 14 built-in roles ship bundled beside the module that loads them, so
+    // The 14 built-in roles ship in the coding-agent package, so
     // the source of truth travels with the package whether run from the repo or
-    // installed. It must never resolve to Pi's user override dir.
-    expect(repoAgentsDir().endsWith(join("subagents", "agents"))).toBe(true);
+    // installed. It must never resolve to a user override dir.
+    expect(repoAgentsDir()).toContain(join("core", "agents"));
     expect(existsSync(join(repoAgentsDir(), "reviewer.md"))).toBe(true);
     expect(repoAgentsDir()).not.toBe(userAgentsDir());
     expect(repoAgentsDir()).not.toBe(rosterDir());
