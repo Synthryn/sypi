@@ -12,6 +12,7 @@ import {
   selectNative,
   type NativeProbe,
 } from "../core/natives.ts";
+import { nativeSelectionStatuses } from "../packages/coding-agent/src/core/native-selection-status.ts";
 
 function result(status: NativeProbe["status"]): NativeProbe {
   return { id: "sqlite", status, exercised: "the injected adapter" };
@@ -114,6 +115,27 @@ describe("core/natives selection", () => {
         status: "degraded",
         layer: "pure-js",
         detail: "vec0 is absent",
+      },
+    ]);
+    expect(calls).toBe(1);
+  });
+
+  it("shares a settled fallback with package diagnostics without another probe", async () => {
+    let calls = 0;
+    await selectNative("sqlite-vec", async () => {
+      calls += 1;
+      return {
+        id: "sqlite-vec",
+        status: "degraded",
+        exercised: "the injected adapter",
+      };
+    });
+
+    expect(nativeSelectionStatuses()).toEqual([
+      {
+        id: "sqlite-vec",
+        status: "degraded",
+        layer: "pure-js",
       },
     ]);
     expect(calls).toBe(1);

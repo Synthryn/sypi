@@ -15,9 +15,9 @@
  */
 import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
+import { setNativeSelectionStatusProvider } from "../packages/coding-agent/src/core/native-selection-status.ts";
 import { keyringStore, CredentialStoreUnavailableError } from "./credentials.ts";
 import { openSqlite, sqliteVecLibrary } from "./sqlite.ts";
-
 /** How a dependency reaches the machine. */
 export type NativeKind = "addon" | "loadable-library" | "runtime-builtin" | "pure-js";
 
@@ -658,9 +658,9 @@ export function nativeSelectionReports(): readonly NativeSelectionReport[] {
   }
   return reports;
 }
-
 /** Forget remembered selections, so tests can re-probe under changed conditions. */
 export function resetNativeSelections(): void {
   selections.clear();
   observedSelections.clear();
 }
+setNativeSelectionStatusProvider(nativeSelectionReports);

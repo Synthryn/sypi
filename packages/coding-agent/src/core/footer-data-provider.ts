@@ -2,6 +2,10 @@ import { type ExecFileException, execFile, spawnSync } from "child_process";
 import { existsSync, type FSWatcher, readFileSync, type Stats, statSync, unwatchFile, watchFile } from "fs";
 import { dirname, join, resolve } from "path";
 import { closeWatcher, FS_WATCH_RETRY_DELAY_MS, watchWithErrorHandler } from "../utils/fs-watch.ts";
+import type {
+	NativeSelectionStatus,
+	NativeSelectionStatusProvider,
+} from "./native-selection-status.ts";
 
 type GitPaths = {
 	repoDir: string;
@@ -9,13 +13,10 @@ type GitPaths = {
 	headPath: string;
 };
 
-/** The settled native selection data a host may surface in the footer. */
-export interface NativeSelectionStatus {
-	readonly id: string;
-	readonly layer: string;
-}
-
-export type NativeSelectionStatusProvider = () => readonly NativeSelectionStatus[];
+export type {
+	NativeSelectionStatus,
+	NativeSelectionStatusProvider,
+} from "./native-selection-status.ts";
 
 function nativeSelectionStatusText(reports: readonly NativeSelectionStatus[]): string | undefined {
 	const fallbacks = reports

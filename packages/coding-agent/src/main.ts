@@ -46,6 +46,7 @@ import {
 import { formatNoModelsAvailableMessage } from "./core/auth-guidance.ts";
 import { formatCommandHelp, resolveCommandInvocation } from "./core/command-manifest.ts";
 import type { NativeSelectionStatusProvider } from "./core/footer-data-provider.ts";
+import { nativeSelectionStatuses } from "./core/native-selection-status.ts";
 import { exportFromFile } from "./core/export-html/index.ts";
 import type { InlineExtension } from "./core/extensions/types.ts";
 import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dispatcher.ts";
@@ -1057,7 +1058,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	} else if (appMode === "interactive") {
 		const interactiveMode = new InteractiveMode(runtime, {
 			migratedProviders,
-			getNativeSelectionStatuses: options?.getNativeSelectionStatuses,
+			getNativeSelectionStatuses: options?.getNativeSelectionStatuses ?? nativeSelectionStatuses,
 			modelFallbackMessage,
 			autoTrustOnReloadCwd,
 			initialMessage,
