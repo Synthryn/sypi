@@ -8,9 +8,11 @@
  * selected via the active profile's `web` section.
  */
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { resolveProfile } from "../../core/profile.ts";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import {
+  genericToolCard,
+  toolCardRenderers,
+  type ExtensionAPI,
+} from "@synthryn/sypi-coding-agent";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
@@ -84,17 +86,15 @@ export interface WebConfig {
  * so silently falling through to a public endpoint they declined would be the
  * wrong reading of that setting.
  */
-export function webConfig(cwd: string, projectTrusted = false): WebConfig {
+/** Decode the host-resolved `web` settings block without exposing raw profiles. */
+export function webConfig(settings: unknown): WebConfig {
   const config: WebConfig = {
     fetchBackend: "plain",
     searchChain: DEFAULT_SEARCH_CHAIN,
     cookieReuse: false,
   };
-  const profile: unknown = resolveProfile(cwd, projectTrusted);
-  if (typeof profile !== "object" || profile === null) return config;
-  const section = (profile as Record<string, unknown>)["web"];
-  if (typeof section !== "object" || section === null) return config;
-  const web = section as Record<string, unknown>;
+  if (typeof settings !== "object" || settings === null) return config;
+  const web = settings as Record<string, unknown>;
   if (web["fetchBackend"] === "crawl4ai") config.fetchBackend = "crawl4ai";
   const chain = web["searchChain"];
   const pinned = asSearchBackendName(web["searchBackend"]);
@@ -111,6 +111,12 @@ export function webConfig(cwd: string, projectTrusted = false): WebConfig {
   }
   if (web["cookieReuse"] === true) config.cookieReuse = true;
   return config;
+}
+
+function strArg(args: unknown, key: string): string | undefined {
+  if (typeof args !== "object" || args === null) return undefined;
+  const value = (args as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 export interface FetchBackend {
@@ -484,7 +490,7 @@ export function registerWeb(
           },
         );
       };
-      const config = webConfig(ctx.cwd, ctx.isProjectTrusted());
+      const config = webConfig(ctx.readScopedSettings("web"));
       try {
         if (params.op === "fetch") {
           if (params.url === undefined || params.url.trim() === "") {

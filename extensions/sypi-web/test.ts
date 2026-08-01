@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHarness } from "../../test/harness.ts";
-import { writeProfile, type Profile } from "../../core/profile.ts";
 import {
   Crawl4aiManager,
   CRAWL4AI_REQUIREMENTS,
@@ -783,9 +782,8 @@ describe("sypi-web provider-native search", () => {
 // ---------------------------------------------------------------------------
 
 describe("sypi-web config", () => {
-  it("defaults to plain fetch + the keyless search chain with no profile", () => {
-    const h = createHarness();
-    expect(webConfig(h.cwd)).toEqual({
+  it("defaults to plain fetch + the keyless search chain without settings", () => {
+    expect(webConfig(undefined)).toEqual({
       fetchBackend: "plain",
       searchChain: DEFAULT_SEARCH_CHAIN,
       cookieReuse: false,
@@ -825,50 +823,31 @@ describe("sypi-web config", () => {
     expect(crawler.running).toBe(false);
   });
 
-  it("reads backend selection (never keys) from the active profile", () => {
-    const h = createHarness();
-    const profile = {
-      name: "personal",
-      web: { searchBackend: "searxng", searxngUrl: "http://127.0.0.1:8888", cookieReuse: true },
-    };
-    writeProfile(profile as Profile);
-    const config = webConfig(h.cwd);
+  it("reads backend selection (never keys) from host-resolved settings", () => {
+    const config = webConfig({
+      searchBackend: "searxng",
+      searxngUrl: "http://127.0.0.1:8888",
+      cookieReuse: true,
+    });
     expect(config.searxngUrl).toBe("http://127.0.0.1:8888");
     expect(config.cookieReuse).toBe(true);
     expect(config.fetchBackend).toBe("plain");
   });
 
-  it("honors a project web override only after project trust", () => {
-    const h = createHarness();
-    writeProfile({ name: "personal", web: { searchBackend: "ddg" } } as Profile);
-    const dir = join(h.cwd, ".sypi");
-    mkdirSync(dir);
-    writeFileSync(join(dir, "profile.json"), JSON.stringify({ web: { searchBackend: "mojeek" } }));
-
-    expect(webConfig(h.cwd, false).searchChain).toEqual(["ddg"]);
-    expect(webConfig(h.cwd, true).searchChain).toEqual(["mojeek"]);
-  });
-
   it("pins the chain to one backend when the profile names one", () => {
-    const h = createHarness();
-    writeProfile({ name: "personal", web: { searchBackend: "searxng" } } as Profile);
     // A chosen engine is not silently topped up with public endpoints the user declined.
-    expect(webConfig(h.cwd).searchChain).toEqual(["searxng"]);
+    expect(webConfig({ searchBackend: "searxng" }).searchChain).toEqual(["searxng"]);
   });
 
   it("takes an explicit chain in order and drops unknown names", () => {
-    const h = createHarness();
-    writeProfile({
-      name: "personal",
-      web: { searchChain: ["mojeek", "nonsense", "ddg"] },
-    } as unknown as Profile);
-    expect(webConfig(h.cwd).searchChain).toEqual(["mojeek", "ddg"]);
+    expect(webConfig({ searchChain: ["mojeek", "nonsense", "ddg"] }).searchChain).toEqual([
+      "mojeek",
+      "ddg",
+    ]);
   });
 
   it("falls back to the default chain when every configured name is unknown", () => {
-    const h = createHarness();
-    writeProfile({ name: "personal", web: { searchChain: ["nope"] } } as unknown as Profile);
-    expect(webConfig(h.cwd).searchChain).toEqual(DEFAULT_SEARCH_CHAIN);
+    expect(webConfig({ searchChain: ["nope"] }).searchChain).toEqual(DEFAULT_SEARCH_CHAIN);
   });
 });
 
@@ -923,10 +902,10 @@ describe("sypi-web tool", () => {
 
   it("routes search to SearXNG when the profile selects it", async () => {
     const h = createHarness();
-    writeProfile({
-      name: "personal",
-      web: { searchBackend: "searxng", searxngUrl: "http://127.0.0.1:8888" },
-    } as Profile);
+    h.scopedSettings.set("web", {
+      searchBackend: "searxng",
+      searxngUrl: "http://127.0.0.1:8888",
+    });
     const { io } = fakeIO({
       "http://127.0.0.1:8888/search?q=x&format=json": {
         body: JSON.stringify({ results: [{ url: "https://a.example/", title: "A" }] }),
@@ -940,7 +919,7 @@ describe("sypi-web tool", () => {
 
   it("fails clearly when searxng is selected without a URL", async () => {
     const h = createHarness();
-    writeProfile({ name: "personal", web: { searchBackend: "searxng" } } as Profile);
+    h.scopedSettings.set("web", { searchBackend: "searxng" });
     registerWeb(h.pi, fakeIO({}).io);
     const result = await h.callTool("web", { op: "search", query: "x" });
     expect(result.isError).toBe(true);
@@ -1069,8 +1048,8 @@ const CRAWL_OK = {
   error: "",
 };
 
-function crawlProfile(web: Record<string, unknown>): void {
-  writeProfile({ name: "personal", web } as Profile);
+function crawlProfile(h: ReturnType<typeof createHarness>, web: Record<string, unknown>): void {
+  h.scopedSettings.set("web", web);
 }
 
 describe("sypi-web crawl4ai", () => {
@@ -1189,7 +1168,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("spawns lazily on a Crawl4AI-tier call only, then reuses the process", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
     const { io } = fakeIO({
@@ -1220,7 +1199,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("runs a Crawl4AI-driven SERP when the profile selects it", async () => {
     const h = createHarness();
-    crawlProfile({ searchBackend: "crawl4ai" });
+    crawlProfile(h, { searchBackend: "crawl4ai" });
     const { spawner, procs } = fakeCrawler(() => ({ ...CRAWL_OK, markdown: "", html: DDG_HTML }));
     const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
     registerWeb(h.pi, fakeIO({}).io, crawler);
@@ -1245,7 +1224,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("reaps the crawler on session_shutdown", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
     registerWeb(h.pi, fakeIO({}).io, crawler);
@@ -1258,7 +1237,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("provisions the installer inline (fake exec) on the first crawl4ai call, then skips", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     let installed = false;
     const execCalls: Array<{ command: string; args: string[] }> = [];
     const exec: ExecLike = (command, args) => {
@@ -1300,7 +1279,7 @@ describe("sypi-web crawl4ai", () => {
   it("requires human approval before downloading Crawl4AI or Chromium", async () => {
     const h = createHarness();
     h.queueConfirm(false);
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     let provisionCalls = 0;
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({
@@ -1364,7 +1343,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("single-flights concurrent provisioning: installs once for simultaneous calls", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai", searchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai", searchBackend: "crawl4ai" });
     let installed = false;
     let provisionCalls = 0;
     let resolveGate: (() => void) | undefined;
@@ -1399,7 +1378,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("surfaces a provisioning failure, names the install dir, and retries next call", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     let installed = false;
     let attempts = 0;
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
@@ -1431,7 +1410,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("applies the SSRF policy before any URL reaches the crawler", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true });
     registerWeb(h.pi, fakeIO({}, { "internal.example": ["10.0.0.5"] }).io, crawler);
@@ -1449,7 +1428,7 @@ describe("sypi-web crawl4ai", () => {
 
   it("surfaces crawler failures as tool errors", async () => {
     const h = createHarness();
-    crawlProfile({ fetchBackend: "crawl4ai" });
+    crawlProfile(h, { fetchBackend: "crawl4ai" });
     const { spawner } = fakeCrawler(() => ({ ...CRAWL_OK, ok: false, error: "net::ERR_FAILED" }));
     const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true });
     registerWeb(h.pi, fakeIO({}).io, crawler);
