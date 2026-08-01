@@ -6,20 +6,22 @@ import type { TUI } from "@synthryn/sypi-tui";
 import type { MotionSpec } from "../../../core/tui/motion.ts";
 import { MotionRuntime, type MotionLease } from "../motion-runtime.ts";
 
+type CountdownTui = Pick<TUI, "requestRender">;
+
 export class CountdownTimer {
 	private visualLease: MotionLease | undefined;
 	private expiryLease: MotionLease | undefined;
 	private remainingSeconds: number;
 	private disposed = false;
 	private readonly deadline: number;
-	private readonly tui: TUI | undefined;
+	private readonly tui: CountdownTui | undefined;
 	private readonly onTick: (seconds: number) => void;
 	private readonly onExpire: () => void;
 	private readonly motion: MotionRuntime;
 
 	constructor(
 		timeoutMs: number,
-		tui: TUI | undefined,
+		tui: CountdownTui | undefined,
 		onTick: (seconds: number) => void,
 		onExpire: () => void,
 		motion: MotionRuntime = new MotionRuntime("full"),
