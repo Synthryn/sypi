@@ -119,10 +119,12 @@ Phases, in order. Nothing before phase 5 touches the tree.
    refusals.
 4. **Resolve** every anchor and every pattern, in memory, across every file. Any
    unresolved or ambiguous anchor aborts the whole call.
-5. **Verify** that no source moved since phase 2, by re-reading and re-hashing.
-6. **Stage** every new content into a sibling `.<name>.sypi-edit-<hex>.tmp`,
+5. **Validate transaction shape**: one snapshot and at most one resolved change
+   per target; malformed internal plans abort before any target is staged.
+6. **Verify** that no source moved since phase 2, by re-reading and re-hashing.
+7. **Stage** every new content into a sibling `.<name>.sypi-edit-<hex>.tmp`,
    fsynced, with the original's permission bits restored explicitly.
-7. **Commit** by `rename` in order, then fsync each touched directory.
+8. **Commit** by `rename` in order, then fsync each touched directory.
 
 ### The guarantee, stated exactly
 
@@ -144,14 +146,15 @@ transaction without saying so would be a lie.
 | `dangling-symlink`, `symlink-loop` | phase 2                                | aborts; remedy names the real file                                             |
 | `not-a-regular-file`               | phase 2, path is a directory or device | aborts                                                                         |
 | `unreadable`                       | phase 2                                | aborts                                                                         |
-| `concurrent-modification`          | phase 5, file changed under the call   | aborts; nothing written; caller re-reads                                       |
-| `stage-failed`                     | phase 6                                | every staging file discarded; **no target touched at all**                     |
-| `commit-failed`                    | phase 7, a rename fails                | earlier renames rolled back from the snapshot; tree as it was; staging cleaned |
-| `rollback-failed`                  | phase 7, and the rollback also fails   | each stranded file named with the path its pre-edit bytes were dumped to       |
+| `concurrent-modification`          | phase 6, file changed under the call   | aborts; nothing written; caller re-reads                                       |
+| `invalid-transaction`              | phase 5, duplicate/missing target plan | aborts before staging; report package bug                                      |
+| `stage-failed`                     | phase 7                                | every staging file discarded; **no target touched at all**                     |
+| `commit-failed`                    | phase 8, a rename fails                | earlier renames rolled back from the snapshot; tree as it was; staging cleaned |
+| `rollback-failed`                  | phase 8, and the rollback also fails   | each stranded file named with the path its pre-edit bytes were dumped to       |
 
 **File three of five fails.** Files one and two are already committed. Their
 pre-edit bytes are in the snapshot, so they are staged and renamed back, in
-reverse order; a file that phase 7 had created is rolled back by removing it.
+reverse order; a file that phase 8 had created is rolled back by removing it.
 Files four and five were never renamed - their staging files are discarded. The
 tree ends as it started and the call reports `commit-failed`. If a rollback
 rename itself fails, that file's original bytes are written into the recovery

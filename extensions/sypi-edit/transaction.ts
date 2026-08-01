@@ -30,6 +30,7 @@ import {
 import { basename, dirname, isAbsolute, join } from "node:path";
 
 export type FailureCode =
+  | "invalid-transaction"
   | "dangling-symlink"
   | "symlink-loop"
   | "not-a-regular-file"
@@ -446,6 +447,40 @@ function warningsFor(snapshots: readonly Snapshot[]): string[] {
   return warnings;
 }
 
+/** Reject a malformed internal plan before staging can touch any target. */
+function validatePlan(snapshots: readonly Snapshot[], changes: readonly Change[]): void {
+  const snapshotPaths = new Set<string>();
+  for (const snap of snapshots) {
+    if (snapshotPaths.has(snap.resolved)) {
+      throw new EditTransactionError(
+        "invalid-transaction",
+        `edit ${snap.requested}: transaction has duplicate snapshots for one file`,
+        "report this - the edit was not prepared correctly",
+      );
+    }
+    snapshotPaths.add(snap.resolved);
+  }
+
+  const changePaths = new Set<string>();
+  for (const change of changes) {
+    if (changePaths.has(change.resolved)) {
+      throw new EditTransactionError(
+        "invalid-transaction",
+        `edit ${change.resolved}: transaction has duplicate changes for one file`,
+        "report this - the edit was not prepared correctly",
+      );
+    }
+    changePaths.add(change.resolved);
+    if (!snapshotPaths.has(change.resolved)) {
+      throw new EditTransactionError(
+        "invalid-transaction",
+        `edit ${change.resolved}: transaction has no snapshot for this path`,
+        "report this - the edit was not prepared correctly",
+      );
+    }
+  }
+}
+
 /**
  * Stage every change, then rename them into place in order. Nothing is written
  * until every staging file exists, so a staging failure costs no disk state at
@@ -457,6 +492,7 @@ export function commit(
   options: CommitOptions,
 ): CommitReport {
   const fs = options.fs ?? nodeTxFs;
+  validatePlan(snapshots, changes);
   const byPath = new Map(snapshots.map((snap) => [snap.resolved, snap]));
   verifyUnchanged(snapshots);
 
@@ -468,13 +504,7 @@ export function commit(
   try {
     for (const change of changes) {
       const snap = byPath.get(change.resolved);
-      if (snap === undefined) {
-        throw new EditTransactionError(
-          "stage-failed",
-          `edit ${change.resolved}: no snapshot for this path`,
-          "report this - the edit was not prepared correctly",
-        );
-      }
+      if (snap === undefined) throw new Error("validated transaction lost its snapshot");
       const stagedFile =
         change.next === undefined ? undefined : stage(snap.resolved, change.next, snap.mode);
       staged.push({ snap, stage: stagedFile, next: change.next });

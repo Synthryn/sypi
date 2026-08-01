@@ -309,6 +309,45 @@ describe("edit transaction", () => {
     expect(readFileSync(path, "utf8")).toBe("somebody else\n");
   });
 
+  it("refuses duplicate transaction targets before staging either change", () => {
+    const path = write("once.ts", "original\n");
+    const snap = snapshot(path, root);
+    const changes: Change[] = [
+      { resolved: snap.resolved, next: "first\n" },
+      { resolved: snap.resolved, next: "second\n" },
+    ];
+
+    expect(() => commit([snap], changes, options())).toThrowError(
+      expect.objectContaining({ code: "invalid-transaction" }),
+    );
+    expect(readFileSync(path, "utf8")).toBe("original\n");
+    expect(readdirSync(root).filter(isStagedLeftover)).toEqual([]);
+  });
+
+  it("refuses duplicate snapshots before staging a change", () => {
+    const path = write("once.ts", "original\n");
+    const snap = snapshot(path, root);
+
+    expect(() =>
+      commit([snap, snap], [{ resolved: snap.resolved, next: "edited\n" }], options()),
+    ).toThrowError(expect.objectContaining({ code: "invalid-transaction" }));
+    expect(readFileSync(path, "utf8")).toBe("original\n");
+    expect(readdirSync(root).filter(isStagedLeftover)).toEqual([]);
+  });
+
+  it("refuses an unsnapshotted target before staging a change", () => {
+    const path = write("once.ts", "original\n");
+    const snap = snapshot(path, root);
+    const other = join(root, "other.ts");
+
+    expect(() => commit([snap], [{ resolved: other, next: "new\n" }], options())).toThrowError(
+      expect.objectContaining({ code: "invalid-transaction" }),
+    );
+    expect(readFileSync(path, "utf8")).toBe("original\n");
+    expect(existsSync(other)).toBe(false);
+    expect(readdirSync(root).filter(isStagedLeftover)).toEqual([]);
+  });
+
   it("rolls every earlier file back when file three of five fails", () => {
     const snaps: Snapshot[] = [];
     for (let i = 1; i <= 5; i += 1) {
