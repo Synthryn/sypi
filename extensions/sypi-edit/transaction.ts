@@ -262,6 +262,26 @@ function discardStage(stagedFile: StagedFile): void {
   cleanEmptyDirectories(dirname(stagedFile.temp), stagedFile.createdDir);
 }
 
+type StageWrite = (fd: number, data: Uint8Array, offset: number, length: number) => number;
+
+/**
+ * `writeSync` is allowed to accept fewer bytes than requested. Keep writing
+ * the UTF-8 buffer until staging has every byte, otherwise a successful rename
+ * could publish truncated text.
+ */
+export function writeStagedBytes(fd: number, text: string, write: StageWrite): void {
+  const data = Buffer.from(text, "utf8");
+  let offset = 0;
+  while (offset < data.length) {
+    const remaining = data.length - offset;
+    const written = write(fd, data, offset, remaining);
+    if (!Number.isSafeInteger(written) || written <= 0 || written > remaining) {
+      throw new Error("staging write did not make progress");
+    }
+    offset += written;
+  }
+}
+
 function stage(target: string, text: string, mode: number | undefined): StagedFile {
   const temp = stagePath(target);
   const parent = dirname(target);
@@ -270,7 +290,9 @@ function stage(target: string, text: string, mode: number | undefined): StagedFi
   let complete = false;
   try {
     fd = openSync(temp, "wx");
-    writeSync(fd, text);
+    writeStagedBytes(fd, text, (descriptor, data, offset, length) =>
+      writeSync(descriptor, data, offset, length),
+    );
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;

@@ -73,6 +73,7 @@ import {
   snapshot,
   type Snapshot,
   type TxFs,
+  writeStagedBytes,
 } from "./transaction.ts";
 
 const check = (edits: unknown): boolean => Value.Check(EDIT_PARAMETERS, { edits });
@@ -215,6 +216,22 @@ describe("edit transaction", () => {
 
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it("keeps writing staged UTF-8 bytes after short writes", () => {
+    const chunks: Buffer[] = [];
+    writeStagedBytes(7, "aéz", (_fd, data, offset, length) => {
+      const written = Math.min(1, length);
+      chunks.push(Buffer.from(data.subarray(offset, offset + written)));
+      return written;
+    });
+    expect(Buffer.concat(chunks).toString("utf8")).toBe("aéz");
+  });
+
+  it("refuses a staging writer that makes no progress", () => {
+    expect(() => writeStagedBytes(7, "x", () => 0)).toThrowError(
+      "staging write did not make progress",
+    );
   });
 
   it("snapshots an absent file without inventing one", () => {
