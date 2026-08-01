@@ -336,6 +336,32 @@ export default function(pi) {
 			delete globalState[projectLoadCountKey];
 		});
 
+		it("should not evaluate project extensions when trust is rejected", async () => {
+			const projectExtDir = join(cwd, ".sypi", "extensions");
+			mkdirSync(projectExtDir, { recursive: true });
+			writeFileSync(
+				join(projectExtDir, "package.json"),
+				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["project.ts"] } }),
+			);
+			const loadCountKey = `__piRejectedProjectLoad_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+			const globalState = globalThis as typeof globalThis & Record<string, number | undefined>;
+			writeFileSync(
+				join(projectExtDir, "project.ts"),
+				`globalThis[${JSON.stringify(loadCountKey)}] = (globalThis[${JSON.stringify(loadCountKey)}] ?? 0) + 1;
+export default function() {}`,
+			);
+
+			const settingsManager = SettingsManager.inMemory();
+			settingsManager.setProjectPackages([projectExtDir]);
+			await settingsManager.flush();
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
+			await loader.reload({ resolveProjectTrust: async () => false });
+
+			expect(loader.getExtensions().extensions).toEqual([]);
+			expect(globalState[loadCountKey]).toBeUndefined();
+			delete globalState[loadCountKey];
+		});
+
 		it("should keep both extensions loaded when command names collide", async () => {
 			const userExtDir = join(agentDir, "extensions");
 			const projectExtDir = join(cwd, ".sypi", "extensions");
