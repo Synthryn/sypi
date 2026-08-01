@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -433,6 +433,40 @@ describe("sypi-atlassian", () => {
       createHarness();
       seedProfile({ readOnly: true });
       expect(resolveAtlassianMode()).toEqual({ enabled: true, readOnly: true });
+    });
+
+    it("applies an atlassian project layer only after project trust", () => {
+      const h = createHarness();
+      seedProfile({ readOnly: false });
+      const projectState = join(h.cwd, ".sypi");
+      mkdirSync(projectState);
+      writeFileSync(
+        join(projectState, "profile.json"),
+        '{"atlassian":{"enabled":false,"readOnly":true}}\n',
+      );
+
+      expect(resolveAtlassianMode(h.cwd, false)).toEqual({ enabled: true, readOnly: false });
+      expect(resolveAtlassianMode(h.cwd, true)).toEqual({ enabled: false, readOnly: true });
+    });
+
+    it("enforces a trusted project disable at tool execution", async () => {
+      const h = createHarness();
+      seedProfile({ readOnly: false });
+      writeAuth(baseAuth());
+      const projectState = join(h.cwd, ".sypi");
+      mkdirSync(projectState);
+      writeFileSync(join(projectState, "profile.json"), '{"atlassian":false}\n');
+      setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
+      h.projectTrusted = true;
+
+      const result = await h.callTool("atlassian", {
+        op: "create_issue",
+        project: "PROJ",
+        summary: "blocked",
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toBe("atlassian is disabled by this profile");
     });
 
     it("honors an explicit enabled + readOnly object", () => {

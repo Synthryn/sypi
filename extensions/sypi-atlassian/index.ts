@@ -20,7 +20,7 @@ import type {
   ExtensionUIContext,
 } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { toolCardRenderers } from "../../core/toolcard.ts";
 import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
@@ -92,8 +92,8 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * keeps its old meaning (truthy = enabled, read-write; `false` disables). The
  * object form `{ enabled?, readOnly? }` adds an opt-in read-only mode.
  */
-export function resolveAtlassianMode(): AtlassianMode {
-  const profile = readProfile(activeProfile());
+export function resolveAtlassianMode(cwd?: string, projectTrusted = false): AtlassianMode {
+  const profile = resolveProfile(cwd, projectTrusted);
   // Profile has no index signature; the flag is an extension-owned extra key.
   const flag =
     profile === undefined
@@ -123,8 +123,8 @@ export function resolveAtlassianMode(): AtlassianMode {
  * The active profile may set `atlassian: false` (or `{ enabled: false }`)
  * to hide the tool even when authed.
  */
-export function profileAllows(): boolean {
-  return resolveAtlassianMode().enabled;
+export function profileAllows(cwd?: string, projectTrusted = false): boolean {
+  return resolveAtlassianMode(cwd, projectTrusted).enabled;
 }
 
 /** Read ops: always exposed. */
@@ -384,9 +384,19 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       // bounded) text never lands raw in the chat body, and the atlassian tool
       // renders in the exact same chrome as every other sypi tool.
       ...toolCardRenderers("atlassian", atlassianSpec),
-      async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
+      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
-          const text = boundResult(await dispatch(http, params, readOnly));
+          const mode = resolveAtlassianMode(ctx.cwd, ctx.isProjectTrusted());
+          if (!mode.enabled) {
+            return {
+              content: [{ type: "text", text: "atlassian is disabled by this profile" }],
+              details: { op: params.op },
+              isError: true,
+            };
+          }
+          const text = boundResult(
+            await dispatch(http, params, mode.readOnly || !tokenAllowsWrite(readAuth())),
+          );
           return { content: [{ type: "text", text }], details: { op: params.op } };
         } catch (error) {
           const message = boundResult(error instanceof Error ? error.message : String(error));
@@ -403,11 +413,11 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   // Effective mode = profile readOnly OR the token lacks write scopes. The
   // scope check is the real boundary (a read-only token cannot write even if
   // the schema exposed the ops); hiding the ops just keeps the model honest.
-  const effectiveReadOnly = (): boolean =>
-    resolveAtlassianMode().readOnly || !tokenAllowsWrite(readAuth());
+  const effectiveReadOnly = (cwd?: string, projectTrusted = false): boolean =>
+    resolveAtlassianMode(cwd, projectTrusted).readOnly || !tokenAllowsWrite(readAuth());
 
-  const registerIfEnabled = (): void => {
-    const mode = resolveAtlassianMode();
+  const registerIfEnabled = (cwd?: string, projectTrusted = false): void => {
+    const mode = resolveAtlassianMode(cwd, projectTrusted);
     if (mode.enabled) registerAtlassianTool(mode.readOnly || !tokenAllowsWrite(readAuth()));
   };
 
@@ -442,10 +452,16 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   // Shared by the fast-path `login` action and the board's auth/step-up rows,
   // so both paths mint tokens and report the schema-mismatch warning the same
   // way.
-  const performLogin = async (write: boolean, ui: NotifyUI, hasUI: boolean): Promise<void> => {
+  const performLogin = async (
+    write: boolean,
+    ui: NotifyUI,
+    hasUI: boolean,
+    cwd?: string,
+    projectTrusted = false,
+  ): Promise<void> => {
     await login(ui, hasUI, http, deps?.waitForCallback, write);
-    registerIfEnabled();
-    if (registered && registeredReadOnly !== effectiveReadOnly()) {
+    registerIfEnabled(cwd, projectTrusted);
+    if (registered && registeredReadOnly !== effectiveReadOnly(cwd, projectTrusted)) {
       ui.notify(
         "Atlassian: the tool schema was registered in " +
           `${registeredReadOnly ? "read-only" : "read-write"} mode — the new scopes ` +
@@ -462,7 +478,13 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   const runAction = async (action: string, flags: Set<string>, ctx: NotifyCtx): Promise<void> => {
     try {
       if (action === "login") {
-        await performLogin(flags.has("--write"), ctx.ui, ctx.hasUI);
+        await performLogin(
+          flags.has("--write"),
+          ctx.ui,
+          ctx.hasUI,
+          ctx.cwd,
+          ctx.isProjectTrusted(),
+        );
       } else if (action === "logout") {
         performLogout(ctx.ui);
       } else if (action === "status") {
@@ -473,7 +495,9 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
           // Report the mode the tool actually enforces: the flag captured at
           // registration. Fall back to a live resolve only when the tool never
           // registered (e.g. profile-disabled), where nothing is exposed anyway.
-          const readOnly = registered ? registeredReadOnly : effectiveReadOnly();
+          const readOnly = registered
+            ? registeredReadOnly
+            : effectiveReadOnly(ctx.cwd, ctx.isProjectTrusted());
           ctx.ui.notify(`Atlassian: ${describeAuthStatus(auth, readOnly)}`, "info");
         }
       } else if (action === "tools") {
@@ -543,10 +567,13 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
             listTheme: getSelectListTheme(),
             readState: () => ({
               auth: readAuth(),
-              readOnly: registered ? registeredReadOnly : effectiveReadOnly(),
+              readOnly: registered
+                ? registeredReadOnly
+                : effectiveReadOnly(ctx.cwd, ctx.isProjectTrusted()),
             }),
             listTools: () => mcpListTools(http),
-            login: (write) => performLogin(write, ctx.ui, ctx.hasUI),
+            login: (write) =>
+              performLogin(write, ctx.ui, ctx.hasUI, ctx.cwd, ctx.isProjectTrusted()),
             logout: () => {
               performLogout(ctx.ui);
             },
