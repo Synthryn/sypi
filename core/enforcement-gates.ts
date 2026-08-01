@@ -408,14 +408,7 @@ export const DECLARED_NON_GATES: readonly NonGate[] = [
  * deletion records a decision about code nobody will run, and quietly makes the
  * deletion look like a regression later. The entry is the decision.
  */
-export const UNCLASSIFIED_PENDING_REMOVAL: readonly NonGate[] = [
-  {
-    source: "extensions/sypi-drift/index.ts",
-    shapes: ["block"],
-    reason:
-      "triage verdict kill - an extra LLM call per turn to decide whether the agent should have asked, enforcing a rule that is one line of system prompt",
-  },
-];
+export const UNCLASSIFIED_PENDING_REMOVAL: readonly NonGate[] = [];
 
 /** The declared class for a gate id, or `undefined` when it is not registered. */
 export function gateClassOf(id: string): GateClass | undefined {

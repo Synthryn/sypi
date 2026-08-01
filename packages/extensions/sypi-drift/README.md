@@ -1,0 +1,3 @@
+# @synthryn/sypi-drift
+
+Optional ask-before-assume and detour nudges. `drift.classifier` is off by default; when enabled, interactive consequential edits use host-owned `cheapQuery` and fail open for unavailable provider, budget, cancellation, malformed output, or redaction. `drift.detour` is on by default and appends one rate-limited reminder after configured reads/searches without a successful edit. It reads only host-resolved scoped settings, keeps counters in memory, needs no account, API key, token, network control, external binary, or files. Installation requires `npm`, disclosed by catalog before consent.

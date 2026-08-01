@@ -202,6 +202,19 @@
       "official": true
     },
     {
+      "name": "drift",
+      "extension": "@synthryn/sypi-drift",
+      "summary": "ask-before-assume classifier and deterministic detour nudges",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-drift@0.2.0",
+        "integrity": "sha512-73yUAzPRV8Twyw8nuvjq4Td6E/Xfl93fHSvfeWDxx4dyW+3egpk/Rnb4CBYOQnnLk8tPRRv3oGVJcYP7UZVLvQ=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "stdin",
       "extension": "@synthryn/sypi-stdin",
       "summary": "deliver bounded piped input as the first interactive user turn",

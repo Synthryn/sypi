@@ -31,6 +31,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai`     |
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
 | `@synthryn/sypi-digest`              | `.`                                                              | -             |
+| `@synthryn/sypi-drift`               | `.`                                                              | -             |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |

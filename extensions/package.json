@@ -19,7 +19,6 @@
       "sypi-context/index.ts",
       "sypi-debug/index.ts",
       "sypi-doctor/index.ts",
-      "sypi-drift/index.ts",
       "sypi-editor/index.ts",
       "sypi-effort/index.ts",
       "sypi-ext/index.ts",
