@@ -64,6 +64,7 @@ describe("low-usage notepad", () => {
 			appendBudgetTokens: 24,
 			timestamp: 1,
 		});
+		if (recall?.content.role !== "user") throw new Error("expected user notepad append");
 
 		expect(recall).toMatchObject({
 			id: "notepad:session-1",
