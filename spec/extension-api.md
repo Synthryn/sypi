@@ -77,6 +77,13 @@ refused before any state directory is created. Both capabilities resolve only
 through `SYPI_CODING_AGENT_DIR` or `~/.sypi`; neither inspects, migrates, or
 falls back to `.pi` or repository-local state.
 
+`createHashlineToolDefinition()` returns the host's content-hash edit tool for
+registration through `ExtensionAPI.registerTool`. Anchor reads are available in
+every project. Replace, insert, and delete operations resolve paths against the
+host context and require the host's current project-trust decision; an extension
+cannot provide or override that decision. Untrusted and outside-project writes
+are refused before mutation.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were

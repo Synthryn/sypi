@@ -465,6 +465,24 @@ export interface HashlineToolOptions {
 	readonly fs?: PatchTransactionFs;
 }
 
+function contextProjectWrite(context: ExtensionContext): AuthorizeProjectWriteOptions {
+	return {
+		authority: {
+			resolveTrust: () => ({
+				projectRoot: context.cwd,
+				projectTrusted: context.isProjectTrusted(),
+			}),
+			authorize: (request) =>
+				request.projectTrusted
+					? { outcome: "allow" }
+					: {
+							outcome: "reject",
+							reason: "hashline: edit requires a trusted project - trust it, then retry",
+						},
+		},
+	};
+}
+
 function hashlinePath(path: string, context: ExtensionContext): string {
 	return isAbsolute(path) ? path : join(context.cwd, path);
 }
@@ -537,7 +555,7 @@ export function createHashlineToolDefinition(
 				};
 				const result = await applyHashlineEdit(mutation, {
 					cwd: context.cwd,
-					projectWrite: options.projectWrite,
+					projectWrite: options.projectWrite ?? contextProjectWrite(context),
 					fs: options.fs,
 					...(signal === undefined ? {} : { signal }),
 				});

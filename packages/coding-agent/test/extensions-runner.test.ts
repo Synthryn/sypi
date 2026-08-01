@@ -285,6 +285,86 @@ describe("ExtensionRunner", () => {
 		getScopedModels: () => [],
 	};
 
+	describe("public hashline sdk", () => {
+		it("registers from an external package and keeps writes behind host project trust", async () => {
+			const packageDir = path.join(tempDir, "external-hashline");
+			fs.mkdirSync(packageDir);
+			fs.writeFileSync(
+				path.join(packageDir, "package.json"),
+				JSON.stringify({
+					name: "external-hashline",
+					private: true,
+					type: "module",
+					sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+				}),
+			);
+			fs.writeFileSync(
+				path.join(packageDir, "index.ts"),
+				[
+					'import { createHashlineToolDefinition } from "@synthryn/sypi-coding-agent/extension-api";',
+					"export default function register(api) {",
+					"  api.registerTool(createHashlineToolDefinition());",
+					"}",
+				].join("\n"),
+			);
+			const fixture = path.join(tempDir, "hashline-fixture.ts");
+			fs.writeFileSync(fixture, "alpha\n");
+
+			const loaded = await discoverAndLoadExtensions([packageDir], tempDir, tempDir);
+			expect(loaded.errors).toEqual([]);
+			const runner = new ExtensionRunner(
+				loaded.extensions,
+				loaded.runtime,
+				tempDir,
+				sessionManager,
+				modelRegistry,
+			);
+			let trusted = false;
+			runner.bindCore(extensionActions, {
+				...extensionContextActions,
+				isProjectTrusted: () => trusted,
+			});
+			const tool = runner.getToolDefinition("edit");
+			if (tool === undefined) throw new Error("external hashline tool was not registered");
+			const context = runner.createContext();
+			const anchors = await tool.execute(
+				"anchors",
+				{ op: "anchors", path: "hashline-fixture.ts" },
+				undefined,
+				undefined,
+				context,
+			);
+			const anchorText = anchors.content.find((content) => content.type === "text")?.text;
+			const anchor = anchorText?.slice(0, 8);
+			if (anchor === undefined) throw new Error("hashline tool returned no anchor");
+
+			const refused = await tool.execute(
+				"replace-refused",
+				{ op: "replace", path: "hashline-fixture.ts", anchor, text: "blocked" },
+				undefined,
+				undefined,
+				context,
+			);
+			expect(refused).toMatchObject({ isError: true });
+			expect(refused.content).toContainEqual({
+				type: "text",
+				text: "hashline: edit requires a trusted project - trust it, then retry",
+			});
+			expect(fs.readFileSync(fixture, "utf8")).toBe("alpha\n");
+
+			trusted = true;
+			const written = await tool.execute(
+				"replace-trusted",
+				{ op: "replace", path: "hashline-fixture.ts", anchor, text: "changed" },
+				undefined,
+				undefined,
+				context,
+			);
+			expect(written.isError).not.toBe(true);
+			expect(fs.readFileSync(fixture, "utf8")).toBe("changed\n");
+		});
+	});
+
 	describe("scopedModels", () => {
 		it("reflects the getScopedModels context action on ctx.scopedModels", async () => {
 			const result = await discoverAndLoadExtensions([], tempDir, tempDir);

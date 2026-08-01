@@ -1,3 +1,5 @@
+import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from "./core/tools/hashline.ts";
+
 /** Runtime version and stable types for independently installed extensions. */
 export const EXTENSION_API_VERSION = "0.1";
 
@@ -101,6 +103,11 @@ export type {
 	SypiProductManifest,
 	SypiResourceManifest,
 } from "./core/package-manifest.ts";
+
+/** Create hashline edit tooling whose writes use host-owned project trust. */
+export function createHashlineToolDefinition(): ReturnType<typeof createCoreHashlineToolDefinition> {
+	return createCoreHashlineToolDefinition();
+}
 
 export interface UsageWindowSnapshot {
 	readonly kind: "window";
