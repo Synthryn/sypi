@@ -125,6 +125,24 @@ export {
 	type UntrustedSourceContext,
 } from "./core/permission-quarantine.ts";
 export {
+	AGAINST,
+	budgetDiff,
+	buildReviewRequest,
+	extractTicket,
+	parseReviewArgs,
+	prepareReview,
+	resolveReviewRefs,
+	validateTicket,
+	type CommandResult as ReviewCommandResult,
+	type CommandRunner as ReviewCommandRunner,
+	type ReviewPreparation,
+	type ReviewRefusal,
+	type ReviewRefs,
+	type ReviewResolution,
+	type ReviewRequestInput,
+	type TicketExtraction,
+} from "./core/checkpoint-review.ts";
+export {
 	CHECKPOINT_SESSION_ENTRY_TYPE,
 	findCheckpointSessionEntry,
 	isCheckpointSessionEntry,

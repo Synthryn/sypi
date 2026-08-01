@@ -2,7 +2,7 @@
 
 The surface half of two core subsystems. `core/checkpoint.ts` owns the shadow
 repo — the store, its serialization, and every git call against it —
-and `core/review.ts` owns parsing, ref resolution, the three-dot diff and its
+and package core owns parsing, ref resolution, the three-dot diff and its
 line budget, over an injected command runner. This extension owns what only an
 extension can: the tool, the hooks that trigger snapshots, `/undo`, `/review`,
 the branch picker, and the session entries mapping a snapshot to a point in the

@@ -1,7 +1,7 @@
 /**
  * sypi-checkpoint — the surface half of the core checkpoint and review
  * subsystems. `core/checkpoint.ts` owns the shadow repo (the project repo is
- * never touched) and `core/review.ts` owns the branch diff; this file owns the
+ * never touched) and package core owns the branch diff; this file owns the
  * tool, the hooks that auto-snapshot, `/undo`, `/review`, and the session
  * entries that map a snapshot back to a point in the conversation.
  *
@@ -11,10 +11,18 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
+  AGAINST,
+  extractTicket,
   findCheckpointSessionEntry,
   getSelectListTheme,
   lastSessionEntryId,
+  parseReviewArgs,
+  prepareReview,
+  resolveReviewRefs,
+  validateTicket,
   type CheckpointSessionEntryData,
+  type ReviewCommandRunner,
+  type ReviewRefusal,
 } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard } from "../../core/tui/board.ts";
@@ -25,16 +33,7 @@ import {
   type SnapshotOutcome,
   validateLabel,
 } from "../../core/checkpoint.ts";
-import { type CommandRunner, isGitRepo, listBranches } from "../../core/git.ts";
-import {
-  AGAINST,
-  extractTicket,
-  parseReviewArgs,
-  prepareReview,
-  resolveReviewRefs,
-  type ReviewRefusal,
-  validateTicket,
-} from "../../core/review.ts";
+import { isGitRepo, listBranches } from "../../core/git.ts";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 import { readCheckpointConfig } from "./config.ts";
 
@@ -153,7 +152,7 @@ function refusalMessage(invocation: string, refusal: ReviewRefusal): string {
  * branch, base = the repo default branch (origin/HEAD, else main/master).
  */
 export function registerReviewCommands(pi: ExtensionAPI): void {
-  const run: CommandRunner = (command, args) => pi.exec(command, args);
+  const run: ReviewCommandRunner = (command, args) => pi.exec(command, args);
 
   const runReview = async (
     invocation: string,
@@ -258,7 +257,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 }
 
 export default function sypiCheckpoint(pi: ExtensionAPI): void {
-  const run: CommandRunner = (command, args) => pi.exec(command, args);
+  const run: ReviewCommandRunner = (command, args) => pi.exec(command, args);
   /** One store per cwd: each shadow repo needs its own serialization chain. */
   const stores = new Map<string, CheckpointStore>();
   const storeFor = (ctx: ExtensionContext): CheckpointStore => {
