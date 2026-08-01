@@ -617,6 +617,106 @@ describe("packed npm artifact", () => {
       rmSync(artifact.root, { recursive: true, force: true });
     }
   });
+
+  it("loads an owned optional through only packed public SDK exports", () => {
+    const artifact = packNpmArtifact();
+    const packageDir = join(artifact.root, "packed-sdk-optional");
+    const projectDir = join(artifact.root, "packed-sdk-project");
+    const state = join(artifact.root, "packed-sdk-state");
+    const entry = join(packageDir, "index.ts");
+    const config = join(packageDir, "tsconfig.json");
+    try {
+      mkdirSync(packageDir);
+      mkdirSync(projectDir);
+      writeFileSync(
+        join(packageDir, "package.json"),
+        `${JSON.stringify({
+          name: "packed-sdk-optional",
+          private: true,
+          type: "module",
+          sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+        })}\n`,
+        "utf8",
+      );
+      writeFileSync(
+        entry,
+        [
+          'import { EXTENSION_API_VERSION } from "@synthryn/sypi-coding-agent/extension-api";',
+          'import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";',
+          "export default function (api: ExtensionAPI): void {",
+          '  api.registerFlag("packed-sdk-proof", {',
+          "    description: `packed-sdk-${EXTENSION_API_VERSION}`,",
+          '    type: "boolean",',
+          "  });",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        config,
+        `${JSON.stringify({
+          compilerOptions: {
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            noEmit: true,
+            strict: true,
+            target: "ES2022",
+          },
+          include: ["index.ts"],
+        })}\n`,
+        "utf8",
+      );
+
+      const typecheck = spawnSync(
+        process.execPath,
+        [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "--project", config],
+        { cwd: packageDir, encoding: "utf8", timeout: 60_000 },
+      );
+      expect(typecheck.status, typecheck.stderr).toBe(0);
+
+      const runtime = spawnSync(process.execPath, [artifact.cli, "--extension", entry, "--help"], {
+        cwd: projectDir,
+        encoding: "utf8",
+        timeout: 60_000,
+        env: {
+          ...process.env,
+          HOME: artifact.root,
+          SYPI_CODING_AGENT_DIR: state,
+          SYPI_OFFLINE: "1",
+        },
+      });
+      expect(runtime.status, runtime.stderr).toBe(0);
+      expect(runtime.stdout).toContain("--packed-sdk-proof");
+      expect(runtime.stdout).toContain("packed-sdk-0.1");
+
+      writeFileSync(
+        join(packageDir, "package.json"),
+        `${JSON.stringify({
+          name: "packed-sdk-optional",
+          private: true,
+          type: "module",
+          pi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+        })}\n`,
+        "utf8",
+      );
+      const legacy = spawnSync(process.execPath, [artifact.cli, "--extension", entry, "--help"], {
+        cwd: projectDir,
+        encoding: "utf8",
+        timeout: 60_000,
+        env: {
+          ...process.env,
+          HOME: artifact.root,
+          SYPI_CODING_AGENT_DIR: state,
+          SYPI_OFFLINE: "1",
+        },
+      });
+      expect(legacy.status).not.toBe(0);
+      expect(legacy.stderr).toContain("invalid sypi.extensionApi declaration");
+    } finally {
+      rmSync(artifact.root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("PTY test harness", () => {
