@@ -199,9 +199,9 @@ describe("transformCommand", () => {
 type OnData = (data: Buffer) => void;
 interface ExecOpts {
   onData: OnData;
-  signal?: AbortSignal;
-  timeout?: number;
-  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal | undefined;
+  timeout?: number | undefined;
+  env?: NodeJS.ProcessEnv | undefined;
 }
 interface FakeLocal {
   exec: (command: string, cwd: string, options: ExecOpts) => Promise<{ exitCode: number | null }>;
