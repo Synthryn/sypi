@@ -47,7 +47,6 @@
       "sypi-scope/index.ts",
       "sypi-sessions/index.ts",
       "sypi-statusline/index.ts",
-      "sypi-stdin/index.ts",
       "sypi-subagents/index.ts",
       "sypi-survey/index.ts",
       "sypi-tasks/index.ts",

@@ -89,11 +89,13 @@ const OFFICIAL_NAMES = [
   "notify",
   "ast-edit",
   "hashline",
+  "loopguard",
   "scratch",
   "slashguard",
   "playbook",
   "telemetry",
   "digest",
+  "stdin",
 ];
 
 describe("sypi-ext index", () => {
@@ -104,7 +106,7 @@ describe("sypi-ext index", () => {
   it("does not offer checkout-relative bundled entries", () => {
     createHarness();
     const index = readIndex(process.cwd());
-    expect(index.extensions).toHaveLength(9);
+    expect(index.extensions).toHaveLength(11);
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
@@ -194,6 +196,19 @@ describe("sypi-ext index", () => {
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
+    expect(index.extensions.find((entry) => entry.name === "stdin")).toMatchObject({
+      name: "stdin",
+      extension: "@synthryn/sypi-stdin",
+      extensionApi: ">=0.1 <0.2",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-stdin@0.2.0",
+        integrity:
+          "sha512-afGMaIbPUq3VTL6Fbs5erQ8YbQm/jxHHpJJoY4VUjzq/Zm1D9pv4IVxCiP92LogOSUS6v930klXaqxJsQ4n/YA==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
+      official: true,
+    });
   });
 
   it("never resolves a stale bundled entry against this checkout", () => {
@@ -220,11 +235,13 @@ describe("sypi-ext index", () => {
         { name: "notify", official: true },
         { name: "ast-edit", official: true },
         { name: "hashline", official: true },
+        { name: "loopguard", official: true },
         { name: "scratch", official: true },
         { name: "slashguard", official: true },
         { name: "playbook", official: true },
         { name: "telemetry", official: true },
         { name: "digest", official: true },
+        { name: "stdin", official: true },
       ],
     });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));

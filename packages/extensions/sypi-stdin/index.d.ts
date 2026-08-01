@@ -1,0 +1,41 @@
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+
+export declare const MAX_STDIN_BYTES: number;
+export declare const READ_TIMEOUT_MS: number;
+
+export interface StdinStream {
+  readonly isTTY?: boolean;
+  readonly readableEnded?: boolean;
+  on(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+  on(event: "end", listener: () => void): unknown;
+  on(event: "error", listener: (error: Error) => void): unknown;
+  off(event: "data", listener: (chunk: Buffer | string) => void): unknown;
+  off(event: "end", listener: () => void): unknown;
+  off(event: "error", listener: (error: Error) => void): unknown;
+  pause(): unknown;
+}
+
+export interface PipedStdin {
+  readonly text: string;
+  readonly truncated: boolean;
+}
+
+export interface ReadOptions {
+  readonly maxBytes?: number;
+  readonly timeoutMs?: number;
+}
+
+export declare function readPipedStdin(
+  stream: StdinStream,
+  options?: ReadOptions,
+): Promise<PipedStdin | undefined>;
+export declare function formatStdinMessage(piped: PipedStdin, maxBytes?: number): string;
+export declare function pipedStdinAllowed(mode: string): boolean;
+export declare function ingestStdin(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  stream: StdinStream,
+  options?: ReadOptions,
+): Promise<boolean>;
+export declare function registerStdin(pi: ExtensionAPI, stream?: StdinStream): void;
+export default function stdinExtension(pi: ExtensionAPI): void;

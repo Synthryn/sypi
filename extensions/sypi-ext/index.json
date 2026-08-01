@@ -202,6 +202,19 @@
       "official": true
     },
     {
+      "name": "stdin",
+      "extension": "@synthryn/sypi-stdin",
+      "summary": "deliver bounded piped input as the first interactive user turn",
+      "extensionApi": ">=0.1 <0.2",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-stdin@0.2.0",
+        "integrity": "sha512-afGMaIbPUq3VTL6Fbs5erQ8YbQm/jxHHpJJoY4VUjzq/Zm1D9pv4IVxCiP92LogOSUS6v930klXaqxJsQ4n/YA=="
+      },
+      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "official": true
+    },
+    {
       "name": "tracker",
       "extension": "sypi-tracker",
       "summary": "issue tracker behind one tool, backend picked by profile",
