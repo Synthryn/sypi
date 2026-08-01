@@ -1,4 +1,5 @@
 import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from "./core/tools/hashline.ts";
+export { getSelectListTheme, type ThemeColor } from "./modes/interactive/theme/theme.ts";
 
 /** Runtime version and stable types for independently installed extensions. */
 export const EXTENSION_API_VERSION = "0.1";

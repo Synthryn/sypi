@@ -4,7 +4,7 @@
  * task (blocked tasks held out until dependencies clear). `renderKanban` is
  * pure (theme injected), so it tests headless with an identity style.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent/extension-api";
 import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import { rowBudget } from "../../core/tui/board.ts";
 import { rule as ruleLine } from "../../core/tui/frame.ts";

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	EXTENSION_API_VERSION,
 	extensionStateDir,
+	getSelectListTheme,
 	isValidExtensionApiRange,
 	parseSypiPackageManifest,
 	projectStateDir,
@@ -17,6 +18,7 @@ import {
 	type OverlayHost,
 	type ProviderAuthHost,
 	type SypiExtensionManifest,
+	type ThemeColor,
 	type UsageSnapshotReader,
 } from "../src/extension-api.ts";
 
@@ -97,6 +99,7 @@ const sdkRegistrationSettingsReader: ExtensionAPI["readRegistrationScopedSetting
 	name === "tracker" ? { readOnly: true } : undefined;
 
 const sdkCheapQuery: CheapQueryHost = async (request) => ({ status: "ok", text: request.prompt });
+const sdkThemeColor: ThemeColor = "accent";
 
 describe("extension api sdk", () => {
 	const roots: string[] = [];
@@ -203,6 +206,11 @@ describe("extension api sdk", () => {
 			kind: "window",
 			utilization: 42,
 		});
+	});
+
+	it("exposes task UI theme helpers from the extension SDK", () => {
+		expect(sdkThemeColor).toBe("accent");
+		expect(getSelectListTheme).toBeTypeOf("function");
 	});
 
 	it("exposes provider authentication as an opaque host operation", async () => {
