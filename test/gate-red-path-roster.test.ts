@@ -38,6 +38,18 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "packages/coding-agent/test/project-write-authority.test.ts",
     title: "fails closed when explicit authority rejects a target",
   },
+  "hashline.project-trust": {
+    test: "packages/coding-agent/test/extensions-runner.test.ts",
+    title: "registers from an external package and keeps writes behind host project trust",
+  },
+  "permission-authority.policy-failure": {
+    test: "packages/coding-agent/test/permission-authority-service.test.ts",
+    title: "fails closed when trusted ruleset cannot be read",
+  },
+  "permission-authority.security-boundaries": {
+    test: "packages/coding-agent/test/permission-authority-service.test.ts",
+    title: "preserves explicit deny above every approval path",
+  },
   "permissions.ruleset-deny": {
     test: "extensions/sypi-permissions/test.ts",
     title: "allows allow-rules and blocks deny-rules",

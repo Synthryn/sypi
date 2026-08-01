@@ -138,6 +138,38 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "a project write authority's denial is a consent boundary, so retrying the operation must not turn that decision into an advisory warning",
   },
+  {
+    id: "hashline.project-trust",
+    domain: "core",
+    source: "packages/coding-agent/src/core/tools/hashline.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "security",
+    rationale:
+      "project trust is a user-controlled write boundary, so repeating an edit cannot convert an untrusted project into an authorized target",
+  },
+  {
+    id: "permission-authority.policy-failure",
+    domain: "core",
+    source: "packages/coding-agent/src/core/permission-authority-service.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "correctness",
+    rationale:
+      "an unavailable or malformed policy cannot yield permission, and retry is valid only after the caller repairs or removes that policy",
+    remedy: ["fix or remove the malformed permission policy, then retry"],
+  },
+  {
+    id: "permission-authority.security-boundaries",
+    domain: "core",
+    source: "packages/coding-agent/src/core/permission-authority-service.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "security",
+    rationale:
+      "quarantine, learned denial, explicit deny rules, safety floors, and human refusal are consent boundaries that repetition cannot weaken",
+    remedy: ["ask the user to approve it when prompted, or add an allow rule"],
+  },
 
   // --- sypi-permissions: the approval policy source ------------------------
   // Every refusal here is security. The posture depends on it: an approval
@@ -339,11 +371,6 @@ export const DECLARED_NON_GATES: readonly NonGate[] = [
     shapes: ["triggerTurn"],
     reason:
       "hands a prepared diff to the model to review - it starts work rather than refusing any",
-  },
-  {
-    source: "extensions/sypi-goal/index.ts",
-    shapes: ["triggerTurn"],
-    reason: "re-states an active goal to keep work going; it declines nothing and blocks nothing",
   },
   {
     source: "packages/coding-agent/src/core/extensions/types.ts",
