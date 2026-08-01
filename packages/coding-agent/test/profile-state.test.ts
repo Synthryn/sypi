@@ -69,6 +69,17 @@ describe("ProfileScopedState", () => {
 		expect(persisted).toMatchObject({ migrations: { "models-json": true } });
 	});
 
+	it("refuses an unsupported on-disk state version before loading migration candidates", () => {
+		const state = store(false);
+		const unsupported = '{"version":2,"profiles":{},"migrations":{}}\n';
+		writeFileSync(state.path, unsupported, "utf-8");
+		const load = vi.fn(() => ({ personal: "high" }));
+
+		expect(() => state.migrateOnce("legacy-effort-json", load)).toThrow("expected version 1");
+		expect(load).not.toHaveBeenCalled();
+		expect(readFileSync(state.path, "utf-8")).toBe(unsupported);
+	});
+
 	it("retries bounded lock contention and rejects malformed persisted state", () => {
 		const state = store(false);
 		const original = lockfile.lockSync.bind(lockfile);
