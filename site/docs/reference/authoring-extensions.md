@@ -110,3 +110,6 @@ advances the minor line; a breaking one advances the major line. Package authors
 should declare the range they test, update it deliberately, and test each
 supported line. The running value is exported as `EXTENSION_API_VERSION` from
 `@synthryn/sypi-coding-agent/extension-api`.
+
+For a built-in model provider, see [Authoring providers](authoring-providers.md).
+Optional extensions cannot declare provider identities or OAuth flows.

@@ -39,6 +39,7 @@ nav = [
     { "Multiplexers" = "reference/multiplexers.md" },
     { "Subagent Routing" = "reference/subagent-routing.md" },
     { "Authoring Extensions" = "reference/authoring-extensions.md" },
+    { "Authoring Providers" = "reference/authoring-providers.md" },
     { "Contributing" = "reference/contributing.md" },
     { "Security" = "reference/security.md" },
   ] },
