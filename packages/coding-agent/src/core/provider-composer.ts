@@ -98,27 +98,37 @@ function mergeCompat(
 }
 
 function applyModelOverride(model: Model<Api>, override: ModelsJsonModelOverride): Model<Api> {
-	return {
+	const updated: Model<Api> = {
 		...model,
 		name: override.name ?? model.name,
 		reasoning: override.reasoning ?? model.reasoning,
-		thinkingLevelMap: override.thinkingLevelMap
-			? { ...model.thinkingLevelMap, ...override.thinkingLevelMap }
-			: model.thinkingLevelMap,
 		input: (override.input as ("text" | "image")[] | undefined) ?? model.input,
-		cost: override.cost
-			? {
-					input: override.cost.input ?? model.cost.input,
-					output: override.cost.output ?? model.cost.output,
-					cacheRead: override.cost.cacheRead ?? model.cost.cacheRead,
-					cacheWrite: override.cost.cacheWrite ?? model.cost.cacheWrite,
-					tiers: override.cost.tiers ?? model.cost.tiers,
-				}
-			: model.cost,
+		cost: mergeModelCost(model.cost, override.cost),
 		contextWindow: override.contextWindow ?? model.contextWindow,
 		maxTokens: override.maxTokens ?? model.maxTokens,
-		compat: mergeCompat(model.compat, override.compat),
 	};
+	if (override.thinkingLevelMap) {
+		updated.thinkingLevelMap = { ...model.thinkingLevelMap, ...override.thinkingLevelMap };
+	}
+	const compat = mergeCompat(model.compat, override.compat);
+	if (compat !== undefined) updated.compat = compat;
+	return updated;
+}
+
+function mergeModelCost(
+	base: Model<Api>["cost"],
+	override: ModelsJsonModelOverride["cost"],
+): Model<Api>["cost"] {
+	if (!override) return base;
+	const cost: Model<Api>["cost"] = {
+		input: override.input ?? base.input,
+		output: override.output ?? base.output,
+		cacheRead: override.cacheRead ?? base.cacheRead,
+		cacheWrite: override.cacheWrite ?? base.cacheWrite,
+	};
+	const tiers = override.tiers ?? base.tiers;
+	if (tiers !== undefined) cost.tiers = tiers;
+	return cost;
 }
 
 function modelFromJson(
@@ -141,21 +151,22 @@ function modelFromJson(
 	if (definition.maxTokens !== undefined && definition.maxTokens <= 0) {
 		throw new Error(`Provider ${providerId}, model ${definition.id}: invalid maxTokens`);
 	}
-	return {
+	const model: Model<Api> = {
 		id: definition.id,
 		name: definition.name ?? definition.id,
 		api: api as Api,
 		provider: providerId,
 		baseUrl,
 		reasoning: definition.reasoning ?? false,
-		thinkingLevelMap: definition.thinkingLevelMap,
 		input: (definition.input ?? ["text"]) as ("text" | "image")[],
 		cost: definition.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: definition.contextWindow ?? 128000,
 		maxTokens: definition.maxTokens ?? 16384,
-		headers: undefined,
-		compat: mergeCompat(providerConfig.compat, definition.compat),
 	};
+	if (definition.thinkingLevelMap !== undefined) model.thinkingLevelMap = definition.thinkingLevelMap;
+	const compat = mergeCompat(providerConfig.compat, definition.compat);
+	if (compat !== undefined) model.compat = compat;
+	return model;
 }
 
 function applyModelsJson(
@@ -183,11 +194,15 @@ function applyModelsJson(
 		);
 	}
 
-	const models: Model<Api>[] = baseModels.map((model) => ({
-		...model,
-		baseUrl: config.oauth === "radius" ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
-		compat: mergeCompat(model.compat, config.compat),
-	}));
+	const models: Model<Api>[] = baseModels.map((model) => {
+		const updated: Model<Api> = {
+			...model,
+			baseUrl: config.oauth === "radius" ? model.baseUrl : (config.baseUrl ?? model.baseUrl),
+		};
+		const compat = mergeCompat(model.compat, config.compat);
+		if (compat !== undefined) updated.compat = compat;
+		return updated;
+	});
 	for (const definition of config.models ?? []) {
 		const existingIndex = models.findIndex((model) => model.id === definition.id);
 		const defaults = existingIndex >= 0 ? models[existingIndex] : models[0];
@@ -205,7 +220,8 @@ function applyExtension(
 ): Model<Api>[] {
 	if (!config) return [...models];
 	if (!config.models) {
-		return config.baseUrl ? models.map((model) => ({ ...model, baseUrl: config.baseUrl! })) : [...models];
+		const baseUrl = config.baseUrl;
+		return baseUrl ? models.map((model) => ({ ...model, baseUrl })) : [...models];
 	}
 	return config.models.map((definition) => {
 		const defaults = models.find((model) => model.id === definition.id) ?? models[0];
@@ -217,13 +233,22 @@ function applyExtension(
 		}
 		const baseUrl = definition.baseUrl ?? config.baseUrl ?? defaults?.baseUrl;
 		if (!baseUrl) throw new Error(`Provider ${providerId}: "baseUrl" is required when defining custom models.`);
-		return {
-			...definition,
+		const model: Model<Api> = {
+			id: definition.id,
+			name: definition.name,
+			reasoning: definition.reasoning,
+			input: definition.input,
+			cost: definition.cost,
+			contextWindow: definition.contextWindow,
+			maxTokens: definition.maxTokens,
 			api,
 			provider: providerId,
 			baseUrl,
-			headers: undefined,
 		};
+		if (definition.thinkingLevelMap !== undefined) model.thinkingLevelMap = definition.thinkingLevelMap;
+		if (definition.headers !== undefined) model.headers = definition.headers;
+		if (definition.compat !== undefined) model.compat = definition.compat;
+		return model;
 	});
 }
 
@@ -231,15 +256,16 @@ function adaptOAuth(config: ExtensionOAuthConfig): OAuthAuth {
 	return {
 		name: config.name,
 		login: async (callbacks) => {
-			const credential = await config.login({
+			const extensionCallbacks: OAuthLoginCallbacks = {
 				onAuth: (info) => callbacks.notify({ type: "auth_url", ...info }),
 				onDeviceCode: (info) => callbacks.notify({ type: "device_code", ...info }),
 				onPrompt: (prompt) => callbacks.prompt({ type: "text", ...prompt }),
 				onProgress: (message) => callbacks.notify({ type: "progress", message }),
 				onManualCodeInput: () => callbacks.prompt({ type: "manual_code", message: "Paste the authorization code" }),
 				onSelect: (prompt) => callbacks.prompt({ type: "select", ...prompt }),
-				signal: callbacks.signal,
-			});
+			};
+			if (callbacks.signal !== undefined) extensionCallbacks.signal = callbacks.signal;
+			const credential = await config.login(extensionCallbacks);
 			return { ...credential, type: "oauth" };
 		},
 		refresh: async (credential) => ({ ...(await config.refreshToken(credential)), type: "oauth" }),
@@ -258,7 +284,9 @@ function withConfiguredAuth(
 		if (!auth.apiKey) throw new Error("authHeader requires a resolved API key");
 		mergedHeaders = { ...mergedHeaders, Authorization: `Bearer ${auth.apiKey}` };
 	}
-	return { ...auth, headers: mergedHeaders };
+	const configuredAuth: ModelAuth = { ...auth };
+	if (mergedHeaders !== undefined) configuredAuth.headers = mergedHeaders;
+	return configuredAuth;
 }
 
 function configuredApiKey(
@@ -266,6 +294,16 @@ function configuredApiKey(
 	extension: ProviderConfigInput | undefined,
 ): string | undefined {
 	return extension?.apiKey ?? config?.apiKey;
+}
+
+function authCheckFromSource(source: string | undefined) {
+	return source === undefined ? { type: "api_key" as const } : { type: "api_key" as const, source };
+}
+
+function apiKeyAuthResult(apiKey: string, source: string, env: Record<string, string> | undefined): AuthResult {
+	const result: AuthResult = { auth: { apiKey }, source };
+	if (env !== undefined) result.env = env;
+	return result;
 }
 
 function configuredHeaders(
@@ -316,7 +354,7 @@ function composeApiKeyAuth(
 				if (inherited?.check) return inherited.check(input);
 				if (input.credential.key) return { type: "api_key", source: "stored credential" };
 				const resolved = await inherited?.resolve(input);
-				return resolved ? { type: "api_key", source: resolved.source } : undefined;
+				return resolved ? authCheckFromSource(resolved.source) : undefined;
 			}
 			if (rawKey !== undefined) {
 				if (isCommandConfigValue(rawKey)) return { type: "api_key", source: "configured API key" };
@@ -328,7 +366,7 @@ function composeApiKeyAuth(
 			}
 			if (inherited?.check) return inherited.check(input);
 			const resolved = await inherited?.resolve(input);
-			return resolved ? { type: "api_key", source: resolved.source } : undefined;
+			return resolved ? authCheckFromSource(resolved.source) : undefined;
 		},
 		resolve: async (input) => {
 			let result: AuthResult | undefined;
@@ -336,7 +374,7 @@ function composeApiKeyAuth(
 				result = inherited
 					? await inherited.resolve(input)
 					: input.credential.key
-						? { auth: { apiKey: input.credential.key }, env: input.credential.env, source: "stored credential" }
+						? apiKeyAuthResult(input.credential.key, "stored credential", input.credential.env)
 						: undefined;
 			} else if (rawKey !== undefined) {
 				const env = await configContextEnv([rawKey], input.ctx);
@@ -348,7 +386,7 @@ function composeApiKeyAuth(
 				result = await inherited?.resolve(input);
 			}
 			if (!result) return undefined;
-			const explicitEnv = { ...(input.credential?.env ?? {}), ...(result.env ?? {}) };
+			const explicitEnv = { ...input.credential?.env, ...result.env };
 			const headerEnv = await configContextEnv(Object.values(rawHeaders ?? {}), input.ctx, explicitEnv);
 			const headers = resolveHeadersOrThrow(rawHeaders, `provider "${providerId}"`, headerEnv);
 			return { ...result, auth: withConfiguredAuth(result.auth, headers, authHeader) };
@@ -370,7 +408,7 @@ function composeOAuthAuth(
 		...oauth,
 		toAuth: async (credential) => {
 			const auth = await oauth.toAuth(credential);
-			const env = credential.env;
+			const env = credential["env"];
 			const headers = resolveHeadersOrThrow(
 				rawHeaders,
 				`provider "${providerId}"`,
@@ -465,37 +503,39 @@ export function composeModelProvider(
 				: api.stream(model, context, options);
 		});
 
-	return {
+	const provider: { -readonly [Key in keyof Provider]: Provider[Key] } = {
 		id: providerId,
 		name: extension?.name ?? config?.name ?? base?.name ?? extension?.oauth?.name ?? providerId,
-		baseUrl: extension?.baseUrl ?? config?.baseUrl ?? base?.baseUrl,
-		headers: base?.headers,
 		auth: { ...(apiKey ? { apiKey } : {}), ...(oauth ? { oauth } : {}) },
 		getModels,
-		refreshModels:
-			base?.refreshModels || extension?.refreshModels || extension?.oauth?.modifyModels
-				? async (context) => {
-						await base?.refreshModels?.(context);
-						if (extension?.refreshModels) {
-							const refreshed = await extension.refreshModels(context);
-							if (!context.signal?.aborted) {
-								// Validate before publishing the new synchronous list.
-								applyExtension(providerId, applyModelsJson(providerId, base?.getModels() ?? [], config), {
-									...extension,
-									models: refreshed,
-								});
-								refreshedExtensionModels = refreshed;
-							}
-						}
-						extensionOAuthCredential = context.credential?.type === "oauth" ? context.credential : undefined;
-					}
-				: undefined,
-		filterModels: base?.filterModels
-			? (models, credential: Credential | undefined) => base.filterModels!(models, credential)
-			: undefined,
 		stream: (model, context, options) => streamWith(model, context, options, false),
 		streamSimple: (model, context, options) => streamWith(model, context, options, true),
 	};
+	const baseUrl = extension?.baseUrl ?? config?.baseUrl ?? base?.baseUrl;
+	if (baseUrl !== undefined) provider.baseUrl = baseUrl;
+	if (base?.headers !== undefined) provider.headers = base.headers;
+	if (base?.refreshModels || extension?.refreshModels || extension?.oauth?.modifyModels) {
+		provider.refreshModels = async (context) => {
+			await base?.refreshModels?.(context);
+			if (extension?.refreshModels) {
+				const refreshed = await extension.refreshModels(context);
+				if (!context.signal?.aborted) {
+					// Validate before publishing the new synchronous list.
+					applyExtension(providerId, applyModelsJson(providerId, base?.getModels() ?? [], config), {
+						...extension,
+						models: refreshed,
+					});
+					refreshedExtensionModels = refreshed;
+				}
+			}
+			extensionOAuthCredential = context.credential?.type === "oauth" ? context.credential : undefined;
+		};
+	}
+	const filterModels = base?.filterModels;
+	if (filterModels) {
+		provider.filterModels = (models, credential: Credential | undefined) => filterModels(models, credential);
+	}
+	return provider;
 }
 
 export function resolveConfiguredModelHeaders(
@@ -525,10 +565,11 @@ export function resolveCompatibilityRequestConfig(
 		{ ...configuredHeaders(config, extension), ...rawModelHeaders(model, config, extension) },
 		`model "${model.provider}/${model.id}"`,
 	);
-	return {
-		headers: model.headers || configured ? { ...model.headers, ...configured } : undefined,
+	const requestConfig: CompatibilityRequestConfig = {
 		authHeader: extension?.authHeader ?? config?.authHeader ?? false,
 	};
+	if (model.headers || configured) requestConfig.headers = { ...model.headers, ...configured };
+	return requestConfig;
 }
 
 export function configuredRequestAuthStatus(
