@@ -1358,6 +1358,14 @@ export class TUI extends Container {
 			}
 		}
 
+		// Cancellation is host-owned: extension listeners may observe or rewrite
+		// ordinary keys but cannot suppress an already-bound global abort.
+		if (this.resolveKeyboardCancel(data)) {
+			this.syncPointerTracking();
+			this.requestRender();
+			return;
+		}
+
 		if (this.inputListeners.size > 0) {
 			let current = data;
 			for (const listener of this.inputListeners) {
@@ -1386,6 +1394,22 @@ export class TUI extends Container {
 			return;
 		}
 
+		if (this.resolveKeyboardCancel(data)) {
+			this.syncPointerTracking();
+			this.requestRender();
+			return;
+		}
+
+		// Keyboard input stays with the one focused authority; pointer reports
+		// have already been validated and resolved through rendered regions.
+		if (this.inputAuthority.dispatchKey(data) === "delivered") {
+			this.syncPointerTracking();
+			this.requestRender();
+		}
+	}
+
+	/** Restore focus from an overlay which became invisible outside input delivery. */
+	private normalizeFocusedOverlay(): void {
 		// If focused component is an overlay, verify it's still visible
 		// (visibility can change due to terminal resize or visible() callback)
 		const focusedOverlay = this.overlayStack.find((o) => o.component === this.inputAuthority.owner);
@@ -1414,26 +1438,20 @@ export class TUI extends Container {
 			}
 		}
 
+	}
+
+	/** Resolve a host-bound keyboard cancellation after focus state is current. */
+	private resolveKeyboardCancel(data: string): boolean {
+		this.normalizeFocusedOverlay();
 		const cancelOverlay = this.getTopmostVisibleOverlay();
 		const legacyOverlayCancel =
 			cancelOverlay !== undefined && this.getFocusedCancelClaim() === undefined
 				? () => this.dispatchKeyToComponent(cancelOverlay.component, data)
 				: undefined;
-		if (
-			this.cancelKeyMatcher?.(data) &&
+		return (
+			this.cancelKeyMatcher?.(data) === true &&
 			this.resolveCancel({ kind: "keyboard", data }, legacyOverlayCancel)
-		) {
-			this.syncPointerTracking();
-			this.requestRender();
-			return;
-		}
-
-		// Keyboard input stays with the one focused authority; pointer reports
-		// have already been validated and resolved through rendered regions.
-		if (this.inputAuthority.dispatchKey(data) === "delivered") {
-			this.syncPointerTracking();
-			this.requestRender();
-		}
+		);
 	}
 
 	private consumeOsc11BackgroundResponse(data: string): boolean {

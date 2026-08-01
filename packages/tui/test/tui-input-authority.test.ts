@@ -322,6 +322,59 @@ describe("TUI input authority", () => {
 		statusHandle.hide();
 		tui.stop();
 	});
+
+	it("resolves a global cancel before extension listeners can consume it", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const editor = new EventComponent("none");
+		let cancels = 0;
+		let listenerCalls = 0;
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.setCancelKeyMatcher((data) => data === "\x1b");
+		tui.registerCancelClaim({
+			rung: "live-operation",
+			isActive: () => true,
+			settle: () => {
+				cancels += 1;
+			},
+		});
+		tui.addInputListener(() => {
+			listenerCalls += 1;
+			return { consume: true };
+		});
+		tui.start();
+
+		terminal.sendInput("\x1b");
+
+		assert.strictEqual(cancels, 1);
+		assert.strictEqual(listenerCalls, 0);
+		assert.deepStrictEqual(editor.events, []);
+		tui.stop();
+	});
+
+	it("delivers a focused overlay cancel before extension listeners", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const editor = new EventComponent("none");
+		const dialog = new EventComponent("none");
+		let listenerCalls = 0;
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.setCancelKeyMatcher((data) => data === "\x1b");
+		tui.addInputListener(() => {
+			listenerCalls += 1;
+			return { consume: true };
+		});
+		tui.start();
+		tui.showOverlay(dialog);
+
+		terminal.sendInput("\x1b");
+
+		assert.deepStrictEqual(dialog.events, [{ type: "key", data: "\x1b" }]);
+		assert.strictEqual(listenerCalls, 0);
+		tui.stop();
+	});
 });
 
 describe("SettingsList pointer interaction", () => {
