@@ -32,9 +32,9 @@ export function resolveMotionLevel(
 	configured: unknown,
 	environment: Readonly<Record<string, string | undefined>> = process.env,
 ): MotionLevel {
-	const noMotion = environment.NO_MOTION;
+	const noMotion = environment["NO_MOTION"];
 	if (noMotion !== undefined && noMotion !== "" && noMotion !== "0") return "none";
-	return parseMotionLevel(environment.SYPI_MOTION) ?? parseMotionLevel(configured) ?? "full";
+	return parseMotionLevel(environment["SYPI_MOTION"]) ?? parseMotionLevel(configured) ?? "full";
 }
 
 export function motionPeriod(spec: MotionSpec, level: MotionLevel): number {
