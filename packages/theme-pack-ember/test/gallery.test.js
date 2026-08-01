@@ -12,7 +12,7 @@ function readJson(path) {
   return JSON.parse(readFileSync(join(root, path), "utf8"));
 }
 
-test("gallery metadata describes every packaged theme", () => {
+void test("gallery metadata describes every packaged theme", () => {
   const packagedFiles = new Set(packageJson.files);
   assert.ok(packagedFiles.has("gallery.json"));
   assert.equal(new Set(gallery.themes.map((theme) => theme.name)).size, gallery.themes.length);
@@ -32,7 +32,7 @@ test("gallery metadata describes every packaged theme", () => {
   }
 });
 
-test("gallery preview fixtures reference known themes and renderable roles", () => {
+void test("gallery preview fixtures reference known themes and renderable roles", () => {
   const themes = new Map(gallery.themes.map((theme) => [theme.name, theme]));
   assert.equal(
     new Set(gallery.previewFixtures.map((fixture) => fixture.id)).size,
