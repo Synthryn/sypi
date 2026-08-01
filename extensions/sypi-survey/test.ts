@@ -295,6 +295,16 @@ describe("sypi-survey — config", () => {
     expect(readSurveyConfig(parent)).toEqual({ enabled: true, tokenCap: 120 });
   });
 
+  it("honors a project survey override only after project trust", () => {
+    writeProfile({ name: "personal", survey: { enabled: true, tokenCap: 120 } });
+    const dir = join(parent, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ survey: { enabled: false } }));
+
+    expect(readSurveyConfig(parent, false)).toEqual({ enabled: true, tokenCap: 120 });
+    expect(readSurveyConfig(parent, true)).toEqual({ enabled: false, tokenCap: 120 });
+  });
+
   it("falls back to defaults on a nonsense cap", () => {
     writeProfile({ name: "personal", survey: { tokenCap: -5 } });
     expect(readSurveyConfig(parent).tokenCap).toBe(600);
