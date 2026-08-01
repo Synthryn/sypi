@@ -4390,6 +4390,43 @@ export class InteractiveMode {
 			(_tui, _theme, _keybindings, done) => {
 			const selector = new SettingsSelectorComponent(
 				{
+					models: {
+						active:
+							this.session.model === undefined
+								? undefined
+								: { provider: this.session.model.provider, id: this.session.model.id },
+						source: {
+							snapshot: () =>
+								this.session.modelRuntime.getAvailableSnapshot().map((model) => ({
+									provider: model.provider,
+									id: model.id,
+									label: model.name || model.id,
+								})),
+							refresh: async ({ signal }) => {
+								const result = await this.session.modelRuntime.refresh({ signal });
+								const errors = [...result.errors]
+									.map(([provider, error]) => `${provider}: ${error instanceof Error ? error.message : String(error)}`)
+									.join("; ");
+								return {
+									models: this.session.modelRuntime.getAvailableSnapshot().map((model) => ({
+										provider: model.provider,
+										id: model.id,
+										label: model.name || model.id,
+									})),
+									...(errors ? { error: errors } : {}),
+								};
+							},
+						},
+						select: async ({ provider, id }) => {
+							const model = this.session.modelRuntime
+								.getAvailableSnapshot()
+								.find((candidate) => candidate.provider === provider && candidate.id === id);
+							if (model === undefined) throw new Error("model is no longer available; refresh models and retry");
+							await this.session.setModel(model);
+							this.footer.invalidate();
+							this.updateEditorBorderColor();
+						},
+					},
 					autoCompact: this.session.autoCompactionEnabled,
 					showImages: this.settingsManager.getShowImages(),
 					imageWidthCells: this.settingsManager.getImageWidthCells(),

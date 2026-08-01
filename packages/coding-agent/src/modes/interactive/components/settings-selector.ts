@@ -27,6 +27,11 @@ import {
 	theme,
 } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
+import {
+  SettingsModelsComponent,
+  type SettingsModelFact,
+  type SettingsModelsSource,
+} from "./settings-models.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 
@@ -86,6 +91,11 @@ export interface SettingsConfig {
 	clearOnShrink: boolean;
 	showTerminalProgress: boolean;
 	warnings: WarningSettings;
+	models?: {
+		readonly source: SettingsModelsSource;
+		readonly active?: { readonly provider: string; readonly id: string };
+		select(model: SettingsModelFact): Promise<void>;
+	};
 }
 
 export interface SettingsCallbacks {
@@ -285,6 +295,7 @@ export class SettingsSelectorComponent extends Container {
 		const followUpKey = keyDisplayText("app.message.followUp");
 		let currentWarnings = { ...config.warnings };
 		const pairedTheme = parseAutoThemeSetting(config.currentTheme);
+		const models = config.models;
 		const currentThemeIdentity = themeIdentityName(
 			pairedTheme
 				? config.terminalTheme === "light"
@@ -294,6 +305,16 @@ export class SettingsSelectorComponent extends Container {
 		);
 
 		const items: SettingItem[] = [
+			...(models === undefined
+				? []
+				: [{
+					id: "models",
+					label: "Models",
+					description: "Current model, provider readiness, and runtime-managed fallbacks",
+					currentValue: models.active === undefined ? "unset" : `${models.active.provider}/${models.active.id}`,
+					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+						new SettingsModelsComponent({ ...models, close: () => done() }),
+					}]),
 			{
 				id: "profiles",
 				label: "Profiles",
