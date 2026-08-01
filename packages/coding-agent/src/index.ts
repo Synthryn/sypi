@@ -645,6 +645,7 @@ export {
 	createHashlineToolDefinition,
 	createLocalBashOperations,
 	createLsToolDefinition,
+	createLsToolRenderer,
 	createReadToolDefinition,
 	createReadToolRenderer,
 	createWriteToolDefinition,

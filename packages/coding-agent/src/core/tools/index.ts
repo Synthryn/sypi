@@ -96,6 +96,7 @@ export {
 export {
 	createLsTool,
 	createLsToolDefinition,
+	createLsToolRenderer,
 	type LsOperations,
 	type LsToolDetails,
 	type LsToolInput,
