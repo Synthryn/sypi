@@ -3,17 +3,17 @@
  * row map the renderer actually produced rather than re-deriving geometry.
  */
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
+import type { Fg } from "../../../../core/card.ts";
 import {
   KEY_DOWN,
   KEY_ENTER,
   KEY_ESC,
   PIN_BINDING,
   STANDARD_BINDINGS,
-} from "../../core/tui/event.ts";
-import type { SgrMouseEvent } from "../../core/tui/mouse.ts";
-import { ListSurface, type SurfaceItem } from "../../core/tui/shell/surface.ts";
-import { visibleWidth } from "../../core/width.ts";
+} from "../../../../core/tui/event.ts";
+import type { SgrMouseEvent } from "../../../../core/tui/mouse.ts";
+import { ListSurface, type SurfaceItem } from "../../../../core/tui/shell/surface.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 const fg: Fg = (_role, text) => text;
 

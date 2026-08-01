@@ -10,8 +10,8 @@ import {
   routeMouse,
   type SgrMouseEvent,
   type TerminalInputDecision,
-} from "../../core/tui/mouse.ts";
-import { selectListHitTest } from "../../core/tui/board.ts";
+} from "../../../../core/tui/mouse.ts";
+import { selectListHitTest } from "../../../../core/tui/board.ts";
 
 describe("parseSgrMouse", () => {
   it("returns null for non-mouse data", () => {

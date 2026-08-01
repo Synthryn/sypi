@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
-import { FRAME_GLYPHS, plainFrame, rule } from "../../core/tui/index.ts";
-import { visibleWidth } from "../../core/width.ts";
+import type { Fg } from "../../../../core/card.ts";
+import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/index.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 /** Identity colouring — geometry/glyphs are what these tests assert. */
 const fg: Fg = (_color, text) => text;

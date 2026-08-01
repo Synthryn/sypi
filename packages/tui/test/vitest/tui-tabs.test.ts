@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
-import { reviewPane, type ReviewRow, type TabPane, Tabs } from "../../core/tui/tabs.ts";
-import { visibleWidth } from "../../core/width.ts";
+import type { Fg } from "../../../../core/card.ts";
+import { reviewPane, type ReviewRow, type TabPane, Tabs } from "../../../../core/tui/tabs.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 /** Marker style: «role:text» so assertions see how each chip was painted. */
 const fg: Fg = (role, text) => `«${role}:${text}»`;

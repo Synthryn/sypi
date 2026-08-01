@@ -4,9 +4,9 @@
  * floor, and the one a framed carded surface makes hardest.
  */
 import { describe, expect, it } from "vitest";
-import { type Binding, KEY_ENTER, PIN_BINDING, STANDARD_BINDINGS } from "../../core/tui/event.ts";
-import { legendCells, legendLine, legendText } from "../../core/tui/legend.ts";
-import { visibleWidth } from "../../core/width.ts";
+import { type Binding, KEY_ENTER, PIN_BINDING, STANDARD_BINDINGS } from "../../../../core/tui/event.ts";
+import { legendCells, legendLine, legendText } from "../../../../core/tui/legend.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 const plainFg = (_role: string, text: string): string => text;
 

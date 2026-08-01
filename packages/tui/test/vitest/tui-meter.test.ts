@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillMeter } from "../../core/tui/index.ts";
+import { fillMeter } from "../../../../core/tui/index.ts";
 
 describe("core/tui/meter fillMeter", () => {
   it("fills none / some / all of the cells by ratio", () => {

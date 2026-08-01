@@ -9,7 +9,7 @@ import {
   DOUBLE_ESCAPE_WINDOW_MS,
   type EscapeContext,
   resolveEscape,
-} from "../../core/tui/escape.ts";
+} from "../../../../core/tui/escape.ts";
 
 const IDLE: EscapeContext = {
   cancellableLive: false,

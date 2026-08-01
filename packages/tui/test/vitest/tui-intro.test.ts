@@ -3,10 +3,10 @@
  * to its own last frame when it is not.
  */
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
-import { Intro, INTRO_FRAMES, TAGLINE_MIN_COLUMNS } from "../../core/tui/intro.ts";
-import { INTRO_MOTION } from "../../core/tui/motion.ts";
-import { visibleWidth } from "../../core/width.ts";
+import type { Fg } from "../../../../core/card.ts";
+import { Intro, INTRO_FRAMES, TAGLINE_MIN_COLUMNS } from "../../../../core/tui/intro.ts";
+import { INTRO_MOTION } from "../../../../core/tui/motion.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 const fg: Fg = (_role, text) => text;
 

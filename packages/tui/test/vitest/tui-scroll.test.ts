@@ -4,8 +4,8 @@ import {
   DEFAULT_SCROLL_BUDGET,
   followCursor,
   scrollRegion,
-} from "../../core/tui/scroll.ts";
-import type { LineBuilder } from "../../core/tui/layout.ts";
+} from "../../../../core/tui/scroll.ts";
+import type { LineBuilder } from "../../../../core/tui/layout.ts";
 
 /** A builder emitting `n` numbered rows, ignoring width. */
 function rows(n: number): LineBuilder {

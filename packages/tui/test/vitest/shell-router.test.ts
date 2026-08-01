@@ -4,12 +4,12 @@
  * only what is left reaches the surface that owns input.
  */
 import { describe, expect, it } from "vitest";
-import { type AbortReceipt, createAbortRoot } from "../../core/abort.ts";
-import type { Fg } from "../../core/card.ts";
-import { KEY_DOWN, KEY_ESC } from "../../core/tui/event.ts";
-import { FocusStack } from "../../core/tui/focus.ts";
-import { InputRouter, type RouterHost } from "../../core/tui/shell/router.ts";
-import { ListSurface } from "../../core/tui/shell/surface.ts";
+import { type AbortReceipt, createAbortRoot } from "../../../../core/abort.ts";
+import type { Fg } from "../../../../core/card.ts";
+import { KEY_DOWN, KEY_ESC } from "../../../../core/tui/event.ts";
+import { FocusStack } from "../../../../core/tui/focus.ts";
+import { InputRouter, type RouterHost } from "../../../../core/tui/shell/router.ts";
+import { ListSurface } from "../../../../core/tui/shell/surface.ts";
 
 const fg: Fg = (_role, text) => text;
 

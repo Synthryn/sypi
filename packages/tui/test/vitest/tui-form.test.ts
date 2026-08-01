@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectListTheme } from "@synthryn/sypi-tui";
-import { resetOpenBoards } from "../../core/tui/board.ts";
-import { type FormStep, runForm } from "../../core/tui/form.ts";
+import { resetOpenBoards } from "../../../../core/tui/board.ts";
+import { type FormStep, runForm } from "../../../../core/tui/form.ts";
 
 /** Identity SelectListTheme so the anchored pick builds without a live theme. */
 const FAKE_LIST_THEME: SelectListTheme = {

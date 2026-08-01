@@ -14,29 +14,29 @@
  * choose.
  */
 import { describe, expect, it } from "vitest";
-import { type Fg, linesComponent } from "../../core/card.ts";
-import { genericToolCard, renderCallLine, renderToolCard } from "../../core/toolcard.ts";
-import { activityLine } from "../../core/tui/activity.ts";
-import { boardWithSeparator } from "../../core/tui/board.ts";
-import { card } from "../../core/tui/card.ts";
-import { tuiComponent } from "../../core/tui/component.ts";
-import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../core/tui/density.ts";
-import { diffBody } from "../../core/tui/diff.ts";
-import { STANDARD_BINDINGS } from "../../core/tui/event.ts";
-import { FRAME_GLYPHS, plainFrame, rule } from "../../core/tui/frame.ts";
-import { Intro } from "../../core/tui/intro.ts";
-import { keyValue } from "../../core/tui/keyvalue.ts";
-import { box, hstack, vstack } from "../../core/tui/layout.ts";
-import { legendLine, legendText } from "../../core/tui/legend.ts";
-import { fillMeter } from "../../core/tui/meter.ts";
-import { progressList } from "../../core/tui/progress.ts";
-import { scrollRegion } from "../../core/tui/scroll.ts";
-import { createSegmentBar } from "../../core/tui/segment.ts";
-import { ListSurface } from "../../core/tui/shell/surface.ts";
-import { span } from "../../core/tui/span.ts";
-import { dottedLeaders, table } from "../../core/tui/table.ts";
-import { Tabs } from "../../core/tui/tabs.ts";
-import { visibleWidth } from "../../core/width.ts";
+import { type Fg, linesComponent } from "../../../../core/card.ts";
+import { genericToolCard, renderCallLine, renderToolCard } from "../../../../core/toolcard.ts";
+import { activityLine } from "../../../../core/tui/activity.ts";
+import { boardWithSeparator } from "../../../../core/tui/board.ts";
+import { card } from "../../../../core/tui/card.ts";
+import { tuiComponent } from "../../../../core/tui/component.ts";
+import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../../../core/tui/density.ts";
+import { diffBody } from "../../../../core/tui/diff.ts";
+import { STANDARD_BINDINGS } from "../../../../core/tui/event.ts";
+import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";
+import { Intro } from "../../../../core/tui/intro.ts";
+import { keyValue } from "../../../../core/tui/keyvalue.ts";
+import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
+import { legendLine, legendText } from "../../../../core/tui/legend.ts";
+import { fillMeter } from "../../../../core/tui/meter.ts";
+import { progressList } from "../../../../core/tui/progress.ts";
+import { scrollRegion } from "../../../../core/tui/scroll.ts";
+import { createSegmentBar } from "../../../../core/tui/segment.ts";
+import { ListSurface } from "../../../../core/tui/shell/surface.ts";
+import { span } from "../../../../core/tui/span.ts";
+import { dottedLeaders, table } from "../../../../core/tui/table.ts";
+import { Tabs } from "../../../../core/tui/tabs.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 /** The declared floor. Everything here has to survive it. */
 const FLOOR = 20;

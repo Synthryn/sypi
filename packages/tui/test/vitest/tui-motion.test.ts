@@ -3,7 +3,7 @@
  * surface is being operated rather than read.
  */
 import { describe, expect, it } from "vitest";
-import { abortReachSetting, motionSetting } from "../../core/profile.ts";
+import { abortReachSetting, motionSetting } from "../../../../core/profile.ts";
 import {
   ACTIVITY_MOTION,
   INTRO_MOTION,
@@ -15,7 +15,7 @@ import {
   motionSpec,
   parseMotionLevel,
   signatureMotion,
-} from "../../core/tui/motion.ts";
+} from "../../../../core/tui/motion.ts";
 
 describe("motionLevel", () => {
   it("defaults to full and coerces a known level", () => {

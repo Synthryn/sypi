@@ -4,14 +4,14 @@
  * which device moved it.
  */
 import { describe, expect, it } from "vitest";
-import { BindingTable, type Intent, KEY_DOWN, type PointerHit } from "../../core/tui/event.ts";
+import { BindingTable, type Intent, KEY_DOWN, type PointerHit } from "../../../../core/tui/event.ts";
 import {
   FocusCursor,
   type FocusLayer,
   FocusStack,
   TRANSCRIPT_LAYER,
-} from "../../core/tui/focus.ts";
-import { parseSgrMouse, type SgrMouseEvent } from "../../core/tui/mouse.ts";
+} from "../../../../core/tui/focus.ts";
+import { parseSgrMouse, type SgrMouseEvent } from "../../../../core/tui/mouse.ts";
 
 const BOARD: FocusLayer = { id: "board", pointer: "full" };
 const CENTERED: FocusLayer = { id: "centered", pointer: "click" };

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
-import { tuiComponent } from "../../core/tui/index.ts";
+import type { Fg } from "../../../../core/card.ts";
+import { tuiComponent } from "../../../../core/tui/index.ts";
 import {
   progressList,
   progressRow,
   SPINNER_FRAMES,
   spinnerFrame,
-} from "../../core/tui/progress.ts";
-import { visibleWidth } from "../../core/width.ts";
+} from "../../../../core/tui/progress.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 const plain: Fg = (_color, text) => text;
 

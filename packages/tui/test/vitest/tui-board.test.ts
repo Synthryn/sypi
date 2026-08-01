@@ -12,7 +12,7 @@ import {
   openBoardCount,
   resetOpenBoards,
   rowBudget,
-} from "../../core/tui/board.ts";
+} from "../../../../core/tui/board.ts";
 
 function fakeBoard(overrides?: Partial<Component & { dispose?: () => void }>): Component {
   return {

@@ -3,7 +3,7 @@
  * renderer guessed, and never nothing-shaped-like-something.
  */
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
+import type { Fg } from "../../../../core/card.ts";
 import {
   ACTIVITY_STILL_MARK,
   ActivityRegistry,
@@ -14,9 +14,9 @@ import {
   activitySubject,
   PLAIN_ACTIVITY,
   SUBJECT_MAX_COLUMNS,
-} from "../../core/tui/activity.ts";
-import { SPINNER_FRAMES } from "../../core/tui/progress.ts";
-import { visibleWidth } from "../../core/width.ts";
+} from "../../../../core/tui/activity.ts";
+import { SPINNER_FRAMES } from "../../../../core/tui/progress.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 const fg: Fg = (role, text) => `«${role}:${text}»`;
 

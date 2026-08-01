@@ -7,7 +7,7 @@ import {
   entryRows,
   FRAME_MIN_COLUMNS,
   parseDensity,
-} from "../../core/tui/density.ts";
+} from "../../../../core/tui/density.ts";
 
 describe("core/tui/density level", () => {
   it("ships carded, the decision the shell was built around", () => {

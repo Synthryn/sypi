@@ -21,8 +21,8 @@ import {
   PIN_BINDING,
   type PointerHit,
   STANDARD_BINDINGS,
-} from "../../core/tui/event.ts";
-import { parseSgrMouse, type SgrMouseEvent } from "../../core/tui/mouse.ts";
+} from "../../../../core/tui/event.ts";
+import { parseSgrMouse, type SgrMouseEvent } from "../../../../core/tui/mouse.ts";
 
 function mouse(data: string): SgrMouseEvent {
   const event = parseSgrMouse(data);

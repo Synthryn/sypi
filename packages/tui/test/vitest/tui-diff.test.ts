@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../core/card.ts";
+import type { Fg } from "../../../../core/card.ts";
 import {
   diffBody,
   langFromPath,
   parseDiffLine,
   SPLIT_MIN_WIDTH,
   tokenize,
-} from "../../core/tui/diff.ts";
-import { visibleWidth } from "../../core/width.ts";
+} from "../../../../core/tui/diff.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 
 /** Marker style: «token:text» so assertions see exactly what was painted. */
 const fg: Fg = (color, text) => `«${color}:${text}»`;

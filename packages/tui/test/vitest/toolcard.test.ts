@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatDuration } from "@synthryn/sypi-coding-agent";
-import { ActivityRegistry, ActivityTracker } from "../../core/tui/activity.ts";
-import type { Fg } from "../../core/card.ts";
-import { visibleWidth } from "../../core/width.ts";
+import { ActivityRegistry, ActivityTracker } from "../../../../core/tui/activity.ts";
+import type { Fg } from "../../../../core/card.ts";
+import { visibleWidth } from "../../../../core/width.ts";
 import {
   type CardInput,
   genericToolCard,
@@ -13,7 +13,7 @@ import {
   stampStart,
   strArg,
   toolCardRenderers,
-} from "../../core/toolcard.ts";
+} from "../../../../core/toolcard.ts";
 
 /** Marker style: «token:text» so assertions see exactly what was painted. */
 const fg: Fg = (color, text) => `«${color}:${text}»`;
