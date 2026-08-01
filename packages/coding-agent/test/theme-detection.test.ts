@@ -165,6 +165,17 @@ describe("theme color mode", () => {
 			expect(backgrounds, `${name}/${mode}`).toHaveLength(1);
 		}
 	});
+
+	it("degrades every shipped theme through all terminal depths", () => {
+		for (const { name, path } of getAvailableThemesWithPaths()) {
+			if (path === undefined) throw new Error(`source theme ${name} has no path`);
+			for (const mode of ["truecolor", "256color", "16color"] as const) {
+				const loaded = loadThemeFromPath(path, mode);
+				expect(loaded.getFgAnsi("accent"), `${name}/${mode}/accent`).not.toBe("");
+				expect(loaded.getBgAnsi("canvasBg"), `${name}/${mode}/canvas`).not.toBe("");
+			}
+		}
+	});
 });
 
 describe("theme detection from RGB", () => {

@@ -331,12 +331,19 @@ function hexTo256(hex: string): number {
 	return rgbTo256(r, g, b);
 }
 
+function ansi16Index(color: number): number {
+	if (color < 0 || color > 255) throw new Error(`ANSI color value out of range: ${color}`);
+	if (color < 16) return color;
+	const { r, g, b } = hexToRgb(ansi256ToHex(color));
+	return rgbTo16(r, g, b);
+}
+
 function fgAnsi(color: string | number, mode: ColorMode): string {
 	if (mode === "none") return "";
 	if (color === "") return "\x1b[39m";
 	if (mode === "16color" && typeof color === "number") {
-		if (color < 0 || color > 15) throw new Error(`16-color theme value out of range: ${color}`);
-		return `\x1b[${color < 8 ? 30 + color : 90 + color - 8}m`;
+		const index = ansi16Index(color);
+		return `\x1b[${index < 8 ? 30 + index : 90 + index - 8}m`;
 	}
 	if (typeof color === "number") return `\x1b[38;5;${color}m`;
 	if (color.startsWith("#")) {
@@ -357,8 +364,8 @@ function bgAnsi(color: string | number, mode: ColorMode): string {
 	if (mode === "none") return "";
 	if (color === "") return "\x1b[49m";
 	if (mode === "16color" && typeof color === "number") {
-		if (color < 0 || color > 15) throw new Error(`16-color theme value out of range: ${color}`);
-		return `\x1b[${color < 8 ? 40 + color : 100 + color - 8}m`;
+		const index = ansi16Index(color);
+		return `\x1b[${index < 8 ? 40 + index : 100 + index - 8}m`;
 	}
 	if (typeof color === "number") return `\x1b[48;5;${color}m`;
 	if (color.startsWith("#")) {
