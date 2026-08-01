@@ -214,12 +214,14 @@ describe("sypi-skills", () => {
     expect(h.notifications.at(-1)?.message).toContain("unknown subcommand");
   });
 
-  it("/skills off|on maps to Pi's native enableSkillCommands setting", async () => {
+  it("/skills off|on maps to the global enableSkillCommands setting", async () => {
     expect(await runSkills(h, "off")).toBe(1);
     const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
       enableSkillCommands?: boolean;
     };
     expect(settings.enableSkillCommands).toBe(false);
+    expect(h.notifications.at(-1)?.message).toBe("skills: off (global skill commands)");
+    expect(h.notifications.at(-1)?.message).not.toMatch(/\bpi\b/iu);
     expect(await discover(h)).toEqual([]); // global off: nothing handed to Pi
 
     expect(await runSkills(h, "on")).toBe(1);
@@ -227,6 +229,7 @@ describe("sypi-skills", () => {
       enableSkillCommands?: boolean;
     };
     expect(restored.enableSkillCommands).toBe(true);
+    expect(h.notifications.at(-1)?.message).toBe("skills: on (global skill commands)");
     expect(await discover(h)).toEqual([demoPath]);
   });
 

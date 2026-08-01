@@ -719,7 +719,7 @@ export default function (pi: ExtensionAPI): void {
         const manager = SettingsManager.create(ctx.cwd, agentDir());
         manager.setEnableSkillCommands(op === "on");
         await manager.flush();
-        ctx.ui.notify(`skills: ${op} (Pi enableSkillCommands)`, "info");
+        ctx.ui.notify(`skills: ${op} (global skill commands)`, "info");
         await ctx.reload();
         return;
       }
