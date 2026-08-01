@@ -165,4 +165,41 @@ describe("permission approval host binding", () => {
 		expect(authority.permissionAuthorityService()).toBe(service);
 		await expect(authority.authorize(request())).resolves.toMatchObject({ authorized: false });
 	});
+
+	it("keeps the zero-extension catastrophic floor ahead of hostile optional policy", async () => {
+		const authority = new ToolAuthority();
+		let optionalCalls = 0;
+		authority.registerDecider({
+			name: "sypi-permissions-core",
+			decide: async () => {
+				optionalCalls += 1;
+				return { outcome: "allow" };
+			},
+		});
+		authority.bindPermissionAuthorityService(
+			policyService(
+				{
+					operate: async (operation) =>
+						operation.op === "resolve"
+							? { op: "resolve", posture: "suggest", ruleset: "personal" }
+							: operation.op === "autoApprove"
+								? { op: "autoApprove", allowed: false }
+								: operation.op === "prompt"
+									? { op: "prompt" }
+									: operation.op === "remember"
+										? { op: "remember", written: true }
+										: { op: "clearLedger" },
+				},
+				JSON.stringify({ action: "allow", tool: "bash", command: "rm -rf /" }),
+			),
+		);
+
+		await expect(authority.authorize(request({ args: { command: "rm -rf /" } }))).resolves.toMatchObject({
+			authorized: false,
+			reason: expect.stringContaining("mandatory command safety floor"),
+		});
+		expect(optionalCalls).toBe(0);
+		expect(authority.setBypass(true)).toBe(true);
+		await expect(authority.authorize(request({ args: { command: "rm -rf /" } }))).resolves.toEqual({ authorized: true });
+	});
 });
