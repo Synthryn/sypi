@@ -9,7 +9,7 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
@@ -84,13 +84,13 @@ export interface WebConfig {
  * so silently falling through to a public endpoint they declined would be the
  * wrong reading of that setting.
  */
-export function webConfig(cwd: string): WebConfig {
+export function webConfig(cwd: string, projectTrusted = false): WebConfig {
   const config: WebConfig = {
     fetchBackend: "plain",
     searchChain: DEFAULT_SEARCH_CHAIN,
     cookieReuse: false,
   };
-  const profile: unknown = readProfile(activeProfile(cwd));
+  const profile: unknown = resolveProfile(cwd, projectTrusted);
   if (typeof profile !== "object" || profile === null) return config;
   const section = (profile as Record<string, unknown>)["web"];
   if (typeof section !== "object" || section === null) return config;
@@ -484,7 +484,7 @@ export function registerWeb(
           },
         );
       };
-      const config = webConfig(ctx.cwd);
+      const config = webConfig(ctx.cwd, ctx.isProjectTrusted());
       try {
         if (params.op === "fetch") {
           if (params.url === undefined || params.url.trim() === "") {

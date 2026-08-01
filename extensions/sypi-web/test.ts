@@ -838,6 +838,17 @@ describe("sypi-web config", () => {
     expect(config.fetchBackend).toBe("plain");
   });
 
+  it("honors a project web override only after project trust", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", web: { searchBackend: "ddg" } } as Profile);
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ web: { searchBackend: "mojeek" } }));
+
+    expect(webConfig(h.cwd, false).searchChain).toEqual(["ddg"]);
+    expect(webConfig(h.cwd, true).searchChain).toEqual(["mojeek"]);
+  });
+
   it("pins the chain to one backend when the profile names one", () => {
     const h = createHarness();
     writeProfile({ name: "personal", web: { searchBackend: "searxng" } } as Profile);
