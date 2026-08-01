@@ -5,15 +5,14 @@
  */
 import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Errors, Check } from "typebox/value";
 import {
-  evaluate,
-  PERMISSION_RULE_SCHEMA,
+	evaluate,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
 } from "../packages/coding-agent/src/core/permission-rules.ts";
-import { readFileMtimeCached, resolveProfile, rulesetFor, type MtimeEntry } from "./profile.ts";
+import { PermissionRulesetStore } from "../packages/coding-agent/src/core/permission-ruleset-store.ts";
+import { resolveProfile, rulesetFor } from "./profile.ts";
 import { stateDir } from "./paths.ts";
 
 export {
@@ -58,84 +57,16 @@ export function rulesetPath(name: string): string {
   return join(stateDir("permissions"), `${requireRulesetName(name)}.jsonl`);
 }
 
-type RulesetParseResult =
-  | { readonly ok: true; readonly rules: PermissionRule[] }
-  | { readonly ok: false; readonly error: PermissionRulesetError };
-
-function invalidRule(path: string, line: number, reason: string): RulesetParseResult {
-  return {
-    ok: false,
-    error: new PermissionRulesetError(
-      `permission ruleset "${path}" line ${line} is invalid: ${reason} - fix or remove the line`,
-    ),
-  };
-}
-
-function unreadableRuleset(path: string, error: unknown): RulesetParseResult {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? (error as { code?: unknown }).code
-      : undefined;
-  if (code === "ENOENT") return { ok: true, rules: [] };
-  const message = error instanceof Error ? error.message : "unreadable";
-  return {
-    ok: false,
-    error: new PermissionRulesetError(
-      `permission ruleset "${path}" is unavailable: ${message} - restore or remove the ruleset`,
-    ),
-  };
-}
-
-/** Parse every JSONL rule strictly; one malformed line invalidates the ruleset. */
-function parseRuleset(path: string, raw: string): RulesetParseResult {
-  const rules: PermissionRule[] = [];
-  const lines = raw.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line === undefined) continue;
-    const trimmed = line.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return invalidRule(path, index + 1, "expected valid JSON");
-    }
-    if (!Check(PERMISSION_RULE_SCHEMA, parsed)) {
-      const first = [...Errors(PERMISSION_RULE_SCHEMA, parsed)][0];
-      const reason =
-        first === undefined
-          ? "expected a permission rule"
-          : `${first.instancePath === "" ? "rule" : first.instancePath}: ${first.message}`;
-      return invalidRule(path, index + 1, reason);
-    }
-    rules.push(parsed);
-  }
-  return { ok: true, rules };
-}
-
-/**
- * mtime-keyed cache of parsed rulesets — loadRuleset runs on every tool_call,
- * so an unchanged file is served without re-parsing; a hand-edit bumps mtime.
- */
-const rulesetCache = new Map<string, MtimeEntry<RulesetParseResult>>();
+const packageRulesets = new PermissionRulesetStore({ directory: () => stateDir("permissions") });
 
 /** Drop the ruleset cache (tests). */
 export function resetRulesetCache(): void {
-  rulesetCache.clear();
+  packageRulesets.reset();
 }
 
 /** Load a ruleset. Missing file → []; malformed data throws and authorizes nothing. */
 export function loadRuleset(name: string): PermissionRule[] {
-  const path = rulesetPath(name);
-  const result = readFileMtimeCached(
-    rulesetCache,
-    path,
-    (raw) => parseRuleset(path, raw),
-    (error): RulesetParseResult => unreadableRuleset(path, error),
-  );
-  if (!result.ok) throw result.error;
-  return result.rules;
+  return packageRulesets.load(name);
 }
 
 /** Names of all ruleset files on disk (sorted). */
@@ -161,14 +92,14 @@ export function writeRuleset(name: string, rules: readonly PermissionRule[]): vo
   writeFileSync(path, rules.length > 0 ? `${body}\n` : "");
   // Drop the cached parse so an immediate loadRuleset reflects this write even if
   // the new mtime collides with the cached one (same-millisecond rewrite).
-  rulesetCache.delete(path);
+  packageRulesets.reset();
 }
 
 /** Append one rule and invalidate the hot-path cache before the next decision. */
 export function appendRulesetRule(name: string, rule: PermissionRule): void {
   const path = rulesetPath(name);
   appendFileSync(path, `${JSON.stringify(rule)}\n`);
-  rulesetCache.delete(path);
+  packageRulesets.reset();
 }
 
 /**

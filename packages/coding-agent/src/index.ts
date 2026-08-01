@@ -4,6 +4,11 @@ export { type Args, parseArgs } from "./cli/args.ts";
 
 // Config paths
 export {
+	PermissionRulesetError,
+	PermissionRulesetStore,
+	type PermissionRulesetStoreOptions,
+} from "./core/permission-ruleset-store.ts";
+export {
 	CONFIG_DIR_NAME,
 	getAgentDir,
 	getDocsPath,

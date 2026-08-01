@@ -3,6 +3,11 @@
  */
 
 export {
+	PermissionRulesetError,
+	PermissionRulesetStore,
+	type PermissionRulesetStoreOptions,
+} from "./permission-ruleset-store.ts";
+export {
 	AgentSession,
 	type AgentSessionConfig,
 	type AgentSessionEvent,
