@@ -4,6 +4,7 @@ import type { Model } from "@synthryn/sypi-ai";
 import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import type { SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
+import type { ProviderAuthHost } from "./extensions/types.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import {
 	DefaultResourceLoader,
@@ -61,6 +62,8 @@ export interface CreateAgentSessionFromServicesOptions {
 	excludeTools?: CreateAgentSessionOptions["excludeTools"];
 	noTools?: CreateAgentSessionOptions["noTools"];
 	customTools?: ToolDefinition[];
+	/** Host-owned provider authentication exposed to optional packages without credentials. */
+	providerAuth?: ProviderAuthHost;
 }
 
 /**
@@ -214,6 +217,7 @@ export async function createAgentSessionFromServices(
 		excludeTools: options.excludeTools,
 		noTools: options.noTools,
 		customTools: options.customTools,
+		providerAuth: options.providerAuth,
 		sessionStartEvent: options.sessionStartEvent,
 	});
 }

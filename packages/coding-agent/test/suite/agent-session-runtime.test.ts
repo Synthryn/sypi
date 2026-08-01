@@ -16,6 +16,7 @@ import type {
 	AgentToolResult,
 	ExtensionAPI,
 	ExtensionFactory,
+	ProviderAuthHost,
 	SessionBeforeForkEvent,
 	SessionBeforeSwitchEvent,
 	SessionShutdownEvent,
@@ -39,7 +40,12 @@ describe("AgentSessionRuntime characterization", () => {
 
 	async function createRuntimeForTest(
 		extensionFactory: ExtensionFactory,
-		options?: { cwd?: string; bootstrapModel?: boolean; bootstrapThinkingLevel?: boolean },
+		options?: {
+			cwd?: string;
+			bootstrapModel?: boolean;
+			bootstrapThinkingLevel?: boolean;
+			providerAuth?: ProviderAuthHost;
+		},
 	) {
 		const tempDir =
 			options?.cwd ?? join(tmpdir(), `pi-runtime-suite-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -99,6 +105,7 @@ describe("AgentSessionRuntime characterization", () => {
 					sessionStartEvent,
 					model: runtimeOptions.model,
 					thinkingLevel: runtimeOptions.thinkingLevel,
+					providerAuth: options?.providerAuth,
 				})),
 				services,
 				diagnostics: services.diagnostics,
@@ -121,6 +128,27 @@ describe("AgentSessionRuntime characterization", () => {
 
 		return { runtime, faux, tempDir };
 	}
+
+	it("forwards provider authentication through the service factory", async () => {
+		const observed = { calls: 0 };
+		const providerAuth = async () => {
+			observed.calls += 1;
+			return { op: "catalog" as const, providers: [] };
+		};
+		const { runtime } = await createRuntimeForTest(
+			(pi: ExtensionAPI) => {
+				pi.registerCommand("host-auth", {
+					handler: async (_args, context) => {
+						await context.providerAuth({ op: "catalog" });
+					},
+				});
+			},
+			{ providerAuth },
+		);
+
+		await runtime.session.prompt("/host-auth");
+		expect(observed.calls).toBe(1);
+	});
 
 	it("persists message_end assistant replacements to the session manager", async () => {
 		const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
