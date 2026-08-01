@@ -4,6 +4,7 @@ import { clampThinkingLevel, type Message, type Model, streamSimple } from "@syn
 import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { AgentSession } from "./agent-session.ts";
+import { createPermissionApprovalHost } from "./permission-approval-provider.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
@@ -404,6 +405,11 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		settingsManager,
 		cwd,
 		agentDir,
+		permissionApprovalHost: createPermissionApprovalHost({
+			cwd,
+			agentDir,
+			isProjectTrusted: () => settingsManager.isProjectTrusted(),
+		}),
 		scopedModels: options.scopedModels,
 		resourceLoader,
 		customTools: options.customTools,
