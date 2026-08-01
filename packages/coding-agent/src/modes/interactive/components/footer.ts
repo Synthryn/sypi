@@ -265,6 +265,7 @@ export class FooterComponent implements Component {
 
 		// Add model name on the right side, plus thinking level if model supports it
 		const modelName = state.model?.id || "no-model";
+		const activeProfile = this.session.getActiveProfileName();
 
 		let statsLeftWidth = visibleWidth(statsLeft);
 
@@ -278,11 +279,12 @@ export class FooterComponent implements Component {
 		const minPadding = 2;
 
 		// Add thinking level indicator if model supports reasoning
-		let rightSideWithoutProvider = modelName;
+		let rightSideWithoutProvider = `${activeProfile} • ${modelName}`;
 		if (state.model?.reasoning) {
 			const thinkingLevel = state.thinkingLevel || "off";
-			rightSideWithoutProvider =
-				thinkingLevel === "off" ? `${modelName} • thinking off` : `${modelName} • ${thinkingLevel}`;
+			rightSideWithoutProvider = `${rightSideWithoutProvider} • ${
+				thinkingLevel === "off" ? "thinking off" : thinkingLevel
+			}`;
 		}
 
 		// Prepend the provider in parentheses if there are multiple providers and there's enough room
@@ -376,7 +378,13 @@ export class FooterComponent implements Component {
 		const segments: FooterSegment[] = [activity, control];
 		if (state.model) {
 			segments.push({ id: "model", text: state.model.id, role: "text", priority: 80 });
-			segments.push({ id: "profile", text: `t:${state.thinkingLevel || "off"}`, role: "muted", priority: 70 });
+			segments.push({
+				id: "profile",
+				text: `p:${this.session.getActiveProfileName()}`,
+				role: "muted",
+				priority: 70,
+			});
+			segments.push({ id: "detail", text: `t:${state.thinkingLevel || "off"}`, role: "muted", priority: 60 });
 		}
 
 		const workspace = footerWorkspaceLabel(this.session.sessionManager.getCwd());

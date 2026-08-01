@@ -61,6 +61,7 @@ import {
   readInputFillerEnabled,
   readOutputCleanerEnabled,
   readProfileBlock,
+  resolveProfileName,
 } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
 import { installLoopGuard } from "./loop-guard.ts";
@@ -586,6 +587,15 @@ export class AgentSession {
   get modelRuntime(): ModelRuntime {
     return this._modelRuntime;
   }
+
+	/** Active host-resolved profile for interactive surfaces. */
+	getActiveProfileName(): string {
+		return resolveProfileName({
+			cwd: this._cwd,
+			agentDir: this._agentDir,
+			projectTrusted: this.settingsManager.isProjectTrusted(),
+		});
+	}
 
   /** Per-session tool-result accounting. Payloads never leave the final result path. */
   getToolResultLedger(): readonly ToolResultLedgerEntry[] {

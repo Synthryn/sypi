@@ -24,6 +24,7 @@ function createSession(options: {
 	branchUsage?: AssistantUsage;
 	compactionUsage?: AssistantUsage;
 	toolUsage?: AssistantUsage;
+	activeProfile?: string;
 }): AgentSession {
 	const usage = options.usage;
 	const entries: Array<Record<string, unknown>> = [];
@@ -81,6 +82,7 @@ function createSession(options: {
 		modelRuntime: {
 			isUsingOAuth: () => false,
 		},
+		getActiveProfileName: () => options.activeProfile ?? "personal",
 	};
 
 	return session as unknown as AgentSession;
@@ -256,5 +258,13 @@ describe("FooterComponent width handling", () => {
 		const statusLine = stripAnsi(footer.render(120)[2] ?? "");
 		expect(statusLine).toContain("sqlite-vec: fallback pure-js");
 		expect(statusLine).toContain("memory ready");
+	});
+
+	it("shows the host-resolved profile in wide and responsive layouts", () => {
+		const session = createSession({ sessionName: "", activeProfile: "work" });
+		const footer = new FooterComponent(session, createFooterData(1));
+
+		expect(stripAnsi(footer.render(120)[1] ?? "")).toContain("work • test-model");
+		expect(stripAnsi(footer.render(80)[0] ?? "")).toContain("p:work");
 	});
 });
