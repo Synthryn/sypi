@@ -39,6 +39,12 @@ describe("sypi-plan", () => {
     await h.load(extension);
   });
 
+  it("takes public host types and theme selection through the extension SDK", () => {
+    const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+    expect(source).not.toContain('from "@synthryn/sypi-coding-agent"');
+  });
+
   // ── draft (writes nothing) ──────────────────────────────────────────────────
 
   it("op:draft renders a numbered plan and writes NO task files", async () => {
