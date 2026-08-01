@@ -1214,6 +1214,17 @@ function makeWorld(options?: {
         boards.push(factory(fakeTui, fakeTheme, undefined, () => {}));
         return Promise.resolve(resolved);
       },
+      runBoard: async (options: {
+        factory: (
+          tui: unknown,
+          theme: unknown,
+          keybindings: unknown,
+          done: (value: undefined) => void,
+        ) => { render: (width: number) => string[]; handleInput?: (data: string) => void };
+      }): Promise<{ route: "overlay"; value: undefined }> => {
+        boards.push(options.factory(fakeTui, fakeTheme, undefined, () => {}));
+        return { route: "overlay", value: undefined };
+      },
     },
   } as unknown as ExtensionContext;
 

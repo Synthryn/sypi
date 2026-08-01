@@ -38,7 +38,7 @@ import { cacheHitPercent, createSessionFold, createTpsTracker } from "../../core
 import { clampLines, visibleWidth } from "../../core/width.ts";
 import { CONTEXT_RED_PCT, CONTEXT_WARN_PCT, contextFillLevel } from "../../core/context-fill.ts";
 import { fillMeter } from "../../core/tui/meter.ts";
-import { mountBoard, openBoardCount } from "../../core/tui/board.ts";
+import { openBoardCount } from "../../core/tui/board.ts";
 import { sypiHome, stateDir } from "../../core/paths.ts";
 import { readJsonState, writeJsonState } from "../../core/state.ts";
 import { rule } from "../../core/tui/frame.ts";
@@ -1833,14 +1833,15 @@ function registerUsageCommand(pi: ExtensionAPI, current: () => StatuslineSetting
         );
         return;
       }
-      if (arg !== "" || !ctx.hasUI) {
+      if (arg !== "") {
         ctx.ui.notify(usageSummaryLine(surface, Date.now()), "info");
         return;
       }
       const settings = current();
-      await mountBoard<void>(
-        ctx,
-        (done, host) =>
+      const notifySummary = (): void =>
+        ctx.ui.notify(usageSummaryLine(surface, Date.now()), "info");
+      await ctx.ui.runBoard({
+        factory: (tui, _theme, _keybindings, done) =>
           createUsageBoard({
             surface,
             thresholds: resolveThresholds(
@@ -1850,11 +1851,13 @@ function registerUsageCommand(pi: ExtensionAPI, current: () => StatuslineSetting
             fg: boundTheme(ctx.ui.theme).fg,
             now: Date.now,
             refresh: read,
-            requestRender: host.requestRender,
+            requestRender: () => tui.requestRender(),
             done: () => done(),
           }),
-        { height: "centered", title: "usage", legend: () => [USAGE_LEGEND], tapSelect: true },
-      );
+        frame: { title: "usage", legend: () => [USAGE_LEGEND], cancelValue: () => undefined },
+        dialog: async () => notifySummary(),
+        headless: () => notifySummary(),
+      });
     },
   });
 }
