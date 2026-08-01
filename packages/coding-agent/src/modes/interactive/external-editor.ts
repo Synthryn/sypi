@@ -10,13 +10,18 @@ export interface ExternalEditorOptions {
 
 export type ExternalEditorResult = { status: "complete"; content: string } | { status: "failed" };
 
+/** Terminal notice shown while the editor owns the session input. */
+export function externalEditorLaunchNotice(command: string): string {
+	return `Launching external editor: ${command}\nSyPi will resume when the editor exits.\n`;
+}
+
 export async function editInExternalEditor(options: ExternalEditorOptions): Promise<ExternalEditorResult> {
 	const directory = mkdtempSync(join(tmpdir(), "sypi-editor-"));
 	const filePath = join(directory, "prompt.md");
 	try {
 		writeFileSync(filePath, options.content, "utf-8");
 		const [editor, ...editorArgs] = options.command.split(" ");
-		process.stdout.write(`Launching external editor: ${options.command}\nPi will resume when the editor exits.\n`);
+		process.stdout.write(externalEditorLaunchNotice(options.command));
 
 		// Do not use spawnSync here. On Windows, synchronous child_process calls can keep
 		// Node/libuv's console input read active after the parent pauses stdin, racing

@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type ExternalEditorResult, editInExternalEditor } from "../src/modes/interactive/external-editor.ts";
+import {
+	type ExternalEditorResult,
+	editInExternalEditor,
+	externalEditorLaunchNotice,
+} from "../src/modes/interactive/external-editor.ts";
 
 const editorFixturePath = fileURLToPath(new URL("./fixtures/fake-external-editor.mjs", import.meta.url));
 
@@ -18,7 +22,7 @@ async function runExternalEditor(fixtureFlag?: "--fail" | "--empty"): Promise<{
 	result: ExternalEditorResult;
 	capture: EditorCapture;
 }> {
-	const testDirectory = mkdtempSync(join(tmpdir(), "pi-external-editor-test-"));
+	const testDirectory = mkdtempSync(join(tmpdir(), "sypi-external-editor-test-"));
 	const capturePath = join(testDirectory, "capture.json");
 	try {
 		const result = await editInExternalEditor({
@@ -32,6 +36,14 @@ async function runExternalEditor(fixtureFlag?: "--fail" | "--empty"): Promise<{
 	}
 }
 
+describe("external editor launch notice", () => {
+	it("uses SyPi identity while the editor owns terminal input", () => {
+		expect(externalEditorLaunchNotice("vim")).toBe(
+			"Launching external editor: vim\nSyPi will resume when the editor exits.\n",
+		);
+	});
+});
+
 describe("editInExternalEditor", () => {
 	it("edits a prompt inside a private temporary directory", async () => {
 		const { result, capture } = await runExternalEditor();
@@ -39,7 +51,7 @@ describe("editInExternalEditor", () => {
 
 		expect(result).toEqual({ status: "complete", content: "edited" });
 		expect(dirname(directory)).toBe(tmpdir());
-		expect(basename(directory)).toMatch(/^pi-editor-.+$/);
+		expect(basename(directory)).toMatch(/^sypi-editor-.+$/);
 		expect(basename(capture.filePath)).toBe("prompt.md");
 		expect(capture.entries).toEqual(["prompt.md"]);
 		expect(capture.content).toBe("original");
@@ -51,13 +63,12 @@ describe("editInExternalEditor", () => {
 
 	it("keeps the original content when the editor exits unsuccessfully", async () => {
 		const { result, capture } = await runExternalEditor("--fail");
-
 		expect(result).toEqual({ status: "failed" });
 		expect(existsSync(dirname(capture.filePath))).toBe(false);
 	});
+
 	it("returns empty content when the editor clears the prompt", async () => {
 		const { result } = await runExternalEditor("--empty");
-
 		expect(result).toEqual({ status: "complete", content: "" });
 	});
 });
