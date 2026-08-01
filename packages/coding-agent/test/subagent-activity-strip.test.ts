@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	canOpenSubagentActivity,
   createSubagentActivityStrip,
   isSubagentActivityShortcut,
   renderSubagentActivityStrip,
@@ -35,6 +36,7 @@ describe("subagent activity strip", () => {
 
   it("is empty without active agents", () => {
     expect(renderSubagentActivityStrip(snapshot([]), 0, fg, 80)).toEqual([]);
+    expect(canOpenSubagentActivity(snapshot([]))).toBe(false);
   });
 
   it("stays bounded and preserves an inline drill-in hint at narrow widths", () => {
@@ -76,5 +78,26 @@ describe("subagent activity strip", () => {
 
     expect(isSubagentActivityShortcut("\x1ba")).toBe(true);
     expect(opened).toEqual(["details", "details"]);
+  });
+
+  it("does not expose a keyboard-only details action when no pointer region renders", () => {
+    const opened: string[] = [];
+    const published: unknown[] = [];
+    const strip = createSubagentActivityStrip({
+      snapshot: () => snapshot([]),
+      now: () => 2_000,
+      fg,
+      onOpen: () => opened.push("details"),
+    });
+    const context = {
+      publish: (region: unknown) => published.push(region),
+      offset: () => context,
+    };
+
+    strip.render(80, context);
+    strip.handleInput?.("\x1ba");
+
+    expect(published).toEqual([]);
+    expect(opened).toEqual([]);
   });
 });

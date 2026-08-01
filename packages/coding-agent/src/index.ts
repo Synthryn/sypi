@@ -162,6 +162,7 @@ export {
 	setSessionPosture,
 } from "./core/tool-authority.ts";
 export {
+	canOpenSubagentActivity,
 	createSubagentActivityStrip,
 	isSubagentActivityShortcut,
 	renderSubagentActivityStrip,

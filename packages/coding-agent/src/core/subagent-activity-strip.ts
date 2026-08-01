@@ -105,6 +105,11 @@ export function isSubagentActivityShortcut(data: string): boolean {
 	return matchesKey(data, Key.alt("a"));
 }
 
+/** Keyboard drill-in is available exactly when the strip renders an activation region. */
+export function canOpenSubagentActivity(snapshot: SubagentActivitySnapshot): boolean {
+	return snapshot.active.length > 0;
+}
+
 export function renderSubagentActivityStrip(
 	snapshot: SubagentActivitySnapshot,
 	now: number,
@@ -122,6 +127,9 @@ export function renderSubagentActivityStrip(
 }
 
 export function createSubagentActivityStrip(options: SubagentActivityStripOptions): Component {
+	const openIfVisible = (): void => {
+		if (canOpenSubagentActivity(options.snapshot())) options.onOpen();
+	};
 	return {
 		render: (width, context?: RenderContext): string[] => {
 			const lines = renderSubagentActivityStrip(options.snapshot(), options.now(), options.fg, width);
@@ -140,7 +148,7 @@ export function createSubagentActivityStrip(options: SubagentActivityStripOption
 			return lines;
 		},
 		handleInput: (data): void => {
-			if (isSubagentActivityShortcut(data)) options.onOpen();
+			if (isSubagentActivityShortcut(data)) openIfVisible();
 		},
 		invalidate: (): void => {},
 	};
