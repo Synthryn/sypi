@@ -87,6 +87,41 @@ describe("bash output minimizer", () => {
 		expect(result.output).toContain("^^^^^");
 	});
 
+	it("retains a recoverable raw capture for every supported program recognizer", async () => {
+		const rawDirectory = mkdtempSync(join(tmpdir(), "sypi-bash-test-"));
+		rawDirectories.push(rawDirectory);
+		const cases = [
+			{ command: "jest", program: "jest", retained: "Tests: 1 passed, 1 total" },
+			{ command: "npm test", program: "npm", retained: "Tests 1 passed (1)" },
+			{ command: "bun test", program: "bun", retained: "Tests 1 passed (1)" },
+			{
+				command: "tsc --noEmit",
+				program: "tsc",
+				retained: "src/a.ts(1,1): error TS2322: incompatible types",
+			},
+			{ command: "oxlint", program: "oxlint", retained: "src/a.ts:1:1 warning unused variable" },
+			{ command: "git status", program: "git", retained: "On branch main" },
+		] as const;
+		for (const { command, program, retained } of cases) {
+			const progress =
+				program === "git"
+					? "Counting objects: 10% (1/10)"
+					: "verbose progress line that model does not need";
+			const output = [...Array.from({ length: 12 }, () => progress), retained].join("\n");
+			const result = await executeBashWithOperations(command, "/work", operations(output), {
+				minimizeOutput: true,
+				rawOutputDirectory: rawDirectory,
+			});
+
+			expect(result.output).toContain(retained);
+			expect(result.output).toContain(`SyPi minimized ${program} output`);
+			const rawPath = result.fullOutputPath;
+			if (rawPath === undefined) throw new Error(`expected ${program} raw output path`);
+			rawPaths.push(rawPath);
+			expect(readFileSync(rawPath, "utf8")).toBe(output);
+		}
+	});
+
 	it("leaves unrecognized programs byte-identical", async () => {
 		const output = "line one\nline two\nline three\nline four\nline five\nline six\nline seven\nline eight";
 		const result = await executeBashWithOperations("custom-tool", "/work", operations(output), {
