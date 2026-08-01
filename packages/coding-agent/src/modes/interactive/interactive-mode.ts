@@ -4484,7 +4484,7 @@ export class InteractiveMode {
 				onDone: finish,
 				onError: (error) => this.showError(error.message),
 			});
-			return { component: selector, focus: selector.getSettingsList() };
+			return { component: selector, focus: selector };
 		});
 	}
 

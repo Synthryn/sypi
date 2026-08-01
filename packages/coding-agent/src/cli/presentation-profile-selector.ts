@@ -62,7 +62,7 @@ export async function selectPresentationProfile(options: SelectPresentationProfi
 			onError: (error) => process.stderr.write(`presentation: ${error.message}\n`),
 		});
 		ui.addChild(selector);
-		ui.setFocus(selector.getSettingsList());
+		ui.setFocus(selector);
 		ui.start();
 	});
 }
