@@ -4403,8 +4403,15 @@ export class InteractiveMode {
 				notify: (message) => this.showWarning(message),
 			},
 			(_tui, _theme, _keybindings, done) => {
+			const usageReader = createRuntimeUsageSnapshotReader({
+				agentDir: this.runtimeHost.services.agentDir,
+				modelRuntime: this.runtimeHost.services.modelRuntime,
+			});
 			const selector = new SettingsSelectorComponent(
 				{
+					usage: {
+						read: usageReader,
+					},
 					models: {
 						active:
 							this.session.model === undefined

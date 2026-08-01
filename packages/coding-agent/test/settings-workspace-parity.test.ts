@@ -133,6 +133,32 @@ describe("Settings workspace parity", () => {
 		expect(pointer.render(width).join("\n")).toContain("Appearance");
 	});
 
+	it("opens package usage from Settings by the same keyboard and pointer path", async () => {
+		const usage = {
+			read: async () => ({
+				providers: [],
+				warnAt: 75,
+				criticalAt: 90,
+				freshnessMs: 600_000,
+			}),
+		};
+		const keyboard = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
+		keyboard.handleInput("\r");
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(keyboard.render(80).join("\n")).toContain("no usage recorded yet");
+
+		const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
+		const regions: RenderedRegion[] = [];
+		pointer.render(80, context(regions));
+		const usageRow = regions.find((region) => region.id === "settings-item-usage");
+		expect(usageRow).toBeDefined();
+		usageRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
+	});
+
 	it("keeps text selection outside Settings input and carries non-color cues through all capability modes", () => {
 		const shiftedClick = {
 			type: "pointer" as const,

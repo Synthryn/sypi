@@ -33,6 +33,7 @@ import {
   type SettingsModelFact,
   type SettingsModelsSource,
 } from "./settings-models.ts";
+import { SettingsUsageComponent, type SettingsUsageSource } from "./settings-usage.ts";
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
@@ -98,6 +99,7 @@ export interface SettingsConfig {
 		readonly active?: { readonly provider: string; readonly id: string };
 		select(model: SettingsModelFact): Promise<void>;
 	};
+	usage?: SettingsUsageSource;
 	/** Host-owned route content for persistent profile state. */
 	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
 }
@@ -309,6 +311,7 @@ export class SettingsSelectorComponent extends Container {
 		let currentWarnings = { ...config.warnings };
 		const pairedTheme = parseAutoThemeSetting(config.currentTheme);
 		const models = config.models;
+		const usage = config.usage;
 		const currentThemeIdentity = themeIdentityName(
 			pairedTheme
 				? config.terminalTheme === "light"
@@ -318,6 +321,16 @@ export class SettingsSelectorComponent extends Container {
 		);
 
 		const items: SettingItem[] = [
+			...(usage === undefined
+				? []
+				: [{
+					id: "usage",
+					label: "Usage",
+					description: "Subscription windows and provider limits from the package-owned usage ledger",
+					currentValue: "open",
+					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+						new SettingsUsageComponent({ source: usage, close: () => done() }),
+				}]),
 			...(models === undefined
 				? []
 				: [{
