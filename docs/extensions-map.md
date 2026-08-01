@@ -46,13 +46,13 @@ the extension is dependency-free.
 | sypi-drift           | extension-api                                                                         | -                                   | Optional ask-before-assume and deterministic detour nudges, installed as `@synthryn/sypi-drift`.             |
 | sypi-effort          | board, paths, profile, state                                                          | -                                   | Thinking-level switcher across seven levels (off, minimal, low, medium, high, xhigh, max).                   |
 | sypi-goal            | -                                                                                     | -                                   | One persistent goal + continuation loop (`goal` write/read/clear), no todo list.                             |
-| sypi-google-oauth    | oauth-code, profile, provider-auth                                                    | -                                   | Declares Gemini CLI and Antigravity subscription logins; provisional, never run against a live account.      |
+| sypi-google-oauth    | oauth-code, profile, provider-auth                                                    | -                                   | Optional OAuth adapter for a configured provider; transport is injectable for offline verification.          |
 | sypi-hashline        | -                                                                                     | -                                   | The one edit tool: content-hash-anchored edits, each line carrying a stable 8-hex anchor.                    |
-| sypi-kimi-oauth      | paths, profile, provider-auth                                                         | -                                   | Adds Kimi subscription OAuth by declaring a provider-auth spec and re-registering the provider.              |
+| sypi-kimi-oauth      | paths, profile, provider-auth                                                         | -                                   | Optional OAuth adapter registered through the provider-auth contract.                                        |
 | sypi-loopguard       | profile, session-usage                                                                | -                                   | Catches runaway repetition before it burns budget: two deterministic `tool_call` guards.                     |
 | sypi-mcp             | board, paths, profile, state, width                                                   | -                                   | One generic MCP client, connecting to the servers listed in the active profile.                              |
 | sypi-memory          | board, llm-child, paths, profile, width                                               | fastembed, sqlite-vec               | Local vector memory: one `memory` tool (add/search, project or global scope), on-device embeds.              |
-| sypi-minimax-oauth   | oauth-device, profile                                                                 | -                                   | Adds MiniMax Coding Plan subscription OAuth (the provider is API-key only by default).                       |
+| sypi-minimax-oauth   | oauth-device, profile                                                                 | -                                   | Optional device-code OAuth adapter for a configured provider.                                                |
 | sypi-netpeek         | secrets                                                                               | -                                   | Reads the browser's Network tab directly, so you stop pasting cURL and response bodies into chat.            |
 | sypi-openrouter      | board, paths, profile                                                                 | -                                   | Per-model OpenRouter provider pinning: force a specific upstream provider for a given model.                 |
 | sypi-osc             | profile                                                                               | -                                   | Terminal-native polish behind profile toggles: three OSC escape families, zero model tokens.                 |
@@ -70,7 +70,7 @@ the extension is dependency-free.
 | sypi-skills          | board, paths, profile, width                                                          | -                                   | Uses host skills machinery with SyPi roots; the gate is `profile.skills`.                                    |
 | sypi-slashguard      | -                                                                                     | -                                   | Stops unknown slash-command typos from silently reaching the model as chat text.                             |
 | sypi-slop            | board, paths, width                                                                   | -                                   | Scans a repo/diff/paths for AI-slop tells and reports them; `slop` tool plus editable rules.                 |
-| sypi-statusline      | board, context-fill, paths, profile, session-usage, state, usage, usage-ledger, width | -                                   | The live HUD footer plus the `/usage` board over the subscription usage ledger.                              |
+| sypi-statusline      | board, context-fill, paths, profile, session-usage, state, usage, usage-ledger, width | -                                   | Live footer and `/usage` board showing available runtime usage data.                                         |
 | sypi-stdin           | deliver                                                                               | -                                   | Pipe a command's output into the session as its first turn (`cat error.log \| sypi`).                        |
 | sypi-subagents       | board, subagents, tui/form, width                                                     | -                                   | Background subagents: one `agent` tool and `/agents` board with user-editable definitions.                   |
 | sypi-swagger         | paths, state                                                                          | @scalar/openapi-parser              | Query an OpenAPI/Swagger spec without pouring the whole document into context.                               |
@@ -160,14 +160,13 @@ sypi-tools, sypi-atlassian, sypi-slop; ad-hoc pickers elsewhere) migrate
 mechanically: delete the local copy, import the same names from their owning
 core modules (`../../core/card.ts`, `../../core/tui/board.ts`).
 
-## Declaring a provider login
+## Declaring optional provider access
 
-Subscription logins are **described, not written**. `core/provider-auth` holds one
-`ProviderAuthSpec` per provider - client id, token endpoint, grant, scopes, and the
-identity headers the provider's official client presents - and compiles it into the
-login, the refresh, and the `registerProvider` call. `installProviderAuth(pi, spec,
-{ config })` performs the registration and records the spec in a central inventory
-that `providerAuthSpecs()` enumerates.
+Optional provider access is described as a `ProviderAuthSpec`: client id, token
+endpoint, grant, scopes, and required request headers. The shared runtime compiles
+the spec into login, refresh, and provider registration. `installProviderAuth(pi,
+spec, { config })` registers it and records the spec in a central inventory that
+`providerAuthSpecs()` enumerates.
 
 Three grants are declarable: `device-code` (RFC 8628), `auth-code` (RFC 6749 with
 PKCE and a loopback redirect), and `custom` for a provider whose grant is neither -
@@ -177,12 +176,11 @@ practice: `adopt` reuses a session another first-party client already holds on t
 machine, `refresh` overrides a non-standard token envelope, and `apiKey` derives the
 wire key when it is not the raw access token.
 
-**Identity headers a spec declares are a wire contract.** They are sent verbatim on
-every auth request and merged into the provider's request headers; the subsystem adds
-none of its own and normalizes nothing. Every transport - fetch, clock, randomness,
-sleep, the flow implementations, the redirect capture, and the identity itself - is
-injectable, so a provider suite runs with no network, no port, and no real machine
-identity. sypi-kimi-oauth is the reference registration.
+**Headers a spec declares are a wire contract.** They are sent verbatim on every
+auth request and merged into provider request headers; the subsystem adds none of its
+own and normalizes nothing. Every transport - fetch, clock, randomness, sleep, flow
+implementations, redirect capture, and headers - is injectable, so provider suites
+run with no network, no port, and no real machine identity.
 
 ## Self-seeding of user-editable defaults
 
