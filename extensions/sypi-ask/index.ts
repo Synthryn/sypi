@@ -1,6 +1,14 @@
 /** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
 import { Type, type Static } from "typebox";
-import { mountFramedOverlay } from "@synthryn/sypi-coding-agent";
+import {
+  genericToolCard,
+  mountFramedOverlay,
+  type ReviewRow,
+  reviewPane,
+  type TabPane,
+  Tabs,
+  toolCardRenderers,
+} from "@synthryn/sypi-coding-agent";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -12,9 +20,7 @@ import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
 import { FRAME_GLYPHS, rule } from "../../core/tui/frame.ts";
 import { frameCard } from "../../core/tui/card.ts";
-import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
 import { padTo } from "../../core/tui/layout.ts";
-import { type ReviewRow, reviewPane, type TabPane, Tabs } from "../../core/tui/tabs.ts";
 
 const SQ = FRAME_GLYPHS.square;
 
@@ -563,7 +569,7 @@ function renderReviewBody(
     valid: state.qs[i]?.answered === true,
   }));
   const w = Math.max(24, width);
-  const body = reviewPane(rows, style.fg)(Math.max(1, w - 4));
+  const body = reviewPane(rows, style)(Math.max(1, w - 4));
   const allOk = state.qs.every((qs) => qs.answered);
   const hint = allOk
     ? "enter: submit · q/esc: cancel"
@@ -670,8 +676,7 @@ export function renderAsk(
   }));
   const showReview = questions.length > 1;
   const tabs = new Tabs(panes, {
-    fg: style.fg,
-    bold: style.bold,
+    theme: style,
     showLegend: false,
     ...(showReview
       ? { review: (bw: number): string[] => renderReviewBody(questions, state, bw, style) }

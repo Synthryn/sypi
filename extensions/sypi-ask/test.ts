@@ -102,6 +102,32 @@ type OverlayFactory = (
   done: (result: unknown) => void,
 ) => OverlayComponentLike;
 
+type ToolCardRenderer = {
+  renderShell?: "self";
+  renderCall?: (
+    args: unknown,
+    theme: unknown,
+    context: { args: unknown; executionStarted: boolean; isPartial: boolean; state: unknown },
+  ) => { render(width: number): string[] };
+  renderResult?: (
+    result: ToolResultLike,
+    options: { expanded: boolean; isPartial: boolean },
+    theme: unknown,
+    context: { args: unknown; isError: boolean; state: unknown },
+  ) => { render(width: number): string[] };
+};
+
+function askToolCard(h: Harness): Required<ToolCardRenderer> {
+  const tool = h.tools.get("ask_user");
+  if (tool === undefined) throw new Error("ask_user not registered");
+  const renderer = tool as unknown as ToolCardRenderer;
+  if (renderer.renderShell !== "self") throw new Error("ask_user does not self-render");
+  if (renderer.renderCall === undefined || renderer.renderResult === undefined) {
+    throw new Error("ask_user has incomplete tool-card renderers");
+  }
+  return renderer as Required<ToolCardRenderer>;
+}
+
 /** Build a tui-mode ctx whose `ui.custom` renders frames and feeds a key script. */
 function overlayCtx(
   h: Harness,
@@ -186,6 +212,41 @@ describe("sypi-ask", () => {
 
   it("registers exactly one tool: ask_user", () => {
     expect([...h.tools.keys()]).toEqual(["ask_user"]);
+  });
+
+  it("keeps package tabs and tool-card renderer parity", () => {
+    const renderer = askToolCard(h);
+    const state = {};
+    const running = renderer
+      .renderCall({}, style, {
+        args: {},
+        executionStarted: true,
+        isPartial: true,
+        state,
+      })
+      .render(80);
+    expect(running.join("\n")).toContain("ask_user");
+
+    const result: ToolResultLike = { content: [{ type: "text", text: "saved answer" }] };
+    const collapsed = renderer
+      .renderResult(result, { expanded: false, isPartial: false }, style, {
+        args: {},
+        isError: false,
+        state,
+      })
+      .render(80);
+    expect(collapsed.join("\n")).toContain("1 line");
+    expect(collapsed.join("\n")).toContain("ctrl+o expand");
+    expect(collapsed.join("\n")).not.toContain("saved answer");
+
+    const expanded = renderer
+      .renderResult(result, { expanded: true, isPartial: false }, style, {
+        args: {},
+        isError: false,
+        state,
+      })
+      .render(80);
+    expect(expanded.join("\n")).toContain("saved answer");
   });
 
   describe("keyOf", () => {
