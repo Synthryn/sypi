@@ -135,10 +135,12 @@ export function renderHighlightedHtml(html: string, theme: HighlightTheme = {}):
 
 export function highlight(code: string, options: HighlightOptions = {}): string {
 	const html = options.language
-		? hljs.highlight(code, {
-				language: options.language,
-				ignoreIllegals: options.ignoreIllegals,
-			}).value
+		? hljs.highlight(
+				code,
+				options.ignoreIllegals === undefined
+					? { language: options.language }
+					: { language: options.language, ignoreIllegals: options.ignoreIllegals },
+			).value
 		: hljs.highlightAuto(code, options.languageSubset).value;
 	return renderHighlightedHtml(html, options.theme);
 }
