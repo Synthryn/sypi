@@ -250,7 +250,6 @@ const PROFILE_FIELDS = {
       { description: "input cleaning (sypi-inclean); ANSI-strip is always on" },
     ),
   ),
-  cacheAttribution: optBool("prompt-cache break attribution (sypi-anthropic-billing)"),
   style: Type.Optional(
     Type.Object(
       {
@@ -470,12 +469,6 @@ const PROFILE_FIELDS = {
     Type.Object(
       { jsAdapter: optStr("JS debug adapter binary") },
       { description: "debug adapters (sypi-debug)" },
-    ),
-  ),
-  anthropic: Type.Optional(
-    Type.Object(
-      { rewriteMode: optStr("URL-rewrite mode") },
-      { description: "Anthropic provider tunables (sypi-anthropic-billing)" },
     ),
   ),
   providers: Type.Optional(
@@ -712,7 +705,6 @@ const STRICT_FIELDS = [
   "memory",
   "rtk",
   "inclean",
-  "cacheAttribution",
 ] as const;
 
 /**
@@ -1400,11 +1392,6 @@ export function rulesetFor(profile: Profile | undefined): string {
 /** Whether input filler-compress is on for a profile (sypi-inclean; default ON — off only when explicitly false). */
 export function incleanFillerEnabled(profile: Profile | undefined): boolean {
   return profile?.inclean?.filler !== false;
-}
-
-/** Whether cache-break attribution is on for a profile (sypi-anthropic-billing; default OFF). */
-export function cacheAttributionEnabled(profile: Profile | undefined): boolean {
-  return profile?.cacheAttribution === true;
 }
 
 /** Whether memory auto-capture is on for a profile (sypi-memory; default OFF). */

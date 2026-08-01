@@ -1,40 +1,4 @@
 {
-  "anthropic/beta-flags": {
-    "value": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14",
-    "observedFrom": "the inherited core's OAuth request branch, diffed byte for byte against this project's composed headers - a reference implementation, not the client itself",
-    "observedAt": "2026-07-28",
-    "verified": false
-  },
-  "anthropic/beta-flags-adaptive": {
-    "value": "claude-code-20250219,oauth-2025-04-20",
-    "observedFrom": "the inherited core suppresses the interleaved-thinking beta for adaptive-thinking models - a reference implementation, not the client itself",
-    "observedAt": "2026-07-29",
-    "verified": false
-  },
-  "anthropic/client-id": {
-    "value": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
-    "observedFrom": "carried from the first-party subscription flow; no dated re-derivation from the installed client is on record",
-    "observedAt": "2026-07-29",
-    "verified": false
-  },
-  "anthropic/tool-names": {
-    "value": "Read,Write,Edit,Bash,Grep,Glob,AskUserQuestion,EnterPlanMode,ExitPlanMode,KillShell,NotebookEdit,Skill,Task,TaskOutput,TodoWrite,WebFetch,WebSearch",
-    "observedFrom": "the inherited core's OAuth tool-name shim, diffed byte for byte against this project's shim - a reference implementation, not the client itself",
-    "observedAt": "2026-07-29",
-    "verified": false
-  },
-  "anthropic/user-agent": {
-    "value": "claude-cli/0.0.0 (external, cli)",
-    "observedFrom": "the user-agent the installed first-party client composes, read out of its own sources at version 2.1.220",
-    "observedAt": "2026-07-28",
-    "verified": true
-  },
-  "anthropic/version-fallback": {
-    "value": "2.1.97",
-    "observedFrom": "repository fallback pin; the operational installed-client check remains authoritative",
-    "observedAt": "2026-07-31",
-    "verified": false
-  },
   "antigravity/client-id": {
     "value": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
     "observedFrom": "prior art only - the client ships closed source and nothing has ever confirmed this pair",

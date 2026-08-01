@@ -26,9 +26,8 @@ export default defineConfig({
     testTimeout: 20000,
     hookTimeout: 20000,
     // Hermetic suite: Pi's ModelRuntime.create() defaults to a remote catalog
-    // refresh with a 15s abort window; under parallel load that fetch starves
-    // tests into 20s timeouts (anthropic-billing registration flake). Offline
-    // keeps the builtin catalog and kills the network nondeterminism.
+    // refresh with a 15s abort window; Offline keeps the builtin catalog and
+    // kills the network nondeterminism.
     // Auth storage prefers the OS credential store, which can raise a modal
     // prompt no test runner can answer, against the developer's real
     // credentials. Every run stays on the file backend.

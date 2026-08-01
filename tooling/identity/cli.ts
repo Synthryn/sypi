@@ -6,7 +6,7 @@
  * Usage:
  *   tsx tooling/identity/cli.ts check
  *   tsx tooling/identity/cli.ts gate
- *   tsx tooling/identity/cli.ts record --identity anthropic --field client-id \
+ *   tsx tooling/identity/cli.ts record --identity provider --field client-id \
  *     --value "..." --from "read from the installed client 2.1.220" [--unverified]
  *   tsx tooling/identity/cli.ts staleness
  */

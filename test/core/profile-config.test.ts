@@ -183,7 +183,6 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "web",
       "codeIntel",
       "debug",
-      "anthropic",
       "providers",
       "openrouter",
       "subagents",

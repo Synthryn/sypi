@@ -272,10 +272,6 @@
       },
       "description": "input cleaning (sypi-inclean); ANSI-strip is always on"
     },
-    "cacheAttribution": {
-      "type": "boolean",
-      "description": "prompt-cache break attribution (sypi-anthropic-billing)"
-    },
     "style": {
       "type": "object",
       "properties": {
@@ -991,16 +987,6 @@
         }
       },
       "description": "debug adapters (sypi-debug)"
-    },
-    "anthropic": {
-      "type": "object",
-      "properties": {
-        "rewriteMode": {
-          "type": "string",
-          "description": "URL-rewrite mode"
-        }
-      },
-      "description": "Anthropic provider tunables (sypi-anthropic-billing)"
     },
     "providers": {
       "type": "object",

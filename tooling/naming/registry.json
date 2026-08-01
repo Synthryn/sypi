@@ -142,13 +142,6 @@
       "surfaces": ["extensions/sypi-theme/themes/*.json"]
     },
     {
-      "name": "anthropic-first-party-identity",
-      "category": "wire-literal",
-      "reason": "subscription OAuth is refused unless the request carries the provider's official first-party client identity byte for byte (L14)",
-      "match": ["claude-code", "claude code"],
-      "surfaces": ["extensions/sypi-anthropic-billing/**"]
-    },
-    {
       "name": "kimi-first-party-identity",
       "category": "wire-literal",
       "reason": "the same first-party requirement at a second provider - client id, user agent and platform string are its wire contract, and the profile keys that select them are documented config (L14)",
@@ -165,30 +158,6 @@
       "reason": "the same first-party requirement at a third provider - the host provider id is both the key the credential is stored under and the argument the user types to log in, and the client id, user agent and Client-Metadata block are the wire contract Google refuses the request without (L14)",
       "match": ["gemini-cli"],
       "surfaces": ["extensions/sypi-google-oauth/**", "site/docs/reference/extensions.md"]
-    },
-    {
-      "name": "identity-leak-anchors",
-      "category": "wire-literal",
-      "reason": "the scrubber and its conformance check hold the exact strings they strip from outbound prompts and headers; the literals are the filter, not a reference",
-      "match": ["pi-mono", "badlogic"],
-      "surfaces": ["extensions/sypi-anthropic-billing/**"]
-    },
-    {
-      "name": "identity-leak-assertions",
-      "category": "wire-literal",
-      "reason": "the conformance module asserts that no outbound header or user agent carries the host's package name, so it has to hold that name to test for it",
-      "match": ["pi-coding-agent"],
-      "surfaces": ["extensions/sypi-anthropic-billing/**"]
-    },
-    {
-      "name": "credential-reuse-source",
-      "category": "integration-target",
-      "reason": "an optional convenience path reads another installed tool's credential file and keychain item, and cannot be implemented or documented without naming whose file it reads",
-      "match": ["claude code"],
-      "surfaces": [
-        "extensions/sypi-anthropic-billing/**",
-        "site/docs/reference/extensions.md"
-      ]
     },
     {
       "name": "openai-model-family",

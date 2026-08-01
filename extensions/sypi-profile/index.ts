@@ -1490,7 +1490,6 @@ const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
     scope: { maxFiles: 12, maxLines: 600 },
     verify: { doneGate: true, receipt: true },
     survey: { tokenCap: 2_000 },
-    cacheAttribution: true,
     statusline: { contextMeter: true, tempo: true, usageLimit: true },
   },
   // A small or cheap model: a narrow context to protect, prose that rambles,
@@ -1567,14 +1566,12 @@ const RETIRED_PRESETS: Record<string, Omit<Profile, "name">> = {
     memory: { autoCapture: true, dream: true, reSearch: true },
     compaction: { autoCompact: true, segments: true },
     statusline: { tempo: true },
-    cacheAttribution: true,
   },
   paranoid: {
     effort: "medium",
     memory: { autoCapture: false, dream: false, reSearch: false },
     compaction: { autoCompact: false, truncateToolResults: false },
     statusline: { tempo: true },
-    cacheAttribution: true,
   },
 };
 

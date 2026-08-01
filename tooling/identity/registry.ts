@@ -10,17 +10,6 @@
  */
 import { join } from "node:path";
 import {
-  CLAUDE_CODE_VERSION_FALLBACK,
-  CLIENT_ID as ANTHROPIC_CLIENT_ID,
-  computeUserAgent,
-  resolveClaudeCodeVersion,
-} from "../../extensions/sypi-anthropic-billing/auth.ts";
-import { CLAUDE_CODE_TOOL_NAMES } from "../../extensions/sypi-anthropic-billing/convert.ts";
-import {
-  ADAPTIVE_THINKING_OAUTH_BETAS,
-  REQUIRED_OAUTH_BETAS,
-} from "../../extensions/sypi-anthropic-billing/stream.ts";
-import {
   ANTIGRAVITY_CLIENT_ID,
   ANTIGRAVITY_FALLBACK_VERSION,
   antigravityUserAgent,
@@ -78,47 +67,6 @@ function xaiClientId(): string {
 }
 
 export const IDENTITY_REGISTRY: readonly IdentitySpec[] = [
-  {
-    id: "anthropic",
-    provider: "anthropic",
-    module: "extensions/sypi-anthropic-billing/auth.ts",
-    fields: [
-      {
-        field: "user-agent",
-        presented: () => computeUserAgent(() => VERSION_PLACEHOLDER, {}),
-        noClientReason:
-          "the installed client's user-agent shape cannot be read back from the binary; the version inside it is checked separately",
-      },
-      {
-        field: "version-fallback",
-        presented: () => CLAUDE_CODE_VERSION_FALLBACK,
-        installed: resolveClaudeCodeVersion,
-      },
-      {
-        field: "client-id",
-        presented: () => ANTHROPIC_CLIENT_ID,
-        noClientReason: "the client id is not printed by any installed-client command",
-      },
-      {
-        field: "beta-flags",
-        presented: () => REQUIRED_OAUTH_BETAS.join(","),
-        noClientReason:
-          "beta flags are only observable on a live request, not from the installed client",
-      },
-      {
-        field: "beta-flags-adaptive",
-        presented: () => ADAPTIVE_THINKING_OAUTH_BETAS.join(","),
-        noClientReason:
-          "beta flags are only observable on a live request, not from the installed client",
-      },
-      {
-        field: "tool-names",
-        presented: () => CLAUDE_CODE_TOOL_NAMES.join(","),
-        noClientReason:
-          "the registered tool names are only observable on a live request, not from the installed client",
-      },
-    ],
-  },
   {
     id: "gemini-cli",
     provider: "google",
