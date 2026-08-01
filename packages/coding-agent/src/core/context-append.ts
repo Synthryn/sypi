@@ -51,6 +51,17 @@ function compareCandidateValue(left: ContextAppendCandidate, right: ContextAppen
 	return left.id.localeCompare(right.id);
 }
 
+function validateCandidate(candidate: ContextAppendCandidate): void {
+	if (candidate.id.trim() === "") throw new Error("context append candidate id must not be empty");
+	if (candidate.source.trim() === "") throw new Error("context append candidate source must not be empty");
+	if (!Number.isFinite(candidate.value) || candidate.value < 0) {
+		throw new Error("context append candidate value must be a finite non-negative number");
+	}
+	if (!Number.isSafeInteger(candidate.worstCaseTokens) || candidate.worstCaseTokens < 0) {
+		throw new Error("context append candidate worstCaseTokens must be a non-negative safe integer");
+	}
+}
+
 /**
  * Host-owned cumulative admission policy for metadata-bearing additions.
  * Reservations are separate from committed residency so discarded appends do
@@ -84,6 +95,7 @@ export class ContextAppendBudget implements ContextAppendAdmission {
 	async reserveAll(candidates: readonly ContextAppendCandidate[]): Promise<readonly ContextAppendReserveResult[]> {
 		const offeredIds = new Set<string>();
 		for (const candidate of candidates) {
+			validateCandidate(candidate);
 			if (offeredIds.has(candidate.id)) {
 				throw new Error(`context append budget candidate id is duplicated: ${candidate.id}`);
 			}
@@ -160,14 +172,7 @@ function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
 }
 
 function snapshot(candidate: ContextAppendCandidate): ContextAppendCandidate {
-	if (candidate.id.trim() === "") throw new Error("context append candidate id must not be empty");
-	if (candidate.source.trim() === "") throw new Error("context append candidate source must not be empty");
-	if (!Number.isFinite(candidate.value) || candidate.value < 0) {
-		throw new Error("context append candidate value must be a finite non-negative number");
-	}
-	if (!Number.isSafeInteger(candidate.worstCaseTokens) || candidate.worstCaseTokens < 0) {
-		throw new Error("context append candidate worstCaseTokens must be a non-negative safe integer");
-	}
+	validateCandidate(candidate);
 	return deepFreeze(structuredClone(candidate));
 }
 

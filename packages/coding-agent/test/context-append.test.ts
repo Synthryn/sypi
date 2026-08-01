@@ -185,4 +185,23 @@ describe("ContextAppendBudget", () => {
 		await budget.commit(replacement);
 		expect(budget.committedTokens()).toBe(50);
 	});
+
+	it("rejects malformed direct offers before reserving capacity", async () => {
+		const budget = new ContextAppendBudget({ limitTokens: 40, reserveOutputTokens: 0 });
+		const invalid = {
+			...candidate({ role: "user", content: "invalid", timestamp: 1 }),
+			id: "memory:invalid",
+			worstCaseTokens: -1,
+		};
+		const valid = {
+			...candidate({ role: "user", content: "valid", timestamp: 2 }),
+			id: "memory:valid",
+			worstCaseTokens: 40,
+		};
+
+		await expect(budget.reserve(invalid)).rejects.toThrow(
+			"context append candidate worstCaseTokens must be a non-negative safe integer",
+		);
+		expect(await budget.reserve(valid)).toEqual({ reserved: true });
+	});
 });
