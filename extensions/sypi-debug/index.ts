@@ -10,12 +10,7 @@ import { spawn } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  type ConfigCoercers,
-  readExtConfig,
-  readProfile,
-} from "../../core/profile.ts";
+import { type ConfigCoercers, readExtConfig, resolveProfile } from "../../core/profile.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import {
   type Breakpoint,
@@ -135,9 +130,9 @@ const DEBUG_COERCERS: ConfigCoercers<DebugConfig> = {
   jsAdapter: (raw) => (typeof raw === "string" && raw.trim() !== "" ? raw : undefined),
 };
 
-/** The untyped `debug` block off the active profile (`debug` is not on the Profile type yet). */
-function profileDebugBlock(cwd: string | undefined): unknown {
-  const profile: unknown = readProfile(activeProfile(cwd));
+/** The untyped `debug` block off the effective profile (`debug` is not on the Profile type yet). */
+function profileDebugBlock(cwd: string | undefined, projectTrusted: boolean): unknown {
+  const profile: unknown = resolveProfile(cwd, projectTrusted);
   return typeof profile === "object" && profile !== null
     ? (profile as Record<string, unknown>)["debug"]
     : undefined;
@@ -154,11 +149,20 @@ function parseAdapterCommand(spec: string): AdapterCommand | undefined {
  * `SYPI_JS_DEBUG` overrides it when set — both split on spaces so
  * `node /path/dapDebugServer.js` works.
  */
-export function resolveAdapter(cwd?: string, warn?: (message: string) => void): AdapterCommand {
-  const { jsAdapter } = readExtConfig(profileDebugBlock(cwd), DEBUG_COERCERS, DEBUG_DEFAULTS, {
-    scope: "debug",
-    ...(warn !== undefined ? { onBadKey: warn } : {}),
-  });
+export function resolveAdapter(
+  cwd?: string,
+  warn?: (message: string) => void,
+  projectTrusted = false,
+): AdapterCommand {
+  const { jsAdapter } = readExtConfig(
+    profileDebugBlock(cwd, projectTrusted),
+    DEBUG_COERCERS,
+    DEBUG_DEFAULTS,
+    {
+      scope: "debug",
+      ...(warn !== undefined ? { onBadKey: warn } : {}),
+    },
+  );
   const override = process.env[ADAPTER_ENV];
   const spec = override !== undefined && override.trim() !== "" ? override : jsAdapter;
   return parseAdapterCommand(spec) ?? DEFAULT_ADAPTER;
@@ -709,13 +713,21 @@ function formatScopes(scopes: Scope[]): string {
 /** Wire the `debug` tool, resolving one session per workspace root. */
 export function registerDebug(
   pi: ExtensionAPI,
-  makeSession: (root: string, warn?: (message: string) => void) => DebugBackend,
+  makeSession: (
+    root: string,
+    warn?: (message: string) => void,
+    projectTrusted?: boolean,
+  ) => DebugBackend,
 ): void {
   const sessions = new Map<string, DebugBackend>();
-  const sessionFor = (root: string, warn: (message: string) => void): DebugBackend => {
+  const sessionFor = (
+    root: string,
+    warn: (message: string) => void,
+    projectTrusted: boolean,
+  ): DebugBackend => {
     const existing = sessions.get(root);
     if (existing !== undefined && !existing.isFinished()) return existing;
-    const created = makeSession(root, warn);
+    const created = makeSession(root, warn, projectTrusted);
     sessions.set(root, created);
     return created;
   };
@@ -746,7 +758,11 @@ export function registerDebug(
       `js-debug-adapter; set profile debug.jsAdapter (or ${ADAPTER_ENV}, which wins) to override it.`,
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const session = sessionFor(ctx.cwd, (message) => ctx.ui.notify(message, "warning"));
+      const session = sessionFor(
+        ctx.cwd,
+        (message) => ctx.ui.notify(message, "warning"),
+        ctx.isProjectTrusted(),
+      );
       try {
         if (params.op === "launch") {
           if (params.program === undefined || params.program === "") {
@@ -819,9 +835,9 @@ export function registerDebug(
 export default function (pi: ExtensionAPI): void {
   registerDebug(
     pi,
-    (root, warn) =>
+    (root, warn, projectTrusted) =>
       new DebugSession(root, (adapterRoot) =>
-        spawnTransport(resolveAdapter(adapterRoot, warn), adapterRoot),
+        spawnTransport(resolveAdapter(adapterRoot, warn, projectTrusted), adapterRoot),
       ),
   );
 }

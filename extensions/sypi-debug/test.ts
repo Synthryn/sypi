@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { profilePath, resetExtConfigWarnings, writeProfile } from "../../core/profile.ts";
 import { writeRuleset } from "../../core/perm-client.ts";
@@ -444,6 +445,20 @@ describe("debug tool", () => {
     expect(term.content[0]?.text).toContain("done");
   });
 
+  it("passes live project trust into the debug session factory", async () => {
+    const h = createHarness();
+    const trusts: boolean[] = [];
+    registerDebug(h.pi, (_root, _warn, projectTrusted) => {
+      trusts.push(projectTrusted === true);
+      return fakeBackend();
+    });
+
+    h.projectTrusted = true;
+    await h.callTool("debug", { op: "launch", program: "a.js" });
+
+    expect(trusts).toEqual([true]);
+  });
+
   it("errors on missing required args", async () => {
     const h = createHarness();
     registerDebug(h.pi, () => fakeBackend());
@@ -535,6 +550,22 @@ describe("debug adapter resolution (profile + env)", () => {
       const adapter = resolveAdapter();
       expect(adapter.command).toBe("node");
       expect(adapter.args).toEqual(["/path/dapServer.js"]);
+    });
+  });
+
+  it("uses debug adapter project override only after project trust", () => {
+    const h = createHarness();
+    writeDebugAdapterProfile("global-adapter");
+    const overrideDir = join(h.cwd, ".sypi");
+    mkdirSync(overrideDir, { recursive: true });
+    writeFileSync(
+      join(overrideDir, "profile.json"),
+      JSON.stringify({ debug: { jsAdapter: "project-adapter" } }),
+    );
+
+    withoutAdapterEnv(() => {
+      expect(resolveAdapter(h.cwd).command).toBe("global-adapter");
+      expect(resolveAdapter(h.cwd, undefined, true).command).toBe("project-adapter");
     });
   });
 
