@@ -33,6 +33,7 @@ export {
 export {
 	createEditTool,
 	createEditToolDefinition,
+	createEditToolRenderer,
 	type EditOperations,
 	type EditToolDetails,
 	type EditToolInput,

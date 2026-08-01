@@ -5,7 +5,7 @@ import { access as fsAccess, readFile as fsReadFile, writeFile as fsWriteFile } 
 import { type Static, Type } from "typebox";
 import { renderDiff } from "../../modes/interactive/components/diff.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
-import type { ToolDefinition } from "../extensions/types.ts";
+import type { ToolDefinition, ToolRenderer } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import {
 	applyEditsToNormalizedContent,
@@ -333,88 +333,14 @@ function setEditPreview(
 	return changed;
 }
 
-export function createEditToolDefinition(
-	cwd: string,
-	options?: EditToolOptions,
-): ToolDefinition<typeof editSchema, EditToolDetails | undefined, EditRenderState> {
-	const ops = options?.operations ?? defaultEditOperations;
+/** Reusable edit presentation, independent of transactional mutation execution. */
+export function createEditToolRenderer(): ToolRenderer<
+	typeof editSchema,
+	EditToolDetails | undefined,
+	EditRenderState
+> {
 	return {
-		name: "edit",
-		label: "edit",
-		description:
-			"Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
-		promptSnippet:
-			"Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
-		promptGuidelines: [
-			"Use edit for precise changes (edits[].oldText must match exactly)",
-			"When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
-			"Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
-			"Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
-		],
-		parameters: editSchema,
 		renderShell: "self",
-		prepareArguments: prepareEditArguments,
-		async execute(_toolCallId, input: EditToolInput, signal?: AbortSignal, _onUpdate?, _ctx?) {
-			const { path, edits } = validateEditInput(input);
-			const absolutePath = resolveToCwd(path, cwd);
-			if (signal?.aborted) throw new Error("Operation aborted");
-			try {
-				await ops.access(absolutePath);
-			} catch (error: unknown) {
-				if (signal?.aborted) throw new Error("Operation aborted", { cause: error });
-				throw editAccessError(path, error);
-			}
-			if (signal?.aborted) throw new Error("Operation aborted");
-
-			let details: EditToolDetails | undefined;
-			try {
-				await applyPatchTransaction(
-					[
-						{
-							type: "update",
-							path,
-							update(rawContent) {
-								const { bom, text: content } = stripBom(rawContent);
-								const originalEnding = detectLineEnding(content);
-								const normalizedContent = normalizeToLF(content);
-								const { baseContent, newContent } = applyEditsToNormalizedContent(
-									normalizedContent,
-									edits,
-									path,
-								);
-								const diffResult = generateDiffString(baseContent, newContent);
-								const nextDetails: EditToolDetails = {
-									diff: diffResult.diff,
-									patch: generateUnifiedPatch(path, baseContent, newContent),
-								};
-								if (diffResult.firstChangedLine !== undefined) {
-									nextDetails.firstChangedLine = diffResult.firstChangedLine;
-								}
-								details = nextDetails;
-								return bom + restoreLineEndings(newContent, originalEnding);
-							},
-						},
-					],
-					createPatchTransactionOptions(cwd, options, ops, path, signal),
-				);
-			} catch (error) {
-				if (error instanceof PatchTransactionError && error.message === "Patch transaction aborted") {
-					throw new Error("Operation aborted", { cause: error });
-				}
-				throw error;
-			}
-			if (!details) throw new Error("Edit transaction completed without details");
-
-			return {
-				content: [
-					{
-						type: "text",
-						text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
-					},
-				],
-				details,
-			};
-		},
 		renderCall(args, theme, context) {
 			const component = getEditCallRenderComponent(context.state, context.lastComponent);
 			const previewInput = getRenderablePreviewInput(args as RenderableEditArgs | undefined);
@@ -488,6 +414,91 @@ export function createEditToolDefinition(
 			component.addChild(new Spacer(1));
 			component.addChild(new Text(output, 1, 0));
 			return component;
+		},
+	};
+}
+
+export function createEditToolDefinition(
+	cwd: string,
+	options?: EditToolOptions,
+): ToolDefinition<typeof editSchema, EditToolDetails | undefined, EditRenderState> {
+	const ops = options?.operations ?? defaultEditOperations;
+	return {
+		name: "edit",
+		label: "edit",
+		description:
+			"Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
+		promptSnippet:
+			"Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
+		promptGuidelines: [
+			"Use edit for precise changes (edits[].oldText must match exactly)",
+			"When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
+			"Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
+			"Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
+		],
+		parameters: editSchema,
+		prepareArguments: prepareEditArguments,
+		...createEditToolRenderer(),
+		async execute(_toolCallId, input: EditToolInput, signal?: AbortSignal, _onUpdate?, _ctx?) {
+			const { path, edits } = validateEditInput(input);
+			const absolutePath = resolveToCwd(path, cwd);
+			if (signal?.aborted) throw new Error("Operation aborted");
+			try {
+				await ops.access(absolutePath);
+			} catch (error: unknown) {
+				if (signal?.aborted) throw new Error("Operation aborted", { cause: error });
+				throw editAccessError(path, error);
+			}
+			if (signal?.aborted) throw new Error("Operation aborted");
+
+			let details: EditToolDetails | undefined;
+			try {
+				await applyPatchTransaction(
+					[
+						{
+							type: "update",
+							path,
+							update(rawContent) {
+								const { bom, text: content } = stripBom(rawContent);
+								const originalEnding = detectLineEnding(content);
+								const normalizedContent = normalizeToLF(content);
+								const { baseContent, newContent } = applyEditsToNormalizedContent(
+									normalizedContent,
+									edits,
+									path,
+								);
+								const diffResult = generateDiffString(baseContent, newContent);
+								const nextDetails: EditToolDetails = {
+									diff: diffResult.diff,
+									patch: generateUnifiedPatch(path, baseContent, newContent),
+								};
+								if (diffResult.firstChangedLine !== undefined) {
+									nextDetails.firstChangedLine = diffResult.firstChangedLine;
+								}
+								details = nextDetails;
+								return bom + restoreLineEndings(newContent, originalEnding);
+							},
+						},
+					],
+					createPatchTransactionOptions(cwd, options, ops, path, signal),
+				);
+			} catch (error) {
+				if (error instanceof PatchTransactionError && error.message === "Patch transaction aborted") {
+					throw new Error("Operation aborted", { cause: error });
+				}
+				throw error;
+			}
+			if (!details) throw new Error("Edit transaction completed without details");
+
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Successfully replaced ${edits.length} block(s) in ${path}.`,
+					},
+				],
+				details,
+			};
 		},
 	};
 }

@@ -638,6 +638,7 @@ export {
 	createBashToolRenderer,
 	canonicalizeMutationPath,
 	createEditToolDefinition,
+	createEditToolRenderer,
 	createFindToolDefinition,
 	createFindToolRenderer,
 	createGrepToolDefinition,
