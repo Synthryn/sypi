@@ -18,7 +18,7 @@ const oauthTokens = await Promise.all([
 	resolveApiKey("github-copilot"),
 	resolveApiKey("openai-codex"),
 ]);
-const [anthropicOAuthToken, githubCopilotToken, openaiCodexToken] = oauthTokens;
+const [anthropicApiKey, githubCopilotToken, openaiCodexToken] = oauthTokens;
 
 /**
  * Test that tool results containing only images work correctly across all providers.
@@ -445,22 +445,22 @@ describe("Tool Results with Images", () => {
 	// OAuth-based providers (credentials from ~/.pi/agent/oauth.json)
 	// =========================================================================
 
-	describe("Anthropic OAuth Provider (claude-sonnet-4-5)", () => {
+	describe("Anthropic API-key provider (claude-sonnet-4-5)", () => {
 		const model = getModel("anthropic", "claude-sonnet-4-5");
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should handle tool result with only image",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await handleToolWithImageResult(model, { apiKey: anthropicOAuthToken });
+				await handleToolWithImageResult(model, { apiKey: anthropicApiKey });
 			},
 		);
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should handle tool result with text and image",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await handleToolWithTextAndImageResult(model, { apiKey: anthropicOAuthToken });
+				await handleToolWithTextAndImageResult(model, { apiKey: anthropicApiKey });
 			},
 		);
 	});

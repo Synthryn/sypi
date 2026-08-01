@@ -19,7 +19,7 @@ const oauthTokens = await Promise.all([
 	resolveApiKey("github-copilot"),
 	resolveApiKey("openai-codex"),
 ]);
-const [anthropicOAuthToken, githubCopilotToken, openaiCodexToken] = oauthTokens;
+const [anthropicApiKey, githubCopilotToken, openaiCodexToken] = oauthTokens;
 
 /**
  * Test for Unicode surrogate pair handling in tool results.
@@ -369,26 +369,26 @@ describe("AI Providers Unicode Surrogate Pair Tests", () => {
 	// OAuth-based providers (credentials from ~/.pi/agent/oauth.json)
 	// =========================================================================
 
-	describe("Anthropic OAuth Provider Unicode Handling", () => {
+	describe("Anthropic API-key provider Unicode handling", () => {
 		const llm = getModel("anthropic", "claude-haiku-4-5");
 
-		it.skipIf(!anthropicOAuthToken)("should handle emoji in tool results", { retry: 3, timeout: 30000 }, async () => {
-			await testEmojiInToolResults(llm, { apiKey: anthropicOAuthToken });
+		it.skipIf(!anthropicApiKey)("should handle emoji in tool results", { retry: 3, timeout: 30000 }, async () => {
+			await testEmojiInToolResults(llm, { apiKey: anthropicApiKey });
 		});
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should handle real-world LinkedIn comment data with emoji",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await testRealWorldLinkedInData(llm, { apiKey: anthropicOAuthToken });
+				await testRealWorldLinkedInData(llm, { apiKey: anthropicApiKey });
 			},
 		);
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should handle unpaired high surrogate (0xD83D) in tool results",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await testUnpairedHighSurrogate(llm, { apiKey: anthropicOAuthToken });
+				await testUnpairedHighSurrogate(llm, { apiKey: anthropicApiKey });
 			},
 		);
 	});

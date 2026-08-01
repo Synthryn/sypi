@@ -15,7 +15,7 @@ const oauthTokens = await Promise.all([
 	resolveApiKey("github-copilot"),
 	resolveApiKey("openai-codex"),
 ]);
-const [anthropicOAuthToken, githubCopilotToken, openaiCodexToken] = oauthTokens;
+const [anthropicApiKey, githubCopilotToken, openaiCodexToken] = oauthTokens;
 
 async function testEmptyMessage<TApi extends Api>(llm: Model<TApi>, options: StreamOptionsWithExtras = {}) {
 	// Test with completely empty content array
@@ -639,30 +639,30 @@ describe("AI Providers Empty Message Tests", () => {
 	// OAuth-based providers (credentials from ~/.pi/agent/oauth.json)
 	// =========================================================================
 
-	describe("Anthropic OAuth Provider Empty Messages", () => {
+	describe("Anthropic API-key provider empty messages", () => {
 		const llm = getModel("anthropic", "claude-haiku-4-5");
 
-		it.skipIf(!anthropicOAuthToken)("should handle empty content array", { retry: 3, timeout: 30000 }, async () => {
-			await testEmptyMessage(llm, { apiKey: anthropicOAuthToken });
+		it.skipIf(!anthropicApiKey)("should handle empty content array", { retry: 3, timeout: 30000 }, async () => {
+			await testEmptyMessage(llm, { apiKey: anthropicApiKey });
 		});
 
-		it.skipIf(!anthropicOAuthToken)("should handle empty string content", { retry: 3, timeout: 30000 }, async () => {
-			await testEmptyStringMessage(llm, { apiKey: anthropicOAuthToken });
+		it.skipIf(!anthropicApiKey)("should handle empty string content", { retry: 3, timeout: 30000 }, async () => {
+			await testEmptyStringMessage(llm, { apiKey: anthropicApiKey });
 		});
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should handle whitespace-only content",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await testWhitespaceOnlyMessage(llm, { apiKey: anthropicOAuthToken });
+				await testWhitespaceOnlyMessage(llm, { apiKey: anthropicApiKey });
 			},
 		);
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should handle empty assistant message in conversation",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await testEmptyAssistantMessage(llm, { apiKey: anthropicOAuthToken });
+				await testEmptyAssistantMessage(llm, { apiKey: anthropicApiKey });
 			},
 		);
 	});

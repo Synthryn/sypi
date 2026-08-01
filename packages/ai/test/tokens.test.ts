@@ -15,7 +15,7 @@ const oauthTokens = await Promise.all([
 	resolveApiKey("github-copilot"),
 	resolveApiKey("openai-codex"),
 ]);
-const [anthropicOAuthToken, githubCopilotToken, openaiCodexToken] = oauthTokens;
+const [anthropicApiKey, githubCopilotToken, openaiCodexToken] = oauthTokens;
 
 async function testTokensOnAbort<TApi extends Api>(llm: Model<TApi>, options: StreamOptionsWithExtras = {}) {
 	const context: Context = {
@@ -296,14 +296,14 @@ describe("Token Statistics on Abort", () => {
 	// OAuth-based providers (credentials from ~/.pi/agent/oauth.json)
 	// =========================================================================
 
-	describe("Anthropic OAuth Provider", () => {
+	describe("Anthropic API-key provider", () => {
 		const llm = getModel("anthropic", "claude-sonnet-4-6");
 
-		it.skipIf(!anthropicOAuthToken)(
+		it.skipIf(!anthropicApiKey)(
 			"should include token stats when aborted mid-stream",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				await testTokensOnAbort(llm, { apiKey: anthropicOAuthToken });
+				await testTokensOnAbort(llm, { apiKey: anthropicApiKey });
 			},
 		);
 	});
