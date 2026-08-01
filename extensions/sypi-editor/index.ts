@@ -18,7 +18,7 @@ import { isStaleContextError } from "../../core/stale.ts";
 import { type BoxedEditorFactory, makeBoxedEditorClass, PROMPT, resolvePalette } from "./editor.ts";
 
 export const DIAGNOSTIC =
-  "sypi-editor: this Pi build lacks setEditorComponent/CustomEditor — boxed input disabled.";
+  "sypi-editor: this host build lacks setEditorComponent/CustomEditor — boxed input disabled.";
 
 export interface EditorUi {
   setEditorComponent?: (factory: BoxedEditorFactory | undefined) => void;

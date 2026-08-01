@@ -164,6 +164,13 @@ function fakeEditorTheme(): unknown {
 }
 
 describe("installBoxedEditor", () => {
+  it("keeps its terminal diagnostic independent of the inherited host name", () => {
+    expect(DIAGNOSTIC).toBe(
+      "sypi-editor: this host build lacks setEditorComponent/CustomEditor — boxed input disabled.",
+    );
+    expect(DIAGNOSTIC).not.toMatch(/\bpi\b/iu);
+  });
+
   it("installs a factory when both APIs are present and it renders a box", () => {
     let captured: unknown;
     const ui: EditorUi = {
