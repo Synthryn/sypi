@@ -4,11 +4,14 @@ import type { AgentSession } from "../../../core/agent-session.ts";
 import { areExperimentalFeaturesEnabled } from "../../../core/experimental.ts";
 import type { ReadonlyFooterDataProvider } from "../../../core/footer-data-provider.ts";
 import { addUsageToTotals, createUsageTotals } from "../../../core/usage-totals.ts";
+import { activityMessage, toolActivity, type ActivityPhrase } from "../../../core/tui/activity.ts";
 import { keyText } from "./keybinding-hints.ts";
 import { theme, type ThemeColor } from "../theme/theme.ts";
 
 const RESPONSIVE_FOOTER_MAX_COLUMNS = 80;
 const FOOTER_SEPARATOR = " · ";
+
+type ActivitySource = Pick<typeof toolActivity, "current">;
 
 export type FooterSegmentId = "activity" | "control" | "model" | "profile" | "path" | "usage" | "detail";
 
@@ -138,10 +141,16 @@ export class FooterComponent implements Component {
 	private autoCompactEnabled = true;
 	private session: AgentSession;
 	private footerData: ReadonlyFooterDataProvider;
+	private activity: ActivitySource;
 
-	constructor(session: AgentSession, footerData: ReadonlyFooterDataProvider) {
+	constructor(
+		session: AgentSession,
+		footerData: ReadonlyFooterDataProvider,
+		activity: ActivitySource = toolActivity,
+	) {
 		this.session = session;
 		this.footerData = footerData;
+		this.activity = activity;
 	}
 
 	setSession(session: AgentSession): void {
@@ -358,11 +367,6 @@ export class FooterComponent implements Component {
 
 		const running = this.session.isStreaming || this.session.isBashRunning || this.session.isCompacting;
 		const failed = !running && latestAssistantFailed(this.session);
-		const activity: FooterSegment = running
-			? { id: "activity", text: "working", role: "accent", priority: 100, sticky: true, minimumWidth: 4 }
-			: failed
-				? { id: "activity", text: "error", role: "error", priority: 100, sticky: true, minimumWidth: 3 }
-				: { id: "activity", text: "ready", role: "success", priority: 100, sticky: true, minimumWidth: 3 };
 		const controlKey = compactKeyLabel(keyText(running ? "app.interrupt" : "app.exit"));
 		const control: FooterSegment = {
 			id: "control",
@@ -372,6 +376,18 @@ export class FooterComponent implements Component {
 			sticky: true,
 			minimumWidth: 4,
 		};
+		const activity: FooterSegment = running
+			? {
+					id: "activity",
+					text: responsiveActivityText(this.activity.current(), control.text, width),
+					role: "accent",
+					priority: 100,
+					sticky: true,
+					minimumWidth: 4,
+				}
+			: failed
+				? { id: "activity", text: "error", role: "error", priority: 100, sticky: true, minimumWidth: 3 }
+				: { id: "activity", text: "ready", role: "success", priority: 100, sticky: true, minimumWidth: 3 };
 
 		const segments: FooterSegment[] = [activity, control];
 		if (state.model) {
@@ -433,6 +449,11 @@ export class FooterComponent implements Component {
 			.join(theme.fg("dim", FOOTER_SEPARATOR));
 		return [visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…")];
 	}
+}
+
+function responsiveActivityText(activity: ActivityPhrase | undefined, control: string, width: number): string {
+	const room = Math.max(1, width - visibleWidth(control) - visibleWidth(FOOTER_SEPARATOR));
+	return activityMessage(activity, Math.min(32, room));
 }
 
 function responsiveUsageText(

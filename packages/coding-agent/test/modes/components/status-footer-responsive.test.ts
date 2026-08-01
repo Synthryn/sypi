@@ -2,6 +2,7 @@ import { visibleWidth } from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AgentSession } from "../../../src/core/agent-session.ts";
 import type { ReadonlyFooterDataProvider } from "../../../src/core/footer-data-provider.ts";
+import { ActivityService } from "../../../src/core/tui/activity.ts";
 import {
 	fitFooterSegments,
 	FooterComponent,
@@ -85,8 +86,8 @@ function footerData(statusCount = 0): ReadonlyFooterDataProvider {
 	};
 }
 
-function render(options: SessionOptions, width: number, statusCount = 0): string[] {
-	return new FooterComponent(session(options), footerData(statusCount)).render(width);
+function render(options: SessionOptions, width: number, statusCount = 0, activity?: ActivityService): string[] {
+	return new FooterComponent(session(options), footerData(statusCount), activity).render(width);
 }
 
 describe("responsive status footer", () => {
@@ -111,6 +112,24 @@ describe("responsive status footer", () => {
 		expect(stripAnsi(lines[0] ?? "")).toBe("working · esc cancel");
 		expect(stripAnsi(lines[0] ?? "")).not.toContain("model-with-a-long-name");
 		expect(visibleWidth(lines[0] ?? "")).toBeLessThanOrEqual(20);
+	});
+
+	it("shows live core tool activity when room permits without displacing cancel", () => {
+		const activity = new ActivityService(() => 0);
+		activity.declare("read", { verb: "reading", subject: () => "settings.json" });
+		activity.begin("call-1", "read", {});
+
+		const wide = stripAnsi(render({ running: true }, 80, 0, activity)[0] ?? "");
+		const narrow = stripAnsi(render({ running: true }, 20, 0, activity)[0] ?? "");
+
+		expect(wide).toContain("reading settings.json");
+		expect(wide).toContain("esc cancel");
+		expect(narrow).toBe("reading · esc cancel");
+		for (const width of [20, 40, 80]) {
+			for (const line of render({ running: true }, width, 0, activity)) {
+				expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+			}
+		}
 	});
 
 	it("restores model and profile before optional footer detail", () => {
