@@ -34,10 +34,9 @@ import {
   getSelectListTheme,
   highRiskEgress,
   isFileReadTool,
-  isUntrustedSource,
   loadLearnedDenies,
-  quarantineReason,
   recordDenial,
+  SessionQuarantine,
 } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
@@ -723,15 +722,11 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     pi.appendEntry(FUCKIT_ENTRY, { bypass: authorityBypassed() } satisfies FuckitEntry);
   };
 
-  // Untrusted-content quarantine. Session-scoped, in-process source of
-  // truth; the entry mirror exposes it to observers. Always starts clean — a
-  // fresh session hasn't ingested untrusted content yet (reset in session_start).
-  let tainted = false;
-  let taintSource: string | undefined;
+  const quarantine = new SessionQuarantine();
 
   const persistTaint = (): void => {
-    const entry: TaintEntry =
-      taintSource === undefined ? { tainted } : { tainted, source: taintSource };
+    const state = quarantine.state;
+    const entry: TaintEntry = state.source === undefined ? { tainted: state.tainted } : state;
     pi.appendEntry(TAINT_ENTRY, entry);
   };
 
@@ -753,10 +748,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // Quarantine: gates high-risk egress above the ruleset so a blanket
     // allow can't wave an exfil through; reads/edits/local commands pass
     // straight through (see the section comment above).
-    if (tainted) {
-      const egress = highRiskEgress(query, commands);
-      if (egress !== undefined) return decided(quarantineReason(egress, taintSource));
-    }
+    const quarantined = quarantine.highRiskReason(query, commands);
+    if (quarantined !== undefined) return decided(quarantined);
 
     // Learned denies: a repeatedly-denied action becomes a standing deny
     // here, above the ruleset and the approval fast-path — fail-safe, only
@@ -924,7 +917,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // blocked by itself; it only gates FUTURE high-risk egress. Content-bearing
   // (non-error) results only — a failed fetch adds no untrusted content.
   pi.on("tool_result", async (event, ctx) => {
-    if (tainted) return undefined; // already armed — nothing to change
+    if (quarantine.state.tainted) return undefined; // already armed — nothing to change
     const typed = event as unknown as ToolResultEvent;
     const c = ctx as unknown as {
       hasUI?: boolean;
@@ -935,11 +928,9 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // having said yes, so a missing resolver arms the quarantine rather than
     // quietly disabling the file-read half of it.
     const projectTrusted = c.isProjectTrusted?.() === true;
-    if (typed.isError === true || !isUntrustedSource(typed.toolName, { projectTrusted })) {
+    if (!quarantine.arm(typed.toolName, typed.isError === true, { projectTrusted })) {
       return undefined;
     }
-    tainted = true;
-    taintSource = typed.toolName;
     persistTaint();
     if (c.hasUI === true && c.ui !== undefined) {
       const what = isFileReadTool(typed.toolName)
@@ -996,8 +987,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // both must reflect a clean session on the first frame.
     persistBypass();
     // Quarantine is session-scoped too: a fresh session starts clean.
-    tainted = false;
-    taintSource = undefined;
+    quarantine.reset();
     persistTaint();
     // Seed before the handler returns. A detached timer could run after this
     // session is disposed and write through a later session's state root.
@@ -1021,9 +1011,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       // `/permissions rearm` — the human re-arm for the quarantine: clear
       // the taint so high-risk egress is allowed again this session.
       if (sub === "rearm") {
-        if (tainted) {
-          tainted = false;
-          taintSource = undefined;
+        if (quarantine.rearm()) {
           persistTaint();
           // The authority replays a quarantine rejection for the session, so the
           // re-arm has to reach it too or the cleared taint would change nothing.

@@ -3,6 +3,7 @@ import {
 	highRiskEgress,
 	isUntrustedSource,
 	quarantineReason,
+	SessionQuarantine,
 } from "../src/core/permission-quarantine.ts";
 import { normalize } from "../src/core/permission-command-guard.ts";
 
@@ -23,5 +24,18 @@ describe("permission quarantine classification", () => {
 
 	it("preserves quarantine remedy wording", () => {
 		expect(quarantineReason("network egress via `curl`", "web")).toContain("/permissions rearm");
+	});
+
+	it("owns session-only taint, reset, rearm, and egress gate state", () => {
+		const quarantine = new SessionQuarantine();
+		expect(quarantine.state).toEqual({ tainted: false });
+		expect(quarantine.arm("read", false, { projectTrusted: true })).toBe(false);
+		expect(quarantine.arm("read", false, { projectTrusted: false })).toBe(true);
+		expect(quarantine.arm("web", false)).toBe(false);
+		expect(quarantine.state).toEqual({ tainted: true, source: "read" });
+		expect(quarantine.highRiskReason({ tool: "bash", command: "git push" }, normalize("git push"))).toContain("via read");
+		expect(quarantine.rearm()).toBe(true);
+		expect(quarantine.state).toEqual({ tainted: false });
+		expect(quarantine.reset()).toBe(false);
 	});
 });

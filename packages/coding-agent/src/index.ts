@@ -122,6 +122,8 @@ export {
 	isFileReadTool,
 	isUntrustedSource,
 	quarantineReason,
+	SessionQuarantine,
+	type QuarantineState,
 	type UntrustedSourceContext,
 } from "./core/permission-quarantine.ts";
 export {

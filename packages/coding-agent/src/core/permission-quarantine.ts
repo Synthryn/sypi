@@ -12,6 +12,11 @@ export interface UntrustedSourceContext {
 	readonly projectTrusted: boolean;
 }
 
+export interface QuarantineState {
+	readonly tainted: boolean;
+	readonly source?: string;
+}
+
 export function isFileReadTool(tool: string): boolean {
 	return FILE_READ_TOOLS.has(tool);
 }
@@ -19,6 +24,41 @@ export function isFileReadTool(tool: string): boolean {
 export function isUntrustedSource(tool: string, context?: UntrustedSourceContext): boolean {
 	if (tool === "web" || tool.startsWith("mcp__")) return true;
 	return context?.projectTrusted === false && isFileReadTool(tool);
+}
+
+/** Session-only taint owner. New instances always start clean; nothing persists to disk. */
+export class SessionQuarantine {
+	#source: string | undefined;
+
+	get state(): QuarantineState {
+		return this.#source === undefined ? { tainted: false } : { tainted: true, source: this.#source };
+	}
+
+	/** Arm once after successful untrusted content reaches model context. */
+	arm(tool: string, isError: boolean, context?: UntrustedSourceContext): boolean {
+		if (this.#source !== undefined || isError || !isUntrustedSource(tool, context)) return false;
+		this.#source = tool;
+		return true;
+	}
+
+	/** Fresh session lifecycle boundary. Returns whether visible state changed. */
+	reset(): boolean {
+		const wasTainted = this.#source !== undefined;
+		this.#source = undefined;
+		return wasTainted;
+	}
+
+	/** Human-approved rearm; same state transition, separate lifecycle intent. */
+	rearm(): boolean {
+		return this.reset();
+	}
+
+	highRiskReason(query: PermissionQuery, commands: readonly SimpleCommand[]): string | undefined {
+		const egress = highRiskEgress(query, commands);
+		return this.#source === undefined || egress === undefined
+			? undefined
+			: quarantineReason(egress, this.#source);
+	}
 }
 
 const EGRESS_BINARIES = new Set([
