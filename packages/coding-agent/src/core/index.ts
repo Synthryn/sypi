@@ -86,6 +86,13 @@ export {
 	type LearnedStoreFailure,
 } from "./permission-learned.ts";
 export {
+	highRiskEgress,
+	isFileReadTool,
+	isUntrustedSource,
+	quarantineReason,
+	type UntrustedSourceContext,
+} from "./permission-quarantine.ts";
+export {
 	digestStatePath,
 	formatDigest,
 	readDigestConfig,

@@ -118,6 +118,13 @@ export {
 	type LearnedStoreFailure,
 } from "./core/permission-learned.ts";
 export {
+	highRiskEgress,
+	isFileReadTool,
+	isUntrustedSource,
+	quarantineReason,
+	type UntrustedSourceContext,
+} from "./core/permission-quarantine.ts";
+export {
 	assistantUsageMessage,
 	cacheHitPercent,
 	sessionCost,

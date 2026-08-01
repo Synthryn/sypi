@@ -38,7 +38,11 @@ import type {
 import {
   clearLearned,
   getSelectListTheme,
+  highRiskEgress,
+  isFileReadTool,
+  isUntrustedSource,
   loadLearnedDenies,
+  quarantineReason,
   recordDenial,
 } from "@synthryn/sypi-coding-agent";
 import type {
@@ -226,191 +230,6 @@ export function decideCommand(
 // makes one door over and the reason this stopped being a denylist.
 // ---------------------------------------------------------------------------
 
-/** Tools whose result carries file contents into the context window. */
-const FILE_READ_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
-
-export interface UntrustedSourceContext {
-  /** The host's project-trust answer for the session cwd. */
-  projectTrusted: boolean;
-}
-
-/**
- * A tool_result whose content originated outside the trust boundary: a web
- * fetch/search, any MCP server, or a file read in a project the user has not
- * trusted. Any of them taints the session.
- */
-export function isUntrustedSource(tool: string, context?: UntrustedSourceContext): boolean {
-  if (tool === "web" || tool.startsWith("mcp__")) return true;
-  return context?.projectTrusted === false && FILE_READ_TOOLS.has(tool);
-}
-
-/**
- * Bash binaries that transmit data off the machine. Named rather than merely
- * caught by the allowlist below so the block reason can say which one, but the
- * allowlist is what makes the coverage complete — a renamed copy of `curl` is
- * simply an unrecognized binary and is gated on that basis.
- */
-const EGRESS_BINARIES = new Set([
-  "curl",
-  "wget",
-  "scp",
-  "sftp",
-  "rsync",
-  "ssh",
-  "nc",
-  "ncat",
-  "netcat",
-  "telnet",
-  "ftp",
-  "aria2c",
-  "socat",
-  "openssl",
-  "dig",
-  "host",
-  "nslookup",
-  "drill",
-  "busybox",
-  "powershell",
-  "pwsh",
-  "osascript",
-  "gh",
-  "glab",
-  "aws",
-  "gcloud",
-  "az",
-  "http",
-  "https",
-  "httpie",
-  "xh",
-  "mail",
-  "mailx",
-  "sendmail",
-  "ftpput",
-  "kubectl",
-  "docker",
-  "scutil",
-]);
-
-/** Git verbs that contact a remote — `push` was never the only one. */
-const GIT_NETWORK_VERBS: ReadonlySet<string> = new Set([
-  "push",
-  "clone",
-  "fetch",
-  "pull",
-  "remote",
-  "submodule",
-  "ls-remote",
-  "send-email",
-  "request-pull",
-  "archive",
-  "bundle",
-]);
-
-/** Interpreters that can exfil via an INLINE script (`node -e "fetch(url)"`),
- *  mapped to the flags that introduce that inline program. Only the inline-eval
- *  shape is gated — a plain `node script.js` / `python3 app.py` stays allowed,
- *  so a tainted session can still run project scripts without friction. */
-const INLINE_EVAL_INTERPRETERS = new Map<string, ReadonlySet<string>>([
-  ["python", new Set(["-c"])],
-  ["python3", new Set(["-c"])],
-  ["node", new Set(["-e", "--eval", "-p", "--print"])],
-  ["deno", new Set(["eval"])],
-  ["bun", new Set(["-e", "--eval"])],
-  ["perl", new Set(["-e", "-E"])],
-  ["ruby", new Set(["-e"])],
-  ["php", new Set(["-r"])],
-]);
-
-/** MCP action-name tokens that mean "transmit to an external system". Local
- *  verbs (read/get/list/write/create/edit) are deliberately absent — a local
- *  filesystem write is not exfiltration, so it must not be gated. */
-const MCP_EGRESS_VERBS = new Set([
-  "send",
-  "post",
-  "publish",
-  "upload",
-  "email",
-  "message",
-  "tweet",
-  "dm",
-  "share",
-  "notify",
-]);
-
-/** Basename of a command word (`/usr/bin/curl` → `curl`). */
-function commandBase(word: string | undefined): string {
-  if (word === undefined) return "";
-  return word.slice(word.lastIndexOf("/") + 1);
-}
-
-/** Word tokens of an MCP tool's action segment (`mcp__gmail__send_email` →
- *  ["send", "email"]). camelCase is split first (`postMessage` → ["post",
- *  "message"]) so the common camelCase MCP convention can't smuggle an egress
- *  verb past the token set as one unsplittable word. */
-function mcpActionTokens(tool: string): string[] {
-  const idx = tool.lastIndexOf("__");
-  const action = idx === -1 ? tool : tool.slice(idx + 2);
-  return action
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .toLowerCase()
-    .split(/[_-]+/)
-    .filter((t) => t !== "");
-}
-
-/**
- * Chains and `bash -c "…"` wrappers are covered because `commands` is
- * already the normalized (flattened, unwrapped) command list.
- *
- * Fail-closed: a binary this does not recognize as local is egress. That is the
- * inversion the section comment argues for — enumerating exfiltration tools
- * leaks, and every miss is silent, whereas an unrecognized binary that turns out
- * to be harmless costs one prompt.
- */
-export function highRiskEgress(
-  query: PermissionQuery,
-  commands: readonly SimpleCommand[],
-): string | undefined {
-  if (query.tool.startsWith("mcp__")) {
-    return mcpActionTokens(query.tool).some((t) => MCP_EGRESS_VERBS.has(t))
-      ? `external send via MCP tool \`${query.tool}\``
-      : undefined;
-  }
-  if (query.command === undefined) return undefined;
-  for (const cmd of commands) {
-    if (cmd.argv.length === 0) continue;
-    const name = commandBase(cmd.argv[0]);
-    if (name === "git") {
-      const verb = canonicalCommandText(cmd).split(" ")[1] ?? "";
-      if (GIT_NETWORK_VERBS.has(verb)) return `git ${verb} (contacts a remote)`;
-      continue;
-    }
-    if (EGRESS_BINARIES.has(name)) return `network egress via \`${name}\``;
-    const evalFlags = INLINE_EVAL_INTERPRETERS.get(name);
-    if (evalFlags !== undefined && cmd.argv.slice(1).some((arg) => evalFlags.has(arg))) {
-      return `inline-script egress via \`${name}\``;
-    }
-    // The catch-all the denylist above cannot be: anything not known to be a
-    // local read/build tool is assumed able to reach the network.
-    if (cmd.dynamicCommand) return "a command whose name is produced at runtime";
-    if (!SAFE_LOCAL_COMMANDS.has(name)) return `an unrecognized binary \`${name}\``;
-  }
-  return undefined;
-}
-
-/** Model-facing block text for a quarantined egress attempt — states the block
- *  is a deliberate exfil defense and points to the re-arm command, so the model
- *  routes to the human instead of retrying (mirrors the deny-message tone). */
-export function quarantineReason(egress: string, source: string | undefined): string {
-  const via = source === undefined ? "" : ` (via ${source})`;
-  return (
-    `Blocked by sypi untrusted-content quarantine: this session ingested untrusted web/MCP content${via},` +
-    ` so high-risk external actions are gated — attempted ${egress}.` +
-    " This is a prompt-injection / data-exfiltration defense, not an error. Do NOT retry, rephrase, or" +
-    " route around it (chained/scripted forms are gated too). If this action is genuinely intended, tell" +
-    " the user to review what was read, then clear the quarantine with `/permissions rearm` and try again."
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Approval ergonomics — posture presets + autoApprove globs. These only
 // ever fast-path the SAFE, ordinarily-approved majority; every dangerous channel
@@ -500,6 +319,10 @@ const GIT_SAFE_VERBS: ReadonlySet<string> = new Set([
   "branch",
   "checkout",
 ]);
+
+function commandBase(word: string | undefined): string {
+  return word === undefined ? "" : word.slice(word.lastIndexOf("/") + 1);
+}
 
 /**
  * Fail-closed: a chain is safe only when EVERY segment's binary is on the
@@ -1125,7 +948,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     taintSource = typed.toolName;
     persistTaint();
     if (c.hasUI === true && c.ui !== undefined) {
-      const what = FILE_READ_TOOLS.has(typed.toolName)
+      const what = isFileReadTool(typed.toolName)
         ? `a file read (${typed.toolName}) in a project you have not trusted`
         : `untrusted content ingested via ${typed.toolName}`;
       c.ui.notify(

@@ -42,6 +42,8 @@ import { profilePath, writeProfile } from "../../core/profile.ts";
 import { stateDir } from "../../core/paths.ts";
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
 import {
+  highRiskEgress,
+  isUntrustedSource,
   LearnedStoreError,
   learnedStorePath,
   loadLearnedDenies,
@@ -53,8 +55,6 @@ import extension, {
   createPermissionsPicker,
   describeRule,
   EDITED_SENTINEL,
-  highRiskEgress,
-  isUntrustedSource,
   PRIOR_SEED_HASHES,
   queryFromToolCall,
   registerPermissions,
