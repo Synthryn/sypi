@@ -307,7 +307,7 @@ export default function (pi: ExtensionAPI): void {
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
-    const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot({ refresh: true }));
+    const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
     if (state === undefined || generation !== sessionGeneration) return;
     state = {
       ...state,

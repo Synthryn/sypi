@@ -277,9 +277,7 @@ export async function buildState(
   const modelName = typeof ctx.model?.name === "string" ? ctx.model.name : "model";
   const defer = live.deferExpensive === true;
 
-  const surface = defer
-    ? undefined
-    : usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot({ refresh: true }));
+  const surface = defer ? undefined : usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
 
   const git = defer ? {} : await gitStatus(pi, ctx.cwd, live.now);
   const diff = defer ? undefined : await gitDiffStat(pi, ctx.cwd, live.now);

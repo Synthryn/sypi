@@ -1452,6 +1452,7 @@ describe("sypi-statusline extension wiring", () => {
     const fast = world.notifications.at(-1);
     expect(fast?.level).toBe("info");
     expect(fast?.message).toContain("Claude 5h 42%");
+    expect(world.usageReads).toEqual([{ refresh: true }, { refresh: true }]);
     // the fast path does not mount a second board
     expect(world.boards).toHaveLength(1);
   });
@@ -1499,7 +1500,8 @@ describe("sypi-statusline extension wiring", () => {
     await world.emit("session_start", { type: "session_start", reason: "startup" });
     await world.emit("turn_end", { type: "turn_end" });
 
-    expect(world.usageReads).toContainEqual({ refresh: true });
+    expect(world.usageReads).toContainEqual(undefined);
+    expect(world.usageReads).not.toContainEqual({ refresh: true });
     const lines = world.footer()?.render(400) ?? [];
     expect(lines[1]).toContain("5h");
     expect(lines[1]).toContain("88%");
