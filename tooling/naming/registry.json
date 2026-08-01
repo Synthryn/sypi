@@ -186,9 +186,7 @@
       "reason": "an optional convenience path reads another installed tool's credential file and keychain item, and cannot be implemented or documented without naming whose file it reads",
       "match": ["claude code"],
       "surfaces": [
-        "core/cc-seed.ts",
         "extensions/sypi-anthropic-billing/**",
-        "docs/extensions-map.md",
         "site/docs/reference/extensions.md"
       ]
     },

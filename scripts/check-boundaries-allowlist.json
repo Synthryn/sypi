@@ -11,7 +11,6 @@
     "core/bounder.ts",
     "core/card.ts",
     "core/catalog.ts",
-    "core/cc-seed.ts",
     "core/checkpoint.ts",
     "core/command-rules.ts",
     "core/context-fill.ts",
@@ -320,9 +319,8 @@
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "boxDrawing": {},
   "widthMath": {},
-  "extensionCoreImportCeiling": 343,
+  "extensionCoreImportCeiling": 342,
   "extensionCoreImports": {
-    "extensions/sypi-anthropic-billing/index.ts::../../core/cc-seed.ts": 1,
     "extensions/sypi-anthropic-billing/index.ts::../../core/profile.ts": 1,
     "extensions/sypi-anthropic-billing/index.ts::../../core/provider-auth.ts": 1,
     "extensions/sypi-anthropic-billing/prompt.ts::../../core/profile.ts": 1,
