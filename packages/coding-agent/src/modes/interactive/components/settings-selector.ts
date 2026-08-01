@@ -37,6 +37,7 @@ import { SettingsUsageComponent, type SettingsUsageSource } from "./settings-usa
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
+import { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
 
 const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 	minPrimaryColumnWidth: 12,
@@ -100,6 +101,10 @@ export interface SettingsConfig {
 		select(model: SettingsModelFact): Promise<void>;
 	};
 	usage?: SettingsUsageSource;
+	presentation?: {
+		readonly currentValue: string;
+		open(done: () => void): PresentationProfileSelectorComponent;
+	};
 	/** Host-owned route content for persistent profile state. */
 	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
 }
@@ -312,6 +317,7 @@ export class SettingsSelectorComponent extends Container {
 		const pairedTheme = parseAutoThemeSetting(config.currentTheme);
 		const models = config.models;
 		const usage = config.usage;
+		const presentation = config.presentation;
 		const currentThemeIdentity = themeIdentityName(
 			pairedTheme
 				? config.terminalTheme === "light"
@@ -486,6 +492,16 @@ export class SettingsSelectorComponent extends Container {
 						done,
 					),
 			},
+			...(presentation === undefined
+				? []
+				: [{
+					id: "presentation",
+					label: "Terminal presentation",
+					description: "Glyphs, color depth, motion, contrast, and color-vision cues",
+					currentValue: presentation.currentValue,
+					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+						presentation.open(() => done()),
+				}]),
 		];
 
 		// Only show image toggle if terminal supports it

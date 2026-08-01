@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	COLOR_VISION_FILTERS,
@@ -17,6 +18,8 @@ import {
 	type PresentationPalette,
 	type PresentationSelection,
 } from "../src/modes/interactive/theme/presentation-profile.ts";
+import { PresentationProfileSelectorComponent } from "../src/modes/interactive/components/presentation-profile-selector.ts";
+import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 let root: string;
 let agentDir: string;
@@ -55,6 +58,14 @@ afterEach(() => {
 
 function store(): PresentationProfileStore {
 	return new PresentationProfileStore({ cwd, agentDir, projectTrusted: false });
+}
+
+function pointerContext(regions: RenderedRegion[]): RenderContext {
+	const current: RenderContext = {
+		publish: (region) => regions.push(region),
+		offset: () => current,
+	};
+	return current;
 }
 
 describe("presentation glyph profiles", () => {
@@ -167,6 +178,56 @@ describe("presentation profile state", () => {
 		}).open();
 		expect(failed.loadError).toBeInstanceOf(Error);
 		expect(readFileSync(profileStore.path, "utf-8")).toBe('{"version":1,"profiles":"invalid","migrations":{}}\n');
+	});
+});
+
+describe("presentation profile input parity", () => {
+	beforeEach(() => initTheme("dark"));
+
+	it.each([20, 80, 160])("saves through equal keyboard and pointer actions at %i columns", (width) => {
+		let keyboardDone = 0;
+		const keyboardStore = store();
+		const keyboard = new PresentationProfileSelectorComponent({
+			controller: new PresentationProfileController(keyboardStore, {
+				colorDepth: "16color",
+				unicode: false,
+				enhancedGlyphs: false,
+				reducedMotion: true,
+			}),
+			palette: accessiblePalette,
+			onDone: () => keyboardDone++,
+			onError: (error) => {
+				throw error;
+			},
+		});
+		for (let index = 0; index < 5; index++) keyboard.handleInput("\u001b[B");
+		keyboard.handleInput("\r");
+		const keyboardSaved = keyboardStore.readStored();
+		expect(keyboardDone).toBe(1);
+
+		let pointerDone = 0;
+		const pointerStore = store();
+		const pointer = new PresentationProfileSelectorComponent({
+			controller: new PresentationProfileController(pointerStore, {
+				colorDepth: "16color",
+				unicode: false,
+				enhancedGlyphs: false,
+				reducedMotion: true,
+			}),
+			palette: accessiblePalette,
+			onDone: () => pointerDone++,
+			onError: (error) => {
+				throw error;
+			},
+		});
+		const regions: RenderedRegion[] = [];
+		const lines = pointer.render(width, pointerContext(regions));
+		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+		const save = regions.find((region) => region.id === "settings-item-save");
+		expect(save).toBeDefined();
+		save?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(pointerDone).toBe(1);
+		expect(pointerStore.readStored()).toEqual(keyboardSaved);
 	});
 });
 

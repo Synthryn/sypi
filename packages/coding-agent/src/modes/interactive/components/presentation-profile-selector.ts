@@ -50,8 +50,9 @@ export class PresentationProfileSelectorComponent extends Container {
 				{ id: "motion", label: "Motion", currentValue: this.#selection.motion, values: ["full", "reduced", "none"] },
 				{ id: "contrast", label: "Contrast", currentValue: this.#selection.contrast, values: ["standard", "high"] },
 				{ id: "colorVision", label: "Color vision", currentValue: this.#selection.colorVision, values: [...COLOR_VISION_FILTERS] },
+				{ id: "save", label: "Save presentation", currentValue: "apply", values: ["apply"] },
 			],
-			5,
+			6,
 			getSettingsListTheme(),
 			(id, value) => this.change(id, value),
 			() => this.cancel(),
@@ -65,10 +66,6 @@ export class PresentationProfileSelectorComponent extends Container {
 	}
 
 	handleInput(data: string): void {
-		if (data === "a") {
-			this.accept();
-			return;
-		}
 		this.#list.handleInput(data);
 	}
 
@@ -92,7 +89,10 @@ export class PresentationProfileSelectorComponent extends Container {
 				return;
 			case "colorVision":
 				this.#selection = { ...this.#selection, colorVision: value as PresentationSelection["colorVision"] };
-			}
+				return;
+			case "save":
+				this.accept();
+		}
 	}
 
 	private accept(): void {

@@ -177,6 +177,16 @@ import {
 	type PresentationPalette,
 } from "./theme/presentation-profile.ts";
 
+const PRESENTATION_PALETTE: PresentationPalette = {
+	focus: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	selection: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	success: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	warning: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	error: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	"diff-added": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+	"diff-removed": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
+};
+
 /** Interface for components that can be expanded/collapsed */
 interface Expandable {
 	setExpanded(expanded: boolean): void;
@@ -4409,6 +4419,10 @@ export class InteractiveMode {
 			});
 			const selector = new SettingsSelectorComponent(
 				{
+					presentation: {
+						currentValue: this.presentationSettingSummary(),
+						open: (finish) => this.createPresentationProfileSelector(finish),
+					},
 					usage: {
 						read: usageReader,
 					},
@@ -4652,41 +4666,49 @@ export class InteractiveMode {
 	}
 
 	private showPresentationProfileSelector(): void {
-		const palette: PresentationPalette = {
-			focus: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-			selection: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-			success: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-			warning: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-			error: { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-			"diff-added": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-			"diff-removed": { foreground: { red: 255, green: 255, blue: 255 }, background: { red: 0, green: 0, blue: 0 } },
-		};
 		this.showSelector((done) => {
-			const controller = new PresentationProfileController(
-				new PresentationProfileStore({
-					cwd: process.cwd(),
-					agentDir: getAgentDir(),
-					projectTrusted: this.settingsManager.isProjectTrusted(),
-				}),
-				{
-					colorDepth: process.env.TERM?.includes("256color") ? "256color" : "16color",
-					unicode: process.env.TERM !== "dumb",
-					enhancedGlyphs: false,
-					reducedMotion: this.motion.level !== "full",
-				},
-			);
-			const finish = () => {
-				controller.dispose();
-				done();
-			};
-			const selector = new PresentationProfileSelectorComponent({
-				controller,
-				palette,
-				onDone: finish,
-				onError: (error) => this.showError(error.message),
-			});
+			const selector = this.createPresentationProfileSelector(done);
 			return { component: selector, focus: selector };
 		});
+	}
+
+	private presentationSettingSummary(): string {
+		const controller = this.createPresentationProfileController();
+		try {
+			const current = controller.open().current;
+			return `${current.glyphs}, ${current.colorDepth}, ${current.motion}`;
+		} finally {
+			controller.dispose();
+		}
+	}
+
+	private createPresentationProfileSelector(onDone: () => void): PresentationProfileSelectorComponent {
+		const controller = this.createPresentationProfileController();
+		return new PresentationProfileSelectorComponent({
+			controller,
+			palette: PRESENTATION_PALETTE,
+			onDone: () => {
+				controller.dispose();
+				onDone();
+			},
+			onError: (error) => this.showError(error.message),
+		});
+	}
+
+	private createPresentationProfileController(): PresentationProfileController {
+		return new PresentationProfileController(
+			new PresentationProfileStore({
+				cwd: process.cwd(),
+				agentDir: getAgentDir(),
+				projectTrusted: this.settingsManager.isProjectTrusted(),
+			}),
+			{
+				colorDepth: process.env.TERM?.includes("256color") ? "256color" : "16color",
+				unicode: process.env.TERM !== "dumb",
+				enhancedGlyphs: false,
+				reducedMotion: this.motion.level !== "full",
+			},
+		);
 	}
 
 	private async handleModelCommand(searchTerm?: string): Promise<void> {
