@@ -23,11 +23,12 @@ import type {
   UserBashEventResult,
 } from "@synthryn/sypi-coding-agent";
 import { createLocalBashOperations } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "../../core/rtk.ts";
 
 /** Just the notify surface the fallback notice needs (a full ctx satisfies it). */
 type Notifier = Pick<ExtensionContext, "ui">;
+type TrustedNotifier = Pick<ExtensionContext, "ui" | "isProjectTrusted">;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -109,8 +110,8 @@ interface ResolvedRtk {
   prefix: RegExp;
 }
 
-function resolveRtk(): ResolvedRtk {
-  const rtk = readProfile(activeProfile())?.rtk;
+function resolveRtk(cwd?: string, projectTrusted = false): ResolvedRtk {
+  const rtk = resolveProfile(cwd, projectTrusted)?.rtk;
   const prefix =
     rtk?.bypassPrefix !== undefined
       ? new RegExp(`^\\s*${escapeRegExp(rtk.bypassPrefix)}\\s+`)
@@ -138,8 +139,13 @@ function wrapThroughRtk(command: string, binary: string, prefix: RegExp): string
  * everything else wraps through rtk. If rtk is not installed, the command
  * runs raw and `ctx` gets a one-time notice.
  */
-export function transformCommand(command: string, ctx?: Notifier): string {
-  const { binary, prefix } = resolveRtk();
+export function transformCommand(
+  command: string,
+  ctx?: Notifier,
+  cwd?: string,
+  projectTrusted = false,
+): string {
+  const { binary, prefix } = resolveRtk(cwd, projectTrusted);
   if (isBypass(command, prefix)) {
     logBypass(command);
     return stripBypass(command, prefix);
@@ -188,10 +194,11 @@ export async function execWithRtkFallback(
   command: string,
   cwd: string,
   options: ExecOptions,
-  ctx?: Notifier,
+  ctx?: TrustedNotifier,
 ): Promise<ExecOutcome> {
-  const { binary } = resolveRtk();
-  const wrapped = transformCommand(command, ctx);
+  const projectTrusted = ctx?.isProjectTrusted() ?? false;
+  const { binary } = resolveRtk(cwd, projectTrusted);
+  const wrapped = transformCommand(command, ctx, cwd, projectTrusted);
   if (wrapped !== `${binary} ${command.trim()}`) {
     // Not rtk-wrapped by us — nothing to fall back from.
     return local.exec(wrapped, cwd, options);
@@ -241,7 +248,7 @@ export default function sypiRtk(pi: ExtensionAPI): void {
     const record = input as Record<string, unknown>;
     const command = record["command"];
     if (typeof command !== "string") return undefined;
-    record["command"] = transformCommand(command, ctx);
+    record["command"] = transformCommand(command, ctx, ctx.cwd, ctx.isProjectTrusted());
     return undefined;
   });
 

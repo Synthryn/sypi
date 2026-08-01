@@ -151,6 +151,47 @@ describe("package subagent monitor", () => {
 		keyboard.dispose();
 	});
 
+	it("publishes native pointer regions for list actions and output", async () => {
+		const merged: string[] = [];
+		const component = createSubagentMonitor({
+			records: [record({ id: "done", status: "done", result: "first\nsecond" })],
+			status: () => record({ id: "done", status: "done", result: "first\nsecond" }),
+			now: () => 2_000,
+			cancel: () => {},
+			merge: async (id) => { merged.push(id); return { ok: true }; },
+			fg,
+			listTheme: theme,
+			requestRender: () => {},
+			done: () => {},
+		});
+		const regions: Array<{
+			id: string;
+			handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
+		}> = [];
+		const context = {
+			publish: (region: {
+				id: string;
+				handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
+			}): void => regions.push(region),
+			offset: (): never => { throw new Error("unused"); },
+		};
+		component.render(80, context as never);
+		regions.find((region) => region.id === "subagent-monitor--2")?.handlePointer({ kind: "activate" });
+		await Promise.resolve();
+		expect(merged).toEqual(["done"]);
+
+		component.handleInput?.("\r");
+		regions.length = 0;
+		component.render(80, context as never);
+		expect(regions.map((region) => region.id)).toEqual(expect.arrayContaining([
+			"subagent-monitor-output",
+			"subagent-monitor-back",
+		]));
+		regions.find((region) => region.id === "subagent-monitor-back")?.handlePointer({ kind: "activate" });
+		expect(component.render(80).join("\n")).toContain("check monitor parity");
+		component.dispose();
+	});
+
 	it("lets a pointer leave output through the same back action as escape", () => {
 		const component = monitor([record({ result: "output" })]).component;
 		component.handleInput?.("\r");

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/profile.ts";
@@ -106,6 +106,25 @@ describe("sypi-rtk", () => {
     expect(input.command).toBe("rtk git status");
     expect(h.notifications).toHaveLength(0);
   });
+
+  it("passes live project trust into bash profile resolution", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", rtk: { binary: "global-rtk" } });
+    const projectState = join(h.cwd, ".sypi");
+    mkdirSync(projectState);
+    writeFileSync(join(projectState, "profile.json"), '{"rtk":{"binary":"project-rtk"}}\n');
+    await h.load(sypiRtk);
+
+    h.projectTrusted = false;
+    const untrusted = { command: "git status" };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "trust-1", input: untrusted });
+    expect(untrusted.command).toBe("global-rtk git status");
+
+    h.projectTrusted = true;
+    const trusted = { command: "git status" };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "trust-2", input: trusted });
+    expect(trusted.command).toBe("project-rtk git status");
+  });
 });
 
 describe("transformCommand", () => {
@@ -162,6 +181,30 @@ describe("transformCommand", () => {
     createHarness();
     writeProfile({ name: "personal", rtk: { binary: "rtkx" } });
     expect(transformCommand("git status")).toBe("rtkx git status");
+  });
+
+  it("uses a trusted project rtk override without changing untrusted commands", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", rtk: { binary: "global-rtk" } });
+    const projectState = join(h.cwd, ".sypi");
+    mkdirSync(projectState);
+    writeFileSync(
+      join(projectState, "profile.json"),
+      '{"rtk":{"binary":"project-rtk","bypassPrefix":"PROJECTRAW"}}\n',
+    );
+
+    h.projectTrusted = false;
+    expect(transformCommand("git status", undefined, h.cwd, h.projectTrusted)).toBe(
+      "global-rtk git status",
+    );
+
+    h.projectTrusted = true;
+    expect(transformCommand("git status", undefined, h.cwd, h.projectTrusted)).toBe(
+      "project-rtk git status",
+    );
+    expect(transformCommand("PROJECTRAW git status", undefined, h.cwd, h.projectTrusted)).toBe(
+      "git status",
+    );
   });
 
   it("reproduces today's NORTK/rtk behavior when rtk is omitted", () => {
@@ -260,6 +303,21 @@ describe("execWithRtkFallback", () => {
 
     // Cache flipped: later commands (both hooks) now run raw without wrapping.
     expect(transformCommand("git status")).toBe("git status");
+  });
+
+  it("resolves trusted project rtk settings for manual bash", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", rtk: { binary: "global-rtk" } });
+    const projectState = join(h.cwd, ".sypi");
+    mkdirSync(projectState);
+    writeFileSync(join(projectState, "profile.json"), '{"rtk":{"binary":"project-rtk"}}\n');
+    h.projectTrusted = true;
+    const local = makeLocal(() => ({ exitCode: 0 }));
+    const options: ExecOpts = { onData: () => {} };
+
+    await execWithRtkFallback(local, "echo hi", h.cwd, options, h.ctx);
+
+    expect(local.calls).toEqual(["project-rtk echo hi"]);
   });
 
   it("re-execs raw when the wrapped exec throws ENOENT", async () => {

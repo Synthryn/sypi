@@ -1,4 +1,4 @@
-import { SelectList, type Component, type SelectItem, type SelectListLayoutOptions, type SelectListTheme } from "@synthryn/sypi-tui";
+import { SelectList, type Component, type RenderContext, type SelectItem, type SelectListLayoutOptions, type SelectListTheme } from "@synthryn/sypi-tui";
 import type { ThemeColor } from "../modes/interactive/theme/theme.ts";
 import { rule } from "./tui/frame.ts";
 import { clampLines } from "./tui/width.ts";
@@ -222,19 +222,20 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		if (record?.status === "running" || record?.status === "needs-approval") deps.cancel(record.id);
 		deps.requestRender();
 	};
+	const leaveOutput = (): void => {
+		readMode = false;
+		deps.requestRender();
+	};
 	const pointerAction = (index: number): void => {
 		switch (index) {
 			case POINTER_STOP: return stopSelected();
 			case POINTER_MERGE: return runAction("merge");
 			case POINTER_PRUNE: return runAction("prune");
-			case POINTER_BACK:
-				readMode = false;
-				deps.requestRender();
-				return;
+			case POINTER_BACK: return leaveOutput();
 		}
 	};
 	return {
-		render(width: number): string[] {
+		render(width: number, context?: RenderContext): string[] {
 			pointerActions = new Map<number, number>();
 			const record = selectedRecord();
 			if (readMode && record !== undefined) {
@@ -250,6 +251,29 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 					deps.fg("dim", SUBAGENT_MONITOR_READ_HINT),
 				], width);
 				pointerActions.set(lines.length - 2, POINTER_BACK);
+				context?.publish({
+					id: "subagent-monitor-output",
+					column: 0,
+					row: 0,
+					width: Math.max(1, width),
+					height: Math.max(1, lines.length - 2),
+					handlePointer: (intent) => {
+						if (intent.kind === "scroll") {
+							scroll += intent.delta;
+							deps.requestRender();
+						}
+					},
+				});
+				context?.publish({
+					id: "subagent-monitor-back",
+					column: 0,
+					row: lines.length - 2,
+					width: Math.max(1, width),
+					height: 1,
+					handlePointer: (intent) => {
+						if (intent.kind === "activate" || intent.kind === "dismiss") leaveOutput();
+					},
+				});
 				return lines;
 			}
 			if (items.length === 0) return clampLines([
@@ -257,7 +281,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 				deps.fg("dim", "start background work from /agents"),
 				deps.fg("dim", SUBAGENT_MONITOR_HINT),
 			], width);
-			const listLines = list.render(width);
+			const listLines = list.render(width, context);
 			const detail = record === undefined ? [deps.fg("dim", "no agent selected")] : renderSubagentMonitorDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
 			const actions = actionLines(record, deps);
 			const lines = clampLines([
@@ -269,7 +293,20 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 				deps.fg("dim", SUBAGENT_MONITOR_HINT),
 			], width);
 			const actionRow = listLines.length + 1 + detail.length;
-			for (const [offset, action] of actions.entries()) pointerActions.set(actionRow + offset, action.pointer);
+			for (const [offset, action] of actions.entries()) {
+				const row = actionRow + offset;
+				pointerActions.set(row, action.pointer);
+				context?.publish({
+					id: `subagent-monitor-${action.pointer}`,
+					column: 0,
+					row,
+					width: Math.max(1, width),
+					height: 1,
+					handlePointer: (intent) => {
+						if (intent.kind === "activate") pointerAction(action.pointer);
+					},
+				});
+			}
 			return lines;
 		},
 		handleInput(data: string): void {
