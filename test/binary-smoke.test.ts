@@ -245,6 +245,21 @@ async function waitForSettings(path: string, timeoutMs = 25_000): Promise<Record
   }
 }
 
+/** First-run state must never retain a path back to the source checkout. */
+function expectNoCheckoutPath(stateRoot: string): void {
+  const texts: string[] = [];
+  const visit = (directory: string): void => {
+    for (const name of readdirSync(directory)) {
+      const path = join(directory, name);
+      if (statSync(path).isDirectory()) visit(path);
+      else texts.push(readFileSync(path, "utf8"));
+    }
+  };
+  if (existsSync(stateRoot)) visit(stateRoot);
+  expect(texts.join("\n")).not.toContain(ROOT);
+  expect(texts.join("\n")).not.toContain(join(ROOT, "extensions"));
+}
+
 describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () => {
   it.skipIf(!RELEASE_SMOKE)("matches the release artifact manifest before functional smoke", () => {
     expect(() => assertCompiledBinaryManifest(DIST, PACKAGE_VERSION)).not.toThrow();
@@ -563,6 +578,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(false);
       expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
+      expectNoCheckoutPath(join(firstRun.home, ".sypi"));
     } finally {
       await firstRun.terminal.dispose();
       rmSync(firstRun.home, { recursive: true, force: true });
@@ -611,6 +627,7 @@ describe("packed npm artifact", () => {
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(false);
       expect(receipt["firstRun"]).toMatchObject({ completedAt: expect.any(Number) });
+      expectNoCheckoutPath(join(firstRun.home, ".sypi"));
     } finally {
       await firstRun.terminal.dispose();
       rmSync(firstRun.home, { recursive: true, force: true });
