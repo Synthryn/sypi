@@ -34,11 +34,19 @@
     },
     {
       "name": "ast-edit",
-      "extension": "sypi-ast-edit",
+      "extension": "@synthryn/sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",
       "extensionApi": ">=0.1 <0.2",
-      "source": { "kind": "bundled", "path": "extensions/sypi-ast-edit" },
-      "requirements": []
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-ast-edit@0.2.0",
+        "integrity": "sha512-U7+/jNY/FD0CGZK2iSPIbwAqaSJdDmUT4wyPAfm3EBu+LA0e2Q7ScJVuDHftQUKt6yCQyVA+ahoVzui2lRD7GQ=="
+      },
+      "requirements": [
+        { "kind": "system-tool", "name": "npm" },
+        { "kind": "system-tool", "name": "ast-grep on PATH" }
+      ],
+      "official": true
     },
     {
       "name": "atlassian",
