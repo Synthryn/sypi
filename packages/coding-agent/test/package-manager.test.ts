@@ -433,6 +433,18 @@ Content`,
 			expect(skill?.metadata.baseDir).toBe(projectBaseDir);
 		});
 
+		it("never discovers or changes a pre-existing .pi skill", async () => {
+			const legacyPath = join(tempDir, ".pi", "skills", "legacy", "SKILL.md");
+			const body = "---\\nname: legacy\\ndescription: must stay private\\n---\\nnever load this\\n";
+			mkdirSync(dirname(legacyPath), { recursive: true });
+			writeFileSync(legacyPath, body);
+
+			const result = await packageManager.resolve();
+
+			expect(result.skills.some((skill) => skill.path === legacyPath)).toBe(false);
+			expect(readFileSync(legacyPath, "utf8")).toBe(body);
+		});
+
 		it("should use ~/.agents as baseDir for user .agents skills", async () => {
 			const previousHome = process.env.HOME;
 			process.env.HOME = tempDir;

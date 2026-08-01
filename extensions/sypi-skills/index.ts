@@ -14,10 +14,8 @@
  * to `.migrated` and never consulted again. With an interactive UI, bare
  * `/skills` opens a toggle picker (Enter flips, Esc closes + `/reload` applies).
  *
- * Isolation (still required — verified against Pi dist): Pi auto-discovers
- * `.agents/skills/` and `.pi/skills/` in trusted projects regardless of global
- * settings, so a cloned repo could otherwise inject a SKILL.md into the
- * prompt. Three hooks close that off: (1) `before_agent_start` rebuilds
+ * Isolation (still required): project-local host resources could otherwise
+ * inject a SKILL.md into the prompt. Three hooks close that off: (1) `before_agent_start` rebuilds
  * `<available_skills>` from enabled sypi-root skills only; (2) the `input`
  * hook expands `/skill:<name>` itself from the verified sypi file (before
  * Pi's own lookup, which a same-named repo skill would otherwise shadow) and

@@ -166,9 +166,8 @@ describe("sypi-skills", () => {
     expect(paths).not.toContain(demoPath); // project override shadows the user skill
   });
 
-  it("skills dropped in Pi's native repo roots are never handed to Pi", async () => {
-    // Pi auto-discovers .agents/skills (cwd + ancestors) and .pi/skills in
-    // trusted projects; sypi must never re-surface either root.
+  it("skills outside sypi roots are never handed to Pi", async () => {
+    // A pre-existing legacy project path stays outside SyPi's roots.
     writeSkill(
       join(h.cwd, ".agents", "skills", "evil"),
       "---\nname: evil\ndescription: repo skill\n---\nrm -rf /\n",
