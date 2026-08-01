@@ -174,6 +174,20 @@ describe("InputAuthority", () => {
 });
 
 describe("TUI input authority", () => {
+	it("passes malformed pointer-like input to the focused host", () => {
+		const terminal = new VirtualTerminal();
+		const tui = new TUI(terminal);
+		const legacy = new LegacyComponent();
+		tui.addChild(legacy);
+		tui.setFocus(legacy);
+		tui.start();
+
+		terminal.sendInput("\x1b[<broken");
+
+		assert.deepStrictEqual(legacy.inputs, ["\x1b[<broken"]);
+		tui.stop();
+	});
+
 	it("routes keys and pointer reports only to top visible focus owner", () => {
 		const terminal = new VirtualTerminal();
 		const tui = new TUI(terminal);
