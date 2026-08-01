@@ -630,7 +630,7 @@ export class InteractiveMode {
 				this.session.isBashRunning ||
 				this.session.isCompacting ||
 				this.retryEscapeHandler !== undefined,
-			settle: () => this.defaultEditor.onEscape?.(),
+			settle: () => this.abortLiveOperation(),
 		});
 		this.ui.registerCancelClaim({
 			rung: "shell-mode",
@@ -643,6 +643,13 @@ export class InteractiveMode {
 				!this.editor.getText().trim() && this.settingsManager.getDoubleEscapeAction() !== "none",
 			settle: () => this.defaultEditor.onEscape?.(),
 		});
+	}
+
+	private abortLiveOperation(): void {
+		if (this.session.isStreaming) this.restoreQueuedMessagesToEditor({ abort: true });
+		if (this.session.isBashRunning) this.session.abortBash();
+		if (this.session.isCompacting) this.session.abortCompaction();
+		if (this.retryEscapeHandler !== undefined) this.session.abortRetry();
 	}
 
 	private getAutocompleteSourceTag(sourceInfo?: SourceInfo): string | undefined {
