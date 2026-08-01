@@ -1,8 +1,6 @@
 import { anthropicMessagesApi } from "../api/anthropic-messages.lazy.ts";
-import { lazyOAuth } from "../auth/helpers.ts";
-import { loadAnthropicOAuth } from "../auth/oauth/load.ts";
 import type { ApiKeyAuth } from "../auth/types.ts";
-import { ANTHROPIC_API_KEY_ENV, ANTHROPIC_AUTH_TOKEN_ENV, ANTHROPIC_OAUTH_TOKEN_ENV } from "../env-api-keys.ts";
+import { ANTHROPIC_API_KEY_ENV, ANTHROPIC_AUTH_TOKEN_ENV } from "../env-api-keys.ts";
 import { createProvider, type Provider } from "../models.ts";
 import { ANTHROPIC_MODELS } from "./anthropic.models.ts";
 
@@ -26,10 +24,8 @@ function anthropicApiKeyAuth(): ApiKeyAuth {
 				};
 			}
 
-			for (const envVar of [ANTHROPIC_OAUTH_TOKEN_ENV, ANTHROPIC_API_KEY_ENV]) {
-				const apiKey = await ctx.env(envVar);
-				if (apiKey) return { auth: { apiKey }, source: envVar };
-			}
+			const apiKey = await ctx.env(ANTHROPIC_API_KEY_ENV);
+			if (apiKey) return { auth: { apiKey }, source: ANTHROPIC_API_KEY_ENV };
 			return undefined;
 		},
 	};
@@ -42,7 +38,6 @@ export function anthropicProvider(): Provider<"anthropic-messages"> {
 		baseUrl: "https://api.anthropic.com",
 		auth: {
 			apiKey: anthropicApiKeyAuth(),
-			oauth: lazyOAuth({ name: "Anthropic (Claude Pro/Max)", load: loadAnthropicOAuth }),
 		},
 		models: Object.values(ANTHROPIC_MODELS),
 		api: anthropicMessagesApi(),

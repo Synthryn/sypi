@@ -96,7 +96,6 @@ describe("builtin providers", () => {
 		const models = createModels({
 			authContext: fakeAuthContext({
 				ANTHROPIC_AUTH_TOKEN: "auth-token",
-				ANTHROPIC_OAUTH_TOKEN: "oauth-token",
 				ANTHROPIC_API_KEY: "api-key",
 			}),
 		});
@@ -108,15 +107,15 @@ describe("builtin providers", () => {
 		});
 	});
 
-	it("preserves Anthropic OAuth token precedence over the API key", async () => {
+	it("uses Anthropic API keys when legacy OAuth environment state is present", async () => {
 		const models = createModels({
 			authContext: fakeAuthContext({ ANTHROPIC_API_KEY: "key", ANTHROPIC_OAUTH_TOKEN: "oauth-token" }),
 		});
 		models.setProvider(anthropicProvider());
 
 		const result = await models.getAuth("anthropic");
-		expect(result?.auth.apiKey).toBe("oauth-token");
-		expect(result?.source).toBe("ANTHROPIC_OAUTH_TOKEN");
+		expect(result?.auth.apiKey).toBe("key");
+		expect(result?.source).toBe("ANTHROPIC_API_KEY");
 	});
 
 	it("runs provider-owned Bedrock bearer token and AWS profile login flows", async () => {

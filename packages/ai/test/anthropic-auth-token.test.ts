@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stream as streamAnthropic } from "../src/api/anthropic-messages.ts";
-import { ANTHROPIC_AUTH_TOKEN_ENV, ANTHROPIC_OAUTH_TOKEN_ENV } from "../src/env-api-keys.ts";
+import { ANTHROPIC_AUTH_TOKEN_ENV } from "../src/env-api-keys.ts";
 import { createModels } from "../src/models.ts";
 import { anthropicProvider } from "../src/providers/anthropic.ts";
 import type { Context, Model } from "../src/types.ts";
@@ -82,7 +82,6 @@ describe("Anthropic auth token env", () => {
 				env: async (name) =>
 					({
 						ANTHROPIC_AUTH_TOKEN: "auth-token",
-						ANTHROPIC_OAUTH_TOKEN: "oauth-token",
 						ANTHROPIC_API_KEY: "api-key",
 					})[name],
 				fileExists: async () => false,
@@ -95,7 +94,7 @@ describe("Anthropic auth token env", () => {
 		});
 	});
 
-	it("preserves ANTHROPIC_OAUTH_TOKEN as OAuth-shaped API auth", async () => {
+	it("uses API-key auth when legacy OAuth environment state is present", async () => {
 		const provider = anthropicProvider();
 		const auth = await provider.auth.apiKey?.resolve({
 			ctx: {
@@ -109,9 +108,10 @@ describe("Anthropic auth token env", () => {
 		});
 
 		expect(auth).toEqual({
-			auth: { apiKey: "oauth-token" },
-			source: ANTHROPIC_OAUTH_TOKEN_ENV,
+			auth: { apiKey: "api-key" },
+			source: "ANTHROPIC_API_KEY",
 		});
+		expect(provider.auth.oauth).toBeUndefined();
 	});
 
 	it("uses Authorization headers without OAuth-mode request shaping", async () => {
@@ -147,10 +147,10 @@ describe("Anthropic auth token env", () => {
 		expect(mockState.createParams?.system).toEqual([expect.objectContaining({ text: "System prompt." })]);
 	});
 
-	it("preserves OAuth request shaping for ANTHROPIC_OAUTH_TOKEN", async () => {
+	it("uses API keys without a Claude Code identity", async () => {
 		const models = createModels({
 			authContext: {
-				env: async (name) => (name === "ANTHROPIC_OAUTH_TOKEN" ? "sk-ant-oat-test" : undefined),
+				env: async (name) => (name === "ANTHROPIC_API_KEY" ? "api-key" : undefined),
 				fileExists: async () => false,
 			},
 		});
@@ -158,10 +158,12 @@ describe("Anthropic auth token env", () => {
 
 		await models.streamSimple(anthropicModel, context).result();
 
-		expect(mockState.constructorOpts?.apiKey).toBeNull();
-		expect(mockState.constructorOpts?.authToken).toBe("sk-ant-oat-test");
+		expect(mockState.constructorOpts?.apiKey).toBe("api-key");
+		expect(mockState.constructorOpts?.authToken).toBeNull();
 		const headers = mockState.constructorOpts?.defaultHeaders as Record<string, string>;
-		expect(headers["anthropic-beta"]).toContain("oauth-2025-04-20");
+		expect(headers["anthropic-beta"] ?? "").not.toContain("oauth-2025-04-20");
+		expect(headers["user-agent"]).toBeUndefined();
+		expect(headers["x-app"]).toBeUndefined();
 	});
 
 	it("lets explicit request headers override ANTHROPIC_AUTH_TOKEN", async () => {
