@@ -87,6 +87,7 @@ function writeLocalExtension(root: string, name: string): string {
 const OFFICIAL_NAMES = [
   "ember",
   "notify",
+  "minimax-provider",
   "ast-edit",
   "cacheaudit",
   "hashline",
