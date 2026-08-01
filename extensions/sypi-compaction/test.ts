@@ -1,11 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { sypiHome } from "../../core/paths.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { NUDGE_TYPE, SEGMENTS_TYPE } from "./index.ts";
+import extension, { SEGMENTS_TYPE } from "./index.ts";
 import {
   formatPointers,
   renderSegment,
@@ -35,23 +33,6 @@ const toolMsg = (toolName: string, text: string): TestMsg => ({
 const blockAt = (messages: readonly TestMsg[], i: number): string =>
   messages[i]?.content?.[0]?.text ?? "";
 
-/**
- * The harness ctx returns undefined from getContextUsage; shadow the `ctx`
- * getter with a stub that reports the given usage (harness.ts untouched).
- */
-function stubUsage(h: Harness, tokens: number, contextWindow: number): void {
-  const base = h.ctx;
-  const stub: ExtensionContext = {
-    ...base,
-    getContextUsage: () => ({ tokens, contextWindow, percent: (tokens / contextWindow) * 100 }),
-  };
-  Object.defineProperty(h, "ctx", { get: () => stub, configurable: true });
-}
-
-async function emitContext(h: Harness): Promise<void> {
-  await h.emit("context", { type: "context", messages: [] });
-}
-
 const countOf = (h: Harness, customType: string): number =>
   h.sentMessages.filter((m) => (m as { customType?: string }).customType === customType).length;
 
@@ -61,80 +42,6 @@ describe("sypi-compaction", () => {
   beforeEach(async () => {
     h = createHarness();
     await h.load(extension);
-  });
-
-  it("never triggers a compaction of its own from the context hook", async () => {
-    stubUsage(h, 99_000, 100_000);
-    await emitContext(h);
-    await emitContext(h);
-    expect(h.compactCalls.length).toBe(0);
-  });
-
-  describe("per-profile config overrides", () => {
-    it("uses a project compaction layer only after project trust", async () => {
-      const custom = createHarness();
-      writeProfile({
-        name: "personal",
-        compaction: { threshold: 0.85, segments: false, truncateToolResults: true },
-      });
-      const overrideDir = join(custom.cwd, ".sypi");
-      mkdirSync(overrideDir, { recursive: true });
-      writeFileSync(
-        join(overrideDir, "profile.json"),
-        JSON.stringify({
-          compaction: { threshold: 0.95, segments: true, truncateToolResults: false },
-        }),
-      );
-      await custom.load(extension);
-
-      stubUsage(custom, 90_000, 100_000);
-      custom.projectTrusted = false;
-      await emitContext(custom);
-      expect(countOf(custom, NUDGE_TYPE)).toBe(0);
-
-      custom.projectTrusted = true;
-      await emitContext(custom);
-      expect(countOf(custom, NUDGE_TYPE)).toBe(1);
-
-      const staleMessages = [
-        userMsg("turn 1"),
-        toolMsg("bash", "S".repeat(35_000)),
-        userMsg("turn 2"),
-        userMsg("turn 3"),
-        toolMsg("read", "F".repeat(8_000)),
-      ];
-      custom.projectTrusted = false;
-      const [untrustedPrune] = await custom.emit("context", {
-        type: "context",
-        messages: staleMessages,
-      });
-      expect((untrustedPrune as { messages?: TestMsg[] } | undefined)?.messages).toBeDefined();
-
-      custom.projectTrusted = true;
-      const [trustedPrune] = await custom.emit("context", {
-        type: "context",
-        messages: staleMessages,
-      });
-      expect(trustedPrune).toBeUndefined();
-
-      const event = {
-        type: "session_before_compact" as const,
-        preparation: { messagesToSummarize: [{ role: "user", content: "hello" }] },
-        branchEntries: [],
-        reason: "threshold" as const,
-        willRetry: false,
-        signal: new AbortController().signal,
-      };
-      custom.projectTrusted = false;
-      await custom.emit("session_before_compact", event);
-      await custom.emit("session_compact", { type: "session_compact" });
-      expect(countOf(custom, SEGMENTS_TYPE)).toBe(0);
-
-      custom.projectTrusted = true;
-      await custom.emit("session_before_compact", event);
-      await custom.emit("session_compact", { type: "session_compact" });
-      expect(countOf(custom, SEGMENTS_TYPE)).toBe(1);
-    });
   });
 
   describe("self-compact tool", () => {
@@ -152,38 +59,6 @@ describe("sypi-compaction", () => {
     it("treats request_condensation as the same summarize-from-here", async () => {
       await h.callTool("compact", { op: "request_condensation" });
       expect(h.compactCalls.length).toBe(1);
-    });
-  });
-
-  describe("late-zone nudge", () => {
-    it("fires exactly once in the nudge zone, and re-arms after fill drops", async () => {
-      const custom = createHarness();
-      // A high cut (0.95) leaves an 85-95% window where the nudge lives.
-      writeProfile({ name: "personal", compaction: { threshold: 0.95 } });
-      await custom.load(extension);
-
-      stubUsage(custom, 87_000, 100_000);
-      await emitContext(custom);
-      expect(countOf(custom, NUDGE_TYPE)).toBe(1);
-      stubUsage(custom, 88_000, 100_000);
-      await emitContext(custom);
-      expect(countOf(custom, NUDGE_TYPE)).toBe(1); // not repeated per-N%
-      expect(custom.compactCalls.length).toBe(0); // nudged, never auto-compacted
-
-      stubUsage(custom, 50_000, 100_000);
-      await emitContext(custom); // drop below the zone re-arms
-      stubUsage(custom, 87_000, 100_000);
-      await emitContext(custom);
-      expect(countOf(custom, NUDGE_TYPE)).toBe(2);
-    });
-
-    it("stays quiet at or above the cut, where the host compacts anyway", async () => {
-      const custom = createHarness();
-      writeProfile({ name: "personal", compaction: { threshold: 0.85 } });
-      await custom.load(extension);
-      stubUsage(custom, 90_000, 100_000);
-      await emitContext(custom);
-      expect(countOf(custom, NUDGE_TYPE)).toBe(0);
     });
   });
 
@@ -367,28 +242,5 @@ describe("sypi-compaction", () => {
       expect(blockAt(second.messages, 1)).toContain("pruned to save context");
     });
 
-    it("the context hook hands the host a pruned message list", async () => {
-      const messages = [
-        { role: "user", content: [{ type: "text", text: "turn 1" }] },
-        {
-          role: "toolResult",
-          toolName: "bash",
-          content: [{ type: "text", text: "S".repeat(35_000) }],
-        },
-        { role: "user", content: [{ type: "text", text: "turn 2" }] },
-        { role: "user", content: [{ type: "text", text: "turn 3" }] },
-        {
-          role: "toolResult",
-          toolName: "read",
-          content: [{ type: "text", text: "F".repeat(8_000) }],
-        },
-      ];
-      const [patch] = await h.emit("context", { type: "context", messages });
-      const out = patch as { messages?: TestMsg[] } | undefined;
-      expect(out?.messages).toBeDefined();
-      expect(blockAt(out?.messages ?? [], 1)).toContain("pruned to save context");
-      expect(blockAt(out?.messages ?? [], 4)).toBe("F".repeat(8_000));
-      expect(h.compactCalls.length).toBe(0);
-    });
   });
 });

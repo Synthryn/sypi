@@ -169,6 +169,18 @@ export {
 	type ContextUsageLike,
 } from "./context-fill.ts";
 export {
+	COMPACTION_NUDGE_PERCENT,
+	COMPACTION_NUDGE_TEXT,
+	COMPACTION_NUDGE_TYPE,
+	ContextTurnPolicy,
+} from "./context-turn-policy.ts";
+export {
+	CONTEXT_PRUNE_AGGREGATE_CHARS,
+	CONTEXT_PRUNE_MIN_CHARS,
+	CONTEXT_PRUNE_PROTECT_TURNS,
+	pruneStaleToolOutput,
+} from "./context-prune.ts";
+export {
 	digestStatePath,
 	formatDigest,
 	readDigestConfig,

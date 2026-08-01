@@ -74,6 +74,11 @@ import {
   resolveProfileName,
 } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
+import {
+	COMPACTION_NUDGE_TEXT,
+	COMPACTION_NUDGE_TYPE,
+	ContextTurnPolicy,
+} from "./context-turn-policy.ts";
 import { installLoopGuard } from "./loop-guard.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import { cleanAssistantContent } from "./output-clean.ts";
@@ -446,6 +451,7 @@ export class AgentSession {
   private _compactionAbortController: AbortController | undefined = undefined;
   private _autoCompactionAbortController: AbortController | undefined = undefined;
   private _overflowRecoveryAttempted = false;
+  private readonly _contextTurnPolicy = new ContextTurnPolicy();
 
   // Branch summarization state
   private _branchSummaryAbortController: AbortController | undefined = undefined;
@@ -639,6 +645,39 @@ export class AgentSession {
 			systemPrompt: this.agent.state.systemPrompt,
 			systemPromptOptions: structuredClone(this._baseSystemPromptOptions),
 			messages: structuredClone(messages),
+		});
+	}
+
+	/** Apply mandatory context policy after optional extension transforms. */
+	async applyContextTurnPolicy(messages: readonly AgentMessage[]): Promise<AgentMessage[]> {
+		const usage = this.getContextUsage();
+		const contextWindow = usage?.contextWindow ?? 0;
+		const cutTokens =
+			contextWindow > 0
+				? readCompactionCut(this._cwd, this._agentDir, this.settingsManager.isProjectTrusted()).cutTokens(
+						contextWindow,
+						this.model?.id ?? "",
+					)
+				: undefined;
+		const compaction = readProfileBlock(
+			{ cwd: this._cwd, agentDir: this._agentDir, projectTrusted: this.settingsManager.isProjectTrusted() },
+			"compaction",
+		);
+		return await this._contextTurnPolicy.apply({
+			messages,
+			usage,
+			cutPercent:
+				cutTokens === undefined || contextWindow <= 0 ? 100 : (cutTokens / contextWindow) * 100,
+			truncateToolResults: compaction?.["truncateToolResults"] !== false,
+			compactionPending:
+				this._compactionAbortController !== undefined || this._autoCompactionAbortController !== undefined,
+			nudge: async () =>
+				await this.sendCustomMessage({
+					customType: COMPACTION_NUDGE_TYPE,
+					content: COMPACTION_NUDGE_TEXT,
+					display: false,
+					details: undefined,
+				}),
 		});
 	}
 

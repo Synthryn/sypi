@@ -155,6 +155,74 @@ describe("SDK runtime policy", () => {
 		}
 	});
 
+	it("bounds stale tool output through package turn assembly with no installed extensions", async () => {
+		const extensionsResult = await createTestExtensionsResult([], cwd);
+		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());
+		const { session } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager: SettingsManager.inMemory(),
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult }),
+		});
+
+		try {
+			const transformContext = session.agent.transformContext;
+			if (transformContext === undefined) throw new Error("context transform was not configured");
+			const messages = [
+				{ role: "user" as const, content: "old request", timestamp: 1 },
+				{
+					role: "assistant" as const,
+					content: [{ type: "toolCall" as const, id: "old-tool", name: "bash", arguments: {} }],
+					api: "openai-completions" as const,
+					provider: "test",
+					model: "test",
+					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					stopReason: "toolUse" as const,
+					timestamp: 2,
+				},
+				{
+					role: "toolResult" as const,
+					toolCallId: "old-tool",
+					toolName: "bash",
+					content: [{ type: "text" as const, text: "x".repeat(30_000) }],
+					isError: false,
+					timestamp: 3,
+				},
+				{ role: "user" as const, content: "recent request", timestamp: 4 },
+				{
+					role: "assistant" as const,
+					content: [{ type: "toolCall" as const, id: "recent-tool", name: "read", arguments: {} }],
+					api: "openai-completions" as const,
+					provider: "test",
+					model: "test",
+					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					stopReason: "toolUse" as const,
+					timestamp: 5,
+				},
+				{
+					role: "toolResult" as const,
+					toolCallId: "recent-tool",
+					toolName: "read",
+					content: [{ type: "text" as const, text: "y".repeat(15_000) }],
+					isError: false,
+					timestamp: 6,
+				},
+				{ role: "user" as const, content: "current request", timestamp: 7 },
+			];
+			await expect(transformContext(messages)).resolves.toContainEqual(
+				expect.objectContaining({
+					role: "toolResult",
+					toolCallId: "old-tool",
+					content: [{ type: "text", text: expect.stringContaining("pruned to save context") }],
+				}),
+			);
+		} finally {
+			session.dispose();
+		}
+	});
+
 	it("records untrusted tool content in core session state with no installed extensions", async () => {
 		const extensionsResult = await createTestExtensionsResult([], cwd);
 		const sessionManager = SessionManager.inMemory(cwd);

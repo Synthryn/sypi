@@ -385,7 +385,12 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		transformContext: async (messages) => {
 			const auditTurn = promptCacheAudit.beginTurn();
 			const runner = extensionRunnerRef.current;
-			const transformed = runner ? await runner.emitContext(messages) : sanitizeToolPairs(messages);
+			const extensionTransformed = runner
+				? await runner.emitContext(messages)
+				: sanitizeToolPairs(messages);
+			const transformed = session
+				? await session.applyContextTurnPolicy(extensionTransformed)
+				: extensionTransformed;
 			const audit = promptCacheAudit.audit({
 				systemPrompt: agent.state.systemPrompt,
 				tools: agent.state.tools,
