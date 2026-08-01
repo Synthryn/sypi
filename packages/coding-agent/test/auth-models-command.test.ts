@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CREDENTIAL_STORE_ENV } from "../src/core/keyring-auth-storage.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
 
 const CLI_PATH = resolve(__dirname, "../src/cli.ts");
@@ -22,7 +21,6 @@ async function runCli(args: readonly string[], root: string): Promise<CliResult>
 			env: {
 				...process.env,
 				[ENV_AGENT_DIR]: join(root, "state"),
-				[CREDENTIAL_STORE_ENV]: "file",
 				SYPI_OFFLINE: "1",
 				TSX_TSCONFIG_PATH: resolve(__dirname, "../../../tsconfig.json"),
 			},
