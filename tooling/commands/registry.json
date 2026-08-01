@@ -664,8 +664,8 @@
     {
       "name": "apply_patch",
       "domain": "edit-adapter",
-      "surface": "extensions/sypi-applypatch",
-      "why": "Model-gated: registered only for model families that handle a freeform patch envelope more reliably than anchored edits."
+      "surface": "builtin",
+      "why": "Model-gated core edit adapter for model families that handle a freeform patch envelope more reliably than anchored edits."
     },
     {
       "name": "ask_user",

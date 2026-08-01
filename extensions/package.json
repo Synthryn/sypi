@@ -7,7 +7,6 @@
   "sypi": {
     "extensionApi": ">=0.1 <0.2",
     "extensions": [
-      "sypi-applypatch/index.ts",
       "sypi-ask/index.ts",
       "sypi-authnote/index.ts",
       "sypi-budget/index.ts",

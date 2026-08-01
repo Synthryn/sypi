@@ -17,6 +17,7 @@ const REGISTRY = "tooling/commands/registry.json";
 const EXTENSIONS = "extensions";
 const OPTIONAL_PACKAGES = "packages/extensions";
 const BUILTINS = "packages/coding-agent/src/core/command-manifest.ts";
+const CORE_TOOL_OWNER = "packages/coding-agent/src/core/agent-session.ts";
 
 /** A per-extension `test.ts`, or any `*.test.ts` beside the module it covers. */
 const TEST_FILE = /(?:^|\/|\.)test\.ts$/u;
@@ -36,6 +37,7 @@ const TOOL_NAME_WINDOW = 400;
 
 /** `slash: { name: "x", ... }` rows in the host's command manifest. */
 const BUILTIN_NAME = /slash:\s*\{\s*name:\s*"([a-z][\w-]*)"/gu;
+const CORE_TOOL_NAME = /_baseToolDefinitions\.set\(\s*"([a-z_][\w-]*)"/gu;
 
 export type CommandKind = "command" | "alias" | "scheduled" | "rejected";
 
@@ -239,6 +241,14 @@ export function discover(root: string): Discovered {
     throw new RegistryError(`commands: cannot read the built-in table at ${BUILTINS}`);
   }
   for (const match of builtins.matchAll(BUILTIN_NAME)) commands.set(match[1] ?? "", "builtin");
+
+  let coreTools = "";
+  try {
+    coreTools = readFileSync(join(root, CORE_TOOL_OWNER), "utf8");
+  } catch {
+    throw new RegistryError(`commands: cannot read the core tool owner at ${CORE_TOOL_OWNER}`);
+  }
+  for (const match of coreTools.matchAll(CORE_TOOL_NAME)) tools.set(match[1] ?? "", "builtin");
 
   const extensionsRoot = join(root, EXTENSIONS);
   for (const file of sourceFiles(extensionsRoot)) {

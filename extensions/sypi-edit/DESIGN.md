@@ -98,7 +98,7 @@ decision table is stated once on the array rather than per member.
   warnings. Eight archived tickets closed bugs in this resolver. It is not
   rewritten - it is lifted, with one change: it returns new content instead of
   calling `writeFileSync`, so the transaction owns the write.
-- `create`, `deleteFile` - **sypi-applypatch**'s add-file and delete-file
+- `create`, `deleteFile` - core `apply_patch` add-file and delete-file behavior
   semantics: parent directories created, refusing to add over an existing file,
   refusing to delete what is not there. The envelope format, the freeform patch
   parser, and the model gating do not survive; the gating is the root of the

@@ -53,7 +53,7 @@ export function refuse(message: string): Resolution {
 }
 
 /**
- * A written file ends in a newline, as sypi-applypatch's add-file did. The one
+ * A written file ends in a newline, as core apply_patch add-file behavior does. The one
  * byte is added, never removed: content that already ends in a newline, or is
  * empty, is written exactly as supplied.
  */

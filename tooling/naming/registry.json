@@ -160,7 +160,6 @@
       "surfaces": [
         "core/prompt.ts",
         "core/subagents/**",
-        "extensions/sypi-applypatch/**",
         "extensions/sypi-statusline/tempo.ts",
         "extensions/sypi-subagents/**",
         "site/docs/reference/extensions.md",

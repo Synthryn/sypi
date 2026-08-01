@@ -431,7 +431,7 @@ describe("an optional extension installed by path", () => {
 });
 
 const EXPECTED_COMMAND_COUNT = 25;
-const EXPECTED_TOOL_COUNT = 21;
+const EXPECTED_TOOL_COUNT = 20;
 
 describe("the compatibility extension manifest", () => {
   const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
@@ -442,14 +442,16 @@ describe("the compatibility extension manifest", () => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
     expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(51);
+    expect(compatibilityManifest.extensions).toHaveLength(50);
     const entries = compatibilityManifest.extensions as string[];
     expect(entries).toEqual(entries.toSorted());
     expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
     expect(existsSync(join(ROOT, "extensions/sypi-tool-pair-guard"))).toBe(false);
+    expect(entries).not.toContain("sypi-applypatch/index.ts");
+    expect(existsSync(join(ROOT, "extensions/sypi-applypatch"))).toBe(false);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(51);
+    expect(result.extensions).toHaveLength(50);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);
