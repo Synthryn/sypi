@@ -1625,23 +1625,28 @@ export class InteractiveMode {
 				}));
 		const sourceInfos = new Map<string, SourceInfo>();
 		for (const extension of extensions) {
-			if (extension.sourceInfo) {
-				sourceInfos.set(extension.path, extension.sourceInfo);
+			const sourceInfo = extension.sourceInfo;
+			if (sourceInfo !== undefined) {
+				sourceInfos.set(extension.path, sourceInfo);
 			}
 		}
 		for (const skill of skillsResult.skills) {
-			if (skill.sourceInfo) {
-				sourceInfos.set(skill.filePath, skill.sourceInfo);
+			const sourceInfo = skill.sourceInfo;
+			if (sourceInfo !== undefined) {
+				sourceInfos.set(skill.filePath, sourceInfo);
 			}
 		}
 		for (const prompt of promptsResult.prompts) {
-			if (prompt.sourceInfo) {
-				sourceInfos.set(prompt.filePath, prompt.sourceInfo);
+			const sourceInfo = prompt.sourceInfo;
+			if (sourceInfo !== undefined) {
+				sourceInfos.set(prompt.filePath, sourceInfo);
 			}
 		}
 		for (const loadedTheme of themesResult.themes) {
-			if (loadedTheme.sourcePath && loadedTheme.sourceInfo) {
-				sourceInfos.set(loadedTheme.sourcePath, loadedTheme.sourceInfo);
+			const sourcePath = loadedTheme.sourcePath;
+			const sourceInfo = loadedTheme.sourceInfo;
+			if (sourcePath !== undefined && sourceInfo !== undefined) {
+				sourceInfos.set(sourcePath, sourceInfo);
 			}
 		}
 
