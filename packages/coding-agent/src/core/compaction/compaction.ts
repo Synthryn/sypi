@@ -579,7 +579,13 @@ function createSummarizationOptions(
 	signal: AbortSignal | undefined,
 	thinkingLevel: ThinkingLevel | undefined,
 ): SimpleStreamOptions {
-	const options: SimpleStreamOptions = { maxTokens, signal, apiKey, headers, env };
+	const options: SimpleStreamOptions = {
+		maxTokens,
+		...(signal === undefined ? {} : { signal }),
+		...(apiKey === undefined ? {} : { apiKey }),
+		...(headers === undefined ? {} : { headers }),
+		...(env === undefined ? {} : { env }),
+	};
 	if (model.reasoning && thinkingLevel && thinkingLevel !== "off") {
 		options.reasoning = thinkingLevel;
 	}
@@ -816,7 +822,7 @@ export function prepareCompaction(
 		turnPrefixMessages,
 		isSplitTurn: cutPoint.isSplitTurn,
 		tokensBefore,
-		previousSummary,
+		...(previousSummary === undefined ? {} : { previousSummary }),
 		fileOps,
 		settings,
 	};
