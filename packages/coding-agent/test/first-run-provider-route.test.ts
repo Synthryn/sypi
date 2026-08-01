@@ -271,16 +271,23 @@ describe("first-run provider route", () => {
 		expect(result).toBeUndefined();
 	});
 
-	it("accepts pointer selection at twenty columns", async () => {
-		let result: FirstTimeSetupResult | undefined;
-		const setup = component(route(), (value) => {
-			result = value;
+	it("routes keyboard shortcut and pointer offline choice through one completion", async () => {
+		const keyboardResults: FirstTimeSetupResult[] = [];
+		const keyboard = component(route(), (value) => {
+			keyboardResults.push(value);
 		});
-		await enterProvider(setup);
-		const rendered = setup.render(20);
+		await enterProvider(keyboard);
+		keyboard.handleInput("o");
+
+		const pointerResults: FirstTimeSetupResult[] = [];
+		const pointer = component(route(), (value) => {
+			pointerResults.push(value);
+		});
+		await enterProvider(pointer);
+		const rendered = pointer.render(20);
 		const row = rendered.findIndex((line) => plain(line).includes("continue offline"));
 		if (row < 0) throw new Error("offline row missing");
-		setup.inputLayer.handleInput({
+		pointer.inputLayer.handleInput({
 			type: "pointer",
 			action: "press",
 			button: 0,
@@ -289,7 +296,8 @@ describe("first-run provider route", () => {
 			rawButton: 0,
 			data: "\x1b[<0;1;1M",
 		});
-		expect(result).toEqual({ kind: "completed", theme: "dark", shareAnalytics: false });
+		expect(keyboardResults).toEqual([{ kind: "completed", theme: "dark", shareAnalytics: false }]);
+		expect(pointerResults).toEqual(keyboardResults);
 	});
 
 	it("keeps product copy and every provider route within twenty columns", async () => {
