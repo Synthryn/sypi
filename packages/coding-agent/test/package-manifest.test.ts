@@ -63,14 +63,14 @@ describe("sypi package manifest", () => {
     expect(result).toMatchObject({ status: "absent" });
   });
 
-  it.each(["pi", "sypiConfig"])("refuses the legacy %s namespace", (namespace) => {
+  it.each(["pi", "piConfig", "sypiConfig"])("refuses the legacy %s namespace", (namespace) => {
     expect(parse({ [namespace]: { extensions: ["index.ts"] } })).toEqual({
       status: "invalid",
       issue: "legacy-namespace",
     });
   });
 
-  it.each(["pi", "sypiConfig"])("refuses the legacy %s namespace beside owned metadata", (namespace) => {
+  it.each(["pi", "piConfig", "sypiConfig"])("refuses the legacy %s namespace beside owned metadata", (namespace) => {
     expect(
       parse({
         [namespace]: { extensions: ["index.ts"] },

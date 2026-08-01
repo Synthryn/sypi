@@ -79,7 +79,7 @@ export type SypiManifestResult =
 const OPTIONAL_KEYS = ["extensionApi", "extensions", "skills", "prompts", "themes"] as const;
 const RESOURCE_KEYS = ["skills", "prompts", "themes"] as const;
 const ENTRY_KEYS = ["extensions", ...RESOURCE_KEYS] as const;
-const LEGACY_NAMESPACE_KEYS = ["pi", "sypiConfig"] as const;
+const LEGACY_NAMESPACE_KEYS = ["pi", "piConfig", "sypiConfig"] as const;
 const URI_SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
