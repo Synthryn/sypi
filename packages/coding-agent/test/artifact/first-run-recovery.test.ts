@@ -1,4 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { firstRunStartupAction, showFirstTimeSetup } from "../../src/cli/startup-ui.ts";
 import {
 	FIRST_RUN_SCENE_REVISION,
@@ -19,6 +32,9 @@ import {
 	type UiPointerEvent,
 	type UiViewport,
 } from "./ui-harness.ts";
+import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
+import { mockModels, seedAgentDir, type AgentEnv } from "../../../../test/bench/harness/fixtures.ts";
+import { startMockModel, type MockModel } from "../../../../test/bench/harness/mock-model.ts";
 
 type RecoveryScenario = "cancel" | "replay" | "repair";
 const RECOVERY_SCENARIOS = ["cancel", "replay", "repair"] as const;
@@ -227,5 +243,249 @@ describe("first-run recovery artifact parity", () => {
 				}
 			}
 		}
+	});
+});
+
+const HERE = new URL(".", import.meta.url);
+const PACKAGE_ROOT = fileURLToPath(new URL("../..", HERE));
+const SOURCE_CLI = join(PACKAGE_ROOT, "dist", "cli.js");
+const REPOSITORY_NODE_MODULES = join(PACKAGE_ROOT, "..", "..", "node_modules");
+const HOST_BINARY = join(
+	PACKAGE_ROOT,
+	"dist",
+	`sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
+);
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+
+type RuntimeArtifactKind = "source" | "packed-npm" | "compiled-binary";
+type RuntimeRecoveryScenario = "cancel" | "replay" | "repair";
+
+interface RuntimeArtifact {
+	readonly kind: RuntimeArtifactKind;
+	readonly command: string;
+	readonly args: readonly string[];
+	cleanup(): void;
+}
+
+interface RuntimeSession {
+	readonly terminal: TerminalSession;
+	readonly workspace: AgentEnv;
+	dispose(): Promise<void>;
+}
+
+function packNpmArtifact(): RuntimeArtifact {
+	const root = mkdtempSync(join(tmpdir(), "sypi-first-run-recovery-npm-"));
+	try {
+		const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", root], {
+			cwd: PACKAGE_ROOT,
+			encoding: "utf8",
+			env: { ...process.env, npm_config_cache: join(root, "npm-cache") },
+			timeout: 60_000,
+		});
+		if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
+		const report: unknown = JSON.parse(packed.stdout);
+		if (!Array.isArray(report) || report.length !== 1) throw new Error("npm pack did not report one artifact");
+		const entry = report[0];
+		if (
+			typeof entry !== "object" ||
+			entry === null ||
+			!("filename" in entry) ||
+			typeof entry.filename !== "string"
+		) {
+			throw new Error("npm pack reported an invalid artifact");
+		}
+		const unpacked = join(root, "unpacked");
+		mkdirSync(unpacked);
+		const extracted = spawnSync("tar", ["-xzf", join(root, entry.filename), "-C", unpacked], {
+			encoding: "utf8",
+			timeout: 60_000,
+		});
+		if (extracted.status !== 0) throw new Error(`npm archive extraction failed: ${extracted.stderr.trim()}`);
+		symlinkSync(
+			REPOSITORY_NODE_MODULES,
+			join(unpacked, "node_modules"),
+			process.platform === "win32" ? "junction" : "dir",
+		);
+		const cli = join(unpacked, "package", "dist", "cli.js");
+		if (!existsSync(cli)) throw new Error("packed npm artifact is missing its CLI");
+		return {
+			kind: "packed-npm",
+			command: process.execPath,
+			args: [cli, "--model", "mock/mock-model", "--no-session"],
+			cleanup: () => rmSync(root, { recursive: true, force: true }),
+		};
+	} catch (error: unknown) {
+		rmSync(root, { recursive: true, force: true });
+		throw error;
+	}
+}
+
+function sourceArtifact(): RuntimeArtifact {
+	if (!existsSync(SOURCE_CLI)) throw new Error(`source CLI is missing: ${SOURCE_CLI}`);
+	return {
+		kind: "source",
+		command: process.execPath,
+		args: [SOURCE_CLI, "--model", "mock/mock-model", "--no-session"],
+		cleanup: () => undefined,
+	};
+}
+
+function binaryArtifact(): RuntimeArtifact | undefined {
+	if (!existsSync(HOST_BINARY)) return undefined;
+	return {
+		kind: "compiled-binary",
+		command: HOST_BINARY,
+		args: ["--model", "mock/mock-model", "--no-session"],
+		cleanup: () => undefined,
+	};
+}
+
+function recoverySettings(scenario: RuntimeRecoveryScenario): Record<string, unknown> | undefined {
+	if (scenario === "cancel") return undefined;
+	const firstRun =
+		scenario === "repair"
+			? { completedAt: 123, sceneRevision: 99, outcome: "completed" }
+			: {
+				completedAt: 123,
+				sceneRevision: FIRST_RUN_SCENE_REVISION,
+				outcome: "completed",
+				answers: {
+					theme: "dark",
+					shareAnalytics: false,
+					modelSelection: { provider: "mock", model: "mock-model" },
+				},
+			};
+	return {
+		defaultProvider: "mock",
+		defaultModel: "mock-model",
+		quietStartup: true,
+		theme: "dark",
+		ui: { motion: "none" },
+		firstRun,
+	};
+}
+
+function createRuntimeWorkspace(scenario: RuntimeRecoveryScenario, model: MockModel): AgentEnv {
+	const workspace = seedAgentDir({
+		extensions: [],
+		models: mockModels(model.url),
+		profile: { name: "personal", model: "mock/mock-model" },
+	});
+	const settings = recoverySettings(scenario);
+	if (settings !== undefined) {
+		writeFileSync(join(workspace.agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`, "utf8");
+	}
+	return workspace;
+}
+
+async function launchRuntime(
+	artifact: RuntimeArtifact,
+	scenario: RuntimeRecoveryScenario,
+	model: MockModel,
+): Promise<RuntimeSession> {
+	const workspace = createRuntimeWorkspace(scenario, model);
+	try {
+		const terminal = await TerminalSession.start({
+			command: artifact.command,
+			args: scenario === "replay" ? [...artifact.args, "--setup"] : artifact.args,
+			cwd: workspace.projectDir,
+			env: {
+				LANG: "C.UTF-8",
+				LC_ALL: "C.UTF-8",
+				PATH: process.env.PATH ?? "",
+				HOME: workspace.agentDir,
+				SYPI_CODING_AGENT_DIR: workspace.agentDir,
+				SYPI_MOTION: "none",
+				SYPI_OFFLINE: "1",
+				TERM: "xterm-256color",
+			},
+			cols: 20,
+			rows: 8,
+			spawnTimeoutMs: 25_000,
+		});
+		return {
+			terminal,
+			workspace,
+			dispose: async (): Promise<void> => {
+				await terminal.dispose();
+				workspace.cleanup();
+			},
+		};
+	} catch (error: unknown) {
+		workspace.cleanup();
+		throw error;
+	}
+}
+
+async function waitForText(terminal: TerminalSession, text: string, message: string): Promise<void> {
+	await terminal.waitForText(text, { timeoutMs: 25_000, message });
+}
+
+function artifactMatrix(packed: RuntimeArtifact, binary: RuntimeArtifact | undefined): RuntimeArtifact[] {
+	return [sourceArtifact(), packed, ...(binary === undefined ? [] : [binary])];
+}
+
+let runtimeMock: MockModel;
+let runtimePacked: RuntimeArtifact;
+let runtimeBinary: RuntimeArtifact | undefined;
+
+beforeAll(async () => {
+	runtimeMock = await startMockModel(() => ({ text: "unused", stopReason: "end_turn" }));
+	runtimePacked = packNpmArtifact();
+	runtimeBinary = binaryArtifact();
+});
+
+afterAll(async () => {
+	runtimePacked?.cleanup();
+	await runtimeMock.close();
+});
+
+describe("first-run recovery real artifact parity", () => {
+	it("keeps cancel pending, replay non-destructive, and repair offline", async () => {
+		for (const scenario of ["cancel", "replay", "repair"] as const) {
+			for (const artifact of artifactMatrix(runtimePacked, runtimeBinary)) {
+				const requestCount = runtimeMock.requests.length;
+				const runtime = await launchRuntime(artifact, scenario, runtimeMock);
+				try {
+					if (scenario === "cancel") {
+						await waitForText(runtime.terminal, "welcome to", `${artifact.kind} first-run welcome`);
+						runtime.terminal.press("escape");
+						await waitForText(runtime.terminal, "setup options", `${artifact.kind} cancel options`);
+						runtime.terminal.press("down");
+						runtime.terminal.press("down");
+						runtime.terminal.press("enter");
+						await waitForText(runtime.terminal, "input active", `${artifact.kind} pending setup return`);
+						expect(existsSync(join(runtime.workspace.agentDir, "settings.json"))).toBe(false);
+					} else if (scenario === "replay") {
+						const before = readFileSync(join(runtime.workspace.agentDir, "settings.json"), "utf8");
+						await waitForText(runtime.terminal, "replay completed", `${artifact.kind} replay confirmation`);
+						runtime.terminal.press("down");
+						runtime.terminal.press("enter");
+						await waitForText(runtime.terminal, "input active", `${artifact.kind} replay decline`);
+						expect(readFileSync(join(runtime.workspace.agentDir, "settings.json"), "utf8")).toBe(before);
+					} else {
+						await waitForText(runtime.terminal, "setup repair", `${artifact.kind} malformed receipt`);
+						runtime.terminal.press("enter");
+						await runtime.terminal.waitFor(() => runtime.terminal.hasExited, {
+							timeoutMs: 25_000,
+							message: `${artifact.kind} repair exit`,
+						});
+						const repaired = JSON.parse(readFileSync(join(runtime.workspace.agentDir, "settings.json"), "utf8"));
+						expect(repaired).toMatchObject({
+							defaultProvider: "mock",
+							defaultModel: "mock-model",
+							firstRun: { sceneRevision: FIRST_RUN_SCENE_REVISION, outcome: "completed" },
+						});
+					}
+					expect(runtimeMock.requests.length).toBe(requestCount);
+				} finally {
+					await runtime.dispose();
+				}
+			}
+		}
+	});
+
+	it("requires compiled recovery parity for release smoke", () => {
+		if (process.env.SYPI_RELEASE_SMOKE === "1") expect(runtimeBinary).toBeDefined();
 	});
 });
