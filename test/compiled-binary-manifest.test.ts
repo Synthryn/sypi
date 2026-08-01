@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -73,6 +73,16 @@ describe("compiled binary manifest", () => {
     const malformed = fixture();
     writeFileSync(join(malformed, "sypi-darwin-arm64"), Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
     expect(() => createCompiledBinaryManifest(malformed, "0.2.0")).toThrow(/must be mach-o/u);
+  });
+
+  it("does not mistake a release-shaped directory for an artifact", () => {
+    const dist = fixture();
+    rmSync(join(dist, "sypi-linux-arm64"));
+    mkdirSync(join(dist, "sypi-linux-arm64"));
+
+    expect(() => createCompiledBinaryManifest(dist, "0.2.0")).toThrow(
+      /compiled binary set must be exactly/u,
+    );
   });
 
   it("requires generated manifest during conformance check", () => {

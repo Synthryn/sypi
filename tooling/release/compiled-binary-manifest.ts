@@ -51,7 +51,10 @@ function expectedFiles(): readonly string[] {
 
 function releaseBinaryFiles(dist: string): readonly string[] {
   return readdirSync(dist)
-    .filter((file) => /^sypi-(darwin|linux|win32)-/u.test(file))
+    .filter((file) => {
+      if (!/^sypi-(darwin|linux|win32)-/u.test(file)) return false;
+      return statSync(join(dist, file)).isFile();
+    })
     .toSorted();
 }
 
