@@ -70,6 +70,7 @@ export {
 	renderToolCallLine,
 	renderToolCard,
 	stampToolCardStart,
+	strArg,
 	TOOL_CARD_EXPAND_HINT,
 	toolCardRenderers,
 	type ToolCardInput,

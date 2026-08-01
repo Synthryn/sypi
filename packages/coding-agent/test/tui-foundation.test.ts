@@ -37,6 +37,7 @@ import {
 	reviewPane,
 	renderToolCallLine,
 	renderToolCard,
+	strArg,
 } from "../src/core/tui/index.ts";
 import type {
 	OverlayComponent,
@@ -103,6 +104,12 @@ describe("card", () => {
 });
 
 describe("tool card", () => {
+	it("reads only string tool arguments for extension targets", () => {
+		expect(strArg({ path: "report.txt", count: 3 }, "path")).toBe("report.txt");
+		expect(strArg({ path: 3 }, "path")).toBeUndefined();
+		expect(strArg(null, "path")).toBeUndefined();
+	});
+
 	it("composes generic running, collapsed, and expanded cards", () => {
 		const spec = genericToolCard({ target: () => "report.txt" });
 		expect(renderToolCallLine("inspect", spec, "report.txt", identityTheme)).toContain(

@@ -63,6 +63,13 @@ function lineCount(text: string): number {
 	return trimmed === "" ? 0 : trimmed.split("\n").filter((line) => line.trim() !== "").length;
 }
 
+/** Read a string argument from an extension tool call without trusting its schema. */
+export function strArg(args: unknown, key: string): string | undefined {
+	if (typeof args !== "object" || args === null) return undefined;
+	const value = (args as Record<string, unknown>)[key];
+	return typeof value === "string" ? value : undefined;
+}
+
 export function genericToolCard(overrides: Partial<ToolCardSpec> = {}): ToolCardSpec {
 	return {
 		icon: overrides.icon ?? "",
