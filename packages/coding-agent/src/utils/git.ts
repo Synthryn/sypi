@@ -101,7 +101,12 @@ function hasUnsafeGitInstallPart(value: string, allowSlash: boolean): boolean {
 	return false;
 }
 
-function buildGitSource(args: { repo: string; host: string; path: string; ref?: string }): GitSource | null {
+function buildGitSource(args: {
+	repo: string;
+	host: string;
+	path: string;
+	ref: string | undefined;
+}): GitSource | null {
 	if (args.path.startsWith("/")) {
 		return null;
 	}
@@ -118,7 +123,7 @@ function buildGitSource(args: { repo: string; host: string; path: string; ref?: 
 		repo: args.repo,
 		host: args.host,
 		path: normalizedPath,
-		ref: args.ref,
+		...(args.ref === undefined ? {} : { ref: args.ref }),
 		pinned: Boolean(args.ref),
 	};
 }

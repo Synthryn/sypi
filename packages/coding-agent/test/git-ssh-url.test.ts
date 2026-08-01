@@ -10,6 +10,7 @@ describe("Git URL Parsing", () => {
 				path: "user/repo",
 				repo: "https://github.com/user/repo",
 			});
+			expect(result).not.toHaveProperty("ref");
 		});
 
 		it("should parse ssh:// URL", () => {
