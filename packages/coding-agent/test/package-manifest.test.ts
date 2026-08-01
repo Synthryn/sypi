@@ -70,6 +70,15 @@ describe("sypi package manifest", () => {
     });
   });
 
+  it.each(["pi", "sypiConfig"])("refuses the legacy %s namespace beside owned metadata", (namespace) => {
+    expect(
+      parse({
+        [namespace]: { extensions: ["index.ts"] },
+        sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
+      }),
+    ).toEqual({ status: "invalid", issue: "legacy-namespace" });
+  });
+
   it.each(["{", "null", "[]"])("refuses invalid package JSON: %s", (serialized) => {
     const result = parseSypiPackageManifest(serialized);
 

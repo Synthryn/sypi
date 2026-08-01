@@ -123,11 +123,10 @@ export function parseSypiPackageManifest(serialized: string): SypiManifestResult
 
   if (!isRecord(parsed)) return { status: "invalid", issue: "invalid-package" };
   const packageJson: Readonly<Record<string, unknown>> = parsed;
-  if (!Object.hasOwn(packageJson, "sypi")) {
-    return LEGACY_NAMESPACE_KEYS.some((key) => Object.hasOwn(packageJson, key))
-      ? { status: "invalid", issue: "legacy-namespace" }
-      : { status: "absent", packageJson };
+  if (LEGACY_NAMESPACE_KEYS.some((key) => Object.hasOwn(packageJson, key))) {
+    return { status: "invalid", issue: "legacy-namespace" };
   }
+  if (!Object.hasOwn(packageJson, "sypi")) return { status: "absent", packageJson };
 
   const manifest = packageJson["sypi"];
   if (!isRecord(manifest)) return { status: "invalid", issue: "invalid-sypi" };
