@@ -557,9 +557,9 @@ let BUILTIN_THEMES_ARE_EMBEDDED = false;
 function getBuiltinThemes(): Record<string, ThemeJson> {
 	if (!BUILTIN_THEMES) {
 		const embeddedThemes = getEmbeddedBuiltinThemes(
-			process.env["SYPI_BUILD_THEMES"],
-			process.env["SYPI_BUILD_DARK_THEME"],
-			process.env["SYPI_BUILD_LIGHT_THEME"],
+			process.env.SYPI_BUILD_THEMES,
+			process.env.SYPI_BUILD_DARK_THEME,
+			process.env.SYPI_BUILD_LIGHT_THEME,
 		);
 		if (embeddedThemes) {
 			BUILTIN_THEMES = embeddedThemes;
