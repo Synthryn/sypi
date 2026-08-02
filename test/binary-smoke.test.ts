@@ -34,6 +34,7 @@ import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages", "coding-agent", "dist");
+const REPORT_EXTENSION = join(ROOT, "extensions", "sypi-report", "index.ts");
 const PACKAGE_VERSION = (
   JSON.parse(readFileSync(join(ROOT, "packages", "coding-agent", "package.json"), "utf8")) as {
     version: string;
@@ -732,6 +733,32 @@ describe("packed npm artifact", () => {
         expect(legacy.status, legacyNamespace).not.toBe(0);
         expect(legacy.stderr, legacyNamespace).toContain("invalid sypi.extensionApi declaration");
       }
+    } finally {
+      rmSync(artifact.root, { recursive: true, force: true });
+    }
+  });
+
+  it("loads the structured report workspace from its source entrypoint", () => {
+    const artifact = packNpmArtifact();
+    const state = join(artifact.root, "report-state");
+    try {
+      const runtime = spawnSync(
+        process.execPath,
+        [artifact.cli, "--extension", REPORT_EXTENSION, "--help"],
+        {
+          cwd: artifact.root,
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            ...process.env,
+            HOME: artifact.root,
+            SYPI_CODING_AGENT_DIR: state,
+            SYPI_OFFLINE: "1",
+          },
+        },
+      );
+      expect(runtime.status, runtime.stderr).toBe(0);
+      expect(runtime.stderr).not.toContain("Failed to load extension");
     } finally {
       rmSync(artifact.root, { recursive: true, force: true });
     }
