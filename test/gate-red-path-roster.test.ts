@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ENFORCEMENT_GATES } from "../core/enforcement-gates.ts";
+import { ENFORCEMENT_GATES } from "../tooling/enforcement-gates.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 

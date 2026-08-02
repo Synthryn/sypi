@@ -7,7 +7,6 @@
     "core/card.ts",
     "core/catalog.ts",
     "core/credentials.ts",
-    "core/enforcement-gates.ts",
     "core/identity-witness.ts",
     "core/llm-child.ts",
     "core/markdown.ts",

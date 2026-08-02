@@ -20,7 +20,7 @@ import {
   gateClassOf,
   gatesInSource,
   type EnforcementShape,
-} from "../core/enforcement-gates.ts";
+} from "../tooling/enforcement-gates.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 

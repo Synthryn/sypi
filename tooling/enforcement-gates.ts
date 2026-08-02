@@ -1,12 +1,12 @@
 /**
- * sypi-core/enforcement-gates — the roster of every point in this repository
+ * SyPi's enforcement-gate roster: every point in this repository
  * that refuses something the model or the user asked for.
  *
  * Not package core's gate discovery, which locates the build gate. This is the
  * other meaning of the word: authorization, guards, and tripwires.
  *
  * The three classes and their degradation contracts live in the tool-call
- * authority ([[core/authority]]); this module says which class each gate is. The
+ * authority package; this module says which class each gate is. The
  * separation matters — the authority OWNS what a class does, and a gate only
  * gets to say which one it is. A gate cannot invent a fourth behaviour by
  * describing itself differently.
