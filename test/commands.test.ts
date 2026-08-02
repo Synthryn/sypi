@@ -10,6 +10,10 @@ import {
   type Registry,
   RegistryError,
 } from "../tooling/commands/scan.ts";
+import {
+  measureCoreToolSchemas,
+  type ToolSchemaMeasurement,
+} from "../tooling/commands/schema-budget.ts";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -29,19 +33,61 @@ function passing(name: string): CommandEntry {
 }
 
 const MINIMAL = `{
-  "budget": { "max": 1, "maxUnused": 1, "raises": [{ "date": "2026-07-29", "max": 1, "reason": "opening" }] },
+  "budget": {
+    "max": 1,
+    "maxUnused": 1,
+    "raises": [{ "date": "2026-07-29", "max": 1, "reason": "opening" }],
+    "tools": {
+      "max": 0,
+      "maxBytes": 0,
+      "raises": [{ "date": "2026-08-02", "max": 0, "maxBytes": 0, "reason": "opening" }]
+    }
+  },
   "commands": [],
   "tools": []
 }`;
 
+const EMPTY_SCHEMA: ToolSchemaMeasurement = {
+  coreToolNames: new Set(),
+  schemas: [],
+  totalBytes: 0,
+};
+
+function scan(
+  registry: Registry,
+  found: Parameters<typeof reconcile>[1],
+  schemaMeasurement: ToolSchemaMeasurement = EMPTY_SCHEMA,
+) {
+  return reconcile(registry, found, schemaMeasurement);
+}
+
 describe("commands registry", () => {
   const registry = loadRegistry(ROOT);
   const found = discover(ROOT);
+  const schemaMeasurement = measureCoreToolSchemas(ROOT);
 
   it("the tree reconciles against the registry with the budget respected", () => {
-    const { failures, counted } = reconcile(registry, found);
+    const { failures, counted, toolCounted, coreSchemaBytes } = scan(
+      registry,
+      found,
+      schemaMeasurement,
+    );
     expect(failures).toEqual([]);
     expect(counted).toBeLessThanOrEqual(registry.budget.max);
+    expect(toolCounted).toBe(registry.budget.tools.max);
+    expect(coreSchemaBytes).toBe(registry.budget.tools.maxBytes);
+  });
+
+  it("measures the canonical core schema byte breakdown", () => {
+    expect(schemaMeasurement.schemas).toEqual([
+      { name: "bash", bytes: 491 },
+      { name: "edit", bytes: 1753 },
+      { name: "find", bytes: 585 },
+      { name: "grep", bytes: 1008 },
+      { name: "ls", bytes: 441 },
+      { name: "read", bytes: 653 },
+      { name: "write", bytes: 399 },
+    ]);
   });
 
   it("counts the palette the same way the count was measured by hand", () => {
@@ -89,12 +135,12 @@ describe("commands gate", () => {
       },
     ]);
     const found = { ...empty, commands: new Map([["widget", "extensions/x"]]) };
-    expect(reconcile(registry, found).failures.join("\n")).toContain("b2 recorded false");
+    expect(scan(registry, found).failures.join("\n")).toContain("b2 recorded false");
   });
 
   it("fails a registration with no registry entry", () => {
     const found = { ...empty, commands: new Map([["surprise", "extensions/x"]]) };
-    expect(reconcile(base, found).failures.join("\n")).toContain("no entry in");
+    expect(scan(base, found).failures.join("\n")).toContain("no entry in");
   });
 
   it("fails a rejection that is still registered, so a claimed cut is a made cut", () => {
@@ -109,7 +155,7 @@ describe("commands gate", () => {
       },
     ]);
     const found = { ...empty, commands: new Map([["gone", "extensions/x"]]) };
-    expect(reconcile(registry, found).failures.join("\n")).toContain("still registered");
+    expect(scan(registry, found).failures.join("\n")).toContain("still registered");
   });
 
   it("fails an alias pointing at nothing live", () => {
@@ -123,7 +169,7 @@ describe("commands gate", () => {
       },
     ]);
     const found = { ...empty, commands: new Map([["shortcut", "extensions/x"]]) };
-    expect(reconcile(registry, found).failures.join("\n")).toContain("is not a live command");
+    expect(scan(registry, found).failures.join("\n")).toContain("is not a live command");
   });
 
   it("does not count an alias against the budget", () => {
@@ -150,7 +196,7 @@ describe("commands gate", () => {
         ["short", "extensions/x"],
       ]),
     };
-    const result = reconcile(registry, found);
+    const result = scan(registry, found);
     expect(result.counted).toBe(1);
     expect(result.failures).toEqual([]);
   });
@@ -164,19 +210,20 @@ describe("commands gate", () => {
         ["two", "extensions/x"],
       ]),
     };
-    expect(reconcile(registry, found).failures.join("\n")).toContain("exceeds the budget");
+    expect(scan(registry, found).failures.join("\n")).toContain("exceeds the budget");
   });
 
   it("fails a budget whose last raise disagrees with max", () => {
     const registry: Registry = {
       ...base,
       budget: {
+        ...base.budget,
         max: 9,
         maxUnused: 1,
         raises: [{ date: "2026-07-29", max: 1, reason: "opening" }],
       },
     };
-    expect(reconcile(registry, empty).failures.join("\n")).toContain("the last raise recorded");
+    expect(scan(registry, empty).failures.join("\n")).toContain("the last raise recorded");
   });
 
   it("fails two model-facing tools sharing one domain", () => {
@@ -194,7 +241,88 @@ describe("commands gate", () => {
         ["b", "extensions/x"],
       ]),
     };
-    expect(reconcile(registry, found).failures.join("\n")).toContain("only one is allowed");
+    expect(scan(registry, found).failures.join("\n")).toContain("only one is allowed");
+  });
+
+  it("fails when required tool schemas pass the count budget", () => {
+    const registry: Registry = {
+      ...base,
+      tools: [
+        {
+          name: "required",
+          domain: "required",
+          surface: "extensions/required",
+          why: "one required model-facing schema for this domain",
+        },
+      ],
+    };
+    const found = { ...empty, tools: new Map([["required", "extensions/required"]]) };
+
+    expect(scan(registry, found).failures.join("\n")).toContain(
+      "shipped tool count 1 exceeds the budget of 0",
+    );
+  });
+
+  it("counts optional tools separately without consuming the shipped budget", () => {
+    const registry: Registry = {
+      ...base,
+      tools: [
+        {
+          name: "optional",
+          domain: "optional",
+          surface: "extensions/optional",
+          why: "one optional model-facing schema for this domain",
+          optional: true,
+        },
+      ],
+    };
+    const found = { ...empty, tools: new Map([["optional", "extensions/optional"]]) };
+    const result = scan(registry, found);
+
+    expect(result.failures).toEqual([]);
+    expect(result.toolCounted).toBe(0);
+    expect(result.optionalToolCounted).toBe(1);
+  });
+
+  it("fails when canonical core schema bytes exceed their ceiling", () => {
+    const registry: Registry = {
+      ...base,
+      budget: {
+        ...base.budget,
+        tools: {
+          max: 1,
+          maxBytes: 5,
+          raises: [{ date: "2026-08-02", max: 1, maxBytes: 5, reason: "opening" }],
+        },
+      },
+    };
+    const measurement: ToolSchemaMeasurement = {
+      coreToolNames: new Set(["read"]),
+      schemas: [{ name: "read", bytes: 6 }],
+      totalBytes: 6,
+    };
+
+    expect(scan(registry, empty, measurement).failures.join("\n")).toContain(
+      "core tool schemas use 6 bytes, above the budget of 5",
+    );
+  });
+
+  it("fails when the last tool raise disagrees with either live ceiling", () => {
+    const registry: Registry = {
+      ...base,
+      budget: {
+        ...base.budget,
+        tools: {
+          max: 1,
+          maxBytes: 10,
+          raises: [{ date: "2026-08-02", max: 0, maxBytes: 9, reason: "stale opening" }],
+        },
+      },
+    };
+
+    expect(scan(registry, empty).failures.join("\n")).toContain(
+      "last raise recorded 0 tools/9 bytes",
+    );
   });
 
   it("rejects a registry that is missing its budget log", () => {
@@ -205,16 +333,25 @@ describe("commands gate", () => {
     ).toThrow(RegistryError);
   });
 
+  it("rejects a registry that is missing its tool budget log", () => {
+    expect(() =>
+      parseRegistry(
+        `{ "budget": { "max": 1, "maxUnused": 1, "raises": [{ "date": "2026-07-29", "max": 1, "reason": "opening" }], "tools": { "max": 0, "maxBytes": 0, "raises": [] } }, "commands": [], "tools": [] }`,
+      ),
+    ).toThrow(RegistryError);
+  });
+
   it("fails when unused command capacity grows past the advisory-debt ceiling", () => {
     const registry: Registry = {
       ...base,
       budget: {
+        ...base.budget,
         max: 2,
         maxUnused: 1,
         raises: [{ date: "2026-07-29", max: 2, reason: "opening" }],
       },
     };
 
-    expect(reconcile(registry, empty).failures.join("\n")).toContain("command advisory debt grew");
+    expect(scan(registry, empty).failures.join("\n")).toContain("command advisory debt grew");
   });
 });

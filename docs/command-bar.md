@@ -113,16 +113,28 @@ choosing, its parameters and its share of the description are prefix cost paid
 on every request for something the model must never do. Take it off the union;
 the surface still has it.
 
+The gate also budgets the aggregate surface in two deterministic currencies.
+The shipped-tool ceiling counts the seven package-core definitions plus each
+required registered domain exactly once. Dynamic renderer overrides do not add
+a schema and do not count; optional tools are reported separately because they
+are absent from the default install. The companion byte ceiling serializes each
+actual core definition as canonical `{name, description, parameters}` JSON and
+counts its UTF-8 bytes. Bytes are exact and provider-independent; they are not
+presented as an exact tokenizer result.
+
 ## The budget
 
-`tooling/commands/registry.json` carries a `budget` object: a `max`, and a
-`raises` log. The gate fails when the count of `kind: "command"` entries exceeds
-`max`.
+`tooling/commands/registry.json` carries a `budget` object. Its top-level `max`
+and `raises` log govern counted commands. `budget.tools` records the shipped
+tool-count `max`, the core `maxBytes`, and its own `raises` log. The gate fails
+when any live count or canonical byte total exceeds its ceiling.
 
-Raising `max` is a code diff that appends a `raises` entry with a date and a
-reason. That is the whole enforcement mechanism, and it is deliberately weak -
-nobody is stopped from raising it. What it removes is the ability to grow the
-palette without anyone noticing, which is how every harness got to sixty.
+Raising a command or tool ceiling is a code diff that appends to the matching
+`raises` log with a date, both resulting values, and a reason. The gate requires
+the last entry to match the live ceiling. That is the whole enforcement
+mechanism, and it is deliberately weak - nobody is stopped from raising it.
+What it removes is the ability to grow either standing surface without anyone
+noticing.
 
 The `raises` log is also where growth is visible over time: the file is tracked,
 so the number's whole history reads in one place instead of being reconstructed
@@ -147,7 +159,11 @@ Mechanical:
 - an alias names a command that exists;
 - a rejection has no live registration, so a cut claimed on paper is a cut made
   in the tree;
-- the counted command total stays within `max`.
+- the counted command total stays within `budget.max`;
+- required tools stay within `budget.tools.max`, while optional tools are
+  reported separately;
+- canonical package-core schema bytes stay within `budget.tools.maxBytes`, and
+  the per-tool breakdown names the growth source.
 
 Not mechanical: whether a `true` is honest. B4 in particular is a judgement
 about a word, and the gate can only check that somebody wrote the judgement

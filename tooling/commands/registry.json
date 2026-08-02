@@ -28,7 +28,19 @@
         "max": 41,
         "reason": "Restored changelog as an owned release-notes link that remains valid in standalone binaries without adjacent documentation files."
       }
-    ]
+    ],
+    "tools": {
+      "max": 18,
+      "maxBytes": 5330,
+      "raises": [
+        {
+          "date": "2026-08-02",
+          "max": 18,
+          "maxBytes": 5330,
+          "reason": "Opening balance: seven package-core definitions plus eleven required registered domains. Renderer-only overrides add no schema; optional tools are reported separately. The byte ceiling is the canonical UTF-8 JSON for the seven actual core definitions."
+        }
+      ]
+    }
   },
   "commands": [
     {

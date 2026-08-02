@@ -2,7 +2,7 @@
  * commands scan - the mechanical floor under the command bar
  * (docs/command-bar.md). Discovers every command and model-facing tool the
  * tree actually registers, reconciles it against `registry.json`, and holds the
- * counted command total to the recorded budget.
+ * counted command and tool surfaces to their recorded budgets.
  *
  * Discovery reads source text rather than loading extensions: an extension
  * registers inside a factory that wants a live host, and a gate that has to
@@ -11,6 +11,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { measureCoreToolSchemas, type ToolSchemaMeasurement } from "./schema-budget.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REGISTRY = "tooling/commands/registry.json";
@@ -80,6 +81,16 @@ export interface Budget {
     readonly max: number;
     readonly reason: string;
   }>;
+  readonly tools: {
+    readonly max: number;
+    readonly maxBytes: number;
+    readonly raises: ReadonlyArray<{
+      readonly date: string;
+      readonly max: number;
+      readonly maxBytes: number;
+      readonly reason: string;
+    }>;
+  };
 }
 
 export interface Registry {
@@ -159,6 +170,39 @@ export function parseRegistry(raw: string): Registry {
     };
   });
 
+  const toolBudgetRaw = asRecord(budgetRaw["tools"], "budget.tools");
+  const toolMax = toolBudgetRaw["max"];
+  if (typeof toolMax !== "number" || !Number.isInteger(toolMax) || toolMax < 0) {
+    throw new RegistryError(`${REGISTRY}: budget.tools.max must be a non-negative integer`);
+  }
+  const toolMaxBytes = toolBudgetRaw["maxBytes"];
+  if (typeof toolMaxBytes !== "number" || !Number.isInteger(toolMaxBytes) || toolMaxBytes < 0) {
+    throw new RegistryError(`${REGISTRY}: budget.tools.maxBytes must be a non-negative integer`);
+  }
+  const toolRaisesRaw = toolBudgetRaw["raises"];
+  if (!Array.isArray(toolRaisesRaw) || toolRaisesRaw.length === 0) {
+    throw new RegistryError(
+      `${REGISTRY}: budget.tools.raises must record at least the opening balance`,
+    );
+  }
+  const toolRaises = toolRaisesRaw.map((entry, i) => {
+    const row = asRecord(entry, `budget.tools.raises[${i}]`);
+    const rowMax = row["max"];
+    const rowMaxBytes = row["maxBytes"];
+    if (typeof rowMax !== "number" || !Number.isInteger(rowMax)) {
+      throw new RegistryError(`${REGISTRY}: budget.tools.raises[${i}].max must be an integer`);
+    }
+    if (typeof rowMaxBytes !== "number" || !Number.isInteger(rowMaxBytes)) {
+      throw new RegistryError(`${REGISTRY}: budget.tools.raises[${i}].maxBytes must be an integer`);
+    }
+    return {
+      date: requireString(row["date"], `budget.tools.raises[${i}].date`),
+      max: rowMax,
+      maxBytes: rowMaxBytes,
+      reason: requireString(row["reason"], `budget.tools.raises[${i}].reason`),
+    };
+  });
+
   const commandsRaw = root["commands"];
   if (!Array.isArray(commandsRaw))
     throw new RegistryError(`${REGISTRY}: commands must be an array`);
@@ -195,7 +239,16 @@ export function parseRegistry(raw: string): Registry {
     };
   });
 
-  return { budget: { max, maxUnused, raises }, commands, tools };
+  return {
+    budget: {
+      max,
+      maxUnused,
+      raises,
+      tools: { max: toolMax, maxBytes: toolMaxBytes, raises: toolRaises },
+    },
+    commands,
+    tools,
+  };
 }
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -299,11 +352,19 @@ export interface ScanResult {
   /** Commands counted against the budget: the default install, aliases excluded. */
   readonly counted: number;
   readonly optionalCounted: number;
+  /** Unique required tool schemas, including package core and registered domains. */
+  readonly toolCounted: number;
+  readonly optionalToolCounted: number;
+  readonly coreSchemaBytes: number;
 }
 
 const BAR_KEYS: ReadonlyArray<keyof BarVerdicts> = ["b1", "b2", "b3", "b4"];
 
-export function reconcile(registry: Registry, found: Discovered): ScanResult {
+export function reconcile(
+  registry: Registry,
+  found: Discovered,
+  schemaMeasurement: ToolSchemaMeasurement,
+): ScanResult {
   const failures: string[] = [];
   const warnings: string[] = [];
   const byName = new Map<string, CommandEntry>();
@@ -415,6 +476,12 @@ export function reconcile(registry: Registry, found: Discovered): ScanResult {
   const optionalCounted = registry.commands.filter(
     (entry) => (entry.kind === "command" || entry.kind === "scheduled") && entry.optional === true,
   ).length;
+  const shippedToolNames = new Set(schemaMeasurement.coreToolNames);
+  for (const tool of registry.tools) {
+    if (tool.optional !== true && tool.dynamic !== true) shippedToolNames.add(tool.name);
+  }
+  const toolCounted = shippedToolNames.size;
+  const optionalToolCounted = registry.tools.filter((tool) => tool.optional === true).length;
 
   if (counted > registry.budget.max) {
     failures.push(
@@ -442,7 +509,52 @@ export function reconcile(registry: Registry, found: Discovered): ScanResult {
     );
   }
 
-  return { failures, warnings, counted, optionalCounted };
+  if (toolCounted > registry.budget.tools.max) {
+    failures.push(
+      `shipped tool count ${toolCounted} exceeds the budget of ${registry.budget.tools.max}` +
+        ` - append a budget.tools.raises entry saying why the schema should grow, or do not grow it`,
+    );
+  }
+  if (schemaMeasurement.totalBytes > registry.budget.tools.maxBytes) {
+    failures.push(
+      `core tool schemas use ${schemaMeasurement.totalBytes} bytes, above the budget of ${registry.budget.tools.maxBytes}` +
+        ` - append a budget.tools.raises entry with the new byte cost, or shrink the schemas`,
+    );
+  }
+  const lastToolRaise = registry.budget.tools.raises.at(-1);
+  if (
+    lastToolRaise !== undefined &&
+    (lastToolRaise.max !== registry.budget.tools.max ||
+      lastToolRaise.maxBytes !== registry.budget.tools.maxBytes)
+  ) {
+    failures.push(
+      `budget.tools is ${registry.budget.tools.max} tools/${registry.budget.tools.maxBytes} bytes` +
+        ` but the last raise recorded ${lastToolRaise.max} tools/${lastToolRaise.maxBytes} bytes` +
+        ` - the append-only log must match both live ceilings`,
+    );
+  }
+  const unusedTools = registry.budget.tools.max - toolCounted;
+  if (unusedTools > 0) {
+    warnings.push(
+      `tool budget has ${unusedTools} unused slot(s) - a ceiling above the real count is a ceiling nobody feels`,
+    );
+  }
+  const unusedSchemaBytes = registry.budget.tools.maxBytes - schemaMeasurement.totalBytes;
+  if (unusedSchemaBytes > 0) {
+    warnings.push(
+      `core tool schema budget has ${unusedSchemaBytes} unused byte(s) - lower the ceiling after a schema shrinks`,
+    );
+  }
+
+  return {
+    failures,
+    warnings,
+    counted,
+    optionalCounted,
+    toolCounted,
+    optionalToolCounted,
+    coreSchemaBytes: schemaMeasurement.totalBytes,
+  };
 }
 
 export function loadRegistry(root: string): Registry {
@@ -452,7 +564,16 @@ export function loadRegistry(root: string): Registry {
 function main(): void {
   const registry = loadRegistry(ROOT);
   const found = discover(ROOT);
-  const { failures, warnings, counted, optionalCounted } = reconcile(registry, found);
+  const schemaMeasurement = measureCoreToolSchemas(ROOT);
+  const {
+    failures,
+    warnings,
+    counted,
+    optionalCounted,
+    toolCounted,
+    optionalToolCounted,
+    coreSchemaBytes,
+  } = reconcile(registry, found, schemaMeasurement);
 
   for (const warning of warnings) console.error(`    WARN ${warning}`);
   if (failures.length > 0) {
@@ -464,7 +585,11 @@ function main(): void {
   console.log(
     `commands: ok - ${counted}/${registry.budget.max} counted, ` +
       `${registry.commands.filter((entry) => entry.kind === "alias").length} aliases, ` +
-      `${optionalCounted} behind optional extensions, ${registry.tools.length} tools`,
+      `${optionalCounted} behind optional extensions; ` +
+      `${toolCounted}/${registry.budget.tools.max} shipped tools, ` +
+      `${optionalToolCounted} optional tools, ` +
+      `${coreSchemaBytes}/${registry.budget.tools.maxBytes} core schema bytes ` +
+      `(${schemaMeasurement.schemas.map((schema) => `${schema.name}:${schema.bytes}`).join(", ")})`,
   );
 }
 
