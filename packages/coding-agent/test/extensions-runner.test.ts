@@ -275,6 +275,39 @@ describe("ExtensionRunner", () => {
 		expect(commit).toHaveBeenCalledWith(expect.objectContaining({ id: "memory:higher-value" }));
 	});
 
+	it("reconciles stale admitted additions before the next context turn", async () => {
+		const runtime = createExtensionRuntime();
+		const current = { id: "memory:first" };
+		const extension = await loadExtensionFromFactory(
+			(pi) => {
+				pi.on("context", () => ({
+					contextAppends: [{
+						id: current.id,
+						source: "memory",
+						kind: "memory",
+						content: { role: "user", content: current.id, timestamp: 1 },
+						required: false,
+						value: 1,
+						worstCaseTokens: 1,
+					}],
+				}));
+			},
+			tempDir,
+			createEventBus(),
+			runtime,
+			"<inline:context-reconcile>",
+		);
+		const reconcile = vi.fn<NonNullable<ContextAppendAdmission["reconcile"]>>();
+		const runner = new ExtensionRunner([extension], runtime, tempDir, sessionManager, modelRegistry);
+		runner.bindContextAppendAdmission({ reserve: () => ({ reserved: true }), commit: () => {}, reconcile });
+
+		await runner.emitContext([]);
+		current.id = "memory:second";
+		await runner.emitContext([]);
+
+		expect(reconcile.mock.calls).toEqual([[["memory:first"]], [["memory:second"]]]);
+	});
+
 	it("reports only command, tool, and error telemetry signals", async () => {
 		const runtime = createExtensionRuntime();
 		const extension = await loadExtensionFromFactory(

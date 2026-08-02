@@ -17,6 +17,11 @@ export type ContextAppendReserveResult =
 	| { readonly reserved: false; readonly reason: string };
 
 export interface ContextAppendAdmission {
+	/**
+	 * Reconcile resident additions with the next provider-bound context before
+	 * accepting its offers. The ids are the complete live optional append set.
+	 */
+	reconcile?(candidateIds: readonly string[]): void | Promise<void>;
 	reserve(candidate: ContextAppendCandidate): ContextAppendReserveResult | Promise<ContextAppendReserveResult>;
 	/**
 	 * Decide one complete context-append offer. Results retain input order so an
@@ -84,6 +89,13 @@ export class ContextAppendBudget implements ContextAppendAdmission {
 
 	committedTokens(): number {
 		return [...this.committed.values()].reduce((total, candidate) => total + candidate.worstCaseTokens, 0);
+	}
+
+	async reconcile(candidateIds: readonly string[]): Promise<void> {
+		const liveIds = new Set(candidateIds);
+		for (const [id, candidate] of this.committed) {
+			if (!liveIds.has(id)) await this.evict(candidate);
+		}
 	}
 
 	async reserve(candidate: ContextAppendCandidate): Promise<ContextAppendReserveResult> {
@@ -200,6 +212,16 @@ export class ContextAppendCoordinator {
 		const [offered] = await this.offerAll([candidate]);
 		if (offered === undefined) throw new Error("context append offer result is missing");
 		return offered;
+	}
+
+	async reconcile(candidateIds: readonly string[]): Promise<void> {
+		const uniqueIds = new Set<string>();
+		for (const id of candidateIds) {
+			if (id.trim() === "") throw new Error("context append candidate id must not be empty");
+			if (uniqueIds.has(id)) throw new Error(`context append candidate id is duplicated: ${id}`);
+			uniqueIds.add(id);
+		}
+		await this.admission?.reconcile?.(Object.freeze([...uniqueIds]));
 	}
 
 	async offerAll(candidates: readonly ContextAppendCandidate[]): Promise<readonly ContextAppendOfferResult[]> {

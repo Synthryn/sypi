@@ -1420,6 +1420,7 @@ export class ExtensionRunner {
 		}
 
 		const candidates = contextAppends.flatMap((append) => append ?? []);
+		await this.contextAppendCoordinator.reconcile(candidates.map((candidate) => candidate.id));
 		const offeredAppends = await this.contextAppendCoordinator.offerAll(candidates);
 		const reservations: ContextAppendReservation[] = [];
 		const unsettled = new Set<ContextAppendReservation>();

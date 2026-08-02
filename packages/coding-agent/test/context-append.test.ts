@@ -166,6 +166,27 @@ describe("ContextAppendBudget", () => {
 		expect(budget.committedTokens()).toBe(40);
 	});
 
+	it("releases residency absent from the next provider-bound context", async () => {
+		const budget = new ContextAppendBudget({ limitTokens: 40, reserveOutputTokens: 0 });
+		const stale = {
+			...candidate({ role: "user", content: "stale", timestamp: 1 }),
+			id: "memory:stale",
+			worstCaseTokens: 40,
+		};
+		const current = {
+			...candidate({ role: "user", content: "current", timestamp: 2 }),
+			id: "memory:current",
+			worstCaseTokens: 40,
+		};
+
+		await budget.reserve(stale);
+		await budget.commit(stale);
+		expect(budget.committedTokens()).toBe(40);
+		await budget.reconcile([current.id]);
+		expect(budget.committedTokens()).toBe(0);
+		expect(await budget.reserve(current)).toEqual({ reserved: true });
+	});
+
 	it("replaces committed candidates by id without double-counting their prior residency", async () => {
 		const budget = new ContextAppendBudget({ limitTokens: 50, reserveOutputTokens: 0 });
 		const original = {
