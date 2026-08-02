@@ -19,7 +19,7 @@ import {
   KEY_DOWN,
   KEY_ESC,
   type PointerHit,
-} from "../../../../core/tui/event.ts";
+} from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { resolveEscape } from "../../../coding-agent/src/core/tui/escape.ts";
 import { FocusCursor, type FocusLayer, FocusStack } from "../../../../core/tui/focus.ts";
 import { parseSgrMouse } from "../../../../core/tui/mouse.ts";

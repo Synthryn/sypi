@@ -11,7 +11,10 @@
  * is `none`, so a pointer intent addressed to it is dropped by the router
  * rather than by every call site remembering not to send one.
  */
-import type { InputSource, Intent } from "./event.ts";
+import type {
+  InputSource,
+  Intent,
+} from "../../packages/coding-agent/src/core/tui/list-surface-event.ts";
 
 /** How much pointer input a layer accepts. */
 export type PointerPolicy = "none" | "click" | "full";

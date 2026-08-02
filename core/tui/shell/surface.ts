@@ -11,9 +11,13 @@ import {
   ListSurface as PackageListSurface,
 } from "../../../packages/coding-agent/src/core/tui/list-surface.ts";
 import type { FocusCursor as PackageFocusCursor } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
+import type {
+  Binding,
+  Intent,
+  PointerHit,
+} from "../../../packages/coding-agent/src/core/tui/list-surface-event.ts";
 import { adaptLegacyStyledText } from "../../../packages/coding-agent/src/core/tui/span.ts";
 import type { Fg } from "../../card.ts";
-import type { Binding, Intent, PointerHit } from "../event.ts";
 import type { FocusCursor, PointerPolicy } from "../focus.ts";
 import type { LineBuilder } from "../layout.ts";
 import type { StyledText } from "../span.ts";

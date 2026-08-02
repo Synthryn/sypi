@@ -25,7 +25,7 @@ import {
   FRAME_MIN_COLUMNS,
 } from "../../../coding-agent/src/core/tui/density.ts";
 import { diffBody } from "../../../../core/tui/diff.ts";
-import { STANDARD_BINDINGS } from "../../../../core/tui/event.ts";
+import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../coding-agent/src/core/tui/key-value.ts";

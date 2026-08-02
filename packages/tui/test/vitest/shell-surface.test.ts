@@ -10,7 +10,7 @@ import {
   KEY_ESC,
   PIN_BINDING,
   STANDARD_BINDINGS,
-} from "../../../../core/tui/event.ts";
+} from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import type { SgrMouseEvent } from "../../../../core/tui/mouse.ts";
 import { ListSurface, type SurfaceItem } from "../../../../core/tui/shell/surface.ts";
 import { visibleWidth } from "../../../../core/width.ts";

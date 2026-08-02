@@ -4,7 +4,12 @@
  * which device moved it.
  */
 import { describe, expect, it } from "vitest";
-import { BindingTable, type Intent, KEY_DOWN, type PointerHit } from "../../../../core/tui/event.ts";
+import {
+  BindingTable,
+  type Intent,
+  KEY_DOWN,
+  type PointerHit,
+} from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import {
   FocusCursor,
   type FocusLayer,

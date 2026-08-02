@@ -493,6 +493,13 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/wrap.ts"))).toBe(true);
   });
 
+  it("keeps list-surface input binding only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/event.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-event.ts"))).toBe(
+      true,
+    );
+  });
+
   it("keeps the key-value pane only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);

@@ -18,7 +18,10 @@ import {
   type EscapeOutcome,
   resolveEscape,
 } from "../../../packages/coding-agent/src/core/tui/escape.ts";
-import { type Intent, KEY_ESC } from "../event.ts";
+import {
+  type Intent,
+  KEY_ESC,
+} from "../../../packages/coding-agent/src/core/tui/list-surface-event.ts";
 import type { FocusStack } from "../focus.ts";
 import { parseSgrMouse } from "../mouse.ts";
 import type { ListSurface } from "./surface.ts";
