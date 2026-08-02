@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createSubagentRuntime } from "../src/core/subagent-runtime.ts";
+import {
+  createSubagentAdapterRegistration,
+  createSubagentRuntime,
+} from "../src/core/subagent-runtime.ts";
 
 function runtime() {
   return createSubagentRuntime({
@@ -53,5 +56,39 @@ describe("SubagentRuntime", () => {
     expect(receipt?.cancelled.subagent).toBe(1);
     expect(calls).toBe(1);
     expect(repeated).toBeUndefined();
+  });
+
+  it("replaces an unregistered adapter without leaking its stale children", async () => {
+    const registration = createSubagentAdapterRegistration({
+      resolveProfile: (cwd: string, trusted: boolean) => ({ name: `${cwd}:${trusted}` }),
+      resolveRoster: () => new Map<string, { readonly name: string }>(),
+      projectPath: (domain: string, cwd: string) => `${cwd}/.sypi/${domain}`,
+      board: { mount: "board" },
+      form: { run: "form" },
+      toolCard: { render: "card" },
+      render: { rule: "rule" },
+      abort: { now: () => 1 },
+    });
+    const firstHost = registration.register();
+    const first = await firstHost.start("first");
+    let staleCancels = 0;
+    first.track("stale", { cancel: () => (staleCancels += 1) });
+
+    await registration.unregister();
+    const replacement = registration.register();
+    const current = await replacement.start("replacement");
+    let currentCancels = 0;
+    current.track("current", { cancel: () => (currentCancels += 1) });
+
+    expect(registration.pointer()).toBe(replacement);
+    expect(replacement).not.toBe(firstHost);
+    expect(first.signal.aborted).toBe(true);
+    expect(staleCancels).toBe(1);
+    expect(current.signal.aborted).toBe(false);
+    expect(currentCancels).toBe(0);
+
+    await registration.unregister();
+    expect(currentCancels).toBe(1);
+    expect(registration.pointer()).toBeUndefined();
   });
 });
