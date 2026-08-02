@@ -37,7 +37,9 @@ const ANSI_COLORS = [
 function color256ToHex(index: number): string {
 	// Standard colors (0-15)
 	if (index < 16) {
-		return ANSI_COLORS[index];
+		const color = ANSI_COLORS[index];
+		if (color === undefined) throw new RangeError(`invalid ANSI color index: ${index}`);
+		return color;
 	}
 
 	// Color cube (16-231): 6x6x6 = 216 colors
