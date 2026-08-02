@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
 import { join } from "node:path";
-import { agentDir } from "../../core/paths.ts";
+import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
 import type { PageResult } from "./content.ts";
 import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
 import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "../../core/ssrf.ts";
@@ -35,7 +35,7 @@ export interface Crawl4aiPaths {
 
 export function crawl4aiPaths(): Crawl4aiPaths {
   // Path discovery is used before the consent prompt, so it must not create state.
-  const root = join(agentDir(), "web", "crawl4ai");
+  const root = join(getAgentDir(), "web", "crawl4ai");
   const venv = join(root, "venv");
   return {
     root,

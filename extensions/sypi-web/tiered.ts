@@ -8,7 +8,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/paths.ts";
+import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import { fetchPage, type PageResult } from "./content.ts";
 import { crawl4aiFetchPage, type Crawl4aiManager } from "./crawl4ai.ts";
 import type { WebIO } from "../../core/ssrf.ts";
@@ -50,7 +50,7 @@ export function looksLikeSpaOrChallenge(page: PageResult): boolean {
 // ---------------------------------------------------------------------------
 
 function spaStorePath(): string {
-  return join(stateDir("web"), "spa-domains.json");
+  return join(extensionStateDir("web"), "spa-domains.json");
 }
 
 function loadSpaDomains(): Set<string> {
