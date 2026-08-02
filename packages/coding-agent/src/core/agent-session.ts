@@ -3230,6 +3230,8 @@ export class AgentSession {
     const excludedToolNames = this._excludedToolNames;
     const isAllowedTool = (name: string): boolean =>
       (!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
+		const isPackageOwnedTool = (name: string): boolean =>
+			name === "agent" && this._subagentToolAdapter !== undefined;
 
     const registeredTools = this._extensionRunner.getAllRegisteredTools();
     const allCustomTools = [
@@ -3238,9 +3240,12 @@ export class AgentSession {
         definition,
         sourceInfo: createSyntheticSourceInfo(`<sdk:${definition.name}>`, { source: "sdk" }),
       })),
-    ].filter(
-      (tool) => isAllowedTool(tool.definition.name) && tool.definition.name !== "apply_patch",
-    );
+		].filter(
+			(tool) =>
+				isAllowedTool(tool.definition.name) &&
+				tool.definition.name !== "apply_patch" &&
+				!isPackageOwnedTool(tool.definition.name),
+		);
     const definitionRegistry = new Map<string, ToolDefinitionEntry>(
       Array.from(this._baseToolDefinitions.entries())
         .filter(([name]) => isAllowedTool(name))

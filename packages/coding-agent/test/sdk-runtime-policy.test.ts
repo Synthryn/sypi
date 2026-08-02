@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ContextAppendAdmission } from "../src/core/context-append.ts";
@@ -152,6 +153,72 @@ describe("SDK runtime policy", () => {
 			).resolves.toMatchObject({ authorized: false });
 		} finally {
 			session.dispose();
+		}
+	});
+
+	it("keeps the package agent owner with and without a transitional extension", async () => {
+		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());
+		const adapter = {
+			async execute(params: { readonly op: string }) {
+				return {
+					content: [{ type: "text" as const, text: `package:${params.op}` }],
+					details: { op: params.op },
+				};
+			},
+		};
+
+		const zeroExtensionResult = await createTestExtensionsResult([], cwd);
+		const { session: zeroExtension } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager: SettingsManager.inMemory(),
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult: zeroExtensionResult }),
+			subagentToolAdapter: adapter,
+		});
+
+		try {
+			expect(zeroExtension.getActiveToolNames()).toContain("agent");
+			await expect(
+				zeroExtension.getToolDefinition("agent")?.execute("call", { op: "list" }, undefined, () => {}, {} as never),
+			).resolves.toMatchObject({ content: [{ text: "package:list" }] });
+		} finally {
+			zeroExtension.dispose();
+		}
+
+		const transitionResult = await createTestExtensionsResult(
+			[(pi) => {
+				pi.registerTool({
+					name: "agent",
+					label: "Extension agent",
+					description: "legacy agent owner",
+					parameters: Type.Object({ op: Type.String() }),
+					execute: async () => ({
+						content: [{ type: "text" as const, text: "extension" }],
+						details: undefined,
+					}),
+				});
+			}],
+			cwd,
+		);
+		const { session: transition } = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+			settingsManager: SettingsManager.inMemory(),
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult: transitionResult }),
+			subagentToolAdapter: adapter,
+		});
+
+		try {
+			expect(transition.getToolDefinition("agent")?.label).toBe("Subagent");
+			await expect(
+				transition.getToolDefinition("agent")?.execute("call", { op: "list" }, undefined, () => {}, {} as never),
+			).resolves.toMatchObject({ content: [{ text: "package:list" }] });
+		} finally {
+			transition.dispose();
 		}
 	});
 

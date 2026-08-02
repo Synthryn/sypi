@@ -182,6 +182,13 @@ export {
 	type InteractiveToolSession,
 } from "./core/interactive-tool-host.ts";
 export {
+	createSubagentMockLoop,
+	SubagentMockLoop,
+	type SubagentMockLoopOptions,
+	type SubagentMockRecord,
+	type SubagentMockStatus,
+} from "./core/subagent-mock-loop.ts";
+export {
 	createSubagentAdapterBinding,
 	createSubagentAdapterRegistration,
 	createSubagentAdapterHost,

@@ -44,7 +44,7 @@ import {
 	createReadOnlyTools,
 	createReadTool,
 	createWriteTool,
-	type ToolName,
+	type SubagentToolAdapter,
 	withFileMutationQueue,
 } from "./tools/index.ts";
 
@@ -106,6 +106,8 @@ export interface CreateAgentSessionOptions {
 	excludeTools?: string[];
 	/** Custom tools to register (in addition to built-in tools). */
 	customTools?: ToolDefinition[];
+	/** Package-owned executor for `agent`, usable without the subagent extension. */
+	subagentToolAdapter?: SubagentToolAdapter;
 
 	/** Resource loader. When omitted, DefaultResourceLoader is used. */
 	resourceLoader?: ResourceLoader;
@@ -291,7 +293,8 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		thinkingLevel = clampThinkingLevel(model, thinkingLevel) as ThinkingLevel;
 	}
 
-	const defaultActiveToolNames: ToolName[] = ["read", "bash", "edit", "write"];
+	const defaultActiveToolNames: string[] = ["read", "bash", "edit", "write"];
+	if (options.subagentToolAdapter !== undefined) defaultActiveToolNames.push("agent");
 	const allowedToolNames = options.tools ?? (options.noTools === "all" ? [] : undefined);
 	const excludedToolNames = options.excludeTools;
 	const excludedToolNameSet = excludedToolNames ? new Set(excludedToolNames) : undefined;
@@ -464,6 +467,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		checkpointHost: options.checkpointHost ?? createCheckpointHost(),
 		resourceLoader,
 		customTools: options.customTools,
+		subagentToolAdapter: options.subagentToolAdapter,
 		modelRuntime,
 		providerAuth: options.providerAuth,
 		contextAppendAdmission: options.contextAppendAdmission,
