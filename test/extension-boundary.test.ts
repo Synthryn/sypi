@@ -16,6 +16,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverAndLoadExtensions } from "@synthryn/sypi-coding-agent";
 import {
+  contextFillPercent,
   EXTENSION_API_VERSION,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -434,6 +435,14 @@ describe("an optional extension installed by path", () => {
 
 const EXPECTED_COMMAND_COUNT = 11;
 const EXPECTED_TOOL_COUNT = 13;
+
+describe("absorbed core ownership", () => {
+  it("keeps context-fill policy only in package core", () => {
+    expect(existsSync(join(ROOT, "core/context-fill.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/context-fill.ts"))).toBe(true);
+    expect(contextFillPercent({ tokens: 50, contextWindow: 100, percent: null })).toBe(50);
+  });
+});
 
 describe("the compatibility extension manifest", () => {
   const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
