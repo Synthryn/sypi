@@ -1,11 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext, RequirementDisclosure } from "@synthryn/sypi-coding-agent";
-import { beforeEach, describe, expect, it } from "vitest";
-import { readProfile, type ToggleGate, writeProfile } from "../../core/profile.ts";
-import { resetStateCache } from "../../core/state.ts";
-import { settingsPath, sypiHome } from "../../core/paths.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import { describe, expect, it } from "vitest";
+import {
+  createHarness,
+  type Harness,
+  readTestProfile,
+  testStatePath,
+  type TestToggleGate,
+  writeTestProfile,
+} from "../../test/harness.ts";
 import {
   declarationRefusal,
   editInstallList,
@@ -57,7 +61,7 @@ function installedSources(): string[] {
 }
 
 function writeRemoteIndex(): void {
-  const indexDir = join(sypiHome(), "ext");
+  const indexDir = testStatePath("ext");
   mkdirSync(indexDir, { recursive: true });
   writeFileSync(
     join(indexDir, "index.json"),
@@ -116,14 +120,11 @@ const OFFICIAL_NAMES = [
   "drift",
   "stdin",
   "tracker",
+  "openrouter",
   "view",
 ];
 
 describe("sypi-ext index", () => {
-  beforeEach(() => {
-    resetStateCache();
-  });
-
   it("offers only declared versioned optional sources", () => {
     createHarness();
     const index = readIndex(process.cwd());
@@ -293,7 +294,7 @@ describe("sypi-ext index", () => {
 
   it("seeds no checkout-relative entry and leaves a user's edits alone", () => {
     createHarness();
-    const target = join(sypiHome(), "ext", "index.json");
+    const target = testStatePath("ext", "index.json");
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toMatchObject({
       version: 1,
@@ -306,9 +307,9 @@ describe("sypi-ext index", () => {
 
   it("lets the global copy win over the bundle", () => {
     const h = createHarness();
-    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
+    mkdirSync(testStatePath("ext"), { recursive: true });
     writeFileSync(
-      join(sypiHome(), "ext", "index.json"),
+      testStatePath("ext", "index.json"),
       JSON.stringify({
         version: 1,
         extensions: [
@@ -328,7 +329,7 @@ describe("sypi-ext index", () => {
 
   it("fails closed on a stale checkout-relative index", () => {
     const h = createHarness();
-    const indexDir = join(sypiHome(), "ext");
+    const indexDir = testStatePath("ext");
     mkdirSync(indexDir, { recursive: true });
     writeFileSync(
       join(indexDir, "index.json"),
@@ -367,16 +368,16 @@ describe("sypi-ext index", () => {
 
   it("ignores a malformed layer rather than failing the session", () => {
     const h = createHarness();
-    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
-    writeFileSync(join(sypiHome(), "ext", "index.json"), "{ not json");
+    mkdirSync(testStatePath("ext"), { recursive: true });
+    writeFileSync(testStatePath("ext", "index.json"), "{ not json");
     expect(readIndex(h.cwd).extensions.map((entry) => entry.name)).toEqual(OFFICIAL_NAMES);
   });
 
   it("rejects a legacy index entry without explicit requirements", () => {
     const h = createHarness();
-    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
+    mkdirSync(testStatePath("ext"), { recursive: true });
     writeFileSync(
-      join(sypiHome(), "ext", "index.json"),
+      testStatePath("ext", "index.json"),
       JSON.stringify({
         version: 1,
         extensions: [
@@ -395,7 +396,7 @@ describe("sypi-ext index", () => {
 
   it("rejects official records without immutable source, integrity, bounded api, or npm requirement", () => {
     const h = createHarness();
-    const indexDir = join(sypiHome(), "ext");
+    const indexDir = testStatePath("ext");
     mkdirSync(indexDir, { recursive: true });
     const valid = {
       name: "official",
@@ -430,9 +431,9 @@ describe("sypi-ext index", () => {
 
   it("accepts every supported requirement kind", () => {
     const h = createHarness();
-    mkdirSync(join(sypiHome(), "ext"), { recursive: true });
+    mkdirSync(testStatePath("ext"), { recursive: true });
     writeFileSync(
-      join(sypiHome(), "ext", "index.json"),
+      testStatePath("ext", "index.json"),
       JSON.stringify({
         version: 1,
         extensions: [
@@ -482,26 +483,28 @@ describe("sypi-ext source parsing", () => {
 });
 
 describe("sypi-ext install list", () => {
-  beforeEach(() => {
-    resetStateCache();
-  });
-
   it("adds and drops one source, leaving every other setting untouched", () => {
     createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({ theme: "maple", packages: ["npm:keep-me"] }));
+    writeFileSync(
+      testStatePath("settings.json"),
+      JSON.stringify({ theme: "maple", packages: ["npm:keep-me"] }),
+    );
     expect(editInstallList("/opt/thing", true)).toBe("added");
     expect(editInstallList("/opt/thing", true)).toBe("unchanged");
     expect(installedSources()).toEqual(["npm:keep-me", "/opt/thing"]);
     expect(editInstallList("/opt/thing", false)).toBe("removed");
     expect(editInstallList("/opt/thing", false)).toBe("unchanged");
-    const settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    const settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
     expect(settings["theme"]).toBe("maple");
     expect(settings["packages"]).toEqual(["npm:keep-me"]);
   });
 
   it("refuses to touch an unreadable settings file", () => {
     createHarness();
-    writeFileSync(settingsPath(), "{ not json");
+    writeFileSync(testStatePath("settings.json"), "{ not json");
     expect(editInstallList("/opt/thing", true)).toBeUndefined();
     expect(readInstallList()).toBeUndefined();
   });
@@ -509,7 +512,7 @@ describe("sypi-ext install list", () => {
   it("counts a filter-object entry as installed", () => {
     createHarness();
     writeFileSync(
-      settingsPath(),
+      testStatePath("settings.json"),
       JSON.stringify({ packages: [{ source: "/opt/thing", extensions: [] }] }),
     );
     const list = readInstallList();
@@ -519,16 +522,25 @@ describe("sypi-ext install list", () => {
 
   it("persists and refreshes the index range with the source", () => {
     createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({ packages: ["npm:indexed@1.0.0"] }));
+    writeFileSync(
+      testStatePath("settings.json"),
+      JSON.stringify({ packages: ["npm:indexed@1.0.0"] }),
+    );
     expect(editInstallList("npm:indexed@1.0.0", true, ">=0.2 <0.3")).toBe("updated");
-    let settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    let settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
     expect(settings["packages"]).toEqual([
       { source: "npm:indexed@1.0.0", extensionApi: ">=0.2 <0.3" },
     ]);
 
     expect(editInstallList("npm:indexed@1.0.0", true, ">=0.2 <0.3")).toBe("unchanged");
     expect(editInstallList("npm:indexed@1.0.0", true, "0.1")).toBe("updated");
-    settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
     expect(settings["packages"]).toEqual([{ source: "npm:indexed@1.0.0", extensionApi: "0.1" }]);
   });
 });
@@ -643,14 +655,10 @@ describe("sypi-ext declaration", () => {
 });
 
 describe("sypi-ext command", () => {
-  beforeEach(() => {
-    resetStateCache();
-  });
-
   it("installs a published index name and reloads so the host picks it up", async () => {
     const h = createHarness();
     writeRemoteIndex();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const { materializations, reloads } = await runExt(h, "install extra");
     expect(reloads).toBe(1);
@@ -666,7 +674,10 @@ describe("sypi-ext command", () => {
       },
     ]);
     expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
-    const settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
+    const settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
     expect(settings["packages"]).toEqual(["npm:sypi-extra@0.2.0"]);
     expect(h.notifications.at(-1)?.level).toBe("info");
   });
@@ -674,7 +685,7 @@ describe("sypi-ext command", () => {
   it("does not write or reload when optional install confirmation is declined", async () => {
     const h = createHarness();
     writeRemoteIndex();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     h.queueConfirm(false);
     await h.load(registerExt);
     const { materializations, reloads } = await runExt(h, "install extra");
@@ -686,7 +697,7 @@ describe("sypi-ext command", () => {
 
   it("refuses the unshipped legacy MySQL names and package sources", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const localMysql = writeLocalExtension(h.cwd, "sypi-mysql");
     const targets = ["mysql", "npm:sypi-mysql@0.1.0", localMysql];
@@ -700,7 +711,7 @@ describe("sypi-ext command", () => {
 
   it("installs by plain source, with no index entry involved", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     await runExt(h, "install git:github.com/user/repo@v1");
     expect(installedSources()).toEqual(["git:github.com/user/repo@v1"]);
@@ -708,7 +719,7 @@ describe("sypi-ext command", () => {
 
   it("passes explicit remote sources through even when the index uses their string as a name", async () => {
     const h = createHarness();
-    const indexDir = join(sypiHome(), "ext");
+    const indexDir = testStatePath("ext");
     mkdirSync(indexDir, { recursive: true });
     const npmSource = "npm:@scope/direct@1.0.0";
     const urlSource = "https://example.invalid/direct";
@@ -736,7 +747,7 @@ describe("sypi-ext command", () => {
         ],
       }),
     );
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     await runExt(h, `install ${npmSource}`);
     await runExt(h, `install ${urlSource}`);
@@ -751,7 +762,7 @@ describe("sypi-ext command", () => {
       join(source, "package.json"),
       JSON.stringify({ name: "local", sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
     );
-    const indexDir = join(sypiHome(), "ext");
+    const indexDir = testStatePath("ext");
     mkdirSync(indexDir, { recursive: true });
     writeFileSync(
       join(indexDir, "index.json"),
@@ -769,7 +780,7 @@ describe("sypi-ext command", () => {
         ],
       }),
     );
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     await runExt(h, `install ${source}`);
     expect(installedSources()).toEqual([source]);
@@ -777,7 +788,7 @@ describe("sypi-ext command", () => {
 
   it("refuses an indexed source outside this API range", async () => {
     const h = createHarness();
-    const indexDir = join(sypiHome(), "ext");
+    const indexDir = testStatePath("ext");
     mkdirSync(indexDir, { recursive: true });
     writeFileSync(
       join(indexDir, "index.json"),
@@ -795,7 +806,7 @@ describe("sypi-ext command", () => {
         ],
       }),
     );
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const { reloads } = await runExt(h, "install future");
     expect(reloads).toBe(0);
@@ -806,7 +817,7 @@ describe("sypi-ext command", () => {
   it("removes what it installed", async () => {
     const h = createHarness();
     writeRemoteIndex();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     await runExt(h, "install extra");
     await runExt(h, "remove extra");
@@ -815,7 +826,7 @@ describe("sypi-ext command", () => {
 
   it("discloses and removes the versioned notify package without a product manifest edit", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
 
     await runExt(h, "install notify");
@@ -834,7 +845,7 @@ describe("sypi-ext command", () => {
 
   it("warns on an unknown name instead of installing it as a source", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const { reloads } = await runExt(h, "install nope");
     expect(reloads).toBe(0);
@@ -844,7 +855,7 @@ describe("sypi-ext command", () => {
 
   it("warns on a verb it does not know", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     await runExt(h, "frobnicate mysql");
     expect(h.notifications.at(-1)?.message).toContain("does not know");
@@ -853,7 +864,7 @@ describe("sypi-ext command", () => {
   it("toggles the row the board returns", async () => {
     const h = createHarness();
     writeRemoteIndex();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const { reloads } = await runExt(h, "", "extra");
     expect(reloads).toBe(1);
@@ -862,7 +873,7 @@ describe("sypi-ext command", () => {
 
   it("does nothing when the board is dismissed", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const { reloads } = await runExt(h, "");
     expect(reloads).toBe(0);
@@ -871,7 +882,7 @@ describe("sypi-ext command", () => {
 
   it("offers only the official catalog when checkout entries are filtered", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     const { reloads } = await runExt(h, "");
     expect(reloads).toBe(0);
@@ -881,28 +892,24 @@ describe("sypi-ext command", () => {
 
   it("reports an unreadable install list rather than clobbering it", async () => {
     const h = createHarness();
-    writeFileSync(settingsPath(), "{ not json");
+    writeFileSync(testStatePath("settings.json"), "{ not json");
     await h.load(registerExt);
     await runExt(h, "");
     expect(h.notifications.at(-1)?.level).toBe("error");
-    expect(readFileSync(settingsPath(), "utf8")).toBe("{ not json");
+    expect(readFileSync(testStatePath("settings.json"), "utf8")).toBe("{ not json");
   });
 });
 
 /** Give the active profile an extension gate, then read back what it holds. */
-function withGate(gate: ToggleGate): void {
-  writeProfile({ name: "personal", extensions: gate });
+function withGate(gate: TestToggleGate): void {
+  writeTestProfile({ name: "personal", extensions: gate });
 }
 
-function gateNow(): ToggleGate | undefined {
-  return readProfile("personal")?.extensions;
+function gateNow(): TestToggleGate | undefined {
+  return readTestProfile("personal")?.extensions;
 }
 
 describe("sypi-ext gate bookkeeping", () => {
-  beforeEach(() => {
-    resetStateCache();
-  });
-
   it("names the gate entries a source contributes", () => {
     const h = createHarness();
     const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
@@ -933,7 +940,7 @@ describe("sypi-ext gate bookkeeping", () => {
 
   it("invents no gate for a profile that has none", () => {
     const h = createHarness();
-    writeProfile({ name: "personal" });
+    writeTestProfile({ name: "personal" });
     expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("untouched");
     expect(gateNow()).toBeUndefined();
   });
@@ -956,7 +963,7 @@ describe("sypi-ext gate bookkeeping", () => {
   it("says so in the receipt when installing wrote to the gate", async () => {
     const h = createHarness();
     writeRemoteIndex();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     withGate({ enabled: ["sypi-authnote"] });
     await h.load(registerExt);
     await runExt(h, "install extra");
@@ -967,7 +974,7 @@ describe("sypi-ext gate bookkeeping", () => {
   it("keeps the receipt quiet when no gate edit was needed", async () => {
     const h = createHarness();
     writeRemoteIndex();
-    writeFileSync(settingsPath(), JSON.stringify({}));
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     await runExt(h, "install extra");
     expect(h.notifications.at(-1)?.message).not.toContain("enabled");

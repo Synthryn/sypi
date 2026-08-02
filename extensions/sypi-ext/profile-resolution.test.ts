@@ -1,9 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/profile.ts";
-import { settingsPath } from "../../core/paths.ts";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness, testStatePath, writeTestProfile } from "../../test/harness.ts";
 import { gatedOffInstalls } from "./catalog.ts";
 
 function writeProjectProfile(cwd: string, body: unknown): void {
@@ -29,8 +27,8 @@ describe("sypi-ext trusted profile resolution", () => {
   it("uses a project extension gate only after trust", () => {
     const h = createHarness();
     const localExtension = writeLocalExtension(h.cwd);
-    writeFileSync(settingsPath(), JSON.stringify({ packages: [localExtension] }));
-    writeProfile({ name: "personal", extensions: { enabled: ["sypi-swagger"] } });
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({ packages: [localExtension] }));
+    writeTestProfile({ name: "personal", extensions: { enabled: ["sypi-swagger"] } });
     writeProjectProfile(h.cwd, { extensions: { enabled: [] } });
 
     expect(gatedOffInstalls(h.cwd).names).toEqual([]);

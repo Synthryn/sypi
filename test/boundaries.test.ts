@@ -70,6 +70,15 @@ describe("check-boundaries extension core-import ratchet", () => {
     expect(result.stderr).toContain("@synthryn/sypi-coding-agent/extension-api");
   });
 
+  it("refuses a direct core import from an extension contract test", () => {
+    const root = boundaryTree();
+    writeFileSync(join(root, "extensions/new.test.ts"), 'import "../../core/new.ts";\n');
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("extensions/new.test.ts");
+    expect(result.stderr).toContain("extension deep-imports product core");
+  });
+
   it("refuses a new root runtime file without an import", () => {
     const root = boundaryTree();
     writeFileSync(join(root, "core/new.ts"), "export {};\n");

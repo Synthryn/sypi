@@ -4,7 +4,7 @@
  * filesystem state goes to a temporary owned state root, never real user state.
  */
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -12,6 +12,67 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
+import { getAgentDir } from "@synthryn/sypi-coding-agent/extension-api";
+
+export interface TestToggleGate {
+  readonly enabled?: readonly string[];
+  readonly disabled?: readonly string[];
+}
+
+export interface TestProfile {
+  readonly name: string;
+  readonly extensions?: TestToggleGate;
+}
+
+/** Resolve a path inside the active harness's isolated product state. */
+export function testStatePath(...segments: readonly string[]): string {
+  return join(getAgentDir(), ...segments);
+}
+
+/** Persist the profile shape extension contract tests need without importing product internals. */
+export function writeTestProfile(profile: TestProfile): void {
+  const { name, ...body } = profile;
+  const directory = testStatePath("profiles");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, `${name}.json`), `${JSON.stringify(body, null, 2)}\n`);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+/** Read back a test profile's extension gate from isolated product state. */
+export function readTestProfile(name: string): TestProfile | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(testStatePath("profiles", `${name}.json`), "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed)) return undefined;
+  const extensions = parsed["extensions"];
+  if (extensions === undefined) return { name };
+  if (!isRecord(extensions)) return undefined;
+  const enabled = extensions["enabled"];
+  const disabled = extensions["disabled"];
+  if (
+    (enabled !== undefined && !isStringList(enabled)) ||
+    (disabled !== undefined && !isStringList(disabled))
+  ) {
+    return undefined;
+  }
+  return {
+    name,
+    extensions: {
+      ...(enabled === undefined ? {} : { enabled }),
+      ...(disabled === undefined ? {} : { disabled }),
+    },
+  };
+}
 import {
   authorizeToolCall,
   type AuthorityRequest,
