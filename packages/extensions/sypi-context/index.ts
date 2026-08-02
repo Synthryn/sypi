@@ -18,6 +18,7 @@ import {
   bindTheme,
   clampLines,
   genericToolCard,
+  readSessionLedgerHistory,
   getSelectListTheme,
   sessionCost,
   sessionTotals,
@@ -549,8 +550,90 @@ export interface RoutingRow {
 
 export interface RoutingLedger {
   rows: RoutingRow[];
-  /** Retry events are runtime-only and never stored in session entries. */
-  retryAttribution: "unavailable";
+  retries: RetryCounts;
+}
+
+export interface RetryCounts {
+  scheduled: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+}
+
+export interface HistoryRow {
+  day: string;
+  requests: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  retries: RetryCounts;
+}
+
+export interface HistoryLedger {
+  rows: HistoryRow[];
+}
+
+function retryCounts(): RetryCounts {
+  return { scheduled: 0, succeeded: 0, failed: 0, cancelled: 0 };
+}
+
+function timestampDay(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
+  return value.slice(0, 10);
+}
+
+/** Bounded daily timeline from T-008's content-free session ledger. */
+export function tokenHistory(entries: readonly unknown[]): HistoryLedger {
+  const byDay = new Map<string, HistoryRow>();
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    const day = timestampDay(record["timestamp"]);
+    if (day === undefined) continue;
+    const row = byDay.get(day) ?? {
+      day,
+      requests: 0,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      retries: retryCounts(),
+    };
+    if (record["type"] === "token_usage") {
+      const input = record["input"];
+      const output = record["output"];
+      const cacheRead = record["cacheRead"];
+      const cacheWrite = record["cacheWrite"];
+      if (
+        typeof input !== "number" ||
+        typeof output !== "number" ||
+        typeof cacheRead !== "number" ||
+        typeof cacheWrite !== "number"
+      )
+        continue;
+      row.requests += 1;
+      row.input += input;
+      row.output += output;
+      row.cacheRead += cacheRead;
+      row.cacheWrite += cacheWrite;
+      byDay.set(day, row);
+      continue;
+    }
+    if (record["type"] === "retry") {
+      const outcome = record["outcome"];
+      if (
+        outcome === "scheduled" ||
+        outcome === "succeeded" ||
+        outcome === "failed" ||
+        outcome === "cancelled"
+      ) {
+        row.retries[outcome] += 1;
+        byDay.set(day, row);
+      }
+    }
+  }
+  return { rows: [...byDay.values()].toSorted((a, b) => a.day.localeCompare(b.day)) };
 }
 
 /**
@@ -591,6 +674,13 @@ export function tokenRouting(entries: readonly unknown[]): RoutingLedger {
     if (typeof usage["cacheWrite"] === "number") row.cacheWrite += usage["cacheWrite"];
     byRoute.set(key, row);
   }
+  const retries = retryCounts();
+  for (const history of tokenHistory(entries).rows) {
+    retries.scheduled += history.retries.scheduled;
+    retries.succeeded += history.retries.succeeded;
+    retries.failed += history.retries.failed;
+    retries.cancelled += history.retries.cancelled;
+  }
   return {
     rows: [...byRoute.values()].toSorted(
       (a, b) =>
@@ -598,7 +688,7 @@ export function tokenRouting(entries: readonly unknown[]): RoutingLedger {
         a.provider.localeCompare(b.provider) ||
         a.model.localeCompare(b.model),
     ),
-    retryAttribution: "unavailable",
+    retries,
   };
 }
 
@@ -690,6 +780,8 @@ export interface ContextReport {
   metered: MeteredLedger;
   /** Provider/model usage routing, without session content or retry guesses. */
   routing: RoutingLedger;
+  /** Bounded daily cross-session token/retry trend. */
+  history: HistoryLedger;
 }
 
 export interface ContextDeps {
@@ -710,6 +802,8 @@ export interface ContextDeps {
   costOf: (modelId: string, tokens: TokenCounts) => number | undefined;
   /** rtk's lifetime savings (`rtk gain -f json`), or undefined when unavailable. */
   readRtkGain: () => { tokensSaved: number; events: number } | undefined;
+  /** Content-free ledger entries from recently saved sibling sessions. */
+  getHistoryEntries?: () => Promise<readonly unknown[]>;
 }
 
 function toolDefChars(tool: ToolInfo): number {
@@ -735,7 +829,16 @@ export function buildReport(deps: ContextDeps): ContextReport {
     savings: buildSavings({ entries, rtk: deps.readRtkGain() }),
     metered: meteredSpend(entries, deps.isOAuth),
     routing: tokenRouting(entries),
+    history: tokenHistory(entries),
   };
+}
+
+/** Add bounded sibling-session ledger records to the live-session report. */
+export async function buildReportWithHistory(deps: ContextDeps): Promise<ContextReport> {
+  const report = buildReport(deps);
+  if (deps.getHistoryEntries === undefined) return report;
+  const historyEntries = await deps.getHistoryEntries();
+  return { ...report, history: tokenHistory([...historyEntries, ...deps.getEntries()]) };
 }
 
 export function sessionLine(report: ContextReport): string {
@@ -838,7 +941,23 @@ export function renderRoutingLines(ledger: RoutingLedger): string[] {
       );
     }
   }
-  lines.push("  retries: unavailable — retry events are not persisted in session entries");
+  lines.push(
+    `  retries: ${ledger.retries.scheduled} scheduled · ${ledger.retries.succeeded} succeeded · ${ledger.retries.failed} failed · ${ledger.retries.cancelled} cancelled`,
+  );
+  return lines;
+}
+
+export function renderHistoryLines(ledger: HistoryLedger): string[] {
+  const lines: string[] = ["token history (recent saved sessions, daily)"];
+  if (ledger.rows.length === 0) {
+    lines.push("  (no persisted ledger entries yet)");
+    return lines;
+  }
+  for (const row of ledger.rows.slice(-MAX_ROWS)) {
+    lines.push(
+      `  ${row.day}  ${String(row.requests).padStart(3)} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache read ${fmtTokens(row.cacheRead)} write ${fmtTokens(row.cacheWrite)}  retry ${row.retries.succeeded}/${row.retries.failed}/${row.retries.cancelled}`,
+    );
+  }
   return lines;
 }
 
@@ -858,12 +977,21 @@ export function renderReportText(report: ContextReport): string {
     ...renderMeteredLines(report.metered),
     "",
     ...renderRoutingLines(report.routing),
+    "",
+    ...renderHistoryLines(report.history),
   ].join("\n");
 }
 
 // ── Convention-A board ───────────────────────────────────────────────────────
 
-export type ContextView = "composition" | "spend" | "audit" | "savings" | "metered" | "routing";
+export type ContextView =
+  | "composition"
+  | "spend"
+  | "audit"
+  | "savings"
+  | "metered"
+  | "routing"
+  | "history";
 
 /** Order the board's `v` key cycles through. */
 const VIEW_CYCLE: readonly ContextView[] = [
@@ -873,6 +1001,7 @@ const VIEW_CYCLE: readonly ContextView[] = [
   "savings",
   "metered",
   "routing",
+  "history",
 ];
 
 const BOARD_MAX_VISIBLE = 12;
@@ -923,6 +1052,16 @@ function routingRows(ledger: RoutingLedger): SelectItem[] {
   }));
 }
 
+function historyRows(ledger: HistoryLedger): SelectItem[] {
+  if (ledger.rows.length === 0)
+    return [{ value: "none", label: "(no persisted ledger entries yet)" }];
+  return ledger.rows.slice(-MAX_ROWS).map((row) => ({
+    value: `history:${row.day}`,
+    label: row.day,
+    description: `${row.requests} request(s)  ↑${fmtTokens(row.input)} ↓${fmtTokens(row.output)} cache ${fmtTokens(row.cacheRead)} read / ${fmtTokens(row.cacheWrite)} write · retry ${row.retries.succeeded}/${row.retries.failed}/${row.retries.cancelled}`,
+  }));
+}
+
 function spendRows(turns: readonly TurnSpend[], subagents: readonly SubagentSpend[]): SelectItem[] {
   const rows: SelectItem[] = [];
   turns.slice(0, MAX_ROWS).forEach((t) => {
@@ -960,9 +1099,10 @@ function boardHeader(view: ContextView, report: ContextReport): string[] {
   }
   if (view === "routing") {
     return [
-      `token routing — ${report.routing.rows.length} provider/model route(s) · retry attribution unavailable`,
+      `token routing — ${report.routing.rows.length} provider/model route(s) · ${report.routing.retries.succeeded} retry recovery`,
     ];
   }
+  if (view === "history") return [`token history — ${report.history.rows.length} recorded day(s)`];
   return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
 }
 
@@ -972,6 +1112,7 @@ function viewRows(view: Exclude<ContextView, "composition">, report: ContextRepo
   if (view === "audit") return auditRows(report.audit);
   if (view === "savings") return savingsRows(report.savings);
   if (view === "routing") return routingRows(report.routing);
+  if (view === "history") return historyRows(report.history);
   return meteredRows(report.metered);
 }
 
@@ -1045,13 +1186,14 @@ const parameters = Type.Object({
       Type.Literal("savings"),
       Type.Literal("metered"),
       Type.Literal("routing"),
+      Type.Literal("history"),
     ],
     {
       description:
         "composition = context-window breakdown · spend = per-turn/per-subagent cost · " +
         "audit = per-MCP-server standing token cost · savings = per-plugin savings leaderboard · " +
         "metered = per-provider spend on paid (non-subscription) turns · " +
-        "routing = provider/model usage components without content or retry guesses",
+        "routing = provider/model usage plus retry outcomes · history = bounded daily saved-session trend",
     },
   ),
 });
@@ -1080,6 +1222,7 @@ function expandedText(details: ToolDetails): string {
   if (details.op === "audit") return renderAuditLines(r.audit).join("\n");
   if (details.op === "savings") return renderSavingsLines(r.savings).join("\n");
   if (details.op === "routing") return renderRoutingLines(r.routing).join("\n");
+  if (details.op === "history") return renderHistoryLines(r.history).join("\n");
   return renderMeteredLines(r.metered).join("\n");
 }
 
@@ -1153,6 +1296,16 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
     isOAuth,
     costOf,
     readRtkGain,
+    getHistoryEntries: () => {
+      const manager = ctx.sessionManager as Partial<{
+        getSessionDir: () => string;
+        getSessionFile: () => string | undefined;
+      }>;
+      if (typeof manager.getSessionDir !== "function") return Promise.resolve([]);
+      return readSessionLedgerHistory(manager.getSessionDir(), {
+        excludeSessionFile: manager.getSessionFile?.(),
+      });
+    },
   };
 }
 
@@ -1188,6 +1341,7 @@ function parseView(arg: string): ContextView {
   if (a === "savings" || a === "saved" || a === "gain") return "savings";
   if (a === "metered" || a === "paid" || a === "$") return "metered";
   if (a === "routing" || a === "routes" || a === "provider") return "routing";
+  if (a === "history" || a === "trend" || a === "over-time") return "history";
   return "composition";
 }
 
@@ -1211,24 +1365,24 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
       "paid (non-subscription) turns. op:routing returns live-session provider/model usage components " +
       "only; retries remain unavailable because session entries do not persist retry events.",
     parameters,
-    execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       // Fail closed: Pi validates against `parameters`, but never trust raw input.
       if (!Check(parameters, params)) {
-        return Promise.resolve(
-          toolError("context_report: op must be composition|spend|audit|savings|metered|routing"),
+        return toolError(
+          "context_report: op must be composition|spend|audit|savings|metered|routing|history",
         );
       }
-      const report = buildReport(getDeps(pi, ctx));
+      const report = await buildReportWithHistory(getDeps(pi, ctx));
       const details: ToolDetails = { op: params.op, report };
       const text = expandedText(details);
-      return Promise.resolve({ content: [{ type: "text", text }], details });
+      return { content: [{ type: "text", text }], details };
     },
   });
 
   // /tokens is the human command; /context is an alias for the same handler.
   const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
     const view = parseView(args);
-    const report = buildReport(getDeps(pi, ctx));
+    const report = await buildReportWithHistory(getDeps(pi, ctx));
 
     if (ctx.mode !== "tui" || !ctx.hasUI) {
       ctx.ui.notify(renderReportText(report), "info");

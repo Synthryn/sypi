@@ -16,6 +16,7 @@ import contextExtension, {
   meteredSpend,
   register,
   subagentSpends,
+  tokenHistory,
   tokenRouting,
   turnSpends,
 } from "./index.ts";
@@ -457,7 +458,57 @@ describe("sypi-context routing (view f)", () => {
         cacheWrite: 7,
       },
     ]);
-    expect(routing.retryAttribution).toBe("unavailable");
+    expect(routing.retries).toEqual({ scheduled: 0, succeeded: 0, failed: 0, cancelled: 0 });
+  });
+});
+
+describe("sypi-context history (view g)", () => {
+  it("groups durable usage and retry entries by day without reading message content", () => {
+    const history = tokenHistory([
+      {
+        type: "message",
+        timestamp: "2026-08-01T00:00:00.000Z",
+        message: { role: "user", content: "private" },
+      },
+      {
+        type: "token_usage",
+        timestamp: "2026-08-01T00:01:00.000Z",
+        input: 10,
+        output: 2,
+        cacheRead: 3,
+        cacheWrite: 4,
+      },
+      { type: "retry", timestamp: "2026-08-01T00:02:00.000Z", outcome: "succeeded" },
+      {
+        type: "token_usage",
+        timestamp: "2026-08-02T00:01:00.000Z",
+        input: 5,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+      },
+      { type: "retry", timestamp: "2026-08-02T00:02:00.000Z", outcome: "failed" },
+    ]);
+    expect(history.rows).toEqual([
+      {
+        day: "2026-08-01",
+        requests: 1,
+        input: 10,
+        output: 2,
+        cacheRead: 3,
+        cacheWrite: 4,
+        retries: { scheduled: 0, succeeded: 1, failed: 0, cancelled: 0 },
+      },
+      {
+        day: "2026-08-02",
+        requests: 1,
+        input: 5,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        retries: { scheduled: 0, succeeded: 0, failed: 1, cancelled: 0 },
+      },
+    ]);
   });
 });
 
@@ -672,7 +723,7 @@ describe("sypi-context extension wiring", () => {
 
     const routing = await harness.callTool("context_report", { op: "routing" });
     expect((routing.details as { op: string }).op).toBe("routing");
-    expect(routing.content[0]?.text).toContain("retries: unavailable");
+    expect(routing.content[0]?.text).toContain("retries: 0 scheduled");
 
     const bad = await harness.callTool("context_report", { op: "bogus" });
     expect(bad.isError).toBe(true);
@@ -740,7 +791,7 @@ describe("sypi-context extension wiring", () => {
     expect(msg).toContain("savings leaderboard");
     expect(msg).toContain("metered spend");
     expect(msg).toContain("token routing");
-    expect(msg).toContain("retries: unavailable");
+    expect(msg).toContain("retries: 0 scheduled");
   });
 });
 

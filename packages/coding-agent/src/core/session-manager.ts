@@ -13,7 +13,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "fs";
-import { readdir, stat } from "fs/promises";
+import { readFile, readdir, stat } from "fs/promises";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
 import { StringDecoder } from "string_decoder";
@@ -144,6 +144,17 @@ export interface RetryEntry extends SessionEntryBase {
 	modelId: string;
 	attempt: number;
 	outcome: "scheduled" | "succeeded" | "failed" | "cancelled";
+}
+
+export type SessionLedgerEntry = TokenUsageEntry | RetryEntry;
+
+export interface SessionLedgerReadOptions {
+	/** Do not re-read the active session, whose entries the caller already has. */
+	excludeSessionFile?: string;
+	/** Most-recent session files to inspect. Defaults to 24. */
+	maxSessions?: number;
+	/** Maximum ledger entries returned across all files. Defaults to 512. */
+	maxEntries?: number;
 }
 
 /**
@@ -351,6 +362,71 @@ export function parseSessionEntries(content: string): FileEntry[] {
 		}
 	}
 
+	return entries;
+}
+
+function isSessionLedgerEntry(entry: unknown): entry is SessionLedgerEntry {
+	if (typeof entry !== "object" || entry === null) return false;
+	const record = entry as Record<string, unknown>;
+	if (
+		typeof record["id"] !== "string" ||
+		typeof record["parentId"] !== "string" &&
+		record["parentId"] !== null ||
+		typeof record["timestamp"] !== "string" ||
+		typeof record["provider"] !== "string" ||
+		typeof record["modelId"] !== "string"
+	) {
+		return false;
+	}
+	if (record["type"] === "token_usage") {
+		return ["input", "output", "cacheRead", "cacheWrite"].every(
+			(key) => typeof record[key] === "number" && Number.isFinite(record[key]),
+		);
+	}
+	return (
+		record["type"] === "retry" &&
+		typeof record["attempt"] === "number" &&
+		Number.isInteger(record["attempt"]) &&
+		["scheduled", "succeeded", "failed", "cancelled"].includes(String(record["outcome"]))
+	);
+}
+
+/**
+ * Read a bounded, content-free history from recently saved sibling sessions.
+ * Malformed/unreadable files and non-ledger records are ignored.
+ */
+export async function readSessionLedgerHistory(
+	sessionDir: string,
+	options: SessionLedgerReadOptions = {},
+): Promise<SessionLedgerEntry[]> {
+	const maxSessions = options.maxSessions ?? 24;
+	const maxEntries = options.maxEntries ?? 512;
+	if (!Number.isInteger(maxSessions) || maxSessions < 1 || !Number.isInteger(maxEntries) || maxEntries < 1) {
+		return [];
+	}
+	let names: string[];
+	try {
+		names = (await readdir(sessionDir)).filter((name) => name.endsWith(".jsonl")).sort();
+	} catch {
+		return [];
+	}
+	const excluded = options.excludeSessionFile === undefined ? undefined : resolve(options.excludeSessionFile);
+	const files = names
+		.map((name) => join(sessionDir, name))
+		.filter((file) => excluded === undefined || resolve(file) !== excluded)
+		.slice(-maxSessions);
+	const entries: SessionLedgerEntry[] = [];
+	for (const file of files) {
+		try {
+			for (const entry of parseSessionEntries(await readFile(file, "utf8"))) {
+				if (!isSessionLedgerEntry(entry)) continue;
+				entries.push(entry);
+				if (entries.length >= maxEntries) return entries;
+			}
+		} catch {
+			// One corrupt session must not make history unavailable.
+		}
+	}
 	return entries;
 }
 
