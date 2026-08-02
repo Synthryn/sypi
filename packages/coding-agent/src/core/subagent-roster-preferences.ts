@@ -155,8 +155,8 @@ export function parseSubagentRosterPrefs(value: unknown): SubagentRosterPrefs {
   const rawPresets = isRecord(value["presets"]) ? value["presets"] : {};
   const presets: Record<string, SubagentRosterPreset> = {};
   for (const [name, raw] of Object.entries(rawPresets)) presets[name] = parsePreset(raw, name === "work" ? workPreset() : personalPreset());
-  presets["personal"] ??= seeded.presets["personal"];
-  presets["work"] ??= seeded.presets["work"];
+	presets["personal"] ??= personalPreset();
+	presets["work"] ??= workPreset();
   const preset = typeof value["preset"] === "string" && presets[value["preset"]] !== undefined ? value["preset"] : "personal";
   return { preset, presets, confirmedModels: Array.isArray(value["confirmedModels"]) ? value["confirmedModels"].filter((entry): entry is string => typeof entry === "string") : [] };
 }
