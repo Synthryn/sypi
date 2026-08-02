@@ -65,6 +65,10 @@ type AskToolResult = {
 
 type DialogUi = Pick<ExtensionUIContext, "select" | "input">;
 
+function isCancelled(signal: AbortSignal | undefined): boolean {
+	return signal?.aborted === true;
+}
+
 export interface AskUserToolOptions {
 	runOverlay: (ctx: ExtensionContext, questions: readonly AskQuestion[], signal: AbortSignal) => Promise<AskOutcome>;
 }
@@ -145,13 +149,16 @@ function headlessOutcome(questions: readonly AskQuestion[]): AskOutcome {
 	return { cancelled: false, answers, notes: {} };
 }
 
-async function singleDialog(question: AskQuestion, ui: DialogUi): Promise<{ answer: string; note?: string } | undefined> {
+async function singleDialog(question: AskQuestion, ui: DialogUi, signal: AbortSignal | undefined): Promise<{ answer: string; note?: string } | undefined> {
 	const rows = question.options.map((option) => `${option.label} — ${option.description}`);
 	for (let round = 0; round < maxRounds; round += 1) {
+		if (isCancelled(signal)) return undefined;
 		const picked = await ui.select(`${question.header} — ${question.question}`, [...rows, otherRow]);
+		if (isCancelled(signal)) return undefined;
 		if (picked === undefined) return undefined;
 		if (picked === otherRow) {
 			const text = await ui.input(`Other — ${question.question}`);
+			if (isCancelled(signal)) return undefined;
 			if (text === undefined) return undefined;
 			const trimmed = text.trim();
 			if (trimmed !== "") return { answer: trimmed, note: trimmed };
@@ -163,13 +170,15 @@ async function singleDialog(question: AskQuestion, ui: DialogUi): Promise<{ answ
 	return undefined;
 }
 
-async function multiDialog(question: AskQuestion, ui: DialogUi): Promise<{ answer: string; note?: string } | undefined> {
+async function multiDialog(question: AskQuestion, ui: DialogUi, signal: AbortSignal | undefined): Promise<{ answer: string; note?: string } | undefined> {
 	const selected = new Set<number>();
 	let other: string | undefined;
 	for (let round = 0; round < maxRounds; round += 1) {
+		if (isCancelled(signal)) return undefined;
 		const rows = question.options.map((option, index) => `${selected.has(index) ? "[x]" : "[ ]"} ${option.label} — ${option.description}`);
 		const otherChoice = other === undefined ? `[ ] ${otherRow}` : `[x] Other: ${other}`;
 		const picked = await ui.select(`${question.header} — ${question.question} (choose several)`, [...rows, otherChoice, doneRow]);
+		if (isCancelled(signal)) return undefined;
 		if (picked === undefined) return undefined;
 		if (picked === doneRow) {
 			if (selected.size > 0 || other !== undefined) break;
@@ -177,6 +186,7 @@ async function multiDialog(question: AskQuestion, ui: DialogUi): Promise<{ answe
 		}
 		if (picked === otherChoice) {
 			const text = await ui.input(`Other — ${question.question}`);
+			if (isCancelled(signal)) return undefined;
 			if (text === undefined) return undefined;
 			other = text.trim() || undefined;
 			continue;
@@ -194,11 +204,11 @@ async function multiDialog(question: AskQuestion, ui: DialogUi): Promise<{ answe
 	return parts.length === 0 ? undefined : { answer: parts.join(", "), ...(other === undefined ? {} : { note: other }) };
 }
 
-async function dialogOutcome(questions: readonly AskQuestion[], ui: DialogUi): Promise<AskOutcome> {
+async function dialogOutcome(questions: readonly AskQuestion[], ui: DialogUi, signal: AbortSignal | undefined): Promise<AskOutcome> {
 	const answers: Record<string, string> = {};
 	const notes: Record<string, string> = {};
 	for (const question of questions) {
-		const result = await (question.multiSelect ? multiDialog(question, ui) : singleDialog(question, ui));
+		const result = await (question.multiSelect ? multiDialog(question, ui, signal) : singleDialog(question, ui, signal));
 		if (result === undefined) return { cancelled: true };
 		answers[question.question] = result.answer;
 		if (result.note !== undefined) notes[question.question] = result.note;
@@ -229,9 +239,10 @@ export function createAskUserToolDefinition(options: AskUserToolOptions): ToolDe
 			const questions = params.questions.map(normalizeAskQuestion);
 			const problem = validateAsk(questions);
 			if (problem !== undefined) return fail(problem);
-			if (signal?.aborted === true) return fail("ask_user request cancelled");
+			if (isCancelled(signal)) return fail("ask_user request cancelled");
 			const via: AskDetails["via"] = !ctx.hasUI ? "headless-default" : ctx.mode === "tui" ? "overlay" : "dialogs";
-			const outcome = via === "headless-default" ? headlessOutcome(questions) : via === "dialogs" ? await dialogOutcome(questions, ctx.ui) : await options.runOverlay(ctx, questions, signal ?? new AbortController().signal);
+			const outcome = via === "headless-default" ? headlessOutcome(questions) : via === "dialogs" ? await dialogOutcome(questions, ctx.ui, signal) : await options.runOverlay(ctx, questions, signal ?? new AbortController().signal);
+			if (isCancelled(signal)) return fail("ask_user request cancelled");
 			if (outcome.cancelled) return fail("The user dismissed the questions without answering.");
 			return { content: [{ type: "text", text: summarize(questions, outcome.answers, via) }], details: { via, answers: outcome.answers, annotations: annotations(params.annotations, outcome.notes), ...(params.metadata?.source === undefined ? {} : { source: params.metadata.source }) } };
 		},

@@ -95,6 +95,41 @@ describe("InteractiveToolRegistration", () => {
 
 		expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: "ask_user request cancelled" }] });
 	});
+
+	it("rejects a dialog answer that arrives after execution cancellation", async () => {
+		const controller = new AbortController();
+		const definition = createAskUserToolDefinition({
+			runOverlay: async () => ({ cancelled: true }),
+		});
+
+		const result = await definition.execute(
+			"call",
+			{
+				questions: [{
+					question: "Proceed?",
+					header: "Proceed",
+					options: [
+						{ label: "yes", description: "continue" },
+						{ label: "no", description: "stop" },
+					],
+				}],
+			},
+			controller.signal,
+			() => {},
+			{
+				hasUI: true,
+				mode: "rpc",
+				ui: {
+					select: async () => {
+						controller.abort();
+						return "yes — continue";
+					},
+				},
+			} as never,
+		);
+
+		expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: "ask_user request cancelled" }] });
+	});
 });
 
 describe("createSubagentToolDefinition", () => {
