@@ -321,6 +321,27 @@ describe("session selector path/delete interactions", () => {
 		expect(parentOneIndex).toBeGreaterThan(childTwoIndex);
 	});
 
+	it("renders and selects a header-only session by id", async () => {
+		const session = makeSession({ id: "source-session", firstMessage: "(no messages)", messageCount: 0 });
+		let selectedPath: string | undefined;
+		const selector = new SessionSelectorComponent(
+			async () => [session],
+			async () => [],
+			(path) => {
+				selectedPath = path;
+			},
+			() => {},
+			() => {},
+			() => {},
+			{ keybindings },
+		);
+		await flushPromises();
+
+		expect(stripAnsi(selector.render(120).join("\n"))).toContain("source-session");
+		selector.getSessionList().handleInput("\r");
+		expect(selectedPath).toBe(session.path);
+	});
+
 	it("treats the current session as active across symlink aliases", async () => {
 		const paths = createSymlinkedSessionPaths();
 		tempDirs.push(paths.baseDir);
