@@ -53,6 +53,17 @@ export class SessionImportFileNotFoundError extends Error {
 	}
 }
 
+function sessionStartEvent(
+	reason: SessionStartEvent["reason"],
+	previousSessionFile: string | undefined,
+): SessionStartEvent {
+	return {
+		type: "session_start",
+		reason,
+		...(previousSessionFile === undefined ? {} : { previousSessionFile }),
+	};
+}
+
 function extractUserMessageText(content: string | Array<{ type: string; text?: string }>): string {
 	if (typeof content === "string") {
 		return content;
@@ -72,13 +83,13 @@ function extractUserMessageText(content: string | Array<{ type: string; text?: s
  * caller. The caller is responsible for user-facing error handling.
  */
 export class AgentSessionRuntime {
-	private rebindSession?: (session: AgentSession) => Promise<void>;
-	private beforeSessionInvalidate?: () => void;
+	private rebindSession?: ((session: AgentSession) => Promise<void>) | undefined;
+	private beforeSessionInvalidate?: (() => void) | undefined;
 	private _session: AgentSession;
 	private _services: AgentSessionServices;
 	private readonly createRuntime: CreateAgentSessionRuntimeFactory;
 	private _diagnostics: AgentSessionRuntimeDiagnostic[];
-	private _modelFallbackMessage?: string;
+	private _modelFallbackMessage?: string | undefined;
 	private disposal?: Promise<void>;
 
 	constructor(
@@ -86,7 +97,7 @@ export class AgentSessionRuntime {
 		_services: AgentSessionServices,
 		createRuntime: CreateAgentSessionRuntimeFactory,
 		_diagnostics: AgentSessionRuntimeDiagnostic[] = [],
-		_modelFallbackMessage?: string,
+		_modelFallbackMessage?: string | undefined,
 	) {
 		this._session = _session;
 		this._services = _services;
@@ -143,7 +154,7 @@ export class AgentSessionRuntime {
 		const result = await runner.emit({
 			type: "session_before_switch",
 			reason,
-			targetSessionFile,
+			...(targetSessionFile === undefined ? {} : { targetSessionFile }),
 		});
 		return { cancelled: result?.cancel === true };
 	}
@@ -172,7 +183,7 @@ export class AgentSessionRuntime {
 		await emitSessionShutdownEvent(this.session.extensionRunner, {
 			type: "session_shutdown",
 			reason,
-			targetSessionFile,
+			...(targetSessionFile === undefined ? {} : { targetSessionFile }),
 		});
 		this.beforeSessionInvalidate?.();
 		this.session.dispose();
@@ -216,8 +227,10 @@ export class AgentSessionRuntime {
 				cwd: sessionManager.getCwd(),
 				agentDir: this.services.agentDir,
 				sessionManager,
-				sessionStartEvent: { type: "session_start", reason: "resume", previousSessionFile },
-				projectTrustContext: options?.projectTrustContextFactory?.(sessionManager.getCwd()),
+				sessionStartEvent: sessionStartEvent("resume", previousSessionFile),
+				...(options?.projectTrustContextFactory === undefined
+					? {}
+					: { projectTrustContext: options.projectTrustContextFactory(sessionManager.getCwd()) }),
 			}),
 		);
 		await this.finishSessionReplacement(options?.withSession);
@@ -249,7 +262,7 @@ export class AgentSessionRuntime {
 				cwd: this.cwd,
 				agentDir: this.services.agentDir,
 				sessionManager,
-				sessionStartEvent: { type: "session_start", reason: "new", previousSessionFile },
+				sessionStartEvent: sessionStartEvent("new", previousSessionFile),
 			}),
 		);
 		if (options?.setup) {
@@ -304,11 +317,11 @@ export class AgentSessionRuntime {
 						cwd: this.cwd,
 						agentDir: this.services.agentDir,
 						sessionManager,
-						sessionStartEvent: { type: "session_start", reason: "fork", previousSessionFile },
+						sessionStartEvent: sessionStartEvent("fork", previousSessionFile),
 					}),
 				);
 				await this.finishSessionReplacement(options?.withSession);
-				return { cancelled: false, selectedText };
+					return selectedText === undefined ? { cancelled: false } : { cancelled: false, selectedText };
 			}
 
 			if (!existsSync(currentSessionFile)) {
@@ -327,16 +340,21 @@ export class AgentSessionRuntime {
 					cwd: sessionManager.getCwd(),
 					agentDir: this.services.agentDir,
 					sessionManager,
-					sessionStartEvent: { type: "session_start", reason: "fork", previousSessionFile },
+					sessionStartEvent: sessionStartEvent("fork", previousSessionFile),
 				}),
 			);
 			await this.finishSessionReplacement(options?.withSession);
-			return { cancelled: false, selectedText };
+				return selectedText === undefined ? { cancelled: false } : { cancelled: false, selectedText };
 		}
 
 		const sessionManager = this.session.sessionManager;
 		if (!targetLeafId) {
-			sessionManager.newSession({ parentSession: this.session.sessionFile });
+			const parentSession = this.session.sessionFile;
+			if (parentSession === undefined) {
+				sessionManager.newSession();
+			} else {
+				sessionManager.newSession({ parentSession });
+			}
 		} else {
 			sessionManager.createBranchedSession(targetLeafId);
 		}
@@ -346,11 +364,11 @@ export class AgentSessionRuntime {
 				cwd: this.cwd,
 				agentDir: this.services.agentDir,
 				sessionManager,
-				sessionStartEvent: { type: "session_start", reason: "fork", previousSessionFile },
+			sessionStartEvent: sessionStartEvent("fork", previousSessionFile),
 			}),
 		);
 		await this.finishSessionReplacement(options?.withSession);
-		return { cancelled: false, selectedText };
+		return selectedText === undefined ? { cancelled: false } : { cancelled: false, selectedText };
 	}
 
 	/**
@@ -390,7 +408,7 @@ export class AgentSessionRuntime {
 				cwd: sessionManager.getCwd(),
 				agentDir: this.services.agentDir,
 				sessionManager,
-				sessionStartEvent: { type: "session_start", reason: "resume", previousSessionFile },
+			sessionStartEvent: sessionStartEvent("resume", previousSessionFile),
 			}),
 		);
 		await this.finishSessionReplacement();
