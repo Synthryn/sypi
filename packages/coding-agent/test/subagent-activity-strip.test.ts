@@ -10,6 +10,7 @@ import {
 	type SubagentActivitySourceRecord,
 } from "../src/index.ts";
 import { visibleWidth } from "@synthryn/sypi-tui";
+import type { RenderedRegion } from "@synthryn/sypi-tui";
 
 const fg = (_color: string, text: string): string => text;
 
@@ -124,7 +125,7 @@ describe("subagent activity strip", () => {
 
   it("opens details through one keyboard and rendered-pointer action", () => {
     const opened: string[] = [];
-    const published: Array<{ readonly handlePointer: (intent: { readonly kind: "activate" }) => void }> = [];
+    const published: RenderedRegion[] = [];
     const strip = createSubagentActivityStrip({
       snapshot: () => snapshot([record()]),
       now: () => 2_000,
@@ -132,13 +133,15 @@ describe("subagent activity strip", () => {
       onOpen: () => opened.push("details"),
     });
     const context = {
-      publish: (region: { readonly handlePointer: (intent: { readonly kind: "activate" }) => void }) => published.push(region),
+      publish: (region: RenderedRegion) => {
+        published.push(region);
+      },
       offset: () => context,
     };
 
     strip.render(20, context);
     strip.handleInput?.("\x1ba");
-    published[0]?.handlePointer({ kind: "activate" });
+		published[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
     expect(isSubagentActivityShortcut("\x1ba")).toBe(true);
     expect(opened).toEqual(["details", "details"]);
@@ -154,7 +157,9 @@ describe("subagent activity strip", () => {
       onOpen: () => opened.push("details"),
     });
     const context = {
-      publish: (region: unknown) => published.push(region),
+      publish: (region: unknown) => {
+        published.push(region);
+      },
       offset: () => context,
     };
 
