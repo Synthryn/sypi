@@ -5,7 +5,7 @@
  * This tests the fix for WSL2/WSLg where clipboard often provides image/bmp
  * instead of image/png.
  */
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 function createTinyBmp1x1Red24bpp(): Uint8Array {
 	// Minimal 1x1 24bpp BMP (BGR + row padding to 4 bytes)
@@ -59,14 +59,18 @@ vi.mock("child_process", async () => {
 });
 
 // Mock the native clipboard (not used in Wayland path, but needs to be mocked)
-vi.mock("@mariozechner/clipboard", () => ({
-	default: {
+vi.mock("../src/utils/clipboard-native.js", () => ({
+	clipboard: {
 		hasImage: vi.fn(() => false),
 		getImageBinary: vi.fn(() => Promise.resolve(null)),
 	},
 }));
 
 describe("readClipboardImage BMP conversion", () => {
+	beforeEach(() => {
+		vi.resetModules();
+	});
+
 	test("converts BMP to PNG on Wayland/WSLg", async () => {
 		const { readClipboardImage } = await import("../src/utils/clipboard-image.ts");
 
@@ -75,7 +79,6 @@ describe("readClipboardImage BMP conversion", () => {
 			env: { WAYLAND_DISPLAY: "wayland-0" },
 			platform: "linux",
 		});
-
 		expect(image).not.toBeNull();
 		expect(image!.mimeType).toBe("image/png");
 

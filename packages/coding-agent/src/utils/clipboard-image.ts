@@ -5,7 +5,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 import { clipboard } from "./clipboard-native.js";
-import { loadPhoton } from "./photon.ts";
+import { convertImageBytesToPng } from "./image-convert.ts";
 
 export type ClipboardImage = {
 	bytes: Uint8Array;
@@ -69,21 +69,7 @@ function isSupportedImageMimeType(mimeType: string): boolean {
  * Returns null if conversion is unavailable or fails.
  */
 async function convertToPng(bytes: Uint8Array): Promise<Uint8Array | null> {
-	const photon = await loadPhoton();
-	if (!photon) {
-		return null;
-	}
-
-	try {
-		const image = photon.PhotonImage.new_from_byteslice(bytes);
-		try {
-			return image.get_bytes();
-		} finally {
-			image.free();
-		}
-	} catch {
-		return null;
-	}
+	return convertImageBytesToPng(bytes);
 }
 
 function runCommand(
