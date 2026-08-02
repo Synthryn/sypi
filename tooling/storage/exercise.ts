@@ -8,7 +8,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import { SqliteSessionRepo, type SqliteSessionRepoEnv } from "@synthryn/sypi-storage-sqlite-node";
-import { storageSqliteFactory } from "../../core/sqlite.ts";
+import { storageSqliteFactory } from "../../packages/coding-agent/src/core/sqlite.ts";
 
 export interface StorageExerciseReport {
   readonly runtime: "bun" | "node";

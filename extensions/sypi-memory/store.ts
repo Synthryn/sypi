@@ -13,8 +13,9 @@
  * is the only entry a caller should use: it takes that answer and chooses the
  * backing, returning the degradation as text rather than throwing.
  */
-import { selectNative } from "../../core/natives.ts";
-import { openSqlite, sqliteVecLibrary, type SqliteDatabase } from "../../core/sqlite.ts";
+import { openSqlite, selectNative, sqliteVecLibrary } from "../../core/natives.ts";
+
+type SqliteDatabase = Awaited<ReturnType<typeof openSqlite>>["db"];
 
 /** Where a record came from, stamped once at write time. */
 export interface MemorySource {

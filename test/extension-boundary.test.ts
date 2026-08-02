@@ -541,6 +541,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/catalog.ts"))).toBe(true);
   });
 
+  it("keeps SQLite runtime ownership only in package core", () => {
+    expect(existsSync(join(ROOT, "core/sqlite.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/sqlite.ts"))).toBe(true);
+  });
+
   it("keeps profile config coercion only in package core", () => {
     expect(existsSync(join(ROOT, "core/profile-config.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-config.ts"))).toBe(true);

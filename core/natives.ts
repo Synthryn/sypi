@@ -1,7 +1,5 @@
 /**
- * sypi-core/natives — what every native dependency does when it is asked to
- * work, and what happens when it cannot.
- *
+ * sypi-core/natives — probes native dependencies by behavior and declares fallbacks.
  * Import success is not evidence: a well-known N-API SQLite binding imported
  * cleanly under Bun and then aborted the process on its first query. So every
  * entry here carries a probe that performs the dependency's actual job, and
@@ -16,8 +14,10 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
 import { setNativeSelectionStatusProvider } from "@synthryn/sypi-coding-agent";
+import * as sqliteRuntime from "../packages/coding-agent/src/core/sqlite.ts";
 import { keyringStore, CredentialStoreUnavailableError } from "./credentials.ts";
-import { openSqlite, sqliteVecLibrary } from "./sqlite.ts";
+
+export const { openSqlite, sqliteVecLibrary } = sqliteRuntime;
 /** How a dependency reaches the machine. */
 export type NativeKind = "addon" | "loadable-library" | "runtime-builtin" | "pure-js";
 

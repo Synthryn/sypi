@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { SqliteBindError, type StorageDatabase, storageSqliteFactory } from "../../../core/sqlite.ts";
+import { SqliteBindError, type StorageDatabase, storageSqliteFactory } from "../src/core/sqlite.ts";
 import { InMemoryStore, openStore } from "../../../extensions/sypi-memory/store.ts";
 import {
   exerciseSessionStorage,

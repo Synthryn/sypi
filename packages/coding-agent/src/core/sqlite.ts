@@ -16,7 +16,7 @@ import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stateDir } from "./paths.ts";
+import { extensionStateDir } from "./state-paths.ts";
 
 /** Everything a statement can be bound to. */
 export type SqliteValue = string | number | bigint | Uint8Array | null;
@@ -64,7 +64,7 @@ const LIB_STATE_DIR = "lib";
 /** Vendor tree a checkout reads, keyed by the same target names a release uses. */
 function vendorLibDir(): string {
   const here = dirname(fileURLToPath(import.meta.url));
-  return join(here, "..", "packages", "coding-agent", "vendor", "lib", `${platform()}-${arch()}`);
+  return join(here, "..", "..", "vendor", "lib", `${platform()}-${arch()}`);
 }
 
 function librarySuffix(): string {
@@ -99,7 +99,7 @@ async function extractEmbeddedLibrary(name: string): Promise<string | undefined>
   const blob = files.find((file) => file.name.startsWith(prefix));
   if (blob === undefined) return undefined;
 
-  const destination = join(stateDir(LIB_STATE_DIR), name + librarySuffix());
+  const destination = join(extensionStateDir(LIB_STATE_DIR), name + librarySuffix());
   if (existsSync(destination)) return destination;
   const temporary = `${destination}.${process.pid}.${Date.now()}.tmp`;
   try {
