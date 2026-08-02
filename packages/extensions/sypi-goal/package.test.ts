@@ -44,9 +44,9 @@ describe("sypi-goal package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-goal@0.2.0",
+      spec: "npm:@synthryn/sypi-goal@0.3.0",
       integrity:
-        "sha512-Lz5qOrkCXjPwyT584qvfzTAyC9Dy3NJGv+BQk61+FH93gZwHcDb9ZM/gEcQ8jOmHyQyjIjlnP2n4CDJJ6wcvCw==",
+        "sha512-Nm8tp0dBS/XSPb/8ZSl3qmkggp45ZeHiUGm0rRgYsuHcneJP+Salg/5lVFZa2j1C5YrUt+M9pKz996uLjhGunA==",
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
     expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");

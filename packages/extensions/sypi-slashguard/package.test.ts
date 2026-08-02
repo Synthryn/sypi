@@ -47,7 +47,7 @@ describe("sypi-slashguard package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-slashguard@0.2.0",
+      spec: "npm:@synthryn/sypi-slashguard@0.3.0",
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);

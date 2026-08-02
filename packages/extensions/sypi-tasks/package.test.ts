@@ -121,7 +121,7 @@ describe("sypi-tasks package", () => {
     );
     expect(record?.["source"]).toMatchObject({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-tasks@0.2.0",
+      spec: "npm:@synthryn/sypi-tasks@0.3.0",
     });
     expect(record?.["official"]).toBe(true);
     for (const file of files.filter((name) => name.endsWith(".ts"))) {

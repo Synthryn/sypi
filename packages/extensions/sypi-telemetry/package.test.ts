@@ -63,12 +63,14 @@ describe("sypi-telemetry package", () => {
       "index.js",
       "package.json",
       "sqlite.js",
+      "store.d.ts",
       "store.js",
+      "summary-card.d.ts",
       "summary-card.js",
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-telemetry@0.2.0",
+      spec: "npm:@synthryn/sypi-telemetry@0.3.0",
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([

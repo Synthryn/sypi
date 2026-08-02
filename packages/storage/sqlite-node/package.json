@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-storage-sqlite-node",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Node sqlite storage backend for @synthryn/sypi-agent-core sessions",
   "license": "MIT",
   "author": "Synthryn",
@@ -30,8 +30,8 @@
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {
-    "@synthryn/sypi-agent-core": "0.2.0",
-    "@synthryn/sypi-ai": "0.2.0"
+    "@synthryn/sypi-agent-core": "0.3.0",
+    "@synthryn/sypi-ai": "0.3.0"
   },
   "engines": {
     "node": ">=22.19.0"

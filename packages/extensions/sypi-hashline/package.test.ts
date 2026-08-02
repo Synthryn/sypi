@@ -46,9 +46,9 @@ describe("sypi-hashline package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-hashline@0.2.0",
+      spec: "npm:@synthryn/sypi-hashline@0.3.0",
       integrity:
-        "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA==",
+        "sha512-zLCP3LF81r3794ZAXkBknGsg+CuxydNdXfI1nDd97evf882w/c+AX4xoezENmM9e8sBiwVRDGSixXr6pawxT2w==",
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
     const source = readFileSync(join(PACKAGE_DIR, "index.js"), "utf8");
