@@ -1663,8 +1663,8 @@ export class ExtensionRunner {
 
 		if (messages.length > 0 || systemPromptModified) {
 			return {
-				messages: messages.length > 0 ? messages : undefined,
-				systemPrompt: systemPromptModified ? currentSystemPrompt : undefined,
+				...(messages.length > 0 ? { messages } : {}),
+				...(systemPromptModified ? { systemPrompt: currentSystemPrompt } : {}),
 			};
 		}
 
