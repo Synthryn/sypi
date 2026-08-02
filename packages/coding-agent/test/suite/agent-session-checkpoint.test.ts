@@ -80,6 +80,7 @@ describe("AgentSession checkpoint lifecycle", () => {
 								),
 						);
 					if (target === undefined) throw new Error("checkpoint entry missing");
+					if (ctx.rewindConversation === undefined) throw new Error("checkpoint rewind unavailable");
 					await ctx.rewindConversation(target.id);
 					return { content: [{ type: "text", text: "rewinding" }], details: {} };
 				},
