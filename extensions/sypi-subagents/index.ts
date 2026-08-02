@@ -56,48 +56,44 @@ import {
   subagentWorktreeToken,
   SubagentUsageAccountant,
   AgentManager,
+  activeSubagentRouting,
   autoQuestionChannel,
   allowedToolsFor,
   catalogLine,
+  confirmSubagentModelCost,
+  createSubagentCooldownRegistry,
+  createSubagentQuirkRegistry,
   DEFAULT_CHILD_TOOLS,
   describeQuery,
+  isSubagentModelCostConfirmed,
+  isSubagentRole,
   launchChild,
+  loadAllSubagentDefinitions,
+  loadSubagentDefinitions,
+  noteSubagentExhaustion,
+  projectSubagentAgentsDir,
+  renderSubagentRecord,
+  requiresSubagentCostConfirmation,
   renderPill,
   readSubagentAuthMap,
+  resolveSubagentDefinition,
   rewriteSubagentRosterFile,
+  seedSubagentRoster,
+  subagentDefinitionSource,
+  subagentParentNotesText,
+  subagentPersonaBlock,
+  subagentRosterDir,
+  subagentSettledNotice,
+  subagentSettledNoticesBlock,
+  subagentStatusText,
+  SUBAGENT_ASK_NO_PARENT,
+  SUBAGENT_ASK_TIMED_OUT,
+  SUBAGENT_WAIT_TIMEOUT_MS,
+  validateSubagentRoleOverrides,
+  waitForSubagentSettle,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import {
-  agentSource,
-  activeRouting,
-  ASK_NO_PARENT,
-  ASK_TIMED_OUT,
-  closeTicket,
-  collisionReport,
-  confirmModel,
-  createCooldownRegistry,
-  createQuirkRegistry,
-  isModelConfirmed,
-  isRoleId,
-  loadAgentDefsFromDirs,
-  loadAllDefs,
-  noteExhaustion,
-  parentNotesText,
-  personaBlock,
-  projectAgentsDir,
-  renderCollisionReport,
-  renderRecord,
-  requiresCostConfirmation,
-  resolveRoleOverrides,
-  resolveSpawnDef,
-  rosterDir,
-  seedRoster,
-  settledNoticesBlock,
-  settledNoticeText,
-  statusText,
-  waitForSettle,
-  WAIT_TIMEOUT_MS,
-} from "../../core/subagents/index.ts";
+import { closeTicket, collisionReport, renderCollisionReport } from "../../core/subagents/index.ts";
 import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
@@ -257,9 +253,9 @@ function effectiveModelFor(ctx: ExtensionContext, def: SubagentAgentDef): string
   if (def.model === undefined || def.model === "") return "";
   let resolved: SubagentAgentDef | string;
   try {
-    resolved = resolveSpawnDef(def, {
+    resolved = resolveSubagentDefinition(def, {
       auth: readSubagentAuthMap(),
-      routing: activeRouting(ctx.cwd),
+      routing: activeSubagentRouting(ctx.cwd, ctx.isProjectTrusted()),
       sessionProvider: ctx.model?.provider ?? "",
       quirks,
       cooldowns,
@@ -288,7 +284,7 @@ function settingsInputFor(
   const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
   const known = knownToolSet(pi);
   return {
-    source: agentSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
+    source: subagentDefinitionSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
     tools,
     unknownTools: known === undefined ? [] : tools.filter((tool) => !known.has(tool)),
     modelRef: def.model ?? "",
@@ -306,7 +302,7 @@ export function buildAgentRows(
   projectTrusted = false,
 ): SelectItem[] {
   const rows: SelectItem[] = [];
-  for (const [name, def] of loadAllDefs(cwd, projectTrusted)) {
+  for (const [name, def] of loadAllSubagentDefinitions(cwd, projectTrusted)) {
     const subtitle =
       def.model !== undefined && def.model !== ""
         ? `${def.description}  ${def.model}`
@@ -375,23 +371,24 @@ export async function applyPersonaReal(
 }
 
 // Session-scoped "authed but engine unavailable" markers.
-const quirks = createQuirkRegistry();
+const quirks = createSubagentQuirkRegistry();
 
 // Session-scoped runtime-exhaustion markers: a child failing on a
 // quota/rate-limit signal cools its provider down until the TTL resets.
-const cooldowns = createCooldownRegistry();
+const cooldowns = createSubagentCooldownRegistry();
 
 const realWiring: SubagentWiring = {
-  loadDefs: loadAllDefs,
+  loadDefs: loadAllSubagentDefinitions,
   diagnostics: (cwd, projectTrusted) => {
-    const projectAgents = projectAgentsDir(cwd, projectTrusted);
-    const dirs = projectAgents === undefined ? [rosterDir()] : [rosterDir(), projectAgents];
-    return loadAgentDefsFromDirs(dirs).diagnostics;
+    const projectAgents = projectSubagentAgentsDir(cwd, projectTrusted);
+    const dirs =
+      projectAgents === undefined ? [subagentRosterDir()] : [subagentRosterDir(), projectAgents];
+    return loadSubagentDefinitions(dirs).diagnostics;
   },
   resolveDef: (def, ctx) =>
-    resolveSpawnDef(def, {
+    resolveSubagentDefinition(def, {
       auth: readSubagentAuthMap(),
-      routing: activeRouting(ctx.cwd),
+      routing: activeSubagentRouting(ctx.cwd, ctx.isProjectTrusted()),
       sessionProvider: ctx.model?.provider ?? "",
       quirks,
       cooldowns,
@@ -409,10 +406,10 @@ const realWiring: SubagentWiring = {
           onTail,
           onControl,
           resolveActiveProfileName(cwd, projectTrusted),
-          loadAllDefs(cwd, projectTrusted),
+          loadAllSubagentDefinitions(cwd, projectTrusted),
           resolveSubagentProfile(cwd, projectTrusted),
         );
-        void handle.wait.then((outcome) => noteExhaustion(cooldowns, def, outcome));
+        void handle.wait.then((outcome) => noteSubagentExhaustion(cooldowns, def, outcome));
         const finished = hooks?.onFinish;
         if (finished !== undefined) {
           void handle.wait.then((outcome) => finished(record, outcome));
@@ -595,7 +592,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         ...(outcome.tokens === undefined ? {} : { tokens: outcome.tokens }),
         ...(record.isolated === true ? { isolated: true } : {}),
       });
-      settledNotices.push({ id: record.id, text: settledNoticeText(record, outcome) });
+      settledNotices.push({ id: record.id, text: subagentSettledNotice(record, outcome) });
     },
   };
   const managerFor = (ctx: ExtensionContext): AgentManager => {
@@ -695,15 +692,15 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }
     // Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
     // an explicit user confirmation, persisted per profile.
-    if (spawnDef.model !== undefined && requiresCostConfirmation(spawnDef.model)) {
+    if (spawnDef.model !== undefined && requiresSubagentCostConfirmation(spawnDef.model)) {
       const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
-      if (!isModelConfirmed(profile, spawnDef.model)) {
+      if (!isSubagentModelCostConfirmed(profile, spawnDef.model)) {
         const confirmed = await ctx.ui.confirm(
           "Confirm paid model",
           `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens). Spawn anyway?`,
         );
         if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
-        confirmModel(profile, spawnDef.model);
+        confirmSubagentModelCost(profile, spawnDef.model);
       }
     }
     const record = await managerFor(ctx).spawn(spawnDef, task, {
@@ -760,12 +757,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     const blocks: string[] = [];
     if (activeAgent !== DEFAULT_AGENT) {
       const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
-      if (def !== undefined && def.prompt.trim() !== "") blocks.push(personaBlock(def));
+      if (def !== undefined && def.prompt.trim() !== "") blocks.push(subagentPersonaBlock(def));
     }
     const notes = askChannel?.drain?.() ?? [];
-    if (notes.length > 0) blocks.push(parentNotesText(notes));
+    if (notes.length > 0) blocks.push(subagentParentNotesText(notes));
     if (settledNotices.length > 0) {
-      blocks.push(settledNoticesBlock(settledNotices.splice(0).map((notice) => notice.text)));
+      blocks.push(
+        subagentSettledNoticesBlock(settledNotices.splice(0).map((notice) => notice.text)),
+      );
     }
     if (blocks.length === 0) return undefined;
     return { systemPrompt: `${event.systemPrompt}\n\n${blocks.join("\n\n")}` };
@@ -796,7 +795,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       const current = liveCtx;
       if (current === undefined || generation !== sessionGeneration) return;
       const currentProfile = runtime.profile(current.cwd, current.isProjectTrusted()).name;
-      for (const notice of seedRoster()) current.ui.notify(notice, "warning");
+      for (const notice of seedSubagentRoster()) current.ui.notify(notice, "warning");
       for (const diagnostic of wiring.diagnostics?.(current.cwd, current.isProjectTrusted()) ??
         []) {
         current.ui.notify(
@@ -821,11 +820,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       // A dead role key or unavailable model warns and falls back to the
       // role's `.md` default (never crashes the roster).
-      resolveRoleOverrides(currentProfile, {
-        auth: readSubagentAuthMap(),
-        now: Date.now(),
-        onBadKey: (message) => current.ui.notify(message, "warning"),
-      });
+      validateSubagentRoleOverrides(currentProfile, (message) =>
+        current.ui.notify(message, "warning"),
+      );
     }, 0);
   });
 
@@ -877,12 +874,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // invented answer.
         const question = params.question?.trim() ?? "";
         if (question === "") return fail("op:ask requires a question");
-        if (askChannel === undefined) return ok(ASK_NO_PARENT, { op: "ask" });
+        if (askChannel === undefined) return ok(SUBAGENT_ASK_NO_PARENT, { op: "ask" });
         const result = await askChannel.ask(question, transactionSignal);
         // Any unsolicited parent notes (op:send) ride along with the answer.
         const notes = askChannel.drain?.() ?? [];
-        const answer = result.resolved ? result.answer : ASK_TIMED_OUT;
-        return ok(notes.length === 0 ? answer : `${answer}\n\n${parentNotesText(notes)}`, {
+        const answer = result.resolved ? result.answer : SUBAGENT_ASK_TIMED_OUT;
+        return ok(notes.length === 0 ? answer : `${answer}\n\n${subagentParentNotesText(notes)}`, {
           op: "ask",
         });
       }
@@ -892,8 +889,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // A finished agent's line hints at where its answer lives.
         const lines = records.map((record) =>
           record.result !== undefined && (record.status === "done" || record.status === "failed")
-            ? `${renderRecord(record)}  (op:status ${record.id} for result)`
-            : renderRecord(record),
+            ? `${renderSubagentRecord(record)}  (op:status ${record.id} for result)`
+            : renderSubagentRecord(record),
         );
         return ok(records.length === 0 ? "no active agents" : lines.join("\n"), {
           op: "list",
@@ -913,7 +910,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (record === undefined) return fail(`no agent ${params.id}`);
         // A settled status just delivered the outcome — its push notice is moot.
         if (record.status === "done" || record.status === "failed") dropSettledNotice(record.id);
-        return ok(statusText(record), { op: "status", id: record.id });
+        return ok(subagentStatusText(record), { op: "status", id: record.id });
       }
       if (params.op === "wait") {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
@@ -922,13 +919,18 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // status on expiry, never an error); junk values fall back to the default.
         const timeoutMs =
           params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-            ? Math.min(params.timeoutS * 1_000, WAIT_TIMEOUT_MS)
-            : WAIT_TIMEOUT_MS;
-        const settled = await waitForSettle(manager, params.id, timeoutMs, transactionSignal);
+            ? Math.min(params.timeoutS * 1_000, SUBAGENT_WAIT_TIMEOUT_MS)
+            : SUBAGENT_WAIT_TIMEOUT_MS;
+        const settled = await waitForSubagentSettle(
+          manager,
+          params.id,
+          timeoutMs,
+          transactionSignal,
+        );
         if (settled === undefined) return fail(`no agent ${params.id}`);
         // The model just read this settle — drop its queued push notice.
         dropSettledNotice(settled.id);
-        return ok(statusText(settled), { op: "wait", id: settled.id });
+        return ok(subagentStatusText(settled), { op: "wait", id: settled.id });
       }
       if (params.op === "cancel") {
         if (params.id === undefined || params.id === "") return fail("op:cancel requires an id");
@@ -1063,7 +1065,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       const action = await runtime.surface.board<AgentAction | undefined>(
         ctx,
         (done) => {
-          const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
+          const defs = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
           const fg: Fg = bindTheme(ctx.ui.theme).fg;
           const details = new Map<string, LineBuilder>();
           for (const row of rows) {
@@ -1090,7 +1092,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // `e` opens the HOVERED agent's editor directly, not the full
         // roster list. Every picker row is a roster role, so the guard passes.
         // The editor also toggles the role's tools (buildToolsEditor).
-        if (isRoleId(action.name)) {
+        if (isSubagentRole(action.name)) {
           const { editRole } = await import("./ui.ts");
           await editRole(
             ctx,
@@ -1125,7 +1127,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     const manager = managerFor(ctx);
     const records = manager.activity().timeline;
     // Resolve each def's settings once on open rather than on every poll tick.
-    const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
+    const defs = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
     const summaries = new Map<string, string>();
     for (const [name, def] of defs) {
       summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
