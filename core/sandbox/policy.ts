@@ -6,8 +6,8 @@
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { analyzeWriteIntent, type WriteIntent } from "@synthryn/sypi-coding-agent/extension-api";
 import { stateDir } from "../paths.ts";
-import { analyzeWriteIntent, type WriteIntent } from "./analyze.ts";
 import type { SandboxConfig } from "./config.ts";
 import { defaultWriteRoots, isSandboxWrapped, wrapWithSandbox } from "./seatbelt.ts";
 

@@ -4,7 +4,13 @@
  * policy. Everything here is decidable without a UI; rendering the decision and
  * asking the human belongs to whatever registers the hook.
  */
-export * from "./analyze.ts";
+export {
+  analyzeWriteIntent,
+  isInsideRoots,
+  tokenizeCommand,
+  type WriteIntent,
+  withSymlinkAliases,
+} from "@synthryn/sypi-coding-agent/extension-api";
 export * from "./config.ts";
 export * from "./policy.ts";
 export * from "./seatbelt.ts";

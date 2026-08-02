@@ -7,6 +7,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { profilePath } from "../../../core/profile.ts";
 import {
@@ -31,6 +32,15 @@ import {
   wrapWithSandbox,
 } from "../../../core/sandbox/index.ts";
 import { createHarness } from "../../../test/harness.ts";
+
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+
+describe("sandbox analysis ownership", () => {
+  it("uses package write-intent analysis without a root facade", () => {
+    expect(existsSync(join(repoRoot, "core/sandbox/analyze.ts"))).toBe(false);
+    expect(existsSync(join(repoRoot, "packages/coding-agent/src/core/write-intent.ts"))).toBe(true);
+  });
+});
 
 /** Write a `personal` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
 function setSandbox(sandbox: unknown): void {
