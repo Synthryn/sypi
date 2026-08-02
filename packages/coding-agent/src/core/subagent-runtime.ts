@@ -68,6 +68,25 @@ export interface SubagentAdapterHostOptions<
   readonly resolveRoster: (cwd: string, projectTrusted: boolean) => TRoster;
 }
 
+/**
+ * Stable host policy captured once at extension registration.  The package
+ * owns construction of each runtime generation; the embedding host supplies
+ * only its trust-aware reads and concrete UI capabilities.
+ */
+export interface SubagentAdapterBindingOptions<
+  TProfile extends SubagentRuntimeProfile,
+  TRoster extends SubagentAdapterRoster,
+  TBoard,
+  TForm,
+> {
+  readonly resolveProfile: (cwd: string, projectTrusted: boolean) => TProfile;
+  readonly resolveRoster: (cwd: string, projectTrusted: boolean) => TRoster;
+  readonly projectPath: (domain: string, cwd: string) => string;
+  readonly board: TBoard;
+  readonly form: TForm;
+  readonly abort?: AbortRootOptions;
+}
+
 /** One named session generation. A generation owns every registered child. */
 export interface SubagentRuntimeSession {
   readonly generation: number;
@@ -158,6 +177,33 @@ export class SubagentAdapterHost<
   }
 }
 
+/** A typed, package-owned factory for one extension adapter's runtime hosts. */
+export class SubagentAdapterBinding<
+  TProfile extends SubagentRuntimeProfile,
+  TRoster extends SubagentAdapterRoster,
+  TBoard,
+  TForm,
+> {
+  private readonly options: SubagentAdapterBindingOptions<TProfile, TRoster, TBoard, TForm>;
+
+  constructor(options: SubagentAdapterBindingOptions<TProfile, TRoster, TBoard, TForm>) {
+    this.options = options;
+  }
+
+  create<TToolCard, TRender>(
+    toolCard: TToolCard,
+    render: TRender,
+  ): SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> {
+    return createSubagentAdapterHost({
+      resolveProfile: this.options.resolveProfile,
+      resolveRoster: this.options.resolveRoster,
+      projectPath: this.options.projectPath,
+      surface: { board: this.options.board, form: this.options.form, toolCard, render },
+      abort: this.options.abort,
+    });
+  }
+}
+
 /** Historical name for hosts that have no roster read seam. */
 export type SubagentRuntime<TProfile extends SubagentRuntimeProfile, TBoard, TForm, TToolCard, TRender> =
   SubagentAdapterHost<TProfile, SubagentAdapterRoster, TBoard, TForm, TToolCard, TRender>;
@@ -174,6 +220,18 @@ export function createSubagentAdapterHost<
   options: SubagentAdapterHostOptions<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>,
 ): SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> {
   return new SubagentAdapterHost(options);
+}
+
+/** Capture one adapter's typed host policy at registration time. */
+export function createSubagentAdapterBinding<
+  TProfile extends SubagentRuntimeProfile,
+  TRoster extends SubagentAdapterRoster,
+  TBoard,
+  TForm,
+>(
+  options: SubagentAdapterBindingOptions<TProfile, TRoster, TBoard, TForm>,
+): SubagentAdapterBinding<TProfile, TRoster, TBoard, TForm> {
+  return new SubagentAdapterBinding(options);
 }
 
 /** Create the public subagent adapter boundary. */

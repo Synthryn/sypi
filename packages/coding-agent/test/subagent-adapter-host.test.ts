@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createSubagentAdapterHost } from "../src/core/subagent-runtime.ts";
+import {
+	createSubagentAdapterBinding,
+	createSubagentAdapterHost,
+} from "../src/core/subagent-runtime.ts";
 
 describe("SubagentAdapterHost", () => {
 	function host() {
@@ -49,5 +52,27 @@ describe("SubagentAdapterHost", () => {
 		expect(receipt?.cancelled.subagent).toBe(1);
 		expect(cancelled).toEqual(["child-a"]);
 		expect(repeat).toBeUndefined();
+	});
+
+	it("binds host policy once without loading an extension", () => {
+		const binding = createSubagentAdapterBinding({
+			resolveProfile: (cwd, trusted) => ({ name: `${trusted ? "trusted" : "global"}:${cwd}` }),
+			resolveRoster: (cwd) => new Map([[cwd, { enabled: true }]]),
+			projectPath: (domain, cwd) => `/state/${domain}/${cwd}`,
+			board: { mount: "board" },
+			form: { run: "form" },
+		});
+
+		const adapter = binding.create({ create: "card" }, { rule: "rule" });
+
+		expect(adapter.profile("repo", true)).toEqual({ name: "trusted:repo" });
+		expect(adapter.roster("repo", false)).toEqual(new Map([["repo", { enabled: true }]]));
+		expect(adapter.projectPath("subagents", "repo")).toBe("/state/subagents/repo");
+		expect(adapter.surface).toEqual({
+			board: { mount: "board" },
+			form: { run: "form" },
+			toolCard: { create: "card" },
+			render: { rule: "rule" },
+		});
 	});
 });

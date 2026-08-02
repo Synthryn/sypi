@@ -30,6 +30,9 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
+import { activeProfile, DEFAULT_PROFILE } from "../../core/profile.ts";
+import { pickValue } from "../../core/tui/board.ts";
+import { runForm } from "../../core/tui/form.ts";
 import {
   type AuthMap,
   EFFORT_LEVELS,
@@ -49,9 +52,7 @@ import {
   setRoleOverride,
   type ToolsSpec,
   updatePrefs,
-} from "./adapter-host.ts";
-import { activeProfile, DEFAULT_PROFILE, pickValue, runForm } from "./adapter-host.ts";
-
+} from "../../core/subagents/index.ts";
 /** Map plain option strings to centered-picker items (value === label). */
 function asItems(values: readonly string[]): SelectItem[] {
   return values.map((value) => ({ value, label: value }));

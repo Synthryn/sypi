@@ -17,6 +17,7 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import {
   bindTheme,
   clampLines,
+  createSubagentAdapterBinding,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   genericToolCard,
@@ -26,6 +27,14 @@ import {
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
+import { describeCatalogMiss, resolveModel } from "../../core/catalog.ts";
+import { projectDir } from "../../core/paths.ts";
+import {
+  activeProfile,
+  DEFAULT_PROFILE,
+  listProfiles,
+  resolveProfile,
+} from "../../core/profile.ts";
 import {
   type AgentDef,
   type AgentDefDiagnostic,
@@ -84,20 +93,12 @@ import {
   waitForSettle,
   WAIT_TIMEOUT_MS,
   worktreeToken,
-} from "./adapter-host.ts";
-import {
-  activeProfile,
-  boundTheme,
-  createSubagentHost,
-  DEFAULT_PROFILE,
-  describeUnresolvedSubagentModel,
-  listProfiles,
-  mountBoard,
-  projectDir,
-  resolveProfile,
-  strArg,
-  type SubagentRuntimeSession,
-} from "./adapter-host.ts";
+} from "../../core/subagents/index.ts";
+import { mountBoard, pickValue } from "../../core/tui/board.ts";
+import { runForm } from "../../core/tui/form.ts";
+import { boundTheme, span } from "../../core/tui/span.ts";
+import { strArg } from "../../core/toolcard.ts";
+import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
   createAgentPicker,
@@ -137,6 +138,13 @@ export interface SubagentControlHooks {
 
 export interface SubagentWiring {
   loadDefs: (cwd: string, projectTrusted?: boolean) => Map<string, AgentDef>;
+  /** Package-owned runtime factory with concrete policy fixed at registration. */
+  runtime?: SubagentAdapterBinding<
+    { readonly name: string },
+    ReadonlyMap<string, AgentDef>,
+    typeof mountBoard,
+    typeof runForm
+  >;
   /** Builds a manager for `cwd`; `onPill` writes the footer pill, `report` is
    *  the shared usage accountant, `hooks` are the live-UI channel seams. */
   managerFor: (
@@ -326,7 +334,10 @@ export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): Tools
  * pulls in the shipped snapshot.
  */
 async function describeUnresolvedModel(reference: string): Promise<string> {
-  return describeUnresolvedSubagentModel(reference);
+  const result = await resolveModel(reference);
+  return result.found
+    ? `model ${reference} known to ${result.source} but not registered`
+    : describeCatalogMiss(result);
 }
 
 /**
@@ -368,6 +379,13 @@ const cooldowns = createCooldownRegistry();
 
 const realWiring: SubagentWiring = {
   loadDefs: loadAllDefs,
+  runtime: createSubagentAdapterBinding({
+    resolveProfile: (cwd, projectTrusted) => ({ name: activeProfile(cwd, projectTrusted) }),
+    resolveRoster: loadAllDefs,
+    projectPath: projectDir,
+    board: mountBoard,
+    form: runForm,
+  }),
   diagnostics: (cwd, projectTrusted) => {
     const projectAgents = projectAgentsDir(cwd, projectTrusted);
     const dirs = projectAgents === undefined ? [rosterDir()] : [rosterDir(), projectAgents];
@@ -504,10 +522,16 @@ function managerKey(ctx: ExtensionContext): string {
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
-  const runtime = createSubagentHost(
-    { create: genericToolCard, renderers: toolCardRenderers },
-    { rule },
-  );
+  const runtime = (
+    wiring.runtime ??
+    createSubagentAdapterBinding({
+      resolveProfile: (cwd, projectTrusted) => ({ name: activeProfile(cwd, projectTrusted) }),
+      resolveRoster: (cwd, projectTrusted) => wiring.loadDefs(cwd, projectTrusted),
+      projectPath: projectDir,
+      board: mountBoard,
+      form: runForm,
+    })
+  ).create({ create: genericToolCard, renderers: toolCardRenderers }, { rule });
   let lifecycle: SubagentRuntimeSession | undefined;
   // the child-side ask channel — injected in tests, else auto-detected
   // from the channel env markers. Present ⇒ this process is a subagent that

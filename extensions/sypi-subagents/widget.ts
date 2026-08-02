@@ -11,15 +11,16 @@ import {
   progressList,
   span,
   spinnerFrame,
-  WIDGET_FINISHED_TTL_MS,
-  type AgentDef,
-  type AgentRecord,
-  type AgentSource,
   type KeyValueRow,
   type ProgressRowInput,
   type StyledText,
-} from "./adapter-host.ts";
-
+} from "@synthryn/sypi-coding-agent";
+import {
+  type AgentDef,
+  type AgentRecord,
+  type AgentSource,
+  WIDGET_FINISHED_TTL_MS,
+} from "../../core/subagents/index.ts";
 type AgentStatus = SubagentActivityStatus;
 
 /** `progressList` is width-parametric, but widget rows are single-line
