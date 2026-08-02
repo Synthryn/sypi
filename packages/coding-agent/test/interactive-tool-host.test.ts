@@ -18,7 +18,7 @@ describe("InteractiveToolRegistration", () => {
 		await registration.start("first");
 		let cancelled = false;
 		const pending = registration.run("ask_user", async (signal) => {
-			await new Promise<void>((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+			await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
 			cancelled = signal.aborted;
 		});
 
@@ -73,7 +73,11 @@ describe("createSubagentToolDefinition", () => {
 			() => {},
 			context,
 		);
-		expect(result.content[0]?.text).toBe("list");
+		const [content] = result.content;
+		expect(content?.type).toBe("text");
+		if (content?.type === "text") {
+			expect(content.text).toBe("list");
+		}
 		expect(receivedSignal).toBe(controller.signal);
 	});
 });
