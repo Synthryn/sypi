@@ -10,14 +10,15 @@ export interface PackageGatePolicy {
 }
 
 function packageIgnores(config: string): string[] {
-  return [...config.matchAll(EXCLUDED_PACKAGE)].map((match) => match[1]).filter(Boolean);
+  return [...config.matchAll(EXCLUDED_PACKAGE)].flatMap((match) =>
+    match[1] === undefined ? [] : [match[1]],
+  );
 }
 
 function policyRows(markdown: string, decision: string): string[] {
   return [...markdown.matchAll(POLICY_ROW)]
     .filter((match) => match[2] === decision)
-    .map((match) => match[1])
-    .filter(Boolean);
+    .flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 }
 
 function sortedUnique(values: readonly string[]): string[] {
