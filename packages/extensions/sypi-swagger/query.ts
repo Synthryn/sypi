@@ -104,13 +104,20 @@ export function search(
   const query = needle.toLowerCase();
   const hits: Record<string, unknown>[] = [];
   if (scope !== "schemas")
-    for (const item of listEndpoints(doc))
-      if (JSON.stringify(item).toLowerCase().includes(query))
+    for (const item of listEndpoints(doc)) {
+      const method = item["method"];
+      const path = item["path"];
+      if (
+        typeof method === "string" &&
+        typeof path === "string" &&
+        JSON.stringify(item).toLowerCase().includes(query)
+      )
         hits.push({
           kind: "endpoint",
-          ref: `${item["method"]} ${item["path"]}`,
+          ref: `${method} ${path}`,
           ...(typeof item["summary"] === "string" ? { summary: item["summary"] } : {}),
         });
+    }
   if (scope !== "endpoints")
     for (const name of listSchemas(doc))
       if (name.toLowerCase().includes(query)) hits.push({ kind: "schema", ref: name });

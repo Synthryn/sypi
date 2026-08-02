@@ -190,9 +190,9 @@ function targetMedian(target_: ComparisonReceiptTarget): number | undefined {
 /** Derive a ratio only from a complete correct frozen-parity comparison receipt. */
 export function summarizeComparisonReceipt(receipt: ComparisonReceipt): ComparisonSummary {
   if (receipt.schema !== 1) fail("schema must be 1");
-  if (receipt.model !== COMPARISON_MODEL) fail(`model must be ${COMPARISON_MODEL}`);
+  if (receipt.model !== COMPARISON_MODEL) fail(`model must be ${String(COMPARISON_MODEL)}`);
   if (receipt.parityRevision !== PARITY_REVISION)
-    fail(`parity revision must be ${PARITY_REVISION}`);
+    fail(`parity revision must be ${String(PARITY_REVISION)}`);
   if (!SHA256.test(receipt.rawRunsSha256)) fail("raw runs digest must be lowercase SHA-256");
   const product = receiptTarget(receipt, "sypi");
   const bare = receiptTarget(receipt, "pi");
