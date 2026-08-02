@@ -24,6 +24,10 @@
 			"types": "./dist/extension-ui.d.ts",
 			"import": "./dist/extension-ui.js"
 		},
+		"./extension-report": {
+			"types": "./dist/extension-report.d.ts",
+			"import": "./dist/extension-report.js"
+		},
 		"./session-usage": {
 			"types": "./dist/core/session-usage.d.ts",
 			"import": "./dist/core/session-usage.js"

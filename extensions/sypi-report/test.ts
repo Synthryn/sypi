@@ -12,19 +12,19 @@ import {
   type ReportBoardAction,
   type ReportDraft,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "../../test/harness.ts";
-import { formatReports, type GitInfo, registerReport, type ReportDeps } from "./index.ts";
 import {
   appendReport,
   appendStructuredReport,
   archivedReports,
   openReports,
   readReports,
-  type ReportRecord,
-  reportsPath,
   readStoredReports,
-} from "./store.ts";
+  reportsPath,
+  type ReportRecord,
+} from "@synthryn/sypi-coding-agent/extension-report";
+import { describe, expect, it } from "vitest";
+import { createHarness, type Harness } from "../../test/harness.ts";
+import { formatReports, type GitInfo, registerReport, type ReportDeps } from "./index.ts";
 
 interface FakeDeps {
   deps: ReportDeps;

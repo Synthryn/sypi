@@ -7,7 +7,10 @@ import {
   validateDraft,
   type ReportDraft,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { appendStructuredReport, readStoredReports } from "./store.ts";
+import {
+  appendStructuredReport,
+  readStoredReports,
+} from "@synthryn/sypi-coding-agent/extension-report";
 import { createHarness } from "../../test/harness.ts";
 
 const draft: ReportDraft = {

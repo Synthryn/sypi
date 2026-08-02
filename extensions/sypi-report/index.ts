@@ -30,7 +30,6 @@ import {
   type SafeContextKey,
   type SafeContextSource,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { mountBoard } from "../../core/tui/board.ts";
 import {
   appendReport,
   appendStructuredReport,
@@ -41,7 +40,8 @@ import {
   type ReportRecord,
   type StoredReportRecord,
   writeReports,
-} from "./store.ts";
+} from "@synthryn/sypi-coding-agent/extension-report";
+import { mountBoard } from "../../core/tui/board.ts";
 
 export interface GitInfo {
   repo?: string;
@@ -189,11 +189,10 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
       createdAt: Date.now(),
       text,
       cwd: ctx.cwd,
+      ...(git.repo === undefined ? {} : { repo: git.repo }),
+      ...(git.branch === undefined ? {} : { branch: git.branch }),
+      ...(ctx.model?.id === undefined ? {} : { model: ctx.model.id }),
     };
-    if (git.repo !== undefined) record.repo = git.repo;
-    if (git.branch !== undefined) record.branch = git.branch;
-    const model = ctx.model?.id;
-    if (model !== undefined) record.model = model;
     appendReport(record);
     const count = openReports(readReports()).length;
     ctx.ui.notify(`report filed (${count} open)`, "info");
