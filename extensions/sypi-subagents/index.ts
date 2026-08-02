@@ -14,6 +14,7 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   clampLines,
   bindTheme,
@@ -29,7 +30,6 @@ import {
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { describeCatalogMiss, resolveModel } from "../../core/catalog.ts";
-import { projectDir } from "../../core/paths.ts";
 import {
   activeProfile,
   DEFAULT_PROFILE,
@@ -395,7 +395,7 @@ const realWiring: SubagentWiring = {
   managerFor: (cwd, onPill, report, hooks, projectTrusted = false) =>
     new AgentManager({
       repoRoot: cwd,
-      worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
+      worktreeRoot: join(projectStateDir("subagents", cwd), "worktrees"),
       git: gitRunner,
       launch: (record, def, onTail, onControl) => {
         const handle = launchChild(
@@ -521,7 +521,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     createSubagentAdapterRegistration({
       resolveProfile: (cwd, projectTrusted) => ({ name: activeProfile(cwd, projectTrusted) }),
       resolveRoster: (cwd, projectTrusted) => wiring.loadDefs(cwd, projectTrusted),
-      projectPath: projectDir,
+      projectPath: projectStateDir,
       board: mountBoard,
       form: runForm,
       toolCard: { create: genericToolCard, renderers: toolCardRenderers },
