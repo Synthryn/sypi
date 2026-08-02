@@ -45,11 +45,24 @@ function stringList(value: unknown): string[] | undefined {
 function policyGroup(value: unknown): SurfaceGroup | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
-  const categoryLists = CATEGORIES.map(
-    (category) => [category, stringList(record[category])] as const,
-  );
-  if (categoryLists.some(([, values]) => values === undefined)) return undefined;
-  return Object.fromEntries(categoryLists) as SurfaceGroup;
+  const keyFree = stringList(record["key-free"]);
+  const modelProvider = stringList(record["model-provider"]);
+  const optionalAccount = stringList(record["optional-account"]);
+  const productOwned = stringList(record["product-owned"]);
+  if (
+    keyFree === undefined ||
+    modelProvider === undefined ||
+    optionalAccount === undefined ||
+    productOwned === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    "key-free": keyFree,
+    "model-provider": modelProvider,
+    "optional-account": optionalAccount,
+    "product-owned": productOwned,
+  };
 }
 
 function readPolicy(): L4Policy {
