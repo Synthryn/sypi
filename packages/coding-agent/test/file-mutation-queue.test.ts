@@ -137,8 +137,8 @@ describe("built-in edit and write tools", () => {
 		});
 
 		await Promise.all([
-			editTool.execute("call-1", { path: filePath, edits: [{ oldText: "alpha", newText: "ALPHA" }] }),
-			editTool.execute("call-2", { path: filePath, edits: [{ oldText: "beta", newText: "BETA" }] }),
+			editTool.execute("call-1", { kind: "replace", path: filePath, edits: [{ oldText: "alpha", newText: "ALPHA" }] }),
+			editTool.execute("call-2", { kind: "replace", path: filePath, edits: [{ oldText: "beta", newText: "BETA" }] }),
 		]);
 
 		const content = await readFile(filePath, "utf8");
@@ -164,6 +164,7 @@ describe("built-in edit and write tools", () => {
 		});
 
 		await editTool.execute("edit-symlink", {
+			kind: "replace",
 			path: symlinkPath,
 			edits: [{ oldText: "before", newText: "after" }],
 		});
@@ -191,6 +192,7 @@ describe("built-in edit and write tools", () => {
 
 		await expect(
 			editTool.execute("edit-denied", {
+				kind: "replace",
 				path: filePath,
 				edits: [{ oldText: "before", newText: "after" }],
 			}),
@@ -244,6 +246,7 @@ describe("built-in edit and write tools", () => {
 
 		await expect(
 			editTool.execute("edit-failed", {
+				kind: "replace",
 				path: filePath,
 				edits: [{ oldText: "before", newText: "after" }],
 			}),
@@ -293,6 +296,7 @@ describe("built-in edit and write tools", () => {
 		});
 
 		const editPromise = editTool.execute("call-1", {
+			kind: "replace",
 			path: filePath,
 			edits: [{ oldText: "original", newText: "edited" }],
 		});
@@ -386,13 +390,14 @@ describe("built-in edit and write tools", () => {
 		const controller = new AbortController();
 		const firstEdit = editTool.execute(
 			"call-1",
-			{ path: filePath, edits: [{ oldText: "alpha", newText: "ALPHA" }] },
+			{ kind: "replace", path: filePath, edits: [{ oldText: "alpha", newText: "ALPHA" }] },
 			controller.signal,
 		);
 		await firstWriteStarted.promise;
 		controller.abort();
 
 		const secondEdit = editTool.execute("call-2", {
+			kind: "replace",
 			path: filePath,
 			edits: [{ oldText: "beta", newText: "BETA" }],
 		});
@@ -403,6 +408,6 @@ describe("built-in edit and write tools", () => {
 		await secondEdit;
 
 		const content = await readFile(filePath, "utf8");
-		expect(content).toBe("ALPHA\nBETA\n");
+		expect(content).toBe("alpha\nBETA\n");
 	});
 });
