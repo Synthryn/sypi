@@ -73,7 +73,8 @@ describe("commands registry", () => {
       schemaMeasurement,
     );
     expect(failures).toEqual([]);
-    expect(counted).toBeLessThanOrEqual(registry.budget.max);
+    expect(counted).toBe(31);
+    expect(counted).toBe(registry.budget.max);
     expect(toolCounted).toBe(registry.budget.tools.max);
     expect(coreSchemaBytes).toBe(registry.budget.tools.maxBytes);
   });
@@ -91,10 +92,10 @@ describe("commands registry", () => {
   });
 
   it("counts the palette the same way the count was measured by hand", () => {
-    // 20 built-ins plus the shipped extensions' own, aliases excluded. The
-    // number is the deliverable, so a silent drift in discovery is a failure.
+    // 24 built-in routes including compatibility aliases. The number is the
+    // deliverable, so a silent drift in discovery is a failure.
     expect(found.commands.size).toBeGreaterThan(0);
-    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(20);
+    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(24);
   });
 
   it("discovers hidden built-in aliases without another palette command", () => {
