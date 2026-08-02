@@ -9,15 +9,31 @@ const SITE = resolve(ROOT, "site/docs");
 const CONFIG = readFileSync(resolve(ROOT, "site/zensical.toml"), "utf8");
 
 function localMarkdownLinks(markdown: string): string[] {
-  return [...markdown.matchAll(/\[[^\]]+\]\(([^)#]+\.md)(?:#[^)]+)?\)/gu)].map(
-    (match) => match[1] ?? "",
-  );
+  return [...markdown.matchAll(/\[[^\]]+\]\(([^)#]+\.md)(?:#[^)]+)?\)/gu)]
+    .map((match) => match[1] ?? "")
+    .filter((link) => !link.includes("://"));
+}
+
+function configuredPages(config: string): string[] {
+  return [...config.matchAll(/=\s+"([^"\n]+\.md)"/gu)].map((match) => match[1] ?? "");
 }
 
 describe("public documentation surface", () => {
   it("offers the authentication reference from the site navigation", () => {
     expect(CONFIG).toContain('{ "Authentication" = "reference/authentication.md" }');
     expect(existsSync(resolve(SITE, "reference/authentication.md"))).toBe(true);
+  });
+
+  it("keeps every configured page and local documentation link resolvable", () => {
+    for (const page of configuredPages(CONFIG)) {
+      expect(existsSync(resolve(SITE, page)), `navigation target ${page}`).toBe(true);
+    }
+    for (const page of configuredPages(CONFIG)) {
+      const path = resolve(SITE, page);
+      for (const link of localMarkdownLinks(readFileSync(path, "utf8"))) {
+        expect(existsSync(resolve(dirname(path), link)), `${page} link ${link}`).toBe(true);
+      }
+    }
   });
 
   it("keeps the README's public entry points local and truthful", () => {
