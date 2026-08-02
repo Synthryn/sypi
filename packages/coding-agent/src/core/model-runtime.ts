@@ -90,28 +90,25 @@ export interface ModelProviderAuthHostOptions {
  * credential-free catalog. Registration remains the single identity source.
  */
 export function providerAuthCatalogFromRuntime(runtime: Models): readonly ProviderAuthCatalogEntry[] {
-	return Object.freeze(
-		runtime
-			.getProviders()
-			.flatMap((provider) => {
-				const methods: ProviderAuthMethod[] = [
-					...(provider.auth.oauth === undefined ? [] : ["oauth" as const]),
-					...(provider.auth.apiKey === undefined ? [] : ["api-key" as const]),
-				];
-				const preferredMethod = methods[0];
-				if (preferredMethod === undefined) return [];
-				return [
-					Object.freeze({
-						provider: provider.id,
-						name: provider.name,
-						preferredMethod,
-						fallbackMethods: Object.freeze(methods.slice(1)),
-						risk: `provider credential grants model access to ${provider.name}`,
-					}),
-				];
-			})
-			.toSorted((left, right) => left.provider.localeCompare(right.provider)),
-	);
+	const entries: ProviderAuthCatalogEntry[] = runtime.getProviders().flatMap((provider) => {
+		const methods: ProviderAuthMethod[] = [
+			...(provider.auth.oauth === undefined ? [] : ["oauth" as const]),
+			...(provider.auth.apiKey === undefined ? [] : ["api-key" as const]),
+		];
+		const preferredMethod = methods[0];
+		if (preferredMethod === undefined) return [];
+		return [
+			Object.freeze({
+				provider: provider.id,
+				name: provider.name,
+				preferredMethod,
+				fallbackMethods: Object.freeze(methods.slice(1)),
+				risk: `provider credential grants model access to ${provider.name}`,
+			}),
+		];
+	});
+	entries.sort((left, right) => left.provider.localeCompare(right.provider));
+	return Object.freeze(entries);
 }
 
 function declaredAuthMethods(entry: ProviderAuthCatalogEntry): readonly ProviderAuthMethod[] {

@@ -141,6 +141,15 @@ describe("ModelRuntime auth options", () => {
 		expect(Object.isFrozen(entry)).toBe(true);
 	});
 
+	it("sorts a new auth catalog without mutating runtime provider order", async () => {
+		const runtime = await ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null });
+		const before = runtime.getProviders().map((provider) => provider.id);
+		const providers = providerAuthCatalogFromRuntime(runtime).map((entry) => entry.provider);
+
+		expect(providers).toEqual([...providers].sort((left, right) => left.localeCompare(right)));
+		expect(runtime.getProviders().map((provider) => provider.id)).toEqual(before);
+	});
+
 	it("keeps existing credentials and names declared fallbacks when authentication fails", async () => {
 		const login = vi.fn<() => Promise<void>>(async () => Promise.reject(new Error("account disabled")));
 		const logout = vi.fn<() => Promise<void>>(async () => undefined);
