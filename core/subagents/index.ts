@@ -6,7 +6,27 @@
  * widget, and registering the tool belong to whatever wires it up.
  */
 export * from "./agentdefs.ts";
-export * from "./auth.ts";
+export {
+  subagentAuthKeysFor as authKeysFor,
+  createSubagentCooldownRegistry as createCooldownRegistry,
+  createSubagentQuirkRegistry as createQuirkRegistry,
+  subagentCredentialValid as credentialValid,
+  decaySubagentEffort as decayEffort,
+  gateSubagentOfferedModels as gateOfferedModels,
+  isSubagentExhaustionSignal as isExhaustionSignal,
+  subagentProviderAuthed as providerAuthed,
+  readSubagentAuthMap as readAuthMap,
+  subagentStepAvailability as stepAvailability,
+  subagentStepKey as stepKey,
+  walkSubagentFallback as walkFallback,
+  type SubagentAuthMap as AuthMap,
+  type SubagentAuthState as AuthState,
+  type SubagentCooldownRegistry as CooldownRegistry,
+  type SubagentQuirkRegistry as QuirkRegistry,
+  type SubagentRoutingPolicy as RoutingPolicy,
+  type SubagentWalkResult as WalkResult,
+  type SubagentWalkSkip as WalkSkip,
+} from "@synthryn/sypi-coding-agent";
 export * from "./channel.ts";
 export {
   DEFAULT_CHILD_TOOLS,

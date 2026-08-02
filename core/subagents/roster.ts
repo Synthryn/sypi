@@ -31,15 +31,15 @@ import {
   validateFallbackStep,
 } from "./agentdefs.ts";
 import {
-  type AuthMap,
-  type CooldownRegistry,
-  type QuirkRegistry,
-  readAuthMap,
-  type RoutingPolicy,
-  stepAvailability,
-  stepKey,
-  walkFallback,
-} from "./auth.ts";
+  type SubagentAuthMap as AuthMap,
+  type SubagentCooldownRegistry as CooldownRegistry,
+  type SubagentQuirkRegistry as QuirkRegistry,
+  type SubagentRoutingPolicy as RoutingPolicy,
+  readSubagentAuthMap as readAuthMap,
+  subagentStepAvailability as stepAvailability,
+  subagentStepKey as stepKey,
+  walkSubagentFallback as walkFallback,
+} from "@synthryn/sypi-coding-agent";
 
 /** Alias → concrete provider model. Terra/Sol/Luna = OpenAI GPT-5.6 tiers via
  *  the ChatGPT/Codex subscription; Fable 5 = Anthropic claude-fable-5 (API-only). */
@@ -549,7 +549,7 @@ export function confirmModel(profile: string, modelRef: string): void {
   );
 }
 
-/** Vendor family of a Pi provider (openai-codex is still OpenAI). */
+/** Vendor family of a SyPi provider (openai-codex is still OpenAI). */
 export function vendorOf(provider: string): string {
   return provider === "openai-codex" ? "openai" : provider;
 }

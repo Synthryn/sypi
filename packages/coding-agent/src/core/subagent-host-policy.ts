@@ -13,7 +13,12 @@ import {
   type SubagentRoutingPolicy,
 } from "./subagent-roster-preferences.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
-import { readSubagentAuthMap, subagentProviderAuthed } from "./subagent-auth-policy.ts";
+import {
+  readSubagentAuthMap,
+  subagentProviderAuthed,
+  type SubagentCooldownRegistry,
+  type SubagentQuirkRegistry,
+} from "./subagent-auth-policy.ts";
 import type { SubagentAgentDef, SubagentAgentDefDiagnostic, SubagentEffortLevel, SubagentFallbackStep, SubagentRoleId } from "./subagent-facade.ts";
 import type { AgentRecord } from "./subagent-manager.ts";
 import { renderHandoff } from "./subagent-handoff.ts";
@@ -161,16 +166,12 @@ export function seedSubagentRoster(agentDir = getAgentDir()): string[] {
   return notices;
 }
 
-export interface SubagentQuirkRegistry { noteEngineUnavailable(key: string): void; isEngineUnavailable(key: string): boolean; }
-export interface SubagentCooldownRegistry { noteExhausted(key: string): void; isCoolingDown(key: string, now: number): boolean; }
-export function createSubagentQuirkRegistry(): SubagentQuirkRegistry {
-  const values = new Set<string>();
-  return { noteEngineUnavailable: (key) => values.add(key), isEngineUnavailable: (key) => values.has(key) };
-}
-export function createSubagentCooldownRegistry(clock: () => number = Date.now): SubagentCooldownRegistry {
-  const values = new Map<string, { readonly until: number; readonly strikes: number }>();
-  return { noteExhausted: (key) => { const strikes = (values.get(key)?.strikes ?? 0) + 1; values.set(key, { strikes, until: clock() + Math.min(300_000 * 2 ** (strikes - 1), 3_600_000) }); }, isCoolingDown: (key, now) => (values.get(key)?.until ?? 0) > now };
-}
+export {
+  createSubagentCooldownRegistry,
+  createSubagentQuirkRegistry,
+  type SubagentCooldownRegistry,
+  type SubagentQuirkRegistry,
+} from "./subagent-auth-policy.ts";
 function stepRef(step: SubagentFallbackStep): string { return step.provider === undefined ? step.model : `${step.provider}/${step.model}`; }
 function alias(step: SubagentFallbackStep): SubagentFallbackStep {
   const aliases: Readonly<Record<string, { readonly provider: string; readonly model: string }>> = { terra: { provider: "openai-codex", model: "gpt-5.6-terra" }, sol: { provider: "openai-codex", model: "gpt-5.6-sol" }, luna: { provider: "openai-codex", model: "gpt-5.6-luna" }, "fable 5": { provider: "anthropic", model: "claude-fable-5" } };

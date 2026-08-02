@@ -292,9 +292,19 @@ export {
 	type TicketScope,
 } from "./core/subagent-tasks.ts";
 export {
+	decaySubagentEffort,
 	gateSubagentOfferedModels,
+	isSubagentExhaustionSignal,
 	readSubagentAuthMap,
+	subagentAuthKeysFor,
+	subagentCredentialValid,
 	subagentProviderAuthed,
+	subagentStepAvailability,
+	subagentStepKey,
+	walkSubagentFallback,
+	type SubagentAuthState,
+	type SubagentWalkResult,
+	type SubagentWalkSkip,
 } from "./core/subagent-auth-policy.ts";
 export {
 	SUBAGENT_ROLE_IDS,

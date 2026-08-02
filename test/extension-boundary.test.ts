@@ -456,6 +456,13 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
   });
 
+  it("keeps subagent authentication policy only in package core", () => {
+    expect(existsSync(join(ROOT, "core/subagents/auth.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/subagent-auth-policy.ts"))).toBe(
+      true,
+    );
+  });
+
   it("keeps motion policy only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/motion.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/motion.ts"))).toBe(true);

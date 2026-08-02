@@ -23,7 +23,6 @@
     "core/stale.ts",
     "core/state.ts",
     "core/subagents/agentdefs.ts",
-    "core/subagents/auth.ts",
     "core/subagents/channel.ts",
     "core/subagents/index.ts",
     "core/subagents/question.ts",
