@@ -12,7 +12,6 @@ export * from "./escape.ts";
 export * from "./event.ts";
 export * from "./focus.ts";
 export * from "./frame.ts";
-export * from "./intro.ts";
 export * from "./legend.ts";
 export * from "./keyvalue.ts";
 export * from "./layout.ts";

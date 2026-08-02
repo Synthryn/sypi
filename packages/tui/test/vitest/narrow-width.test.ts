@@ -24,7 +24,7 @@ import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../../../core/tui/densit
 import { diffBody } from "../../../../core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../../../core/tui/event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";
-import { Intro } from "../../../../core/tui/intro.ts";
+import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../../core/tui/keyvalue.ts";
 import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
 import { legendLine, legendText } from "../../../../core/tui/legend.ts";
@@ -217,10 +217,7 @@ const SURFACES: readonly Surface[] = [
   [
     "intro",
     (width) =>
-      new Intro(
-        { wordmark: "sypi", tagline: "a coding agent", fg, level: "none" },
-        () => 0,
-      ).builder()(width),
+      new Intro({ level: "none", foreground: fg, now: () => 0 }).render(width),
   ],
   ["fillMeter", (width) => [fillMeter(0.5, Math.max(0, width))]],
 ];
