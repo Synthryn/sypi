@@ -35,6 +35,8 @@ import profileExtension, {
   knownExtensions,
   mcpServerOn,
   NEW_PROFILE_ROW,
+  openProfileWorkspaceCommand,
+  profileArgumentCompletions,
   profileNameProblem,
   profileSummary,
   profileValueDescription,
@@ -81,8 +83,6 @@ async function runProfile(
   args: string,
   overlays: Array<string | undefined> = [],
 ): Promise<number> {
-  const command = h.commands.get("profile");
-  if (command === undefined) throw new Error("profile command not registered");
   let reloads = 0;
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
@@ -95,18 +95,16 @@ async function runProfile(
       custom: async (): Promise<string | undefined> => overlays.shift(),
     },
   } as unknown as ExtensionContext;
-  await command.handler(args, ctx);
+  await openProfileWorkspaceCommand(args, ctx, ["settings", ...h.commands.keys()]);
   return reloads;
 }
 
-/** Read the getArgumentCompletions the extension registered (untyped on the harness). */
+/** Read the compatibility completion helper without restoring a command registration. */
 function completionsOf(
   h: Harness,
 ): ((prefix: string) => Array<{ value: string }> | null) | undefined {
-  const cmd = h.commands.get("profile");
-  return (
-    cmd as unknown as { getArgumentCompletions?: (p: string) => Array<{ value: string }> | null }
-  ).getArgumentCompletions;
+  void h;
+  return profileArgumentCompletions;
 }
 
 describe("sypi-profile", () => {
@@ -369,8 +367,6 @@ describe("extension gate", () => {
 
   it("a switch never touches the old ctx after reload tears the session down", async () => {
     const h = await setup();
-    const command = h.commands.get("profile");
-    if (command === undefined) throw new Error("profile command not registered");
 
     let stale = false;
     let reloads = 0;
@@ -392,7 +388,9 @@ describe("extension gate", () => {
       },
     }) as unknown as ExtensionContext;
 
-    await expect(Promise.resolve(command.handler("work", ctx))).resolves.toBeUndefined();
+    await expect(
+      Promise.resolve(openProfileWorkspaceCommand("work", ctx, [...h.commands.keys()])),
+    ).resolves.toBeUndefined();
     expect(reloads).toBe(1);
     expect(activeProfile()).toBe("work");
   });
@@ -969,24 +967,24 @@ describe("command hide, rename and alias", () => {
   it("disables a command and can enable it again", async () => {
     const h = await setup();
 
-    await runProfile(h, "", ["work", "commands", "profile", "disable", undefined, undefined]);
-    expect(readProfile("work")?.commands?.disabled).toEqual(["profile"]);
+    await runProfile(h, "", ["work", "commands", "settings", "disable", undefined, undefined]);
+    expect(readProfile("work")?.commands?.disabled).toEqual(["settings"]);
 
-    await runProfile(h, "", ["work", "commands", "profile", "enable", undefined, undefined]);
+    await runProfile(h, "", ["work", "commands", "settings", "enable", undefined, undefined]);
     expect(readProfile("work")?.commands).toBeUndefined();
   });
 
   it("hides a command and keeps it listed so it can be shown again", async () => {
     const h = await setup();
 
-    // work → commands → /profile → hide, then Esc out of two boards.
-    await runProfile(h, "", ["work", "commands", "profile", "hide", undefined, undefined]);
+    // work → commands → /settings → hide, then Esc out of two boards.
+    await runProfile(h, "", ["work", "commands", "settings", "hide", undefined, undefined]);
 
-    expect(readProfile("work")?.commands?.hidden).toEqual(["profile"]);
+    expect(readProfile("work")?.commands?.hidden).toEqual(["settings"]);
     // The host stops reporting a hidden command; the editor must still offer it.
-    expect(editableCommandNames(readProfile("work") ?? { name: "work" }, [])).toEqual(["profile"]);
+    expect(editableCommandNames(readProfile("work") ?? { name: "work" }, [])).toEqual(["settings"]);
 
-    await runProfile(h, "", ["work", "commands", "profile", "show", undefined, undefined]);
+    await runProfile(h, "", ["work", "commands", "settings", "show", undefined, undefined]);
     // The block empties back out rather than lingering as `{}`.
     expect(readProfile("work")?.commands).toBeUndefined();
   });
@@ -994,13 +992,20 @@ describe("command hide, rename and alias", () => {
   it("renames and aliases a command through the board", async () => {
     const h = await setup();
 
-    await runProfile(h, "", ["work", "commands", "profile", "rename", "pf", undefined, undefined]);
-    expect(readProfile("work")?.commands?.rename).toEqual({ profile: "pf" });
+    await runProfile(h, "", ["work", "commands", "settings", "rename", "st", undefined, undefined]);
+    expect(readProfile("work")?.commands?.rename).toEqual({ settings: "st" });
 
-    await runProfile(h, "", ["work", "commands", "profile", "alias", "prof", undefined, undefined]);
-    expect(readProfile("work")?.commands?.alias).toEqual({ prof: "profile" });
+    await runProfile(h, "", ["work", "commands", "settings", "alias", "set", undefined, undefined]);
+    expect(readProfile("work")?.commands?.alias).toEqual({ set: "settings" });
 
-    await runProfile(h, "", ["work", "commands", "profile", "clear-aliases", undefined, undefined]);
+    await runProfile(h, "", [
+      "work",
+      "commands",
+      "settings",
+      "clear-aliases",
+      undefined,
+      undefined,
+    ]);
     expect(readProfile("work")?.commands?.alias).toEqual({});
   });
 

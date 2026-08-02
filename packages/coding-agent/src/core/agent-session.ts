@@ -66,12 +66,13 @@ import type { PromptCacheAuditSummary } from "./prompt-cache-audit.ts";
 import { runSessionDigest } from "./digest.ts";
 import { EffortPreferences } from "./effort.ts";
 import {
-  readBashTimeoutProfile,
-  readBashOutputMinimizerEnabled,
-  readInputFillerEnabled,
-  readOutputCleanerEnabled,
-  readProfileBlock,
-  resolveProfileName,
+	readBashTimeoutProfile,
+	readBashOutputMinimizerEnabled,
+	readInputFillerEnabled,
+	readOutputCleanerEnabled,
+	readProfileBlock,
+	resolveProfileName,
+	setActiveProfile,
 } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
 import {
@@ -1673,10 +1674,15 @@ export class AgentSession {
     let messages: AgentMessage[] | undefined;
 
     try {
-      // Handle extension commands first (execute immediately, even during streaming)
-      // Extension commands manage their own LLM interaction via pi.sendMessage()
-      if (expandPromptTemplates && text.startsWith("/")) {
-        const handled = await this._tryExecuteExtensionCommand(text);
+		// Handle extension commands first (execute immediately, even during streaming)
+		// Extension commands manage their own LLM interaction via pi.sendMessage()
+		if (expandPromptTemplates && text.startsWith("/")) {
+			const coreProfileHandled = await this._tryExecuteCoreProfileCommand(text);
+			if (coreProfileHandled) {
+				preflightResult?.(true);
+				return;
+			}
+			const handled = await this._tryExecuteExtensionCommand(text);
         if (handled) {
           // Extension command executed, no prompt to send
           preflightResult?.(true);
@@ -1856,9 +1862,29 @@ export class AgentSession {
 
     preflightResult?.(true);
     await this._runAgentPrompt(messages);
-  }
+	}
 
-  /**
+	/** Own the direct profile switch before optional commands can register it. */
+	private async _tryExecuteCoreProfileCommand(text: string): Promise<boolean> {
+		const match = /^\/profile(?:\s+([\s\S]*))?$/u.exec(text);
+		if (match === null) return false;
+		const name = match[1]?.trim();
+		const context = this._extensionRunner.createContext();
+		if (name === undefined || name === "") {
+			context.ui.notify("profile: open /settings profiles in interactive mode", "info");
+			return true;
+		}
+		try {
+			setActiveProfile(this._agentDir, name);
+			context.ui.notify(`profile: ${name}`, "info");
+			await this.reload();
+		} catch (error) {
+			context.ui.notify(error instanceof Error ? error.message : String(error), "error");
+		}
+		return true;
+	}
+
+	/**
    * Try to execute an extension command. Returns true if command was found and executed.
    */
   private async _tryExecuteExtensionCommand(text: string): Promise<boolean> {

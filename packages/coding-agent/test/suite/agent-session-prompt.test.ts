@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
@@ -38,6 +38,31 @@ describe("AgentSession prompt characterization", () => {
 		expect(harness.session.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
 		expect(getMessageText(harness.session.messages[0]!)).toBe("hi");
 		expect(harness.getPendingResponseCount()).toBe(0);
+	});
+
+	it("switches a direct profile through core without an extension command", async () => {
+		const harness = await createHarness();
+		harnesses.push(harness);
+		mkdirSync(join(harness.tempDir, "profiles"), { recursive: true });
+		writeFileSync(join(harness.tempDir, "profiles", "work.json"), "{}\n", "utf8");
+
+		await harness.session.prompt("/profile work");
+
+		expect(JSON.parse(readFileSync(join(harness.tempDir, "state.json"), "utf8"))).toMatchObject({
+			activeProfile: "work",
+		});
+		expect(harness.getPendingResponseCount()).toBe(0);
+		expect(harness.session.messages).toHaveLength(0);
+	});
+
+	it("keeps bare profile as a core settings route outside interactive mode", async () => {
+		const harness = await createHarness();
+		harnesses.push(harness);
+
+		await harness.session.prompt("/profile");
+
+		expect(harness.getPendingResponseCount()).toBe(0);
+		expect(harness.session.messages).toHaveLength(0);
 	});
 
 	it("handles a tool call turn and waits for the follow-up LLM response", async () => {

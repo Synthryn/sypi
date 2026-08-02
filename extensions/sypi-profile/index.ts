@@ -55,6 +55,36 @@ export {
   stateUnreadable,
 } from "./seeds.ts";
 
+/** Compatibility workspace entry retained while its remaining editor pieces move into Settings. */
+export function profileArgumentCompletions(prefix: string): AutocompleteItem[] | null {
+  const names: AutocompleteItem[] = listProfiles()
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => ({
+      value: name,
+      label: name,
+      description: profileSummary(readProfile(name)),
+    }));
+  return names.length > 0 ? names : null;
+}
+
+/** Open the legacy workspace only through an explicit host integration. */
+export async function openProfileWorkspaceCommand(
+  args: string,
+  ctx: Parameters<typeof switchProfile>[1],
+  registered: readonly string[],
+): Promise<void> {
+  const trimmed = args.trim();
+  if (trimmed !== "") {
+    await switchProfile(trimmed, ctx);
+    return;
+  }
+  const menu = buildProfileMenu(ctx.cwd);
+  const chosen = await pickProfileBoard(ctx, menu.items, menu.activeIndex);
+  if (chosen === undefined || chosen === "") return;
+  const opened = chosen === NEW_PROFILE_ROW ? await createProfile(ctx) : chosen;
+  if (opened !== undefined) await editProfile(opened, ctx, registered);
+}
+
 export default function (pi: ExtensionAPI): void {
   let warnedUnreadableState = false;
   let reportedDiagnostics = false;
@@ -84,33 +114,5 @@ export default function (pi: ExtensionAPI): void {
         if (!isStaleContextError(error)) throw error;
       }
     }, 0);
-  });
-
-  pi.registerCommand("profile", {
-    description: "Open Settings Profiles, or switch directly with /profile <name>",
-    getArgumentCompletions: (prefix): AutocompleteItem[] | null => {
-      const names: AutocompleteItem[] = listProfiles()
-        .filter((name) => name.startsWith(prefix))
-        .map((name) => ({
-          value: name,
-          label: name,
-          description: profileSummary(readProfile(name)),
-        }));
-      return names.length > 0 ? names : null;
-    },
-    handler: async (args, ctx): Promise<void> => {
-      const trimmed = args.trim();
-      if (trimmed !== "") {
-        await switchProfile(trimmed, ctx);
-        return;
-      }
-      const registered = pi.getCommands().map((command) => command.name);
-      const menu = buildProfileMenu(ctx.cwd);
-      const chosen = await pickProfileBoard(ctx, menu.items, menu.activeIndex);
-      if (chosen === undefined || chosen === "") return;
-      // No profiles yet is not an error — the picker's one row starts the first.
-      const opened = chosen === NEW_PROFILE_ROW ? await createProfile(ctx) : chosen;
-      if (opened !== undefined) await editProfile(opened, ctx, registered);
-    },
   });
 }
