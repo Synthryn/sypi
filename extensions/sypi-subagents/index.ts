@@ -16,6 +16,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   clampLines,
+  bindTheme,
   createSubagentAdapterRegistration,
   createInteractiveToolRegistration,
   createSubagentActivitySnapshot,
@@ -96,7 +97,6 @@ import {
 } from "../../core/subagents/index.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { runForm } from "../../core/tui/form.ts";
-import { boundTheme } from "../../core/tui/span.ts";
 import { strArg } from "../../core/toolcard.ts";
 import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
@@ -551,7 +551,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     const expanded = options.expanded;
     return {
       render: (width: number): string[] =>
-        clampLines(renderCard(card, width, boundTheme(theme).fg, expanded), width),
+        clampLines(renderCard(card, width, bindTheme(theme).fg, expanded), width),
       invalidate: (): void => {},
     };
   });
@@ -675,7 +675,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             });
           },
           now: () => Date.now(),
-          fg: boundTheme(theme).fg,
+          fg: bindTheme(theme).fg,
           onOpen: () => {
             const current = liveCtx;
             if (current !== undefined) void openAgentMonitor(current);
@@ -1124,7 +1124,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         ctx,
         (done) => {
           const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
-          const fg: Fg = boundTheme(ctx.ui.theme).fg;
+          const fg: Fg = bindTheme(ctx.ui.theme).fg;
           const details = new Map<string, LineBuilder>();
           for (const row of rows) {
             const def = defs.get(row.value);
@@ -1203,7 +1203,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           merge: (id) => manager.merge(id),
           prune: (id) => manager.prune(id),
           settings: (name) => summaries.get(name),
-          fg: boundTheme(ctx.ui.theme).fg,
+          fg: bindTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),
           requestRender: (): void => tui.requestRender(),
           done,
