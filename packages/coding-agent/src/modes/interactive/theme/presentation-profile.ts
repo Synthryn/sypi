@@ -217,7 +217,9 @@ function colorDistance(first: RgbColor, second: RgbColor): number {
 }
 
 function closest(color: RgbColor, palette: readonly RgbColor[]): RgbColor {
-	let result = palette[0];
+	const first = palette[0];
+	if (first === undefined) return color;
+	let result = first;
 	let distance = colorDistance(color, result);
 	for (const candidate of palette.slice(1)) {
 		const nextDistance = colorDistance(color, candidate);
