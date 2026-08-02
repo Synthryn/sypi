@@ -110,7 +110,7 @@ function loadTemplateFromFile(filePath: string, sourceInfo: SourceInfo): PromptT
 		const name = basename(filePath).replace(/\.md$/, "");
 
 		// Get description from frontmatter or first non-empty line
-		let description = frontmatter.description || "";
+		let description = frontmatter["description"] || "";
 		if (!description) {
 			const firstLine = body.split("\n").find((line) => line.trim());
 			if (firstLine) {
