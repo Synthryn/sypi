@@ -48,23 +48,47 @@ const replaceEditSchema = Type.Object(
 	{},
 );
 
-const editSchema = Type.Object(
+const replaceEditInputSchema = Type.Object(
 	{
-		path: Type.Optional(Type.String({ description: "Path to the file to edit (relative or absolute)" })),
-		edits: Type.Optional(Type.Array(replaceEditSchema, {
+		kind: Type.Literal("replace", { description: "Replace exact text in one existing file." }),
+		path: Type.String({
+			minLength: 1,
+			description: "Path to the existing file to edit (relative or absolute)",
+		}),
+		edits: Type.Array(replaceEditSchema, {
+			minItems: 1,
 			description:
 				"One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
-		})),
-		patch: Type.Optional(Type.String({
-			description:
-				"An atomic multi-file patch envelope with Add File, Update File, or Delete File sections. Use this instead of edits only when one coordinated change spans files.",
-		})),
+		}),
 	},
-	{},
+	{ additionalProperties: false },
 );
 
+const patchEditInputSchema = Type.Object(
+	{
+		kind: Type.Literal("patch", {
+			description: "Apply one atomic patch across one or more files.",
+		}),
+		patch: Type.String({
+			minLength: 1,
+			description:
+				"An atomic patch envelope with Add File, Update File, or Delete File sections. Add File is the supported path for creating a new file.",
+		}),
+	},
+	{ additionalProperties: false },
+);
+
+const editSchema = Type.Union([replaceEditInputSchema, patchEditInputSchema], {
+	description:
+		"Choose kind replace for exact edits to one existing file or kind patch for atomic add, update, and delete operations across files.",
+});
+
 export type EditToolInput = Static<typeof editSchema>;
-type LegacyEditToolInput = EditToolInput & {
+type LegacyEditToolInput = {
+	kind?: unknown;
+	path?: unknown;
+	edits?: unknown;
+	patch?: unknown;
 	oldText?: unknown;
 	newText?: unknown;
 };
@@ -109,7 +133,7 @@ export interface EditToolOptions {
 }
 
 function editAccessError(path: string, error: unknown): Error {
-	const message = error instanceof Error && "code" in error ? `Error code: ${error.code}` : String(error);
+	const message = error instanceof Error && "code" in error ? `Error code: ${String(error.code)}` : String(error);
 	return new Error(`Could not edit file: ${path}. ${message}.`, { cause: error });
 }
 
@@ -150,29 +174,36 @@ function prepareEditArguments(input: unknown): EditToolInput {
 		return input as EditToolInput;
 	}
 
-	const args = input as Record<string, unknown>;
+	let args = input as Record<string, unknown>;
 
 	// Some models (Opus 4.6, GLM-5.1) send edits as a JSON string instead of an array
 	if (typeof args["edits"] === "string") {
 		try {
 			const parsed = JSON.parse(args["edits"]);
-			if (Array.isArray(parsed)) args["edits"] = parsed;
+			if (Array.isArray(parsed)) args = { ...args, edits: parsed };
 		} catch {}
 	}
 
 	const legacy = args as LegacyEditToolInput;
-	if (typeof legacy.oldText !== "string" || typeof legacy.newText !== "string") {
-		return args as EditToolInput;
+	if (typeof legacy.oldText === "string" && typeof legacy.newText === "string") {
+		const edits = Array.isArray(legacy.edits) ? [...legacy.edits] : [];
+		edits.push({ oldText: legacy.oldText, newText: legacy.newText });
+		const { oldText: _oldText, newText: _newText, ...rest } = legacy;
+		args = { ...rest, edits };
 	}
 
-	const edits = Array.isArray(legacy.edits) ? [...legacy.edits] : [];
-	edits.push({ oldText: legacy.oldText, newText: legacy.newText });
-	const { oldText: _oldText, newText: _newText, ...rest } = legacy;
-	return { ...rest, edits } as EditToolInput;
+	if (args["kind"] === undefined) {
+		return {
+			kind: typeof args["patch"] === "string" ? "patch" : "replace",
+			...args,
+		} as EditToolInput;
+	}
+
+	return args as EditToolInput;
 }
 
 function validateEditInput(input: EditToolInput): { path: string; edits: Edit[] } {
-	if (typeof input.path !== "string" || input.path === "") {
+	if (input.kind !== "replace" || typeof input.path !== "string" || input.path === "") {
 		throw new Error("Edit tool input is invalid. path must be a non-empty string.");
 	}
 	if (!Array.isArray(input.edits) || input.edits.length === 0) {
@@ -182,14 +213,11 @@ function validateEditInput(input: EditToolInput): { path: string; edits: Edit[] 
 }
 
 function patchInput(input: EditToolInput): string | undefined {
-	if (typeof input.patch !== "string" || input.patch === "") return undefined;
-	if (input.path !== undefined || input.edits !== undefined) {
-		throw new Error("Edit tool input is invalid. Use either patch or path with edits, not both.");
-	}
-	return input.patch;
+	return input.kind === "patch" && input.patch !== "" ? input.patch : undefined;
 }
 
 type RenderableEditArgs = {
+	kind?: "replace" | "patch";
 	path?: string;
 	file_path?: string;
 	edits?: Edit[];
@@ -448,15 +476,15 @@ export function createEditToolDefinition(
 		name: "edit",
 		label: "edit",
 		description:
-			"Edit files with exact replacements or one atomic multi-file patch. Every edits[].oldText must match a unique, non-overlapping region of the original file. Use patch only for coordinated add, update, or delete operations across files.",
+			"Edit files through a discriminated kind. Use replace for exact changes to one existing file. Use patch for atomic Add File, Update File, or Delete File sections across one or more files; Add File creates new files.",
 		promptSnippet:
 			"Make precise replacements or one atomic multi-file patch",
 		promptGuidelines: [
-			"Use edit for precise changes (edits[].oldText must match exactly)",
+			"Use kind replace for precise changes (edits[].oldText must match exactly)",
 			"When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
 			"Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
 			"Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
-			"Use patch for coordinated add, update, or delete operations across files; never combine patch with path or edits.",
+			"Use kind patch for coordinated add, update, or delete operations across files. Create a new file with an Add File section.",
 		],
 		parameters: editSchema,
 		prepareArguments: prepareEditArguments,
@@ -472,7 +500,12 @@ export function createEditToolDefinition(
 						...(signal === undefined ? {} : { signal }),
 					});
 					return {
-						content: [{ type: "text", text: `applied ${changes.length} change(s)\n${changes.map((change) => `${change.op} ${change.path}`).join("\n")}` }],
+						content: [
+							{
+								type: "text",
+								text: `applied ${changes.length} change(s)\n${changes.map((change) => `${change.op} ${change.path}`).join("\n")}`,
+							},
+						],
 						details: { changes },
 					};
 				} catch (error) {

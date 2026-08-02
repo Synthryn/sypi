@@ -94,7 +94,7 @@ describe("mutation cancellation matrix", () => {
 		expect(files.get(target)).toBe(mode.before);
 	});
 
-	it.each(modes)("keeps completed %s mode durable when abort follows its filesystem await", async (mode) => {
+	it.each(modes)("restores completed %s mode when abort follows its filesystem await", async (mode) => {
 		const cwd = await tempDir();
 		const target = join(await realpath(cwd), `${mode.name}.txt`);
 		const files = new Map<string, string>();
@@ -112,11 +112,11 @@ describe("mutation cancellation matrix", () => {
 				signal: controller.signal,
 			}),
 		).rejects.toThrow("aborted");
-		expect(mutations).toBe(1);
-		expect(files.get(target)).toBe(mode.after);
+		expect(mutations).toBe(2);
+		expect(files.get(target)).toBe(mode.before);
 	});
 
-	it("holds shared queue until an aborted completed write settles", async () => {
+	it("holds shared queue until an aborted write rolls back", async () => {
 		const cwd = await tempDir();
 		const target = join(await realpath(cwd), "shared.txt");
 		const files = new Map([[target, "before\n"]]);
@@ -161,7 +161,7 @@ describe("mutation cancellation matrix", () => {
 
 		releaseFirst.resolve();
 		await expect(first).rejects.toThrow("aborted");
-		expect(files.get(target)).toBe("first\n");
+		expect(files.get(target)).toBe("before\n");
 		await second;
 		expect(files.get(target)).toBe("second\n");
 	});

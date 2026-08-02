@@ -58,7 +58,7 @@ describe("edit patch mode", () => {
 		await writeFile(join(cwd, "deleted.txt"), "delete\n");
 		const result = await definition(cwd).execute(
 			"patch-1",
-			{ patch: PATCH },
+			{ kind: "patch", patch: PATCH },
 			undefined,
 			undefined,
 		context("openai", "gpt-5-codex"),
@@ -82,7 +82,7 @@ describe("edit patch mode", () => {
 		await writeFile(join(cwd, "existing.txt"), "before\n");
 		const result = await definition(cwd).execute(
 			"patch-2",
-			{ patch: "invalid" },
+			{ kind: "patch", patch: "invalid" },
 			undefined,
 			undefined,
 		context("anthropic", "claude"),
@@ -97,7 +97,7 @@ describe("edit patch mode", () => {
 		await writeFile(join(cwd, "existing.txt"), "before\n");
 		const result = await definition(cwd, false).execute(
 			"patch-3",
-			{ patch: PATCH },
+			{ kind: "patch", patch: PATCH },
 			undefined,
 			undefined,
 			context("openai", "gpt-5"),
@@ -114,6 +114,7 @@ describe("edit patch mode", () => {
 		const result = await definition(cwd).execute(
 			"patch-atomic-validation",
 			{
+				kind: "patch",
 				patch: `*** Begin Patch
 *** Add File: made.ts
 +export const made = true;
@@ -161,6 +162,7 @@ describe("edit patch mode", () => {
 		const result = await definition(cwd, true, fs).execute(
 			"patch-atomic-write",
 			{
+				kind: "patch",
 				patch: `*** Begin Patch
 *** Update File: first.ts
 @@
@@ -194,6 +196,7 @@ describe("edit patch mode", () => {
 		const result = await definition(cwd).execute(
 			"patch-cancelled",
 			{
+				kind: "patch",
 				patch: `*** Begin Patch
 *** Add File: made.ts
 +export const made = true;
@@ -225,7 +228,7 @@ describe("edit patch mode", () => {
 			bg: (_color: string, text: string) => text,
 			bold: (text: string) => text,
 		} as unknown as Theme;
-		const call = tool.renderCall?.({ patch: PATCH }, theme, { state: {} } as never);
+		const call = tool.renderCall?.({ kind: "patch", patch: PATCH }, theme, { state: {} } as never);
 		const result = tool.renderResult?.(
 			{
 				content: [{ type: "text", text: "done" }],

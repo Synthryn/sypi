@@ -1793,6 +1793,28 @@ describe("edit kind enablement", () => {
     expect(lines).toContain("ast disabled - no archived result measures this kind");
   });
 
+  it("requires a current green record for every shipped edit kind independently", () => {
+    const allGreen = Object.fromEntries(EDIT_KINDS.map((kind) => [kind, green()]));
+    record("all-green.json", stamped(allGreen));
+
+    const greenState = enablement(policy());
+    expect(greenState.enabled).toEqual([...EDIT_KINDS]);
+
+    record(
+      "one-red.json",
+      stamped(
+        {
+          insert: { cases: 2, success: 1, exact: 1, wrongKind: 0, failedCalls: 1 },
+        },
+        { run: "newer", date: "2026-07-31" },
+      ),
+    );
+    const redState = enablement(policy());
+    expect(statusOf(redState, "insert")).toMatchObject({ enabled: false, blocked: "not-green" });
+    expect(statusOf(redState, "anchor")).toMatchObject({ enabled: true });
+    expect(redState.enabled).not.toContain("insert");
+  });
+
   it("counts a whitespace-only pass as green and a single wrong-kind pick as not", () => {
     expect(isGreen({ cases: 3, success: 3, exact: 1, wrongKind: 0, failedCalls: 0 })).toBe(true);
     expect(isGreen({ cases: 3, success: 3, exact: 3, wrongKind: 1, failedCalls: 0 })).toBe(false);

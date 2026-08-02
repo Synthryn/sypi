@@ -106,7 +106,7 @@ describe("AgentSession edit authority", () => {
 		await expect(
 			edit.execute(
 				"edit-untrusted",
-				{ path: target, edits: [{ oldText: "before", newText: "after" }] },
+				{ kind: "replace", path: target, edits: [{ oldText: "before", newText: "after" }] },
 				undefined,
 				undefined,
 				undefined as never,
@@ -117,7 +117,7 @@ describe("AgentSession edit authority", () => {
 		harness.settingsManager.setProjectTrusted(true);
 		await edit.execute(
 			"edit-trusted",
-			{ path: target, edits: [{ oldText: "before", newText: "after" }] },
+			{ kind: "replace", path: target, edits: [{ oldText: "before", newText: "after" }] },
 			undefined,
 			undefined,
 			undefined as never,
@@ -194,7 +194,7 @@ describe("AgentSession edit authority", () => {
 		await harness.session.setModel(model(harness, "claude-test"));
 		const result = await tool.execute(
 			"patch-duplicate",
-			{ patch: "invalid" },
+			{ kind: "patch", patch: "invalid" },
 			undefined,
 			undefined,
 			undefined as never,

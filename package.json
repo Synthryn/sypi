@@ -33,6 +33,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
+    "bench:edit": "vitest run test/edit-benchmark.test.ts",
     "test:optional-packages": "vitest run --config vitest.optional-packages.config.ts",
     "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test && npm --prefix packages/storage/sqlite-node run test && npm --prefix packages/server run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
