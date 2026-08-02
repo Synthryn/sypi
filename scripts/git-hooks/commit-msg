@@ -11,7 +11,6 @@ if printf '%s\n' "$SUBJECT" | grep -Eq '(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)'; 
   echo "commit-msg: subject line references a tracker id:" >&2
   echo "  $SUBJECT" >&2
   echo "say what changed and why in your own words instead" >&2
-  echo "commit-msg: emergency bypass is 'git commit --no-verify'" >&2
   exit 1
 fi
 
@@ -28,6 +27,5 @@ if ! printf '%s\n' "$SUBJECT" | grep -Eq "$PATTERN"; then
   echo "  $SUBJECT" >&2
   echo "expected: <type>(<scope>)?: <description>, e.g. feat(hashline): add board" >&2
   echo "  types: feat fix docs style refactor perf test chore build ci revert" >&2
-  echo "commit-msg: emergency bypass is 'git commit --no-verify'" >&2
   exit 1
 fi

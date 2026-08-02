@@ -16,7 +16,6 @@ OXFMT="$ROOT/node_modules/.bin/oxfmt"
 
 fail() {
   echo "pre-commit: $1" >&2
-  echo "pre-commit: emergency bypass is 'git commit --no-verify'" >&2
   exit 1
 }
 

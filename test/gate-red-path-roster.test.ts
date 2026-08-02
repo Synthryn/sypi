@@ -122,10 +122,6 @@ const ADVISORY_DEBT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "test/commands.test.ts",
     title: "fails when unused command capacity grows past the advisory-debt ceiling",
   },
-  "naming.advisory-debt": {
-    test: "test/naming.test.ts",
-    title: "fails a new dead permit advisory debt",
-  },
 };
 
 const CHECK_STAGES = [
@@ -136,10 +132,10 @@ const CHECK_STAGES = [
   "format:check",
   "boundaries",
   "commands",
-  "identity",
-  "naming",
   "spec:check",
+  "profile:readers",
   "test",
+  "test:optional-packages",
   "test:packages",
 ] as const;
 

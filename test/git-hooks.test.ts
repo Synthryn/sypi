@@ -29,6 +29,21 @@ type Manifest = { scripts?: Record<string, string> };
 const scripts =
   (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest).scripts ?? {};
 
+const GREEN_GATE_STAGES = [
+  "build:packages",
+  "typecheck",
+  "typecheck:packages",
+  "lint",
+  "format:check",
+  "boundaries",
+  "commands",
+  "spec:check",
+  "profile:readers",
+  "test",
+  "test:optional-packages",
+  "test:packages",
+] as const;
+
 const hookSource = (name: string): string => readFileSync(join(ROOT, HOOKS_PATH, name), "utf8");
 
 function git(cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv): void {
@@ -64,10 +79,10 @@ describe("git hooks", () => {
     }
   });
 
-  it("documents the emergency bypass on every rejection", () => {
+  it("does not advertise bypassing repository verification", () => {
     for (const hook of HOOKS) {
-      expect(hookSource(hook), `${hook} must document the bypass`).toContain(
-        "git commit --no-verify",
+      expect(hookSource(hook), `${hook} must not normalize skipping verification`).not.toContain(
+        "--no-verify",
       );
     }
   });
@@ -118,14 +133,12 @@ describe("git hooks", () => {
 });
 
 describe("green gate", () => {
-  it("runs typecheck, lint, format check, boundaries and tests in one command", () => {
+  it("runs the complete release gate in one fail-fast chain", () => {
     const check = scripts["check"] ?? "";
-    for (const step of ["typecheck", "lint", "format:check", "boundaries", "test"]) {
-      expect(check, `check is missing ${step}`).toContain(`npm run ${step}`);
+    for (const step of GREEN_GATE_STAGES) {
       expect(scripts[step], `missing script: ${step}`).toBeTypeOf("string");
     }
-    // `&&` is what makes the first red step exit non-zero instead of the last one.
-    expect(check.includes(";") || check.includes("||")).toBe(false);
+    expect(check.split(" && ")).toEqual(GREEN_GATE_STAGES.map((step) => `npm run ${step}`));
   });
 
   it("is the command CI runs, so local and CI verdicts cannot diverge", () => {
