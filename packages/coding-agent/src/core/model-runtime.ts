@@ -85,6 +85,47 @@ export interface ModelProviderAuthHostOptions {
 	readonly interaction: (provider: string, method: ProviderAuthMethod) => AuthInteraction | Promise<AuthInteraction>;
 }
 
+/** The narrow interactive UI contract needed to complete a provider login. */
+export interface ProviderAuthInteractionUI {
+	select(title: string, options: string[], dialogOptions?: { signal?: AbortSignal }): Promise<string | undefined>;
+	input(title: string, placeholder?: string, dialogOptions?: { signal?: AbortSignal }): Promise<string | undefined>;
+	notify(message: string, type?: "info" | "warning" | "error"): void;
+}
+
+/** Map provider-auth prompts onto the host UI without exposing credentials to extensions. */
+export function createProviderAuthInteraction(
+	ui: ProviderAuthInteractionUI,
+	provider: string,
+	method: ProviderAuthMethod,
+): AuthInteraction {
+	const title = `${provider} ${method}`;
+	const cancelled = (): Error => new Error(`provider auth: ${provider} authentication cancelled`);
+	return {
+		prompt: async (prompt) => {
+			if (prompt.type === "select") {
+				const labels = prompt.options.map((option) => option.label);
+				const choice = await ui.select(prompt.message, labels, { signal: prompt.signal });
+				if (choice === undefined) throw cancelled();
+				const option = prompt.options.find((candidate) => candidate.label === choice);
+				if (option === undefined) throw cancelled();
+				return option.id;
+			}
+			const value = await ui.input(title, prompt.placeholder ?? prompt.message, { signal: prompt.signal });
+			if (value === undefined) throw cancelled();
+			return value;
+		},
+		notify: (event) => {
+			const message =
+				event.type === "auth_url"
+					? event.instructions ?? event.url
+					: event.type === "device_code"
+						? `${event.verificationUri} ${event.userCode}`
+						: event.message;
+			ui.notify(message, event.type === "info" ? "info" : "warning");
+		},
+	};
+}
+
 /**
  * Project registered provider authentication metadata into the public,
  * credential-free catalog. Registration remains the single identity source.
@@ -183,6 +224,17 @@ export function createModelProviderAuthHost(
 				return { op: "remove", status: { provider: request.provider, configured: false } };
 		}
 	};
+}
+
+/** Bind the runtime-derived declarative catalog to one host-owned interactive UI. */
+export function createInteractiveModelProviderAuthHost(
+	runtime: Models,
+	ui: ProviderAuthInteractionUI,
+): ProviderAuthHost {
+	return createModelProviderAuthHost(runtime, {
+		catalog: providerAuthCatalogFromRuntime(runtime),
+		interaction: (provider, method) => createProviderAuthInteraction(ui, provider, method),
+	});
 }
 
 function mergeHeaders(

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import {
 	createModelProviderAuthHost,
+	createProviderAuthInteraction,
 	ModelRuntime,
 	providerAuthCatalogFromRuntime,
 } from "../src/core/model-runtime.ts";
@@ -146,7 +147,7 @@ describe("ModelRuntime auth options", () => {
 		const before = runtime.getProviders().map((provider) => provider.id);
 		const providers = providerAuthCatalogFromRuntime(runtime).map((entry) => entry.provider);
 
-		expect(providers).toEqual([...providers].sort((left, right) => left.localeCompare(right)));
+		expect(providers).toEqual(providers.toSorted((left, right) => left.localeCompare(right)));
 		expect(runtime.getProviders().map((provider) => provider.id)).toEqual(before);
 	});
 
@@ -176,6 +177,36 @@ describe("ModelRuntime auth options", () => {
 		);
 		expect(login).toHaveBeenCalledOnce();
 		expect(logout).not.toHaveBeenCalled();
+	});
+
+	it("routes provider prompts and events through host-owned interactive UI", async () => {
+		const notices: Array<{ message: string; type: string | undefined }> = [];
+		const ui = {
+			select: async (): Promise<string | undefined> => "Workspace B",
+			input: async (): Promise<string | undefined> => "manual-code",
+			notify: (message: string, type?: "info" | "warning" | "error"): void => {
+				notices.push({ message, type });
+			},
+		};
+		const interaction = createProviderAuthInteraction(ui, "example", "oauth");
+
+		expect(
+			await interaction.prompt({
+				type: "select",
+				message: "Choose workspace",
+				options: [
+					{ id: "a", label: "Workspace A" },
+					{ id: "b", label: "Workspace B" },
+				],
+			}),
+		).toBe("b");
+		expect(await interaction.prompt({ type: "manual_code", message: "Paste code" })).toBe("manual-code");
+		interaction.notify({ type: "auth_url", url: "https://auth.example.test", instructions: "Open browser" });
+		interaction.notify({ type: "device_code", verificationUri: "https://device.example.test", userCode: "ABCD" });
+		expect(notices).toEqual([
+			{ message: "Open browser", type: "warning" },
+			{ message: "https://device.example.test ABCD", type: "warning" },
+		]);
 	});
 
 	it("scopes provider availability reads and records refresh failures", async () => {
