@@ -450,6 +450,28 @@ describe("first-run startup bootstrap", () => {
 		});
 	});
 
+	it("seeds distinct launch profiles and honors the selected one", () => {
+		bootstrapStartupSettings(projectDir, agentDir);
+		const profileDirectory = join(agentDir, "profiles");
+		const profiles = Object.fromEntries(
+			readdirSync(profileDirectory)
+				.filter((entry) => entry.endsWith(".json"))
+				.map((entry) => [entry.slice(0, -".json".length), JSON.parse(readFileSync(join(profileDirectory, entry), "utf8"))]),
+		) as Record<string, Record<string, unknown>>;
+
+		expect(Object.keys(profiles).toSorted()).toEqual(["economy", "frontier", "personal", "work"]);
+		const descriptions = Object.values(profiles).map((profile) => profile["description"]);
+		expect(new Set(descriptions).size).toBe(4);
+		for (const profile of Object.values(profiles)) expect(Object.keys(profile).length).toBeGreaterThan(4);
+		expect(profiles["frontier"]?.["effort"]).toBe("high");
+		expect(profiles["frontier"]?.["scope"]).toEqual({ maxFiles: 12, maxLines: 600 });
+		expect(profiles["economy"]?.["effort"]).toBe("low");
+		expect(profiles["economy"]?.["scope"]).toEqual({ maxFiles: 2, maxLines: 60 });
+
+		writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "economy" }), "utf8");
+		expect(bootstrapStartupSettings(projectDir, agentDir).profileName).toBe("economy");
+	});
+
 	it("does not overwrite unreadable profile selection during startup", () => {
 		mkdirSync(join(agentDir, "profiles"), { recursive: true });
 		writeFileSync(join(agentDir, "profiles", "work.json"), JSON.stringify({ settings: { theme: "light" } }), "utf8");
@@ -530,8 +552,8 @@ describe("first-time setup analytics default", () => {
 
 	it("gives exit options identical pointer and keyboard outcomes", () => {
 		for (const [option, expected] of [
-			[1, "skipped"],
-			[2, "cancelled"],
+			[1, { result: { kind: "skipped" }, cancelled: false }],
+			[2, { result: undefined, cancelled: true }],
 		] as const) {
 			let keyboard: FirstTimeSetupResult | undefined;
 			let keyboardCancelled = false;
@@ -577,8 +599,8 @@ describe("first-time setup analytics default", () => {
 
 			expect(pointer).toEqual(keyboard);
 			expect(pointerCancelled).toBe(keyboardCancelled);
-			if (expected === "skipped") expect(pointer).toEqual({ kind: "skipped" });
-			else expect(pointerCancelled).toBe(true);
+			expect(pointer).toEqual(expected.result);
+			expect(pointerCancelled).toBe(expected.cancelled);
 		}
 	});
 

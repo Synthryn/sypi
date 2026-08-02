@@ -15,6 +15,19 @@ The first-run flow selects a starting profile and permission posture. You can
 change either later. A useful pattern is one cautious profile for unfamiliar or
 work repositories and one more permissive profile for personal projects.
 
+Four launch profiles are seeded without replacing profiles you already edited:
+
+| Profile    | Starting point                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `personal` | Your own machine: loose permissions, remembered context, and useful status indicators.             |
+| `work`     | Someone else's codebase: work permissions, no memory capture, sandboxed changes, and narrow scope. |
+| `frontier` | A top-tier model: high effort, late compaction, broad scope, and fewer interruption checks.        |
+| `economy`  | A small or cheap model: low effort, early compaction, narrow scope, and stricter verification.     |
+
+`personal` is selected on a clean install. Selecting another profile changes
+the saved global choice; existing selections and profile files are never
+overwritten by later launches.
+
 ## How settings resolve
 
 The product starts with built-in defaults, applies your selected global profile,
