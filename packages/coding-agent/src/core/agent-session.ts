@@ -3988,16 +3988,20 @@ export class AgentSession {
 
       // Emit session_tree event
       await this._extensionRunner.emit({
-        type: "session_tree",
-        newLeafId: this.sessionManager.getLeafId(),
-        oldLeafId,
-        summaryEntry,
-        fromExtension: summaryText ? fromExtension : undefined,
+		type: "session_tree",
+		newLeafId: this.sessionManager.getLeafId(),
+		oldLeafId,
+		...(summaryEntry === undefined ? {} : { summaryEntry }),
+		...(summaryText ? { fromExtension } : {}),
       });
 
       // Emit to custom tools
 
-      return { editorText, cancelled: false, summaryEntry };
+		return {
+			cancelled: false,
+			...(editorText === undefined ? {} : { editorText }),
+			...(summaryEntry === undefined ? {} : { summaryEntry }),
+		};
     } finally {
       this._branchSummaryAbortController = undefined;
     }
