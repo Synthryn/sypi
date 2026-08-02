@@ -2113,11 +2113,11 @@ export class AgentSession {
     }
 
     // Use prompt() with expandPromptTemplates: false to skip command handling and template expansion
-    await this.prompt(text, {
-      expandPromptTemplates: false,
-      streamingBehavior: options?.deliverAs,
-      images,
-      source: "extension",
+		await this.prompt(text, {
+			expandPromptTemplates: false,
+			...(options?.deliverAs === undefined ? {} : { streamingBehavior: options.deliverAs }),
+			...(images === undefined ? {} : { images }),
+			source: "extension",
     });
   }
 
