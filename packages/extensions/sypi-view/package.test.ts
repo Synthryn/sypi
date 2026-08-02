@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,5 +51,6 @@ describe("sypi-view package", () => {
     expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
     expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
     expect(source).not.toMatch(/from "@synthryn\/sypi-coding-agent"/u);
+    expect(existsSync(join(ROOT, "extensions", "sypi-view"))).toBe(false);
   });
 });
