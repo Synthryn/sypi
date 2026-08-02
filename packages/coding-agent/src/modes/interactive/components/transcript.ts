@@ -1,5 +1,5 @@
 import { Container, type Component, type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
-import { clampLines } from "../../../core/tui/width.ts";
+import { clampLines } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
 
 export type TranscriptRowState = "settled" | "live" | "final" | "late-result";
