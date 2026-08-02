@@ -423,6 +423,34 @@ interface AuthRegistry {
 
 const REGISTRY_KEY = Symbol.for("sypi.core.provider-auth.v1");
 
+function snapshotProviderGrant(grant: ProviderGrant): ProviderGrant {
+  if (grant.kind !== "auth-code") return Object.freeze({ ...grant });
+  const { extraAuthParams, extraTokenParams, ...declared } = grant;
+  return Object.freeze({
+    ...declared,
+    ...(extraAuthParams === undefined
+      ? {}
+      : { extraAuthParams: Object.freeze({ ...extraAuthParams }) }),
+    ...(extraTokenParams === undefined
+      ? {}
+      : { extraTokenParams: Object.freeze({ ...extraTokenParams }) }),
+  });
+}
+
+function snapshotProviderAuthSpec(spec: ProviderAuthSpec): ProviderAuthSpec {
+  const { grant, identity, scopes, ...declared } = spec;
+  return Object.freeze({
+    ...declared,
+    grant: snapshotProviderGrant(grant),
+    ...(identity === undefined
+      ? {}
+      : {
+          identity: typeof identity === "function" ? identity : Object.freeze({ ...identity }),
+        }),
+    ...(scopes === undefined ? {} : { scopes: Object.freeze([...scopes]) }),
+  });
+}
+
 function registry(): AuthRegistry {
   const holder = globalThis as unknown as Record<symbol, AuthRegistry | undefined>;
   const existing = holder[REGISTRY_KEY];
@@ -435,12 +463,14 @@ function registry(): AuthRegistry {
 /** Record a spec in the central inventory, replacing any earlier registration. */
 export function registerProviderAuth(spec: ProviderAuthSpec): void {
   validateProviderAuthSpec(spec);
-  registry().specs.set(spec.provider, spec);
+  registry().specs.set(spec.provider, snapshotProviderAuthSpec(spec));
 }
 
 /** Every registered spec, ordered by provider id. */
 export function providerAuthSpecs(): readonly ProviderAuthSpec[] {
-  return [...registry().specs.values()].toSorted((a, b) => a.provider.localeCompare(b.provider));
+  return Object.freeze(
+    [...registry().specs.values()].toSorted((a, b) => a.provider.localeCompare(b.provider)),
+  );
 }
 
 export function providerAuthSpec(provider: string): ProviderAuthSpec | undefined {

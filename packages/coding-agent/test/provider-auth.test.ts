@@ -485,7 +485,7 @@ describe("core/provider-auth", () => {
     expect(entry?.config["baseUrl"]).toBe("https://api.example.test");
     expect(entry?.config["headers"]).toEqual(IDENTITY);
     expect(entry?.config["oauth"]).toMatchObject({ name: "Example (subscription)" });
-    expect(providerAuthSpec("example")).toBe(DEVICE_SPEC);
+    expect(providerAuthSpec("example")).toStrictEqual(DEVICE_SPEC);
   });
 
 	it("installs a validated declarative catalog without partial duplicate registration", () => {
