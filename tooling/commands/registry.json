@@ -688,7 +688,7 @@
     {
       "name": "compact",
       "domain": "compaction",
-      "surface": "extensions/sypi-compaction",
+      "surface": "packages/extensions/sypi-compaction",
       "why": "Model-driven self-compaction; the built-in /compact is the same act on the user's timing."
     },
     {
