@@ -3,7 +3,7 @@
  * Enable with SYPI_TIMING=1 environment variable.
  */
 
-const ENABLED = process.env.SYPI_TIMING === "1";
+const ENABLED = process.env["SYPI_TIMING"] === "1";
 interface TimingNamespace {
 	timings: Array<{ label: string; ms: number }>;
 	lastTime: number;
@@ -26,7 +26,8 @@ export function time(label: string, namespace: TimingLabel = "main"): void {
 		resetTimings(namespace);
 	}
 
-	const timingNamespace = timingNamespaces.get(namespace)!;
+	const timingNamespace = timingNamespaces.get(namespace);
+	if (!timingNamespace) return;
 	timingNamespace.timings.push({ label, ms: now - timingNamespace.lastTime });
 	timingNamespace.lastTime = now;
 }
