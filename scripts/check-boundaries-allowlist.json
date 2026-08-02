@@ -40,7 +40,6 @@
     "core/subagents/child.ts",
     "core/subagents/index.ts",
     "core/subagents/question.ts",
-    "core/subagents/report.ts",
     "core/subagents/roster.ts",
     "core/subagents/seed.ts",
     "core/subagents/usage.ts",

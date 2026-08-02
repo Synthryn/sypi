@@ -21,7 +21,22 @@ export {
   type MergeResult,
 } from "@synthryn/sypi-coding-agent";
 export * from "./question.ts";
-export * from "./report.ts";
+export {
+  SUBAGENT_ASK_NO_PARENT as ASK_NO_PARENT,
+  SUBAGENT_ASK_TIMED_OUT as ASK_TIMED_OUT,
+  SUBAGENT_WAIT_TIMEOUT_MS as WAIT_TIMEOUT_MS,
+  noteSubagentExhaustion as noteExhaustion,
+  renderSubagentRecord as renderRecord,
+  subagentDefinitionSource as agentSource,
+  subagentParentNotesText as parentNotesText,
+  subagentPersonaBlock as personaBlock,
+  subagentSettledNotice as settledNoticeText,
+  subagentSettledNoticesBlock as settledNoticesBlock,
+  subagentStatusText as statusText,
+  waitForSubagentSettle as waitForSettle,
+} from "@synthryn/sypi-coding-agent";
+
+export type AgentSource = "built-in" | "user" | "project";
 export * from "./roster.ts";
 export * from "./seed.ts";
 export { TAIL_BULLET, extractAssistantText, extractTailLines } from "@synthryn/sypi-coding-agent";
