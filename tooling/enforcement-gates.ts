@@ -104,7 +104,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "a policy source that threw has not said yes, and the remedy is to fix the source rather than to re-ask it",
-    remedy: ["Tell the user; the call was not run."],
+    remedy: ["repair or remove this policy source, then retry the call"],
   },
   {
     id: "authority-loopguard.budget-cap",

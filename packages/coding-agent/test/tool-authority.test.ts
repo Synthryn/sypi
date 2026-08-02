@@ -271,7 +271,12 @@ describe("tool-call authority", () => {
 		});
 		const result = await authorizeToolCall(request("bash", { command: "x" }));
 		expect(result.authorized).toBe(false);
-		expect(result.reason).toContain("ruleset unreadable");
+		expect(result.reason).toBe(
+			'sypi authority: the "broken" policy source failed - ruleset unreadable - ' +
+				'repair or remove this policy source, then retry the call (source: "broken")',
+		);
+		registerAuthorityDecider({ name: "broken", decide: async () => ({ outcome: "allow" }) });
+		expect((await authorizeToolCall(request("bash", { command: "x" }))).authorized).toBe(true);
 	});
 
 	it("clears recorded rejections only when a human changes their own policy", async () => {

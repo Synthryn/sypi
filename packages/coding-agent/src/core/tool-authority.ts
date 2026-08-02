@@ -125,6 +125,21 @@ export type AuthorityVerdict =
 	| { readonly outcome: "reject"; readonly gate: "correctness"; readonly reason: string; readonly remedy: string }
 	| { readonly outcome: "reject"; readonly gate: "policy"; readonly reason: string; readonly remedy: string };
 
+type CorrectnessRejection = Extract<
+	AuthorityVerdict,
+	{ readonly outcome: "reject"; readonly gate: "correctness" }
+>;
+
+function deciderFailureVerdict(name: string, error: unknown): CorrectnessRejection {
+	const message = error instanceof Error ? error.message : String(error);
+	return {
+		outcome: "reject",
+		gate: "correctness",
+		reason: `sypi authority: the "${name}" policy source failed - ${message}`,
+		remedy: `repair or remove this policy source, then retry the call (source: "${name}")`,
+	};
+}
+
 export interface AuthorityDecider {
 	/** Recorded against every decision this decider makes. */
 	readonly name: string;
@@ -522,10 +537,8 @@ async function authorizeWith(authority: ToolAuthority, request: AuthorityRequest
 			try {
 				verdict = await decider.decide(request);
 			} catch (error) {
-				// A decider that fails has not said yes. Its own failure text is the reason, so a broken
-				// policy source is visible rather than silently permissive.
-				const message = error instanceof Error ? error.message : String(error);
-				const text = `sypi authority: the "${decider.name}" policy source failed - ${message}. Tell the user; the call was not run.`;
+				const failure = deciderFailureVerdict(decider.name, error);
+				const text = rejectionText(failure.reason, failure.remedy);
 				state.ledger.set(key, { gate: "correctness", decider: decider.name, reason: text });
 				auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "correctness", decider: decider.name, detail, reason: text });
 				return { authorized: false, reason: text };
