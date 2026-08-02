@@ -4,14 +4,12 @@
     "key-free": [
       "sypi-ask/index.ts",
       "sypi-budget/index.ts",
-      "sypi-compaction/index.ts",
       "sypi-debug/index.ts",
       "sypi-doctor/index.ts",
       "sypi-editor/index.ts",
       "sypi-effort/index.ts",
       "sypi-ext/index.ts",
       "sypi-permissions/index.ts",
-      "sypi-playbook/index.ts",
       "sypi-plumber/index.ts",
       "sypi-report/index.ts",
       "sypi-rtk/index.ts",
@@ -34,10 +32,12 @@
   "catalog": {
     "key-free": [
       "ember",
+      "swagger",
       "notify",
       "ast-edit",
-      "cacheaudit",
       "checkpoint",
+      "survey",
+      "plumber",
       "hashline",
       "code-intel",
       "context",
@@ -60,7 +60,8 @@
       "stdin",
       "view",
       "netpeek",
-      "verify"
+      "verify",
+      "budget"
     ],
     "model-provider": ["minimax-provider", "openrouter"],
     "optional-account": ["tracker"],
