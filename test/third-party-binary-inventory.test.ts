@@ -31,7 +31,9 @@ describe("third-party binary inventory", () => {
     expect(vendor).toContain('"ast-grep"');
     expect(astScope).toContain('AST_PARSER_BINARY = "ast-grep"');
     expect(astScope).toContain("missingParserMessage");
-    expect(catalog).toContain('"name": "ast-grep on PATH"');
+    expect(catalog).toContain(
+      '"name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"',
+    );
   });
 
   it("requires a remedy or fallback for each remaining PATH route", () => {

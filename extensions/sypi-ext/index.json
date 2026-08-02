@@ -2,6 +2,24 @@
   "version": 1,
   "extensions": [
     {
+      "name": "swagger",
+      "extension": "@synthryn/sypi-swagger",
+      "summary": "bounded OpenAPI document loading and compact endpoint queries",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-swagger@0.3.0",
+        "integrity": "sha512-wERvpguosIUIuR7IC1aolfWrgVWv/sqzD+jhw5aXN4Xd2YQVB2KwS5blI8cdRyzr1gewvfFGaHn3/TYpWT76/A=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "ember",
       "extension": "@synthryn/sypi-theme-pack-ember",
       "summary": "optional Ember terminal theme pack",
@@ -97,7 +115,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ast-edit@0.3.0",
-        "integrity": "sha512-N7JPVLelKnaaepkHLKznEbzTLZ9YeRHWSjz5Y1m1W3DmhAogMOrcPPp1vrOXSTmGzhQEGjQKsrwPYMKB8uLszw=="
+        "integrity": "sha512-a4LF/K5Cg/tlHxHV+aPFC4jLosO+S6EP8No2jNbBrE3qPa0aL9xqGQPRcGIeLZxkPjhffha8/I+52icEo/64Qg=="
       },
       "requirements": [
         {
@@ -106,7 +124,7 @@
         },
         {
           "kind": "system-tool",
-          "name": "ast-grep on PATH"
+          "name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"
         }
       ],
       "official": true
