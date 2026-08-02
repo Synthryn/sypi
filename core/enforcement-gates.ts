@@ -21,7 +21,7 @@
  * runtime. A gate that consulted it to decide how to behave would have inverted
  * the dependency the first paragraph describes.
  */
-import type { GateClass } from "./authority.ts";
+import type { GateClass } from "@synthryn/sypi-coding-agent";
 
 /**
  * Where a gate sits. The seam decides what a refusal can even mean — a

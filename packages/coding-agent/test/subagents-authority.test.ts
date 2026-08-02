@@ -10,7 +10,7 @@ import {
   authorityCeiling,
   resetToolAuthority,
   setSessionPosture,
-} from "../../../core/authority.ts";
+} from "../src/core/tool-authority.ts";
 import {
   type AgentDef,
   allowedToolsFor,

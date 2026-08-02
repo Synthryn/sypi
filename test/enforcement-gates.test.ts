@@ -8,11 +8,11 @@
  * extension triage marked for removal. A gate that classifies itself by habit
  * rather than by declaration fails here.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { GATE_CLASS_CONTRACT, type GateClass } from "../core/authority.ts";
+import { GATE_CLASS_CONTRACT, type GateClass } from "@synthryn/sypi-coding-agent";
 import {
   DECLARED_NON_GATES,
   ENFORCEMENT_GATES,
@@ -77,6 +77,11 @@ function excused(source: string, shape: EnforcementShape): boolean {
 }
 
 describe("the scan itself", () => {
+  it("uses the package authority without a root compatibility facade", () => {
+    expect(existsSync(join(ROOT, "core/authority.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tool-authority.ts"))).toBe(true);
+  });
+
   it("reads a tree, not an empty one — a silent zero would pass every test below", () => {
     expect(sources.length).toBeGreaterThan(100);
     expect(found.length).toBeGreaterThan(5);
