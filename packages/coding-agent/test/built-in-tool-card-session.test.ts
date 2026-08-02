@@ -16,6 +16,7 @@ function settledCard(
 	args: unknown,
 	text: string,
 	isError = false,
+	details?: unknown,
 ): string {
 	const component = new ToolExecutionComponent(
 		definition.name,
@@ -27,7 +28,7 @@ function settledCard(
 		cwd,
 	);
 	component.markExecutionStarted();
-	component.updateResult({ content: [{ type: "text", text }], isError });
+	component.updateResult({ content: [{ type: "text", text }], isError, details });
 	return stripAnsi(component.render(160).join("\n"));
 }
 
@@ -56,6 +57,27 @@ it("keeps package cards active in a zero-extension session across reload", async
 				expect(rendered).toContain(fixture.name);
 				expect(rendered).toContain(fixture.receipt);
 			}
+		}
+	} finally {
+		harness.cleanup();
+	}
+});
+
+it("counts find and ls data instead of empty-state and limit notices", async () => {
+	const harness = await createHarness({ extensionFactories: [] });
+	const cases = [
+		{ name: "find", args: { pattern: "*.ts" }, text: "No files found matching pattern", receipt: "0 files" },
+		{ name: "ls", args: { path: "src" }, text: "(empty directory)", receipt: "0 entries" },
+		{ name: "find", args: { pattern: "*.ts", limit: 1 }, text: "index.ts\n\n[1 results limit reached]", details: { resultLimitReached: 1 }, receipt: "1 file" },
+		{ name: "ls", args: { path: "src", limit: 1 }, text: "index.ts\n\n[1 entries limit reached]", details: { entryLimitReached: 1 }, receipt: "1 entry" },
+	] as const;
+
+	try {
+		for (const fixture of cases) {
+			const definition = harness.session.getToolDefinition(fixture.name);
+			if (definition === undefined) throw new Error(`missing built-in ${fixture.name}`);
+			const rendered = settledCard(definition, harness.tempDir, fixture.args, fixture.text, false, fixture.details);
+			expect(rendered).toContain(fixture.receipt);
 		}
 	} finally {
 		harness.cleanup();

@@ -83,6 +83,18 @@ function grepCounts(text: string): { readonly files: number; readonly matches: n
 	return { matches, files: files.size };
 }
 
+function listedCount(name: "find" | "ls", view: ToolCardResultView): number {
+	const text = view.text.trim();
+	if (name === "find" && text.startsWith("No files found")) return 0;
+	if (name === "ls" && text === "(empty directory)") return 0;
+	const details = record(view.details);
+	const truncation = record(details?.["truncation"]);
+	const outputLines = truncation?.["outputLines"];
+	if (truncation?.["truncated"] === true && typeof outputLines === "number") return outputLines;
+	const limit = details?.[name === "find" ? "resultLimitReached" : "entryLimitReached"];
+	return typeof limit === "number" ? limit : nonEmptyLineCount(view.text);
+}
+
 function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTheme): string {
 	if (view.isError) {
 		if (name === "bash") {
@@ -103,8 +115,8 @@ function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTh
 		const count = grepCounts(view.text);
 		return theme.fg("success", `${counted(count.matches, "match")} · ${counted(count.files, "file")}`);
 	}
-	if (name === "find") return theme.fg("success", counted(nonEmptyLineCount(view.text), "file"));
-	if (name === "ls") return theme.fg("success", counted(nonEmptyLineCount(view.text), "entry", "entries"));
+	if (name === "find") return theme.fg("success", counted(listedCount(name, view), "file"));
+	if (name === "ls") return theme.fg("success", counted(listedCount(name, view), "entry", "entries"));
 	return theme.fg("success", "done");
 }
 
