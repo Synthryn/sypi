@@ -97,7 +97,11 @@ export class CheckpointLifecycle {
 	}
 
 	async onTurnStart(cwd: string, entryId?: string): Promise<void> {
-		const outcome = await this.#safeSnapshot({ cwd, trigger: "turn start", entryId });
+		const outcome = await this.#safeSnapshot({
+			cwd,
+			trigger: "turn start",
+			...(entryId === undefined ? {} : { entryId }),
+		});
 		const commit = outcome?.kind === "committed" ? outcome.commit : await this.#headAfterSnapshot(cwd, outcome);
 		this.#preTurnCommits.set(cwd, commit);
 		if (commit !== undefined && outcome?.kind !== "committed") {
