@@ -665,6 +665,26 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     }
   });
 
+  it.each(BINARIES)("%s links release notes with no files beside it", async (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-release-notes-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    let terminal: TerminalSession | undefined;
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      terminal = await interactiveSession(installed, env);
+      await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
+      terminal.run("/changelog");
+      await terminal.waitForText("release notes: https://jardo5.github.io/sypi/releases/", {
+        timeoutMs: 25_000,
+      });
+      expect(terminal.hasExited).toBe(false);
+    } finally {
+      await terminal?.dispose();
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
   it.each(BINARIES)("%s completes first-run setup from a clean default state", async (binary) => {
     const firstRun = await firstRunSession(binary, ["--no-session"]);
     const settings = join(firstRun.home, ".sypi", "settings.json");
@@ -713,6 +733,20 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
 });
 
 describe("packed npm artifact", () => {
+  it("ships an overview with owned web documentation links", () => {
+    const artifact = packNpmArtifact();
+    const packageRoot = dirname(dirname(artifact.cli));
+    try {
+      const readme = readFileSync(join(packageRoot, "README.md"), "utf8");
+      expect(readme).toContain("https://jardo5.github.io/sypi/");
+      expect(readme).toContain("https://github.com/jardo5/sypi/tree/dev/examples");
+      expect(readme).toContain("https://jardo5.github.io/sypi/releases/");
+      expect(existsSync(join(packageRoot, "CHANGELOG.md"))).toBe(false);
+    } finally {
+      rmSync(artifact.root, { recursive: true, force: true });
+    }
+  });
+
   it("completes first-run setup from a clean default state", async () => {
     const artifact = packNpmArtifact();
     const firstRun = await firstRunSession(process.execPath, [artifact.cli, "--no-session"]);

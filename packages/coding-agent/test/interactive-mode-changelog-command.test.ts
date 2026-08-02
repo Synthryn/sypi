@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { RELEASE_NOTES_URL } from "../src/config.ts";
 import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
@@ -17,6 +18,7 @@ type ChangelogCommandContext = {
 	flushPendingBashComponents: () => void;
 	onInputCallback?: (text: string) => void;
 	pendingUserInputs: string[];
+	showStatus: (message: string) => void;
 };
 
 type InteractiveModePrototype = {
@@ -26,13 +28,17 @@ type InteractiveModePrototype = {
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
 
 describe("InteractiveMode /changelog", () => {
-	it("does not advertise the inherited changelog", () => {
-		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("changelog");
+	it("advertises owned release notes without restoring local changelog readers", () => {
+		expect(BUILTIN_SLASH_COMMANDS).toContainEqual({
+			name: "changelog",
+			description: "Show release notes",
+		});
 		expect("handleChangelogCommand" in InteractiveMode.prototype).toBe(false);
 		expect("getChangelogForDisplay" in InteractiveMode.prototype).toBe(false);
 	});
 
-	it("does not intercept the removed command", async () => {
+	it("routes the command to the owned release-notes page", async () => {
+		const showStatus = vi.fn();
 		const context: ChangelogCommandContext = {
 			defaultEditor: {},
 			editor: { addToHistory: vi.fn(), setText: vi.fn() },
@@ -44,12 +50,14 @@ describe("InteractiveMode /changelog", () => {
 			},
 			flushPendingBashComponents: vi.fn(),
 			pendingUserInputs: [],
+			showStatus,
 		};
 		interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
 		await context.defaultEditor.onSubmit?.("/changelog");
 
-		expect(context.pendingUserInputs).toEqual(["/changelog"]);
-		expect(context.editor.addToHistory).toHaveBeenCalledWith("/changelog");
+		expect(context.pendingUserInputs).toEqual([]);
+		expect(context.editor.setText).toHaveBeenCalledWith("");
+		expect(showStatus).toHaveBeenCalledWith(`release notes: ${RELEASE_NOTES_URL}`);
 	});
 });

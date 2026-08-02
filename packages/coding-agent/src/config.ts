@@ -171,6 +171,9 @@ export const APP_NAME = "sypi";
 export const APP_TITLE = "sypi";
 export const CONFIG_DIR_NAME = pkg.sypi.stateDir;
 export const VERSION: string = pkg.version;
+export const DOCUMENTATION_URL = "https://jardo5.github.io/sypi/";
+export const EXAMPLES_URL = "https://github.com/jardo5/sypi/tree/dev/examples";
+export const RELEASE_NOTES_URL = "https://jardo5.github.io/sypi/releases/";
 
 export const ENV_AGENT_DIR = "SYPI_CODING_AGENT_DIR";
 export const ENV_SESSION_DIR = "SYPI_CODING_AGENT_SESSION_DIR";

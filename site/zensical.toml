@@ -10,6 +10,7 @@ copyright = "Copyright &copy; 2026 Synthryn. Licensed under MIT."
 
 nav = [
   { "Home" = "index.md" },
+  { "Release Notes" = "releases.md" },
   { "Getting Started" = [
     { "Installation" = "getting-started/installation.md" },
     { "Updating" = "getting-started/updating.md" },

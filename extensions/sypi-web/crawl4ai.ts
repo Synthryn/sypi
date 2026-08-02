@@ -7,7 +7,7 @@
  * touches any of this.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
 import { join } from "node:path";
 import { agentDir } from "../../core/paths.ts";
@@ -76,7 +76,7 @@ export type ExecLike = (
   options?: { timeout?: number },
 ) => Promise<{ stdout: string; stderr: string; code: number }>;
 
-/** Provision seam: build the venv + browser. Default `runCrawl4aiInstall`. */
+/** Provision seam: build a user-approved backend. Default provisioning refuses safely. */
 export type Provisioner = (
   exec: ExecLike,
   paths: Crawl4aiPaths,
@@ -84,13 +84,19 @@ export type Provisioner = (
 ) => Promise<void>;
 
 /** Every requirement shown before this optional backend writes or downloads. */
+export const CRAWL4AI_PROVISIONING_CONTRACT = {
+  revision: 1,
+  managedInstall: false,
+  externalInputs: "user-managed",
+  updatePolicy: "no automatic package or browser update",
+} as const;
+
 export const CRAWL4AI_REQUIREMENTS = [
-  "Python 3 must be available on PATH",
-  "a local Python virtual environment is created",
-  "pip downloads and installs the Crawl4AI package",
-  "crawl4ai-setup downloads Playwright Chromium",
-  "network access and disk space are required",
-  "the install commands run with your user privileges",
+  "an existing user-managed Python 3 virtual environment is required",
+  "an existing user-managed Crawl4AI package and Playwright browser are required",
+  "SyPi does not download or install Python packages or browser binaries",
+  "SyPi does not automatically update external packages or browser binaries",
+  "the built-in plain web backend remains available without these dependencies",
 ] as const;
 
 /** Complete, backend-scoped disclosure presented for one materialization attempt. */
@@ -135,55 +141,19 @@ function matchesDisclosure(
   );
 }
 
-function tail(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.length <= 400 ? trimmed : `…${trimmed.slice(-400)}`;
-}
-
 /**
- * Build the Crawl4AI venv + headless browser: python3 -m venv → pip install
- * crawl4ai → crawl4ai-setup (Playwright Chromium). Everything lands under
- * `paths.root`; nothing is started. Throws with the failing step's stderr.
+ * Managed downloads are disabled until a versioned, integrity-checked external
+ * input contract is approved. This seam remains injectable for hermetic hosts.
  */
 export async function runCrawl4aiInstall(
-  exec: ExecLike,
-  paths: Crawl4aiPaths,
-  notify: (message: string) => void,
+  _exec: ExecLike,
+  _paths: Crawl4aiPaths,
+  _notify: (message: string) => void,
 ): Promise<void> {
-  const platformRefusal = crawl4aiPlatformRefusal();
-  if (platformRefusal !== undefined) throw new Error(platformRefusal);
-  // Invalidate prior success before repair; only final browser success restores it.
-  rmSync(paths.ready, { force: true });
-  let python: string | undefined;
-  for (const candidate of ["python3", "python"]) {
-    try {
-      const probe = await exec(candidate, ["--version"]);
-      if (probe.code === 0) {
-        python = candidate;
-        break;
-      }
-    } catch {
-      // candidate missing entirely, try the next one
-    }
-  }
-  if (python === undefined) {
-    throw new Error("Crawl4AI needs Python 3 on PATH (neither python3 nor python found)");
-  }
-  mkdirSync(paths.root, { recursive: true });
-  notify(`building Python venv at ${paths.venv} …`);
-  const venv = await exec(python, ["-m", "venv", paths.venv], { timeout: 120_000 });
-  if (venv.code !== 0) throw new Error(`venv creation failed: ${tail(venv.stderr)}`);
-  notify("installing crawl4ai into the venv (pip, may take a few minutes) …");
-  const pip = await exec(paths.python, ["-m", "pip", "install", "--quiet", "crawl4ai"], {
-    timeout: 900_000,
-  });
-  if (pip.code !== 0) throw new Error(`pip install crawl4ai failed: ${tail(pip.stderr)}`);
-  notify("installing the headless browser (crawl4ai-setup → Playwright Chromium) …");
-  const setup = await exec(paths.setup, [], { timeout: 900_000 });
-  if (setup.code !== 0) throw new Error(`crawl4ai-setup failed: ${tail(setup.stderr)}`);
-  // A ready marker distinguishes a complete setup from an interrupted venv/pip install.
-  writeFileSync(paths.ready, "");
-  notify("Crawl4AI installed — disk only; nothing runs until a Crawl4AI-tier call");
+  throw new Error(
+    "crawl4ai managed provisioning is unavailable: SyPi has no approved versioned package, " +
+      "constraints, and browser-integrity manifest — use the built-in plain web backend",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -423,11 +393,9 @@ export class Crawl4aiManager {
   async crawl(url: string, signal?: AbortSignal): Promise<CrawlResult> {
     if (!this.isInstalled()) {
       throw new Error(
-        "crawl4ai backend selected but not provisioned — provisioning runs " +
-          "automatically on the first crawl4ai call (a local Python venv + headless " +
-          `Chromium under ${crawl4aiPaths().root}, disk-only until used, no API keys). ` +
-          "Or drop web.fetchBackend/web.searchBackend from the profile to use the " +
-          "built-in key-free default.",
+        "crawl4ai backend selected but not provisioned — SyPi does not manage external " +
+          "Python packages or browser binaries. Drop web.fetchBackend/web.searchBackend " +
+          "from the profile to use the built-in key-free default.",
       );
     }
     const proc = this.ensureProc();

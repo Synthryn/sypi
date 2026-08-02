@@ -275,6 +275,11 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		},
 	},
 	{
+		id: "release-notes",
+		description: "Show release notes",
+		slash: { name: "changelog" },
+	},
+	{
 		id: "presentation",
 		description: "Choose terminal presentation",
 		cli: {

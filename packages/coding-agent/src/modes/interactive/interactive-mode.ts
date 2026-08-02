@@ -23,6 +23,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import {
 	CombinedAutocompleteProvider,
+	adaptTuiEventAuthority,
 	type Component,
 	Container,
 	fuzzyFilter,
@@ -47,6 +48,7 @@ import {
 	getAgentDir,
 	getAuthPath,
 	getDebugLogPath,
+	RELEASE_NOTES_URL,
 	VERSION,
 } from "../../config.ts";
 import { type AgentSession, type AgentSessionEvent, parseSkillBlock } from "../../core/agent-session.ts";
@@ -2795,7 +2797,8 @@ export class InteractiveMode {
 		component: Component,
 		options: CustomSurfaceOptions | undefined,
 	): void {
-		mount.component = component;
+		const mountedComponent = adaptTuiEventAuthority(component);
+		mount.component = mountedComponent;
 		if (mount.settlement !== "pending") {
 			const transactions = customSurfaceTransactions();
 			transactions.reportCustomSurfaceCleanupFailures.call(this, transactions.cleanupCustomSurface.call(this, mount));
@@ -2808,17 +2811,17 @@ export class InteractiveMode {
 					if (options?.overlayOptions) {
 						return typeof options.overlayOptions === "function" ? options.overlayOptions() : options.overlayOptions;
 					}
-					const width = (component as { width?: number }).width;
-					return width ? { width } : undefined;
-				};
-				const handle = this.ui.showOverlay(component, resolveOptions());
+				const width = (component as { width?: number }).width;
+				return width ? { width } : undefined;
+			};
+				const handle = this.ui.showOverlay(mountedComponent, resolveOptions());
 				mount.overlayHandle = handle;
 				options?.onHandle?.(handle);
 			} else {
 			this.activeCustomEditorSurface = mount;
 				this.editorContainer.clear();
-				this.editorContainer.addChild(component);
-				this.ui.setFocus(component);
+				this.editorContainer.addChild(mountedComponent);
+				this.ui.setFocus(mountedComponent);
 				this.ui.requestRender();
 			}
 		} catch (error: unknown) {
@@ -2998,6 +3001,11 @@ export class InteractiveMode {
 				const providerRef = text.slice(6).trim();
 				this.editor.setText("");
 				await this.handleUsageCommand(providerRef);
+				return;
+			}
+			if (text === "/changelog") {
+				this.editor.setText("");
+				this.showStatus(`release notes: ${RELEASE_NOTES_URL}`);
 				return;
 			}
 			if (text === "/presentation") {

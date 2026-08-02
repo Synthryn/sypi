@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createHarness } from "../../test/harness.ts";
 import {
   Crawl4aiManager,
+  CRAWL4AI_PROVISIONING_CONTRACT,
   CRAWL4AI_REQUIREMENTS,
   crawl4aiInstalled,
   crawl4aiPaths,
@@ -1070,7 +1071,7 @@ describe("sypi-web crawl4ai", () => {
     expect([...h.tools.keys()]).toEqual(["web"]);
   });
 
-  it("installs disk-only: venv → pip install crawl4ai → crawl4ai-setup (browser)", async () => {
+  it("refuses unmanaged external provisioning before a probe, write, or download", async () => {
     createHarness(); // temp PI_CODING_AGENT_DIR for crawl4aiPaths()
     const paths = crawl4aiPaths();
     const calls: Array<{ command: string; args: string[] }> = [];
@@ -1079,17 +1080,18 @@ describe("sypi-web crawl4ai", () => {
       return Promise.resolve({ stdout: "", stderr: "", code: 0 });
     };
     const notes: string[] = [];
-    await runCrawl4aiInstall(exec, paths, (message) => notes.push(message));
-    expect(calls[0]).toEqual({ command: "python3", args: ["--version"] });
-    expect(calls[1]).toEqual({ command: "python3", args: ["-m", "venv", paths.venv] });
-    expect(calls[2]).toEqual({
-      command: paths.python,
-      args: ["-m", "pip", "install", "--quiet", "crawl4ai"],
+    await expect(runCrawl4aiInstall(exec, paths, (message) => notes.push(message))).rejects.toThrow(
+      "no approved versioned package",
+    );
+    expect(CRAWL4AI_PROVISIONING_CONTRACT).toEqual({
+      revision: 1,
+      managedInstall: false,
+      externalInputs: "user-managed",
+      updatePolicy: "no automatic package or browser update",
     });
-    expect(calls[3]).toEqual({ command: paths.setup, args: [] });
-    expect(calls).toHaveLength(4); // install runs NOTHING beyond provisioning
-    expect(existsSync(paths.ready)).toBe(true);
-    expect(notes.at(-1)).toContain("disk only");
+    expect(calls).toHaveLength(0);
+    expect(notes).toHaveLength(0);
+    expect(existsSync(paths.ready)).toBe(false);
   });
 
   it("keeps partial Crawl4AI installs unavailable", () => {
@@ -1103,40 +1105,27 @@ describe("sypi-web crawl4ai", () => {
     expect(crawl4aiInstalled()).toBe(true);
   });
 
-  it("clears stale readiness when browser repair fails", async () => {
+  it("leaves user-managed readiness untouched when managed provisioning is refused", async () => {
     createHarness();
     const paths = crawl4aiPaths();
     mkdirSync(join(paths.venv, "bin"), { recursive: true });
+    writeFileSync(paths.python, "");
     writeFileSync(paths.setup, "");
     writeFileSync(paths.ready, "");
-    expect(crawl4aiInstalled()).toBe(false);
-    const exec: ExecLike = (command, args) => {
-      if (args[0] === "-m" && args[1] === "venv") writeFileSync(paths.python, "");
-      if (command === paths.setup) {
-        return Promise.resolve({ stdout: "", stderr: "browser install failed", code: 1 });
-      }
-      return Promise.resolve({ stdout: "", stderr: "", code: 0 });
-    };
+    expect(crawl4aiInstalled()).toBe(true);
 
-    await expect(runCrawl4aiInstall(exec, paths, () => {})).rejects.toThrow(
-      "crawl4ai-setup failed: browser install failed",
-    );
+    await expect(
+      runCrawl4aiInstall(
+        () => Promise.resolve({ stdout: "", stderr: "", code: 0 }),
+        paths,
+        () => {},
+      ),
+    ).rejects.toThrow("managed provisioning is unavailable");
 
     expect(existsSync(paths.python)).toBe(true);
     expect(existsSync(paths.setup)).toBe(true);
-    expect(existsSync(paths.ready)).toBe(false);
-    expect(crawl4aiInstalled()).toBe(false);
-  });
-
-  it("fails the install clearly when no Python is on PATH", async () => {
-    createHarness();
-    await expect(
-      runCrawl4aiInstall(
-        () => Promise.resolve({ stdout: "", stderr: "", code: 127 }),
-        crawl4aiPaths(),
-        () => {},
-      ),
-    ).rejects.toThrow("Python 3");
+    expect(existsSync(paths.ready)).toBe(true);
+    expect(crawl4aiInstalled()).toBe(true);
   });
 
   it("refuses an unsupported platform before approval or provisioning", async () => {
@@ -1235,22 +1224,18 @@ describe("sypi-web crawl4ai", () => {
     expect(crawler.running).toBe(false);
   });
 
-  it("provisions the installer inline (fake exec) on the first crawl4ai call, then skips", async () => {
+  it("runs an injected approved provisioner inline on the first crawl4ai call, then skips", async () => {
     const h = createHarness();
     crawlProfile(h, { fetchBackend: "crawl4ai" });
     let installed = false;
-    const execCalls: Array<{ command: string; args: string[] }> = [];
-    const exec: ExecLike = (command, args) => {
-      execCalls.push({ command, args });
-      return Promise.resolve({ stdout: "", stderr: "", code: 0 });
-    };
+    let provisionCalls = 0;
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({
       spawner,
       isInstalled: () => installed,
       idleTtlMs: 60_000,
-      provision: async (_exec, paths, notify) => {
-        await runCrawl4aiInstall(exec, paths, notify);
+      provision: async () => {
+        provisionCalls += 1;
         installed = true;
       },
     });
@@ -1259,24 +1244,21 @@ describe("sypi-web crawl4ai", () => {
     const first = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
     expect(first.isError).toBeFalsy();
     expect(first.content[0]?.text).toContain("Crawled Page");
-    // the installer ran venv → pip → setup through the injected fake exec
-    expect(execCalls.map((call) => call.command)).toContain(crawl4aiPaths().python);
+    expect(provisionCalls).toBe(1);
     expect(procs).toHaveLength(1); // crawler spawns only AFTER provisioning
     // the one-time headline surfaced to the user
     expect(h.notifications.some((note) => note.message.includes("provisioning crawl4ai"))).toBe(
       true,
     );
-    const execCallsAfterFirst = execCalls.length;
-
     const second = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
     expect(second.isError).toBeFalsy();
     expect(procs).toHaveLength(1); // warm crawler reused; install NOT repeated
     expect(procs[0]?.sent).toHaveLength(2);
-    expect(execCalls).toHaveLength(execCallsAfterFirst); // provisioning did not re-run
+    expect(provisionCalls).toBe(1); // provisioning did not re-run
     crawler.shutdown();
   });
 
-  it("requires human approval before downloading Crawl4AI or Chromium", async () => {
+  it("requires human approval before an injected Crawl4AI provisioner runs", async () => {
     const h = createHarness();
     h.queueConfirm(false);
     crawlProfile(h, { fetchBackend: "crawl4ai" });
@@ -1302,7 +1284,7 @@ describe("sypi-web crawl4ai", () => {
     expect(h.confirmations).toEqual([
       {
         title: "install crawl4ai?",
-        message: expect.stringContaining("Playwright Chromium"),
+        message: expect.stringContaining("Playwright browser"),
       },
     ]);
     const disclosure = h.confirmations[0]?.message ?? "";

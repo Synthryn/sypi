@@ -4,6 +4,10 @@ SyPi is a terminal coding agent with interactive, print, JSON, RPC, and SDK
 surfaces. Extend it with TypeScript [extensions](#extensions), [skills](#skills),
 [prompt templates](#prompt-templates), [themes](#themes), and optional packages.
 
+[Documentation](https://jardo5.github.io/sypi/) |
+[Examples](https://github.com/jardo5/sypi/tree/dev/examples) |
+[Release notes](https://jardo5.github.io/sypi/releases/)
+
 ## Table of Contents
 
 - [Quick Start](#quick-start)
@@ -156,7 +160,7 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 | `/import <file>` | Import and resume a session from a JSONL file |
 | `/share` | Upload as private GitHub gist with shareable HTML link |
 | `/reload` | Reload keybindings, extensions, skills, prompts, themes, and context files |
-| `/changelog` | Display version history |
+| `/changelog` | Show the owned release-notes URL |
 | `/exit` | Exit SyPi (`/quit` is a compatibility alias) |
 
 ### Keyboard Shortcuts
