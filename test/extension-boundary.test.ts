@@ -529,6 +529,11 @@ describe("absorbed core ownership", () => {
     );
   });
 
+  it("keeps model catalog resolution only in package core", () => {
+    expect(existsSync(join(ROOT, "core/catalog.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/catalog.ts"))).toBe(true);
+  });
+
   it("keeps profile config coercion only in package core", () => {
     expect(existsSync(join(ROOT, "core/profile-config.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-config.ts"))).toBe(true);

@@ -4,7 +4,6 @@
   "_rootRuntimeFilesDoc": "Frozen root runtime ownership. Every non-test TypeScript module under core/ and extensions/ is named here. Move behavior into an owning package, then remove its old entry; new root modules fail.",
   "rootRuntimeFiles": [
     "core/card.ts",
-    "core/catalog.ts",
     "core/credentials.ts",
     "core/identity-witness.ts",
     "core/llm-child.ts",

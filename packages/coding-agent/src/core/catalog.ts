@@ -11,19 +11,18 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { getAgentDir } from "../config.ts";
+import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
 import {
   discoverProviderModels,
-  MODELS_DEV_LABEL,
-  readModelsDevIndex,
   type ProviderDiscoveryOptions,
-} from "@synthryn/sypi-coding-agent";
-import { agentDir } from "./paths.ts";
+} from "./provider-discovery.ts";
 import {
   readExtConfig,
-  resolveProfile,
   type ConfigCoercer,
   type ReadExtConfigOptions,
-} from "./profile.ts";
+} from "./profile-config.ts";
+import { resolveEffectiveProfile } from "./profile.ts";
 
 export type CatalogSourceId = "provider" | "bundled" | "index" | "models-dev" | "custom";
 
@@ -83,9 +82,12 @@ export function catalogMode(options: ResolveCatalogModeOptions): CatalogMode {
 
 /** The `catalog` block of the resolved profile (defensive read). */
 export function catalogConfigBlock(cwd?: string, projectTrusted = false): unknown {
-  const profile = resolveProfile(cwd, projectTrusted);
-  if (profile === undefined) return undefined;
-  return (profile as unknown as Record<string, unknown>)[CATALOG_SCOPE];
+  const profile = resolveEffectiveProfile({
+    cwd: cwd ?? process.cwd(),
+    agentDir: getAgentDir(),
+    projectTrusted,
+  });
+  return profile.body[CATALOG_SCOPE];
 }
 
 /** The sources a mode consults, in order. */
@@ -229,7 +231,7 @@ async function readBundled(): Promise<readonly CatalogEntry[]> {
 }
 
 function readIndex(): readonly CatalogEntry[] {
-  const stored = readJson(join(agentDir(), "models-store.json"), STORE_SCHEMA);
+  const stored = readJson(join(getAgentDir(), "models-store.json"), STORE_SCHEMA);
   if (stored === undefined) return [];
   return Object.entries(stored).flatMap(([provider, entry]) =>
     entry.models.map((model) => ({ provider, id: model.id })),
@@ -237,7 +239,7 @@ function readIndex(): readonly CatalogEntry[] {
 }
 
 function readCustom(): readonly CatalogEntry[] {
-  const config = readJson(join(agentDir(), "models.json"), CONFIG_SCHEMA);
+  const config = readJson(join(getAgentDir(), "models.json"), CONFIG_SCHEMA);
   const providers = config?.providers;
   if (providers === undefined) return [];
   return Object.entries(providers).flatMap(([provider, entry]) => [

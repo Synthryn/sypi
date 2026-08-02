@@ -14,7 +14,7 @@ import {
   type CatalogMiss,
   type CatalogReader,
   type CatalogSourceId,
-} from "../../../core/catalog.ts";
+} from "../src/core/catalog.ts";
 import {
   mapModelsDevIndex,
   MODELS_DEV_ENDPOINT,
