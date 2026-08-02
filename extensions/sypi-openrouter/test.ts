@@ -19,6 +19,10 @@ import extension, {
   parseProviders,
   setPin,
 } from "./index.ts";
+import {
+  providerRoutingRoute as buildProviderRoutingRoute,
+  nextPin as applyProviderChoice,
+} from "./settings.ts";
 
 let home = "";
 
@@ -193,6 +197,37 @@ describe("openrouterModels", () => {
       ],
     };
     expect(openrouterModels(registry)).toEqual(["deepseek/v3", "meta/llama"]);
+  });
+});
+
+describe("Settings provider-routing facts", () => {
+  it("is cached-first and reports pin scope without fetching", () => {
+    const route = buildProviderRoutingRoute("deepseek/v3", { "deepseek/v3": "deepinfra" }, [
+      "together",
+      "deepinfra",
+      "deepinfra",
+    ]);
+    expect(route).toMatchObject({
+      category: "models",
+      id: "provider-routing",
+      pin: "deepinfra",
+      scope: "active profile",
+      source: "cached",
+    });
+    expect(route.providers).toEqual([
+      { slug: "deepinfra", selected: true },
+      { slug: "together", selected: false },
+    ]);
+  });
+
+  it("automatic clears only the selected model pin", () => {
+    expect(
+      applyProviderChoice(
+        { "deepseek/v3": "deepinfra", "meta/llama": "together" },
+        "deepseek/v3",
+        "automatic",
+      ),
+    ).toEqual({ "meta/llama": "together" });
   });
 });
 

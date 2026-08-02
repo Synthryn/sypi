@@ -18,6 +18,7 @@ import {
   realSeams,
 } from "./collect.ts";
 import { registerDoctor } from "./index.ts";
+import { diagnosticsWorkspace, recheckDiagnostics } from "./settings.ts";
 import {
   authRows,
   buildReport,
@@ -727,5 +728,40 @@ describe("/doctor command (harness smoke)", () => {
     await h.runCommand("doctor");
     expect(received).toBeDefined();
     expect(received).toEqual([...(received ?? [])].toSorted());
+  });
+});
+
+describe("Settings Diagnostics facts", () => {
+  it("uses text and glyph severity, collapsing only healthy groups", () => {
+    const workspace = diagnosticsWorkspace({
+      generatedAt: NOW,
+      overall: "warn",
+      probes: [
+        { id: "runtime", title: "runtime", health: "ok", summary: "ready", detail: [] },
+        {
+          id: "auth",
+          title: "provider auth",
+          health: "warn",
+          summary: "partial",
+          detail: ["next: sign in to one provider"],
+        },
+        { id: "gate", title: "gate", health: "fail", summary: "missing", detail: [] },
+      ],
+    });
+    const runtime = workspace.groups.find((group) => group.id === "runtime");
+    const connectivity = workspace.groups.find((group) => group.id === "connectivity");
+    const workspaceGroup = workspace.groups.find((group) => group.id === "workspace");
+    expect(runtime?.collapsed).toBe(true);
+    expect(connectivity?.collapsed).toBe(false);
+    expect(connectivity?.rows[0]).toMatchObject({ label: "warning", severity: "warn" });
+    expect(connectivity?.rows[0]?.glyph).not.toBe("");
+    expect(connectivity?.rows[0]?.nextAction).toBe("next: sign in to one provider");
+    expect(workspaceGroup?.rows[0]).toMatchObject({ label: "failed", severity: "fail" });
+  });
+
+  it("rechecks through the supplied read-only doctor seam", () => {
+    const workspace = recheckDiagnostics(makeSeams({ auth: {} }));
+    expect(workspace.generatedAt).toBe(NOW);
+    expect(workspace.groups.length).toBeGreaterThan(0);
   });
 });
