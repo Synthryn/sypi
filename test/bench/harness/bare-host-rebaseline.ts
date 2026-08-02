@@ -1,4 +1,5 @@
 /** Offline validation for the owner-run bare-host rebaseline receipt. */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export const BARE_HOST_MODEL = "openrouter/deepseek/deepseek-v4-flash";
@@ -8,6 +9,28 @@ export interface BareHostAttempt {
   readonly correct: boolean;
   readonly rawOutputSha256: string;
   readonly tokens: number;
+}
+
+/** Local-only raw input used to derive a content-free owner receipt. */
+export interface BareHostCaptureAttempt {
+  readonly correct: boolean;
+  readonly rawOutput: string;
+  readonly tokens: number;
+}
+
+export interface BareHostCaptureTask {
+  readonly attempts: readonly [
+    BareHostCaptureAttempt,
+    BareHostCaptureAttempt,
+    BareHostCaptureAttempt,
+  ];
+  readonly id: string;
+  readonly prompt: string;
+}
+
+export interface BareHostRebaselineCapture {
+  readonly runId: string;
+  readonly tasks: readonly BareHostCaptureTask[];
 }
 
 export interface BareHostTaskResult {
@@ -56,6 +79,51 @@ function sha256(value: unknown, name: string): string {
   const parsed = string(value, name);
   if (!SHA256.test(parsed)) fail(`${name} must be lowercase SHA-256`);
   return parsed;
+}
+
+function digest(content: string): string {
+  return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+/**
+ * Derive a shareable receipt from owner-local raw runs. The source capture is
+ * never written here: the receipt retains only deterministic digests.
+ */
+export function captureBareHostRebaseline(
+  capture: BareHostRebaselineCapture,
+): BareHostRebaselineReceipt {
+  const rawRuns = JSON.stringify({
+    target: "pi",
+    version: BARE_HOST_VERSION,
+    model: BARE_HOST_MODEL,
+    runId: capture.runId,
+    tasks: capture.tasks.map((task) => ({
+      id: task.id,
+      prompt: task.prompt,
+      attempts: task.attempts.map((entry) => ({
+        correct: entry.correct,
+        rawOutput: entry.rawOutput,
+        tokens: entry.tokens,
+      })),
+    })),
+  });
+  return parseBareHostRebaselineReceipt({
+    schema: 1,
+    target: "pi",
+    version: BARE_HOST_VERSION,
+    model: BARE_HOST_MODEL,
+    runId: capture.runId,
+    rawRunsSha256: digest(rawRuns),
+    tasks: capture.tasks.map((task) => ({
+      id: task.id,
+      promptSha256: digest(task.prompt),
+      attempts: task.attempts.map((entry) => ({
+        correct: entry.correct,
+        tokens: entry.tokens,
+        rawOutputSha256: digest(entry.rawOutput),
+      })),
+    })),
+  });
 }
 
 function attempt(value: unknown, name: string): BareHostAttempt {
@@ -134,6 +202,19 @@ export function summarizeBareHostRebaseline(
       .flatMap((task) => task.attempts)
       .reduce((sum, entry) => sum + entry.tokens, 0),
   };
+}
+
+/** Verify a receipt against owner-local raw runs without sending them anywhere. */
+export function verifyBareHostRebaselineCapture(
+  capture: BareHostRebaselineCapture,
+  receipt: unknown,
+): BareHostRebaselineReceipt {
+  const expected = captureBareHostRebaseline(capture);
+  const parsed = parseBareHostRebaselineReceipt(receipt);
+  if (JSON.stringify(parsed) !== JSON.stringify(expected)) {
+    fail("does not match the supplied local raw runs");
+  }
+  return parsed;
 }
 
 function main(arguments_: readonly string[]): number {

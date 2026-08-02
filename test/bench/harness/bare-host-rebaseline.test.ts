@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   BARE_HOST_MODEL,
   BARE_HOST_VERSION,
+  captureBareHostRebaseline,
   parseBareHostRebaselineReceipt,
   summarizeBareHostRebaseline,
+  verifyBareHostRebaselineCapture,
 } from "./bare-host-rebaseline.ts";
 
 const SHA256 = "a".repeat(64);
@@ -40,6 +42,62 @@ function receipt(): unknown {
 }
 
 describe("bare-host rebaseline receipt", () => {
+  it("derives a deterministic content-free receipt from local raw runs", () => {
+    const capture = {
+      runId: "deepseek-v4-flash-local",
+      tasks: [
+        {
+          id: "edit-file",
+          prompt: "make a focused edit",
+          attempts: [
+            { correct: true, tokens: 11, rawOutput: "first" },
+            { correct: true, tokens: 12, rawOutput: "second" },
+            { correct: true, tokens: 13, rawOutput: "third" },
+          ],
+        },
+      ],
+    } as const;
+
+    const first = captureBareHostRebaseline(capture);
+    const second = captureBareHostRebaseline(capture);
+
+    expect(first).toEqual(second);
+    expect(JSON.stringify(first)).not.toContain("focused edit");
+    expect(JSON.stringify(first)).not.toContain("first");
+    expect(verifyBareHostRebaselineCapture(capture, first)).toEqual(first);
+  });
+
+  it("rejects a receipt whose raw output does not match its local capture", () => {
+    const capture = {
+      runId: "deepseek-v4-flash-local",
+      tasks: [
+        {
+          id: "edit-file",
+          prompt: "make a focused edit",
+          attempts: [
+            { correct: true, tokens: 11, rawOutput: "first" },
+            { correct: true, tokens: 12, rawOutput: "second" },
+            { correct: true, tokens: 13, rawOutput: "third" },
+          ],
+        },
+      ],
+    } as const;
+    const capturedReceipt = captureBareHostRebaseline(capture);
+    const changed = {
+      ...capturedReceipt,
+      tasks: capturedReceipt.tasks.map((task) => ({
+        ...task,
+        attempts: task.attempts.map((attempt, index) =>
+          index === 0 ? { ...attempt, rawOutputSha256: SHA256 } : attempt,
+        ),
+      })),
+    };
+
+    expect(() => verifyBareHostRebaselineCapture(capture, changed)).toThrow(
+      "does not match the supplied local raw runs",
+    );
+  });
+
   it("pins host, version, model, and three raw runs per task", () => {
     const parsed = parseBareHostRebaselineReceipt(receipt());
 
