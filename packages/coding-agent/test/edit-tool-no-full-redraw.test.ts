@@ -7,6 +7,7 @@ import { createEditToolDefinition } from "../src/core/tools/edit.ts";
 import { computeEditsDiff, type Edit } from "../src/core/tools/edit-diff.ts";
 import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { stripAnsi } from "../src/utils/ansi.ts";
 
 class FakeTerminal implements Terminal {
 	columns = 80;
@@ -231,5 +232,31 @@ describe("edit tool TUI rendering", () => {
 		);
 		expect(rendered).not.toContain("+1 ");
 		expect(rendered).not.toContain("-1 ");
+	});
+
+	it("renders a valid patch target and its settled change receipt", () => {
+		const component = new ToolExecutionComponent(
+			"edit",
+			"tool-call-patch",
+			{ kind: "patch", patch: "*** Begin Patch\n*** Add File: created.txt\n+created\n*** End Patch" },
+			{},
+			createEditToolDefinition(process.cwd()),
+			new TUI(new FakeTerminal()),
+			process.cwd(),
+		);
+		component.updateResult(
+			{
+				content: [{ type: "text", text: "applied 1 change(s)\nadd created.txt" }],
+				details: { changes: [{ op: "add", path: "created.txt" }] },
+				isError: false,
+			},
+			false,
+		);
+
+		const rendered = stripAnsi(component.render(80).join("\n"));
+		expect(rendered).toContain("edit patch");
+		expect(rendered).toContain("applied 1 change");
+		expect(rendered).toContain("add created.txt");
+		expect(rendered).not.toContain("invalid");
 	});
 });

@@ -285,6 +285,9 @@ function getRenderablePreviewInput(args: RenderableEditArgs | undefined): { path
 }
 
 function formatEditCall(args: RenderableEditArgs | undefined, theme: Theme, cwd: string): string {
+	if (args?.kind === "patch" && typeof args.patch === "string" && args.patch !== "") {
+		return `${theme.fg("toolTitle", theme.bold("edit"))} ${theme.fg("accent", "patch")}`;
+	}
 	const pathDisplay = renderToolPath(str(args?.file_path ?? args?.path), theme, cwd);
 	return `${theme.fg("toolTitle", theme.bold("edit"))} ${pathDisplay}`;
 }
@@ -315,6 +318,14 @@ function formatEditResult(
 		return rawPath === undefined || rawPath === null
 			? renderDiff(resultDiff)
 			: renderDiff(resultDiff, { filePath: rawPath });
+	}
+	const changes = result.details?.changes;
+	if (changes !== undefined && changes.length > 0) {
+		const count = changes.length;
+		return [
+			theme.fg("success", `applied ${count} ${count === 1 ? "change" : "changes"}`),
+			...changes.map((change) => theme.fg("toolOutput", `${change.op} ${change.path}`)),
+		].join("\n");
 	}
 
 	return undefined;
