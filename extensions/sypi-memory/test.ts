@@ -908,13 +908,13 @@ describe("sypi-memory hybrid scoring", () => {
     const fresh = hit({ id: "new", text: "alpha beta gamma", score: 0.6, createdAt: NOW });
     const decayed = rankHybrid([old, fresh], "alpha beta gamma", { k: 2, now: NOW });
     expect(decayed.map((h) => h.id)).toEqual(["new", "old"]);
-    // With decay disabled, the equal scores keep input order (stable sort).
+    // With decay disabled, equal scores use the stable-id contract.
     const undecayed = rankHybrid([old, fresh], "alpha beta gamma", {
       k: 2,
       now: NOW,
       decay: false,
     });
-    expect(undecayed.map((h) => h.id)).toEqual(["old", "new"]);
+    expect(undecayed.map((h) => h.id)).toEqual(["new", "old"]);
   });
 
   it("global facts are long-lived: undecayed even when old", () => {
