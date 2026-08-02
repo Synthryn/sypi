@@ -319,6 +319,24 @@ describe("TUI rendered pointer regions", () => {
 		tui.stop();
 	});
 
+	it("cancels an active drag when the terminal resizes", async () => {
+		const terminal = new RecordingTerminal(20, 8);
+		const tui = new TUI(terminal);
+		const overlay = new PassiveInteractiveOverlay();
+		tui.addChild(new Text("base"));
+		tui.start();
+		const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
+		await settleFrame();
+		terminal.sendInput("\x1b[<0;1;1M");
+		terminal.resize(21, 8);
+		terminal.sendInput("\x1b[<32;20;8M");
+		await settleFrame();
+
+		assert.deepStrictEqual(overlay.intents, [{ kind: "activate", column: 0, row: 0 }]);
+		handle.hide();
+		tui.stop();
+	});
+
 	it("restores native selection while a noncapturing overlay covers every transcript action", async () => {
 		const terminal = new RecordingTerminal();
 		const tui = new TUI(terminal);

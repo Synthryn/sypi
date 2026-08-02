@@ -1164,7 +1164,10 @@ export class TUI extends Container {
 		try {
 			this.terminal.start(
 				(data) => this.handleInput(data),
-				() => this.requestRender(),
+				() => {
+					this.clearPointerRegions();
+					this.requestRender();
+				},
 			);
 			this.lifecycle = "running";
 			this.terminal.hideCursor();
