@@ -1,6 +1,6 @@
 /**
  * sypi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
- * and result summary for the shared tool card (core/toolcard).
+ * and result summary for the shared tool card.
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮
  *   ╰─ ctrl+o for full output ─────────────────────────────────────╯
@@ -8,8 +8,7 @@
  * Collapsed, the header carries a count parsed from the result (rows, or
  * connections for op:connections), never the rows themselves.
  */
-import { genericToolCard, type ResultView, type ToolCardSpec } from "../../core/toolcard.ts";
-import type { Fg } from "../../core/card.ts";
+import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";
 import type {
   Component,
   SelectItem,
@@ -98,13 +97,13 @@ export function summarize(text: string): string {
 }
 
 /** The mysql tool's card spec: shared chrome plus the mysql glyph, target, and summary. */
-export const mysqlCardSpec: ToolCardSpec = genericToolCard({
+export const mysqlCardSpec = genericToolCard({
   icon: GLYPH_TOOL,
   target: describeTarget,
-  summarize: (view: ResultView, fg: Fg): string =>
+  summarize: (view, theme): string =>
     view.isError
-      ? fg("error", firstLine(view.text) || "error")
-      : fg("success", summarize(view.text)),
+      ? theme.fg("error", firstLine(view.text) || "error")
+      : theme.fg("success", summarize(view.text)),
 });
 
 /** Menu labels. Exported so tests select by the exact string the user sees. */
