@@ -24,6 +24,6 @@ export * from "./question.ts";
 export * from "./report.ts";
 export * from "./roster.ts";
 export * from "./seed.ts";
-export * from "./stream.ts";
+export { TAIL_BULLET, extractAssistantText, extractTailLines } from "@synthryn/sypi-coding-agent";
 export * from "./usage.ts";
 export * from "./worktree.ts";

@@ -19,6 +19,8 @@ import {
   type AgentRecord,
   AUTHORITY_CEILING_ENV,
   childCeiling,
+  extractAssistantText,
+  extractTailLines,
   HANDOFF_INSTRUCTION,
 } from "@synthryn/sypi-coding-agent";
 import { sessionStyleBlocks } from "@synthryn/sypi-coding-agent/extension-api";
@@ -32,7 +34,6 @@ import {
 } from "../profile.ts";
 import { type AgentDef, resolveTools } from "./agentdefs.ts";
 import { type ChildControl, parseChildControl } from "./channel.ts";
-import { extractAssistantText, extractTailLines } from "./stream.ts";
 import { type ChildAccount, parseUsageLine, type UsageReporter } from "./usage.ts";
 
 /**

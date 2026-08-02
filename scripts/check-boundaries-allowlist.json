@@ -43,7 +43,6 @@
     "core/subagents/report.ts",
     "core/subagents/roster.ts",
     "core/subagents/seed.ts",
-    "core/subagents/stream.ts",
     "core/subagents/usage.ts",
     "core/subagents/worktree.ts",
     "core/toolcard.ts",
