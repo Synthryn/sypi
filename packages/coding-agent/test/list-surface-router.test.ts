@@ -206,9 +206,15 @@ describe("list-surface router with the real abort tree", () => {
 			abort: () => session.abort(),
 		});
 		const request = session.child("request", "turn-1");
-		request.onCancel(() => stopped.push("request"));
-		request.child("tool", "bash").onCancel(() => stopped.push("bash"));
-		request.child("subagent", "reviewer").onCancel(() => stopped.push("reviewer"));
+		request.onCancel(() => {
+			stopped.push("request");
+		});
+		request.child("tool", "bash").onCancel(() => {
+			stopped.push("bash");
+		});
+		request.child("subagent", "reviewer").onCancel(() => {
+			stopped.push("reviewer");
+		});
 
 		expect((await subject.router.feed(KEY_ESC)).kind).toBe("abort");
 		expect(stopped.toSorted()).toEqual(["bash", "request", "reviewer"]);
