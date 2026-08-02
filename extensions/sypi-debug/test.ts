@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { profilePath, resetExtConfigWarnings, writeProfile } from "../../core/profile.ts";
@@ -16,6 +16,12 @@ import extension, {
 } from "./index.ts";
 
 const ADAPTER_ENV = "SYPI_JS_DEBUG";
+
+it("uses the public package tool-card helpers", () => {
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
+  expect(source).not.toContain("core/toolcard.ts");
+});
 
 describe("debug dap framing", () => {
   it("roundtrips a request", () => {

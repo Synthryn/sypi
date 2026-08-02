@@ -10,8 +10,12 @@ import { spawn } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import {
+  genericToolCard,
+  strArg,
+  toolCardRenderers,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { type ConfigCoercers, readExtConfig, resolveProfile } from "../../core/profile.ts";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import {
   type Breakpoint,
   DapClient,
