@@ -314,19 +314,6 @@
       "why": "Where the prefix and conversation budgets stand is standing state with its own board, and no tool exposes it to the model."
     },
     {
-      "name": "cacheaudit",
-      "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/sypi-cacheaudit",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Reads as a /budget subcommand and would be one, but extensions cannot import siblings; it stays a command until the budget domain absorbs both."
-    },
-    {
       "name": "review",
       "kind": "command",
       "optional": true,

@@ -88,18 +88,21 @@ function writeLocalExtension(root: string, name: string): string {
 }
 
 const OFFICIAL_NAMES = [
+  "swagger",
   "ember",
+  "verify",
   "notify",
   "minimax-provider",
   "ast-edit",
-  "cacheaudit",
   "checkpoint",
   "hashline",
   "code-intel",
   "context",
+  "compaction",
   "codegraph",
   "goal",
   "loopguard",
+  "scope",
   "redact",
   "osc",
   "scratch",
@@ -131,9 +134,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
+        spec: "npm:@synthryn/sypi-theme-pack-ember@0.3.0",
         integrity:
-          "sha512-wB2sF3pRaWCtVzMloBtu1xDgJQbvSAfMdvpPt2mhYPliepCZIdzZ8rWFv/LAMsxOfFxgo3YY6KT1PSDyLcT5+A==",
+          "sha512-QvOMZjLD+eG7X4r8GrUk4Y7J2ll0lOOaHIJid5LOxYzlRCi7o8Oqc9GsEIIcAs5HQkuv2PgX6CRgOseITIs9GQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -144,9 +147,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-notify@0.2.0",
+        spec: "npm:@synthryn/sypi-notify@0.3.0",
         integrity:
-          "sha512-voB4hBEN9ouCVfefzAGARemZH3rkl4h2EL3LTITjWohwhk87ftvYUrFV/EaagsW9G9S5XRbMKrHuULQRCe8mJg==",
+          "sha512-rZZ8MzG2hyOUYatxKN5PFqQ/PHzYMw2DkEsCw70xBjr6FngvvES36cjPe2WZvAJo4ujF5q9tXRmbSevQoye7kw==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -162,9 +165,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-hashline@0.2.0",
+        spec: "npm:@synthryn/sypi-hashline@0.3.0",
         integrity:
-          "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA==",
+          "sha512-zLCP3LF81r3794ZAXkBknGsg+CuxydNdXfI1nDd97evf882w/c+AX4xoezENmM9e8sBiwVRDGSixXr6pawxT2w==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -175,9 +178,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-code-intel@0.2.0",
+        spec: "npm:@synthryn/sypi-code-intel@0.3.0",
         integrity:
-          "sha512-WBHeeQUSFVfRS65kF4VfVC2nhG4B7taDDTkZvkMbZsvKLqFjJ4aVUZNtPCkE5tw7XMHl1eFXE0YMbsAzMJVUgw==",
+          "sha512-hXrxovJU/JoKauamo6lrnjsS7c9Y393zyB4Z6Bum6RH4r10DO+L5FcxuYdrOJHjbnXbvDaM6OsIqaU5PzZwr8A==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -192,9 +195,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-codegraph@0.2.0",
+        spec: "npm:@synthryn/sypi-codegraph@0.3.0",
         integrity:
-          "sha512-wk0Vv9MyfKNSAVlFo9nJdi0P6GW7h408MIUwL+jMK5E9gYKvN365ahNHtyxXvj8rPPOLKs/l+OPGksHPNakQ3A==",
+          "sha512-o2vUZLWOepw6LrKBa167Jzlcp0k7no+LmtgJwh0B0kfZhQNgxtZn5xEqqrxiYNDdfbScR+pYf/mLhJRiHqIyrg==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -205,9 +208,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-telemetry@0.2.0",
+        spec: "npm:@synthryn/sypi-telemetry@0.3.0",
         integrity:
-          "sha512-Tk64Je60tLc85cCN9Ldp4jJm7dj+S/r9SUfdJh6QSLOgDMaunGrmX1Jr7jwjlSTntst68HKfFw2Rn7sL5CM+Eg==",
+          "sha512-/MstUb+Tj5YRQlP96Al9E9X5ZZv7wgJDDchUjobrwFeyOORQZ61QfjGD+m/1h21gULKShXeziClxyqGifNlQ7A==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -221,9 +224,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-digest@0.2.0",
+        spec: "npm:@synthryn/sypi-digest@0.3.0",
         integrity:
-          "sha512-bYTibrSmjxpFfSwaxujGxAFSW4BjvGyeGoMiUXB/RdDkjMX5af06GA3j6JtpgYswcoGLlXQE69FfAGqAL2yg0A==",
+          "sha512-1VQTroqoBLzB4Ms6mW3Kk6eo1h3MVImDzr1sd+7MHNsPhXUcNzPyRJNmaBP6PqkuuXtxKxEgxQsQS/UiJt8MYg==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -237,9 +240,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slashguard@0.2.0",
+        spec: "npm:@synthryn/sypi-slashguard@0.3.0",
         integrity:
-          "sha512-syG3tU19BkFrsRdRLnu8OJhGOY37/6O8ouBOiGaWHxeUxXPOe9lI4EN7Ea+LPafyepPqNjUcT8/JrHeRfHtp7A==",
+          "sha512-Wkp5mUVT7WoDy1lveyv5TJIazxkF/7IyTy/wOdGDWNdcrJMNAiRfgHgQjz7b//tVLnUPbmXG6lChuYnnDw92gA==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -250,9 +253,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-stdin@0.2.0",
+        spec: "npm:@synthryn/sypi-stdin@0.3.0",
         integrity:
-          "sha512-afGMaIbPUq3VTL6Fbs5erQ8YbQm/jxHHpJJoY4VUjzq/Zm1D9pv4IVxCiP92LogOSUS6v930klXaqxJsQ4n/YA==",
+          "sha512-s689g38Hrcj08G2MHTTgcDaPySEiOfqkcxX342AadVhzyBzi/5i7dCxyZKOD2Bc83LJ6InJgi7Zzx1RjQmYFpg==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -263,9 +266,9 @@ describe("sypi-ext index", () => {
       extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slop@0.2.0",
+        spec: "npm:@synthryn/sypi-slop@0.3.0",
         integrity:
-          "sha512-4jPMC7KIgLNHIe+EqbPgTGSFg4fkkKnkHMNV1ovDSTQdUURo10nVBI4s2aqEkx8IubfouIXbwQekVSPD6GP/3Q==",
+          "sha512-N9NClEXimsI8W7nAJkEzhuIzaUTXAgoYluuZpoEwbw9Mq0WmyyYCtA9KgpRjbW71epAXUJhfgrFEPou85EoY1Q==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },

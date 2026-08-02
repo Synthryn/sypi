@@ -328,7 +328,7 @@ export const PROFILE_FIELDS = {
   cacheaudit: Type.Optional(
     Type.Object(
       { auto: optBool("passive cache-efficiency scan (default off)") },
-      { description: "prompt-cache audit (sypi-cacheaudit)" },
+      { description: "automatic prompt-cache audit" },
     ),
   ),
   approval: Type.Optional(

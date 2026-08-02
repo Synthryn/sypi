@@ -130,24 +130,6 @@
       "official": true
     },
     {
-      "name": "cacheaudit",
-      "extension": "@synthryn/sypi-cacheaudit",
-      "summary": "audit prompt-cache stable prefix for volatile content",
-      "extensionApi": ">=0.2 <0.3",
-      "source": {
-        "kind": "remote",
-        "spec": "npm:@synthryn/sypi-cacheaudit@0.3.0",
-        "integrity": "sha512-7bgq4GK3Mj1Ib5klFmJRM1NvA0PLXwWoaC63+vXhVRw5ktiZwAs+5cTGGYpbFUUfQ0YT+dO4luSd3AZu0EY3hw=="
-      },
-      "requirements": [
-        {
-          "kind": "system-tool",
-          "name": "npm"
-        }
-      ],
-      "official": true
-    },
-    {
       "name": "checkpoint",
       "extension": "@synthryn/sypi-checkpoint",
       "summary": "working-tree checkpoints and read-only branch review",

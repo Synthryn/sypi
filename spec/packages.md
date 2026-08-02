@@ -28,7 +28,6 @@ the product version and is the number the spec set is checked against.
 | ------------------------------------ | ---------------------------------------------------------------- | ------------- |
 | `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
 | `@synthryn/sypi-ast-edit`            | `.`                                                              | -             |
-| `@synthryn/sypi-cacheaudit`          | `.`                                                              | -             |
 | `@synthryn/sypi-checkpoint`          | `.`                                                              | -             |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -             |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -             |
@@ -54,6 +53,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-stdin`               | `.`                                                              | -             |
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
+| `@synthryn/sypi-swagger`             | `.`                                                              | -             |
 | `@synthryn/sypi-telemetry`           | `.`                                                              | -             |
 | `@synthryn/sypi-verify`              | `.`                                                              | -             |
 | `@synthryn/sypi-tasks`               | `.`, `./runtime`                                                 | -             |

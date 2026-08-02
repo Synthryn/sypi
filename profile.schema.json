@@ -845,7 +845,7 @@
           "description": "passive cache-efficiency scan (default off)"
         }
       },
-      "description": "prompt-cache audit (sypi-cacheaudit)"
+      "description": "automatic prompt-cache audit"
     },
     "approval": {
       "type": "object",

@@ -146,4 +146,4 @@ One command, zero tools. It imports `sypi-core` and host types only; pure module
 
 ## Relationship to neighbours
 
-`sypi-context`'s `/tokens` reports what context _is_ — composition, spend, per-server audit, savings. This domain is the enforcement half: what may be injected, what the window may hold, and what a rewrite costs. `sypi-cacheaudit` detects the `prefix-volatility` row above; this domain prices it. None of the three import each other.
+`sypi-context`'s `/tokens` reports what context _is_ — composition, spend, per-server audit, savings. This domain is the enforcement half: what may be injected, what the window may hold, and what a rewrite costs. The core cache audit detects the `prefix-volatility` row above; this domain prices it. The optional domains do not import each other.
