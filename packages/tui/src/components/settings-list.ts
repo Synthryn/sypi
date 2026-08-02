@@ -18,6 +18,10 @@ export interface SettingItem {
 	values?: string[];
 	/** If provided, Enter opens this submenu. Receives current value and done callback. */
 	submenu?: (currentValue: string, done: (selectedValue?: string) => void) => Component;
+	/** Optional stable visual group rendered before this setting. */
+	group?: string;
+	/** Extra terms that participate in search without cluttering the row. */
+	searchTerms?: string;
 }
 
 export interface SettingsListTheme {
@@ -30,6 +34,7 @@ export interface SettingsListTheme {
 
 export interface SettingsListOptions {
 	enableSearch?: boolean;
+	initialItemId?: string;
 }
 
 export class SettingsList implements Component {
@@ -65,6 +70,10 @@ export class SettingsList implements Component {
 		if (this.searchEnabled) {
 			this.searchInput = new Input();
 		}
+		const initialIndex = options.initialItemId === undefined
+			? -1
+			: this.items.findIndex((item) => item.id === options.initialItemId);
+		if (initialIndex >= 0) this.selectedIndex = initialIndex;
 	}
 
 	/** Update an item's currentValue */
@@ -125,6 +134,10 @@ export class SettingsList implements Component {
 		for (let i = startIndex; i < endIndex; i++) {
 			const item = displayItems[i];
 			if (!item) continue;
+			const previous = displayItems[i - 1];
+			if (item.group !== undefined && (i === startIndex || item.group !== previous?.group)) {
+				lines.push(truncateToWidth(this.theme.hint(`  ${item.group}`), width));
+			}
 
 			const isSelected = i === this.selectedIndex;
 			const prefix = isSelected ? this.theme.cursor : "  ";
@@ -269,7 +282,7 @@ export class SettingsList implements Component {
 	}
 
 	private applyFilter(query: string): void {
-		this.filteredItems = fuzzyFilter(this.items, query, (item) => item.label);
+		this.filteredItems = fuzzyFilter(this.items, query, (item) => `${item.label} ${item.searchTerms ?? ""}`);
 		this.selectedIndex = 0;
 	}
 

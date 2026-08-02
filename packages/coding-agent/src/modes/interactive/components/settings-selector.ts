@@ -38,6 +38,7 @@ import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
+import { categorizeSetting, orderSettings, resolveSettingsDeepLink } from "./settings-catalog.ts";
 
 const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 	minPrimaryColumnWidth: 12,
@@ -65,6 +66,8 @@ const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
 );
 
 export interface SettingsConfig {
+	/** Optional command route, such as `appearance/theme` or `models`. */
+	settingsDeepLink?: string;
 	autoCompact: boolean;
 	showImages: boolean;
 	imageWidthCells: number;
@@ -318,6 +321,7 @@ export class SettingsSelectorComponent extends Container {
 		const models = config.models;
 		const usage = config.usage;
 		const presentation = config.presentation;
+		const deepLink = resolveSettingsDeepLink(config.settingsDeepLink);
 		const currentThemeIdentity = themeIdentityName(
 			pairedTheme
 				? config.terminalTheme === "light"
@@ -615,8 +619,11 @@ export class SettingsSelectorComponent extends Container {
 		// Add borders
 		this.addChild(new DynamicBorder());
 
+		const catalogItems = orderSettings(items);
+		const initialItemId = deepLink?.settingId
+			?? catalogItems.find((item) => categorizeSetting(item.id) === deepLink?.category)?.id;
 		this.settingsList = new SettingsList(
-			items,
+			catalogItems,
 			10,
 			getSettingsListTheme(),
 			(id, newValue) => {
@@ -709,7 +716,7 @@ export class SettingsSelectorComponent extends Container {
 				}
 			},
 			callbacks.onCancel,
-			{ enableSearch: true },
+			{ enableSearch: true, initialItemId },
 		);
 
 		this.addChild(this.settingsList);

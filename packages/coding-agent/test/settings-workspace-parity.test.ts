@@ -133,6 +133,23 @@ describe("Settings workspace parity", () => {
 		expect(pointer.render(width).join("\n")).toContain("Appearance");
 	});
 
+	it("groups settings and makes category search and deep links keyboard/pointer equivalent", () => {
+		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "diagnostics" }, callbacks([]));
+		const keyboardText = keyboard.render(80).join("\n");
+		expect(keyboardText).toContain("Diagnostics");
+		expect(keyboardText).toContain("Default project trust");
+
+		const pointer = new SettingsSelectorComponent(config(), callbacks([]));
+		filter(pointer, "diagnostics");
+		const regions: RenderedRegion[] = [];
+		const rendered = pointer.render(80, context(regions));
+		expect(rendered.join("\n")).toContain("Diagnostics");
+		const warning = regions.find((region) => region.id === "settings-item-default-project-trust");
+		expect(warning).toBeDefined();
+		warning?.handlePointer({ kind: "hover", column: 0, row: 0 });
+		expect(pointer.render(80).join("\n")).toContain("Fallback behavior");
+	});
+
 	it("opens package usage from Settings by the same keyboard and pointer path", async () => {
 		const usage = {
 			read: async () => ({
@@ -143,12 +160,14 @@ describe("Settings workspace parity", () => {
 			}),
 		};
 		const keyboard = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
+		filter(keyboard, "usage");
 		keyboard.handleInput("\r");
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(keyboard.render(80).join("\n")).toContain("no usage recorded yet");
 
 		const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
+		filter(pointer, "usage");
 		const regions: RenderedRegion[] = [];
 		pointer.render(80, context(regions));
 		const usageRow = regions.find((region) => region.id === "settings-item-usage");
