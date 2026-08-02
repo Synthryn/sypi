@@ -19,8 +19,15 @@ import { spawnSync } from "node:child_process";
 import { archiveBenchmarkRun, type BenchmarkTokenClasses } from "../../../core/benchmark-runs.ts";
 
 export const BENCHMARK_TARGETS = ["jardopi", "pi", "sypi"] as const;
+export const REQUIRED_CHEAP_MODEL = "openrouter/deepseek/deepseek-v4-flash";
 
 export type BenchmarkTarget = (typeof BENCHMARK_TARGETS)[number];
+export type BenchmarkModelTier = "cheap" | "frontier";
+
+export interface BenchmarkModel {
+  readonly id: string;
+  readonly tier: BenchmarkModelTier;
+}
 
 export interface BenchmarkCorpus {
   readonly id: string;
@@ -32,9 +39,10 @@ export interface OwnerRunInputs {
   readonly runId: string;
   readonly corpora: readonly BenchmarkCorpus[];
   readonly metric: string;
-  readonly models: readonly string[];
+  readonly models: readonly BenchmarkModel[];
   readonly repeats: number;
   readonly maxCostUsd: number;
+  readonly caps: CaseCaps;
   readonly resultsDir: string;
   readonly commands: Readonly<Record<BenchmarkTarget, readonly [string, ...string[]]>>;
 }
@@ -42,6 +50,7 @@ export interface OwnerRunInputs {
 export interface BenchmarkSelection {
   readonly target: BenchmarkTarget;
   readonly model: string;
+  readonly modelTier: BenchmarkModelTier;
   readonly corpus: string;
   readonly corpusPath: string;
   readonly task: string;
@@ -55,6 +64,8 @@ export interface BenchmarkResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly trace?: BenchmarkTokenClasses;
+  readonly calls?: number;
+  readonly outcome?: CaseOutcome;
 }
 
 export interface CommandRunner {
@@ -73,6 +84,7 @@ export interface ConfidenceInterval {
 export interface BenchmarkSummary {
   readonly target: BenchmarkTarget;
   readonly model: string;
+  readonly modelTier: BenchmarkModelTier;
   readonly corpus: string;
   readonly task: string;
   readonly samples: number;
@@ -81,6 +93,11 @@ export interface BenchmarkSummary {
   readonly successInterval: ConfidenceInterval;
   readonly meanElapsedMs: number;
   readonly elapsedInterval: ConfidenceInterval;
+  readonly meanCalls: number;
+  readonly loopingExhaustions: number;
+  readonly loopingRate: number;
+  readonly loopingInterval: ConfidenceInterval;
+  readonly timeExhaustions: number;
 }
 
 export interface BenchmarkReport {
@@ -174,6 +191,8 @@ const REQUIRED_INPUTS = [
   "SYPI_BENCH_MODELS",
   "SYPI_BENCH_REPEATS",
   "SYPI_BENCH_MAX_COST_USD",
+  "SYPI_BENCH_MAX_CALLS",
+  "SYPI_BENCH_MAX_ELAPSED_MS",
   "SYPI_BENCH_RESULTS_DIR",
   "SYPI_BENCH_JARDOPI_COMMAND",
   "SYPI_BENCH_PI_COMMAND",
@@ -198,10 +217,29 @@ function nonEmptyStrings(value: unknown): string[] | undefined {
   return new Set(strings).size === strings.length ? strings.toSorted() : undefined;
 }
 
-function stringList(value: string | undefined): string[] | undefined {
+function modelList(value: string | undefined): BenchmarkModel[] | undefined {
   if (value === undefined) return undefined;
   try {
-    return nonEmptyStrings(JSON.parse(value));
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
+    const models: BenchmarkModel[] = [];
+    for (const entry of parsed) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return undefined;
+      const record = entry as Record<string, unknown>;
+      const id = record["id"];
+      const tier = record["tier"];
+      if (typeof id !== "string" || id.length === 0 || (tier !== "cheap" && tier !== "frontier")) {
+        return undefined;
+      }
+      models.push({ id, tier });
+    }
+    const ids = models.map((model) => model.id);
+    if (new Set(ids).size !== ids.length) return undefined;
+    return models.toSorted((left, right) =>
+      left.tier === right.tier
+        ? left.id.localeCompare(right.id)
+        : left.tier.localeCompare(right.tier),
+    );
   } catch {
     return undefined;
   }
@@ -303,13 +341,15 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
   if (missingOwnerRunInputs(environment).length > 0) return undefined;
   const repeats = positiveNumber(environment["SYPI_BENCH_REPEATS"]);
   const maxCostUsd = positiveNumber(environment["SYPI_BENCH_MAX_COST_USD"]);
+  const maxCalls = positiveNumber(environment["SYPI_BENCH_MAX_CALLS"]);
+  const maxElapsedMs = positiveNumber(environment["SYPI_BENCH_MAX_ELAPSED_MS"]);
   const id = runId(environment["SYPI_BENCH_RUN_ID"]);
   const jardopi = command(environment["SYPI_BENCH_JARDOPI_COMMAND"]);
   const pi = command(environment["SYPI_BENCH_PI_COMMAND"]);
   const sypi = command(environment["SYPI_BENCH_SYPI_COMMAND"]);
   const corpora = corpusList(environment["SYPI_BENCH_CORPORA"]);
   const metric = environment["SYPI_BENCH_METRIC"];
-  const models = stringList(environment["SYPI_BENCH_MODELS"]);
+  const models = modelList(environment["SYPI_BENCH_MODELS"]);
   const resultsDir = environment["SYPI_BENCH_RESULTS_DIR"];
   const taskCount = corpora?.reduce((total, corpus) => total + corpus.tasks.length, 0);
   if (
@@ -317,6 +357,9 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
     repeats === undefined ||
     repeats < 4 ||
     maxCostUsd === undefined ||
+    maxCalls === undefined ||
+    !Number.isSafeInteger(maxCalls) ||
+    maxElapsedMs === undefined ||
     jardopi === undefined ||
     pi === undefined ||
     sypi === undefined ||
@@ -327,6 +370,9 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
     metric === undefined ||
     models === undefined ||
     models.length < 2 ||
+    !models.some((model) => model.tier === "frontier") ||
+    !models.some((model) => model.tier === "cheap" && model.id === REQUIRED_CHEAP_MODEL) ||
+    models.some((model) => model.tier === "cheap" && model.id !== REQUIRED_CHEAP_MODEL) ||
     resultsDir === undefined
   ) {
     return undefined;
@@ -338,6 +384,7 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
     models,
     repeats,
     maxCostUsd,
+    caps: { maxCalls, maxElapsedMs },
     resultsDir,
     commands: { jardopi, pi, sypi },
   };
@@ -346,7 +393,11 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
 /** Expand an owner-approved design into a stable, complete measurement matrix. */
 export function benchmarkSelections(inputs: OwnerRunInputs): BenchmarkSelection[] {
   const selections: BenchmarkSelection[] = [];
-  for (const model of inputs.models.toSorted()) {
+  for (const model of inputs.models.toSorted((left, right) =>
+    left.tier === right.tier
+      ? left.id.localeCompare(right.id)
+      : left.tier.localeCompare(right.tier),
+  )) {
     for (const corpus of inputs.corpora.toSorted((left, right) =>
       left.id.localeCompare(right.id),
     )) {
@@ -355,7 +406,8 @@ export function benchmarkSelections(inputs: OwnerRunInputs): BenchmarkSelection[
           for (let sample = 1; sample <= inputs.repeats; sample += 1) {
             selections.push({
               target,
-              model,
+              model: model.id,
+              modelTier: model.tier,
               corpus: corpus.id,
               corpusPath: corpus.path,
               task,
@@ -431,6 +483,13 @@ export function createBenchmarkReport(
     if (!expected.has(key) || observed.has(key)) {
       throw new Error("benchmark results do not match the approved matrix");
     }
+    if (
+      result.calls === undefined ||
+      !isNonNegativeInteger(result.calls) ||
+      result.outcome === undefined
+    ) {
+      throw new Error("benchmark result is missing bounded call metrics");
+    }
     observed.set(key, result);
   }
   if (observed.size !== expected.size) {
@@ -452,10 +511,17 @@ export function createBenchmarkReport(
     const first = group[0];
     if (first === undefined) throw new Error("benchmark summary group is empty");
     const succeeded = group.filter((result) => result.exitCode === 0).length;
+    const loopingExhaustions = group.filter(
+      (result) => result.outcome === "exhausted-calls",
+    ).length;
     const elapsed = meanInterval(group.map((result) => result.elapsedMs));
+    const meanCalls = rounded(
+      group.reduce((total, result) => total + (result.calls ?? 0), 0) / group.length,
+    );
     return {
       target: first.selection.target,
       model: first.selection.model,
+      modelTier: first.selection.modelTier,
       corpus: first.selection.corpus,
       task: first.selection.task,
       samples: group.length,
@@ -464,6 +530,11 @@ export function createBenchmarkReport(
       successInterval: wilsonInterval(succeeded, group.length),
       meanElapsedMs: elapsed.mean,
       elapsedInterval: elapsed.interval,
+      meanCalls,
+      loopingExhaustions,
+      loopingRate: rounded(loopingExhaustions / group.length),
+      loopingInterval: wilsonInterval(loopingExhaustions, group.length),
+      timeExhaustions: group.filter((result) => result.outcome === "exhausted-time").length,
     };
   });
   return {
