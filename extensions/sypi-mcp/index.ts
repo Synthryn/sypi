@@ -22,6 +22,14 @@ import type { Profile } from "../../core/profile.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { BOARD_HINT, createMcpBoard } from "./board.ts";
 import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";
+import {
+  classifyServers,
+  type InactiveReason,
+  type InactiveServer,
+  type ServerConfig,
+} from "./validate.ts";
+export { classifyServers } from "./validate.ts";
+export type { ClassifiedServers } from "./validate.ts";
 import type {
   HttpTransportConfig,
   McpClientOptions,
@@ -42,23 +50,6 @@ export interface McpDeps {
   startupGateMs?: number;
 }
 
-/** A spawnable stdio server (`command` + `args`). */
-interface StdioServerConfig {
-  transport: "stdio";
-  name: string;
-  command: string;
-  args: string[];
-}
-
-/** A remote streamable-http server. */
-interface HttpServerConfig {
-  transport: "http";
-  name: string;
-  url: string;
-}
-
-type ServerConfig = StdioServerConfig | HttpServerConfig;
-
 interface Connection {
   server: string;
   /** The server's `tools/list` result, held here for op:list/op:schema/op:call. */
@@ -74,18 +65,6 @@ interface Connection {
   client: McpClient;
   /** Transport kind of the connected server (surfaced as a `/mcp` column). */
   transport?: ServerConfig["transport"];
-}
-
-/** Why a configured server surfaced nothing (it was never spawned). */
-type InactiveReason =
-  | { kind: "disabled" }
-  | { kind: "gated"; profiles: string[] }
-  | { kind: "malformed"; detail: string };
-
-/** A `profile.mcp` entry that was skipped before any connection attempt. */
-interface InactiveServer {
-  name: string;
-  reason: InactiveReason;
 }
 
 /** A server that was spawnable but errored during spawn/handshake. */
@@ -115,89 +94,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function toStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === "string");
-}
-
-type ClassifiedServer =
-  | { status: "active"; config: ServerConfig }
-  | { status: "inactive"; inactive: InactiveServer };
-
-/**
- * Classify one `profile.mcp[name]` entry: either a spawnable config, or an
- * inactive server carrying why it was skipped. Precedence: `enabled:false`,
- * then a profile gate, then a missing command.
- */
-function classifyServer(name: string, raw: unknown, activeName: string): ClassifiedServer {
-  if (!isRecord(raw)) {
-    return {
-      status: "inactive",
-      inactive: { name, reason: { kind: "malformed", detail: "config is not an object" } },
-    };
-  }
-  if (raw["enabled"] === false) {
-    return { status: "inactive", inactive: { name, reason: { kind: "disabled" } } };
-  }
-  const gate = toStringArray(raw["profiles"]);
-  if (gate.length > 0 && !gate.includes(activeName)) {
-    return { status: "inactive", inactive: { name, reason: { kind: "gated", profiles: gate } } };
-  }
-  const command = raw["command"];
-  if (typeof command === "string" && command !== "") {
-    return {
-      status: "active",
-      config: {
-        transport: "stdio",
-        name,
-        command,
-        args: toStringArray(raw["args"]),
-      },
-    };
-  }
-  const url = raw["url"];
-  if (typeof url === "string" && url !== "") {
-    return {
-      status: "active",
-      config: { transport: "http", name, url },
-    };
-  }
-  return {
-    status: "inactive",
-    inactive: { name, reason: { kind: "malformed", detail: 'missing "command" or "url"' } },
-  };
-}
-
-/** Active + inactive split of a profile's `mcp` map, each sorted by name. */
-export interface ClassifiedServers {
-  active: ServerConfig[];
-  inactive: InactiveServer[];
-}
-
-/**
- * Split a profile's configured MCP servers into the ones that will be spawned
- * and the ones skipped (with reason). This is what lets `/mcp` surface the
- * gated/disabled/malformed servers instead of dropping them silently.
- */
-export function classifyServers(
-  profile: Profile | undefined,
-  activeName: string,
-): ClassifiedServers {
-  const active: ServerConfig[] = [];
-  const inactive: InactiveServer[] = [];
-  if (profile?.mcp !== undefined) {
-    for (const [name, raw] of Object.entries(profile.mcp)) {
-      const classified = classifyServer(name, raw, activeName);
-      if (classified.status === "active") active.push(classified.config);
-      else inactive.push(classified.inactive);
-    }
-  }
-  return {
-    active: active.toSorted((a, b) => a.name.localeCompare(b.name)),
-    inactive: inactive.toSorted((a, b) => a.name.localeCompare(b.name)),
-  };
-}
-
 /** All active (spawnable) servers for a profile, sorted by name. */
 export function activeServers(profile: Profile | undefined, activeName: string): ServerConfig[] {
   return classifyServers(profile, activeName).active;
@@ -207,7 +103,7 @@ export function activeServers(profile: Profile | undefined, activeName: string):
 export function resolveServers(
   cwd: string,
   projectTrusted = false,
-): ClassifiedServers & { profileName: string } {
+): { active: ServerConfig[]; inactive: InactiveServer[]; profileName: string } {
   const profileName = activeProfile(cwd, projectTrusted);
   return {
     ...classifyServers(resolveProfile(cwd, projectTrusted), profileName),
@@ -852,7 +748,7 @@ async function runAddFlow(
  * The `/mcp` board's `d` action: confirm, then drop the hovered server from
  * `profile.mcp` and from the live state (closing its client). Its tools vanish
  * from op:list/op:call immediately; only the one `mcp` tool itself lingers
- * until a reload — Pi exposes no unregister seam.
+ * until a reload — SyPi exposes no unregister seam.
  */
 async function runRemoveFlow(ctx: ExtensionContext, state: McpState, name: string): Promise<void> {
   const confirmed = await ctx.ui.confirm(
@@ -885,7 +781,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     deferred: [],
   };
   let started = false;
-  // Registered on demand (first spawnable server), at most once — Pi exposes
+  // Registered on demand (first spawnable server), at most once — SyPi exposes
   // no unregister seam, and the tool reads `state` live, so it stays correct
   // across reconnects, adds, and removals.
   let toolRegistered = false;

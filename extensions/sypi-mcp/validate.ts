@@ -10,8 +10,75 @@
 import type { TSchema } from "typebox";
 import { Check } from "typebox/value";
 
+export type ServerConfig =
+  | { transport: "stdio"; name: string; command: string; args: string[] }
+  | { transport: "http"; name: string; url: string };
+
+export type InactiveReason =
+  | { kind: "disabled" }
+  | { kind: "gated"; profiles: string[] }
+  | { kind: "malformed"; detail: string };
+
+export interface InactiveServer {
+  name: string;
+  reason: InactiveReason;
+}
+
+export interface ClassifiedServers {
+  active: ServerConfig[];
+  inactive: InactiveServer[];
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+/** Validate and classify configured MCP servers before any transport is opened. */
+export function classifyServers(
+  profile: { name?: string; mcp?: Record<string, unknown> } | undefined,
+  activeName: string,
+): ClassifiedServers {
+  const active: ServerConfig[] = [];
+  const inactive: InactiveServer[] = [];
+  for (const [name, raw] of Object.entries(profile?.mcp ?? {})) {
+    if (!isRecord(raw)) {
+      inactive.push({ name, reason: { kind: "malformed", detail: "config is not an object" } });
+      continue;
+    }
+    if (raw["enabled"] === false) {
+      inactive.push({ name, reason: { kind: "disabled" } });
+      continue;
+    }
+    const profiles = stringArray(raw["profiles"]);
+    if (profiles.length > 0 && !profiles.includes(activeName)) {
+      inactive.push({ name, reason: { kind: "gated", profiles } });
+      continue;
+    }
+    if (typeof raw["command"] === "string" && raw["command"] !== "") {
+      active.push({
+        transport: "stdio",
+        name,
+        command: raw["command"],
+        args: stringArray(raw["args"]),
+      });
+      continue;
+    }
+    if (typeof raw["url"] === "string" && raw["url"] !== "") {
+      active.push({ transport: "http", name, url: raw["url"] });
+      continue;
+    }
+    inactive.push({ name, reason: { kind: "malformed", detail: 'missing "command" or "url"' } });
+  }
+  return {
+    active: active.toSorted((a, b) => a.name.localeCompare(b.name)),
+    inactive: inactive.toSorted((a, b) => a.name.localeCompare(b.name)),
+  };
 }
 
 /**
