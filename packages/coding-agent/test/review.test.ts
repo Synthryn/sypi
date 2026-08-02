@@ -4,12 +4,12 @@
  * and the line budget that keeps a large diff readable.
  */
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CommandResult } from "../../../core/git.ts";
 import {
   budgetDiff,
   buildReviewRequest,
@@ -18,7 +18,10 @@ import {
   prepareReview,
   resolveReviewRefs,
   validateTicket,
+  type ReviewCommandResult as CommandResult,
 } from "../src/index.ts";
+
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 const execFileAsync = promisify(execFile);
 
@@ -72,6 +75,11 @@ afterEach(() => {
 });
 
 describe("resolving refs", () => {
+  it("uses package git queries without a root helper", () => {
+    expect(existsSync(join(ROOT, "core/git.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/checkpoint-review.ts"))).toBe(true);
+  });
+
   it("defaults compare to the current branch and base to the default branch", async () => {
     const repo = reviewRepo();
     expect(await resolveReviewRefs(run, repo, { base: undefined, compare: undefined })).toEqual({

@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CheckpointStore,
+  type CheckpointCommandResult as CommandResult,
   deriveIntentLabel,
   hasEmbeddedRepoWarning,
   hasGitlinkEntries,
@@ -18,7 +19,6 @@ import {
   shadowGitError,
   validateLabel,
 } from "../src/index.ts";
-import type { CommandResult } from "../../../core/git.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 const execFileAsync = promisify(execFile);
