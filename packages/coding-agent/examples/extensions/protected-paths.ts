@@ -15,7 +15,11 @@ export default function (pi: ExtensionAPI) {
 			return undefined;
 		}
 
-		const path = event.input.path as string;
+		const path =
+			typeof event.input === "object" && event.input !== null && "path" in event.input && typeof event.input.path === "string"
+				? event.input.path
+				: undefined;
+		if (path === undefined) return undefined;
 		const isProtected = protectedPaths.some((p) => path.includes(p));
 
 		if (isProtected) {
