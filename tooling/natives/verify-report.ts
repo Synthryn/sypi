@@ -9,6 +9,9 @@ interface NativeReport {
   readonly probes: readonly NativeProbe[];
 }
 
+export const BUN_PLATFORM_FAMILIES = ["darwin", "linux", "win32"] as const;
+export type BunPlatformFamily = (typeof BUN_PLATFORM_FAMILIES)[number];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -57,6 +60,24 @@ export function verifyNativeReport(value: unknown, expectedTarget?: string): Nat
   }
   if (expected.size > 0) invalid(`missing probes: ${[...expected].join(", ")}`);
   return { runtime, runtimeVersion, compiled, target, probes: verified };
+}
+
+/** Validate saved Bun evidence without executing probes. */
+export function verifyBunPlatformMatrix(values: readonly unknown[]): NativeReport[] {
+  const reports = values.map((value) => verifyNativeReport(value));
+  const seen = new Set<BunPlatformFamily>();
+  for (const report of reports) {
+    if (report.runtime !== "bun") invalid(`target ${report.target} was not measured under bun`);
+    const family = BUN_PLATFORM_FAMILIES.find((candidate) =>
+      report.target.startsWith(`${candidate}-`),
+    );
+    if (family === undefined) invalid(`target ${report.target} is not a supported platform family`);
+    if (seen.has(family)) invalid(`duplicate bun platform evidence for ${family}`);
+    seen.add(family);
+  }
+  const missing = BUN_PLATFORM_FAMILIES.filter((family) => !seen.has(family));
+  if (missing.length > 0) invalid(`missing bun platform evidence: ${missing.join(", ")}`);
+  return reports;
 }
 
 async function main(): Promise<void> {

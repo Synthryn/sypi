@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NATIVE_DEPENDENCIES } from "../core/natives.ts";
-import { verifyNativeReport } from "../tooling/natives/verify-report.ts";
+import { verifyBunPlatformMatrix, verifyNativeReport } from "../tooling/natives/verify-report.ts";
 
 function report(): unknown {
   return {
@@ -17,6 +17,21 @@ function report(): unknown {
 }
 
 describe("native report verifier", () => {
+  it("requires one functional Bun report for Darwin, Linux, and Windows", () => {
+    const darwin = report() as { target: string };
+    darwin.target = "darwin-arm64";
+    const linux = report();
+    const windows = report() as { target: string };
+    windows.target = "win32-x64";
+    expect(verifyBunPlatformMatrix([darwin, linux, windows]).map((entry) => entry.target)).toEqual([
+      "darwin-arm64",
+      "linux-x64",
+      "win32-x64",
+    ]);
+    expect(() => verifyBunPlatformMatrix([darwin, linux])).toThrow(
+      /missing bun platform evidence: win32/u,
+    );
+  });
   it("accepts a complete functional report for its target", () => {
     expect(verifyNativeReport(report(), "linux-x64")).toMatchObject({
       runtime: "bun",

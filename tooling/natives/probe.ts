@@ -9,8 +9,9 @@
  */
 import { arch, platform } from "node:os";
 import { probeNatives, type NativeProbe } from "../../core/natives.ts";
+import { assertBunNativeSmokeManifest } from "./smoke-manifest.ts";
 
-interface Report {
+export interface NativeSmokeReport {
   readonly runtime: "bun" | "node";
   readonly runtimeVersion: string;
   readonly compiled: boolean;
@@ -18,11 +19,13 @@ interface Report {
   readonly probes: readonly NativeProbe[];
 }
 
-async function main(): Promise<void> {
-  const failOnDegraded = process.argv.includes("--fail-on-degraded");
+export async function runBunNativeSmoke(
+  run: () => Promise<readonly NativeProbe[]> = probeNatives,
+): Promise<NativeSmokeReport> {
+  const probes = await run();
+  assertBunNativeSmokeManifest(probes);
   const bunVersion = process.versions["bun"];
-  const probes = await probeNatives();
-  const report: Report = {
+  return {
     runtime: typeof bunVersion === "string" ? "bun" : "node",
     runtimeVersion: bunVersion ?? process.versions.node,
     // A standalone build serves its entry out of Bun's virtual filesystem, so
@@ -31,8 +34,15 @@ async function main(): Promise<void> {
     target: `${platform()}-${arch()}`,
     probes,
   };
+}
+
+async function main(): Promise<void> {
+  const failOnDegraded = process.argv.includes("--fail-on-degraded");
+  const report = await runBunNativeSmoke();
   console.log(JSON.stringify(report, null, 2));
-  const bad = probes.filter((p) => p.status === "failed" || (failOnDegraded && p.status !== "ok"));
+  const bad = report.probes.filter(
+    (p) => p.status === "failed" || (failOnDegraded && p.status !== "ok"),
+  );
   if (bad.length > 0) process.exitCode = 1;
 }
 
