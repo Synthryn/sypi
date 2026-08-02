@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,5 +77,6 @@ describe("sypi-telemetry package", () => {
       { kind: "system-tool", name: "npm" },
       { kind: "system-tool", name: "Node.js >=22.5.0 for SQLite recording" },
     ]);
+    expect(existsSync(join(ROOT, "extensions", "sypi-telemetry"))).toBe(false);
   });
 });
