@@ -169,7 +169,20 @@ let packed: Artifact;
 let binary: Artifact | undefined;
 
 beforeAll(async () => {
-	mock = await startMockModel(() => ({ text: "artifact-mode-ok", stopReason: "end_turn" }));
+	mock = await startMockModel((body) => {
+		const wire = JSON.stringify(body);
+		if (!wire.includes("cli read proof")) return { text: "artifact-mode-ok", stopReason: "end_turn" };
+		if (!wire.includes("call-read")) {
+			return {
+				stopReason: "tool_use",
+				toolCalls: [{ id: "call-read", name: "read", input: { path: "cli-tool.marker" } }],
+			};
+		}
+		return {
+			text: wire.includes("packed-read-ok") ? "tool-smoke-ok" : "tool-smoke-missing",
+			stopReason: "end_turn",
+		};
+	});
 	packed = packNpmArtifact();
 	binary = binaryArtifact();
 });
@@ -182,6 +195,28 @@ afterAll(async () => {
 describe("packed and compiled CLI modes", () => {
 	it("requires host binary during release artifact smoke", () => {
 		if (RELEASE_SMOKE) expect(binary).toBeDefined();
+	});
+
+	it("executes a built-in read through the packed credentialless CLI", async () => {
+		const env = seedAgentDir({
+			extensions: [],
+			models: mockModels(mock.url),
+			profile: { name: "personal", model: "mock/mock-model" },
+		});
+		try {
+			writeFileSync(join(env.projectDir, "cli-tool.marker"), "packed-read-ok\n", "utf8");
+			const tool = await run(
+				packed,
+				["--print", "--no-session", "--model", "mock/mock-model", "cli read proof"],
+				env.projectDir,
+				env.agentDir,
+			);
+			expect(tool.code, `packed npm tool stderr: ${tool.stderr}`).toBe(0);
+			expect(tool.stdout).toContain("tool-smoke-ok");
+			expect(tool.stdout).not.toContain("tool-smoke-missing");
+		} finally {
+			env.cleanup();
+		}
 	});
 
 	it("keeps help, print, JSON, resume, and fork credentialless", async () => {

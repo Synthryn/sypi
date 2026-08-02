@@ -16,10 +16,17 @@ describe("cache-safe side request", () => {
 	it("captures an immutable exact provider prefix", () => {
 		const registration = registerFauxProvider();
 		try {
+			const liveTool = {
+				name: "read",
+				description: "read data",
+				parameters: { type: "object" },
+				prepareArguments: (args: unknown) => args,
+				execute: async () => ({ content: [], details: undefined }),
+			};
 			const context: Context = {
 				systemPrompt: "live system",
 				messages: [{ role: "user", content: "original", timestamp: 1 }],
-				tools: [{ name: "read", description: "read data", parameters: { type: "object" } }],
+				tools: [liveTool],
 			};
 			const prefix = createLiveSideRequestPrefix(registration.getModel(), context, {
 				providerCacheKey: "main-session",
@@ -34,6 +41,11 @@ describe("cache-safe side request", () => {
 			expect(Object.isFrozen(prefix)).toBe(true);
 			expect(Object.isFrozen(prefix.context)).toBe(true);
 			expect(Object.isFrozen(prefix.context.tools?.[0]?.parameters)).toBe(true);
+			expect(prefix.context.tools?.[0]).toEqual({
+				name: "read",
+				description: "read data",
+				parameters: { type: "object" },
+			});
 		} finally {
 			registration.unregister();
 		}

@@ -52,6 +52,25 @@ function immutableClone<T>(value: T): T {
 	return freezeValue(structuredClone(value));
 }
 
+function providerContextSnapshot(context: Context): Context {
+	return {
+		...(context.systemPrompt === undefined ? {} : { systemPrompt: context.systemPrompt }),
+		messages: context.messages,
+		...(context.tools === undefined
+			? {}
+			: {
+					tools: context.tools.map((tool) => ({
+						name: tool.name,
+						description: tool.description,
+						parameters: tool.parameters,
+						...(tool.constrainedSampling === undefined
+							? {}
+							: { constrainedSampling: tool.constrainedSampling }),
+					})),
+				}),
+	};
+}
+
 function prefixDigest(model: Model<Api>, context: Context, providerCacheKey: string): string {
 	return createHash("sha256")
 		.update(providerCacheKey)
@@ -71,7 +90,7 @@ export function createLiveSideRequestPrefix(
 		return undefined;
 	}
 	const clonedModel = immutableClone(model);
-	const clonedContext = immutableClone(context);
+	const clonedContext = immutableClone(providerContextSnapshot(context));
 	const identity = freezeValue({
 		algorithm: "sha256" as const,
 		digest: prefixDigest(clonedModel, clonedContext, providerCacheKey),
