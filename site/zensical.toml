@@ -37,6 +37,7 @@ nav = [
   { "Reference" = [
     { "Profile Config" = "reference/profile-config.md" },
     { "Extensions" = "reference/extensions.md" },
+    { "Authentication" = "reference/authentication.md" },
     { "Themes" = "reference/themes.md" },
     { "Multiplexers" = "reference/multiplexers.md" },
     { "Subagent Routing" = "reference/subagent-routing.md" },
