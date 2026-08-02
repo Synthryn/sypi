@@ -56,6 +56,13 @@
       "why": "The host's settings menu; a person opens it, it mounts a surface, and 'settings' is the word."
     },
     {
+      "name": "config",
+      "kind": "alias",
+      "aliasOf": "settings",
+      "surface": "builtin",
+      "why": "A compatibility spelling that routes to the canonical settings surface without another palette concept."
+    },
+    {
       "name": "changelog",
       "kind": "command",
       "surface": "builtin",
