@@ -27,8 +27,28 @@ import {
   type Transport,
   type VariablesBody,
 } from "./client.ts";
+import type {
+  AttachConfig,
+  BreakpointResult,
+  DebugBackend,
+  Granularity,
+  LaunchConfig,
+  Scope,
+  StopFrame,
+  StopInfo,
+} from "./client.ts";
 
-export type Granularity = "over" | "in" | "out" | "continue";
+export type {
+  AttachConfig,
+  BreakpointResult,
+  DebugBackend,
+  Granularity,
+  LaunchConfig,
+  Scope,
+  ScopeVariable,
+  StopFrame,
+  StopInfo,
+} from "./client.ts";
 
 /** DAP command for each step granularity. */
 const STEP_COMMAND: Record<Granularity, string> = {
@@ -37,74 +57,6 @@ const STEP_COMMAND: Record<Granularity, string> = {
   out: "stepOut",
   continue: "continue",
 };
-
-export interface LaunchConfig {
-  program: string;
-  args?: string[];
-  cwd?: string;
-  stopOnEntry?: boolean;
-}
-
-export interface AttachConfig {
-  port: number;
-  cwd?: string;
-}
-
-/** The top frame of a stop, flattened for display. */
-export interface StopFrame {
-  path?: string;
-  line: number;
-  name: string;
-}
-
-/** Where the program is after a launch/step: stopped at a frame, or finished. */
-export interface StopInfo {
-  reason: string;
-  threadId?: number;
-  frame?: StopFrame;
-  /** Output (including logpoint messages) emitted since the last stop. */
-  output: string[];
-  finished: boolean;
-  exitCode?: number;
-}
-
-export interface ScopeVariable {
-  name: string;
-  value: string;
-  type?: string;
-}
-
-export interface Scope {
-  name: string;
-  /** DAP "expensive" scopes (e.g. Global) are listed but not expanded. */
-  expensive: boolean;
-  variables: ScopeVariable[];
-}
-
-/** Outcome of registering a breakpoint/logpoint (queued, or verified by adapter). */
-export interface BreakpointResult {
-  file: string;
-  line: number;
-  verified: boolean;
-  /** Queued before launch; applies when the adapter comes up. */
-  pending: boolean;
-  message?: string;
-}
-
-/** What the tool needs; real impl spawns an adapter, tests inject a fake. */
-export interface DebugBackend {
-  launch(config: LaunchConfig): Promise<StopInfo>;
-  attach(config: AttachConfig): Promise<StopInfo>;
-  setBreakpoint(file: string, line: number, condition?: string): Promise<BreakpointResult>;
-  setLogpoint(file: string, line: number, message: string): Promise<BreakpointResult>;
-  step(granularity: Granularity): Promise<StopInfo>;
-  inspect(frameIndex: number): Promise<Scope[]>;
-  evaluate(expression: string, frameIndex: number): Promise<string>;
-  terminate(): Promise<string[]>;
-  /** True once the session has ended (adapter exited); the tool then spins a fresh one. */
-  isFinished(): boolean;
-  dispose(): void;
-}
 
 interface AdapterCommand {
   command: string;

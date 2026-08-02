@@ -18,6 +18,73 @@ export interface Transport {
   dispose(): void;
 }
 
+/** How execution resumes from a stopped thread. */
+export type Granularity = "over" | "in" | "out" | "continue";
+
+export interface LaunchConfig {
+  program: string;
+  args?: string[];
+  cwd?: string;
+  stopOnEntry?: boolean;
+}
+
+export interface AttachConfig {
+  port: number;
+  cwd?: string;
+}
+
+/** The top frame of a stop, flattened for display. */
+export interface StopFrame {
+  path?: string;
+  line: number;
+  name: string;
+}
+
+/** Where the program is after a launch or step. */
+export interface StopInfo {
+  reason: string;
+  threadId?: number;
+  frame?: StopFrame;
+  output: string[];
+  finished: boolean;
+  exitCode?: number;
+}
+
+export interface ScopeVariable {
+  name: string;
+  value: string;
+  type?: string;
+}
+
+export interface Scope {
+  name: string;
+  expensive: boolean;
+  variables: ScopeVariable[];
+}
+
+/** Outcome of registering a breakpoint or logpoint. */
+export interface BreakpointResult {
+  file: string;
+  line: number;
+  verified: boolean;
+  pending: boolean;
+  message?: string;
+}
+
+/** The runtime boundary used by the tool and its deterministic test backend. */
+export interface DebugBackend {
+  launch(config: LaunchConfig): Promise<StopInfo>;
+  attach(config: AttachConfig): Promise<StopInfo>;
+  setBreakpoint(file: string, line: number, condition?: string): Promise<BreakpointResult>;
+  setLogpoint(file: string, line: number, message: string): Promise<BreakpointResult>;
+  step(granularity: Granularity): Promise<StopInfo>;
+  inspect(frameIndex: number): Promise<Scope[]>;
+  evaluate(expression: string, frameIndex: number): Promise<string>;
+  terminate(): Promise<string[]>;
+  isFinished(): boolean;
+  dispose(): void;
+}
+
 export type EventHandler = (body: unknown) => void;
 
 interface Pending {
