@@ -5,7 +5,7 @@ import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
-import { readProfileDocument, writeProfileDocument } from "../src/core/profile.ts";
+import { readProfileDocument, readProfileState, writeProfileDocument } from "../src/core/profile.ts";
 
 let agentDir: string;
 
@@ -166,13 +166,14 @@ describe("ProfileWorkspaceComponent", () => {
 		expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
 	});
 
-	it("keeps an active profile intact when deletion is confirmed", () => {
+	it("moves an active profile to a successor when keyboard confirmation deletes it", async () => {
 		writeProfileDocument(agentDir, "work", {});
 		const onNotice = vi.fn();
+		const onUse = vi.fn<(name: string) => void>();
 		const component = new ProfileWorkspaceComponent({
 			agentDir,
 			activeProfile: () => "personal",
-			onUse: () => {},
+			onUse,
 			onNotice,
 			onClose: () => {},
 		});
@@ -181,11 +182,45 @@ describe("ProfileWorkspaceComponent", () => {
 		component.handleInput("\u001b[B");
 		component.handleInput("\r");
 		component.handleInput("\r");
-		expect(readdirSync(join(agentDir, "profiles"))).toContain("personal.json");
-		expect(onNotice).toHaveBeenCalledWith(
-			"profile: switch to a different profile before deleting this one",
-			"warning",
-		);
+		await Promise.resolve();
+		expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+		expect(onUse).toHaveBeenCalledWith("work");
+		expect(onNotice).toHaveBeenCalledWith(expect.stringContaining("profile: deleted personal"), "info");
+	});
+
+	it("uses the same active-profile deletion path through pointer activation", async () => {
+		writeProfileDocument(agentDir, "work", {});
+		const onUse = vi.fn<(name: string) => void>();
+		const component = workspace(onUse);
+		const pickerRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(pickerRegions));
+		pickerRegions.find((region) => region.id === "select-item-0")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+
+		const editorRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(editorRegions));
+		editorRegions.find((region) => region.id === "select-item-2")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+
+		const confirmationRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(confirmationRegions));
+		confirmationRegions.find((region) => region.id === "select-item-0")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+		await Promise.resolve();
+
+		expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+		expect(onUse).toHaveBeenCalledWith("work");
 	});
 
 	it("reports a trusted project pin after global profile selection reloads", async () => {

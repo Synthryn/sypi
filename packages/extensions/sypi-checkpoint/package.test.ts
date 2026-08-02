@@ -11,12 +11,18 @@ interface PackReport {
 
 interface ExtensionManifest {
   readonly files?: unknown;
+  readonly peerDependencies?: unknown;
   readonly sypi?: { readonly extensions?: unknown };
 }
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const PACKAGE_RUNTIME_FILES = ["board.ts", "config.ts", "index.ts"];
 const IMPORT_SPECIFIER = /\bfrom\s*["']([^"']+)["']/gu;
+const REVIEW_ENTRYPOINT_IMPORTS = [
+  "@synthryn/sypi-coding-agent/extension-api",
+  "@synthryn/sypi-tui",
+  "typebox",
+] as const;
 
 function manifestAt(path: URL): ExtensionManifest {
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -45,7 +51,9 @@ function packedRuntimeFiles(): readonly string[] {
     if (!Array.isArray(files) || files.some((file) => typeof file.path !== "string")) {
       throw new Error("checkpoint: invalid packed files");
     }
-    return files.map((file) => file.path).toSorted();
+    return files
+      .map((file) => file.path)
+      .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   } finally {
     rmSync(cache, { recursive: true, force: true });
   }
@@ -81,5 +89,22 @@ describe("sypi-checkpoint package artifact", () => {
         file,
       ).toBe(false);
     }
+  });
+
+  it("keeps the packed review entrypoint on declared public package seams", () => {
+    const packageManifest = manifestAt(new URL("package.json", import.meta.url));
+    const entrypoint = readFileSync(new URL("index.ts", import.meta.url), "utf8");
+    const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
+
+    expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
+    expect(imports.filter((specifier) => specifier?.startsWith("@synthryn/") === true)).toEqual(
+      REVIEW_ENTRYPOINT_IMPORTS.filter((specifier) => specifier.startsWith("@synthryn/")),
+    );
+    expect(imports.some((specifier) => specifier?.startsWith("../") === true)).toBe(false);
+    expect(packageManifest.peerDependencies).toMatchObject({
+      "@synthryn/sypi-coding-agent": "0.3.0",
+      "@synthryn/sypi-tui": "0.3.0",
+      typebox: "^1",
+    });
   });
 });

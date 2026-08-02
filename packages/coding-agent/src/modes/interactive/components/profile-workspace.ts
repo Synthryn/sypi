@@ -228,7 +228,7 @@ export class ProfileWorkspaceComponent implements Component {
 			getSelectListTheme(),
 		);
 		list.onSelect = (item) => {
-			if (item.value === DELETE_PROFILE) this.deleteSelected();
+			if (item.value === DELETE_PROFILE) void this.deleteSelected();
 			else this.showEditor();
 		};
 		list.onCancel = () => this.showEditor();
@@ -329,14 +329,9 @@ export class ProfileWorkspaceComponent implements Component {
 		if (data.length === 1 && data >= " ") this.profileInput += data;
 	}
 
-	private deleteSelected(): void {
+	private async deleteSelected(): Promise<void> {
 		const name = this.selected;
 		if (name === undefined) return;
-		if (name === this.options.activeProfile()) {
-			this.options.onNotice("profile: switch to a different profile before deleting this one", "warning");
-			this.showEditor();
-			return;
-		}
 		const names = listProfileNames(this.options.agentDir);
 		if (names.length <= 1) {
 			this.options.onNotice("profile: cannot delete the last profile", "warning");
@@ -344,8 +339,25 @@ export class ProfileWorkspaceComponent implements Component {
 			return;
 		}
 		try {
+			const wasActive = name === this.options.activeProfile();
+			const successor = names.find((candidate) => candidate !== name);
+			if (successor === undefined) {
+				this.options.onNotice("profile: cannot choose a successor profile", "error");
+				this.showEditor();
+				return;
+			}
 			const backup = retireProfileDocument(this.options.agentDir, name, this.now().toISOString().replaceAll(/[:.]/gu, "-"));
+			if (wasActive) {
+				setActiveProfile(this.options.agentDir, successor);
+				await this.options.onUse(successor);
+			}
 			this.options.onNotice(`profile: deleted ${name} - backed up to ${backup}`, "info");
+			if (wasActive && this.options.activeProfile() === name) {
+				this.options.onNotice(
+					`profile: this project still pins ${name}; edit .sypi/profile to choose a different profile`,
+					"warning",
+				);
+			}
 			this.selected = undefined;
 			this.showPicker();
 		} catch (error: unknown) {
