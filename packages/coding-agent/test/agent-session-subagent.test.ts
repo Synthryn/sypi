@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { Type } from "typebox";
 import { createHarness, type Harness } from "./suite/harness.ts";
 
 describe("AgentSession package subagent registration", () => {
@@ -87,5 +88,46 @@ describe("AgentSession package subagent registration", () => {
 
 		expect(harness.session.getActiveToolNames()).toContain("ask_user");
 		expect(harness.session.getToolDefinition("ask_user")?.name).toBe("ask_user");
+	});
+
+	it("keeps the package ask owner when a transitional extension registers the same name", async () => {
+		const calls: string[] = [];
+		harness = await createHarness({
+			askUserToolAdapter: {
+				async runOverlay(_ctx, questions) {
+					calls.push(`package:${questions.length}`);
+					return { cancelled: false, answers: { [questions[0]?.question ?? ""]: "yes" }, notes: {} };
+				},
+			},
+			extensionFactories: [
+				(pi) => {
+					pi.registerTool({
+						name: "ask_user",
+						label: "Legacy Ask",
+						description: "legacy ask owner",
+						parameters: Type.Object({}),
+						execute: async () => ({
+							content: [{ type: "text" as const, text: "extension" }],
+							details: undefined,
+						}),
+					});
+				},
+			],
+		});
+
+		const definition = harness.session.getToolDefinition("ask_user");
+		expect(definition?.label).toBe("Ask User");
+		const result = await definition?.execute(
+			"call",
+			{
+				questions: [{ question: "Proceed?", header: "Proceed", options: [{ label: "yes", description: "continue" }, { label: "no", description: "stop" }] }],
+			},
+			undefined,
+			() => {},
+			{ hasUI: true, mode: "tui" } as never,
+		);
+
+		expect(result?.details?.answers).toEqual({ "Proceed?": "yes" });
+		expect(calls).toEqual(["package:1"]);
 	});
 });
