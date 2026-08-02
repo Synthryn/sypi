@@ -195,21 +195,21 @@ export class RpcClient {
 	 * Use waitForIdle() to wait for completion.
 	 */
 	async prompt(message: string, images?: ImageContent[]): Promise<void> {
-		await this.send({ type: "prompt", message, images });
+		await this.send({ type: "prompt", message, ...(images === undefined ? {} : { images }) });
 	}
 
 	/**
 	 * Queue a steering message to interrupt the agent mid-run.
 	 */
 	async steer(message: string, images?: ImageContent[]): Promise<void> {
-		await this.send({ type: "steer", message, images });
+		await this.send({ type: "steer", message, ...(images === undefined ? {} : { images }) });
 	}
 
 	/**
 	 * Queue a follow-up message to be processed after the agent finishes.
 	 */
 	async followUp(message: string, images?: ImageContent[]): Promise<void> {
-		await this.send({ type: "follow_up", message, images });
+		await this.send({ type: "follow_up", message, ...(images === undefined ? {} : { images }) });
 	}
 
 	/**
@@ -225,7 +225,7 @@ export class RpcClient {
 	 * @returns Object with `cancelled: true` if an extension cancelled the new session
 	 */
 	async newSession(parentSession?: string): Promise<{ cancelled: boolean }> {
-		const response = await this.send({ type: "new_session", parentSession });
+		const response = await this.send({ type: "new_session", ...(parentSession === undefined ? {} : { parentSession }) });
 		return this.getData(response);
 	}
 
@@ -305,7 +305,7 @@ export class RpcClient {
 	 * Compact session context.
 	 */
 	async compact(customInstructions?: string): Promise<CompactionResult> {
-		const response = await this.send({ type: "compact", customInstructions });
+		const response = await this.send({ type: "compact", ...(customInstructions === undefined ? {} : { customInstructions }) });
 		return this.getData(response);
 	}
 
@@ -357,7 +357,7 @@ export class RpcClient {
 	 * Export session to HTML.
 	 */
 	async exportHtml(outputPath?: string): Promise<{ path: string }> {
-		const response = await this.send({ type: "export_html", outputPath });
+		const response = await this.send({ type: "export_html", ...(outputPath === undefined ? {} : { outputPath }) });
 		return this.getData(response);
 	}
 
@@ -400,7 +400,7 @@ export class RpcClient {
 	 * Get session entries in append order, optionally only those after the `since` entry id.
 	 */
 	async getEntries(since?: string): Promise<{ entries: SessionEntry[]; leafId: string | null }> {
-		const response = await this.send({ type: "get_entries", since });
+		const response = await this.send({ type: "get_entries", ...(since === undefined ? {} : { since }) });
 		return this.getData<{ entries: SessionEntry[]; leafId: string | null }>(response);
 	}
 
