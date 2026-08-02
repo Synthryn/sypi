@@ -26,6 +26,10 @@ function createContext(
 		getContextRuntimeSnapshot: () => undefined,
 		providerAuth: async () => ({ op: "catalog", providers: [] }),
 		readScopedSettings: () => undefined,
+		updateScopedSettings: (_name, update) => update(undefined),
+		safeHttpGet: async () => {
+			throw new Error("test network disabled");
+		},
 		cheapQuery: async () => ({ status: "unavailable", reason: "disabled" }),
 	};
 }

@@ -142,8 +142,7 @@ describe("AgentSession checkpoint lifecycle", () => {
 		expect(
 			harness.sessionManager
 				.getEntries()
-				.filter(isCheckpointSessionEntry)
-				.map((entry) => entry.data),
+					.flatMap((entry) => (isCheckpointSessionEntry(entry) ? [entry.data] : [])),
 		).toEqual([
 			{ commit: "commit-1", trigger: "turn start" },
 			{ commit: "commit-2", trigger: "write", entryId: expect.any(String) },
