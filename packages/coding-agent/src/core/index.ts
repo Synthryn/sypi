@@ -172,6 +172,12 @@ export {
 	type ReviewWorkspaceValidation,
 } from "./review-workspace.ts";
 export {
+	ReviewWorkspaceComponent,
+	type ReviewWorkspaceOptions,
+	type ReviewWorkspaceResult,
+	type ReviewWorkspaceTheme,
+} from "./tui/review-workspace.ts";
+export {
 	CHECKPOINT_SESSION_ENTRY_TYPE,
 	findCheckpointSessionEntry,
 	isCheckpointSessionEntry,

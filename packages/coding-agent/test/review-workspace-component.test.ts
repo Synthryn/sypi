@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { ReviewWorkspaceComponent, type ReviewWorkspaceTheme } from "../src/core/tui/review-workspace.ts";
+
+const theme: ReviewWorkspaceTheme = {
+	accent: (text) => `a:${text}`,
+	muted: (text) => `m:${text}`,
+	selected: (text) => `s:${text}`,
+	added: (text) => `+:${text}`,
+	removed: (text) => `-:${text}`,
+	warning: (text) => `w:${text}`,
+};
+
+const branches = [
+	{ ref: "feature/review", current: true },
+	{ ref: "main", default: true },
+	{ ref: "release/next" },
+] as const;
+
+describe("review workspace component", () => {
+	it("keeps independent fuzzy selectors visible in a two-column workspace", () => {
+		const component = new ReviewWorkspaceComponent({
+			branches,
+			overview: { files: [{ path: "src/a.ts", additions: 4, deletions: 2 }], capped: false },
+			theme,
+			onDone: () => {},
+		});
+		component.handleInput("f");
+		component.handleInput("\t");
+		component.handleInput("r");
+		const view = component.render(120).join("\n");
+		expect(view).toContain("destination   filter: f");
+		expect(view).toContain("source]  filter: r");
+		expect(view).toContain("main...feature/review");
+	});
+
+	it("supports keyboard confirmation, trusted ticket input, and compact layout", () => {
+		let result: unknown;
+		const component = new ReviewWorkspaceComponent({
+			branches,
+			overview: { files: [], capped: true },
+			ticketCapability: { trustedProject: true, integrationAvailable: true },
+			theme,
+			onDone: (value) => {
+				result = value;
+			},
+		});
+		component.handleInput("\t");
+		component.handleInput("\t");
+		for (const character of "PROJ-12") component.handleInput(character);
+		component.handleInput("\r");
+		component.handleInput("\r");
+		expect(result).toEqual({ destination: "main", source: "feature/review", ticket: "PROJ-12" });
+		const compact = component.render(40).join("\n");
+		expect(compact).toContain("tab switches to source");
+		expect(compact).toContain("diff preview is capped");
+	});
+
+	it("cancels on escape without a review request", () => {
+		let result: unknown = "not called";
+		const component = new ReviewWorkspaceComponent({
+			branches,
+			overview: { files: [], capped: false },
+			theme,
+			onDone: (value) => {
+				result = value;
+			},
+		});
+		component.handleInput("\u001b");
+		expect(result).toBeUndefined();
+	});
+});
