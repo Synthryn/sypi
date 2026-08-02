@@ -1,5 +1,8 @@
 # sypi-checkpoint
 
+Optional checkpoint and review surface for SyPi. It uses only the public
+coding-agent extension API and host-resolved scoped settings.
+
 The surface half of two core subsystems. `core/checkpoint.ts` owns the shadow
 repo — the store, its serialization, and every git call against it —
 and package core owns parsing, ref resolution, the three-dot diff and its

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Agent, type AgentMessage, setDefaultStreamFn, type ThinkingLevel } from "@synthryn/sypi-agent-core";
@@ -10,6 +11,7 @@ import { canAutoApprovePermission } from "./permission-auto-approval.ts";
 import { PermissionRulesetStore } from "./permission-ruleset-store.ts";
 import { PermissionGuardStore } from "./permission-guard-store.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
+import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
@@ -50,6 +52,23 @@ import {
 // or invoke low-level agent loops without supplying streamFn. Agent core remains
 // provider-agnostic and does not import pi-ai/compat itself.
 setDefaultStreamFn(streamSimple);
+
+function checkpointExitCode(error: unknown): number {
+	if (typeof error !== "object" || error === null || !("code" in error)) return 1;
+	const code = error.code;
+	return typeof code === "number" ? code : 1;
+}
+
+function createCheckpointHost(): CheckpointLifecycleHost {
+	return {
+		run: async (command, args) => await new Promise((resolve) => {
+			execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
+				resolve({ stdout, stderr, code: error === null ? 0 : checkpointExitCode(error) });
+			});
+		}),
+		config: () => ({ listLimit: 20, execOutputClamp: 500 }),
+	};
+}
 
 export interface CreateAgentSessionOptions {
 	/** Working directory for project-local discovery. Default: process.cwd() */
@@ -105,6 +124,8 @@ export interface CreateAgentSessionOptions {
 		readonly projector: TelemetryProjector;
 		readonly capture: (projection: TelemetryProjection) => void;
 	};
+	/** Optional host replacement for automatic checkpoint process and state access. */
+	checkpointHost?: CheckpointLifecycleHost;
 }
 
 /** Result from createAgentSession */
@@ -440,6 +461,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		agentDir,
 		permissionApprovalHost,
 		permissionAuthorityService,
+		checkpointHost: options.checkpointHost ?? createCheckpointHost(),
 		resourceLoader,
 		customTools: options.customTools,
 		modelRuntime,

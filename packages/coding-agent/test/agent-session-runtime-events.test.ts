@@ -12,6 +12,7 @@ import {
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
+import type { CheckpointLifecycleHost } from "../src/core/checkpoint-lifecycle.ts";
 import type {
 	ExtensionFactory,
 	SessionBeforeForkEvent,
@@ -35,7 +36,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 		}
 	});
 
-	async function createRuntimeHost(extensionFactory: ExtensionFactory) {
+	async function createRuntimeHost(extensionFactory: ExtensionFactory, checkpointHost?: CheckpointLifecycleHost) {
 		const tempDir = join(tmpdir(), `pi-runtime-events-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		mkdirSync(tempDir, { recursive: true });
 
@@ -71,6 +72,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 			agentDir: tempDir,
 			modelRuntime,
 			model: faux.getModel(),
+			checkpointHost,
 			resourceLoaderOptions: {
 				extensionFactories: [extensionFactory],
 				noSkills: true,
@@ -89,6 +91,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 					sessionManager,
 					sessionStartEvent,
 					model: faux.getModel(),
+					checkpointHost: runtimeOptions.checkpointHost,
 				})),
 				services,
 				diagnostics: services.diagnostics,
@@ -221,6 +224,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 
 	it("emits session_before_fork and session_start and honors cancellation", async () => {
 		const events: RecordedSessionEvent[] = [];
+		const checkpoints: string[] = [];
 		let cancelNextFork = false;
 		const { runtimeHost } = await createRuntimeHost((pi) => {
 			pi.on("session_before_fork", (event) => {
@@ -236,6 +240,21 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 			pi.on("session_start", (event) => {
 				events.push(event);
 			});
+		}, {
+			run: async () => ({ code: 0, stdout: "", stderr: "" }),
+			config: () => ({ listLimit: 20, execOutputClamp: 500 }),
+			createStore: () => ({
+				snapshot: async (trigger) => {
+					checkpoints.push(trigger);
+					return { kind: "unchanged" };
+				},
+				head: async () => "head",
+				label: async () => undefined,
+				list: async () => [],
+				resolveRef: async () => undefined,
+				restoreFiles: async () => 0,
+				restoreFile: async () => ({ kind: "missing" }),
+			}),
 		});
 
 		expect(events).toEqual([{ type: "session_start", reason: "startup" }]);
@@ -247,6 +266,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 
 		const successResult = await runtimeHost.fork(userMessage.entryId);
 		expect(successResult.cancelled).toBe(false);
+		expect(checkpoints).toEqual(["turn start", "fork"]);
 		expect(successResult.selectedText).toBe("hello");
 		await runtimeHost.session.bindExtensions({});
 		expect(events).toEqual([
@@ -259,6 +279,7 @@ describe("AgentSessionRuntime session lifecycle events", () => {
 		cancelNextFork = true;
 		const cancelResult = await runtimeHost.fork(userMessage.entryId);
 		expect(cancelResult).toEqual({ cancelled: true });
+		expect(checkpoints).toEqual(["turn start", "fork"]);
 		expect(events).toEqual([{ type: "session_before_fork", entryId: userMessage.entryId, position: "before" }]);
 
 		events.length = 0;

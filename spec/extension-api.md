@@ -133,6 +133,20 @@ host context and require the host's current project-trust decision; an extension
 cannot provide or override that decision. Untrusted and outside-project writes
 are refused before mutation.
 
+The SDK exposes checkpoint lifecycle, checkpoint-session mapping, bounded
+review preparation, and generic tool-card registration helpers. Optional
+checkpoint surfaces use these host-owned operations through the extension API;
+they do not import root runtime files, profile storage, or repository helpers.
+
+`ExtensionCommandContext.materializeOptionalPackage(receipt)` is the only
+command-extension path that can install an optional package. Its receipt must
+contain an exact pending source and reason, that source's declared requirements,
+and an accepted disclosure that repeats both values exactly. The host rejects a
+missing, changed, or mismatched receipt before it starts package installation or
+writes package settings. A command must still ask the user before it constructs
+an accepted receipt; reload remains separate, so a cancelled command does not
+touch the network or package state.
+
 `ExtensionContext.cheapQuery(request)` runs one bounded background side request.
 An extension supplies prompt content and may supply an instruction or Typebox
 result schema. It cannot supply a model, provider, credential, token limit,
@@ -166,7 +180,7 @@ A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.1 <0.2", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.2 <0.3", "extensions": ["index.ts"] } }
 ```
 
 A range is one or more space-separated comparators over a `major.minor`
@@ -175,12 +189,12 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 
 | Range        | Means                           |
 | ------------ | ------------------------------- |
-| `0.1`        | exactly the `0.1` extension API |
-| `>=0.1`      | `0.1` or any later line         |
-| `>=0.1 <2.0` | `0.1` up to but excluding `2.0` |
+| `0.2`        | exactly the `0.2` extension API |
+| `>=0.2`      | `0.2` or any later line         |
+| `>=0.2 <2.0` | `0.2` up to but excluding `2.0` |
 
 While the API is provisional, SyPi-owned optional packages and index entries
-use a bounded same-family range: `>=0.1 <0.2`. The upper bound refuses the next
+use a bounded same-family range: `>=0.2 <0.3`. The upper bound refuses the next
 minor line because a `0.x` minor revision may break this contract.
 
 The declaration comes from the nearest package manifest at or above the entry

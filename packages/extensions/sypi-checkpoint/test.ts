@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { projectDir } from "../../core/paths.ts";
-import { writeProfile } from "../../core/profile.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import { projectDir } from "../../../core/paths.ts";
+import { createHarness, type Harness } from "../../../test/harness.ts";
 import extension from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
 import { branchCountLine, buildBranchRows, createBranchBoard } from "./board.ts";
@@ -72,7 +71,7 @@ describe("sypi-checkpoint", () => {
   });
 
   it("honors checkpoint.listLimit from the active profile", async () => {
-    writeProfile({ name: "personal", checkpoint: { listLimit: 1 } });
+    h.scopedSettings.set("checkpoint", { listLimit: 1 });
     await h.callTool("checkpoint", { op: "snapshot" });
     writeFileSync(join(project, "a.txt"), "two\n");
     await h.callTool("checkpoint", { op: "snapshot" });
@@ -157,67 +156,18 @@ describe("sypi-checkpoint", () => {
     expect(unknown.isError).toBe(true);
   });
 
-  it("auto-snapshots on a successful write tool_result", async () => {
-    await h.callTool("checkpoint", { op: "snapshot" });
-    writeFileSync(join(project, "b.txt"), "made by write tool\n");
-    await h.emitToolResult({
-      toolName: "write",
-      toolCallId: "t1",
-      input: { path: join(project, "b.txt") },
-      content: [{ type: "text", text: "ok" }],
-    });
-    expect(shadowGit(shadow, project, ["rev-list", "--count", "HEAD"])).toBe("2");
-    expect(shadowGit(shadow, project, ["log", "-1", "--format=%s"])).toBe("checkpoint (write)");
-  });
-
-  it("skips auto-snapshot for failed or non-mutating tool results", async () => {
-    await h.callTool("checkpoint", { op: "snapshot" });
-    writeFileSync(join(project, "a.txt"), "two\n");
-    await h.emitToolResult({
-      toolName: "write",
-      toolCallId: "t2",
-      input: {},
-      content: [{ type: "text", text: "boom" }],
-      isError: true,
-    });
-    await h.emitToolResult({
-      toolName: "read",
-      toolCallId: "t3",
-      input: {},
-      content: [{ type: "text", text: "one" }],
-    });
-    expect(shadowGit(shadow, project, ["rev-list", "--count", "HEAD"])).toBe("1");
-  });
-
-  it("snapshots before a fork with the fork entry mapped", async () => {
-    await h.callTool("checkpoint", { op: "snapshot" });
-    writeFileSync(join(project, "a.txt"), "forked\n");
-    await h.emit("session_before_fork", {
-      type: "session_before_fork",
-      entryId: "entry-7",
-      position: "before",
-    });
-    expect(shadowGit(shadow, project, ["rev-list", "--count", "HEAD"])).toBe("2");
-    expect(shadowGit(shadow, project, ["log", "-1", "--format=%s"])).toBe("checkpoint (fork)");
-    const mapping = h.entries.filter((e) => e.customType === "sypi.checkpoint").at(-1);
-    expect((mapping?.data as { entryId?: string } | undefined)?.entryId).toBe("entry-7");
-  });
-
   it("registers /undo", () => {
     expect(h.commands.has("undo")).toBe(true);
   });
 
-  it("/undo reverts files to the pre-turn snapshot, honestly labeled files-only", async () => {
-    // turn_start captures the pre-turn tree (a.txt = "one" from beforeEach).
-    await h.emit("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
-    // The turn edits the file and auto-snapshots the change.
-    writeFileSync(join(project, "a.txt"), "two\n");
-    await h.emitToolResult({
-      toolName: "write",
-      toolCallId: "t1",
-      input: { path: join(project, "a.txt") },
-      content: [{ type: "text", text: "ok" }],
+  it("/undo reverts files to the package-recorded pre-turn snapshot, honestly labeled files-only", async () => {
+    const preTurn = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
+    h.entries.push({
+      type: "custom",
+      customType: "sypi.checkpoint",
+      data: { commit: preTurn, trigger: "turn start" },
     });
+    writeFileSync(join(project, "a.txt"), "two\n");
     expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("two\n");
 
     await h.runCommand("undo", "");
@@ -265,21 +215,6 @@ describe("sypi-checkpoint", () => {
     expect(bad.content[0]?.text).toContain("whitespace");
     const list = await h.callTool("checkpoint", { op: "list" });
     expect(list.content[0]?.text).toContain("no checkpoints yet");
-  });
-
-  it("auto-snapshots carry an op-derived intent label that reads as an action timeline", async () => {
-    await h.callTool("checkpoint", { op: "snapshot" });
-    writeFileSync(join(project, "a.txt"), "two\n");
-    await h.emitToolResult({
-      toolName: "edit",
-      toolCallId: "e1",
-      input: { path: join(project, "a.txt"), op: "str_replace" },
-      content: [{ type: "text", text: "ok" }],
-    });
-    const list = await h.callTool("checkpoint", { op: "list" });
-    const lines = (list.content[0]?.text ?? "").split("\n");
-    expect(lines[0]).toContain("checkpoint (edit str_replace)");
-    expect(lines[1]).toContain("checkpoint (manual)");
   });
 
   it("refuses to snapshot a workspace root containing nested git repositories", async () => {

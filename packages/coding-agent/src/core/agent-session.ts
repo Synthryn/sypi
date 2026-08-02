@@ -81,6 +81,12 @@ import {
 } from "./context-turn-policy.ts";
 import { installLoopGuard } from "./loop-guard.ts";
 import { PermissionAuthorityService } from "./permission-authority-service.ts";
+import {
+	CheckpointLifecycle,
+	type CheckpointLifecycleHost,
+} from "./checkpoint-lifecycle.ts";
+import { CHECKPOINT_SESSION_ENTRY_TYPE, lastSessionEntryId } from "./checkpoint-session.ts";
+import { deriveIntentLabel } from "./checkpoint-store.ts";
 import { cleanAssistantContent } from "./output-clean.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
@@ -140,6 +146,7 @@ import { createToolResultVirtualReadResolver } from "./tool-results.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
+import type { RequirementDisclosure } from "./package-manager.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
 import type {
@@ -297,6 +304,10 @@ function withoutDeletedHeaders(
     : undefined;
 }
 
+function isCheckpointMutation(toolName: string): boolean {
+	return toolName === "write" || toolName === "edit" || toolName === "bash";
+}
+
 export interface AgentSessionConfig {
 	agent: Agent;
 	sessionManager: SessionManager;
@@ -332,6 +343,8 @@ export interface AgentSessionConfig {
   /** Credential-free permission approval transaction host. */
   permissionApprovalHost?: PermissionApprovalHost;
 	permissionAuthorityService?: PermissionAuthorityService;
+	/** Host-owned process and state capabilities for automatic checkpoints. */
+	checkpointHost?: CheckpointLifecycleHost;
   /** Optional host consent applied inside built-in edit transactions. */
   projectWriteAuthority?: ProjectWriteConsentProvider;
   /** Product state root used by core tool-result policy. */
@@ -510,6 +523,7 @@ export class AgentSession {
   private readonly _cheapQueryHost: CheapQueryHost;
 	private _liveSideRequestPrefix: LiveSideRequestPrefix | undefined;
   private _contextRuntimeSnapshot: ContextRuntimeSnapshot | undefined;
+	private readonly _checkpointLifecycle?: CheckpointLifecycle;
 
   // Tool registry for extension getTools/setTools
   private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -581,6 +595,15 @@ export class AgentSession {
     this._contextAppendAdmission = config.contextAppendAdmission;
     this._permissionApprovalHost = config.permissionApprovalHost;
     this._permissionAuthorityService = config.permissionAuthorityService;
+		this._checkpointLifecycle = config.checkpointHost === undefined
+			? undefined
+			: new CheckpointLifecycle({
+				...config.checkpointHost,
+				record: (data) => this.sessionManager.appendCustomEntry(CHECKPOINT_SESSION_ENTRY_TYPE, data),
+				...(config.checkpointHost.createStore === undefined
+					? {}
+					: { createStore: config.checkpointHost.createStore }),
+			});
     this._initialActiveToolNames = config.initialActiveToolNames;
     this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
     this._excludedToolNames = config.excludedToolNames
@@ -845,6 +868,16 @@ export class AgentSession {
           state?.source === undefined ? { tainted: true } : state,
         );
       }
+
+		if (!isError && isCheckpointMutation(toolCall.name)) {
+			await this._checkpointLifecycle?.onSuccessfulToolResult({
+				cwd: authorityContext.cwd,
+				trigger: deriveIntentLabel(toolCall.name, args as Record<string, unknown>),
+				...(lastSessionEntryId(this.sessionManager.getEntries()) === undefined
+					? {}
+					: { entryId: lastSessionEntryId(this.sessionManager.getEntries()) }),
+			});
+		}
 
       if (!hookResult && !finalResult.changed) return undefined;
 
@@ -1200,6 +1233,10 @@ export class AgentSession {
     } else if (event.type === "agent_end") {
       await this._extensionRunner.emit({ type: "agent_end", messages: event.messages });
     } else if (event.type === "turn_start") {
+			await this._checkpointLifecycle?.onTurnStart(
+				this._cwd,
+				lastSessionEntryId(this.sessionManager.getEntries()),
+			);
       const extensionEvent: TurnStartEvent = {
         type: "turn_start",
         turnIndex: this._turnIndex,
@@ -1276,6 +1313,11 @@ export class AgentSession {
       await this._extensionRunner.emit(extensionEvent);
     }
   }
+
+	/** Snapshot the outgoing tree after fork cancellation checks and before runtime replacement. */
+	async checkpointBeforeFork(entryId: string): Promise<void> {
+		await this._checkpointLifecycle?.onBeforeFork(this._cwd, entryId);
+	}
 
   /**
    * Subscribe to agent events.
@@ -2096,6 +2138,10 @@ export class AgentSession {
   get resourceLoader(): ResourceLoader {
     return this._resourceLoader;
   }
+
+	async materializeOptionalPackage(receipt: RequirementDisclosure): Promise<void> {
+		await this._resourceLoader.materializeOptionalPackage(receipt);
+	}
 
   /**
    * Abort current operation and wait for agent to become idle.

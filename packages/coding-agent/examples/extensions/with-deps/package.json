@@ -9,7 +9,7 @@
     "check": "echo 'nothing to check'"
   },
 	"sypi": {
-		"extensionApi": "0.1",
+		"extensionApi": "0.2",
     "extensions": [
       "./index.ts"
     ]

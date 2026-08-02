@@ -143,7 +143,7 @@ describe("DefaultPackageManager", () => {
 
 		it("should compare an indexed range after materialization", async () => {
 			const source = "npm:indexed-extension@1.0.0";
-			const indexedRange = ">=0.1 <0.2";
+			const indexedRange = ">=0.2 <0.3";
 			settingsManager.setPackages([{ source, extensionApi: indexedRange }]);
 			const managerWithInternals = packageManager as unknown as PackageManagerInternals;
 			const parsed = managerWithInternals.parseSource(source);
@@ -172,7 +172,7 @@ describe("DefaultPackageManager", () => {
 		it("should compare the persisted index range on every later load", async () => {
 			const packageRoot = join(agentDir, "indexed-extension");
 			const packageJsonPath = join(packageRoot, "package.json");
-			const indexedRange = ">=0.1 <0.2";
+			const indexedRange = ">=0.2 <0.3";
 			mkdirSync(packageRoot, { recursive: true });
 			writeFileSync(join(packageRoot, "index.ts"), "export default function() {}");
 			writeFileSync(

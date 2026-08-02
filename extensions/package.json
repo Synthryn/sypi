@@ -5,12 +5,11 @@
   "license": "MIT",
   "type": "module",
   "sypi": {
-    "extensionApi": ">=0.1 <0.2",
+    "extensionApi": ">=0.2 <0.3",
     "extensions": [
       "sypi-ask/index.ts",
       "sypi-authnote/index.ts",
       "sypi-budget/index.ts",
-      "sypi-checkpoint/index.ts",
       "sypi-compaction/index.ts",
       "sypi-debug/index.ts",
       "sypi-doctor/index.ts",

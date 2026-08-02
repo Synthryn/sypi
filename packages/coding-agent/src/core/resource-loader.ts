@@ -16,7 +16,13 @@ import {
 	loadExtensionsCached,
 } from "./extensions/loader.ts";
 import type { Extension, ExtensionRuntime, InlineExtension, LoadExtensionsResult } from "./extensions/types.ts";
-import { DefaultPackageManager, type PathMetadata, type ResolvedResource } from "./package-manager.ts";
+import {
+	DefaultPackageManager,
+	isExactMaterializationReceipt,
+	type PathMetadata,
+	type RequirementDisclosure,
+	type ResolvedResource,
+} from "./package-manager.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
 import { loadPromptTemplates } from "./prompt-templates.ts";
 import { createScopedSettingsReader } from "./profile.ts";
@@ -45,6 +51,7 @@ export interface ResourceLoader {
 	getSystemPrompt(): string | undefined;
 	getAppendSystemPrompt(): string[];
 	extendResources(paths: ResourceExtensionPaths): void;
+	materializeOptionalPackage(receipt: RequirementDisclosure): Promise<void>;
 	reload(options?: ResourceLoaderReloadOptions): Promise<void>;
 }
 
@@ -556,6 +563,13 @@ export class DefaultResourceLoader implements ResourceLoader {
 			? this.appendSystemPromptOverride(baseAppend)
 			: baseAppend;
 		this.loaded = true;
+	}
+
+	async materializeOptionalPackage(receipt: RequirementDisclosure): Promise<void> {
+		if (!isExactMaterializationReceipt(receipt, receipt.request)) {
+			throw new Error("Optional package materialization requires an exact accepted receipt");
+		}
+		await this.packageManager.installAndPersist(receipt.request.source);
 	}
 
 	private async loadCurrentExtensionSet(options: { includeInlineFactories: boolean }): Promise<LoadExtensionsResult> {

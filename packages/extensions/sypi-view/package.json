@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-view",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Optional markdown file viewer for SyPi",
   "license": "MIT",
   "files": [
@@ -10,12 +10,12 @@
   "type": "module",
   "main": "./index.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.2.0",
-    "@synthryn/sypi-tui": "0.2.0",
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
     "typebox": "^1"
   },
   "sypi": {
-    "extensionApi": ">=0.1 <0.2",
+    "extensionApi": ">=0.2 <0.3",
     "extensions": [
       "index.ts"
     ]

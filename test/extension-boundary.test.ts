@@ -88,7 +88,7 @@ const index = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json
   extensions: IndexEntry[];
 };
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.1 <0.2";
+const BUNDLED_EXTENSION_API_RANGE = ">=0.2 <0.3";
 const NEXT_EXTENSION_API_REVISION = "0.2";
 
 const PUBLIC_OPTIONAL_COMMANDS = [
@@ -275,7 +275,7 @@ describe("the extension index", () => {
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(EXTENSION_API_VERSION).toBe("0.1");
+    expect(EXTENSION_API_VERSION).toBe("0.2");
   });
 
   it("resolves the stable SDK through the extension loader", async () => {
@@ -432,8 +432,8 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 23;
-const EXPECTED_TOOL_COUNT = 18;
+const EXPECTED_COMMAND_COUNT = 21;
+const EXPECTED_TOOL_COUNT = 17;
 
 describe("the compatibility extension manifest", () => {
   const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
@@ -444,7 +444,7 @@ describe("the compatibility extension manifest", () => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
     expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(47);
+    expect(compatibilityManifest.extensions).toHaveLength(31);
     const entries = compatibilityManifest.extensions as string[];
     expect(entries).toEqual(entries.toSorted());
     expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
@@ -453,9 +453,11 @@ describe("the compatibility extension manifest", () => {
     expect(existsSync(join(ROOT, "extensions/sypi-applypatch"))).toBe(false);
     expect(entries).not.toContain("sypi-loopguard/index.ts");
     expect(existsSync(join(ROOT, "extensions/sypi-loopguard"))).toBe(false);
+    expect(entries).not.toContain("sypi-checkpoint/index.ts");
+    expect(existsSync(join(ROOT, "extensions/sypi-checkpoint"))).toBe(false);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(47);
+    expect(result.extensions).toHaveLength(31);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);

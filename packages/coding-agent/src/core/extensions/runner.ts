@@ -16,6 +16,7 @@ import {
 } from "../context-append.ts";
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
+import type { RequirementDisclosure } from "../package-manager.ts";
 import {
 	applyCommandRules,
 	createScopedSettingsReader,
@@ -496,6 +497,7 @@ export class ExtensionRunner {
 	private navigateTreeHandler: NavigateTreeHandler = async () => ({ cancelled: false });
 	private switchSessionHandler: SwitchSessionHandler = async () => ({ cancelled: false });
 	private reloadHandler: ReloadHandler = async () => {};
+	private materializeOptionalPackageHandler: (receipt: RequirementDisclosure) => Promise<void> = async () => {};
 	private shutdownHandler: ShutdownHandler = () => {};
 	private shortcutDiagnostics: ResourceDiagnostic[] = [];
 	private commandDiagnostics: ResourceDiagnostic[] = [];
@@ -731,6 +733,7 @@ export class ExtensionRunner {
 			this.navigateTreeHandler = actions.navigateTree;
 			this.switchSessionHandler = actions.switchSession;
 			this.reloadHandler = actions.reload;
+			this.materializeOptionalPackageHandler = actions.materializeOptionalPackage;
 			return;
 		}
 
@@ -740,6 +743,7 @@ export class ExtensionRunner {
 		this.navigateTreeHandler = async () => ({ cancelled: false });
 		this.switchSessionHandler = async () => ({ cancelled: false });
 		this.reloadHandler = async () => {};
+		this.materializeOptionalPackageHandler = async () => {};
 	}
 
 	setUIContext(uiContext?: ExtensionUIContext, mode: ExtensionMode = "print"): void {
@@ -1176,6 +1180,10 @@ export class ExtensionRunner {
 		context.reload = () => {
 			this.assertActive();
 			return this.reloadHandler();
+		};
+		context.materializeOptionalPackage = (receipt) => {
+			this.assertActive();
+			return this.materializeOptionalPackageHandler(receipt);
 		};
 		return context;
 	}

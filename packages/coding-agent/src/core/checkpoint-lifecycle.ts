@@ -29,6 +29,14 @@ export interface CheckpointLifecycleOptions {
 	readonly createStore?: (cwd: string) => CheckpointStorePort;
 }
 
+/** Host capabilities required for automatic session checkpoints. */
+export interface CheckpointLifecycleHost {
+	readonly run: CheckpointCommandRunner;
+	readonly config: (cwd: string) => CheckpointStoreConfig;
+	readonly statePath?: CheckpointStatePath;
+	readonly createStore?: (cwd: string) => CheckpointStorePort;
+}
+
 export interface CheckpointSnapshotRequest {
 	readonly cwd: string;
 	readonly trigger: string;
@@ -76,10 +84,15 @@ export class CheckpointLifecycle {
 
 	async onTurnStart(cwd: string, entryId?: string): Promise<void> {
 		const outcome = await this.#safeSnapshot({ cwd, trigger: "turn start", entryId });
-		this.#preTurnCommits.set(
-			cwd,
-			outcome?.kind === "committed" ? outcome.commit : await this.#headAfterSnapshot(cwd, outcome),
-		);
+		const commit = outcome?.kind === "committed" ? outcome.commit : await this.#headAfterSnapshot(cwd, outcome);
+		this.#preTurnCommits.set(cwd, commit);
+		if (commit !== undefined && outcome?.kind !== "committed") {
+			this.#record({
+				commit,
+				trigger: "turn start",
+				...(entryId === undefined ? {} : { entryId }),
+			});
+		}
 	}
 
 	async onBeforeFork(cwd: string, entryId: string): Promise<void> {

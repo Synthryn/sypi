@@ -38,11 +38,11 @@ describe("optional Ember theme pack", () => {
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
       summary: "optional Ember terminal theme pack",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
-        integrity: "sha512-Hc+Ye9WPKmmUHVeXJvqEvo4UoEDUmpA/KNLyE7sNIxTQ+b07pGjQhfPtG5cCn/DiUP/47Lmo00PFnooq1SlReQ==",
+        integrity: "sha512-wB2sF3pRaWCtVzMloBtu1xDgJQbvSAfMdvpPt2mhYPliepCZIdzZ8rWFv/LAMsxOfFxgo3YY6KT1PSDyLcT5+A==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -71,7 +71,7 @@ describe("optional Ember theme pack", () => {
 
     expect(manifest.status).toBe("valid");
     if (manifest.status !== "valid" || manifest.manifest.kind !== "extension") return;
-    expect(manifest.manifest.extensionApi).toBe(">=0.1 <0.2");
+    expect(manifest.manifest.extensionApi).toBe(">=0.2 <0.3");
     expect(manifest.manifest.themes).toEqual(["themes/*.json"]);
     expect(loadThemeFromPath(join(PACK_ROOT, "themes", "ember.json")).name).toBe("ember");
   });

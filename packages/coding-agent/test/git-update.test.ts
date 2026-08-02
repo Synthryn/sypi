@@ -426,7 +426,7 @@ describe("DefaultPackageManager git update", () => {
 			writeFileSync(
 				join(cachedDir, "package.json"),
 				JSON.stringify(
-					{ sypi: { extensionApi: ">=0.1 <0.2", extensions: ["./pi-extensions"] } },
+					{ sypi: { extensionApi: ">=0.2 <0.3", extensions: ["./pi-extensions"] } },
 					null,
 					2,
 				),
@@ -452,7 +452,7 @@ describe("DefaultPackageManager git update", () => {
 			writeFileSync(
 				join(cachedDir, "package.json"),
 				JSON.stringify(
-					{ sypi: { extensionApi: ">=0.1 <0.2", extensions: ["./pi-extensions"] } },
+					{ sypi: { extensionApi: ">=0.2 <0.3", extensions: ["./pi-extensions"] } },
 					null,
 					2,
 				),

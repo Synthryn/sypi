@@ -39,7 +39,10 @@ describe("checkpoint lifecycle", () => {
 		await subject.onTurnStart(".", "entry-one");
 		await subject.onBeforeFork("..", "entry-two");
 		expect(subject.preTurnCommit(".")).toBe("head-one");
-		expect(records).toEqual([{ commit: "fork-two", trigger: "fork", entryId: "entry-two" }]);
+		expect(records).toEqual([
+			{ commit: "head-one", trigger: "turn start", entryId: "entry-one" },
+			{ commit: "fork-two", trigger: "fork", entryId: "entry-two" },
+		]);
 	});
 
 	it("swallows snapshot failure so tool-result flow cannot fail", async () => {

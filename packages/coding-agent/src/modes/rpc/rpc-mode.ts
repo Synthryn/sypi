@@ -353,6 +353,9 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 				reload: async () => {
 					await session.reload();
 				},
+				materializeOptionalPackage: async (receipt) => {
+					await session.materializeOptionalPackage(receipt);
+				},
 			},
 			shutdownHandler: () => {
 				shutdownRequested = true;

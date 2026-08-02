@@ -10,7 +10,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "../../core/width.ts";
+import { truncateToWidth } from "@synthryn/sypi-tui";
 
 const MAX_VISIBLE = 14;
 const LAYOUT: SelectListLayoutOptions = {
@@ -69,7 +69,9 @@ export function createBranchBoard(
   return {
     render(width: number): string[] {
       const header = query === "" ? branchCountLine(branches.length) : `filter: ${query}`;
-      return clampLines([header, ...list.render(width)], width);
+      return [header, ...list.render(width)].map((line) =>
+        truncateToWidth(line, Math.max(1, width), "…"),
+      );
     },
     handleInput(data: string): void {
       if (data === "\x7f" || data === "\b") {

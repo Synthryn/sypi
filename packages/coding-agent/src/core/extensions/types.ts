@@ -56,6 +56,7 @@ import type { ReadonlyFooterDataProvider } from "../footer-data-provider.ts";
 import type { KeybindingsManager } from "../keybindings.ts";
 import type { CustomMessage } from "../messages.ts";
 import type { ModelRegistry } from "../model-registry.ts";
+import type { RequirementDisclosure } from "../package-manager.ts";
 import type {
 	BranchSummaryEntry,
 	CompactionEntry,
@@ -460,6 +461,9 @@ export interface ExtensionCommandContext extends ExtensionContext {
 
 	/** Reload extensions, skills, prompts, themes, and context files. */
 	reload(): Promise<void>;
+
+	/** Materialize one optional package after host validation of its accepted disclosure. */
+	materializeOptionalPackage(receipt: RequirementDisclosure): Promise<void>;
 }
 
 /**
@@ -1771,6 +1775,7 @@ export interface ExtensionCommandContextActions {
 		options?: { withSession?: (ctx: ReplacedSessionContext) => Promise<void> },
 	) => Promise<{ cancelled: boolean }>;
 	reload: () => Promise<void>;
+	materializeOptionalPackage: (receipt: RequirementDisclosure) => Promise<void>;
 }
 
 /**

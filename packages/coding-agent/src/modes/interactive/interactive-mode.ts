@@ -1854,6 +1854,9 @@ export class InteractiveMode {
 				reload: async () => {
 					await this.handleReloadCommand();
 				},
+				materializeOptionalPackage: async (receipt) => {
+					await this.session.materializeOptionalPackage(receipt);
+				},
 			},
 			shutdownHandler: () => {
 				this.shutdownRequested = true;

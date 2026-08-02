@@ -269,6 +269,7 @@ export class AgentSessionRuntime {
 		if (beforeResult.cancelled) {
 			return { cancelled: true };
 		}
+		await this.session.checkpointBeforeFork(entryId);
 		let targetLeafId: string | null;
 		let selectedText: string | undefined;
 

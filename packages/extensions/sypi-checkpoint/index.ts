@@ -8,14 +8,13 @@
  * Conversation restore reports the session entry the checkpoint was taken at.
  */
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   CHECKPOINT_SESSION_ENTRY_TYPE,
   CheckpointLifecycle,
   AGAINST,
-  deriveIntentLabel,
   extractTicket,
   findCheckpointSessionEntry,
+  isCheckpointSessionEntry,
   getSelectListTheme,
   lastSessionEntryId,
   parseReviewArgs,
@@ -23,21 +22,24 @@ import {
   resolveReviewRefs,
   validateLabel,
   validateTicket,
+  genericToolCard,
+  toolCardRenderers,
   type CheckpointCommandRunner,
   type SnapshotOutcome,
   type ReviewCommandRunner,
   type ReviewRefusal,
-} from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
-import { mountBoard } from "../../core/tui/board.ts";
-import { isGitRepo, listBranches } from "../../core/git.ts";
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component } from "@synthryn/sypi-tui";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
-import { readCheckpointConfig } from "./config.ts";
+import {
+  DEFAULT_CHECKPOINT_CONFIG,
+  readCheckpointConfig,
+  type CheckpointConfig,
+} from "./config.ts";
 
 const ENTRY_TYPE = CHECKPOINT_SESSION_ENTRY_TYPE;
-/** Tools whose successful results auto-snapshot the tree. */
-const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
-
 /** Sentinel tool name gating the ticket cross-check — a name check, not an import. */
 const ATLASSIAN_TOOL = "atlassian";
 
@@ -61,6 +63,61 @@ function fail(message: string): ToolText {
 
 function ok(text: string, details: CheckpointDetails): ToolText {
   return { content: [{ type: "text", text }], details };
+}
+
+function stringArg(args: unknown, key: string): string | undefined {
+  if (typeof args !== "object" || args === null) return undefined;
+  const value = (args as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+async function isGitRepo(run: ReviewCommandRunner, cwd: string): Promise<boolean> {
+  const result = await run("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree"]);
+  return result.code === 0 && result.stdout.trim() === "true";
+}
+
+async function listBranches(
+  run: ReviewCommandRunner,
+  cwd: string,
+): Promise<{ readonly branches: string[]; readonly current: string | undefined }> {
+  const head = await run("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"]);
+  const current = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
+  const listed = await run("git", [
+    "-C",
+    cwd,
+    "branch",
+    "--sort=-committerdate",
+    "--format=%(refname:short)",
+  ]);
+  if (listed.code !== 0) return { branches: [], current };
+  const names = listed.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("("));
+  return {
+    current,
+    branches:
+      current !== undefined && names.includes(current)
+        ? [current, ...names.filter((name) => name !== current)]
+        : names,
+  };
+}
+
+async function mountBoard<T>(
+  ctx: ExtensionContext,
+  build: (done: (value: T) => void) => Component,
+  title: string,
+): Promise<T | undefined> {
+  if (typeof ctx.ui.runBoard === "function") {
+    const result = await ctx.ui.runBoard({
+      factory: (_tui, _theme, _keybindings, done) => build(done),
+      frame: { title, legend: () => [BRANCH_BOARD_HINT], cancelValue: (): undefined => undefined },
+      dialog: async (): Promise<undefined> => undefined,
+      headless: (): undefined => undefined,
+    });
+    return result.value;
+  }
+  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
 }
 
 /** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
@@ -201,7 +258,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
         const picked = await mountBoard<BranchBoardResult>(
           ctx,
           (done) => createBranchBoard(branches, current, getSelectListTheme(), done),
-          { height: "centered", title: "Review a branch", legend: () => [BRANCH_BOARD_HINT] },
+          "Review a branch",
         );
         if (picked === undefined) return;
         reviewRefs = { ...reviewRefs, compare: picked };
@@ -217,7 +274,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       cwd,
       base: resolved.base,
       compare: resolved.compare,
-      reviewDiffLines: readCheckpointConfig(cwd, ctx.isProjectTrusted()).reviewDiffLines,
+      reviewDiffLines: readCheckpointConfig(ctx).reviewDiffLines,
       ...(ticket !== undefined ? { ticket } : {}),
     });
     if (prepared.kind === "refused") {
@@ -256,16 +313,23 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 export default function sypiCheckpoint(pi: ExtensionAPI): void {
   const run: CheckpointCommandRunner = (command, args) => pi.exec(command, args);
   const projectTrustByCwd = new Map<string, boolean>();
+  const configByCwd = new Map<string, CheckpointConfig>();
+  const rememberContext = (ctx: ExtensionContext): CheckpointConfig => {
+    const config = readCheckpointConfig(ctx);
+    configByCwd.set(ctx.cwd, config);
+    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    return config;
+  };
   const lifecycle = new CheckpointLifecycle({
     run,
     config: (cwd) => {
-      const config = readCheckpointConfig(cwd, projectTrustByCwd.get(cwd) === true);
+      const config = configByCwd.get(cwd) ?? DEFAULT_CHECKPOINT_CONFIG;
       return { listLimit: config.listLimit, execOutputClamp: config.execOutputClamp };
     },
     record: (data) => pi.appendEntry(ENTRY_TYPE, data),
   });
   const storeFor = (ctx: ExtensionContext) => {
-    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    rememberContext(ctx);
     return lifecycle.storeFor(ctx.cwd);
   };
 
@@ -275,7 +339,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     trigger: string,
     entryId?: string,
   ): Promise<SnapshotOutcome> => {
-    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
+    rememberContext(ctx);
     const mappedId = entryId ?? lastSessionEntryId(ctx.sessionManager.getEntries());
     const outcome = await lifecycle.snapshot({
       cwd: ctx.cwd,
@@ -287,7 +351,10 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
   };
 
   pi.registerTool({
-    ...toolCardRenderers("checkpoint", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
+    ...toolCardRenderers(
+      "checkpoint",
+      genericToolCard({ target: (a) => stringArg(a, "op") ?? "" }),
+    ),
     name: "checkpoint",
     label: "Checkpoint",
     description:
@@ -366,36 +433,6 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     },
   });
 
-  // Auto-snapshot after successful mutations; dedup makes no-op results free.
-  // The trigger is an auto-derived intent label so the list reads as an action
-  // timeline. Never blocks: failures are swallowed (a safety net, not a gate).
-  pi.on("tool_result", async (event, ctx): Promise<undefined> => {
-    if (event.isError || !MUTATING_TOOLS.has(event.toolName)) return undefined;
-    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
-    const entryId = lastSessionEntryId(ctx.sessionManager.getEntries());
-    await lifecycle.onSuccessfulToolResult({
-      cwd: ctx.cwd,
-      trigger: deriveIntentLabel(event.toolName, event.input),
-      ...(entryId === undefined ? {} : { entryId }),
-    });
-    return undefined;
-  });
-
-  // Snapshot the tree as each turn begins and remember that commit — the honest,
-  // files-only target of `/undo`. Dedup keeps it quiet when nothing has drifted.
-  pi.on("turn_start", async (_event, ctx): Promise<undefined> => {
-    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
-    await lifecycle.onTurnStart(ctx.cwd, lastSessionEntryId(ctx.sessionManager.getEntries()));
-    return undefined;
-  });
-
-  // Snapshot before a fork so the pre-fork tree is recoverable; never cancels.
-  pi.on("session_before_fork", async (event, ctx): Promise<undefined> => {
-    projectTrustByCwd.set(ctx.cwd, ctx.isProjectTrusted());
-    await lifecycle.onBeforeFork(ctx.cwd, event.entryId);
-    return undefined;
-  });
-
   // `/undo` — HONEST files-only revert to the pre-turn snapshot. It restores the
   // working tree via the same shadow checkout as op:restore; it does NOT rewind
   // the conversation, and the notification says so plainly.
@@ -403,7 +440,11 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     description:
       "Revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
     handler: async (_args: string, ctx: ExtensionContext): Promise<void> => {
-      const preTurnCommit = lifecycle.preTurnCommit(ctx.cwd);
+      const preTurnCommit = ctx.sessionManager
+        .getEntries()
+        .toReversed()
+        .find((entry) => isCheckpointSessionEntry(entry) && entry.data.trigger === "turn start")
+        ?.data.commit;
       if (preTurnCommit === undefined) {
         ctx.ui.notify("undo: no pre-turn snapshot yet — nothing to revert", "info");
         return;

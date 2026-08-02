@@ -15,6 +15,8 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
+  MaterializationRequirements,
+  RequirementDisclosure,
 } from "@synthryn/sypi-coding-agent";
 import {
   EXTENSION_API_VERSION,
@@ -122,6 +124,13 @@ function apply(
   return { message: `ext ${action} ${source}${enabled}`, ok: true };
 }
 
+function enableInstalledSource(source: string, cwd: string, projectTrusted: boolean): string {
+  const written = gateNamesFor(source, cwd, projectTrusted)
+    .filter((name) => recordChoice(name, true, cwd) === "enabled")
+    .toSorted();
+  return written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
+}
+
 /** Resolve names through the index while passing explicit sources through unchanged. */
 function resolveTarget(
   cwd: string,
@@ -175,6 +184,14 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
   const row = all.find((candidate) => candidate.entry.name === chosen);
   if (row === undefined) return;
   if (!row.installed && !(await confirmInstall(ctx, row.source, row.entry.requirements))) return;
+  if (!row.installed && isRemoteSource(row.source)) {
+    await installRemote(ctx, row.source, row.entry.requirements);
+    notify(
+      `ext installed ${row.source}${enableInstalledSource(row.source, ctx.cwd, projectTrusted)}`,
+      "info",
+    );
+    return;
+  }
   const result = apply(row.source, !row.installed, ctx.cwd, projectTrusted, row.entry);
   notify(result.message, result.ok ? "info" : "warning");
   if (result.ok) await ctx.reload();
@@ -205,6 +222,31 @@ async function confirmInstall(
   );
 }
 
+function installReceipt(
+  source: string,
+  requirements: readonly ExtensionRequirement[] | undefined,
+): RequirementDisclosure {
+  const declared: MaterializationRequirements =
+    requirements === undefined
+      ? { kind: "unknown" }
+      : requirements.map((requirement) => ({ kind: requirement.kind, name: requirement.name }));
+  const request = { source, reason: "missing" as const };
+  return {
+    request,
+    requirements: declared,
+    acceptance: { type: "accepted", request, requirements: declared },
+  };
+}
+
+async function installRemote(
+  ctx: ExtensionCommandContext,
+  source: string,
+  requirements: readonly ExtensionRequirement[] | undefined,
+): Promise<void> {
+  await ctx.materializeOptionalPackage(installReceipt(source, requirements));
+  await ctx.reload();
+}
+
 async function runArgument(
   ctx: ExtensionCommandContext,
   notify: Notify,
@@ -232,6 +274,29 @@ async function runArgument(
     !(await confirmInstall(ctx, resolved.source, resolved.indexed?.requirements))
   ) {
     notify("ext optional install cancelled", "info");
+    return;
+  }
+  if (verb === "install" && isRemoteSource(resolved.source)) {
+    const unshipped = unshippedSourceRefusal(resolved.source);
+    if (unshipped !== undefined) {
+      notify(`ext ${unshipped}`, "warning");
+      return;
+    }
+    if (
+      resolved.indexed !== undefined &&
+      !satisfiesExtensionApi(EXTENSION_API_VERSION, resolved.indexed.extensionApi)
+    ) {
+      notify(
+        `ext ${resolved.indexed.name} needs extension api ${resolved.indexed.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
+        "warning",
+      );
+      return;
+    }
+    await installRemote(ctx, resolved.source, resolved.indexed?.requirements);
+    notify(
+      `ext installed ${resolved.source}${enableInstalledSource(resolved.source, ctx.cwd, projectTrusted)}`,
+      "info",
+    );
     return;
   }
   const result = apply(

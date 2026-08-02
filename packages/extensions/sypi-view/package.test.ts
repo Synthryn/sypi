@@ -38,10 +38,10 @@ describe("sypi-view package", () => {
     expect(
       catalog.extensions.find((entry) => entry["extension"] === "@synthryn/sypi-view"),
     ).toMatchObject({
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-view@0.2.0",
+        spec: "npm:@synthryn/sypi-view@0.3.0",
         integrity: archive.integrity,
       },
       requirements: [{ kind: "system-tool", name: "npm" }],

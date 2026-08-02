@@ -29,6 +29,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
 | `@synthryn/sypi-ast-edit`            | `.`                                                              | -             |
 | `@synthryn/sypi-cacheaudit`          | `.`                                                              | -             |
+| `@synthryn/sypi-checkpoint`          | `.`                                                              | -             |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -             |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -             |
 | `@synthryn/sypi-context`             | `.`                                                              | -             |

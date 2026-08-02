@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { ExtensionContext, RequirementDisclosure } from "@synthryn/sypi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProfile, type ToggleGate, writeProfile } from "../../core/profile.ts";
 import { resetStateCache } from "../../core/state.ts";
@@ -39,6 +39,9 @@ async function runExt(h: Harness, args: string, overlay?: string): Promise<{ rel
       reloads += 1;
       return Promise.resolve();
     },
+    materializeOptionalPackage: async (receipt: RequirementDisclosure): Promise<void> => {
+      editInstallList(receipt.request.source, true);
+    },
     ui: {
       ...(base["ui"] as Record<string, unknown>),
       custom: (): Promise<string | undefined> => Promise.resolve(overlay),
@@ -65,7 +68,7 @@ function writeRemoteIndex(): void {
           name: "extra",
           extension: "sypi-extra",
           summary: "a packaged optional extension",
-          extensionApi: ">=0.1",
+          extensionApi: ">=0.2 <0.3",
           source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
           requirements: [],
         },
@@ -90,6 +93,7 @@ const OFFICIAL_NAMES = [
   "minimax-provider",
   "ast-edit",
   "cacheaudit",
+  "checkpoint",
   "hashline",
   "code-intel",
   "context",
@@ -124,12 +128,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
         integrity:
-          "sha512-Hc+Ye9WPKmmUHVeXJvqEvo4UoEDUmpA/KNLyE7sNIxTQ+b07pGjQhfPtG5cCn/DiUP/47Lmo00PFnooq1SlReQ==",
+          "sha512-wB2sF3pRaWCtVzMloBtu1xDgJQbvSAfMdvpPt2mhYPliepCZIdzZ8rWFv/LAMsxOfFxgo3YY6KT1PSDyLcT5+A==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -137,7 +141,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "notify")).toMatchObject({
       name: "notify",
       extension: "@synthryn/sypi-notify",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-notify@0.2.0",
@@ -155,7 +159,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "hashline")).toMatchObject({
       name: "hashline",
       extension: "@synthryn/sypi-hashline",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-hashline@0.2.0",
@@ -168,7 +172,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "code-intel")).toMatchObject({
       name: "code-intel",
       extension: "@synthryn/sypi-code-intel",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-code-intel@0.2.0",
@@ -185,7 +189,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "codegraph")).toMatchObject({
       name: "codegraph",
       extension: "@synthryn/sypi-codegraph",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-codegraph@0.2.0",
@@ -198,7 +202,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "telemetry")).toMatchObject({
       name: "telemetry",
       extension: "@synthryn/sypi-telemetry",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-telemetry@0.2.0",
@@ -214,7 +218,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "digest")).toMatchObject({
       name: "digest",
       extension: "@synthryn/sypi-digest",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-digest@0.2.0",
@@ -230,7 +234,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "slashguard")).toMatchObject({
       name: "slashguard",
       extension: "@synthryn/sypi-slashguard",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-slashguard@0.2.0",
@@ -243,7 +247,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "stdin")).toMatchObject({
       name: "stdin",
       extension: "@synthryn/sypi-stdin",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-stdin@0.2.0",
@@ -256,7 +260,7 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "slop")).toMatchObject({
       name: "slop",
       extension: "@synthryn/sypi-slop",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-slop@0.2.0",
@@ -394,7 +398,7 @@ describe("sypi-ext index", () => {
       name: "official",
       extension: "@synthryn/official",
       summary: "official optional",
-      extensionApi: ">=0.1 <0.2",
+      extensionApi: ">=0.2 <0.3",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/official@0.1.0",
@@ -513,13 +517,13 @@ describe("sypi-ext install list", () => {
   it("persists and refreshes the index range with the source", () => {
     createHarness();
     writeFileSync(settingsPath(), JSON.stringify({ packages: ["npm:indexed@1.0.0"] }));
-    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.1 <0.2")).toBe("updated");
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.2 <0.3")).toBe("updated");
     let settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
     expect(settings["packages"]).toEqual([
-      { source: "npm:indexed@1.0.0", extensionApi: ">=0.1 <0.2" },
+      { source: "npm:indexed@1.0.0", extensionApi: ">=0.2 <0.3" },
     ]);
 
-    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.1 <0.2")).toBe("unchanged");
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.2 <0.3")).toBe("unchanged");
     expect(editInstallList("npm:indexed@1.0.0", true, "0.1")).toBe("updated");
     settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
     expect(settings["packages"]).toEqual([{ source: "npm:indexed@1.0.0", extensionApi: "0.1" }]);
@@ -593,7 +597,7 @@ describe("sypi-ext declaration", () => {
       join(dir, "package.json"),
       JSON.stringify({ name: "x", sypi: { extensionApi: ">=99.0", extensions: ["index.ts"] } }),
     );
-    expect(declarationRefusal(dir)).toContain("but this build is 0.1");
+    expect(declarationRefusal(dir)).toContain("but this build is 0.2");
   });
 
   it("refuses disagreement between the index and local package", () => {
@@ -602,9 +606,9 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", sypi: { extensionApi: "0.1", extensions: ["index.ts"] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: "0.2", extensions: ["index.ts"] } }),
     );
-    expect(declarationRefusal(dir, ">=0.1")).toContain("the index says >=0.1");
+    expect(declarationRefusal(dir, ">=0.2 <0.3")).toContain("the index says >=0.2 <0.3");
   });
 
   it("refuses a package that declares no usable extension module", () => {
@@ -649,9 +653,7 @@ describe("sypi-ext command", () => {
     expect(reloads).toBe(1);
     expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
     const settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
-    expect(settings["packages"]).toEqual([
-      { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.1" },
-    ]);
+    expect(settings["packages"]).toEqual(["npm:sypi-extra@0.2.0"]);
     expect(h.notifications.at(-1)?.level).toBe("info");
   });
 

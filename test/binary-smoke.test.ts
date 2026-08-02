@@ -411,7 +411,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
           name: "external-sdk-proof",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.js"] },
+          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.js"] },
         })}\n`,
         "utf8",
       );
@@ -651,7 +651,7 @@ describe("packed npm artifact", () => {
           name: "packed-sdk-optional",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
         })}\n`,
         "utf8",
       );
@@ -714,7 +714,7 @@ describe("packed npm artifact", () => {
             name: "packed-sdk-optional",
             private: true,
             type: "module",
-            [legacyNamespace]: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+            [legacyNamespace]: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
           })}\n`,
           "utf8",
         );

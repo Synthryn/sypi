@@ -5,30 +5,47 @@
       "name": "ember",
       "extension": "@synthryn/sypi-theme-pack-ember",
       "summary": "optional Ember terminal theme pack",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-theme-pack-ember@0.2.0",
-        "integrity": "sha512-Hc+Ye9WPKmmUHVeXJvqEvo4UoEDUmpA/KNLyE7sNIxTQ+b07pGjQhfPtG5cCn/DiUP/47Lmo00PFnooq1SlReQ=="
+        "spec": "npm:@synthryn/sypi-theme-pack-ember@0.3.0",
+        "integrity": "sha512-QvOMZjLD+eG7X4r8GrUk4Y7J2ll0lOOaHIJid5LOxYzlRCi7o8Oqc9GsEIIcAs5HQkuv2PgX6CRgOseITIs9GQ=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "notify",
       "extension": "@synthryn/sypi-notify",
       "summary": "local desktop notifications after long interactive turns",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-notify@0.2.0",
-        "integrity": "sha512-voB4hBEN9ouCVfefzAGARemZH3rkl4h2EL3LTITjWohwhk87ftvYUrFV/EaagsW9G9S5XRbMKrHuULQRCe8mJg=="
+        "spec": "npm:@synthryn/sypi-notify@0.3.0",
+        "integrity": "sha512-rZZ8MzG2hyOUYatxKN5PFqQ/PHzYMw2DkEsCw70xBjr6FngvvES36cjPe2WZvAJo4ujF5q9tXRmbSevQoye7kw=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "terminal-notifier or osascript on macOS" },
-        { "kind": "system-tool", "name": "notify-send on Linux" },
-        { "kind": "system-tool", "name": "PowerShell on Windows" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "terminal-notifier or osascript on macOS"
+        },
+        {
+          "kind": "system-tool",
+          "name": "notify-send on Linux"
+        },
+        {
+          "kind": "system-tool",
+          "name": "PowerShell on Windows"
+        }
       ],
       "official": true
     },
@@ -36,15 +53,21 @@
       "name": "minimax-provider",
       "extension": "@synthryn/sypi-minimax-provider",
       "summary": "host-owned MiniMax provider login, status, and removal controls",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-minimax-provider@0.2.0",
-        "integrity": "sha512-29n0u8Eooa+JuVVD3L5v0LHuueIPakeEZEsJvRIAKFcYRhww06sV82XwHfRzWwiITIDhVK2gaLFN2WTbtmpbnw=="
+        "spec": "npm:@synthryn/sypi-minimax-provider@0.3.0",
+        "integrity": "sha512-1TCMnUuHNyOJgKJIWJEvbanq83ggNhHQBg+gbTu3bHwbjxd0Ca4G1BHA0J2QfII7kaeFMQL26VcfgusHTIpGvg=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "external-account", "name": "MiniMax account" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "MiniMax account"
+        }
       ],
       "official": true
     },
@@ -52,15 +75,21 @@
       "name": "ast-edit",
       "extension": "@synthryn/sypi-ast-edit",
       "summary": "structural search and project-authorized rewrites with ast-grep",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-ast-edit@0.2.0",
-        "integrity": "sha512-U7+/jNY/FD0CGZK2iSPIbwAqaSJdDmUT4wyPAfm3EBu+LA0e2Q7ScJVuDHftQUKt6yCQyVA+ahoVzui2lRD7GQ=="
+        "spec": "npm:@synthryn/sypi-ast-edit@0.3.0",
+        "integrity": "sha512-N7JPVLelKnaaepkHLKznEbzTLZ9YeRHWSjz5Y1m1W3DmhAogMOrcPPp1vrOXSTmGzhQEGjQKsrwPYMKB8uLszw=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "ast-grep on PATH" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "ast-grep on PATH"
+        }
       ],
       "official": true
     },
@@ -68,42 +97,83 @@
       "name": "cacheaudit",
       "extension": "@synthryn/sypi-cacheaudit",
       "summary": "audit prompt-cache stable prefix for volatile content",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-cacheaudit@0.2.0",
-        "integrity": "sha512-o20kyduz48SCrXLT3D+qwiWEqZ9Y/O8pomAuhNZDOrQgV6vMIR2go37RC0wh0vzyC5LuFT5ocd4itN9sly/pUQ=="
+        "spec": "npm:@synthryn/sypi-cacheaudit@0.3.0",
+        "integrity": "sha512-7bgq4GK3Mj1Ib5klFmJRM1NvA0PLXwWoaC63+vXhVRw5ktiZwAs+5cTGGYpbFUUfQ0YT+dO4luSd3AZu0EY3hw=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true
+    },
+    {
+      "name": "checkpoint",
+      "extension": "@synthryn/sypi-checkpoint",
+      "summary": "working-tree checkpoints and read-only branch review",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-checkpoint@0.3.0",
+        "integrity": "sha512-p8gp7y2rLvmb+6YSy5A0zNeiREfaxa25Kt8Y3jOrHtuqh8hGr/ApRWKT9pFPwBwfBoHTQ+nwA0/dhZmjv02lWw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
+      ],
       "official": true
     },
     {
       "name": "hashline",
       "extension": "@synthryn/sypi-hashline",
       "summary": "content-hash anchored edits with host-owned project trust",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-hashline@0.2.0",
-        "integrity": "sha512-BdVqsBeSlhay7cRJu8Je6hKWBwaQaYuiiav3LHzZYG/NN2q9CdKkogyVd4hrglaqlvqrtY2ZagrMNmV6vTGhXA=="
+        "spec": "npm:@synthryn/sypi-hashline@0.3.0",
+        "integrity": "sha512-zLCP3LF81r3794ZAXkBknGsg+CuxydNdXfI1nDd97evf882w/c+AX4xoezENmM9e8sBiwVRDGSixXr6pawxT2w=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "code-intel",
       "extension": "@synthryn/sypi-code-intel",
       "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-code-intel@0.2.0",
-        "integrity": "sha512-WBHeeQUSFVfRS65kF4VfVC2nhG4B7taDDTkZvkMbZsvKLqFjJ4aVUZNtPCkE5tw7XMHl1eFXE0YMbsAzMJVUgw=="
+        "spec": "npm:@synthryn/sypi-code-intel@0.3.0",
+        "integrity": "sha512-hXrxovJU/JoKauamo6lrnjsS7c9Y393zyB4Z6Bum6RH4r10DO+L5FcxuYdrOJHjbnXbvDaM6OsIqaU5PzZwr8A=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "typescript-language-server on PATH for TS/JS" },
-        { "kind": "system-tool", "name": "configured language server on PATH for other languages" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "typescript-language-server on PATH for TS/JS"
+        },
+        {
+          "kind": "system-tool",
+          "name": "configured language server on PATH for other languages"
+        }
       ],
       "official": true
     },
@@ -111,132 +181,183 @@
       "name": "context",
       "extension": "@synthryn/sypi-context",
       "summary": "context composition, spend, routing, and cache-savings reports",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-context@0.2.0",
-        "integrity": "sha512-t4Cg5huEL7rU8Kbw2yTsNAqydLhcEdRbZ/ETqbIPgt7luYykk3z/recpQCpdlKf2rqgxclnJDVcVSrOjGS1tmQ=="
+        "spec": "npm:@synthryn/sypi-context@0.3.0",
+        "integrity": "sha512-+y1Fe+CRI3du1kTY3pfWY3i5Ea93MC+GV1OCAOvjY60xG0KvyJgePaPoXCgUVG5CoU9xcwTO+86yZQEifl0ajQ=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "codegraph",
       "extension": "@synthryn/sypi-codegraph",
       "summary": "local TypeScript and JavaScript structural code graph",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-codegraph@0.2.0",
-        "integrity": "sha512-wk0Vv9MyfKNSAVlFo9nJdi0P6GW7h408MIUwL+jMK5E9gYKvN365ahNHtyxXvj8rPPOLKs/l+OPGksHPNakQ3A=="
+        "spec": "npm:@synthryn/sypi-codegraph@0.3.0",
+        "integrity": "sha512-o2vUZLWOepw6LrKBa167Jzlcp0k7no+LmtgJwh0B0kfZhQNgxtZn5xEqqrxiYNDdfbScR+pYf/mLhJRiHqIyrg=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "goal",
       "extension": "@synthryn/sypi-goal",
       "summary": "one active persistent goal with bounded continuation backstops",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-goal@0.2.0",
-        "integrity": "sha512-Lz5qOrkCXjPwyT584qvfzTAyC9Dy3NJGv+BQk61+FH93gZwHcDb9ZM/gEcQ8jOmHyQyjIjlnP2n4CDJJ6wcvCw=="
+        "spec": "npm:@synthryn/sypi-goal@0.3.0",
+        "integrity": "sha512-Nm8tp0dBS/XSPb/8ZSl3qmkggp45ZeHiUGm0rRgYsuHcneJP+Salg/5lVFZa2j1C5YrUt+M9pKz996uLjhGunA=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "loopguard",
       "extension": "@synthryn/sypi-loopguard",
       "summary": "block repeated non-read tool calls and configured session API-spend caps",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-loopguard@0.2.0",
-        "integrity": "sha512-n3SC/Qq6t8JEaC864h28yCEgMxf2DYh2qW/W+ip7y/8jZHk8zlUh5uC07dPUDCb0Ezx2+C3msvPAq0iJXZdeEQ=="
+        "spec": "npm:@synthryn/sypi-loopguard@0.3.0",
+        "integrity": "sha512-yWA6TveH88633QNn/77KskC112QWm8M2k8raXrDnCGS7oPx3u7KkJ75ap7udiJFVFMrVut/ISCKtyCQof9sCvA=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "redact",
       "extension": "@synthryn/sypi-redact",
       "summary": "mask secret values before model-visible tool results",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-redact@0.2.0",
-        "integrity": "sha512-HSf2bTD79TdcAkD6feGPMoYbxSpuZ3Dv0e8Uc4FrV36BLwJU1o3Jf70XrRF75BDbFspFnHA6nVJ3EfXVeiu8uQ=="
+        "spec": "npm:@synthryn/sypi-redact@0.3.0",
+        "integrity": "sha512-eSc7NeVcuwtnJ7y6fUVt2cnoOzYA7TlweO6xbRtsKK7YESnoN2xXGrZEGADODI/KooBuohiZcVyoJMZRHQVc0w=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "osc",
       "extension": "@synthryn/sypi-osc",
       "summary": "terminal hyperlinks, shell marks, and taskbar progress when enabled",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-osc@0.2.0",
-        "integrity": "sha512-K2NPA6jkB4XlH4UgRp5NI5TikD1IUzs+6rqWN/aDmS3XX/jeQJ+4Z6MwjAd7eCtq41yRIDpYvJKqoBeg6DV1bg=="
+        "spec": "npm:@synthryn/sypi-osc@0.3.0",
+        "integrity": "sha512-QwTXqwFeJkSzTUVarBCf/aAkkevaFlw48qcZdDffMXOV758Y7VN1yrIV0m/NEAj0ERzXt+U4t3Z9AFmY54SUFA=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "scratch",
       "extension": "@synthryn/sypi-scratch",
       "summary": "a per-session throwaway workspace outside any repo",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-scratch@0.2.0",
-        "integrity": "sha512-xhG6hoIk+aohCQoadbxQvlIAC3/1neoZpDPvbftM1aDO48rQetnzGiKHWXWwrMj9DoRV5EDVMpJue/vJ3hApJw=="
+        "spec": "npm:@synthryn/sypi-scratch@0.3.0",
+        "integrity": "sha512-e97dPloWzSsiX9OfTLnnkfhqku8qRwoxeKjkWq62+ayzAP29fCaUWUJLBGKKknCgMjd4aq8rv0aDYlyhqXSmWg=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "slashguard",
       "extension": "@synthryn/sypi-slashguard",
       "summary": "prevent unknown leading slash-command typos from reaching a model",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-slashguard@0.2.0",
-        "integrity": "sha512-syG3tU19BkFrsRdRLnu8OJhGOY37/6O8ouBOiGaWHxeUxXPOe9lI4EN7Ea+LPafyepPqNjUcT8/JrHeRfHtp7A=="
+        "spec": "npm:@synthryn/sypi-slashguard@0.3.0",
+        "integrity": "sha512-Wkp5mUVT7WoDy1lveyv5TJIazxkF/7IyTy/wOdGDWNdcrJMNAiRfgHgQjz7b//tVLnUPbmXG6lChuYnnDw92gA=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "playbook",
       "extension": "@synthryn/sypi-playbook",
       "summary": "deterministic task guidance injected once on matching tool input",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-playbook@0.2.0",
-        "integrity": "sha512-Y9EzvGKQxwt5X2K6TAnMLSZbHGUSHYdNcor7TCENTz/jxddyNfln7wpakPB3B7i/f6xrTSzPG0HfNmz4TaNp1A=="
+        "spec": "npm:@synthryn/sypi-playbook@0.3.0",
+        "integrity": "sha512-mI/7PtK+6xYd3lq366M/N/6xIgCVLfAJPqyXRuvgx3ScyPByzAsvB0Iq4HenInGwg/zo3+ELFLFrzmzS79t82w=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "slop",
       "extension": "@synthryn/sypi-slop",
       "summary": "scan a repo or diff for ai-slop tells against editable rules",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-slop@0.2.0",
-        "integrity": "sha512-4jPMC7KIgLNHIe+EqbPgTGSFg4fkkKnkHMNV1ovDSTQdUURo10nVBI4s2aqEkx8IubfouIXbwQekVSPD6GP/3Q=="
+        "spec": "npm:@synthryn/sypi-slop@0.3.0",
+        "integrity": "sha512-N9NClEXimsI8W7nAJkEzhuIzaUTXAgoYluuZpoEwbw9Mq0WmyyYCtA9KgpRjbW71epAXUJhfgrFEPou85EoY1Q=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "git on PATH" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
       ],
       "official": true
     },
@@ -244,41 +365,57 @@
       "name": "tasks",
       "extension": "@synthryn/sypi-tasks",
       "summary": "local markdown task boards and task tooling",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-tasks@0.2.0",
-        "integrity": "sha512-YIPutLWLBY7m7QLu373WnDlDTs5jYynpMPzBRJ/7xMyjleN3xGGsRK6DqZjNLreEmpnQaAbEAyRr+ZK9qniULg=="
+        "spec": "npm:@synthryn/sypi-tasks@0.3.0",
+        "integrity": "sha512-4clwZKPmkE+f37X03ujFZ+6YFRFcXZNUiOXUf1FcY3CdLlAGBx3DkrljL13TtNYbVmZXWvEOIwqcXaOICBB6tw=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "plan",
       "extension": "@synthryn/sypi-plan",
       "summary": "reviewed plans that materialize into optional tasks",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-plan@0.2.0",
-        "integrity": "sha512-wOSi5GDhYZZNJJETTeSiVNtgLXs8AFIFhMr6r+qZAsV4y2RzAtb8ImViPnMw0xv959QxjZgP8aa2fIS45Bfehg=="
+        "spec": "npm:@synthryn/sypi-plan@0.3.0",
+        "integrity": "sha512-DQ1pG1ProC5zJHotF5CHp0HcH/OyVRMxLjjXGuTNrRqGv/V/31NlhGniEvucBBERAfcwYCXxb36ZA+gZaiiCMA=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "telemetry",
       "extension": "@synthryn/sypi-telemetry",
       "summary": "durable local metrics about sessions, tools and spend",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-telemetry@0.2.0",
-        "integrity": "sha512-Tk64Je60tLc85cCN9Ldp4jJm7dj+S/r9SUfdJh6QSLOgDMaunGrmX1Jr7jwjlSTntst68HKfFw2Rn7sL5CM+Eg=="
+        "spec": "npm:@synthryn/sypi-telemetry@0.3.0",
+        "integrity": "sha512-/MstUb+Tj5YRQlP96Al9E9X5ZZv7wgJDDchUjobrwFeyOORQZ61QfjGD+m/1h21gULKShXeziClxyqGifNlQ7A=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "Node.js >=22.5.0 for SQLite recording" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "Node.js >=22.5.0 for SQLite recording"
+        }
       ],
       "official": true
     },
@@ -286,15 +423,21 @@
       "name": "digest",
       "extension": "@synthryn/sypi-digest",
       "summary": "session-start recap of commits since this machine last visited a project",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-digest@0.2.0",
-        "integrity": "sha512-bYTibrSmjxpFfSwaxujGxAFSW4BjvGyeGoMiUXB/RdDkjMX5af06GA3j6JtpgYswcoGLlXQE69FfAGqAL2yg0A=="
+        "spec": "npm:@synthryn/sypi-digest@0.3.0",
+        "integrity": "sha512-1VQTroqoBLzB4Ms6mW3Kk6eo1h3MVImDzr1sd+7MHNsPhXUcNzPyRJNmaBP6PqkuuXtxKxEgxQsQS/UiJt8MYg=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "git on PATH" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
       ],
       "official": true
     },
@@ -302,42 +445,61 @@
       "name": "drift",
       "extension": "@synthryn/sypi-drift",
       "summary": "ask-before-assume classifier and deterministic detour nudges",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-drift@0.2.0",
-        "integrity": "sha512-73yUAzPRV8Twyw8nuvjq4Td6E/Xfl93fHSvfeWDxx4dyW+3egpk/Rnb4CBYOQnnLk8tPRRv3oGVJcYP7UZVLvQ=="
+        "spec": "npm:@synthryn/sypi-drift@0.3.0",
+        "integrity": "sha512-1ZhJwIC0wqeK2LJWCFeT8yPXHCDAXCQ39c/OqMHtHfMNIO5JEyhkEwSsvKXzzdr93FVAHLRx/jqczP3yq3wVHw=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "stdin",
       "extension": "@synthryn/sypi-stdin",
       "summary": "deliver bounded piped input as the first interactive user turn",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-stdin@0.2.0",
-        "integrity": "sha512-afGMaIbPUq3VTL6Fbs5erQ8YbQm/jxHHpJJoY4VUjzq/Zm1D9pv4IVxCiP92LogOSUS6v930klXaqxJsQ4n/YA=="
+        "spec": "npm:@synthryn/sypi-stdin@0.3.0",
+        "integrity": "sha512-s689g38Hrcj08G2MHTTgcDaPySEiOfqkcxX342AadVhzyBzi/5i7dCxyZKOD2Bc83LJ6InJgi7Zzx1RjQmYFpg=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
       "name": "tracker",
       "extension": "@synthryn/sypi-tracker",
       "summary": "GitHub issue tracker behind one profile-scoped tool",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-tracker@0.2.0",
-        "integrity": "sha512-9wTyoxo1Rb9kqdOP6q9Rh2TuUnEoyIDjIynn2wAGm/wSOEj63EUxRno98JtIdNexakfC+ckuqjiNI+b/9L2dog=="
+        "spec": "npm:@synthryn/sypi-tracker@0.3.0",
+        "integrity": "sha512-Uzo1Z2ckWDcq+bKO5rTiOUrlyuM4O10lwxaAjWQ6DMBeB1klSVyfNle5CDro/AuaUYgELcAUnGQrfQzcyKy1aA=="
       },
       "requirements": [
-        { "kind": "system-tool", "name": "npm" },
-        { "kind": "system-tool", "name": "GitHub CLI (gh) on PATH" },
-        { "kind": "external-account", "name": "GitHub account authenticated with gh auth login" }
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
+          "name": "GitHub CLI (gh) on PATH"
+        },
+        {
+          "kind": "external-account",
+          "name": "GitHub account authenticated with gh auth login"
+        }
       ],
       "official": true
     },
@@ -345,13 +507,18 @@
       "name": "view",
       "extension": "@synthryn/sypi-view",
       "summary": "render project markdown as a display-only transcript entry",
-      "extensionApi": ">=0.1 <0.2",
+      "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-view@0.2.0",
-        "integrity": "sha512-zYbaykAXDv7g2JTIxVHhPJndUjMLkyVU0nrN62ghnr+7aqiFB1NJx7MIgfVwYOhf+0pfh6ByS9TKbiTidqRShA=="
+        "spec": "npm:@synthryn/sypi-view@0.3.0",
+        "integrity": "sha512-wfKgH03UKMzJwVYeW/3bl2NIgnqgY4gUN1MuDc5g+AFaLqiuM583bqvgoXUZkEinb7H0VvSMmqkD8edYpjULlQ=="
       },
-      "requirements": [{ "kind": "system-tool", "name": "npm" }],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     }
   ]

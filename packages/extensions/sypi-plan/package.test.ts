@@ -121,7 +121,7 @@ describe("sypi-plan package", () => {
     expect(manifest).toMatchObject({
       name: "@synthryn/sypi-plan",
       main: "./index.ts",
-      sypi: { extensionApi: ">=0.1 <0.2", extensions: ["index.ts"] },
+      sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
     });
     const catalog: unknown = JSON.parse(
       readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
@@ -131,7 +131,7 @@ describe("sypi-plan package", () => {
     );
     expect(record?.["source"]).toMatchObject({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-plan@0.2.0",
+      spec: "npm:@synthryn/sypi-plan@0.3.0",
     });
     expect(record?.["official"]).toBe(true);
     expect(readFileSync(join(copy, "index.ts"), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);

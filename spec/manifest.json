@@ -1,10 +1,10 @@
 {
-  "specSet": "0.2",
-  "extensionApi": "0.1",
+  "specSet": "0.3",
+  "extensionApi": "0.2",
   "files": {
     "extension-api.md": {
-      "revision": 22,
-      "hash": "sha256:a1ababc2ea7995f7180634597e3353d9ef891e7ac2e12dc5e6218a6b7c80fde5",
+      "revision": 24,
+      "hash": "sha256:d75956c4727302cdc012b57e36dc7228cef1a222c484707e18533b285dba1121",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [
@@ -29,15 +29,15 @@
       ]
     },
     "extension-index.md": {
-      "revision": 3,
-      "hash": "sha256:6791e8dea82e62fbbc911b934c70a300c7da18c4d3943e714132f50b9a50e2ca",
+      "revision": 4,
+      "hash": "sha256:9f50210489a5dd4a5d76c559305cc995391a23a60a95c844c203eef656daf449",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "packages.md": {
-      "revision": 23,
-      "hash": "sha256:78f936718fb4c766eb2aebe5feb5888498eb16840fe3d8c1b92a34b2cd79b4e8",
+      "revision": 25,
+      "hash": "sha256:aaf230e3b210a59f44d27a3f2b2a05539dc264b1d709997ad0284b5bd40aee85",
       "compat": "compatible",
       "status": "provisional",
       "editorial": []

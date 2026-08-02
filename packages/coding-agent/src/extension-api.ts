@@ -2,6 +2,34 @@ import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from
 export { getBundledRosterDir, inspectAgentRoster, type RosterInspection, type RosterInspectionOptions } from "./core/roster-inspection.ts";
 export { getAgentDir, VERSION } from "./config.ts";
 export {
+	CheckpointLifecycle,
+} from "./core/checkpoint-lifecycle.ts";
+export {
+	deriveIntentLabel,
+	validateLabel,
+	type CheckpointCommandRunner,
+	type SnapshotOutcome,
+} from "./core/checkpoint-store.ts";
+export {
+	CHECKPOINT_SESSION_ENTRY_TYPE,
+	findCheckpointSessionEntry,
+	isCheckpointSessionEntry,
+	lastSessionEntryId,
+	type CheckpointSessionEntry,
+	type CheckpointSessionEntryData,
+} from "./core/checkpoint-session.ts";
+export {
+	AGAINST,
+	extractTicket,
+	parseReviewArgs,
+	prepareReview,
+	resolveReviewRefs,
+	validateTicket,
+	type CommandRunner as ReviewCommandRunner,
+	type ReviewRefusal,
+} from "./core/checkpoint-review.ts";
+export { genericToolCard, toolCardRenderers } from "./core/tui/tool-card.ts";
+export {
 	readAtomicStateObject,
 	updateAtomicStateObject,
 	type JsonObject,
@@ -69,7 +97,7 @@ export {
 } from "./core/session-style.ts";
 
 /** Runtime version and stable types for independently installed extensions. */
-export const EXTENSION_API_VERSION = "0.1";
+export const EXTENSION_API_VERSION = "0.2";
 
 const TWO_PART = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const COMPARATOR = /^(>=|<=|>|<|=)?(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;

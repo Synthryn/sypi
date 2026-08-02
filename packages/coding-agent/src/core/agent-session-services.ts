@@ -5,6 +5,7 @@ import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import type { SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
 import type { ProviderAuthHost } from "./extensions/types.ts";
+import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import {
 	DefaultResourceLoader,
@@ -63,6 +64,7 @@ export interface CreateAgentSessionFromServicesOptions {
 	customTools?: ToolDefinition[];
 	/** Host-owned provider authentication exposed to optional packages without credentials. */
 	providerAuth?: ProviderAuthHost;
+	checkpointHost?: CheckpointLifecycleHost;
 }
 
 /**
@@ -216,6 +218,7 @@ export async function createAgentSessionFromServices(
 		noTools: options.noTools,
 		customTools: options.customTools,
 		providerAuth: options.providerAuth,
+		checkpointHost: options.checkpointHost,
 		sessionStartEvent: options.sessionStartEvent,
 	});
 }

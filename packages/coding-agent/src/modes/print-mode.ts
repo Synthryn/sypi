@@ -94,6 +94,9 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 				reload: async () => {
 					await session.reload();
 				},
+				materializeOptionalPackage: async (receipt) => {
+					await session.materializeOptionalPackage(receipt);
+				},
 			},
 			onError: (err) => {
 				console.error(`Extension error (${err.extensionPath}): ${err.error}`);

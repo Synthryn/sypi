@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getAgentDir } from "../src/config.ts";
 import {
 	analyzeWriteIntent,
+	CheckpointLifecycle,
 	CONTEXT_RED_PCT,
 	CONTEXT_WARN_PCT,
 	contextFillLevel,
@@ -14,6 +15,7 @@ import {
 	EXTENSION_API_VERSION,
 	extensionStateDir,
 	getSelectListTheme,
+	genericToolCard,
 	inspectAgentRoster,
 	isValidExtensionApiRange,
 	MINIMAL_SOLUTION_RULE,
@@ -21,6 +23,7 @@ import {
 	productStateDir,
 	projectStateDir,
 	projectStateKey,
+	prepareReview,
 	readAtomicStateObject,
 	satisfiesExtensionApi,
 	sessionStyleBlocks,
@@ -197,6 +200,12 @@ describe("extension api sdk", () => {
 			issues: ['roster: review.md — unknown tool "typo"'],
 		});
 		expect(readdirSync(roster)).toEqual(["review.md"]);
+	});
+
+	it("exposes checkpoint lifecycle, review, and card seams without deep imports", () => {
+		expect(CheckpointLifecycle).toBeTypeOf("function");
+		expect(prepareReview).toBeTypeOf("function");
+		expect(genericToolCard().target({})).toBe("");
 	});
 
 	it("exposes the owned manifest parser and discriminated extension metadata", () => {

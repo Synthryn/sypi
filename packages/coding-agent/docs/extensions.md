@@ -262,7 +262,7 @@ Defer background resource startup until `session_start` or the command/tool/even
     "chalk": "^5.0.0"
   },
   "sypi": {
-    "extensionApi": "0.1",
+    "extensionApi": "0.2",
     "extensions": ["./src/index.ts"]
   }
 }
