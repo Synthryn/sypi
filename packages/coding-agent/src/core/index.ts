@@ -110,6 +110,8 @@ export {
 	type ConfigCoercers,
 	type ReadExtConfigOptions,
 } from "./profile-config.ts";
+export { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
+export { PROFILE_FIELDS, STRICT_FIELDS, type ToggleGate } from "./profile-registry.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
 export {
 	BUILTIN_PATTERN_IDS,

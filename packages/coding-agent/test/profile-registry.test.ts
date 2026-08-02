@@ -1,0 +1,45 @@
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import { describe, expect, it } from "vitest";
+import { PROFILE_FIELDS, STRICT_FIELDS } from "../src/core/profile-registry.ts";
+import { PROFILE_TAIL_FIELDS } from "../src/core/profile-registry-tail.ts";
+
+const PROFILE_SCHEMA = Type.Object(PROFILE_FIELDS);
+
+describe("profile field registry", () => {
+  it("includes every tail declaration by reference", () => {
+    for (const [name, field] of Object.entries(PROFILE_TAIL_FIELDS)) {
+      expect(PROFILE_FIELDS[name as keyof typeof PROFILE_FIELDS]).toBe(field);
+    }
+  });
+
+  it("keeps the strict runtime field roster ordered", () => {
+    expect(STRICT_FIELDS).toEqual([
+      "extensions",
+      "permissions",
+      "mcp",
+      "model",
+      "theme",
+      "skills",
+      "subagentPreset",
+      "effort",
+      "bashTimeout",
+      "compaction",
+      "memory",
+      "rtk",
+      "inclean",
+    ]);
+  });
+
+  it("accepts declared field shapes and rejects invalid declared values", () => {
+    expect(
+      Value.Check(PROFILE_SCHEMA, {
+        model: "anthropic/claude",
+        extensions: { disabled: ["debug"] },
+        digest: { maxShown: 10 },
+      }),
+    ).toBe(true);
+    expect(Value.Check(PROFILE_SCHEMA, { extensions: { disabled: "debug" } })).toBe(false);
+    expect(Value.Check(PROFILE_SCHEMA, { digest: { maxShown: "ten" } })).toBe(false);
+  });
+});

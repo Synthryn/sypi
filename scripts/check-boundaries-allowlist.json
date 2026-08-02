@@ -15,7 +15,6 @@
     "core/paths.ts",
     "core/perm-client.ts",
     "core/profile-catalog.ts",
-    "core/profile-registry.ts",
     "core/profile-schema.ts",
     "core/profile-store.ts",
     "core/profile.ts",

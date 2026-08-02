@@ -485,6 +485,8 @@ export {
 	type ConfigCoercers,
 	type ReadExtConfigOptions,
 } from "./core/profile-config.ts";
+export { PROFILE_TAIL_FIELDS } from "./core/profile-registry-tail.ts";
+export { PROFILE_FIELDS, STRICT_FIELDS, type ToggleGate } from "./core/profile-registry.ts";
 export {
 	EffortPreferences,
 	isThinkingLevel,

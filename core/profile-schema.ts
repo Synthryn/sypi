@@ -3,7 +3,7 @@
  */
 import { type Static, Type } from "typebox";
 import { Check, Errors } from "typebox/value";
-import { PROFILE_FIELDS, STRICT_FIELDS } from "./profile-registry.ts";
+import { PROFILE_FIELDS, STRICT_FIELDS } from "@synthryn/sypi-coding-agent";
 
 /** Plain JSON object guard shared by schema, catalog, and persistence. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
