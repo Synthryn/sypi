@@ -28,6 +28,11 @@ import {
   pickValue,
   resolveActiveProfileName,
   runForm,
+  type SubagentAuthMap,
+  type SubagentFallbackStep,
+  type SubagentRoleConfig,
+  type SubagentRoleId,
+  type ToolsSpec,
   type ExtensionContext,
   type LineBuilder,
 } from "@synthryn/sypi-coding-agent";
@@ -39,9 +44,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import {
-  type AuthMap,
   EFFORT_LEVELS,
-  type FallbackStep,
   gateOfferedModels,
   isRoleId,
   parseAgentDef,
@@ -51,11 +54,8 @@ import {
   resolveTools,
   rewriteToolsFrontmatter,
   ROLE_IDS,
-  type RoleConfig,
-  type RoleId,
   rosterDir,
   setRoleOverride,
-  type ToolsSpec,
   updatePrefs,
 } from "../../core/subagents/index.ts";
 /** Map plain option strings to centered-picker items (value === label). */
@@ -64,19 +64,19 @@ function asItems(values: readonly string[]): SelectItem[] {
 }
 
 /** `provider/model[@effort]` display + storage key for one step. */
-export function describeStep(step: FallbackStep): string {
+export function describeStep(step: SubagentFallbackStep): string {
   const base = `${step.provider ?? "?"}/${step.model}`;
   return step.effort === undefined ? base : `${base}@${step.effort}`;
 }
 
 /** Parse a `provider/model` key back into a step (provider = first segment). */
-export function parseModelKey(key: string): FallbackStep | undefined {
+export function parseModelKey(key: string): SubagentFallbackStep | undefined {
   const slash = key.indexOf("/");
   if (slash <= 0 || slash === key.length - 1) return undefined;
   return { provider: key.slice(0, slash), model: key.slice(slash + 1) };
 }
 
-function describeRole(id: RoleId, config: RoleConfig): string {
+function describeRole(id: SubagentRoleId, config: SubagentRoleConfig): string {
   const chain = config.fallback.map(describeStep).join(" -> ");
   const custom =
     config.customModels.length > 0 ? `  custom: ${config.customModels.join(", ")}` : "";
@@ -86,8 +86,8 @@ function describeRole(id: RoleId, config: RoleConfig): string {
 /** Models offered for one role: authed registry models + authed customs. */
 export function offeredModelKeys(
   registry: readonly { provider: string; id: string }[],
-  config: RoleConfig,
-  auth: AuthMap,
+  config: SubagentRoleConfig,
+  auth: SubagentAuthMap,
   now: number,
 ): string[] {
   const keys = new Set<string>();
@@ -312,7 +312,7 @@ function currentToolsFor(
 async function editRoleTools(
   ctx: ExtensionContext,
   profile: string,
-  roleId: RoleId,
+  roleId: SubagentRoleId,
   editor: ToolsEditor,
 ): Promise<void> {
   const fileName = `${roleId}.md`;
@@ -378,7 +378,7 @@ async function editRoleTools(
 export async function editRole(
   ctx: ExtensionContext,
   profile: string,
-  roleId: RoleId,
+  roleId: SubagentRoleId,
   toolsEditor?: ToolsEditor,
 ): Promise<void> {
   const prefs = readPrefs(profile);

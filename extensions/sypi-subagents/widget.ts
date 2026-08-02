@@ -5,7 +5,13 @@
  * the footer pill rolls the count up, this widget expands it. Pure + an
  * injected `fg`, so it tests without a real Theme.
  */
-import type { SubagentActivityStatus, ThemeColor } from "@synthryn/sypi-coding-agent";
+import type {
+  SubagentActivityStatus,
+  SubagentAgentDef,
+  SubagentAgentRecord,
+  SubagentAgentSource,
+  ThemeColor,
+} from "@synthryn/sypi-coding-agent";
 import {
   keyValue,
   progressList,
@@ -15,12 +21,7 @@ import {
   type ProgressRowInput,
   type StyledText,
 } from "@synthryn/sypi-coding-agent";
-import {
-  type AgentDef,
-  type AgentRecord,
-  type AgentSource,
-  WIDGET_FINISHED_TTL_MS,
-} from "../../core/subagents/index.ts";
+import { WIDGET_FINISHED_TTL_MS } from "../../core/subagents/index.ts";
 type AgentStatus = SubagentActivityStatus;
 
 /** `progressList` is width-parametric, but widget rows are single-line
@@ -36,7 +37,7 @@ export type Fg = (color: ThemeColor, text: string) => string;
  *  pane; `agentSettingsSummary` condenses the same facts to one row. */
 export interface AgentSettingsInput {
   /** Prompt-source scope of the def. */
-  source: AgentSource;
+  source: SubagentAgentSource;
   /** The effective tool allowlist for the active profile (`allowedToolsFor`). */
   tools: readonly string[];
   /** Declared tools absent from the live registry ∪ builtins; empty when the
@@ -76,7 +77,7 @@ function modelValue(input: AgentSettingsInput): string {
 /** The per-agent settings block for the `/agents` board detail pane — model,
  *  tools, effort, source — on the shared `keyValue` pane so long values wrap. */
 export function renderAgentSettings(
-  def: AgentDef,
+  def: SubagentAgentDef,
   input: AgentSettingsInput,
   fg: Fg,
   width: number = NOMINAL_WIDTH,
@@ -96,7 +97,7 @@ export function renderAgentSettings(
 
 /** The same settings condensed to one row (`model … · effort … · N tools ·
  *  source`). Returns unpainted text; the monitor wraps it in its own dim token. */
-export function agentSettingsSummary(def: AgentDef, input: AgentSettingsInput): string {
+export function agentSettingsSummary(def: SubagentAgentDef, input: AgentSettingsInput): string {
   const model =
     input.modelRef === ""
       ? "model (inherit)"
@@ -177,12 +178,12 @@ function isActive(status: AgentStatus): boolean {
 }
 
 /** Whether any agent should keep the widget alive (drives the elapsed tick). */
-export function hasActive(records: readonly AgentRecord[]): boolean {
+export function hasActive(records: readonly SubagentAgentRecord[]): boolean {
   return records.some((r) => isActive(r.status));
 }
 
 /** A finished agent still inside its widget-linger window (or held open). */
-function isRecentFinished(record: AgentRecord, now: number, opts?: WidgetOpts): boolean {
+function isRecentFinished(record: SubagentAgentRecord, now: number, opts?: WidgetOpts): boolean {
   if (isActive(record.status) || record.finishedAt === undefined) return false;
   if (opts?.holdFinished === true) return true; // held until merged/pruned
   return now - record.finishedAt < (opts?.finishedTtlMs ?? WIDGET_FINISHED_TTL_MS);
@@ -192,7 +193,7 @@ function isRecentFinished(record: AgentRecord, now: number, opts?: WidgetOpts): 
  *  linger window expires on time. TTL-only: a held row never expires, so it
  *  needs no tick — the caller re-renders it on record changes instead. */
 export function hasRecentFinished(
-  records: readonly AgentRecord[],
+  records: readonly SubagentAgentRecord[],
   now: number,
   finishedTtlMs: number = WIDGET_FINISHED_TTL_MS,
 ): boolean {
@@ -212,7 +213,7 @@ export function formatElapsed(ms: number): string {
 /** One row per active agent then per recently-finished one, capped at
  *  MAX_ROWS with a `+N more` overflow row. */
 export function renderWidget(
-  records: readonly AgentRecord[],
+  records: readonly SubagentAgentRecord[],
   now: number,
   fg: Fg,
   opts?: WidgetOpts,

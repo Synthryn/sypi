@@ -1,5 +1,6 @@
 import { Type, type Static } from "typebox";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
+import type { InteractiveToolRegistration } from "../interactive-tool-host.ts";
 
 /** The complete model-facing schema for the package-hosted subagent adapter. */
 export const subagentToolParameters = Type.Object({
@@ -47,6 +48,34 @@ export interface SubagentToolAdapter {
 		ctx: ExtensionContext,
 		signal: AbortSignal | undefined,
 	): Promise<SubagentToolResult>;
+}
+
+/** Host-owned manager execution, bounded by the package transaction lifecycle. */
+export interface SubagentToolAdapterOptions {
+	readonly catalog?: string;
+	readonly transactions: Pick<InteractiveToolRegistration, "run">;
+	execute(
+		params: SubagentToolParams,
+		ctx: ExtensionContext,
+		signal: AbortSignal,
+	): Promise<SubagentToolResult>;
+}
+
+/**
+ * Bind a host manager to the package-owned `agent` transaction boundary.
+ * The host retains its roster and process policy; reload, shutdown, and a
+ * caller abort always reach its executor as one scoped signal.
+ */
+export function createSubagentToolAdapter(options: SubagentToolAdapterOptions): SubagentToolAdapter {
+	return {
+		...(options.catalog === undefined ? {} : { catalog: options.catalog }),
+		execute: (params, ctx, signal) =>
+			options.transactions.run(
+				"agent",
+				(transactionSignal) => options.execute(params, ctx, transactionSignal),
+				signal,
+			),
+	};
 }
 
 const description =

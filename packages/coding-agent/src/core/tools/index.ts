@@ -1,7 +1,9 @@
 export {
+	createSubagentToolAdapter,
 	createSubagentToolDefinition,
 	subagentToolParameters,
 	type SubagentToolAdapter,
+	type SubagentToolAdapterOptions,
 	type SubagentToolDetails,
 	type SubagentToolParams,
 	type SubagentToolResult,
