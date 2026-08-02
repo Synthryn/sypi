@@ -100,6 +100,13 @@ import type {
 import type { SettingsContribution } from "../tui/settings-contributions.ts";
 import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
 
+type ExtensionErrorInput = Omit<ExtensionError, "stack"> & { stack?: string | undefined };
+
+function normalizeExtensionError(error: ExtensionErrorInput): ExtensionError {
+	const { stack, ...rest } = error;
+	return stack === undefined ? rest : { ...rest, stack };
+}
+
 // Extension shortcuts compete with canonical keybinding ids from keybindings.json.
 // Only editor-global shortcuts are reserved here. Picker-specific bindings are not.
 const RESERVED_KEYBINDINGS_FOR_EXTENSION_CONFLICTS = [
@@ -258,12 +265,12 @@ export async function emitProjectTrustEvent(
 				}
 				return { result: handlerResult, errors };
 			} catch (error) {
-				errors.push({
+				errors.push(normalizeExtensionError({
 					extensionPath: ext.path,
 					event: event.type,
 					error: error instanceof Error ? error.message : String(error),
 					stack: error instanceof Error ? error.stack : undefined,
-				});
+				}));
 			}
 		}
 	}
@@ -939,15 +946,16 @@ export class ExtensionRunner {
 		}
 	}
 
-	emitError(error: ExtensionError): void {
-		this.telemetryRecorder?.record({
-			kind: "error",
-			code: `extension.${error.event}`,
-			stack: error.stack,
-		});
-		for (const listener of this.errorListeners) {
-			listener(error);
-		}
+		emitError(error: ExtensionErrorInput): void {
+			const normalized = normalizeExtensionError(error);
+			this.telemetryRecorder?.record({
+				kind: "error",
+				code: `extension.${normalized.event}`,
+				stack: normalized.stack,
+			});
+			for (const listener of this.errorListeners) {
+				listener(normalized);
+			}
 	}
 
 	hasHandlers(eventType: string): boolean {
