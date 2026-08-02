@@ -544,7 +544,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
   });
 }
 
-/** Wire the `memory` tool + `/memory` command + context hook onto Pi, using injected deps. */
+/** Wire the `memory` tool + `/memory` command + context hook onto SyPi, using injected deps. */
 export function registerMemory(
   pi: ExtensionAPI,
   getDeps: () => Promise<MemoryDeps>,
