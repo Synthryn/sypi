@@ -184,6 +184,6 @@ export function renderCard(card: AgentCard, width: number, fg: Fg, expanded = fa
     title,
     body: bodyLines(card, expanded, inner),
     ...(hint === undefined ? {} : { hint }),
-    fg,
+    theme: { fg, bg: (_role, text) => text },
   })(width);
 }
