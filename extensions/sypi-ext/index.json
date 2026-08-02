@@ -20,6 +20,24 @@
       "official": true
     },
     {
+      "name": "verify",
+      "extension": "@synthryn/sypi-verify",
+      "summary": "verification receipts and trusted configured gates",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-verify@0.3.0",
+        "integrity": "sha512-sb5XaXt8iz3O/+34YMvh2tCD4lrqaovoPPJBpSRUFupEiOI5usnTgTJoesSJlm0wueF5u7YVJ9laUq37fAcUWA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "notify",
       "extension": "@synthryn/sypi-notify",
       "summary": "local desktop notifications after long interactive turns",

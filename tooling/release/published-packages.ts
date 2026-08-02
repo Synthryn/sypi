@@ -36,6 +36,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-slop", name: "@synthryn/sypi-slop" },
   { path: "packages/extensions/sypi-stdin", name: "@synthryn/sypi-stdin" },
   { path: "packages/extensions/sypi-telemetry", name: "@synthryn/sypi-telemetry" },
+  { path: "packages/extensions/sypi-verify", name: "@synthryn/sypi-verify" },
   { path: "packages/extensions/sypi-tracker", name: "@synthryn/sypi-tracker" },
   { path: "packages/extensions/sypi-view", name: "@synthryn/sypi-view" },
   { path: "packages/server", name: "@synthryn/sypi-server" },
