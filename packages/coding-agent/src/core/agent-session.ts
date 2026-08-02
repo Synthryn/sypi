@@ -882,12 +882,11 @@ export class AgentSession {
       }
 
 		if (!isError && isCheckpointMutation(toolCall.name)) {
+			const entryId = lastSessionEntryId(this.sessionManager.getEntries());
 			await this._checkpointLifecycle?.onSuccessfulToolResult({
 				cwd: authorityContext.cwd,
 				trigger: deriveIntentLabel(toolCall.name, args as Record<string, unknown>),
-				...(lastSessionEntryId(this.sessionManager.getEntries()) === undefined
-					? {}
-					: { entryId: lastSessionEntryId(this.sessionManager.getEntries()) }),
+				...(entryId === undefined ? {} : { entryId }),
 			});
 		}
 
