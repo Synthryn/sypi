@@ -176,11 +176,15 @@ export {
 	type SubagentActivityStripOptions,
 } from "./core/subagent-activity-strip.ts";
 export {
+	createSubagentAdapterHost,
 	createSubagentRuntime,
-	SubagentRuntime,
+	SubagentAdapterHost,
+	type SubagentAdapterHostOptions,
+	type SubagentAdapterRoster,
 	type SubagentRuntimeChild,
 	type SubagentRuntimeOptions,
 	type SubagentRuntimeProfile,
+	type SubagentRuntime,
 	type SubagentRuntimeSession,
 	type SubagentRuntimeSurface,
 } from "./core/subagent-runtime.ts";
@@ -280,6 +284,7 @@ export {
 export {
 	CheckpointLifecycle,
 	type CheckpointLifecycleOptions,
+	type CheckpointSnapshotFailureDiagnostic,
 	type CheckpointSnapshotRequest,
 	type CheckpointStorePort,
 } from "./core/checkpoint-lifecycle.ts";

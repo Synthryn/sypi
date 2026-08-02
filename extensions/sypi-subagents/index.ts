@@ -17,7 +17,6 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import {
   bindTheme,
   clampLines,
-  createSubagentRuntime,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   genericToolCard,
@@ -25,20 +24,8 @@ import {
   type LineBuilder,
   rule,
   toolCardRenderers,
-  type SubagentRuntimeSession,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import {
-  activeProfile,
-  DEFAULT_PROFILE,
-  listProfiles,
-  resolveProfile,
-} from "../../core/profile.ts";
-import { mountBoard } from "../../core/tui/board.ts";
-import { boundTheme } from "../../core/tui/span.ts";
-import { strArg } from "../../core/toolcard.ts";
-import { projectDir } from "../../core/paths.ts";
-import { runForm } from "../../core/tui/form.ts";
 import {
   type AgentDef,
   type AgentDefDiagnostic,
@@ -97,7 +84,20 @@ import {
   waitForSettle,
   WAIT_TIMEOUT_MS,
   worktreeToken,
-} from "../../core/subagents/index.ts";
+} from "./adapter-host.ts";
+import {
+  activeProfile,
+  boundTheme,
+  createSubagentHost,
+  DEFAULT_PROFILE,
+  describeUnresolvedSubagentModel,
+  listProfiles,
+  mountBoard,
+  projectDir,
+  resolveProfile,
+  strArg,
+  type SubagentRuntimeSession,
+} from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
   createAgentPicker,
@@ -326,11 +326,7 @@ export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): Tools
  * pulls in the shipped snapshot.
  */
 async function describeUnresolvedModel(reference: string): Promise<string> {
-  const { describeCatalogMiss, resolveModel } = await import("../../core/catalog.ts");
-  const result = await resolveModel(reference);
-  return result.found
-    ? `model ${reference} known to ${result.source} but not registered`
-    : describeCatalogMiss(result);
+  return describeUnresolvedSubagentModel(reference);
 }
 
 /**
@@ -508,18 +504,10 @@ function managerKey(ctx: ExtensionContext): string {
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
-  const runtime = createSubagentRuntime({
-    resolveProfile: (cwd: string, projectTrusted: boolean) => ({
-      name: activeProfile(cwd, projectTrusted),
-    }),
-    projectPath: projectDir,
-    surface: {
-      board: mountBoard,
-      form: runForm,
-      toolCard: { create: genericToolCard, renderers: toolCardRenderers },
-      render: { rule },
-    },
-  });
+  const runtime = createSubagentHost(
+    { create: genericToolCard, renderers: toolCardRenderers },
+    { rule },
+  );
   let lifecycle: SubagentRuntimeSession | undefined;
   // the child-side ask channel — injected in tests, else auto-detected
   // from the channel env markers. Present ⇒ this process is a subagent that

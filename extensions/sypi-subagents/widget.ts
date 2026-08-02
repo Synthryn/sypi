@@ -6,11 +6,19 @@
  * injected `fg`, so it tests without a real Theme.
  */
 import type { SubagentActivityStatus, ThemeColor } from "@synthryn/sypi-coding-agent";
-import { keyValue, type KeyValueRow } from "../../core/tui/keyvalue.ts";
-import { span, type StyledText } from "../../core/tui/span.ts";
-import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";
-import type { AgentDef, AgentRecord, AgentSource } from "../../core/subagents/index.ts";
-import { WIDGET_FINISHED_TTL_MS } from "../../core/subagents/index.ts";
+import {
+  keyValue,
+  progressList,
+  span,
+  spinnerFrame,
+  WIDGET_FINISHED_TTL_MS,
+  type AgentDef,
+  type AgentRecord,
+  type AgentSource,
+  type KeyValueRow,
+  type ProgressRowInput,
+  type StyledText,
+} from "./adapter-host.ts";
 
 type AgentStatus = SubagentActivityStatus;
 

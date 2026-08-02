@@ -25,6 +25,8 @@ export interface CheckpointLifecycleOptions {
 	readonly run: CheckpointCommandRunner;
 	readonly config: (cwd: string) => CheckpointStoreConfig;
 	readonly record: (data: CheckpointSessionEntryData) => void;
+	/** Observes automatic snapshot failures without changing their nonblocking policy. */
+	readonly onSnapshotFailure?: (diagnostic: CheckpointSnapshotFailureDiagnostic) => void;
 	readonly statePath?: CheckpointStatePath;
 	readonly createStore?: (cwd: string) => CheckpointStorePort;
 }
@@ -33,6 +35,8 @@ export interface CheckpointLifecycleOptions {
 export interface CheckpointLifecycleHost {
 	readonly run: CheckpointCommandRunner;
 	readonly config: (cwd: string) => CheckpointStoreConfig;
+	/** Observes automatic snapshot failures without changing their nonblocking policy. */
+	readonly onSnapshotFailure?: (diagnostic: CheckpointSnapshotFailureDiagnostic) => void;
 	readonly statePath?: CheckpointStatePath;
 	readonly createStore?: (cwd: string) => CheckpointStorePort;
 }
@@ -43,15 +47,25 @@ export interface CheckpointSnapshotRequest {
 	readonly entryId?: string;
 }
 
+/** A nonblocking automatic checkpoint failure with enough context to surface it safely. */
+export interface CheckpointSnapshotFailureDiagnostic {
+	readonly cwd: string;
+	readonly trigger: string;
+	readonly entryId?: string;
+	readonly error: Error;
+}
+
 /** Checkpoint timing/state shared by tool calls, turns, and forks in one session. */
 export class CheckpointLifecycle {
 	readonly #record: (data: CheckpointSessionEntryData) => void;
+	readonly #onSnapshotFailure: ((diagnostic: CheckpointSnapshotFailureDiagnostic) => void) | undefined;
 	readonly #createStore: (cwd: string) => CheckpointStorePort;
 	readonly #stores = new Map<string, CheckpointStorePort>();
 	readonly #preTurnCommits = new Map<string, string | undefined>();
 
 	constructor(options: CheckpointLifecycleOptions) {
 		this.#record = options.record;
+		this.#onSnapshotFailure = options.onSnapshotFailure;
 		this.#createStore = options.createStore ?? ((cwd) => new CheckpointStore(
 			options.run,
 			cwd,
@@ -110,7 +124,13 @@ export class CheckpointLifecycle {
 	async #safeSnapshot(request: CheckpointSnapshotRequest): Promise<SnapshotOutcome | undefined> {
 		try {
 			return await this.snapshot(request);
-		} catch {
+		} catch (error) {
+			this.#onSnapshotFailure?.({
+				cwd: request.cwd,
+				trigger: request.trigger,
+				...(request.entryId === undefined ? {} : { entryId: request.entryId }),
+				error: error instanceof Error ? error : new Error(String(error)),
+			});
 			return undefined;
 		}
 	}

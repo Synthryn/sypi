@@ -84,6 +84,7 @@ import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import {
 	CheckpointLifecycle,
 	type CheckpointLifecycleHost,
+	type CheckpointSnapshotFailureDiagnostic,
 } from "./checkpoint-lifecycle.ts";
 import { CHECKPOINT_SESSION_ENTRY_TYPE, lastSessionEntryId } from "./checkpoint-session.ts";
 import { deriveIntentLabel } from "./checkpoint-store.ts";
@@ -285,7 +286,8 @@ export type AgentSessionEvent =
     }
   | { type: "summarization_retry_finished" }
   | { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
-  | { type: "bash_execution_update"; id?: string; delta: string };
+  | { type: "bash_execution_update"; id?: string; delta: string }
+  | { type: "checkpoint_snapshot_failed"; diagnostic: CheckpointSnapshotFailureDiagnostic };
 
 /** Listener function for agent session events */
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
@@ -600,6 +602,10 @@ export class AgentSession {
 			: new CheckpointLifecycle({
 				...config.checkpointHost,
 				record: (data) => this.sessionManager.appendCustomEntry(CHECKPOINT_SESSION_ENTRY_TYPE, data),
+				onSnapshotFailure: (diagnostic) => {
+					config.checkpointHost?.onSnapshotFailure?.(diagnostic);
+					this._emit({ type: "checkpoint_snapshot_failed", diagnostic });
+				},
 				...(config.checkpointHost.createStore === undefined
 					? {}
 					: { createStore: config.checkpointHost.createStore }),

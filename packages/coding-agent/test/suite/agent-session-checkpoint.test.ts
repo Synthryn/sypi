@@ -2,7 +2,10 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CheckpointStorePort } from "../../src/core/checkpoint-lifecycle.ts";
+import type {
+	CheckpointSnapshotFailureDiagnostic,
+	CheckpointStorePort,
+} from "../../src/core/checkpoint-lifecycle.ts";
 import { CHECKPOINT_SESSION_ENTRY_TYPE } from "../../src/core/checkpoint-session.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
@@ -28,6 +31,25 @@ function checkpointHost(triggers: string[]) {
 		run: async () => ({ code: 0, stdout: "", stderr: "" }),
 		config: () => ({ listLimit: 20, execOutputClamp: 500 }),
 		createStore: () => checkpointStore(triggers),
+	};
+}
+
+function failingCheckpointHost(diagnostics: CheckpointSnapshotFailureDiagnostic[]) {
+	return {
+		run: async () => ({ code: 0, stdout: "", stderr: "" }),
+		config: () => ({ listLimit: 20, execOutputClamp: 500 }),
+		onSnapshotFailure: (diagnostic: CheckpointSnapshotFailureDiagnostic) => diagnostics.push(diagnostic),
+		createStore: (): CheckpointStorePort => ({
+			snapshot: async () => {
+				throw new Error("checkpoint storage unavailable");
+			},
+			head: async () => undefined,
+			label: async () => undefined,
+			list: async () => [],
+			resolveRef: async () => undefined,
+			restoreFiles: async () => 0,
+			restoreFile: async () => ({ kind: "missing" }),
+		}),
 	};
 }
 
@@ -85,5 +107,34 @@ describe("AgentSession checkpoint lifecycle", () => {
 		await harness.session.prompt("second");
 
 		expect(triggers).toEqual(["turn start", "turn start"]);
+	});
+
+	it("reports automatic snapshot failures while the extension-free loop completes", async () => {
+		const diagnostics: CheckpointSnapshotFailureDiagnostic[] = [];
+		const write: AgentTool = {
+			name: "write",
+			label: "Write",
+			description: "writes for checkpoint failure coverage",
+			parameters: Type.Object({}),
+			execute: async () => ({ content: [{ type: "text", text: "written" }], details: undefined }),
+		};
+		const harness = await createHarness({ tools: [write], checkpointHost: failingCheckpointHost(diagnostics) });
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", {})], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+
+		await expect(harness.session.prompt("write")).resolves.toBeUndefined();
+
+		expect(harness.eventsOfType("checkpoint_snapshot_failed").map((event) => ({
+			trigger: event.diagnostic.trigger,
+			message: event.diagnostic.error.message,
+		}))).toEqual([
+			{ trigger: "turn start", message: "checkpoint storage unavailable" },
+			{ trigger: "write", message: "checkpoint storage unavailable" },
+			{ trigger: "turn start", message: "checkpoint storage unavailable" },
+		]);
+		expect(diagnostics).toHaveLength(3);
 	});
 });

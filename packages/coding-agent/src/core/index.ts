@@ -112,6 +112,7 @@ export {
 export {
 	CheckpointLifecycle,
 	type CheckpointLifecycleOptions,
+	type CheckpointSnapshotFailureDiagnostic,
 	type CheckpointSnapshotRequest,
 	type CheckpointStorePort,
 } from "./checkpoint-lifecycle.ts";
