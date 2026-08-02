@@ -16,6 +16,7 @@ import {
   missingOwnerRunInputs,
   parseBenchmarkCallCount,
   parseBenchmarkTokenTrace,
+  persistBenchmarkRun,
   readOwnerRunInputs,
   renderBenchmarkReport,
   runBenchmark,
@@ -330,6 +331,32 @@ describe("isolated benchmark harness", () => {
         subject: `tokens ${REQUIRED_CHEAP_MODEL}, provider/frontier`,
         tokens: { prefix: 96, history: 192, retries: 288, cacheRead: 384 },
         raw: { inputs: fixture, results, report: createBenchmarkReport(fixture, results) },
+      });
+    } finally {
+      if (previousState === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = previousState;
+    }
+  });
+
+  it("persists a complete raw trace before a failed run can stop report publication", () => {
+    const fixture = inputs();
+    const state = mkdtempSync(join(tmpdir(), "sypi-isolated-failed-trace-"));
+    roots.push(state);
+    const previousState = process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["SYPI_CODING_AGENT_DIR"] = state;
+    try {
+      const results = resultsFor(fixture).map((result, index) => ({
+        ...result,
+        ...(index === 0 ? { exitCode: 1, outcome: "exhausted-calls" as const } : {}),
+        trace: { prefix: 1, history: 2, retries: 3, cacheRead: 4 },
+      }));
+
+      const persisted = persistBenchmarkRun(fixture, results, "2026-08-02T12:00:00.000Z");
+
+      expect(readFileSync(persisted.resultsPath, "utf8")).toContain('"exitCode": 1');
+      expect(readBenchmarkRun(fixture.runId)).toMatchObject({
+        tokens: { prefix: 96, history: 192, retries: 288, cacheRead: 384 },
+        raw: { results },
       });
     } finally {
       if (previousState === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];

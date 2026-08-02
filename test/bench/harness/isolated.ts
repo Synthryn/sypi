@@ -628,6 +628,17 @@ export function writeBenchmarkResults(
   return path;
 }
 
+/** Store both the owner-visible report and immutable local raw evidence. */
+export function persistBenchmarkRun(
+  inputs: OwnerRunInputs,
+  results: readonly BenchmarkResult[],
+  recordedAt: string,
+): { readonly resultsPath: string; readonly archivePath: string } {
+  const resultsPath = writeBenchmarkResults(inputs, results);
+  const archivePath = archiveBenchmarkTrace(inputs, results, recordedAt);
+  return { resultsPath, archivePath };
+}
+
 function localRunner(
   selection: BenchmarkSelection,
   commandToRun: readonly [string, ...string[]],
@@ -688,11 +699,12 @@ function main(arguments_: readonly string[], environment: NodeJS.ProcessEnv): nu
   const results = runBenchmark(inputs, (selection, commandToRun) =>
     localRunner(selection, commandToRun, inputs.caps),
   );
-  const path = writeBenchmarkResults(inputs, results);
+  const persisted = persistBenchmarkRun(inputs, results, new Date().toISOString());
   if (results.some((result) => result.exitCode !== 0 || result.outcome !== "complete")) return 1;
-  const archivePath = archiveBenchmarkTrace(inputs, results, new Date().toISOString());
   process.stdout.write(`${renderBenchmarkReport(createBenchmarkReport(inputs, results))}\n`);
-  process.stdout.write(`benchmark results stored ${path}; trace archived ${archivePath}\n`);
+  process.stdout.write(
+    `benchmark results stored ${persisted.resultsPath}; trace archived ${persisted.archivePath}\n`,
+  );
   return 0;
 }
 
