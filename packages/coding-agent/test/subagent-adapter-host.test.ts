@@ -94,7 +94,11 @@ describe("SubagentAdapterHost", () => {
 		expect(registration.register()).toBe(first);
 		expect(registration.pointer()).toBe(first);
 		const live = await first.start("live");
-		live.track("child", { cancel: () => cancelled.push("child") });
+		live.track("child", {
+			cancel: () => {
+				cancelled.push("child");
+			},
+		});
 		const reload = await first.start("reload");
 
 		expect(live.signal.aborted).toBe(true);
