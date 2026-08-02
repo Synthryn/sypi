@@ -2,7 +2,7 @@
  * Declarative profile field registry. Every profile key starts here.
  */
 import { type Static, Type } from "typebox";
-import { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
+import { PROFILE_TAIL_FIELDS } from "@synthryn/sypi-coding-agent";
 
 // Fresh Typebox nodes per call (never a shared reference across many properties).
 const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));

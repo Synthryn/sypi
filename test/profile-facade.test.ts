@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { PROFILE_TAIL_FIELDS } from "@synthryn/sypi-coding-agent";
 import { PROFILE_DOC_SCHEMA, profileFieldCatalog, readFileMtimeCached } from "../core/profile.ts";
 import { PROFILE_FIELDS } from "../core/profile-registry.ts";
-import { PROFILE_TAIL_FIELDS } from "../core/profile-registry-tail.ts";
 
 describe("profile compatibility facade", () => {
   it("keeps registry, tail fields, catalog, schema, and cache API reachable", () => {

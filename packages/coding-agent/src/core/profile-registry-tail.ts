@@ -1,6 +1,4 @@
-/**
- * Less-common profile field declarations kept separate from core registry.
- */
+/** Less-common profile field declarations kept separate from the main registry. */
 import { Type } from "typebox";
 
 const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));
