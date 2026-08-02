@@ -52,7 +52,7 @@ describe("sypi-digest package", () => {
       { kind: "system-tool", name: "npm" },
       { kind: "system-tool", name: "git on PATH" },
     ]);
-    expect(existsSync(join(ROOT, "extensions/sypi-digest/index.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "extensions", "sypi-digest"))).toBe(false);
     expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
   });
 });
