@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { type CardInput, renderCallLine, renderToolCard } from "../../core/toolcard.ts";
 import type { CredentialStore } from "#sypi/credential-store";
 import type { Fg } from "../../core/card.ts";
 import { readProfile, resetExtConfigWarnings } from "../../core/profile.ts";
@@ -81,14 +80,7 @@ import sypiMysql, {
   UNLOCK,
 } from "./index.ts";
 import type { ImportedConnection } from "./import.ts";
-import {
-  describeCall,
-  describeTarget,
-  mysqlCardSpec,
-  opOf,
-  resultText,
-  summarize,
-} from "./render.ts";
+import { describeCall, describeTarget, opOf, resultText, summarize } from "./render.ts";
 import type { TunnelAuth } from "./tunnel.ts";
 import { hostKeyStatus, splitSshHost } from "./tunnel.ts";
 import {
@@ -99,10 +91,12 @@ import {
   resolveKeyFile,
 } from "./import.ts";
 
-it("registers its card through the public package helpers", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
-  expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
-  expect(source).not.toContain("core/toolcard.ts");
+it("defines and registers its card through the public package helpers", () => {
+  for (const sourceFile of ["./index.ts", "./render.ts"]) {
+    const source = readFileSync(new URL(sourceFile, import.meta.url), "utf8");
+    expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
+    expect(source).not.toContain("core/toolcard.ts");
+  }
 });
 
 /** The real parser, adapted exactly as index.ts adapts it. Tests run against
@@ -1589,19 +1583,47 @@ describe("tool cost-budget gate", () => {
 /** Identity colouring: strip theme escapes so assertions see plain text. */
 const cardFg: Fg = (_color, text) => text;
 
-/** Render the mysql result through the shared core card, exactly as the wired
- * `renderResult` does: build a `CardInput` from the call args + result text and
- * frame it with `mysqlCardSpec`. */
+type RenderContext = {
+  readonly args: unknown;
+  readonly isError: boolean;
+  readonly isPartial: boolean;
+  readonly executionStarted: boolean;
+  readonly state: unknown;
+};
+
+type MysqlRenderSurface = {
+  readonly renderCall: (
+    args: unknown,
+    theme: { readonly fg: Fg },
+    context: RenderContext,
+  ) => { render(width: number): string[] };
+  readonly renderResult: (
+    result: { readonly content: readonly { readonly type: "text"; readonly text: string }[] },
+    options: { readonly expanded: boolean; readonly isPartial: boolean },
+    theme: { readonly fg: Fg },
+    context: RenderContext,
+  ) => { render(width: number): string[] };
+};
+
+function mysqlRenderer(): MysqlRenderSurface {
+  const tool = setup().tools.get("mysql") as unknown as Partial<MysqlRenderSurface> | undefined;
+  if (tool?.renderCall === undefined || tool.renderResult === undefined) {
+    throw new Error("mysql tool renderers are not registered");
+  }
+  return { renderCall: tool.renderCall, renderResult: tool.renderResult };
+}
+
+/** Render through the registered public tool-card surface. */
 function mysqlCard(args: unknown, text: string, expanded: boolean, isError = false): string {
-  const input: CardInput = {
-    text,
-    diff: undefined,
-    target: describeTarget(args),
-    isError,
-    expanded,
-    durationMs: undefined,
-  };
-  return renderToolCard("mysql", mysqlCardSpec, input, 120, cardFg).join("\n");
+  return mysqlRenderer()
+    .renderResult(
+      { content: [{ type: "text", text }] },
+      { expanded, isPartial: false },
+      { fg: cardFg },
+      { args, isError, isPartial: false, executionStarted: false, state: {} },
+    )
+    .render(120)
+    .join("\n");
 }
 
 describe("result card (shared core card)", () => {
@@ -1655,7 +1677,7 @@ describe("result card (shared core card)", () => {
     expect(card).toContain("2 rows");
     expect(card).toContain("dev-acme");
     expect(card).not.toContain("AAA"); // payload stays behind ctrl+o
-    expect(card).toContain("ctrl+o for full output");
+    expect(card).toContain("ctrl+o expand");
   });
 
   it("expanded card shows the full payload, no hint", () => {
@@ -1667,7 +1689,7 @@ describe("result card (shared core card)", () => {
     const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, true);
     expect(card).toContain("AAA");
     expect(card).toContain("BBB");
-    expect(card).not.toContain("ctrl+o for full output");
+    expect(card).not.toContain("ctrl+o expand");
   });
 
   it("error card keeps the refusal line visible while collapsed", () => {
@@ -1677,12 +1699,21 @@ describe("result card (shared core card)", () => {
   });
 
   it("in-flight line shows the op + target while a call runs", () => {
-    const line = renderCallLine(
-      "mysql",
-      mysqlCardSpec,
-      describeTarget({ op: "query", conn: "dev-acme", sql: "SELECT 1" }),
-      cardFg,
-    );
+    const args = { op: "query", conn: "dev-acme", sql: "SELECT 1" };
+    const line = mysqlRenderer()
+      .renderCall(
+        args,
+        { fg: cardFg },
+        {
+          args,
+          isError: false,
+          isPartial: true,
+          executionStarted: true,
+          state: {},
+        },
+      )
+      .render(120)
+      .join("\n");
     expect(line).toContain("mysql");
     expect(line).toContain("query");
     expect(line).toContain("dev-acme · SELECT 1");
