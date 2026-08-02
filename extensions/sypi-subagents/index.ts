@@ -21,7 +21,12 @@ import {
   getSelectListTheme,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import { activeProfile, DEFAULT_PROFILE, listProfiles } from "../../core/profile.ts";
+import {
+  activeProfile,
+  DEFAULT_PROFILE,
+  listProfiles,
+  resolveProfile,
+} from "../../core/profile.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines } from "../../core/width.ts";
@@ -388,8 +393,9 @@ const realWiring: SubagentWiring = {
           report,
           onTail,
           onControl,
-          activeProfile(cwd),
+          activeProfile(cwd, projectTrusted),
           loadAllDefs(cwd, projectTrusted),
+          resolveProfile(cwd, projectTrusted),
         );
         void handle.wait.then((outcome) => noteExhaustion(cooldowns, def, outcome));
         const finished = hooks?.onFinish;

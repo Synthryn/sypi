@@ -16,7 +16,7 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { AUTHORITY_CEILING_ENV, childCeiling } from "@synthryn/sypi-coding-agent";
 import { hostCommand, stateDir } from "../paths.ts";
-import { activeProfile, readProfile } from "../profile.ts";
+import { activeProfile, readProfile, type Profile } from "../profile.ts";
 import { styleBlockFor } from "../style.ts";
 import { type AgentDef, resolveTools } from "./agentdefs.ts";
 import { type ChildControl, parseChildControl } from "./channel.ts";
@@ -101,9 +101,10 @@ export function buildChildPrompt(
   def: AgentDef,
   profile?: string,
   defs?: ReadonlyMap<string, AgentDef>,
+  effectiveProfile?: Profile,
 ): string {
   const tools = allowedToolsFor(def, profile);
-  const style = styleBlockFor(readProfile(profile ?? activeProfile()));
+  const style = styleBlockFor(effectiveProfile ?? readProfile(profile ?? activeProfile()));
   const parts = [
     `${style}\n\n${def.prompt}`.trim(),
     `AVAILABLE TOOLS — your tools are exactly: ${tools.join(", ")}. This list is ` +
@@ -249,9 +250,10 @@ export function launchChild(
   onControl?: (message: ChildControl) => void,
   profile?: string,
   defs?: ReadonlyMap<string, AgentDef>,
+  effectiveProfile?: Profile,
 ): ChildHandle {
   const command = process.env["SYPI_SUBAGENT_CMD"] ?? hostCommand();
-  const prompt = buildChildPrompt(def, profile, defs);
+  const prompt = buildChildPrompt(def, profile, defs, effectiveProfile);
   // Replies flow down via this per-child reply dir (not stdin — stdin must
   // end for `--mode json` to build the initial prompt from it, so the
   // parent can't use it as an ongoing channel; the child's gate polls here).

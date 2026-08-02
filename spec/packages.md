@@ -31,6 +31,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-cacheaudit`          | `.`                                                              | -             |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -             |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -             |
+| `@synthryn/sypi-context`             | `.`                                                              | -             |
 | `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai`     |
 | `@synthryn/sypi-coding-agent`        | `.`, `./extension-api`, `./rpc-entry`                            | `sypi`        |
 | `@synthryn/sypi-digest`              | `.`                                                              | -             |
@@ -38,6 +39,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-goal`                | `.`                                                              | -             |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
+| `@synthryn/sypi-minimax-provider`    | `.`                                                              | -             |
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
 | `@synthryn/sypi-osc`                 | `.`                                                              | -             |
 | `@synthryn/sypi-playbook`            | `.`                                                              | -             |
@@ -53,6 +55,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-tasks`               | `.`, `./runtime`                                                 | -             |
 | `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |
 | `@synthryn/sypi-tracker`             | `.`                                                              | -             |
+| `@synthryn/sypi-view`                | `.`                                                              | -             |
 | `@synthryn/sypi-tui`                 | package root                                                     | -             |
 
 Every binary carries this project's name. None is the name of the tree it

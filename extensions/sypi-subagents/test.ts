@@ -2903,6 +2903,17 @@ describe("subagents child invocation", () => {
     expect(bothOff.startsWith("do work")).toBe(true); // no blank block left behind
   });
 
+  it("uses the parent's resolved profile for child style", () => {
+    const def: AgentDef = { name: "x", description: "", prompt: "do work" };
+    writeProfile({ name: "personal" });
+    const prompt = buildChildPrompt(def, "personal", undefined, {
+      name: "personal",
+      style: { terseOutput: false, minimalSolution: false },
+    });
+    expect(prompt).not.toContain(TERSE_OUTPUT_RULE);
+    expect(prompt).not.toContain(MINIMAL_SOLUTION_RULE);
+  });
+
   it("injects the spawns name-allowlist into the child prompt only when present", () => {
     const base = buildChildPrompt({ name: "x", description: "", prompt: "do work" });
     expect(base).toContain("do work");
