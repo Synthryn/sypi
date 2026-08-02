@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BENCHMARK_TARGETS,
+  REQUIRED_CHEAP_MODEL,
   assertCorpusUnchanged,
   archiveBenchmarkTrace,
   benchmarkSelections,
@@ -13,6 +14,7 @@ import {
   fingerprintCorpus,
   isolateCorpus,
   missingOwnerRunInputs,
+  parseBenchmarkCallCount,
   parseBenchmarkTokenTrace,
   readOwnerRunInputs,
   renderBenchmarkReport,
@@ -40,9 +42,13 @@ function inputs(): OwnerRunInputs {
       { id: "py-pipeline", path: "fixtures/py-pipeline", tasks: ["patch", "remove"] },
     ],
     metric: "tokens",
-    models: ["provider/cheap", "provider/frontier"],
+    models: [
+      { id: REQUIRED_CHEAP_MODEL, tier: "cheap" },
+      { id: "provider/frontier", tier: "frontier" },
+    ],
     repeats: 4,
     maxCostUsd: 1,
+    caps: { maxCalls: 40, maxElapsedMs: 120_000 },
     resultsDir,
     commands: {
       jardopi: ["jardopi", "--benchmark"],
@@ -61,6 +67,8 @@ function environment(): NodeJS.ProcessEnv {
     SYPI_BENCH_MODELS: JSON.stringify(fixture.models),
     SYPI_BENCH_REPEATS: String(fixture.repeats),
     SYPI_BENCH_MAX_COST_USD: String(fixture.maxCostUsd),
+    SYPI_BENCH_MAX_CALLS: String(fixture.caps.maxCalls),
+    SYPI_BENCH_MAX_ELAPSED_MS: String(fixture.caps.maxElapsedMs),
     SYPI_BENCH_RESULTS_DIR: fixture.resultsDir,
     SYPI_BENCH_JARDOPI_COMMAND: JSON.stringify(fixture.commands.jardopi),
     SYPI_BENCH_PI_COMMAND: JSON.stringify(fixture.commands.pi),
@@ -70,9 +78,16 @@ function environment(): NodeJS.ProcessEnv {
 
 function resultsFor(
   fixture: OwnerRunInputs,
-  outcome: (sample: number) => { readonly exitCode: number; readonly elapsedMs: number } = () => ({
+  outcome: (sample: number) => {
+    readonly exitCode: number;
+    readonly elapsedMs: number;
+    readonly calls: number;
+    readonly outcome: "complete" | "exhausted-calls" | "exhausted-time";
+  } = () => ({
     exitCode: 0,
     elapsedMs: 12,
+    calls: 1,
+    outcome: "complete",
   }),
 ): BenchmarkResult[] {
   return benchmarkSelections(fixture).map((selection) => ({
@@ -133,6 +148,8 @@ describe("isolated benchmark harness", () => {
       "SYPI_BENCH_MODELS",
       "SYPI_BENCH_REPEATS",
       "SYPI_BENCH_MAX_COST_USD",
+      "SYPI_BENCH_MAX_CALLS",
+      "SYPI_BENCH_MAX_ELAPSED_MS",
       "SYPI_BENCH_RESULTS_DIR",
       "SYPI_BENCH_JARDOPI_COMMAND",
       "SYPI_BENCH_PI_COMMAND",
@@ -141,13 +158,27 @@ describe("isolated benchmark harness", () => {
     expect(readOwnerRunInputs({ SYPI_BENCH_REPEATS: "0" })).toBeUndefined();
   });
 
-  it("requires a multi-corpus, multi-model design with more than three samples", () => {
+  it("requires DeepSeek v4 Flash, a frontier model, caps, and more than three samples", () => {
     const valid = environment();
     expect(readOwnerRunInputs(valid)).toBeDefined();
     expect(readOwnerRunInputs({ ...valid, SYPI_BENCH_REPEATS: "3" })).toBeUndefined();
     expect(
-      readOwnerRunInputs({ ...valid, SYPI_BENCH_MODELS: '["provider/only"]' }),
+      readOwnerRunInputs({
+        ...valid,
+        SYPI_BENCH_MODELS: JSON.stringify([{ id: "provider/frontier", tier: "frontier" }]),
+      }),
     ).toBeUndefined();
+    expect(
+      readOwnerRunInputs({
+        ...valid,
+        SYPI_BENCH_MODELS: JSON.stringify([
+          { id: REQUIRED_CHEAP_MODEL, tier: "cheap" },
+          { id: "provider/other-cheap", tier: "cheap" },
+          { id: "provider/frontier", tier: "frontier" },
+        ]),
+      }),
+    ).toBeUndefined();
+    expect(readOwnerRunInputs({ ...valid, SYPI_BENCH_MAX_CALLS: "1.5" })).toBeUndefined();
     expect(
       readOwnerRunInputs({
         ...valid,
@@ -168,6 +199,9 @@ describe("isolated benchmark harness", () => {
       parseBenchmarkTokenTrace('{"prefix":-1,"history":2,"retries":3,"cacheRead":4}'),
     ).toBeUndefined();
     expect(parseBenchmarkTokenTrace("raw provider response")).toBeUndefined();
+    expect(parseBenchmarkCallCount('{"calls":40}')).toBe(40);
+    expect(parseBenchmarkCallCount('{"calls":-1}')).toBeUndefined();
+    expect(parseBenchmarkCallCount("raw provider response")).toBeUndefined();
   });
 
   it("runs injected commands in target order and writes raw durable evidence", () => {
@@ -178,6 +212,8 @@ describe("isolated benchmark harness", () => {
       return {
         exitCode: 0,
         elapsedMs: selection.sample + 10,
+        calls: selection.sample,
+        outcome: "complete",
         stdout: "raw provider response",
         stderr: "",
       };
@@ -209,8 +245,10 @@ describe("isolated benchmark harness", () => {
   it("reports deterministic per-cell confidence bounds and sample sizes", () => {
     const fixture = inputs();
     const results = resultsFor(fixture, (sample) => ({
-      exitCode: sample === 4 ? 1 : 0,
+      exitCode: 0,
       elapsedMs: 8 + sample * 2,
+      calls: sample === 4 ? 41 : sample,
+      outcome: sample === 4 ? "exhausted-calls" : "complete",
     }));
 
     const report = createBenchmarkReport(fixture, results);
@@ -225,18 +263,25 @@ describe("isolated benchmark harness", () => {
     expect(report.summaries).toHaveLength(24);
     expect(report.summaries[0]).toMatchObject({
       target: "jardopi",
-      model: "provider/cheap",
+      model: REQUIRED_CHEAP_MODEL,
+      modelTier: "cheap",
       corpus: "js-service",
       task: "create",
       samples: 4,
       succeeded: 3,
       successRate: 0.75,
       meanElapsedMs: 13,
+      meanCalls: 11.75,
+      loopingExhaustions: 1,
+      loopingRate: 0.25,
+      timeExhaustions: 0,
     });
     expect(report.summaries[0]?.successInterval.low).toBeLessThan(0.75);
     expect(report.summaries[0]?.successInterval.high).toBeGreaterThan(0.75);
     expect(renderBenchmarkReport(report)).toContain("3/4 75.0%");
     expect(renderBenchmarkReport(report)).toContain("success (95% CI)");
+    expect(renderBenchmarkReport(report)).toContain("loop/call-cap (95% CI)");
+    expect(renderBenchmarkReport(report)).toContain("1/4 25.0%");
   });
 
   it("refuses missing or duplicate matrix observations", () => {
@@ -248,6 +293,22 @@ describe("isolated benchmark harness", () => {
     expect(() =>
       createBenchmarkReport(fixture, [...results, results[0] as BenchmarkResult]),
     ).toThrow("benchmark results do not match the approved matrix");
+    expect(() =>
+      createBenchmarkReport(
+        fixture,
+        results.map((result, index) =>
+          index === 0
+            ? {
+                selection: result.selection,
+                exitCode: result.exitCode,
+                elapsedMs: result.elapsedMs,
+                stdout: result.stdout,
+                stderr: result.stderr,
+              }
+            : result,
+        ),
+      ),
+    ).toThrow("benchmark result is missing bounded call metrics");
   });
 
   it("archives every raw target trace with separated token classes", () => {
@@ -266,7 +327,7 @@ describe("isolated benchmark harness", () => {
 
       expect(path).toBe(join(state, "benchmarks", "run-fixture-001.json"));
       expect(readBenchmarkRun(fixture.runId)).toMatchObject({
-        subject: "tokens provider/cheap, provider/frontier",
+        subject: `tokens ${REQUIRED_CHEAP_MODEL}, provider/frontier`,
         tokens: { prefix: 96, history: 192, retries: 288, cacheRead: 384 },
         raw: { inputs: fixture, results, report: createBenchmarkReport(fixture, results) },
       });
@@ -289,6 +350,10 @@ describe("isolated benchmark harness", () => {
     const plan = readOwnerRunInputs(environment());
     expect(plan?.commands.pi).toEqual(["pi", "--benchmark"]);
     expect(plan?.repeats).toBe(4);
-    expect(plan?.models).toEqual(["provider/cheap", "provider/frontier"]);
+    expect(plan?.models).toEqual([
+      { id: REQUIRED_CHEAP_MODEL, tier: "cheap" },
+      { id: "provider/frontier", tier: "frontier" },
+    ]);
+    expect(plan?.caps).toEqual({ maxCalls: 40, maxElapsedMs: 120_000 });
   });
 });

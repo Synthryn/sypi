@@ -324,6 +324,18 @@ export function parseBenchmarkTokenTrace(stdout: string): BenchmarkTokenClasses 
   }
 }
 
+/** Read the command's observed tool-call count without trusting a claimed outcome. */
+export function parseBenchmarkCallCount(stdout: string): number | undefined {
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    const calls = (parsed as Record<string, unknown>)["calls"];
+    return isNonNegativeInteger(calls) ? calls : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
@@ -510,7 +522,9 @@ export function createBenchmarkReport(
   const summaries = [...groups.values()].map((group) => {
     const first = group[0];
     if (first === undefined) throw new Error("benchmark summary group is empty");
-    const succeeded = group.filter((result) => result.exitCode === 0).length;
+    const succeeded = group.filter(
+      (result) => result.exitCode === 0 && result.outcome === "complete",
+    ).length;
     const loopingExhaustions = group.filter(
       (result) => result.outcome === "exhausted-calls",
     ).length;
@@ -556,14 +570,17 @@ function percent(value: number): string {
 /** Render sample sizes and confidence bounds without reducing cells to bare medians. */
 export function renderBenchmarkReport(report: BenchmarkReport): string {
   const lines = [
-    "| target | model | corpus | task | n | success (95% CI) | elapsed ms (95% CI) |",
-    "| --- | --- | --- | --- | ---: | --- | --- |",
+    "| target | tier | model | corpus | task | n | success (95% CI) | calls/case | loop/call-cap (95% CI) | time cap | elapsed ms (95% CI) |",
+    "| --- | --- | --- | --- | --- | ---: | --- | ---: | --- | ---: | --- |",
   ];
   for (const summary of report.summaries) {
     lines.push(
-      `| ${summary.target} | ${summary.model} | ${summary.corpus} | ${summary.task} | ${summary.samples} | ` +
+      `| ${summary.target} | ${summary.modelTier} | ${summary.model} | ${summary.corpus} | ${summary.task} | ${summary.samples} | ` +
         `${summary.succeeded}/${summary.samples} ${percent(summary.successRate)} ` +
         `[${percent(summary.successInterval.low)}, ${percent(summary.successInterval.high)}] | ` +
+        `${summary.meanCalls} | ${summary.loopingExhaustions}/${summary.samples} ` +
+        `${percent(summary.loopingRate)} [${percent(summary.loopingInterval.low)}, ${percent(summary.loopingInterval.high)}] | ` +
+        `${summary.timeExhaustions} | ` +
         `${summary.meanElapsedMs} [${summary.elapsedInterval.low}, ${summary.elapsedInterval.high}] |`,
     );
   }
@@ -589,7 +606,7 @@ export function archiveBenchmarkTrace(
   return archiveBenchmarkRun({
     runId: inputs.runId,
     recordedAt: trace.recordedAt,
-    subject: `${inputs.metric} ${inputs.models.join(", ")}`,
+    subject: `${inputs.metric} ${inputs.models.map((model) => model.id).join(", ")}`,
     tokens: trace.tokens,
     raw: { inputs, results, report },
   });
@@ -611,12 +628,14 @@ export function writeBenchmarkResults(
 function localRunner(
   selection: BenchmarkSelection,
   commandToRun: readonly [string, ...string[]],
+  caps: CaseCaps,
 ): Omit<BenchmarkResult, "selection"> {
   const [file, ...args] = commandToRun;
   const startedAt = performance.now();
   const output = spawnSync(file, args, {
     encoding: "utf8",
     shell: false,
+    timeout: caps.maxElapsedMs,
     env: {
       ...process.env,
       SYPI_BENCH_CORPUS: selection.corpusPath,
@@ -625,14 +644,24 @@ function localRunner(
       SYPI_BENCH_SAMPLE: String(selection.sample),
     },
   });
+  const elapsedMs = Math.round(performance.now() - startedAt);
   const stdout = output.stdout ?? "";
   const trace = parseBenchmarkTokenTrace(stdout);
+  const calls = parseBenchmarkCallCount(stdout);
+  const timedOut = (output.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+  const outcome = timedOut
+    ? "exhausted-time"
+    : calls === undefined
+      ? undefined
+      : caseOutcome(calls, elapsedMs, caps);
   return {
     exitCode: output.status ?? 1,
-    elapsedMs: Math.round(performance.now() - startedAt),
+    elapsedMs,
     stdout,
     stderr: output.stderr ?? output.error?.message ?? "",
     ...(trace === undefined ? {} : { trace }),
+    ...(calls === undefined ? {} : { calls }),
+    ...(outcome === undefined ? {} : { outcome }),
   };
 }
 
@@ -653,9 +682,11 @@ function main(arguments_: readonly string[], environment: NodeJS.ProcessEnv): nu
     process.stderr.write(`benchmark run blocked: provide ${detail}\n`);
     return 2;
   }
-  const results = runBenchmark(inputs, localRunner);
+  const results = runBenchmark(inputs, (selection, commandToRun) =>
+    localRunner(selection, commandToRun, inputs.caps),
+  );
   const path = writeBenchmarkResults(inputs, results);
-  if (results.some((result) => result.exitCode !== 0)) return 1;
+  if (results.some((result) => result.exitCode !== 0 || result.outcome !== "complete")) return 1;
   const archivePath = archiveBenchmarkTrace(inputs, results, new Date().toISOString());
   process.stdout.write(`${renderBenchmarkReport(createBenchmarkReport(inputs, results))}\n`);
   process.stdout.write(`benchmark results stored ${path}; trace archived ${archivePath}\n`);
