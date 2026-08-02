@@ -6,8 +6,8 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
   Theme,
-} from "@synthryn/sypi-coding-agent";
-import { genericToolCard, toolCardRenderers, tuiComponent } from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
 import { Markdown, type MarkdownTheme } from "@synthryn/sypi-tui";
 
 export const ENTRY_TYPE = "sypi.view.md";
@@ -153,14 +153,13 @@ function argumentString(args: unknown, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function renderEntry(details: ViewDetails, theme: Theme): ReturnType<typeof tuiComponent> {
-  const markdown = new Markdown(
+function renderEntry(details: ViewDetails, theme: Theme): Markdown {
+  return new Markdown(
     details.truncated ? `${details.markdown}\n\n… input truncated` : details.markdown,
     0,
     0,
     markdownTheme(theme),
   );
-  return tuiComponent({ render: (width) => markdown.render(width) });
 }
 
 export default function view(api: ExtensionAPI): void {

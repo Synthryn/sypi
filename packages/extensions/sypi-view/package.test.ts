@@ -47,6 +47,9 @@ describe("sypi-view package", () => {
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
-    expect(readFileSync(join(PACKAGE_DIR, "index.ts"), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
+    const source = readFileSync(join(PACKAGE_DIR, "index.ts"), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+    expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
+    expect(source).not.toMatch(/from "@synthryn\/sypi-coding-agent"/u);
   });
 });
