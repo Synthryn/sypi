@@ -1,7 +1,11 @@
 import { type AuthType, type CredentialStore, InMemoryCredentialStore } from "@synthryn/sypi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
-import { createModelProviderAuthHost, ModelRuntime } from "../src/core/model-runtime.ts";
+import {
+	createModelProviderAuthHost,
+	ModelRuntime,
+	providerAuthCatalogFromRuntime,
+} from "../src/core/model-runtime.ts";
 
 function authOptions(runtime: ModelRuntime, type?: AuthType) {
 	return runtime
@@ -112,6 +116,29 @@ describe("ModelRuntime auth options", () => {
 			status: { provider: "hosted", configured: false },
 		});
 		expect(await credentials.read("hosted")).toBeUndefined();
+	});
+
+	it("derives the declarative auth catalog from registered provider metadata", async () => {
+		const runtime = await ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null });
+		runtime.registerProvider("catalog-provider", {
+			name: "Catalog Provider",
+			baseUrl: "https://example.test/v1",
+			apiKey: "$CATALOG_PROVIDER_API_KEY",
+			api: "openai-completions",
+			models: [testModel("catalog-model")],
+		});
+
+		const entry = providerAuthCatalogFromRuntime(runtime).find(
+			(candidate) => candidate.provider === "catalog-provider",
+		);
+		expect(entry).toEqual({
+			provider: "catalog-provider",
+			name: "Catalog Provider",
+			preferredMethod: "api-key",
+			fallbackMethods: [],
+			risk: "provider credential grants model access to Catalog Provider",
+		});
+		expect(Object.isFrozen(entry)).toBe(true);
 	});
 
 	it("scopes provider availability reads and records refresh failures", async () => {
@@ -249,9 +276,9 @@ describe("ModelRuntime auth options", () => {
 			models: [testModel("auth-header-model")],
 		});
 		const model = runtime.getModel("auth-header-provider", "auth-header-model");
-		expect(model).toBeDefined();
+		if (model === undefined) throw new Error("expected auth-header test model");
 
-		await runtime.completeSimple(model!, { messages: [] }, { headers: { authorization: "Explicit token" } });
+		await runtime.completeSimple(model, { messages: [] }, { headers: { authorization: "Explicit token" } });
 
 		expect(capturedHeaders).toEqual({ authorization: "Explicit token" });
 	});
@@ -274,10 +301,10 @@ describe("ModelRuntime auth options", () => {
 			models: [{ ...testModel("header-model"), headers: { "x-model": "model" } }],
 		});
 		const model = runtime.getModel("header-provider", "header-model");
-		expect(model).toBeDefined();
+		if (model === undefined) throw new Error("expected header test model");
 
 		await runtime.completeSimple(
-			model!,
+			model,
 			{ messages: [] },
 			{
 				headers: { "x-explicit": "explicit" },
