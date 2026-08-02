@@ -1,4 +1,11 @@
-import { genericToolCard, toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import {
+  discoverGate,
+  findGateRoot,
+  genericToolCard,
+  parseGateOutput,
+  toolCardRenderers,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { Type } from "typebox";
 
 export const VERIFY_STATE_ENTRY = "sypi.verify.state.v2";
@@ -97,6 +104,37 @@ function sessionEntries(ctx) {
   return Array.isArray(entries) ? entries : [];
 }
 
+function gateCommands(gate) {
+  return gate.found ? gate.commands : [];
+}
+
+function defaultGate(ctx, discover) {
+  return discover(ctx.cwd);
+}
+
+function diagnosticGate(file, cwd, discover) {
+  if (!/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u.test(file)) return undefined;
+  const absolute = isAbsolute(file) ? file : join(cwd, file);
+  const root = findGateRoot(dirname(absolute), cwd) ?? cwd;
+  const gate = discover(root);
+  const command = gateCommands(gate).find((candidate) =>
+    /typecheck|tsc|check/iu.test(candidate.label),
+  );
+  return command === undefined
+    ? undefined
+    : { command, root, relativeFile: relative(root, absolute) };
+}
+
+function formatFindings(findings) {
+  return findings
+    .slice(0, 8)
+    .map(
+      (finding) =>
+        `${finding.file ?? "?"}:${finding.line ?? "?"} ${finding.severity} ${finding.message}`,
+    )
+    .join("\n");
+}
+
 export function registerVerify(pi, deps = {}) {
   const runCommand =
     deps.runCommand ??
@@ -106,6 +144,7 @@ export function registerVerify(pi, deps = {}) {
     });
   const files = new Set();
   const commands = [];
+  const discover = deps.discover ?? discoverGate;
   let dirty = false;
   let migrated = false;
 
@@ -125,7 +164,7 @@ export function registerVerify(pi, deps = {}) {
         content: [
           {
             type: "text",
-            text: "verification: host-discovered gates and diagnostics are unavailable to optional packages; configure verify.gate to run a trusted explicit command",
+            text: "verification: discovered-gate execution is available on completion; configure verify.gate to run a trusted explicit command",
           },
         ],
         details: undefined,
@@ -161,12 +200,25 @@ export function registerVerify(pi, deps = {}) {
     for (const file of changed) files.add(file);
     dirty = true;
     if (!readVerifyConfig(ctx).diagnosticsOnEdit) return undefined;
+    const diagnostic = diagnosticGate(changed[0] ?? "", ctx.cwd, discover);
+    if (diagnostic === undefined) return undefined;
+    const result = await runCommand(
+      diagnostic.command.command,
+      diagnostic.command.args,
+      diagnostic.root,
+      120_000,
+    );
+    const findings = parseGateOutput(result.output, {
+      cwd: diagnostic.root,
+      exitCode: result.exitCode,
+    }).findings.filter((finding) => finding.file === diagnostic.relativeFile);
+    if (findings.length === 0) return undefined;
     return {
       content: [
         ...event.content,
         {
           type: "text",
-          text: "verification diagnostics unavailable: the host has not exposed a diagnostics capability to optional packages",
+          text: `verification diagnostics:\n${formatFindings(findings)}`,
         },
       ],
     };
@@ -181,29 +233,36 @@ export function registerVerify(pi, deps = {}) {
         pi.sendMessage({ customType: CITATION_TYPE, content: note, display: true });
     }
     if (config.doneGate) {
-      if (config.gate === undefined) {
+      const configuredGate = config.gate;
+      const gate = configuredGate === undefined ? defaultGate(ctx, discover) : undefined;
+      const commandsToRun =
+        configuredGate === undefined
+          ? gateCommands(gate ?? { found: false, commands: [] })
+          : [{ command: configuredGate.command, args: configuredGate.args }];
+      if (commandsToRun.length === 0) {
         pi.sendMessage({
           customType: CAPABILITY_TYPE,
-          content:
-            "verification: host gate discovery is unavailable to optional packages; set verify.gate.command and verify.gate.args to run an explicit trusted gate",
+          content: `verification: ${gate?.reason ?? "no configured gate"}; set verify.gate.command and verify.gate.args to run an explicit trusted gate`,
           display: true,
         });
       } else {
-        const result = await runCommand(config.gate.command, config.gate.args, ctx.cwd, 120_000);
-        commands.push({
-          label: `${config.gate.command} ${config.gate.args.join(" ")}`.trim(),
-          exitCode: result.exitCode,
-        });
-        if (result.exitCode !== 0) {
-          pi.sendMessage(
-            {
-              customType: CAPABILITY_TYPE,
-              content: `verification: configured gate failed (exit ${result.exitCode})\n${result.output}`,
-              display: true,
-            },
-            { triggerTurn: true },
-          );
-          return;
+        for (const command of commandsToRun) {
+          const result = await runCommand(command.command, command.args, ctx.cwd, 120_000);
+          commands.push({
+            label: `${command.command} ${command.args.join(" ")}`.trim(),
+            exitCode: result.exitCode,
+          });
+          if (result.exitCode !== 0) {
+            pi.sendMessage(
+              {
+                customType: CAPABILITY_TYPE,
+                content: `verification: ${configuredGate === undefined ? "discovered" : "configured"} gate failed (exit ${result.exitCode})\n${result.output}`,
+                display: true,
+              },
+              { triggerTurn: true },
+            );
+            return;
+          }
         }
       }
     }

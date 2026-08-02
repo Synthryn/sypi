@@ -3,10 +3,23 @@ import { createHarness } from "../../../test/harness.ts";
 import verify, { VERIFY_STATE_ENTRY, registerVerify } from "./index.js";
 
 describe("sypi-verify optional package", () => {
-  it("preserves tool-result ordering and reports unavailable diagnostics as a capability", async () => {
+  it("preserves tool-result ordering while rendering SDK-normalized diagnostics", async () => {
     const harness = createHarness();
     harness.scopedSettings.set("verify", { diagnosticsOnEdit: true });
-    await harness.load(verify);
+    await harness.load((pi) =>
+      registerVerify(pi, {
+        discover: () => ({
+          found: true,
+          source: "package-json",
+          commands: [{ command: "npm", args: ["run", "typecheck"], label: "npm run typecheck" }],
+          reason: "typecheck",
+        }),
+        runCommand: async () => ({
+          exitCode: 1,
+          output: "src/a.ts(2,4): error TS2322: not assignable",
+        }),
+      }),
+    );
     const result = await harness.emitToolCall({
       toolName: "write",
       toolCallId: "w",
@@ -24,7 +37,7 @@ describe("sypi-verify optional package", () => {
         { type: "text", text: "saved" },
         {
           type: "text",
-          text: "verification diagnostics unavailable: the host has not exposed a diagnostics capability to optional packages",
+          text: "verification diagnostics:\nsrc/a.ts:2 error not assignable",
         },
       ],
     });
@@ -49,6 +62,37 @@ describe("sypi-verify optional package", () => {
       isError: false,
     });
     await harness.emit("turn_end", { message: { content: "done" } });
+    expect(calls).toEqual([["npm", ["run", "check"], harness.cwd, 120000]]);
+    expect(harness.sentMessages.map((message) => message.customType)).toEqual([
+      "sypi.verify.receipt",
+    ]);
+  });
+
+  it("runs a discovered public-SDK gate when trusted configuration leaves it unset", async () => {
+    const harness = createHarness();
+    const calls: unknown[] = [];
+    await harness.load((pi) =>
+      registerVerify(pi, {
+        discover: () => ({
+          found: true,
+          source: "package-json",
+          commands: [{ command: "npm", args: ["run", "check"], label: "npm run check" }],
+          reason: "check",
+        }),
+        runCommand: async (...args) => {
+          calls.push(args);
+          return { exitCode: 0, output: "green" };
+        },
+      }),
+    );
+    await harness.emit("tool_result", {
+      toolName: "write",
+      input: { path: "src/a.ts" },
+      content: [],
+      isError: false,
+    });
+    await harness.emit("turn_end", { message: { content: "done" } });
+
     expect(calls).toEqual([["npm", ["run", "check"], harness.cwd, 120000]]);
     expect(harness.sentMessages.map((message) => message.customType)).toEqual([
       "sypi.verify.receipt",
