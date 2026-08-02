@@ -36,12 +36,14 @@ describe("checkpoint review workspace", () => {
   it("uses the fullscreen branch workspace result as a read-only three-dot comparison", async () => {
     h.queueCustom({ destination: "main", source: "feature" });
     await h.runCommand("review", "");
+    expect(h.boardFrames).toEqual([{ size: "fullscreen" }]);
     expect(h.sentMessages).toHaveLength(1);
     expect(h.notifications.at(-1)?.message).toContain("reviewing main...feature");
   });
 
   it("cancels the fullscreen branch workspace without a model request", async () => {
     await h.runCommand("review", "");
+    expect(h.boardFrames).toEqual([{ size: "fullscreen" }]);
     expect(h.sentMessages).toHaveLength(0);
     expect(h.notifications).toHaveLength(0);
   });

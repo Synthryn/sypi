@@ -129,6 +129,8 @@ export class Harness {
   readonly confirmations: RecordedConfirmation[] = [];
   readonly sentMessages: RecordedMessage[] = [];
   readonly compactCalls: unknown[] = [];
+  /** Board frame requests made through the host-owned shared workspace seam. */
+  readonly boardFrames: Array<{ readonly size: string | undefined }> = [];
   /** Theme names passed to `ctx.ui.setTheme`, in order. */
   readonly themesSet: string[] = [];
   readonly bypassLog: string[] = [];
@@ -474,6 +476,12 @@ export class Harness {
         input: (_title: string, _placeholder?: string): Promise<string | undefined> =>
           Promise.resolve(this.inputQueue.shift() ?? ""),
         custom: (): Promise<unknown> => Promise.resolve(this.customQueue.shift()),
+        runBoard: async (options: {
+          readonly frame: { readonly size?: string };
+        }): Promise<unknown> => {
+          this.boardFrames.push({ size: options.frame.size });
+          return { route: "overlay", value: this.customQueue.shift() };
+        },
       },
     };
   }
