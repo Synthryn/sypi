@@ -3389,6 +3389,7 @@ export class AgentSession {
 		projectTrusted: this.settingsManager.isProjectTrusted(),
 	};
 	const structuralSummaryThreshold = readStructuralSummaryThreshold(profileOptions);
+	const virtualResolver = createToolResultVirtualReadResolver(profileOptions);
     const baseToolDefinitions = this._baseToolsOverride
       ? Object.fromEntries(
           Object.entries(this._baseToolsOverride).map(([name, tool]) => [
@@ -3400,7 +3401,7 @@ export class AgentSession {
 			read: {
 				autoResizeImages,
 				...(structuralSummaryThreshold === undefined ? {} : { structuralSummaryThreshold }),
-				virtualResolver: createToolResultVirtualReadResolver(profileOptions),
+				...(virtualResolver === undefined ? {} : { virtualResolver }),
 			},
 			bash: {
 				...(shellCommandPrefix === undefined ? {} : { commandPrefix: shellCommandPrefix }),

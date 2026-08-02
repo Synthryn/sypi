@@ -18,6 +18,15 @@ import { loadExtensions } from "../packages/coding-agent/src/core/extensions/loa
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OPTIONAL_NAME = "@synthryn/sypi-goal";
+const EXTENSION_LOADER = join(
+  ROOT,
+  "packages",
+  "coding-agent",
+  "src",
+  "core",
+  "extensions",
+  "loader.ts",
+);
 
 interface CatalogEntry {
   readonly name: string;
@@ -128,6 +137,15 @@ describe("release optional installation", () => {
     registry = undefined;
     if (root !== undefined) rmSync(root, { recursive: true, force: true });
     root = undefined;
+  });
+
+  it("resolves optional host aliases through declared package imports only", () => {
+    const loader = readFileSync(EXTENSION_LOADER, "utf8");
+    expect(loader).not.toContain("resolveWorkspaceOrImport");
+    expect(loader).not.toContain("packagesRoot");
+    expect(loader).toContain('import.meta.resolve("@synthryn/sypi-agent-core")');
+    expect(loader).toContain('import.meta.resolve("@synthryn/sypi-ai/compat")');
+    expect(loader).toContain('import.meta.resolve("@synthryn/sypi-tui")');
   });
 
   it("selects, installs, and loads an official optional from its exact registry channel", async () => {

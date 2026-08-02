@@ -329,15 +329,15 @@ export function discover(root: string): Discovered {
     const text = readFileSync(file, "utf8");
     for (const match of text.matchAll(REGISTER_COMMAND)) {
       const name = match[2] ?? "";
-      if (!commands.has(name)) commands.set(name, owner);
+      commands.set(name, owner);
     }
     for (const match of text.matchAll(REGISTER_TOOL)) {
       const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
       const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
       if (name?.[2] !== undefined) {
-        if (!tools.has(name[2])) tools.set(name[2], owner);
+        tools.set(name[2], owner);
       } else if (HASHLINE_TOOL_FACTORY.test(window)) {
-        if (!tools.has("edit")) tools.set("edit", owner);
+        tools.set("edit", owner);
       } else {
         dynamicTools.push(owner);
       }

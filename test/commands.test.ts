@@ -103,6 +103,11 @@ describe("commands registry", () => {
     expect(found.commands.get("models")).toBe("builtin");
   });
 
+  it("maps the published view optional to its package rather than a root wrapper", () => {
+    expect(found.commands.get("md")).toBe("packages/extensions/sypi-view");
+    expect(found.tools.get("md")).toBe("packages/extensions/sypi-view");
+  });
+
   it("every entry carries a reason, and every command a full set of verdicts", () => {
     for (const entry of registry.commands) {
       expect(entry.why.length, entry.name).toBeGreaterThan(20);

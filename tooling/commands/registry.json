@@ -586,7 +586,7 @@
       "name": "md",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-view",
+      "surface": "packages/extensions/sypi-view",
       "bar": {
         "b1": true,
         "b2": true,
@@ -744,7 +744,7 @@
     {
       "name": "md",
       "domain": "view",
-      "surface": "extensions/sypi-view",
+      "surface": "packages/extensions/sypi-view",
       "optional": true,
       "why": "Renders a markdown file inline rather than spending context on its raw text. Registered generically, so it escaped this roster until the discovery shape was widened."
     },
