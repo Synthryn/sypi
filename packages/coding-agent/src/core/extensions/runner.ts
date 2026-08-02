@@ -1413,7 +1413,7 @@ export class ExtensionRunner {
 			content: currentEvent.content,
 			details: currentEvent.details,
 			isError: currentEvent.isError,
-			usage: currentEvent.usage,
+			...(currentEvent.usage === undefined ? {} : { usage: currentEvent.usage }),
 		};
 	}
 
