@@ -27,8 +27,13 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import {
+  genericToolCard,
+  strArg,
+  toolCardRenderers,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { ListFilter } from "./capture.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
 import { type NetpeekConfig, readNetpeekConfig } from "./config.ts";
@@ -46,8 +51,8 @@ export interface NetpeekDeps {
   detect: (port: number) => BrowserInfo[];
   readFile: (path: string) => string;
   timeoutMs?: number;
-  /** Tunables per cwd; the default reads the active profile's `netpeek` block. */
-  config?: (cwd: string, projectTrusted: boolean) => NetpeekConfig;
+  /** Tunables from the host-resolved active profile's `netpeek` block. */
+  config?: (ctx: Pick<ExtensionContext, "readScopedSettings">) => NetpeekConfig;
 }
 
 interface NetpeekState {
@@ -58,9 +63,7 @@ interface NetpeekState {
 }
 
 function configFor(deps: NetpeekDeps, ctx: ExtensionContext): NetpeekConfig {
-  return deps.config !== undefined
-    ? deps.config(ctx.cwd, ctx.isProjectTrusted())
-    : readNetpeekConfig(ctx.cwd, ctx.isProjectTrusted());
+  return deps.config !== undefined ? deps.config(ctx) : readNetpeekConfig(ctx);
 }
 
 function bufferFor(state: NetpeekState, config: NetpeekConfig): NetworkBuffer {

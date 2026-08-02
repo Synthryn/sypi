@@ -3,8 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../core/profile.ts";
 import { readBudgetConfig } from "../extensions/sypi-budget/config.ts";
-import { readNetpeekConfig } from "../extensions/sypi-netpeek/config.ts";
-import { readVerifyConfig } from "../extensions/sypi-verify/config.ts";
 import { readViewConfig } from "../extensions/sypi-view/config.ts";
 import { createHarness } from "./harness.ts";
 
@@ -14,8 +12,6 @@ describe("profile config trust", () => {
     writeProfile({
       name: "personal",
       budget: { prefixTokens: 10 },
-      netpeek: { listLimit: 4 },
-      verify: { gateTimeoutMs: 100 },
       view: { maxMdFiles: 5 },
     });
     const overrideDir = join(harness.cwd, ".sypi");
@@ -24,20 +20,14 @@ describe("profile config trust", () => {
       join(overrideDir, "profile.json"),
       JSON.stringify({
         budget: { prefixTokens: 20 },
-        netpeek: { listLimit: 8 },
-        verify: { gateTimeoutMs: 200 },
         view: { maxMdFiles: 10 },
       }),
     );
 
     expect(readBudgetConfig(harness.cwd, false).prefixTokens).toBe(10);
-    expect(readNetpeekConfig(harness.cwd, false).listLimit).toBe(4);
-    expect(readVerifyConfig(harness.cwd, false).gateTimeoutMs).toBe(100);
     expect(readViewConfig(harness.cwd, false).maxMdFiles).toBe(5);
 
     expect(readBudgetConfig(harness.cwd, true).prefixTokens).toBe(20);
-    expect(readNetpeekConfig(harness.cwd, true).listLimit).toBe(8);
-    expect(readVerifyConfig(harness.cwd, true).gateTimeoutMs).toBe(200);
     expect(readViewConfig(harness.cwd, true).maxMdFiles).toBe(10);
   });
 });

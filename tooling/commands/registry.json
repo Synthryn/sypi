@@ -768,7 +768,7 @@
     {
       "name": "netpeek",
       "domain": "netpeek",
-      "surface": "extensions/sypi-netpeek",
+      "surface": "packages/extensions/sypi-netpeek",
       "why": "Reads the browser's network tab so nobody pastes cURL into chat - the paste is what it replaces."
     },
     {

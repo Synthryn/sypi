@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { PUBLISHED_PACKAGES } from "../../tooling/release/published-packages.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -107,6 +108,13 @@ describe("official optional package workspace", () => {
       expect(manifest.sypi.extensionApi, entry.extension).toBe(entry.extensionApi);
       expect(manifest.sypi.extensions.length, entry.extension).toBeGreaterThan(0);
     }
+  });
+
+  it("releases the standalone product and every official optional from one inventory", () => {
+    const released = new Set(PUBLISHED_PACKAGES.map((entry) => entry.name));
+    expect(released).toContain("@synthryn/sypi-coding-agent");
+    const official = optionalCatalog().filter((entry) => entry.official);
+    for (const entry of official) expect(released, entry.extension).toContain(entry.extension);
   });
 
   it("keeps the product package runnable with no optional package installed", () => {

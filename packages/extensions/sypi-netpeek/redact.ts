@@ -16,7 +16,7 @@
  * A third, host-level layer exists when `sypi-redact` is also installed
  * (its `tool_result` hook re-scans this tool's output session-wide).
  */
-import { maskContent } from "../../core/secrets.ts";
+import { maskContent } from "@synthryn/sypi-coding-agent/extension-api";
 import type { NetworkEntry } from "./capture.ts";
 
 /** Marker shown in place of a stripped credential, unmistakably synthetic. */

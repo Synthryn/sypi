@@ -10,7 +10,6 @@
       "sypi-editor/index.ts",
       "sypi-effort/index.ts",
       "sypi-ext/index.ts",
-      "sypi-netpeek/index.ts",
       "sypi-permissions/index.ts",
       "sypi-playbook/index.ts",
       "sypi-plumber/index.ts",
@@ -22,8 +21,7 @@
       "sypi-subagents/index.ts",
       "sypi-survey/index.ts",
       "sypi-theme/index.ts",
-      "sypi-tools/index.ts",
-      "sypi-verify/index.ts"
+      "sypi-tools/index.ts"
     ],
     "model-provider": [
       "sypi-google-oauth/index.ts",
@@ -60,7 +58,9 @@
       "digest",
       "drift",
       "stdin",
-      "view"
+      "view",
+      "netpeek",
+      "verify"
     ],
     "model-provider": ["minimax-provider", "openrouter"],
     "optional-account": ["tracker"],

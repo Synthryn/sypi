@@ -6,8 +6,7 @@
  * redacted before they reach model context.
  */
 import { describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/profile.ts";
-import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
+import { createHarness, type Harness, type ToolResultLike } from "../../../test/harness.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
 import type { NetworkEntry } from "./capture.ts";
 import { CdpClient } from "./cdp.ts";
@@ -471,7 +470,7 @@ describe("sypi-netpeek extension", () => {
 
   it("honors netpeek.listLimit from the profile, with an explicit limit still winning", async () => {
     const h = createHarness();
-    writeProfile({ name: "personal", netpeek: { listLimit: 1 } });
+    h.scopedSettings.set("netpeek", { listLimit: 1 });
     const fake = makeFakeCdp();
     activate(h.pi, baseDeps(fake));
     await h.callTool("netpeek", { op: "attach" });
@@ -489,7 +488,7 @@ describe("sypi-netpeek extension", () => {
 
   it("uses a changed netpeek.listLimit without reloading the extension", async () => {
     const h = createHarness();
-    writeProfile({ name: "personal", netpeek: { listLimit: 1 } });
+    h.scopedSettings.set("netpeek", { listLimit: 1 });
     const fake = makeFakeCdp();
     activate(h.pi, baseDeps(fake));
     await h.callTool("netpeek", { op: "attach" });
@@ -501,7 +500,7 @@ describe("sypi-netpeek extension", () => {
     }
     expect(firstText(await h.callTool("netpeek", { op: "list" }))).toContain("1 of 2 request(s)");
 
-    writeProfile({ name: "personal", netpeek: { listLimit: 2 } });
+    h.scopedSettings.set("netpeek", { listLimit: 2 });
     expect(firstText(await h.callTool("netpeek", { op: "list" }))).toContain("2 of 2 request(s)");
   });
 

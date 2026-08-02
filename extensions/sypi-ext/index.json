@@ -45,7 +45,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-verify@0.3.0",
-        "integrity": "sha512-t2ypjVzvTZ9Vv2mCSCEXKArsfD2qS1QI5KY0+TRY1nGrdo+UdFDMN/y1p2auOr29dE3IB9GzgfoeBy8EuqEASw=="
+        "integrity": "sha512-WKrS15cdUefrjkDv5oC1dHBo4omOdbI+jVrvEhVvkBQ8JPW2vJ9G8nXIWdO54ObuN8oSB9kdmXl3LTrGksWVNw=="
       },
       "requirements": [
         {
@@ -71,6 +71,19 @@
           "name": "git on PATH"
         }
       ],
+      "official": true
+    },
+    {
+      "name": "plumber",
+      "extension": "@synthryn/sypi-plumber",
+      "summary": "bounded JSON and CSV SQL queries",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-plumber@0.3.0",
+        "integrity": "sha512-SGZ4bIU26Cml4GtZk5vs7EPzqXOU4HkS3+ZYU6iSCU169NZ4AwCGpXh/aTgDvI0q16BdszcKAbNGofPXbLDK/g=="
+      },
+      "requirements": [],
       "official": true
     },
     {
@@ -593,6 +606,24 @@
         {
           "kind": "external-account",
           "name": "OpenRouter account for authenticated routing"
+        }
+      ],
+      "official": true
+    },
+    {
+      "name": "netpeek",
+      "extension": "@synthryn/sypi-netpeek",
+      "summary": "browser network capture with credential redaction",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-netpeek@0.3.0",
+        "integrity": "sha512-rcrsCuyZ4SPEjMfLIUP6xzHwW/iaFb4ngEr/gby28Oc2ayA7Aeu4g80Y8vVwCclnifPtLea4taPe5jww51x8wQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
         }
       ],
       "official": true
