@@ -25,8 +25,11 @@ export function isNight(now: Date, window: NightWindow | false): boolean {
  */
 export class RateLimiter {
   private readonly last = new Map<string, number>();
+  private readonly windowMs: number;
 
-  constructor(private readonly windowMs: number) {}
+  constructor(windowMs: number) {
+    this.windowMs = windowMs;
+  }
 
   allow(key: string, now: number): boolean {
     const prev = this.last.get(key);
