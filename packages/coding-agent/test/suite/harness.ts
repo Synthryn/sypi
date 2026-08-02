@@ -17,6 +17,7 @@ import type {
 import { registerFauxProvider, streamSimple } from "@synthryn/sypi-ai/compat";
 import { AgentSession, type AgentSessionEvent } from "../../src/core/agent-session.ts";
 import type { CheckpointLifecycleHost } from "../../src/core/checkpoint-lifecycle.ts";
+import type { SubagentToolAdapter } from "../../src/core/tools/subagent.ts";
 import { AuthStorage } from "../../src/core/auth-storage.ts";
 import type { ExtensionRunner } from "../../src/core/extensions/index.ts";
 import { convertToLlm } from "../../src/core/messages.ts";
@@ -76,6 +77,7 @@ export interface HarnessOptions {
 	withConfiguredAuth?: boolean;
 	modelsJson?: Record<string, unknown>;
 	checkpointHost?: CheckpointLifecycleHost;
+	subagentToolAdapter?: SubagentToolAdapter;
 }
 
 export interface Harness {
@@ -198,6 +200,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
 		projectWriteAuthority: options.projectWriteAuthority,
 		extensionRunnerRef,
 		checkpointHost: options.checkpointHost,
+		subagentToolAdapter: options.subagentToolAdapter,
 	});
 
 	const events: AgentSessionEvent[] = [];

@@ -173,11 +173,13 @@ import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
 import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import {
-  createAllToolDefinitions,
-  createApplyPatchToolDefinition,
-  isApplyPatchModel,
-  type PatchModel,
-  reconcileModelToolPolicy,
+	createAllToolDefinitions,
+	createApplyPatchToolDefinition,
+	createSubagentToolDefinition,
+	isApplyPatchModel,
+	type PatchModel,
+	reconcileModelToolPolicy,
+	type SubagentToolAdapter,
 } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
 import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
@@ -319,6 +321,8 @@ export interface AgentSessionConfig {
   resourceLoader: ResourceLoader;
   /** SDK custom tools registered outside extensions */
   customTools?: ToolDefinition[];
+  /** Package-owned executor for the built-in `agent` tool. No extension loader is required. */
+  subagentToolAdapter?: SubagentToolAdapter;
   /** Canonical model/auth runtime used by coding-agent internals. */
   modelRuntime: ModelRuntime;
   /** Initial active built-in tool names. Default: [read, bash, edit, write] */
@@ -490,6 +494,7 @@ export class AgentSession {
 
   private _resourceLoader: ResourceLoader;
   private _customTools: ToolDefinition[];
+  private readonly _subagentToolAdapter: SubagentToolAdapter | undefined;
   private _baseToolDefinitions: Map<string, ToolDefinition> = new Map();
   private _cwd: string;
   private _extensionRunnerRef?: { current?: ExtensionRunner };
@@ -593,6 +598,7 @@ export class AgentSession {
       },
     });
     this._extensionRunnerRef = config.extensionRunnerRef;
+    this._subagentToolAdapter = config.subagentToolAdapter;
     this._providerAuth = config.providerAuth;
     this._contextAppendAdmission = config.contextAppendAdmission;
     this._permissionApprovalHost = config.permissionApprovalHost;
@@ -3358,6 +3364,12 @@ export class AgentSession {
       "apply_patch",
       createApplyPatchToolDefinition(this._cwd, { getModel: () => this.model }) as ToolDefinition,
     );
+    if (this._subagentToolAdapter !== undefined) {
+      this._baseToolDefinitions.set(
+        "agent",
+        createSubagentToolDefinition(this._subagentToolAdapter) as ToolDefinition,
+      );
+    }
 
     const extensionsResult = this._resourceLoader.getExtensions();
     if (options.flagValues) {
@@ -3394,6 +3406,7 @@ export class AgentSession {
     const defaultActiveToolNames = this._baseToolsOverride
       ? Object.keys(this._baseToolsOverride)
       : ["read", "bash", "edit", "write"];
+    if (this._subagentToolAdapter !== undefined) defaultActiveToolNames.push("agent");
     const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
     this._refreshToolRegistry({
       activeToolNames: baseActiveToolNames,
