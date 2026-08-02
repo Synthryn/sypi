@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,5 +54,6 @@ describe("sypi-hashline package", () => {
     const source = readFileSync(join(PACKAGE_DIR, "index.js"), "utf8");
     expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
     expect(source).not.toContain("../../");
+    expect(existsSync(join(ROOT, "extensions/sypi-hashline"))).toBe(false);
   });
 });
