@@ -104,13 +104,21 @@ export function createProviderAuthInteraction(
 		prompt: async (prompt) => {
 			if (prompt.type === "select") {
 				const labels = prompt.options.map((option) => option.label);
-				const choice = await ui.select(prompt.message, labels, { signal: prompt.signal });
+					const choice = await ui.select(
+						prompt.message,
+						labels,
+						prompt.signal === undefined ? {} : { signal: prompt.signal },
+					);
 				if (choice === undefined) throw cancelled();
 				const option = prompt.options.find((candidate) => candidate.label === choice);
 				if (option === undefined) throw cancelled();
 				return option.id;
 			}
-			const value = await ui.input(title, prompt.placeholder ?? prompt.message, { signal: prompt.signal });
+				const value = await ui.input(
+					title,
+					prompt.placeholder ?? prompt.message,
+					prompt.signal === undefined ? {} : { signal: prompt.signal },
+				);
 			if (value === undefined) throw cancelled();
 			return value;
 		},
