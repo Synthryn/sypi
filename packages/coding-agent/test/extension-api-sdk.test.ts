@@ -32,7 +32,10 @@ import {
 	type CheapQueryHost,
 	type ContextUsageLike,
 	type ExtensionAPI,
+	type ExtensionCredentialHost,
 	type ExtensionContext,
+	type ExtensionOAuthHost,
+	type ExtensionOAuthTokens,
 	type OverlayFactory,
 	type OverlayHost,
 	type ProviderCacheStateReceipt,
@@ -43,6 +46,18 @@ import {
 	type ThemeColor,
 	type UsageSnapshotReader,
 } from "../src/extension-api.ts";
+
+const extensionOAuthTokens: ExtensionOAuthTokens = { access: "token" };
+const extensionCredentialHost: ExtensionCredentialHost = {
+	get: async () => undefined,
+	set: async () => undefined,
+	delete: async () => false,
+};
+const extensionOAuthHost: ExtensionOAuthHost = {
+	credentials: extensionCredentialHost,
+	authorizeCode: async () => extensionOAuthTokens,
+	refreshCode: async () => extensionOAuthTokens,
+};
 
 const sdkBoardFactory: OverlayFactory<string> = () => ({
 	render: () => [],
@@ -174,6 +189,11 @@ const sdkSafeHttpRequest: SafeHttpRequest = {
 };
 
 describe("extension api sdk", () => {
+	it("exports the narrow OAuth capability types", () => {
+		expect(extensionOAuthHost.credentials).toBe(extensionCredentialHost);
+		expect(extensionOAuthTokens.access).toBe("token");
+	});
+
 	const roots: string[] = [];
 	const originalStateDir = process.env["SYPI_CODING_AGENT_DIR"];
 
