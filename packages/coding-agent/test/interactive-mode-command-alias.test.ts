@@ -20,6 +20,7 @@ type CommandContext = {
 	flushPendingBashComponents: () => void;
 	handleModelCommand: (searchTerm?: string) => Promise<void>;
 	handleProfileCommand: (name: string) => Promise<void>;
+	handleThemeCommand: (name: string) => Promise<void>;
 	handleUsageCommand: (providerRef: string) => Promise<void>;
 	showSettingsSelector: (settingsDeepLink?: string) => void;
 	shutdown: () => Promise<void>;
@@ -30,12 +31,20 @@ type CommandContext = {
 type InteractiveModePrototype = {
 	setupEditorSubmitHandler(this: CommandContext): void;
 	handleProfileCommand(this: ProfileCommandContext, name: string): Promise<void>;
+	handleThemeCommand(this: ThemeCommandContext, name: string): Promise<void>;
 };
 
 type ProfileCommandContext = {
 	runtimeHost: { services: { agentDir: string } };
 	session: { reload: () => Promise<void> };
 	themeController: { applyFromSettings: () => Promise<void> };
+	showStatus: (message: string) => void;
+	showError: (message: string) => void;
+};
+
+type ThemeCommandContext = {
+	themeController: { setThemeName: (name: string, showError: boolean) => { success: boolean } };
+	settingsManager: { setTheme: (name: string) => void; flush: () => Promise<void> };
 	showStatus: (message: string) => void;
 	showError: (message: string) => void;
 };
@@ -55,6 +64,7 @@ function createContext(): CommandContext {
 		flushPendingBashComponents: vi.fn(),
 		handleModelCommand: vi.fn(async () => {}),
 		handleProfileCommand: vi.fn(async () => {}),
+		handleThemeCommand: vi.fn(async () => {}),
 		handleUsageCommand: vi.fn(async () => {}),
 		showSettingsSelector: vi.fn(),
 		shutdown: vi.fn(async () => {}),
@@ -129,6 +139,16 @@ describe("InteractiveMode canonical command aliases", () => {
 		expect(context.showSettingsSelector).not.toHaveBeenCalled();
 	});
 
+	it("routes a direct theme selection through the core theme route", async () => {
+		const context = createContext();
+		interactiveModePrototype.setupEditorSubmitHandler.call(context);
+
+		await context.defaultEditor.onSubmit?.("/theme maple");
+
+		expect(context.handleThemeCommand).toHaveBeenCalledWith("maple");
+		expect(context.showSettingsSelector).not.toHaveBeenCalled();
+	});
+
 	it("persists, reloads, and reapplies theme through the package profile route", async () => {
 		const agentDir = mkdtempSync(join(tmpdir(), "sypi-profile-command-"));
 		try {
@@ -152,6 +172,22 @@ describe("InteractiveMode canonical command aliases", () => {
 		} finally {
 			rmSync(agentDir, { recursive: true, force: true });
 		}
+	});
+
+	it("persists a direct core theme selection", async () => {
+		const context: ThemeCommandContext = {
+			themeController: { setThemeName: vi.fn(() => ({ success: true })) },
+			settingsManager: { setTheme: vi.fn(), flush: vi.fn(async () => {}) },
+			showStatus: vi.fn(),
+			showError: vi.fn(),
+		};
+
+		await interactiveModePrototype.handleThemeCommand.call(context, "maple");
+
+		expect(context.themeController.setThemeName).toHaveBeenCalledWith("maple", true);
+		expect(context.settingsManager.setTheme).toHaveBeenCalledWith("maple");
+		expect(context.settingsManager.flush).toHaveBeenCalledOnce();
+		expect(context.showStatus).toHaveBeenCalledWith("theme: applied maple");
 	});
 
 	it("does not intercept removed /copy and /hotkeys commands", async () => {

@@ -2980,6 +2980,12 @@ export class InteractiveMode {
 				await this.handleProfileCommand(profileMatch[1].trim());
 				return;
 			}
+			const themeMatch = /^\/theme\s+(.+)$/u.exec(text);
+			if (themeMatch !== null) {
+				this.editor.setText("");
+				await this.handleThemeCommand(themeMatch[1].trim());
+				return;
+			}
 			if (text === "/usage" || text.startsWith("/usage ")) {
 				const providerRef = text.slice(6).trim();
 				this.editor.setText("");
@@ -4720,6 +4726,18 @@ export class InteractiveMode {
 			await this.session.reload();
 			await this.themeController.applyFromSettings();
 			this.showStatus(`profile: ${name}`);
+		} catch (error: unknown) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	private async handleThemeCommand(name: string): Promise<void> {
+		const result = this.themeController.setThemeName(name, true);
+		if (!result.success) return;
+		try {
+			this.settingsManager.setTheme(name);
+			await this.settingsManager.flush();
+			this.showStatus(`theme: applied ${name}`);
 		} catch (error: unknown) {
 			this.showError(error instanceof Error ? error.message : String(error));
 		}
