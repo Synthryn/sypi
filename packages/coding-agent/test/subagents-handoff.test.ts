@@ -4,7 +4,7 @@ import {
   type HandoffV1,
   parseHandoff,
   renderHandoff,
-} from "../../../core/subagents/handoff.ts";
+} from "../src/core/subagent-handoff.ts";
 
 const VALID: HandoffV1 = {
   version: 1,

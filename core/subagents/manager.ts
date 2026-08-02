@@ -19,7 +19,7 @@ import {
   permReply,
   type PermQuery,
 } from "./channel.ts";
-import { type HandoffV1, parseHandoff } from "./handoff.ts";
+import { type HandoffV1, parseHandoff } from "@synthryn/sypi-coding-agent";
 import { TAIL_BULLET } from "./stream.ts";
 
 export type AgentStatus = "running" | "needs-approval" | "done" | "failed";

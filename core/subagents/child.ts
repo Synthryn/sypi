@@ -14,7 +14,11 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { AUTHORITY_CEILING_ENV, childCeiling } from "@synthryn/sypi-coding-agent";
+import {
+  AUTHORITY_CEILING_ENV,
+  childCeiling,
+  HANDOFF_INSTRUCTION,
+} from "@synthryn/sypi-coding-agent";
 import { sessionStyleBlocks } from "@synthryn/sypi-coding-agent/extension-api";
 import { hostCommand, stateDir } from "../paths.ts";
 import {
@@ -26,7 +30,6 @@ import {
 } from "../profile.ts";
 import { type AgentDef, resolveTools } from "./agentdefs.ts";
 import { type ChildControl, parseChildControl } from "./channel.ts";
-import { HANDOFF_INSTRUCTION } from "./handoff.ts";
 import type { AgentHandle, AgentRecord } from "./manager.ts";
 import { extractAssistantText, extractTailLines } from "./stream.ts";
 import { type ChildAccount, parseUsageLine, type UsageReporter } from "./usage.ts";

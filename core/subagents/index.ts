@@ -9,7 +9,6 @@ export * from "./agentdefs.ts";
 export * from "./auth.ts";
 export * from "./channel.ts";
 export * from "./child.ts";
-export * from "./handoff.ts";
 export * from "./manager.ts";
 export * from "./question.ts";
 export * from "./report.ts";
