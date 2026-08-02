@@ -748,7 +748,7 @@ export class SettingsSelectorComponent extends Container {
 				}
 			},
 			callbacks.onCancel,
-			{ enableSearch: true, initialItemId },
+			{ enableSearch: true, ...(initialItemId === undefined ? {} : { initialItemId }) },
 		);
 
 		this.addChild(this.settingsList);
