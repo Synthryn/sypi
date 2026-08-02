@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
 import { isPrunedMarker, isProtectedTool, pruneToolOutput } from "./prune.ts";
 
