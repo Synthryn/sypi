@@ -35,6 +35,7 @@ import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages", "coding-agent", "dist");
 const REPORT_EXTENSION = join(ROOT, "extensions", "sypi-report", "index.ts");
+const ESC = String.fromCharCode(27);
 const PACKAGE_VERSION = (
   JSON.parse(readFileSync(join(ROOT, "packages", "coding-agent", "package.json"), "utf8")) as {
     version: string;
@@ -57,6 +58,10 @@ const CANDIDATES = [
 const BINARIES = RELEASE_SMOKE
   ? [HOST_RELEASE_BINARY]
   : CANDIDATES.filter((path) => existsSync(path));
+
+function hasAnsiForeground(bytes: string): boolean {
+  return bytes.includes(`${ESC}[3`) || bytes.includes(`${ESC}[38;`);
+}
 
 interface Run {
   readonly code: number | null;
@@ -129,6 +134,7 @@ function interactiveSession(
   binary: string,
   env: AgentEnv,
   extraEnv: Record<string, string> = {},
+  extraArgs: readonly string[] = [],
 ): Promise<TerminalSession> {
   const childEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -138,7 +144,7 @@ function interactiveSession(
   childEnv["SYPI_OFFLINE"] = "1";
   childEnv["TERM"] = "xterm-256color";
   Object.assign(childEnv, extraEnv);
-  const binaryArgs = ["--model", "mock/mock-model", "--no-session"];
+  const binaryArgs = ["--model", "mock/mock-model", "--no-session", ...extraArgs];
   const command = process.platform === "win32" ? binary : "/bin/sh";
   const args =
     process.platform === "win32" ? binaryArgs : ["-c", 'exec "$@"', "sypi", binary, ...binaryArgs];
@@ -472,6 +478,70 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
         expect(runtime.stderr).not.toContain("Failed to load extension");
       } finally {
         rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(BINARIES)(
+    "%s renders the report workspace across its terminal width and color matrix",
+    async (binary) => {
+      let terminal: TerminalSession | undefined;
+      try {
+        terminal = await interactiveSession(binary, env, { COLORTERM: "truecolor" }, [
+          "--extension",
+          REPORT_EXTENSION,
+        ]);
+        await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
+        const reportStart = terminal.bytes().length;
+        terminal.run("/report");
+        await terminal.waitForText("markdown preview", { timeoutMs: 25_000 });
+        expect(terminal.screen()).toContain("fields");
+        expect(hasAnsiForeground(terminal.bytes().slice(reportStart))).toBe(true);
+
+        terminal.resize(80, 30);
+        await terminal.waitForText("preview", { timeoutMs: 25_000 });
+        expect(terminal.screen()).toContain("editor");
+
+        terminal.resize(20, 30);
+        await terminal.waitForText("report / kind", { timeoutMs: 25_000 });
+        expect(terminal.hasExited).toBe(false);
+      } finally {
+        await terminal?.dispose();
+      }
+
+      for (const { name, colorEnv, valid } of [
+        {
+          name: "256-color",
+          colorEnv: { TERM: "xterm-256color", COLORTERM: "" },
+          valid: (bytes: string): boolean => bytes.includes(`${ESC}[38;5;`),
+        },
+        {
+          name: "16-color",
+          colorEnv: { TERM: "xterm", COLORTERM: "" },
+          valid: (bytes: string): boolean => bytes.includes(`${ESC}[3`),
+        },
+        {
+          name: "no-color",
+          colorEnv: { TERM: "xterm-256color", NO_COLOR: "1" },
+          valid: (bytes: string): boolean => !hasAnsiForeground(bytes),
+        },
+      ] as const) {
+        let colorTerminal: TerminalSession | undefined;
+        try {
+          colorTerminal = await interactiveSession(binary, env, colorEnv, [
+            "--extension",
+            REPORT_EXTENSION,
+          ]);
+          await colorTerminal.waitForText("mock-model", { timeoutMs: 25_000 });
+          const reportStart = colorTerminal.bytes().length;
+          colorTerminal.run("/report");
+          await colorTerminal.waitForText("report draft", { timeoutMs: 25_000 });
+          const reportBytes = colorTerminal.bytes().slice(reportStart);
+          expect(colorTerminal.hasExited, name).toBe(false);
+          expect(valid(reportBytes), name).toBe(true);
+        } finally {
+          await colorTerminal?.dispose();
+        }
       }
     },
   );
