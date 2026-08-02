@@ -2,8 +2,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../core/profile.ts";
-import { readBudgetConfig } from "../extensions/sypi-budget/config.ts";
-import { readViewConfig } from "../extensions/sypi-view/config.ts";
+import { createScopedSettingsReader } from "../packages/coding-agent/src/core/profile.ts";
+import { readBudgetConfig } from "../packages/extensions/sypi-budget/config.ts";
+import { maxFiles } from "../packages/extensions/sypi-view/index.ts";
 import { createHarness } from "./harness.ts";
 
 describe("profile config trust", () => {
@@ -24,10 +25,20 @@ describe("profile config trust", () => {
       }),
     );
 
-    expect(readBudgetConfig(harness.cwd, false).prefixTokens).toBe(10);
-    expect(readViewConfig(harness.cwd, false).maxMdFiles).toBe(5);
+    const untrusted = createScopedSettingsReader({
+      cwd: harness.cwd,
+      agentDir: harness.home,
+      projectTrusted: false,
+    });
+    expect(readBudgetConfig({ readScopedSettings: untrusted }).prefixTokens).toBe(10);
+    expect(maxFiles({ readScopedSettings: untrusted })).toBe(5);
 
-    expect(readBudgetConfig(harness.cwd, true).prefixTokens).toBe(20);
-    expect(readViewConfig(harness.cwd, true).maxMdFiles).toBe(10);
+    const trusted = createScopedSettingsReader({
+      cwd: harness.cwd,
+      agentDir: harness.home,
+      projectTrusted: true,
+    });
+    expect(readBudgetConfig({ readScopedSettings: trusted }).prefixTokens).toBe(20);
+    expect(maxFiles({ readScopedSettings: trusted })).toBe(10);
   });
 });
