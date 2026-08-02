@@ -1201,9 +1201,9 @@ export class AgentSession {
       return false;
     }
 
-    for (let i = event.messages.length - 1; i >= 0; i--) {
-      const message = event.messages[i];
-      if (message.role === "assistant") {
+	for (let i = event.messages.length - 1; i >= 0; i--) {
+		const message = event.messages[i];
+		if (message?.role === "assistant") {
         return this._isRetryableError(message as AssistantMessage);
       }
     }
@@ -1213,9 +1213,9 @@ export class AgentSession {
   /** Find the last assistant message in agent state (including aborted ones) */
   private _findLastAssistantMessage(): AssistantMessage | undefined {
     const messages = this.agent.state.messages;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (msg.role === "assistant") {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const msg = messages[i];
+		if (msg?.role === "assistant") {
         return msg as AssistantMessage;
       }
     }
