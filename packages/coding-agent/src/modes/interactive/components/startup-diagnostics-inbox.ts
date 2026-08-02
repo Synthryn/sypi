@@ -2,7 +2,6 @@ import {
   type Component,
   getKeybindings,
   truncateToWidth,
-  visibleWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
