@@ -236,7 +236,14 @@ export function renderSetupAppearance(
 	presentation: SetupAppearancePresentation,
 ): readonly string[] {
 	const preview = glyphPreview(preference.glyphRendering, capabilities);
-	if (presentation.width < 40) return ["appearance", `${preference.appearance} ${preview.resolved}`, preview.lines[0], "enter apply  esc cancel"];
+	if (presentation.width < 40) {
+		return [
+			"appearance",
+			`${preference.appearance} ${preview.resolved}`,
+			preview.lines[0] ?? "glyph preview unavailable",
+			"enter apply  esc cancel",
+		];
+	}
 	return [
 		"appearance",
 		`theme ${preference.identity}  ${preference.appearance}`,
