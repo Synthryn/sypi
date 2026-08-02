@@ -1,5 +1,10 @@
 import { Type } from "typebox";
 import { withAuthorizedProjectWrites } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  astGrepInstallRemedy,
+  installedOptionalAstGrep,
+  installOptionalAstGrep,
+} from "./optional-tool.js";
 
 export const DEFAULT_CONFIG = Object.freeze({ sgTimeoutMs: 120000 });
 
@@ -183,8 +188,7 @@ export function buildAstEdit(deps) {
         } catch (error) {
           return fail(error instanceof Error ? error.message : String(error));
         }
-        if (missingBinary(result))
-          return fail("ast-grep not found on PATH - install it, then retry");
+        if (missingBinary(result)) return fail(astGrepInstallRemedy());
         if (result.code !== 0)
           return fail(`ast-grep exited ${result.code}: ${result.stderr.trim() || "(no stderr)"}`);
         if (params.op === "search") return renderSearch(parseSgMatches(result.stdout));
@@ -195,7 +199,10 @@ export function buildAstEdit(deps) {
   };
 }
 
-export function sgRunner(pi, resolve = () => Promise.resolve("ast-grep")) {
+export function sgRunner(
+  pi,
+  resolve = () => Promise.resolve(installedOptionalAstGrep() ?? "ast-grep"),
+) {
   let binary;
   return async (args, signal, ctx) => {
     binary ??= resolve();
@@ -219,4 +226,19 @@ export function sgRunner(pi, resolve = () => Promise.resolve("ast-grep")) {
 
 export default function astEdit(pi) {
   buildAstEdit({ run: sgRunner(pi) })(pi);
+  pi.registerCommand("ast-edit", {
+    description: "Install the pinned optional ast-grep tool",
+    async handler(args, ctx) {
+      if (args.trim() !== "install") {
+        ctx.ui.notify("ast-edit needs install - run /ast-edit install", "warning");
+        return;
+      }
+      const accepted = await ctx.ui.confirm(
+        "install optional ast-grep",
+        "Download the pinned ast-grep binary for this platform into SyPi state? No download occurs unless you accept.",
+      );
+      const result = await installOptionalAstGrep({ accepted });
+      ctx.ui.notify(result.message, result.ok ? "info" : "warning");
+    },
+  });
 }

@@ -66,6 +66,7 @@ describe("sypi-ast-edit package", () => {
       "README.md",
       "index.d.ts",
       "index.js",
+      "optional-tool.js",
       "package.json",
     ]);
     expect(catalog.source).toEqual({
@@ -74,6 +75,9 @@ describe("sypi-ast-edit package", () => {
       integrity: archive.integrity,
     });
     expect(catalog.requirements).toContainEqual({ kind: "system-tool", name: "npm" });
-    expect(catalog.requirements).toContainEqual({ kind: "system-tool", name: "ast-grep on PATH" });
+    expect(catalog.requirements).toContainEqual({
+      kind: "system-tool",
+      name: "pinned ast-grep optional binary (explicit consent; PATH remains supported)",
+    });
   });
 });

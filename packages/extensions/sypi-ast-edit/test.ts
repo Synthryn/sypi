@@ -1,4 +1,5 @@
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../test/harness.ts";
@@ -10,6 +11,12 @@ import {
   readAstEditConfig,
   sgRunner,
 } from "./index.js";
+import {
+  OPTIONAL_AST_GREP_TARGETS,
+  astGrepInstallRemedy,
+  installOptionalAstGrep,
+  optionalAstGrepPath,
+} from "./optional-tool.js";
 
 let harness: Harness;
 
@@ -27,7 +34,59 @@ const SEARCH = JSON.stringify({
   range: { start: { line: 2, column: 0 } },
 });
 
+function storedZip(name: string, data: Buffer): Buffer {
+  const entry = Buffer.from(name);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(entry.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt32LE(data.length, 20);
+  central.writeUInt32LE(data.length, 24);
+  central.writeUInt16LE(entry.length, 28);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(46 + entry.length, 12);
+  end.writeUInt32LE(30 + entry.length + data.length, 16);
+  return Buffer.concat([local, entry, data, central, entry, end]);
+}
+
 describe("sypi-ast-edit", () => {
+  it("keeps optional target hashes explicit and never fetches without consent", async () => {
+    expect(OPTIONAL_AST_GREP_TARGETS["darwin-arm64"]?.sha256).toMatch(/^[0-9a-f]{64}$/u);
+    let calls = 0;
+    const result = await installOptionalAstGrep({
+      accepted: false,
+      target: "darwin-arm64",
+      fetch: async () => {
+        calls += 1;
+        throw new Error("must not fetch");
+      },
+    });
+    expect(result).toEqual({ ok: false, message: "ast-grep optional install cancelled" });
+    expect(calls).toBe(0);
+  });
+
+  it("installs only a checksum-verified optional artifact and leaves an offline remedy", async () => {
+    const binary = Buffer.from("ast-grep fixture");
+    const bytes = storedZip("release/ast-grep", binary);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const result = await installOptionalAstGrep({
+      accepted: true,
+      target: "darwin-arm64",
+      root: harness.home,
+      contract: { version: "fixture", asset: "fixture.zip", sha256: digest },
+      fetch: async () => ({ ok: true, status: 200, arrayBuffer: async () => bytes }),
+    });
+    expect(result.ok).toBe(true);
+    const output = optionalAstGrepPath("darwin-arm64", harness.home) ?? "";
+    expect(existsSync(output)).toBe(true);
+    expect(readFileSync(output)).toEqual(binary);
+    expect(astGrepInstallRemedy()).toContain("/ast-edit install");
+  });
+
   it("uses named host settings and preserves the structural argv contract", () => {
     expect(readAstEditConfig(harness.ctx)).toEqual(DEFAULT_CONFIG);
     harness.scopedSettings.set("astEdit", { sgTimeoutMs: 5000, ignored: "host-owned" });
@@ -76,7 +135,15 @@ describe("sypi-ast-edit", () => {
     );
     const result = await harness.callTool("ast_edit", { op: "search", pattern: "x" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("ast-grep not found on PATH");
+    expect(result.content[0]?.text).toContain("/ast-edit install");
+  });
+
+  it("asks before optional installation and reports cancellation", async () => {
+    await harness.load((await import("./index.js")).default);
+    harness.queueConfirm(false);
+    await harness.runCommand("ast-edit", "install");
+    expect(harness.confirmations[0]?.title).toBe("install optional ast-grep");
+    expect(harness.notifications.at(-1)?.message).toBe("ast-grep optional install cancelled");
   });
 
   it("runs a hermetic argv-only ast-grep executable through the shared host harness", async () => {

@@ -34,11 +34,26 @@ export interface AstEditContext {
 
 export interface AstEditApi {
   registerTool(definition: unknown): void;
+  registerCommand(name: string, definition: unknown): void;
   exec(
     command: string,
     args: readonly string[],
     options: { readonly signal?: AbortSignal; readonly timeout: number },
   ): Promise<SgRunResult>;
+}
+
+export interface OptionalAstGrepTarget {
+  readonly version: string;
+  readonly asset: string;
+  readonly sha256: string;
+}
+
+export interface OptionalAstGrepInstall {
+  readonly accepted: boolean;
+  readonly target?: string;
+  readonly root?: string;
+  readonly contract?: OptionalAstGrepTarget;
+  readonly fetch?: typeof fetch;
 }
 
 export type SgRunner = (
@@ -53,4 +68,11 @@ export function buildSgArgs(op: AstEditOp, params: SgArgsParams): string[];
 export function parseSgMatches(stdout: string): SgMatch[];
 export function buildAstEdit(deps: { readonly run: SgRunner }): (pi: AstEditApi) => void;
 export function sgRunner(pi: AstEditApi, resolve?: () => Promise<string | undefined>): SgRunner;
+export const OPTIONAL_AST_GREP_TARGETS: Readonly<Record<string, OptionalAstGrepTarget>>;
+export function optionalAstGrepPath(target?: string, root?: string): string | undefined;
+export function installedOptionalAstGrep(target?: string, root?: string): string | undefined;
+export function astGrepInstallRemedy(): string;
+export function installOptionalAstGrep(
+  options: OptionalAstGrepInstall,
+): Promise<{ readonly ok: boolean; readonly message: string; readonly path?: string }>;
 export default function astEdit(pi: AstEditApi): void;
