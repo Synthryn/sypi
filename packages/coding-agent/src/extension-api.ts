@@ -127,6 +127,16 @@ export {
 	type DoctorDiagnosticReport,
 } from "./core/doctor-diagnostics.ts";
 export {
+	ARCHIVED_REPORTS_HINT,
+	buildReportBoardRows,
+	createReportBoard,
+	OPEN_REPORTS_HINT,
+	reportAge,
+	type LegacyReportBoardRecord,
+	type ReportBoardAction,
+	type ReportBoardRecord,
+} from "./modes/interactive/components/report-board.ts";
+export {
 	ReportWorkspaceComponent,
 	type ReportWorkspaceOptions,
 	type ReportWorkspaceTheme,

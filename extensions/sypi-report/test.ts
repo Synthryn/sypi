@@ -9,19 +9,11 @@
 import { writeFileSync } from "node:fs";
 import {
   isStructuredReportRecord,
+  type ReportBoardAction,
   type ReportDraft,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import {
-  age,
-  ARCHIVED_HINT,
-  buildReportBoardRows,
-  createReportBoard,
-  OPEN_HINT,
-  type ReportBoardAction,
-} from "./board.ts";
 import { formatReports, type GitInfo, registerReport, type ReportDeps } from "./index.ts";
 import {
   appendReport,
@@ -278,84 +270,5 @@ describe("sypi-report formatting", () => {
     expect(text).toContain("first");
     expect(text).toContain("## 1970-01-01T00:00:01.000Z · /somewhere/else");
     expect(text).toContain("second");
-  });
-
-  it("age buckets seconds/minutes/hours/days", () => {
-    expect(age(10_000, 0)).toBe("now");
-    expect(age(120_000, 0)).toBe("2m");
-    expect(age(7_200_000, 0)).toBe("2h");
-    expect(age(172_800_000, 0)).toBe("2d");
-  });
-});
-
-/** Identity SelectListTheme so the board renders without an initialized theme. */
-const FAKE_BOARD_THEME: SelectListTheme = {
-  selectedPrefix: (t) => t,
-  selectedText: (t) => t,
-  description: (t) => t,
-  scrollInfo: (t) => t,
-  noMatch: (t) => t,
-};
-
-describe("sypi-report board component", () => {
-  const items: SelectItem[] = [
-    { value: "id-1", label: "first", description: "d" },
-    { value: "id-2", label: "second", description: "d" },
-  ];
-
-  it("open view: y/c copy, n new, d delete hovered, a toggle, enter view, esc cancel", () => {
-    const results: Array<ReportBoardAction | undefined> = [];
-    const board = createReportBoard(items, FAKE_BOARD_THEME, false, (r) => results.push(r));
-    expect(board.render(160).at(-1)).toBe(OPEN_HINT);
-    board.handleInput?.("y");
-    board.handleInput?.("c");
-    board.handleInput?.("n");
-    board.handleInput?.("d");
-    board.handleInput?.("a");
-    board.handleInput?.("\r");
-    board.handleInput?.("");
-    expect(results).toEqual([
-      { kind: "copy" },
-      { kind: "copy" },
-      { kind: "new" },
-      { kind: "delete", id: "id-1" },
-      { kind: "toggle" },
-      { kind: "view", id: "id-1" },
-      undefined,
-    ]);
-  });
-
-  it("archived view: y/c/n ignored, d delete, a toggles back", () => {
-    const results: Array<ReportBoardAction | undefined> = [];
-    const board = createReportBoard(items, FAKE_BOARD_THEME, true, (r) => results.push(r));
-    expect(board.render(160).at(-1)).toBe(ARCHIVED_HINT);
-    board.handleInput?.("y");
-    board.handleInput?.("c");
-    board.handleInput?.("n");
-    board.handleInput?.("d");
-    board.handleInput?.("a");
-    expect(results).toEqual([{ kind: "delete", id: "id-1" }, { kind: "toggle" }]);
-  });
-
-  it("rows show age + where; long text truncates to one line", () => {
-    const now = Date.now();
-    const rows = buildReportBoardRows(
-      [
-        {
-          id: "a",
-          createdAt: now - 120_000,
-          text: "short bug",
-          cwd: "/p",
-          repo: "sypi",
-          branch: "master",
-        },
-        { id: "b", createdAt: now, text: "y".repeat(100), cwd: "/deep/path/proj" },
-      ],
-      now,
-    );
-    expect(rows[0]?.description).toBe("2m · sypi@master");
-    expect(rows[1]?.description).toBe("now · proj");
-    expect(rows[1]?.label.length).toBeLessThanOrEqual(60);
-    expect(rows[1]?.label.endsWith("…")).toBe(true);
   });
 });

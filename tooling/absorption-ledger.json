@@ -259,7 +259,10 @@
     {
       "formerRoot": "sypi-report",
       "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/modes/interactive"]
+      "survivors": [
+        "packages/coding-agent/src/modes/interactive/components/report-board.ts",
+        "packages/coding-agent/src/modes/interactive/components/report-workspace.ts"
+      ]
     },
     {
       "formerRoot": "sypi-rtk",

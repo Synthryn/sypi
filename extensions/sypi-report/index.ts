@@ -14,25 +14,23 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import {
   buildReportMarkdown,
+  ARCHIVED_REPORTS_HINT,
+  buildReportBoardRows,
+  createReportBoard,
   getSelectListTheme,
   isStructuredReportRecord,
+  OPEN_REPORTS_HINT,
   ReportWorkspaceComponent,
   screenDraftSecrets,
   type ExtensionAPI,
   type ExtensionContext,
+  type ReportBoardAction,
   type ReportDraft,
   type ReportWorkspaceTheme,
   type SafeContextKey,
   type SafeContextSource,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { mountBoard } from "../../core/tui/board.ts";
-import {
-  ARCHIVED_HINT,
-  buildReportBoardRows,
-  createReportBoard,
-  OPEN_HINT,
-  type ReportBoardAction,
-} from "./board.ts";
 import {
   appendReport,
   appendStructuredReport,
@@ -245,7 +243,7 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
           {
             height: "centered",
             title: archivedView ? "reports (archived)" : "reports",
-            legend: () => [archivedView ? ARCHIVED_HINT : OPEN_HINT],
+            legend: () => [archivedView ? ARCHIVED_REPORTS_HINT : OPEN_REPORTS_HINT],
           },
         );
         if (action === undefined) return;

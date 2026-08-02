@@ -33,6 +33,16 @@ export { ModelSelectorComponent } from "./model-selector.ts";
 export { OAuthSelectorComponent } from "./oauth-selector.ts";
 export { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
 export {
+	ARCHIVED_REPORTS_HINT,
+	buildReportBoardRows,
+	createReportBoard,
+	OPEN_REPORTS_HINT,
+	reportAge,
+	type LegacyReportBoardRecord,
+	type ReportBoardAction,
+	type ReportBoardRecord,
+} from "./report-board.ts";
+export {
 	ReportWorkspaceComponent,
 	type ReportWorkspaceOptions,
 	type ReportWorkspaceTheme,
