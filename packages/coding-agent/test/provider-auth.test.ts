@@ -6,6 +6,7 @@ import {
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
+  resolveIdentity,
   validateProviderAuthSpec,
   withIdentityHeaders,
   type ProviderAuthSpec,
@@ -365,6 +366,18 @@ describe("core/provider-auth", () => {
     expect(providerAuthSpecs()).toEqual([]);
     expect(() => buildProviderOAuth(blankDeviceUrl)).toThrow(
       "provider auth: device authorization url must be non-empty",
+    );
+  });
+
+  it("rejects blank or product-claimed subscription identity headers", () => {
+    expect(() => validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": " " } })).toThrow(
+      "provider auth: identity headers must be non-empty",
+    );
+    expect(() => validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": "sypi/0.3" } })).toThrow(
+      "provider auth: subscription identity must not claim sypi",
+    );
+    expect(() => resolveIdentity(() => ({ "User-Agent": "sypi/0.3" }))).toThrow(
+      "provider auth: subscription identity must not claim sypi",
     );
   });
 

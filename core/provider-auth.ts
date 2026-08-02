@@ -46,9 +46,22 @@ export interface ProviderLoginCallbacks {
  */
 export type ProviderIdentity = Readonly<Record<string, string>> | (() => Record<string, string>);
 
+function validateIdentityHeaders(identity: Record<string, string>): void {
+  for (const [name, value] of Object.entries(identity)) {
+    if (name.trim().length === 0 || value.trim().length === 0) {
+      throw new Error("provider auth: identity headers must be non-empty");
+    }
+    if (/sypi/iu.test(value)) {
+      throw new Error("provider auth: subscription identity must not claim sypi");
+    }
+  }
+}
+
 /** Snapshot a declared identity into a plain header map. */
 export function resolveIdentity(identity: ProviderIdentity): Record<string, string> {
-  return typeof identity === "function" ? identity() : { ...identity };
+  const resolved = typeof identity === "function" ? identity() : { ...identity };
+  validateIdentityHeaders(resolved);
+  return resolved;
 }
 
 /**
@@ -181,6 +194,9 @@ export function validateProviderAuthSpec(spec: ProviderAuthSpec): void {
   requireDeclaredText(spec.name, "name");
   requireDeclaredText(spec.clientId, "client id");
   requireDeclaredText(spec.tokenUrl, "token url");
+  if (typeof spec.identity !== "function" && spec.identity !== undefined) {
+    validateIdentityHeaders({ ...spec.identity });
+  }
   switch (spec.grant.kind) {
     case "device-code":
       requireDeclaredText(spec.grant.deviceAuthUrl, "device authorization url");
