@@ -78,6 +78,6 @@ describe("setup surface", () => {
 			readonly sypi: { readonly extensions: readonly string[] };
 		};
 		expect(manifest.sypi.extensions).not.toContain("sypi-onboarding/index.ts");
-		expect(existsSync(new URL("../../../extensions/sypi-onboarding/index.ts", import.meta.url))).toBe(false);
+		expect(existsSync(new URL("../../../extensions/sypi-onboarding", import.meta.url))).toBe(false);
 	});
 });
