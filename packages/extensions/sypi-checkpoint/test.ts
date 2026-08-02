@@ -2,13 +2,17 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
-import { createHarness, type Harness } from "../../../test/harness.ts";
 import extension from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
 import { branchCountLine, buildBranchRows, createBranchBoard } from "./board.ts";
+import {
+  cleanupCheckpointHarnesses,
+  createCheckpointHarness,
+  type CheckpointHarness,
+} from "./test-support.ts";
 
 function shadowGit(shadow: string, project: string, args: string[]): string {
   return execFileSync(
@@ -26,17 +30,19 @@ function commitOf(result: { details?: unknown }): string {
 }
 
 describe("sypi-checkpoint", () => {
-  let h: Harness;
+  let h: CheckpointHarness;
   let project: string;
   let shadow: string;
 
   beforeEach(async () => {
     project = mkdtempSync(join(tmpdir(), "sypi-checkpoint-proj-"));
     writeFileSync(join(project, "a.txt"), "one\n");
-    h = createHarness({ cwd: project });
+    h = createCheckpointHarness(project);
     shadow = projectStateDir("checkpoints", project);
     await h.load(extension);
   });
+
+  afterEach(cleanupCheckpointHarnesses);
 
   it("snapshot commits to the shadow repo and never creates .git in the project", async () => {
     const result = await h.callTool("checkpoint", { op: "snapshot" });
@@ -290,7 +296,7 @@ describe("sypi-checkpoint", () => {
       encoding: "utf8",
     }).trim();
 
-    const h2 = createHarness({ cwd: repo });
+    const h2 = createCheckpointHarness(repo);
     await h2.load(extension);
     writeFileSync(join(repo, "c.txt"), "dirty\n");
     const result = await h2.callTool("checkpoint", { op: "restore_file", file: "c.txt" });
@@ -369,7 +375,7 @@ function makeReviewRepo(): string {
 
 describe("sypi-checkpoint /review", () => {
   let repo: string;
-  let h: Harness;
+  let h: CheckpointHarness;
 
   function lastNote(): { message: string; level: string | undefined } {
     const note = h.notifications.at(-1);
@@ -391,9 +397,11 @@ describe("sypi-checkpoint /review", () => {
 
   beforeEach(async () => {
     repo = makeReviewRepo();
-    h = createHarness({ cwd: repo });
+    h = createCheckpointHarness(repo);
     await h.load(extension);
   });
+
+  afterEach(cleanupCheckpointHarnesses);
 
   it("registers /review", () => {
     expect(h.commands.has("review")).toBe(true);
@@ -485,7 +493,7 @@ describe("sypi-checkpoint /review", () => {
 
   it("errors clearly outside a git repository", async () => {
     const nonRepo = mkdtempSync(join(tmpdir(), "sypi-review-nonrepo-"));
-    const h2 = createHarness({ cwd: nonRepo });
+    const h2 = createCheckpointHarness(nonRepo);
     await h2.load(extension);
     await h2.runCommand("review", "main against feature");
     const note = h2.notifications.at(-1);

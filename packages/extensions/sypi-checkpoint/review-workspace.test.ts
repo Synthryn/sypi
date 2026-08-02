@@ -2,9 +2,13 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "../../../test/harness.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import extension from "./index.ts";
+import {
+  cleanupCheckpointHarnesses,
+  createCheckpointHarness,
+  type CheckpointHarness,
+} from "./test-support.ts";
 
 function git(repo: string, args: string[]): string {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
@@ -26,12 +30,14 @@ function makeRepo(): string {
 }
 
 describe("checkpoint review workspace", () => {
-  let h: Harness;
+  let h: CheckpointHarness;
 
   beforeEach(async () => {
-    h = createHarness({ cwd: makeRepo() });
+    h = createCheckpointHarness(makeRepo());
     await h.load(extension);
   });
+
+  afterEach(cleanupCheckpointHarnesses);
 
   it("uses the fullscreen branch workspace result as a read-only three-dot comparison", async () => {
     h.queueCustom({ destination: "main", source: "feature" });
