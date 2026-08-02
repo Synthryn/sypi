@@ -28,7 +28,6 @@ import {
 	Container,
 	fuzzyFilter,
 	Loader,
-	Markdown,
 	matchesKey,
 	ProcessTerminal,
 	Spacer,
@@ -102,7 +101,6 @@ import { CORE_USAGE_PROVIDER_IDS, createRuntimeUsageSnapshotReader } from "../..
 import { usageProviderSummary } from "../../core/usage-surface.ts";
 import { listProfileNames, setActiveProfile } from "../../core/profile.ts";
 import {
-	mountFramedOverlay,
 	runBoard,
 	type OverlayFactory,
 	type OverlayHost,
@@ -113,13 +111,11 @@ import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.
 import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
-import { getCwdRelativePath } from "../../utils/paths.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
-import { BorderedLoader } from "./components/bordered-loader.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
 import { CompactionSummaryMessageComponent } from "./components/compaction-summary-message.ts";
 import { ComposerEditor } from "./components/composer-editor.ts";
@@ -133,7 +129,7 @@ import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { FooterComponent, formatTokens } from "./components/footer.ts";
 import { HomeSurfaceComponent } from "./components/home-surface.ts";
-import { formatKeyText, keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
+import { keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
 import {
@@ -175,7 +171,6 @@ import {
 	setRegisteredThemes,
 	stopThemeWatcher,
 	Theme,
-	type ThemeColor,
 	theme,
 } from "./theme/theme.ts";
 import { InteractiveThemeController } from "./theme/theme-controller.ts";
@@ -323,10 +318,6 @@ type CustomSurfaceTransactionMethods = {
 	): void;
 };
 
-function customSurfaceTransactions(): CustomSurfaceTransactionMethods {
-	return InteractiveMode.prototype as unknown as CustomSurfaceTransactionMethods;
-}
-
 type RenderSessionItem = AgentMessage | Extract<SessionEntry, { type: "custom" }>;
 
 function isCustomSessionEntry(item: RenderSessionItem): item is Extract<SessionEntry, { type: "custom" }> {
@@ -460,6 +451,39 @@ export interface InteractiveModeOptions {
 }
 
 export class InteractiveMode {
+	private static customSurfaceTransactions(): CustomSurfaceTransactionMethods {
+		const prototype = InteractiveMode.prototype;
+		return {
+			getCustomSurfaceMounts() {
+				return prototype.getCustomSurfaceMounts.call(this);
+			},
+			captureCustomSurfaceEditorSnapshot() {
+				return prototype.captureCustomSurfaceEditorSnapshot.call(this);
+			},
+			restoreCustomSurfaceEditor(mount, failures) {
+				prototype.restoreCustomSurfaceEditor.call(this, mount, failures);
+			},
+			disposeCustomSurfaceComponent(mount, failures) {
+				prototype.disposeCustomSurfaceComponent.call(this, mount, failures);
+			},
+			cleanupCustomSurface(mount) {
+				return prototype.cleanupCustomSurface.call(this, mount);
+			},
+			reportCustomSurfaceCleanupFailures(failures) {
+				prototype.reportCustomSurfaceCleanupFailures.call(this, failures);
+			},
+			resolveCustomSurface(mount, result) {
+				prototype.resolveCustomSurface.call(this, mount, result);
+			},
+			rejectCustomSurface(mount, reason) {
+				prototype.rejectCustomSurface.call(this, mount, reason);
+			},
+			attachCustomSurface(mount, component, options) {
+				prototype.attachCustomSurface.call(this, mount, component, options);
+			},
+		};
+	}
+
 	private runtimeHost: AgentSessionRuntime;
 	private ui: TUI;
 	private viewport: ViewportLayout;
@@ -486,7 +510,7 @@ export class InteractiveMode {
 	private version: string;
 	private isInitialized = false;
 	private isStopped = false;
-	private onInputCallback?: (text: string) => void;
+	private onInputCallback: ((text: string) => void) | undefined = undefined;
 	private pendingUserInputs: string[] = [];
 	private activeStatusIndicator: StatusIndicator | undefined = undefined;
 	private readonly idleStatus = new IdleStatus();
@@ -522,7 +546,7 @@ export class InteractiveMode {
 	private skillCommands = new Map<string, string>();
 
 	// Agent subscription unsubscribe function
-	private unsubscribe?: () => void;
+	private unsubscribe: (() => void) | undefined = undefined;
 	private signalCleanupHandlers: Array<() => void> = [];
 
 	// Track if editor is in bash mode (text starts with !)
@@ -535,10 +559,10 @@ export class InteractiveMode {
 	private pendingBashComponents: BashExecutionComponent[] = [];
 
 	// Auto-compaction state
-	private autoCompactionEscapeHandler?: () => void;
+	private autoCompactionEscapeHandler: (() => void) | undefined = undefined;
 
 	// Auto-retry state
-	private retryEscapeHandler?: () => void;
+	private retryEscapeHandler: (() => void) | undefined = undefined;
 
 	// Messages queued while compaction is running
 	private compactionQueuedMessages: CompactionQueuedMessage[] = [];
@@ -551,7 +575,6 @@ export class InteractiveMode {
 	private extensionInput: ExtensionInputComponent | undefined = undefined;
 	private extensionEditor: ExtensionEditorComponent | undefined = undefined;
 	private extensionTerminalInputUnsubscribers = new Set<() => void>();
-	private customSurfaceMounts = new Set<CustomSurfaceMount>();
 	private activeCustomEditorSurface: CustomSurfaceMount | undefined = undefined;
 
 	// Extension widgets (components rendered above/below the editor)
@@ -847,7 +870,9 @@ export class InteractiveMode {
 					...(cmd.disabledRemedy ? { disabledRemedy: cmd.disabledRemedy } : {}),
 					...(cmd.description ? { inlineHint: cmd.description } : {}),
 				},
-				getArgumentCompletions: cmd.getArgumentCompletions,
+				...(cmd.getArgumentCompletions === undefined
+					? {}
+					: { getArgumentCompletions: cmd.getArgumentCompletions }),
 			}));
 
 		// Build skill commands from session.skills (if enabled)
@@ -1024,7 +1049,7 @@ export class InteractiveMode {
 	async run(): Promise<void> {
 		await this.init();
 
-		if (!process.env.SYPI_OFFLINE) {
+		if (!process.env["SYPI_OFFLINE"]) {
 			void this.session.modelRuntime
 				.refresh()
 				.then(() => this.updateAvailableProviderCount())
@@ -1083,7 +1108,7 @@ export class InteractiveMode {
 		// Process initial messages
 		if (initialMessage) {
 			try {
-				await this.session.prompt(initialMessage, { images: initialImages });
+				await this.session.prompt(initialMessage, initialImages === undefined ? {} : { images: initialImages });
 			} catch (error: unknown) {
 				const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
 				this.showError(errorMessage);
@@ -1114,7 +1139,7 @@ export class InteractiveMode {
 	}
 
 	private async checkTmuxKeyboardSetup(): Promise<string | undefined> {
-		if (!process.env.TMUX) return undefined;
+		if (!process.env["TMUX"]) return undefined;
 
 		const runTmuxShow = (option: string): Promise<string | undefined> => {
 			return new Promise((resolve) => {
@@ -1183,365 +1208,8 @@ export class InteractiveMode {
 		return result;
 	}
 
-	private formatExtensionDisplayPath(path: string): string {
-		let result = this.formatDisplayPath(path);
-		result = result.replace(/\/index\.ts$/, "").replace(/\/index\.js$/, "");
-		return result;
-	}
-
-	private formatContextPath(p: string): string {
-		const cwd = path.resolve(this.sessionManager.getCwd());
-		const absolutePath = path.isAbsolute(p) ? path.resolve(p) : path.resolve(cwd, p);
-		const relativePath = getCwdRelativePath(absolutePath, cwd);
-		if (relativePath !== undefined) {
-			return relativePath;
-		}
-
-		return this.formatDisplayPath(absolutePath);
-	}
-
 	private getStartupExpansionState(): boolean {
 		return this.options.verbose || this.toolOutputExpanded;
-	}
-
-	/**
-	 * Get a short path relative to the package root for display.
-	 */
-	private getShortPath(fullPath: string, sourceInfo?: SourceInfo): string {
-		const normalizedFullPath = fullPath.replace(/\\/g, "/");
-		const baseDir = sourceInfo?.baseDir;
-		if (baseDir && this.isPackageSource(sourceInfo)) {
-			const normalizedBaseDir = baseDir.replace(/\\/g, "/");
-			const npmRootMatch = normalizedBaseDir.match(/^(.*\/node_modules)\/(@?[^/]+(?:\/[^/]+)?)$/);
-			// If fullPath is under the same node_modules root as baseDir, preserve that relative topology.
-			if (npmRootMatch?.[1] && normalizedFullPath.startsWith(`${npmRootMatch[1]}/`)) {
-				return path.posix.relative(normalizedBaseDir, normalizedFullPath);
-			}
-
-			const relativePath = path.relative(path.resolve(baseDir), path.resolve(fullPath));
-			if (
-				relativePath &&
-				relativePath !== "." &&
-				!relativePath.startsWith("..") &&
-				!relativePath.startsWith(`..${path.sep}`) &&
-				!path.isAbsolute(relativePath)
-			) {
-				return relativePath.replace(/\\/g, "/");
-			}
-		}
-
-		const source = sourceInfo?.source ?? "";
-		const npmMatch = normalizedFullPath.match(/node_modules\/(@?[^/]+(?:\/[^/]+)?)\/(.*)/);
-		if (npmMatch && source.startsWith("npm:")) {
-			return npmMatch[2];
-		}
-
-		const gitMatch = normalizedFullPath.match(/git\/[^/]+\/[^/]+\/(.*)/);
-		if (gitMatch && source.startsWith("git:")) {
-			return gitMatch[1];
-		}
-
-		return this.formatDisplayPath(fullPath);
-	}
-
-	private getCompactPathLabel(resourcePath: string, sourceInfo?: SourceInfo): string {
-		const shortPath = this.getShortPath(resourcePath, sourceInfo);
-		const normalizedPath = shortPath.replace(/\\/g, "/");
-		const segments = normalizedPath.split("/").filter((segment) => segment.length > 0 && segment !== "~");
-		if (segments.length > 0) {
-			return segments[segments.length - 1]!;
-		}
-		return shortPath;
-	}
-
-	private getCompactPackageSourceLabel(sourceInfo?: SourceInfo): string {
-		const source = sourceInfo?.source ?? "";
-		if (source.startsWith("npm:")) {
-			return source.slice("npm:".length) || source;
-		}
-
-		const gitSource = parseGitUrl(source);
-		if (gitSource) {
-			return gitSource.path || source;
-		}
-
-		return source;
-	}
-
-	private getCompactExtensionLabel(resourcePath: string, sourceInfo?: SourceInfo): string {
-		if (!this.isPackageSource(sourceInfo)) {
-			return this.getCompactPathLabel(resourcePath, sourceInfo);
-		}
-
-		const sourceLabel = this.getCompactPackageSourceLabel(sourceInfo);
-		if (!sourceLabel) {
-			return this.getCompactPathLabel(resourcePath, sourceInfo);
-		}
-
-		const shortPath = this.getShortPath(resourcePath, sourceInfo).replace(/\\/g, "/");
-		const packagePath = shortPath.startsWith("extensions/") ? shortPath.slice("extensions/".length) : shortPath;
-		const parsedPath = path.posix.parse(packagePath);
-
-		if (parsedPath.name === "index") {
-			return !parsedPath.dir || parsedPath.dir === "." ? sourceLabel : `${sourceLabel}:${parsedPath.dir}`;
-		}
-
-		return `${sourceLabel}:${packagePath}`;
-	}
-
-	private getCompactDisplayPathSegments(resourcePath: string): string[] {
-		return this.formatDisplayPath(resourcePath)
-			.replace(/\\/g, "/")
-			.split("/")
-			.filter((segment) => segment.length > 0 && segment !== "~");
-	}
-
-	private getCompactNonPackageExtensionLabel(
-		resourcePath: string,
-		index: number,
-		allPaths: Array<{ path: string; segments: string[] }>,
-	): string {
-		const segments = allPaths[index]?.segments;
-		if (!segments || segments.length === 0) {
-			return this.getCompactPathLabel(resourcePath);
-		}
-
-		for (let segmentCount = 1; segmentCount <= segments.length; segmentCount += 1) {
-			const candidate = segments.slice(-segmentCount).join("/");
-			const isUnique = allPaths.every((item, itemIndex) => {
-				if (itemIndex === index) {
-					return true;
-				}
-				return item.segments.slice(-segmentCount).join("/") !== candidate;
-			});
-
-			if (isUnique) {
-				return candidate;
-			}
-		}
-
-		return segments.join("/");
-	}
-
-	private getCompactExtensionLabels(extensions: Array<{ path: string; sourceInfo?: SourceInfo }>): string[] {
-		const nonPackageExtensions = extensions
-			.map((extension) => {
-				const segments = this.getCompactDisplayPathSegments(extension.path);
-				const lastSegment = segments[segments.length - 1];
-				if (segments.length > 1 && (lastSegment === "index.ts" || lastSegment === "index.js")) {
-					segments.pop();
-				}
-				return {
-					path: extension.path,
-					sourceInfo: extension.sourceInfo,
-					segments,
-				};
-			})
-			.filter((extension) => !this.isPackageSource(extension.sourceInfo));
-
-		return extensions.map((extension) => {
-			if (this.isPackageSource(extension.sourceInfo)) {
-				return this.getCompactExtensionLabel(extension.path, extension.sourceInfo);
-			}
-
-			const nonPackageIndex = nonPackageExtensions.findIndex((item) => item.path === extension.path);
-			if (nonPackageIndex === -1) {
-				return this.getCompactPathLabel(extension.path, extension.sourceInfo);
-			}
-
-			return this.getCompactNonPackageExtensionLabel(extension.path, nonPackageIndex, nonPackageExtensions);
-		});
-	}
-
-	private getDisplaySourceInfo(sourceInfo?: SourceInfo): {
-		label: string;
-		scopeLabel?: string;
-		color: "accent" | "muted";
-	} {
-		const source = sourceInfo?.source ?? "local";
-		const scope = sourceInfo?.scope ?? "project";
-		if (source === "local") {
-			if (scope === "user") {
-				return { label: "user", color: "muted" };
-			}
-			if (scope === "project") {
-				return { label: "project", color: "muted" };
-			}
-			if (scope === "temporary") {
-				return { label: "path", scopeLabel: "temp", color: "muted" };
-			}
-			return { label: "path", color: "muted" };
-		}
-
-		if (source === "cli") {
-			return { label: "path", scopeLabel: scope === "temporary" ? "temp" : undefined, color: "muted" };
-		}
-
-		const scopeLabel =
-			scope === "user" ? "user" : scope === "project" ? "project" : scope === "temporary" ? "temp" : undefined;
-		return { label: source, scopeLabel, color: "accent" };
-	}
-
-	private getScopeGroup(sourceInfo?: SourceInfo): "user" | "project" | "path" {
-		const source = sourceInfo?.source ?? "local";
-		const scope = sourceInfo?.scope ?? "project";
-		if (source === "cli" || scope === "temporary") return "path";
-		if (scope === "user") return "user";
-		if (scope === "project") return "project";
-		return "path";
-	}
-
-	private isPackageSource(sourceInfo?: SourceInfo): boolean {
-		const source = sourceInfo?.source ?? "";
-		return source.startsWith("npm:") || source.startsWith("git:");
-	}
-
-	private buildScopeGroups(items: Array<{ path: string; sourceInfo?: SourceInfo }>): Array<{
-		scope: "user" | "project" | "path";
-		paths: Array<{ path: string; sourceInfo?: SourceInfo }>;
-		packages: Map<string, Array<{ path: string; sourceInfo?: SourceInfo }>>;
-	}> {
-		const groups: Record<
-			"user" | "project" | "path",
-			{
-				scope: "user" | "project" | "path";
-				paths: Array<{ path: string; sourceInfo?: SourceInfo }>;
-				packages: Map<string, Array<{ path: string; sourceInfo?: SourceInfo }>>;
-			}
-		> = {
-			user: { scope: "user", paths: [], packages: new Map() },
-			project: { scope: "project", paths: [], packages: new Map() },
-			path: { scope: "path", paths: [], packages: new Map() },
-		};
-
-		for (const item of items) {
-			const groupKey = this.getScopeGroup(item.sourceInfo);
-			const group = groups[groupKey];
-			const source = item.sourceInfo?.source ?? "local";
-
-			if (this.isPackageSource(item.sourceInfo)) {
-				const list = group.packages.get(source) ?? [];
-				list.push(item);
-				group.packages.set(source, list);
-			} else {
-				group.paths.push(item);
-			}
-		}
-
-		return [groups.project, groups.user, groups.path].filter(
-			(group) => group.paths.length > 0 || group.packages.size > 0,
-		);
-	}
-
-	private formatScopeGroups(
-		groups: Array<{
-			scope: "user" | "project" | "path";
-			paths: Array<{ path: string; sourceInfo?: SourceInfo }>;
-			packages: Map<string, Array<{ path: string; sourceInfo?: SourceInfo }>>;
-		}>,
-		options: {
-			formatPath: (item: { path: string; sourceInfo?: SourceInfo }) => string;
-			formatPackagePath: (item: { path: string; sourceInfo?: SourceInfo }, source: string) => string;
-		},
-	): string {
-		const lines: string[] = [];
-
-		for (const group of groups) {
-			lines.push(`  ${theme.fg("accent", group.scope)}`);
-
-			const sortedPaths = [...group.paths].sort((a, b) => a.path.localeCompare(b.path));
-			for (const item of sortedPaths) {
-				lines.push(theme.fg("dim", `    ${options.formatPath(item)}`));
-			}
-
-			const sortedPackages = Array.from(group.packages.entries()).sort(([a], [b]) => a.localeCompare(b));
-			for (const [source, items] of sortedPackages) {
-				lines.push(`    ${theme.fg("mdLink", source)}`);
-				const sortedPackagePaths = [...items].sort((a, b) => a.path.localeCompare(b.path));
-				for (const item of sortedPackagePaths) {
-					lines.push(theme.fg("dim", `      ${options.formatPackagePath(item, source)}`));
-				}
-			}
-		}
-
-		return lines.join("\n");
-	}
-
-	private findSourceInfoForPath(p: string, sourceInfos: Map<string, SourceInfo>): SourceInfo | undefined {
-		const exact = sourceInfos.get(p);
-		if (exact) return exact;
-
-		let current = p;
-		while (current.includes("/")) {
-			current = current.substring(0, current.lastIndexOf("/"));
-			const parent = sourceInfos.get(current);
-			if (parent) return parent;
-		}
-
-		return undefined;
-	}
-
-	private formatPathWithSource(p: string, sourceInfo?: SourceInfo): string {
-		if (sourceInfo) {
-			const shortPath = this.getShortPath(p, sourceInfo);
-			const { label, scopeLabel } = this.getDisplaySourceInfo(sourceInfo);
-			const labelText = scopeLabel ? `${label} (${scopeLabel})` : label;
-			return `${labelText} ${shortPath}`;
-		}
-		return this.formatDisplayPath(p);
-	}
-
-	private formatDiagnostics(diagnostics: readonly ResourceDiagnostic[], sourceInfos: Map<string, SourceInfo>): string {
-		const lines: string[] = [];
-
-		// Group collision diagnostics by name
-		const collisions = new Map<string, ResourceDiagnostic[]>();
-		const otherDiagnostics: ResourceDiagnostic[] = [];
-
-		for (const d of diagnostics) {
-			if (d.type === "collision" && d.collision) {
-				const list = collisions.get(d.collision.name) ?? [];
-				list.push(d);
-				collisions.set(d.collision.name, list);
-			} else {
-				otherDiagnostics.push(d);
-			}
-		}
-
-		// Format collision diagnostics grouped by name
-		for (const [name, collisionList] of collisions) {
-			const first = collisionList[0]?.collision;
-			if (!first) continue;
-			lines.push(theme.fg("warning", `  "${name}" collision:`));
-			lines.push(
-				theme.fg(
-					"dim",
-					`    ${theme.fg("success", "✓")} ${this.formatPathWithSource(first.winnerPath, this.findSourceInfoForPath(first.winnerPath, sourceInfos))}`,
-				),
-			);
-			for (const d of collisionList) {
-				if (d.collision) {
-					lines.push(
-						theme.fg(
-							"dim",
-							`    ${theme.fg("warning", "✗")} ${this.formatPathWithSource(d.collision.loserPath, this.findSourceInfoForPath(d.collision.loserPath, sourceInfos))} (skipped)`,
-						),
-					);
-				}
-			}
-		}
-
-		for (const d of otherDiagnostics) {
-			if (d.path) {
-				const formattedPath = this.formatPathWithSource(d.path, this.findSourceInfoForPath(d.path, sourceInfos));
-				lines.push(theme.fg(d.type === "error" ? "error" : "warning", `  ${formattedPath}`));
-				lines.push(theme.fg(d.type === "error" ? "error" : "warning", `    ${d.message}`));
-			} else {
-				lines.push(theme.fg(d.type === "error" ? "error" : "warning", `  ${d.message}`));
-			}
-		}
-
-		return lines.join("\n");
 	}
 
 	private setStartupDiagnostic(diagnostic: StartupDiagnostic): void {
@@ -1627,205 +1295,6 @@ export class InteractiveMode {
 		void options;
 		this.replaceResourceDiagnostics(this.collectResourceDiagnostics());
 		this.renderStartupSurface();
-		return;
-
-		// Resource rendering is idempotent; chat clears no longer clear this separate container.
-		this.loadedResourcesContainer.clear();
-
-		const showListing = options?.force || this.options.verbose || !this.settingsManager.getQuietStartup();
-		const showDiagnostics = showListing || options?.showDiagnosticsWhenQuiet === true;
-		if (!showListing && !showDiagnostics) {
-			return;
-		}
-
-		const sectionHeader = (name: string, color: ThemeColor = "mdHeading") => theme.fg(color, `[${name}]`);
-		const formatCompactList = (items: string[], options?: { sort?: boolean }): string => {
-			const labels = items.map((item) => item.trim()).filter((item) => item.length > 0);
-			if (options?.sort !== false) {
-				labels.sort((a, b) => a.localeCompare(b));
-			}
-			return theme.fg("dim", `  ${labels.join(", ")}`);
-		};
-		const addLoadedSection = (
-			name: string,
-			collapsedBody: string,
-			expandedBody = collapsedBody,
-			color: ThemeColor = "mdHeading",
-		): void => {
-			const section = new ExpandableText(
-				() => `${sectionHeader(name, color)}\n${collapsedBody}`,
-				() => `${sectionHeader(name, color)}\n${expandedBody}`,
-				this.getStartupExpansionState(),
-				0,
-				0,
-			);
-			this.loadedResourcesContainer.addChild(section);
-			this.loadedResourcesContainer.addChild(new Spacer(1));
-		};
-
-		const skillsResult = this.session.resourceLoader.getSkills();
-		const promptsResult = this.session.resourceLoader.getPrompts();
-		const themesResult = this.session.resourceLoader.getThemes();
-		const extensions =
-			options?.extensions ??
-			this.session.resourceLoader
-				.getExtensions()
-				.extensions.filter((extension) => !extension.hidden)
-				.map((extension) => ({
-					path: extension.path,
-					sourceInfo: extension.sourceInfo,
-				}));
-		const sourceInfos = new Map<string, SourceInfo>();
-		const addSourceInfo = (sourcePath: string | undefined, sourceInfo: SourceInfo | undefined): void => {
-			if (sourcePath === undefined || sourceInfo === undefined) return;
-			sourceInfos.set(sourcePath, sourceInfo);
-		};
-		for (const extension of extensions) {
-			addSourceInfo(extension.path, extension.sourceInfo);
-		}
-		for (const skill of skillsResult.skills) {
-			addSourceInfo(skill.filePath, skill.sourceInfo);
-		}
-		for (const prompt of promptsResult.prompts) {
-			addSourceInfo(prompt.filePath, prompt.sourceInfo);
-		}
-		for (const loadedTheme of themesResult.themes) {
-			addSourceInfo(loadedTheme.sourcePath, loadedTheme.sourceInfo);
-		}
-
-		if (showListing) {
-			const contextFiles = this.session.resourceLoader.getAgentsFiles().agentsFiles;
-			if (contextFiles.length > 0) {
-				this.loadedResourcesContainer.addChild(new Spacer(1));
-				const contextList = contextFiles
-					.map((f) => theme.fg("dim", `  ${this.formatDisplayPath(f.path)}`))
-					.join("\n");
-				const contextCompactList = formatCompactList(
-					contextFiles.map((contextFile) => this.formatContextPath(contextFile.path)),
-					{ sort: false },
-				);
-				addLoadedSection("Context", contextCompactList, contextList);
-			}
-
-			const skills = skillsResult.skills;
-			if (skills.length > 0) {
-				const groups = this.buildScopeGroups(
-					skills.map((skill) => ({ path: skill.filePath, sourceInfo: skill.sourceInfo })),
-				);
-				const skillList = this.formatScopeGroups(groups, {
-					formatPath: (item) => this.formatDisplayPath(item.path),
-					formatPackagePath: (item) => this.getShortPath(item.path, item.sourceInfo),
-				});
-				const skillCompactList = formatCompactList(skills.map((skill) => skill.name));
-				addLoadedSection("Skills", skillCompactList, skillList);
-			}
-
-			const templates = this.session.promptTemplates;
-			if (templates.length > 0) {
-				const groups = this.buildScopeGroups(
-					templates.map((template) => ({ path: template.filePath, sourceInfo: template.sourceInfo })),
-				);
-				const templateByPath = new Map(templates.map((t) => [t.filePath, t]));
-				const templateList = this.formatScopeGroups(groups, {
-					formatPath: (item) => {
-						const template = templateByPath.get(item.path);
-						return template ? `/${template.name}` : this.formatDisplayPath(item.path);
-					},
-					formatPackagePath: (item) => {
-						const template = templateByPath.get(item.path);
-						return template ? `/${template.name}` : this.formatDisplayPath(item.path);
-					},
-				});
-				const promptCompactList = formatCompactList(templates.map((template) => `/${template.name}`));
-				addLoadedSection("Prompts", promptCompactList, templateList);
-			}
-
-			if (extensions.length > 0) {
-				const groups = this.buildScopeGroups(extensions);
-				const extList = this.formatScopeGroups(groups, {
-					formatPath: (item) => this.formatExtensionDisplayPath(item.path),
-					formatPackagePath: (item) =>
-						this.formatExtensionDisplayPath(this.getShortPath(item.path, item.sourceInfo)),
-				});
-				const extensionCompactList = formatCompactList(this.getCompactExtensionLabels(extensions));
-				addLoadedSection("Extensions", extensionCompactList, extList, "mdHeading");
-			}
-
-			// Show loaded themes (excluding built-in)
-			const loadedThemes = themesResult.themes;
-			const customThemes = loadedThemes.filter((t) => t.sourcePath);
-			if (customThemes.length > 0) {
-				const groups = this.buildScopeGroups(
-					customThemes.map((loadedTheme) => ({
-						path: loadedTheme.sourcePath!,
-						sourceInfo: loadedTheme.sourceInfo,
-					})),
-				);
-				const themeList = this.formatScopeGroups(groups, {
-					formatPath: (item) => this.formatDisplayPath(item.path),
-					formatPackagePath: (item) => this.getShortPath(item.path, item.sourceInfo),
-				});
-				const themeCompactList = formatCompactList(
-					customThemes.map(
-						(loadedTheme) =>
-							loadedTheme.name ?? this.getCompactPathLabel(loadedTheme.sourcePath!, loadedTheme.sourceInfo),
-					),
-				);
-				addLoadedSection("Themes", themeCompactList, themeList);
-			}
-		}
-
-		if (showDiagnostics) {
-			const skillDiagnostics = skillsResult.diagnostics;
-			if (skillDiagnostics.length > 0) {
-				const warningLines = this.formatDiagnostics(skillDiagnostics, sourceInfos);
-				this.loadedResourcesContainer.addChild(
-					new Text(`${theme.fg("warning", "[Skill conflicts]")}\n${warningLines}`, 0, 0),
-				);
-				this.loadedResourcesContainer.addChild(new Spacer(1));
-			}
-
-			const promptDiagnostics = promptsResult.diagnostics;
-			if (promptDiagnostics.length > 0) {
-				const warningLines = this.formatDiagnostics(promptDiagnostics, sourceInfos);
-				this.loadedResourcesContainer.addChild(
-					new Text(`${theme.fg("warning", "[Prompt conflicts]")}\n${warningLines}`, 0, 0),
-				);
-				this.loadedResourcesContainer.addChild(new Spacer(1));
-			}
-
-			const extensionDiagnostics: ResourceDiagnostic[] = [];
-			const extensionErrors = this.session.resourceLoader.getExtensions().errors;
-			if (extensionErrors.length > 0) {
-				for (const error of extensionErrors) {
-					extensionDiagnostics.push({ type: "error", message: error.error, path: error.path });
-				}
-			}
-
-			const commandDiagnostics = this.session.extensionRunner.getCommandDiagnostics();
-			extensionDiagnostics.push(...commandDiagnostics);
-			extensionDiagnostics.push(...this.getBuiltInCommandConflictDiagnostics(this.session.extensionRunner));
-
-			const shortcutDiagnostics = this.session.extensionRunner.getShortcutDiagnostics();
-			extensionDiagnostics.push(...shortcutDiagnostics);
-
-			if (extensionDiagnostics.length > 0) {
-				const warningLines = this.formatDiagnostics(extensionDiagnostics, sourceInfos);
-				this.loadedResourcesContainer.addChild(
-					new Text(`${theme.fg("warning", "[Extension issues]")}\n${warningLines}`, 0, 0),
-				);
-				this.loadedResourcesContainer.addChild(new Spacer(1));
-			}
-
-			const themeDiagnostics = themesResult.diagnostics;
-			if (themeDiagnostics.length > 0) {
-				const warningLines = this.formatDiagnostics(themeDiagnostics, sourceInfos);
-				this.loadedResourcesContainer.addChild(
-					new Text(`${theme.fg("warning", "[Theme conflicts]")}\n${warningLines}`, 0, 0),
-				);
-				this.loadedResourcesContainer.addChild(new Spacer(1));
-			}
-		}
 	}
 
 	/**
@@ -1869,10 +1338,14 @@ export class InteractiveMode {
 				},
 				navigateTree: async (targetId, options) => {
 					const result = await this.session.navigateTree(targetId, {
-						summarize: options?.summarize,
-						customInstructions: options?.customInstructions,
-						replaceInstructions: options?.replaceInstructions,
-						label: options?.label,
+						...(options?.summarize === undefined ? {} : { summarize: options.summarize }),
+						...(options?.customInstructions === undefined
+							? {}
+							: { customInstructions: options.customInstructions }),
+						...(options?.replaceInstructions === undefined
+							? {}
+							: { replaceInstructions: options.replaceInstructions }),
+						...(options?.label === undefined ? {} : { label: options.label }),
 					});
 					if (result.cancelled) {
 						return { cancelled: true };
@@ -2165,7 +1638,7 @@ export class InteractiveMode {
 		this.autocompleteProviderWrappers = [];
 		this.setCustomEditorComponent(undefined);
 		this.setupAutocompleteProvider();
-		this.defaultEditor.onExtensionShortcut = undefined;
+		delete this.defaultEditor.onExtensionShortcut;
 		this.updateTerminalTitle();
 		this.workingMessage = undefined;
 		this.workingVisible = true;
@@ -2429,7 +1902,11 @@ export class InteractiveMode {
 					this.hideExtensionSelector();
 					resolve(undefined);
 				},
-				{ tui: this.ui, timeout: opts?.timeout, onToggleToolsExpanded: () => this.toggleToolOutputExpansion() },
+				{
+					tui: this.ui,
+					...(opts?.timeout === undefined ? {} : { timeout: opts.timeout }),
+					onToggleToolsExpanded: () => this.toggleToolOutputExpansion(),
+				},
 			);
 
 			this.editorContainer.clear();
@@ -2504,7 +1981,7 @@ export class InteractiveMode {
 					this.hideExtensionInput();
 					resolve(undefined);
 				},
-				{ tui: this.ui, timeout: opts?.timeout },
+				{ tui: this.ui, ...(opts?.timeout === undefined ? {} : { timeout: opts.timeout }) },
 			);
 
 			this.editorContainer.clear();
@@ -2611,7 +2088,7 @@ export class InteractiveMode {
 
 	private restoreEditorDraft(editor: EditorComponent, snapshot: EditorDraftSnapshot): void {
 		const onChange = editor.onChange;
-		editor.onChange = undefined;
+		delete editor.onChange;
 		try {
 			if (editor.restoreDraftSnapshot) {
 				editor.restoreDraftSnapshot(snapshot);
@@ -2619,29 +2096,34 @@ export class InteractiveMode {
 				editor.setText(snapshot.expandedText);
 			}
 		} finally {
-			editor.onChange = onChange;
+			if (onChange === undefined) delete editor.onChange;
+			else editor.onChange = onChange;
 		}
 	}
 
 	private configureReplacementEditor(editor: EditorComponent, draft: EditorDraftSnapshot): void {
 		this.restoreEditorDraft(editor, draft);
-		editor.onSubmit = this.defaultEditor.onSubmit;
-		editor.onChange = this.defaultEditor.onChange;
+		const onSubmit = this.defaultEditor.onSubmit;
+		if (onSubmit === undefined) delete editor.onSubmit;
+		else editor.onSubmit = onSubmit;
+		const onChange = this.defaultEditor.onChange;
+		if (onChange === undefined) delete editor.onChange;
+		else editor.onChange = onChange;
 		if (editor.borderColor !== undefined) editor.borderColor = this.defaultEditor.borderColor;
 		editor.setPaddingX?.(this.defaultEditor.getPaddingX());
 		editor.setAutocompleteMaxVisible?.(this.defaultEditor.getAutocompleteMaxVisible());
 		if (this.autocompleteProvider) editor.setAutocompleteProvider?.(this.autocompleteProvider);
 
 		const customEditor = editor as unknown as Record<string, unknown>;
-		if (!("actionHandlers" in customEditor) || !(customEditor.actionHandlers instanceof Map)) return;
-		if (!customEditor.onEscape) customEditor.onEscape = () => this.defaultEditor.onEscape?.();
-		if (!customEditor.onCtrlD) customEditor.onCtrlD = () => this.defaultEditor.onCtrlD?.();
-		if (!customEditor.onPasteImage) customEditor.onPasteImage = () => this.defaultEditor.onPasteImage?.();
-		if (!customEditor.onExtensionShortcut) {
-			customEditor.onExtensionShortcut = (data: string) => this.defaultEditor.onExtensionShortcut?.(data);
+		if (!("actionHandlers" in customEditor) || !(customEditor["actionHandlers"] instanceof Map)) return;
+		if (!customEditor["onEscape"]) customEditor["onEscape"] = () => this.defaultEditor.onEscape?.();
+		if (!customEditor["onCtrlD"]) customEditor["onCtrlD"] = () => this.defaultEditor.onCtrlD?.();
+		if (!customEditor["onPasteImage"]) customEditor["onPasteImage"] = () => this.defaultEditor.onPasteImage?.();
+		if (!customEditor["onExtensionShortcut"]) {
+			customEditor["onExtensionShortcut"] = (data: string) => this.defaultEditor.onExtensionShortcut?.(data);
 		}
 		for (const [action, handler] of this.defaultEditor.actionHandlers) {
-			(customEditor.actionHandlers as Map<string, () => void>).set(action, handler);
+			(customEditor["actionHandlers"] as Map<string, () => void>).set(action, handler);
 		}
 	}
 
@@ -2716,7 +2198,7 @@ export class InteractiveMode {
 			}
 			if (this.editor === mount.editorRestoreSnapshot.editor) {
 				const onChange = this.editor.onChange;
-				this.editor.onChange = undefined;
+				delete this.editor.onChange;
 				try {
 					if (this.editor.restoreDraftSnapshot) {
 						this.editor.restoreDraftSnapshot(mount.editorRestoreSnapshot.draft);
@@ -2724,7 +2206,8 @@ export class InteractiveMode {
 						this.editor.setText(mount.editorRestoreSnapshot.draft.expandedText);
 					}
 				} finally {
-					this.editor.onChange = onChange;
+					if (onChange === undefined) delete this.editor.onChange;
+					else this.editor.onChange = onChange;
 				}
 			}
 			this.ui.setFocus(mount.editorRestoreSnapshot.focus);
@@ -2747,12 +2230,12 @@ export class InteractiveMode {
 	private cleanupCustomSurface(mount: CustomSurfaceMount): unknown[] {
 		const failures: unknown[] = [];
 		if (mount.cleanupStarted) {
-			customSurfaceTransactions().disposeCustomSurfaceComponent.call(this, mount, failures);
+			InteractiveMode.customSurfaceTransactions().disposeCustomSurfaceComponent.call(this, mount, failures);
 			return failures;
 		}
 
 		mount.cleanupStarted = true;
-		customSurfaceTransactions().getCustomSurfaceMounts.call(this).delete(mount);
+		InteractiveMode.customSurfaceTransactions().getCustomSurfaceMounts.call(this).delete(mount);
 		if (mount.overlayHandle) {
 			try {
 				mount.overlayHandle.hide();
@@ -2761,9 +2244,9 @@ export class InteractiveMode {
 			}
 		}
 		if (!mount.overlay) {
-			customSurfaceTransactions().restoreCustomSurfaceEditor.call(this, mount, failures);
+			InteractiveMode.customSurfaceTransactions().restoreCustomSurfaceEditor.call(this, mount, failures);
 		}
-		customSurfaceTransactions().disposeCustomSurfaceComponent.call(this, mount, failures);
+		InteractiveMode.customSurfaceTransactions().disposeCustomSurfaceComponent.call(this, mount, failures);
 		return failures;
 	}
 
@@ -2777,22 +2260,25 @@ export class InteractiveMode {
 	private resolveCustomSurface(mount: CustomSurfaceMount, result: unknown): void {
 		if (mount.settlement !== "pending") return;
 		mount.settlement = "resolved";
-		const failures = customSurfaceTransactions().cleanupCustomSurface.call(this, mount);
+		const transactions = InteractiveMode.customSurfaceTransactions();
+		const failures = transactions.cleanupCustomSurface.call(this, mount);
 		mount.resolve(result);
-		customSurfaceTransactions().reportCustomSurfaceCleanupFailures.call(this, failures);
+		transactions.reportCustomSurfaceCleanupFailures.call(this, failures);
 	}
 
 	private rejectCustomSurface(mount: CustomSurfaceMount, reason: unknown): void {
 		if (mount.settlement !== "pending") return;
 		mount.settlement = "rejected";
-		const failures = customSurfaceTransactions().cleanupCustomSurface.call(this, mount);
+		const transactions = InteractiveMode.customSurfaceTransactions();
+		const failures = transactions.cleanupCustomSurface.call(this, mount);
 		mount.reject(reason);
-		customSurfaceTransactions().reportCustomSurfaceCleanupFailures.call(this, failures);
+		transactions.reportCustomSurfaceCleanupFailures.call(this, failures);
 	}
 
 	private cancelCustomSurfaceMounts(): void {
-		for (const mount of Array.from(customSurfaceTransactions().getCustomSurfaceMounts.call(this))) {
-			customSurfaceTransactions().resolveCustomSurface.call(this, mount, undefined);
+		const transactions = InteractiveMode.customSurfaceTransactions();
+		for (const mount of Array.from(transactions.getCustomSurfaceMounts.call(this))) {
+			transactions.resolveCustomSurface.call(this, mount, undefined);
 		}
 	}
 
@@ -2801,10 +2287,11 @@ export class InteractiveMode {
 		component: Component,
 		options: CustomSurfaceOptions | undefined,
 	): void {
-		const mountedComponent = adaptTuiEventAuthority(component);
+		// The package adapter implements Component, but its legacy declaration exposes optional accessors as undefined.
+		const mountedComponent = adaptTuiEventAuthority(component) as unknown as Component;
 		mount.component = mountedComponent;
 		if (mount.settlement !== "pending") {
-			const transactions = customSurfaceTransactions();
+			const transactions = InteractiveMode.customSurfaceTransactions();
 			transactions.reportCustomSurfaceCleanupFailures.call(this, transactions.cleanupCustomSurface.call(this, mount));
 			return;
 		}
@@ -2829,7 +2316,7 @@ export class InteractiveMode {
 				this.ui.requestRender();
 			}
 		} catch (error: unknown) {
-			customSurfaceTransactions().rejectCustomSurface.call(this, mount, error);
+			InteractiveMode.customSurfaceTransactions().rejectCustomSurface.call(this, mount, error);
 		}
 	}
 
@@ -2844,7 +2331,7 @@ export class InteractiveMode {
 		options?: CustomSurfaceOptions,
 	): Promise<T> {
 		return new Promise<T>((resolve, reject) => {
-			const transactions = customSurfaceTransactions();
+			const transactions = InteractiveMode.customSurfaceTransactions();
 			const editorSnapshot = transactions.captureCustomSurfaceEditorSnapshot.call(this);
 			const previousEditorSurface = this.activeCustomEditorSurface;
 			const mount: CustomSurfaceMount = {
@@ -2990,15 +2477,17 @@ export class InteractiveMode {
 				return;
 			}
 			const profileMatch = /^\/profile\s+(.+)$/u.exec(text);
-			if (profileMatch !== null) {
+			const profileName = profileMatch?.[1];
+			if (profileName !== undefined) {
 				this.editor.setText("");
-				await this.handleProfileCommand(profileMatch[1].trim());
+				await this.handleProfileCommand(profileName.trim());
 				return;
 			}
 			const themeMatch = /^\/theme\s+(.+)$/u.exec(text);
-			if (themeMatch !== null) {
+			const themeName = themeMatch?.[1];
+			if (themeName !== undefined) {
 				this.editor.setText("");
-				await this.handleThemeCommand(themeMatch[1].trim());
+				await this.handleThemeCommand(themeName.trim());
 				return;
 			}
 			if (text === "/usage" || text.startsWith("/usage ")) {
@@ -3683,7 +3172,7 @@ export class InteractiveMode {
 				break;
 			}
 			default: {
-				const _exhaustive: never = message;
+				message satisfies never;
 			}
 		}
 	}
@@ -4419,6 +3908,7 @@ export class InteractiveMode {
 			const preCommands = queuedMessages.slice(0, firstPromptIndex);
 			const firstPrompt = queuedMessages[firstPromptIndex];
 			const rest = queuedMessages.slice(firstPromptIndex + 1);
+			if (firstPrompt === undefined) return;
 
 			for (const message of preCommands) {
 				await this.session.prompt(message.text);
@@ -4501,10 +3991,9 @@ export class InteractiveMode {
 						read: usageReader,
 					},
 					models: {
-						active:
-							this.session.model === undefined
-								? undefined
-								: { provider: this.session.model.provider, id: this.session.model.id },
+						...(this.session.model === undefined
+							? {}
+							: { active: { provider: this.session.model.provider, id: this.session.model.id } }),
 						source: {
 							snapshot: () =>
 								this.session.modelRuntime.getAvailableSnapshot().map((model) => ({
@@ -4824,8 +4313,8 @@ export class InteractiveMode {
 				projectTrusted: this.settingsManager.isProjectTrusted(),
 			}),
 			{
-				colorDepth: process.env.TERM?.includes("256color") ? "256color" : "16color",
-				unicode: process.env.TERM !== "dumb",
+				colorDepth: process.env["TERM"]?.includes("256color") ? "256color" : "16color",
+				unicode: process.env["TERM"] !== "dumb",
 				enhancedGlyphs: false,
 				reducedMotion: this.motion.level !== "full",
 			},
@@ -5143,7 +4632,7 @@ export class InteractiveMode {
 					try {
 						const result = await this.session.navigateTree(entryId, {
 							summarize: wantsSummary,
-							customInstructions,
+							...(customInstructions === undefined ? {} : { customInstructions }),
 						});
 
 						if (result.aborted) {
@@ -5171,7 +4660,8 @@ export class InteractiveMode {
 						if (showingSummaryIndicator) {
 							this.clearStatusIndicator("branchSummary");
 						}
-						this.defaultEditor.onEscape = originalOnEscape;
+						if (originalOnEscape === undefined) delete this.defaultEditor.onEscape;
+						else this.defaultEditor.onEscape = originalOnEscape;
 					}
 				},
 				() => {
@@ -5246,7 +4736,7 @@ export class InteractiveMode {
 		this.clearStatusIndicator();
 		try {
 			const result = await this.runtimeHost.switchSession(sessionPath, {
-				withSession: options?.withSession,
+				...(options?.withSession === undefined ? {} : { withSession: options.withSession }),
 				projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
 			});
 			if (result.cancelled) {
@@ -5263,7 +4753,7 @@ export class InteractiveMode {
 				}
 				const result = await this.runtimeHost.switchSession(sessionPath, {
 					cwdOverride: selectedCwd,
-					withSession: options?.withSession,
+					...(options?.withSession === undefined ? {} : { withSession: options.withSession }),
 					projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
 				});
 				if (result.cancelled) {
@@ -5280,10 +4770,11 @@ export class InteractiveMode {
 		const options: AuthSelectorProvider[] = [];
 		for (const provider of this.session.modelRuntime.getProviders()) {
 			const authStatus = this.session.modelRuntime.getProviderAuthStatus(provider.id);
+			const statusSource = authStatus.label ?? authStatus.source;
 			const status = authStatus.configured
 				? {
 						type: this.session.modelRuntime.isUsingOAuth(provider.id) ? ("oauth" as const) : ("api_key" as const),
-						source: authStatus.label ?? authStatus.source,
+						...(statusSource === undefined ? {} : { source: statusSource }),
 					}
 				: undefined;
 			if ((!authType || authType === "oauth") && provider.auth.oauth) {
@@ -5292,7 +4783,7 @@ export class InteractiveMode {
 					name: provider.name,
 					authType: "oauth",
 					method: provider.auth.oauth,
-					status,
+					...(status === undefined ? {} : { status }),
 				});
 			}
 			if ((!authType || authType === "api_key") && provider.auth.apiKey) {
@@ -5301,7 +4792,7 @@ export class InteractiveMode {
 					name: provider.name,
 					authType: "api_key",
 					method: provider.auth.apiKey,
-					status,
+					...(status === undefined ? {} : { status }),
 				});
 			}
 		}
@@ -6189,7 +5680,10 @@ export class InteractiveMode {
 						this.ui.requestRender();
 					}
 				},
-				{ excludeFromContext, operations: eventResult?.operations },
+				{
+					excludeFromContext,
+					...(eventResult?.operations === undefined ? {} : { operations: eventResult.operations }),
+				},
 			);
 
 			if (this.bashComponent) {
