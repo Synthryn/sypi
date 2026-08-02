@@ -3905,12 +3905,12 @@ export class AgentSession {
         const branchSummarySettings = this.settingsManager.getBranchSummarySettings();
         const result = await generateBranchSummary(entriesToSummarize, {
           model,
-          apiKey,
-          headers,
-          env,
+			...(apiKey === undefined ? {} : { apiKey }),
+			...(headers === undefined ? {} : { headers }),
+			...(env === undefined ? {} : { env }),
           signal: this._branchSummaryAbortController.signal,
-          customInstructions,
-          replaceInstructions,
+			...(customInstructions === undefined ? {} : { customInstructions }),
+			...(replaceInstructions === undefined ? {} : { replaceInstructions }),
           reserveTokens: branchSummarySettings.reserveTokens,
           streamFn: this.agent.streamFunction,
           retry: this.settingsManager.getRetrySettings(),
