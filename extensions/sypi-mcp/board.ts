@@ -8,7 +8,7 @@
  * `sypi-subagents/drilldown.ts`'s shape (SelectList + detail panel below),
  * but scoped locally — no cross-extension import.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import { keyValue, type KeyValueRow, type ThemeColor } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
@@ -16,9 +16,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import type { KeyValueRow } from "../../core/tui/keyvalue.ts";
 import { clampLines } from "../../core/width.ts";
-import { keyValue } from "../../core/tui/keyvalue.ts";
 import { renderSpans, span } from "../../core/tui/span.ts";
 import { rule } from "../../core/tui/frame.ts";
 

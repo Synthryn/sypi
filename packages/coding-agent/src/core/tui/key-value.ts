@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import type { LineBuilder } from "./component.ts";
 import type { Foreground, StyledText } from "./span.ts";
 import { renderStyledText, styledWidth } from "./span.ts";
 
@@ -46,7 +47,11 @@ function wrap(text: StyledText, width: number, fg: Foreground): string[] {
 }
 
 /** Render responsive label/value rows with an aligned value column. */
-export function keyValue(rows: readonly KeyValueRow[], fg: Foreground, options: KeyValueOptions = {}) {
+export function keyValue(
+	rows: readonly KeyValueRow[],
+	fg: Foreground,
+	options: KeyValueOptions = {},
+): LineBuilder {
 	const gap = Math.max(0, options.gap ?? 2);
 	const alignment = options.labelAlign ?? "left";
 	const collapseBelow = options.collapseBelow ?? 0;
