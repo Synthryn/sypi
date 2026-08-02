@@ -7,6 +7,10 @@
 
 export type CommandKind = "test" | "build" | "typecheck" | "lint" | "check";
 
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 export interface CommandRecord {
   label: string;
   /** Exit code, or `null` when the runner could not determine one. */
@@ -162,10 +166,10 @@ export class VerifyLedger {
   }
 
   filesSinceGreen(): string[] {
-    return [...this.changedSinceGreen].toSorted();
+    return [...this.changedSinceGreen].toSorted(compareText);
   }
 
   snapshot(): ReceiptData {
-    return { commands: [...this.commands], filesChanged: [...this.changed].toSorted() };
+    return { commands: [...this.commands], filesChanged: [...this.changed].toSorted(compareText) };
   }
 }

@@ -326,7 +326,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "verify.done-gate",
     domain: "sypi-verify",
-    source: "extensions/sypi-verify/index.ts",
+    source: "packages/extensions/sypi-verify/src/index.ts",
     seam: "turn_end",
     shape: "triggerTurn",
     gateClass: "correctness",
@@ -337,7 +337,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "verify.green-lie-tripwire",
     domain: "sypi-verify",
-    source: "extensions/sypi-verify/index.ts",
+    source: "packages/extensions/sypi-verify/src/index.ts",
     seam: "turn_end",
     shape: "triggerTurn",
     gateClass: "correctness",

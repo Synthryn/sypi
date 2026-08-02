@@ -103,11 +103,11 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
   },
   "verify.done-gate": {
-    test: "extensions/sypi-verify/test.ts",
+    test: "packages/extensions/sypi-verify/test.ts",
     title: "blocks a claim of success when the last verification command exited nonzero",
   },
   "verify.green-lie-tripwire": {
-    test: "extensions/sypi-verify/test.ts",
+    test: "packages/extensions/sypi-verify/test.ts",
     title: "re-runs the gate after unverified edits and blocks on failure",
   },
 };

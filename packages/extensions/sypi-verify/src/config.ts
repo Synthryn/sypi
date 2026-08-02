@@ -1,12 +1,11 @@
 /**
- * Read the extension's tunables from a `verify` key in the profile JSON. Core's
- * `Profile` type doesn't declare that key, so it's read defensively: narrowed
- * to `unknown`, validated against a local Typebox schema, and anything missing
- * or malformed falls back to the code defaults.
+ * Read the extension's tunables from the host-resolved `verify` settings block.
+ * The value is narrowed to `unknown`, validated against a local Typebox schema,
+ * and anything missing or malformed falls back to the code defaults.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { resolveProfile } from "../../core/profile.ts";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 
 /** A local-time "don't-nag" window; `end` may wrap past midnight. */
 export interface NightWindow {
@@ -86,7 +85,7 @@ const VERIFY_SCHEMA = Type.Object({
   debounceMs: Type.Optional(Type.Number()),
 });
 
-/** The subset of profile fields this extension reads (core's Profile omits `verify`). */
+/** The subset of host-resolved settings this extension reads. */
 type RawVerify = {
   greenLie?: boolean;
   doneGate?: boolean;
@@ -119,13 +118,13 @@ export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
 }
 
 /**
- * Read the active profile's `verify` config, validated. Any read/parse/shape
- * failure yields the defaults, so a broken profile never disarms verification.
+ * Read the active host-resolved `verify` config. Any absent or malformed value
+ * yields the defaults, so a broken settings block never disarms verification.
  */
-export function readVerifyConfig(cwd: string, projectTrusted = false): VerifyConfig {
-  const profile = resolveProfile(cwd, projectTrusted);
-  if (profile === undefined) return DEFAULT_CONFIG;
-  const raw = (profile as unknown as { verify?: unknown }).verify;
+export function readVerifyConfig(
+  ctx: Pick<ExtensionContext, "readScopedSettings"> | undefined,
+): VerifyConfig {
+  const raw = ctx?.readScopedSettings("verify");
   if (raw === undefined) return DEFAULT_CONFIG;
   if (!Check(VERIFY_SCHEMA, raw)) return DEFAULT_CONFIG;
   return resolveConfig(raw as RawVerify);

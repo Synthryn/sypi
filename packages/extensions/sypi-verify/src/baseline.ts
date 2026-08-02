@@ -2,7 +2,7 @@
  * Per-gate-root failure-signature memory. First time a normalized failure is
  * seen under a gate root it gets the full incident brief; every later run
  * with the same signature gets one line instead. Persisted via
- * `pi.appendEntry` and rehydrated on resume. Pure and deterministic.
+ * the extension API’s `appendEntry` and rehydrated on resume. Pure and deterministic.
  */
 import { createHash } from "node:crypto";
 

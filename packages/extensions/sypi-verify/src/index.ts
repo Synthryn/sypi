@@ -7,10 +7,11 @@
  * rate-limited and night-gated.
  */
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { dirname, relative } from "node:path";
 import {
   discoverGate,
+  type ExtensionAPI,
+  type ExtensionContext,
   findGateRoot,
   type Finding,
   type GateDescriptor,
@@ -32,7 +33,7 @@ import {
   probeFileOnDisk,
 } from "./citations.ts";
 import { assertsSuccess, assistantText } from "./claims.ts";
-import { type VerifyConfig, readVerifyConfig } from "./config.ts";
+import { DEFAULT_CONFIG, type VerifyConfig, readVerifyConfig } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
 import {
   readSurveyToolchain,
@@ -43,6 +44,17 @@ import { type CommandKind, commandKind, VerifyLedger } from "./ledger.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 import { buildReceipt } from "./receipt.ts";
 import { buildRemedyHint } from "./remedy.ts";
+import {
+  absPath,
+  bashExitCode,
+  changedFiles,
+  distinctGateRoots,
+  fileInRoot,
+  type GateRootFinder,
+  parsePorcelainPaths,
+  tail,
+  whereLabel,
+} from "./runtime-helpers.ts";
 import { classifyTestFailure, type TestClassification } from "./testsignal.ts";
 
 const TRIPWIRE_TYPE = "sypi.verify.tripwire";
@@ -77,7 +89,7 @@ export type DirtySnapshotProvider = (root: string) => Promise<string[]>;
  * Resolve an edited file's gate root: the nearest enclosing repo (walking up
  * from `fileDir` to `ceiling`), or `undefined` to fall back to the ceiling.
  */
-export type GateRootFinder = (fileDir: string, ceiling: string) => string | undefined;
+export type { GateRootFinder } from "./runtime-helpers.ts";
 
 /** Injection seams so the extension is driven deterministically in tests. */
 export interface VerifyDeps {
@@ -109,96 +121,6 @@ interface GateRun {
 }
 
 const TS_LIKE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-
-function absPath(file: string, cwd: string): string {
-  return isAbsolute(file) ? file : join(cwd, file);
-}
-
-/** A ` in <relpath>` qualifier naming a failing sub-repo, or `""` when it is the session cwd. */
-function whereLabel(root: string, cwd: string): string {
-  return root === cwd ? "" : ` in ${relative(cwd, root) || root}`;
-}
-
-/** True when `file` (relative to `cwd`, or absolute) resolves inside `root`. */
-function fileInRoot(file: string, root: string, cwd: string): boolean {
-  const rel = relative(root, absPath(file, cwd));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-/**
- * The distinct gate roots touched by `files`: each file's nearest enclosing repo
- * (via `findRoot`, ceiling `cwd`), falling back to `cwd` when no marker is found.
- * Always yields at least `[cwd]`, so an untracked/no-file mutation still gates.
- */
-function distinctGateRoots(
-  files: readonly string[],
-  cwd: string,
-  findRoot: GateRootFinder,
-): string[] {
-  const roots = new Set<string>();
-  for (const file of files) {
-    roots.add(findRoot(dirname(absPath(file, cwd)), cwd) ?? cwd);
-  }
-  if (roots.size === 0) roots.add(cwd);
-  return [...roots];
-}
-
-function bashExitCode(details: unknown): number | null {
-  if (typeof details !== "object" || details === null) return null;
-  const code = (details as { exitCode?: unknown }).exitCode;
-  return typeof code === "number" ? code : null;
-}
-
-/** Which files a mutating tool-result touched (edit/write/ast_edit/apply_patch). */
-function changedFiles(
-  toolName: string,
-  input: Record<string, unknown>,
-  details: unknown,
-): string[] {
-  if (toolName === "edit" || toolName === "write") {
-    const path = input["path"];
-    return typeof path === "string" ? [path] : [];
-  }
-  if (toolName === "ast_edit") {
-    if (input["op"] !== "apply") return [];
-    const paths = input["paths"];
-    return Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string") : [];
-  }
-  if (toolName === "apply_patch") {
-    const changes = (details as { changes?: unknown } | undefined)?.changes;
-    if (!Array.isArray(changes)) return [];
-    return changes
-      .map((c) =>
-        typeof c === "object" && c !== null && typeof (c as { path?: unknown }).path === "string"
-          ? (c as { path: string }).path
-          : "",
-      )
-      .filter((p) => p !== "");
-  }
-  return [];
-}
-
-function tail(output: string, max: number): string {
-  const trimmed = output.trim();
-  return trimmed.length <= max ? trimmed : `…\n${trimmed.slice(trimmed.length - max)}`;
-}
-
-/**
- * Parse `git status --porcelain` output into the paths it names. Each line is
- * `XY <path>` (a rename is `XY <orig> -> <new>`, whose new path we keep). Paths
- * are relative to the repo root, matching the ledger's relative file keys.
- */
-function parsePorcelainPaths(stdout: string): string[] {
-  const paths: string[] = [];
-  for (const line of stdout.split("\n")) {
-    if (line.length < 4) continue;
-    const rest = line.slice(3);
-    const arrow = rest.indexOf(" -> ");
-    const path = (arrow >= 0 ? rest.slice(arrow + 4) : rest).trim();
-    if (path !== "") paths.push(path);
-  }
-  return paths;
-}
 
 /**
  * Read persisted session entries as `{ customType, data }`, defensively: a host
@@ -242,14 +164,23 @@ function failureDetail(run: GateRun): string {
 }
 
 /**
- * Wire verification onto `pi`. Every external dependency (gate discovery, the
+ * Wire verification onto SyPi. Every external dependency (gate discovery, the
  * command runner, the diagnostics source, config, and the clock) is injectable;
  * the defaults are the real implementations.
  */
 export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   const discover = deps.discover ?? discoverGate;
   const findRoot = deps.findRoot ?? findGateRoot;
-  const readConfig = deps.readConfig ?? readVerifyConfig;
+  let activeConfig = DEFAULT_CONFIG;
+  const readConfig = (
+    ctx: Pick<ExtensionContext, "cwd" | "isProjectTrusted" | "readScopedSettings"> | undefined,
+  ): VerifyConfig => {
+    activeConfig =
+      deps.readConfig === undefined
+        ? readVerifyConfig(ctx)
+        : deps.readConfig(ctx?.cwd ?? "", ctx?.isProjectTrusted() ?? false);
+    return activeConfig;
+  };
   const probeFile = deps.probeFile ?? probeFileOnDisk;
   const now = deps.now ?? ((): number => Date.now());
   const surveyToolchain = deps.surveyToolchain ?? readSurveyToolchain;
@@ -260,7 +191,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
         const result = await pi.exec(command, args, { cwd, timeout: timeoutMs });
         return { exitCode: result.code, output: `${result.stdout}\n${result.stderr}`.trim() };
       } catch (error) {
-        // pi.exec rejects when the binary can't be spawned; surface as 127.
+        // Extension execution rejects when the binary can't be spawned; surface as 127.
         return { exitCode: 127, output: error instanceof Error ? error.message : String(error) };
       }
     });
@@ -270,7 +201,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   // files or a repo with no typecheck gate: the "no LSP" case.
   const diagnostics: DiagnosticsProvider =
     deps.diagnostics ??
-    (async (file, cwd, projectTrusted) => {
+    (async (file, cwd) => {
       if (!TS_LIKE.test(file)) return undefined;
       // Root the typecheck at the file's nearest repo, not the session cwd, so a
       // file inside a sub-repo is diagnosed by that repo's gate.
@@ -279,7 +210,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       const gate = discover(root);
       const typecheck = gate.commands.find((c) => /typecheck|tsc|check/i.test(c.label));
       if (!gate.found || typecheck === undefined) return undefined;
-      const timeoutMs = readConfig(cwd, projectTrusted).gateTimeoutMs;
+      const timeoutMs = activeConfig.gateTimeoutMs;
       const { output } = await runCommand(typecheck.command, typecheck.args, root, timeoutMs);
       const rel = relative(root, abs);
       return parseGateOutput(output, { cwd: root }).findings.filter(
@@ -335,7 +266,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   // "already ran" from "never ran" (commandKind() has no "format" kind).
   const ranBashCommands = new Set<string>();
   // Rate limiter is (re)built lazily so a live config change to rateLimitMs takes effect.
-  let limiterWindow = readConfig("", false).rateLimitMs;
+  let limiterWindow = readConfig(undefined).rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
   const limiterFor = (windowMs: number): RateLimiter => {
     if (windowMs !== limiterWindow) {
@@ -530,7 +461,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
   // --- tool_result: feed the ledger + diagnostics-on-edit -----------
   pi.on("tool_result", async (event, ctx) => {
-    const config = readConfig(ctx.cwd, ctx.isProjectTrusted());
+    const config = readConfig(ctx);
 
     if (event.toolName === "bash") {
       const command = typeof event.input["command"] === "string" ? event.input["command"] : "";
@@ -578,7 +509,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
   // --- turn_end: green-lie / done-gate / test-on-nonzero / receipt ---
   pi.on("turn_end", async (event, ctx) => {
-    const config = readConfig(ctx.cwd, ctx.isProjectTrusted());
+    const config = readConfig(ctx);
     const nowMs = now();
     const night = isNight(new Date(nowMs), config.night);
     const rate = limiterFor(config.rateLimitMs);

@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -41,10 +50,20 @@ describe("sypi-verify package", () => {
     expect(packed).toHaveLength(1);
     const archive = packed[0];
     if (archive === undefined) throw new Error("verify package did not pack once");
+    const runtimeFiles = readdirSync(join(PACKAGE_DIR, "runtime"))
+      .filter((path) => path.endsWith(".js"))
+      .map((path) => `runtime/${path}`)
+      .toSorted();
+    expect(runtimeFiles).toEqual(
+      readdirSync(join(PACKAGE_DIR, "src"))
+        .filter((path) => path.endsWith(".ts"))
+        .map((path) => `runtime/${path.replace(/\.ts$/u, ".js")}`)
+        .toSorted(),
+    );
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
       "README.md",
-      "index.js",
       "package.json",
+      ...runtimeFiles,
     ]);
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-verify",
@@ -69,17 +88,20 @@ describe("sypi-verify package", () => {
     });
     for (const dependency of ["@synthryn/sypi-coding-agent", "typebox"])
       linkDependency(root, dependency);
-    const source = readFileSync(join(copy, "index.js"), "utf8");
-    expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
-    const loaded = await import(`${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`);
-    const tools: string[] = [];
+    for (const path of readdirSync(join(copy, "runtime"))) {
+      expect(readFileSync(join(copy, "runtime", path), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
+    }
+    const loaded = await import(
+      `${pathToFileURL(join(copy, "runtime", "index.js")).href}?copy=${Date.now()}`
+    );
+    let handlers = 0;
     const api = {
-      on: (): void => undefined,
-      registerTool: (definition: { readonly name: string }): void => {
-        tools.push(definition.name);
+      on: (): void => {
+        handlers += 1;
       },
     } as unknown as ExtensionAPI;
     (loaded.default as (host: ExtensionAPI) => void)(api);
-    expect(tools).toEqual(["verify"]);
+    expect(handlers).toBe(2);
+    expect(existsSync(join(ROOT, "extensions", "sypi-verify"))).toBe(false);
   });
 });

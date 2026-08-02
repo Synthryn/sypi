@@ -6,23 +6,9 @@
  * survey yet, malformed JSON, no match) reads as "say nothing".
  */
 import { isAbsolute, join, relative } from "node:path";
+import { projectStateDir, readAtomicStateObject } from "@synthryn/sypi-coding-agent/extension-api";
 import { Type } from "typebox";
-import { projectDir } from "../../core/paths.ts";
-import { readJsonState } from "../../core/state.ts";
-
-/** The one field this extension needs from a surveyed repo. */
-export interface SurveyRepo {
-  root: string;
-  format: string | null;
-}
-
-/**
- * Reads sypi-survey's artifact for `cwd` and returns the repos it named,
- * or `undefined` when no survey data is usable (missing, unreadable, or
- * malformed) — the sole "no data" signal a caller needs.
- */
-export type SurveyToolchainProvider = (cwd: string) => SurveyRepo[] | undefined;
-
+import { Check } from "typebox/value";
 // Deliberately narrow: only the fields this extension reads. TypeBox objects
 // are permissive by default (unknown keys pass), so the real survey.json's
 // other fields (name, version, head, tree, ...) never fail this check.
@@ -36,31 +22,28 @@ const SURVEY_TOOLCHAIN_SCHEMA = Type.Object({
     }),
   ),
 });
-
 /** sypi-survey's artifact path: `~/.sypi/survey/<slug>/survey.json`. */
-function surveyPath(cwd: string): string {
-  return join(projectDir("survey", cwd), "survey.json");
+function surveyPath(cwd) {
+  return join(projectStateDir("survey", cwd), "survey.json");
 }
-
 /** Default provider: read sypi-survey's artifact, fail quiet on any problem. */
-export const readSurveyToolchain: SurveyToolchainProvider = (cwd) => {
-  const data = readJsonState(surveyPath(cwd), SURVEY_TOOLCHAIN_SCHEMA, undefined);
-  if (data === undefined) return undefined;
+export const readSurveyToolchain = (cwd) => {
+  let data;
+  try {
+    data = readAtomicStateObject(surveyPath(cwd));
+  } catch {
+    return undefined;
+  }
+  if (!Check(SURVEY_TOOLCHAIN_SCHEMA, data)) return undefined;
   return data.repos.map((r) => ({ root: r.root, format: r.toolchain.format }));
 };
-
-function absPath(file: string, cwd: string): string {
+function absPath(file, cwd) {
   return isAbsolute(file) ? file : join(cwd, file);
 }
-
 /** The repo whose root is the longest matching prefix of `file`, or undefined. */
-function matchRepo(
-  file: string,
-  cwd: string,
-  repos: readonly SurveyRepo[],
-): SurveyRepo | undefined {
+function matchRepo(file, cwd, repos) {
   const abs = absPath(file, cwd);
-  let best: SurveyRepo | undefined;
+  let best;
   let bestLen = -1;
   for (const repo of repos) {
     const rel = relative(repo.root, abs);
@@ -72,14 +55,13 @@ function matchRepo(
   }
   return best;
 }
-
 /**
  * Did any bash command this session run `format`? Containment, not equality:
  * bash is rewritten through rtk (`npm run format` is recorded as
  * `rtk npm run format`), and a real invocation often carries a `cd …  &&`
  * prefix or trailing flags. Whitespace is collapsed so spacing never decides.
  */
-function alreadyRan(format: string, ranCommands: ReadonlySet<string>): boolean {
+function alreadyRan(format, ranCommands) {
   const needle = format.trim().replace(/\s+/g, " ");
   if (needle === "") return false;
   for (const command of ranCommands) {
@@ -87,7 +69,6 @@ function alreadyRan(format: string, ranCommands: ReadonlySet<string>): boolean {
   }
   return false;
 }
-
 /**
  * A formatter-suggestion line for the receipt, or `undefined` to say nothing.
  * Matches each changed file to its repo by longest-prefix match on the
@@ -96,17 +77,11 @@ function alreadyRan(format: string, ranCommands: ReadonlySet<string>): boolean {
  * run this session). Every other case — no survey data, no formatter for the
  * repo, already run, no repo match — falls quiet.
  */
-export function suggestFormatter(
-  filesChanged: readonly string[],
-  cwd: string,
-  ranCommands: ReadonlySet<string>,
-  survey: SurveyToolchainProvider,
-): string | undefined {
+export function suggestFormatter(filesChanged, cwd, ranCommands, survey) {
   if (filesChanged.length === 0) return undefined;
   const repos = survey(cwd);
   if (repos === undefined) return undefined;
-
-  const checked = new Set<string>();
+  const checked = new Set();
   for (const file of filesChanged) {
     const repo = matchRepo(file, cwd, repos);
     if (repo === undefined || repo.format === null || checked.has(repo.root)) continue;
