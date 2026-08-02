@@ -129,6 +129,12 @@ export {
 	type RefreshModelsDevOptions,
 } from "./core/models-dev.ts";
 export {
+	discoverProviderModels,
+	type ProviderCatalogEntry,
+	ProviderDiscoveryError,
+	type ProviderDiscoveryOptions,
+} from "./core/provider-discovery.ts";
+export {
 	AgentSession,
 	type AgentSessionConfig,
 	type AgentSessionEvent,

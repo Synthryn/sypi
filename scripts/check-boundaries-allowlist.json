@@ -22,7 +22,6 @@
     "core/profile-store.ts",
     "core/profile.ts",
     "core/provider-auth.ts",
-    "core/provider-discovery.ts",
     "core/rtk.ts",
     "core/sandbox/config.ts",
     "core/sandbox/index.ts",

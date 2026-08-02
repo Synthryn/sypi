@@ -62,6 +62,12 @@ export {
 	type RefreshModelsDevOptions,
 } from "./models-dev.ts";
 export {
+	discoverProviderModels,
+	type ProviderCatalogEntry,
+	ProviderDiscoveryError,
+	type ProviderDiscoveryOptions,
+} from "./provider-discovery.ts";
+export {
 	ACTIVITY_MOTION,
 	DEFAULT_DENSITY,
 	DEFAULT_MOTION_LEVEL,

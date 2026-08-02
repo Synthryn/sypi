@@ -26,7 +26,7 @@ import {
 import { agentDir } from "../../../core/paths.ts";
 import { profilePath } from "../../../core/profile.ts";
 import { resetExtConfigWarnings } from "../../../core/profile.ts";
-import { discoverProviderModels } from "../../../core/provider-discovery.ts";
+import { discoverProviderModels } from "../src/core/provider-discovery.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 function reader(

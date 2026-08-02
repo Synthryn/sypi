@@ -1,4 +1,7 @@
-import type { CatalogEntry } from "./catalog.ts";
+export interface ProviderCatalogEntry {
+  readonly provider: string;
+  readonly id: string;
+}
 
 export interface ProviderDiscoveryOptions {
   readonly provider: string;
@@ -21,7 +24,7 @@ function modelsUrl(baseUrl: string): string {
 /** Read an authenticated provider's OpenAI-compatible model list. */
 export async function discoverProviderModels(
   options: ProviderDiscoveryOptions,
-): Promise<readonly CatalogEntry[]> {
+): Promise<readonly ProviderCatalogEntry[]> {
   const apiKey = options.apiKey?.trim();
   if (apiKey === undefined || apiKey.length === 0) return [];
   const response = await (options.fetch ?? globalThis.fetch)(modelsUrl(options.baseUrl), {
@@ -36,7 +39,7 @@ export async function discoverProviderModels(
   const data = (payload as Record<string, unknown>)["data"];
   if (!Array.isArray(data))
     throw new ProviderDiscoveryError("provider model list has no data array");
-  return data.flatMap((entry): CatalogEntry[] => {
+  return data.flatMap((entry): ProviderCatalogEntry[] => {
     if (entry === null || typeof entry !== "object") return [];
     const id = (entry as Record<string, unknown>)["id"];
     return typeof id === "string" && id.length > 0 ? [{ provider: options.provider, id }] : [];
