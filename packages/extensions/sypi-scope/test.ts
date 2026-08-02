@@ -19,7 +19,7 @@ describe("sypi-scope", () => {
     ).toEqual({ ...DEFAULT_SCOPE_CONFIG, maxFiles: 2, scopeGuard: false });
   });
 
-  it("blocks unread edits, gates a large patch once, and permits its deliberate retry", async () => {
+  it("blocks unread edits, records one exact large-patch override, and rejects a changed retry", async () => {
     const harness = createHarness();
     harness.scopedSettings.set("scope", { maxFiles: 2, night: false });
     writeFileSync(join(harness.cwd, "known.ts"), "before\n");
@@ -58,11 +58,26 @@ describe("sypi-scope", () => {
       "*** End Patch",
     ].join("\n");
     const call = { toolName: "apply_patch", toolCallId: "large", input: { patch } };
-    expect(await harness.emitToolCall(call)).toMatchObject({ block: true });
+    const first = await harness.emitToolCall(call);
+    expect(first).toMatchObject({ block: true });
+    const reason = first?.reason;
+    if (typeof reason !== "string") throw new Error("expected scope rejection reason");
+
     expect(await harness.emitToolCall(call)).toBeUndefined();
-    expect(harness.sentMessages).toContainEqual(
-      expect.objectContaining({ customType: "sypi.scope.gate" }),
-    );
+    expect(harness.sentMessages).toContainEqual({
+      customType: "sypi.scope.gate",
+      content: `scope gate: advisory override after one identical rejection — ${reason}`,
+      display: true,
+      details: undefined,
+      options: undefined,
+    });
+
+    const changed = {
+      ...call,
+      toolCallId: "large-changed",
+      input: { patch: `${patch}\n# changed` },
+    };
+    expect(await harness.emitToolCall(changed)).toMatchObject({ block: true });
   });
 
   it("derives goal path hints and keeps out-of-scope notices advisory", async () => {
