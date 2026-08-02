@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ afterEach(() => {
 
 describe("sypi-netpeek package", () => {
   it("ships only its public runtime and matches its immutable catalog record", () => {
+    expect(existsSync(join(ROOT, "extensions/sypi-netpeek"))).toBe(false);
     const cache = mkdtempSync(join(tmpdir(), "sypi-netpeek-npm-"));
     caches.push(cache);
     const packed: unknown = JSON.parse(
