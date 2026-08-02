@@ -847,7 +847,7 @@ export class AgentSession {
         content: originalContent,
         details: result.details,
         isError,
-        usage: result.usage,
+				...(result.usage === undefined ? {} : { usage: result.usage }),
       } as const;
       const hookResult = runner.hasHandlers("tool_result")
         ? await runner.emitToolResult(event)
@@ -898,8 +898,8 @@ export class AgentSession {
         content: finalResult.content,
         details: finalResult.details,
         isError,
-        usage: extensionResult.usage,
-		terminate,
+				...(extensionResult.usage === undefined ? {} : { usage: extensionResult.usage }),
+			terminate,
       };
     };
   }
