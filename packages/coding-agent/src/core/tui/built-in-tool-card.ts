@@ -125,7 +125,10 @@ function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTh
 	}
 	if (name === "grep") {
 		const count = grepCounts(view.text);
-		return theme.fg("success", `${counted(count.matches, "match")} · ${counted(count.files, "file")}`);
+		return theme.fg(
+			"success",
+			`${counted(count.matches, "match", "matches")} · ${counted(count.files, "file")}`,
+		);
 	}
 	if (name === "find") return theme.fg("success", counted(listedCount(name, view), "file"));
 	if (name === "ls") return theme.fg("success", counted(listedCount(name, view), "entry", "entries"));

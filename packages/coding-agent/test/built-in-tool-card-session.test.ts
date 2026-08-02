@@ -127,6 +127,32 @@ it("reports UTF-8 bytes consistently through write and its settled card", async 
 	}
 });
 
+it("preserves grep counts for empty, raw, and condensed results", async () => {
+	const harness = await createHarness({ extensionFactories: [] });
+	const cases = [
+		{ text: "No matches found", receipt: "0 matches · 0 files" },
+		{ text: "src/a.ts:1:one\nsrc/a.ts:2:two\nsrc/b.ts:3:three", receipt: "3 matches · 2 files" },
+		{ text: "34 matches across 3 files:\nsrc/a.ts — 20 matches\nsrc/b.ts — 13 matches\nlib/c.ts — 1 match", receipt: "34 matches · 3 files" },
+		{ text: "5 matches across 1 file:\nsrc/a.ts — 5 matches", receipt: "5 matches · 1 file" },
+	] as const;
+
+	try {
+		const definition = harness.session.getToolDefinition("grep");
+		if (definition === undefined) throw new Error("missing built-in grep");
+		for (const fixture of cases) {
+			const rendered = settledCard(
+				definition,
+				harness.tempDir,
+				{ pattern: "needle", path: "src" },
+				fixture.text,
+			);
+			expect(rendered).toContain(fixture.receipt);
+		}
+	} finally {
+		harness.cleanup();
+	}
+});
+
 it("keeps one actionable detail in zero-extension failure cards", async () => {
 	const harness = await createHarness({ extensionFactories: [] });
 	const cases = [
