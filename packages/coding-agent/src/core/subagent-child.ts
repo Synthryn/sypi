@@ -14,10 +14,18 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
+import { getAgentDir } from "../config.ts";
+import { readProfileDocument } from "./profile.ts";
 import { AUTHORITY_CEILING_ENV, childCeiling } from "./tool-authority.ts";
 import { extensionStateDir } from "./state-paths.ts";
 import { sessionStyleBlocks } from "./session-style.ts";
-import type { SubagentAgentDef, SubagentProfile, SubagentUsageAccount, SubagentUsageReporter } from "./subagent-facade.ts";
+import {
+  type SubagentAgentDef,
+  type SubagentProfile,
+  type SubagentUsageAccount,
+  type SubagentUsageReporter,
+  toSubagentProfile,
+} from "./subagent-facade.ts";
 import { resolveTools } from "./subagent-roster-policy.ts";
 import { type ChildControl, parseChildControl } from "./subagent-channel.ts";
 import { HANDOFF_INSTRUCTION } from "./subagent-handoff.ts";
@@ -91,6 +99,12 @@ export function catalogLine(name: string, def?: SubagentAgentDef): string {
   return description === "" ? name : `${name} — ${description}`;
 }
 
+function storedChildProfile(profile: string | undefined): SubagentProfile | undefined {
+  if (profile === undefined) return undefined;
+  const body = readProfileDocument(getAgentDir(), profile);
+  return body === undefined ? undefined : toSubagentProfile({ name: profile, body });
+}
+
 /**
  * The child's initial system-prompt block: the profile's style rules (a child
  * inherits the same switches as its parent) + the def's own prompt + an
@@ -104,9 +118,10 @@ export function buildChildPrompt(
   effectiveProfile?: SubagentProfile,
 ): string {
   const tools = allowedToolsFor(def, profile);
+  const resolvedProfile = effectiveProfile ?? storedChildProfile(profile);
   const style = sessionStyleBlocks({
-    terseOutput: effectiveProfile?.style?.terseOutput !== false,
-    minimalSolution: effectiveProfile?.style?.minimalSolution !== false,
+    terseOutput: resolvedProfile?.style?.terseOutput !== false,
+    minimalSolution: resolvedProfile?.style?.minimalSolution !== false,
   }).join("\n\n");
   const parts = [
     `${style}\n\n${def.prompt}`.trim(),
@@ -255,7 +270,7 @@ export function launchChild(
   defs?: ReadonlyMap<string, SubagentAgentDef>,
   effectiveProfile?: SubagentProfile,
 ): ChildHandle {
-  const command = process.env["SYPI_SUBAGENT_CMD"] ?? process.argv[1] ?? "sypi";
+  const command = process.env["SYPI_SUBAGENT_CMD"] ?? "sypi";
   const prompt = buildChildPrompt(def, profile, defs, effectiveProfile);
   // Replies flow down via this per-child reply dir (not stdin — stdin must
   // end for `--mode json` to build the initial prompt from it, so the

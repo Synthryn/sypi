@@ -4,20 +4,26 @@
  * seam between `core/subagents/child` and the enforcement in the agent loop —
  * the loop's own contract is covered beside it, in the package that owns it.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { writeProfileDocument } from "../src/core/profile.ts";
+import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../src/core/session-style.ts";
+import {
+  allowedToolsFor,
+  buildChildPrompt,
+  childArgs,
+  childEnv,
+  DEFAULT_CHILD_TOOLS,
+} from "../src/core/subagent-child.ts";
+import type { SubagentAgentDef as AgentDef } from "../src/core/subagent-facade.ts";
 import {
   AUTHORITY_CEILING_ENV,
   authorityCeiling,
   resetToolAuthority,
   setSessionPosture,
 } from "../src/core/tool-authority.ts";
-import {
-  type AgentDef,
-  allowedToolsFor,
-  childArgs,
-  childEnv,
-  DEFAULT_CHILD_TOOLS,
-} from "../../../core/subagents/index.ts";
 
 const SUBAGENT_ENV = "SYPI_SUBAGENT";
 
@@ -46,6 +52,22 @@ afterEach(() => {
 });
 
 describe("subagent authority ceiling", () => {
+  it("resolves named profile style switches through package state", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-subagent-profile-"));
+    const previous = process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["SYPI_CODING_AGENT_DIR"] = agentDir;
+    try {
+      writeProfileDocument(agentDir, "quiet", { style: { terseOutput: false } });
+      const prompt = buildChildPrompt(def({}), "quiet");
+      expect(prompt).not.toContain(TERSE_OUTPUT_RULE);
+      expect(prompt).toContain(MINIMAL_SOLUTION_RULE);
+    } finally {
+      if (previous === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = previous;
+      rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
   it("publishes the same allowlist the child's argv carries", () => {
     resetToolAuthority();
     const d = def({ tools: ["read", "grep", "bash"] });

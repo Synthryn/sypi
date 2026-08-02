@@ -8,7 +8,18 @@
 export * from "./agentdefs.ts";
 export * from "./auth.ts";
 export * from "./channel.ts";
-export * from "./child.ts";
+export {
+  DEFAULT_CHILD_TOOLS,
+  allowedToolsFor,
+  buildChildPrompt,
+  catalogLine,
+  childArgs,
+  childEnv,
+  childFailureReason,
+  launchChild,
+  type ChildHandle,
+  type ChildOutcome,
+} from "@synthryn/sypi-coding-agent";
 export {
   AgentManager,
   isActiveAgent,

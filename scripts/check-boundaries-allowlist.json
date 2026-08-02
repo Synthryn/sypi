@@ -37,7 +37,6 @@
     "core/subagents/agentdefs.ts",
     "core/subagents/auth.ts",
     "core/subagents/channel.ts",
-    "core/subagents/child.ts",
     "core/subagents/index.ts",
     "core/subagents/question.ts",
     "core/subagents/roster.ts",
