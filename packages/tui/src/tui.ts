@@ -1047,7 +1047,12 @@ export class TUI extends Container {
 	private routePointer(event: TuiPointerInputEvent): InputDispatchResult {
 		const owner = this.inputAuthority.owner;
 		if (owner === null) return "unhandled";
-		if (!acceptsPointer(this.getPointerPolicy(owner), event)) return "filtered";
+		if (!acceptsPointer(this.getPointerPolicy(owner), event)) {
+			// Shift-click is reserved for terminal selection. Its release still
+			// ends an earlier application drag, but must not reach the component.
+			if (event.action === "release" && event.button === 0) this.pointerDragCapture = undefined;
+			return "filtered";
+		}
 		const dragCapture = this.pointerDragCapture;
 		if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
 			const intent = this.toDragIntent(event, dragCapture.region);
