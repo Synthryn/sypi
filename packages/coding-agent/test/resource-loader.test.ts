@@ -195,7 +195,7 @@ Project skill`,
 			mkdirSync(extensionDir, { recursive: true });
 			writeFileSync(
 				join(extensionDir, "package.json"),
-				JSON.stringify({ sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] } }),
+				JSON.stringify({ sypi: { extensionApi: ">=0.2", extensions: ["index.ts"] } }),
 			);
 			writeFileSync(
 				join(extensionDir, "index.ts"),
@@ -230,15 +230,19 @@ Project skill`,
 			let extension = loader
 				.getExtensions()
 				.extensions.find((candidate) => candidate.resolvedPath === join(extensionDir, "index.ts"));
-			expect(extension?.flags.get("tracker-read-only")?.default).toBe(false);
-			expect(extension?.flags.get("tracker-isolated")?.default).toBe(true);
+			expect(extension).toBeDefined();
+			if (extension === undefined) throw new Error("registration settings fixture did not load");
+			expect(extension.flags.get("tracker-read-only")?.default).toBe(false);
+			expect(extension.flags.get("tracker-isolated")?.default).toBe(true);
 
 			settingsManager.setProjectTrusted(true);
 			await loader.reload();
 			extension = loader
 				.getExtensions()
 				.extensions.find((candidate) => candidate.resolvedPath === join(extensionDir, "index.ts"));
-			expect(extension?.flags.get("tracker-read-only")?.default).toBe(true);
+			expect(extension).toBeDefined();
+			if (extension === undefined) throw new Error("registration settings fixture did not reload");
+			expect(extension.flags.get("tracker-read-only")?.default).toBe(true);
 			expect(readFileSync(join(profilesDir, "personal.json"), "utf-8")).toContain('"readOnly":false');
 		});
 
