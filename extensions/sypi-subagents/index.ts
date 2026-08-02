@@ -100,7 +100,6 @@ import {
   createAgentPicker,
   createToolsToggle,
   type AgentAction,
-  PICKER_HINT,
   type ToolsEditor,
   type ToolsPickResult,
 } from "./ui.ts";
@@ -1081,7 +1080,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           }
           return createAgentPicker(rows, getSelectListTheme(), done, details, true);
         },
-        { height: "centered", title: "agents", legend: () => [`↑↓ move · ${PICKER_HINT}`] },
+        { height: "centered", title: "agents" },
       );
       if (action === undefined) return;
       if (action.kind === "use") {
