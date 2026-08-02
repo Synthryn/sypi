@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { Text } from "../src/components/text.ts";
+import type { RenderContext } from "../src/pointer-regions.ts";
 import { ViewportLayout } from "../src/components/viewport.ts";
 import { TUI, type Component } from "../src/tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
@@ -21,6 +22,30 @@ class DynamicLines implements Component {
 	render(): string[] {
 		return this.lines;
 	}
+	invalidate(): void {}
+}
+
+class TranscriptActions implements Component {
+	readonly pointerPolicy = "full" as const;
+	readonly activations: string[] = [];
+
+	render(width: number, context?: RenderContext): string[] {
+		for (let row = 0; row < 2; row += 1) {
+			const id = row === 0 ? "old" : "current";
+			context?.publish({
+				id,
+				column: 0,
+				row,
+				width: Math.max(1, width),
+				height: 1,
+				handlePointer: (intent) => {
+					if (intent.kind === "activate") this.activations.push(id);
+				},
+			});
+		}
+		return ["old action", "current action"];
+	}
+
 	invalidate(): void {}
 }
 
@@ -81,6 +106,26 @@ describe("ViewportLayout", () => {
 		terminal.resize(20, 7);
 		await terminal.waitForRender();
 		assert.deepStrictEqual(terminal.getViewport(), ["context", "three", "four", "five", "six", "compose", "footer"]);
+		tui.stop();
+	});
+
+	it("keeps clipped transcript pointer regions aligned after a resize", async () => {
+		const terminal = new VirtualTerminal(20, 4);
+		const transcript = new TranscriptActions();
+		const tui = new TUI(terminal);
+		tui.setApplicationViewport(true);
+		tui.addChild(new ViewportLayout(new Lines(["context"]), transcript, new Lines(["compose", "footer"])));
+		tui.setFocus(transcript);
+		tui.start();
+		await terminal.waitForRender();
+		terminal.sendInput("\x1b[<0;1;2M");
+		assert.deepStrictEqual(transcript.activations, ["current"]);
+
+		terminal.resize(20, 5);
+		await terminal.waitForRender();
+		terminal.sendInput("\x1b[<0;1;2M");
+		terminal.sendInput("\x1b[<0;1;3M");
+		assert.deepStrictEqual(transcript.activations, ["current", "old", "current"]);
 		tui.stop();
 	});
 
