@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import type { ExtensionContext, SafeHttpRequest } from "@synthryn/sypi-coding-agent/extension-api";
 import { readSwaggerConfig } from "./config.ts";
 import { fetchSpec } from "./discovery.ts";
 import { discoverSpecUrl } from "./discovery.ts";
@@ -45,9 +45,9 @@ describe("sypi-swagger package", () => {
   });
 
   it("uses the host safe HTTP capability for bounded authenticated fetches", async () => {
-    const calls: Array<Record<string, unknown>> = [];
+    const calls: SafeHttpRequest[] = [];
     const ctx: SafeHttpContext = {
-      safeHttpGet: async (request: Record<string, unknown>) => {
+      safeHttpGet: async (request) => {
         calls.push(request);
         return {
           url: "https://api.example/openapi.json",
@@ -93,9 +93,9 @@ describe("sypi-swagger package", () => {
   });
 
   it("forwards authorization from discovery base to convention probe", async () => {
-    const calls: Array<Record<string, unknown>> = [];
+    const calls: SafeHttpRequest[] = [];
     const ctx: SafeHttpContext = {
-      safeHttpGet: async (request: Record<string, unknown>) => {
+      safeHttpGet: async (request) => {
         calls.push(request);
         const spec = String(request.url).endsWith("/openapi.json");
         return {
@@ -112,10 +112,6 @@ describe("sypi-swagger package", () => {
       ),
     ).resolves.toBe("https://api.example/openapi.json");
     expect(calls).toHaveLength(2);
-    expect(
-      calls.every(
-        (call) => (call.headers as Record<string, string>).authorization === "Bearer token",
-      ),
-    ).toBe(true);
+    expect(calls.every((call) => call.headers?.authorization === "Bearer token")).toBe(true);
   });
 });
