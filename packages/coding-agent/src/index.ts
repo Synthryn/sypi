@@ -479,6 +479,7 @@ export {
 	type ProfileScopedStateOptions,
 	type ProfileStateMigrationResult,
 } from "./core/profile-state.ts";
+export { abortReachSetting, densitySetting, motionSetting } from "./core/profile-preferences.ts";
 export {
 	readExtConfig,
 	resetExtConfigWarnings,

@@ -3,7 +3,13 @@
  * behind this stable import surface.
  */
 import { existsSync, watch, type FSWatcher } from "node:fs";
-import { type Profile, type ToggleGate } from "@synthryn/sypi-coding-agent";
+import {
+  abortReachSetting,
+  densitySetting,
+  motionSetting,
+  type Profile,
+  type ToggleGate,
+} from "@synthryn/sypi-coding-agent";
 import { statePath, stateDir } from "./paths.ts";
 import {
   activeProfile,
@@ -110,20 +116,7 @@ export function minimalSolutionEnabled(profile: Profile | undefined): boolean {
   return profile?.style?.minimalSolution !== false;
 }
 
-/** The profile's raw animation level, for `motionLevel` to coerce (env still wins). */
-export function motionSetting(profile: Profile | undefined): string | undefined {
-  return profile?.ui?.motion;
-}
-
-/** The profile's raw transcript density, for `densityLevel` to coerce (env still wins). */
-export function densitySetting(profile: Profile | undefined): string | undefined {
-  return profile?.ui?.density;
-}
-
-/** How far esc's abort reaches; anything but an explicit "foreground" is session-wide. */
-export function abortReachSetting(profile: Profile | undefined): "session" | "foreground" {
-  return profile?.ui?.abortReach === "foreground" ? "foreground" : "session";
-}
+export { abortReachSetting, densitySetting, motionSetting };
 
 /** Switch the active profile (validates the profile file exists). */
 export function setActiveProfile(name: string): void {
