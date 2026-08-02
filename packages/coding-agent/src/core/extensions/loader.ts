@@ -513,7 +513,10 @@ function createExtension(extensionPath: string, resolvedPath: string): Extension
 	return {
 		path: extensionPath,
 		resolvedPath,
-		sourceInfo: createSyntheticSourceInfo(extensionPath, { source, baseDir }),
+		sourceInfo: createSyntheticSourceInfo(extensionPath, {
+			source,
+			...(baseDir === undefined ? {} : { baseDir }),
+		}),
 		handlers: new Map(),
 		tools: new Map(),
 		messageRenderers: new Map(),
