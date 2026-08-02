@@ -333,6 +333,19 @@
       "why": "Where the prefix and conversation budgets stand is standing state with its own board, and no tool exposes it to the model."
     },
     {
+      "name": "ast-edit",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/sypi-ast-edit",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Installing the optional ast-grep binary requires a person's consent; model ast_edit operations can only use an already available tool."
+    },
+    {
       "name": "review",
       "kind": "command",
       "optional": true,
