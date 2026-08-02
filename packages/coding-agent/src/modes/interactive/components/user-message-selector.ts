@@ -48,6 +48,7 @@ class UserMessageList implements Component {
 		// Render visible messages (2 lines per message + blank line)
 		for (let i = startIndex; i < endIndex; i++) {
 			const message = this.messages[i];
+			if (message === undefined) continue;
 			const isSelected = i === this.selectedIndex;
 
 			// Normalize message to single line
