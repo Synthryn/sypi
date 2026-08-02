@@ -153,11 +153,11 @@ async function singleDialog(question: AskQuestion, ui: DialogUi, signal: AbortSi
 	const rows = question.options.map((option) => `${option.label} — ${option.description}`);
 	for (let round = 0; round < maxRounds; round += 1) {
 		if (isCancelled(signal)) return undefined;
-		const picked = await ui.select(`${question.header} — ${question.question}`, [...rows, otherRow]);
+		const picked = await ui.select(`${question.header} — ${question.question}`, [...rows, otherRow], { signal });
 		if (isCancelled(signal)) return undefined;
 		if (picked === undefined) return undefined;
 		if (picked === otherRow) {
-			const text = await ui.input(`Other — ${question.question}`);
+			const text = await ui.input(`Other — ${question.question}`, undefined, { signal });
 			if (isCancelled(signal)) return undefined;
 			if (text === undefined) return undefined;
 			const trimmed = text.trim();
@@ -177,7 +177,7 @@ async function multiDialog(question: AskQuestion, ui: DialogUi, signal: AbortSig
 		if (isCancelled(signal)) return undefined;
 		const rows = question.options.map((option, index) => `${selected.has(index) ? "[x]" : "[ ]"} ${option.label} — ${option.description}`);
 		const otherChoice = other === undefined ? `[ ] ${otherRow}` : `[x] Other: ${other}`;
-		const picked = await ui.select(`${question.header} — ${question.question} (choose several)`, [...rows, otherChoice, doneRow]);
+		const picked = await ui.select(`${question.header} — ${question.question} (choose several)`, [...rows, otherChoice, doneRow], { signal });
 		if (isCancelled(signal)) return undefined;
 		if (picked === undefined) return undefined;
 		if (picked === doneRow) {
@@ -185,7 +185,7 @@ async function multiDialog(question: AskQuestion, ui: DialogUi, signal: AbortSig
 			continue;
 		}
 		if (picked === otherChoice) {
-			const text = await ui.input(`Other — ${question.question}`);
+			const text = await ui.input(`Other — ${question.question}`, undefined, { signal });
 			if (isCancelled(signal)) return undefined;
 			if (text === undefined) return undefined;
 			other = text.trim() || undefined;

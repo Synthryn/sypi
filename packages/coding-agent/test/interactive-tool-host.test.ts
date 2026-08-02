@@ -130,6 +130,46 @@ describe("InteractiveToolRegistration", () => {
 
 		expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: "ask_user request cancelled" }] });
 	});
+
+	it("passes execution cancellation to a live dialog", async () => {
+		const controller = new AbortController();
+		const definition = createAskUserToolDefinition({
+			runOverlay: async () => ({ cancelled: true }),
+		});
+		let receivedSignal: AbortSignal | undefined;
+
+		const pending = definition.execute(
+			"call",
+			{
+				questions: [{
+					question: "Proceed?",
+					header: "Proceed",
+					options: [
+						{ label: "yes", description: "continue" },
+						{ label: "no", description: "stop" },
+					],
+				}],
+			},
+			controller.signal,
+			() => {},
+			{
+				hasUI: true,
+				mode: "rpc",
+				ui: {
+					select: async (_title, _options, options) => {
+						receivedSignal = options?.signal;
+						return await new Promise<string | undefined>((resolve) => {
+							options?.signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+						});
+					},
+				},
+			} as never,
+		);
+		controller.abort();
+
+		expect(await pending).toMatchObject({ isError: true, content: [{ type: "text", text: "ask_user request cancelled" }] });
+		expect(receivedSignal).toBe(controller.signal);
+	});
 });
 
 describe("createSubagentToolDefinition", () => {
