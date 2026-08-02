@@ -357,7 +357,11 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     try {
       copyFileSync(binary, installed);
       if (process.platform !== "win32") chmodSync(installed, 0o755);
-      const metadataEnv = { ...process.env, HOME: installDir, USERPROFILE: installDir };
+      const metadataEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        HOME: installDir,
+        USERPROFILE: installDir,
+      };
       delete metadataEnv["SYPI_CODING_AGENT_DIR"];
       delete metadataEnv["PI_CODING_AGENT_DIR"];
 
