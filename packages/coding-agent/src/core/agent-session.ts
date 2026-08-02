@@ -1638,12 +1638,12 @@ export class AgentSession {
 
     if (msg.stopReason === "error" && this._retryAttempt > 0) {
 		this.sessionManager.appendRetry(msg.provider, msg.model, this._retryAttempt, "failed");
-      this._emit({
-        type: "auto_retry_end",
-        success: false,
-        attempt: this._retryAttempt,
-        finalError: msg.errorMessage,
-      });
+		this._emit({
+			type: "auto_retry_end",
+			success: false,
+			attempt: this._retryAttempt,
+			...(msg.errorMessage === undefined ? {} : { finalError: msg.errorMessage }),
+		});
       this._retryAttempt = 0;
     }
 
