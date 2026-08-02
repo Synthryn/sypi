@@ -35,7 +35,7 @@ import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts"
 import { ListSurface } from "../../../../core/tui/shell/surface.ts";
 import { span } from "../../../../core/tui/span.ts";
 import { dottedLeaders, table } from "../../../../core/tui/table.ts";
-import { Tabs } from "../../../../core/tui/tabs.ts";
+import { Tabs } from "../../../coding-agent/src/core/tui/tabs.ts";
 import { visibleWidth } from "../../../../core/width.ts";
 
 /** The declared floor. Everything here has to survive it. */
@@ -92,7 +92,7 @@ function tabs(): Tabs {
       { label: "model", valid: true, body: (w) => [LONG.slice(0, Math.max(1, w))] },
       { label: "identity", valid: false, body: () => [LONG] },
     ],
-    { fg },
+    { theme: { fg, bold: (text) => text } },
   );
 }
 
