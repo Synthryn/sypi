@@ -52,7 +52,7 @@
     },
     "theme": {
       "type": "string",
-      "description": "TUI theme applied at session start (sypi-statusline; default \"maple\")"
+      "description": "TUI theme applied at session start (HUD; default \"maple\")"
     },
     "skills": {
       "type": "object",
@@ -249,7 +249,7 @@
           "description": "warn/critical fractions per meter"
         }
       },
-      "description": "statusline display toggles (sypi-statusline); all off by default"
+      "description": "statusline display toggles (HUD); all off by default"
     },
     "usageLedger": {
       "type": "object",

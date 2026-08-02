@@ -83,7 +83,7 @@ export const PROFILE_FIELDS = {
       { description: "where model ids are resolved from" },
     ),
   ),
-  theme: optStr('TUI theme applied at session start (sypi-statusline; default "maple")'),
+  theme: optStr('TUI theme applied at session start (HUD; default "maple")'),
   skills: Type.Optional(gateSchema("which skills are discoverable")),
   subagentPreset: optStr("subagent preset name; overrides the stored preset when set"),
   effort: optStr("default thinking level; a live /effort choice wins over it"),
@@ -172,7 +172,7 @@ export const PROFILE_FIELDS = {
           ),
         ),
       },
-      { description: "statusline display toggles (sypi-statusline); all off by default" },
+      { description: "statusline display toggles (HUD); all off by default" },
     ),
   ),
   usageLedger: Type.Optional(

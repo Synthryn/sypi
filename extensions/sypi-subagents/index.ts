@@ -233,9 +233,9 @@ async function heuristicSummary(record: SubagentAgentRecord): Promise<string> {
 // ── /agents picker + active-agent "become" ───────────────────────────
 
 /**
- * Session-entry contract for the active agent — READ by sypi-statusline
+ * Session-entry contract for the active agent — read by the package HUD
  * (`latestCustomData(entries, "sypi.subagents.active").name`). Keep the type
- * string + `name` field byte-identical on both sides (grep both extensions).
+ * string + `name` field byte-identical on both sides.
  */
 export const ACTIVE_ENTRY = "sypi.subagents.active";
 /** Default/neutral persona: a plain main session (no prompt injection). */

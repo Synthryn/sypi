@@ -502,7 +502,7 @@
     {
       "name": "usage",
       "kind": "command",
-      "surface": "extensions/sypi-statusline",
+      "surface": "packages/coding-agent",
       "bar": {
         "b1": true,
         "b2": true,

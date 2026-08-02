@@ -1,7 +1,7 @@
 /**
  * sypi-core/tui/board — the first-class Convention-A board. Mounts a
  * component and owns the chrome plus the open/close event registry a
- * consumer (sypi-statusline) reads without importing any board.
+ * consumer (the HUD) reads without importing any board.
  */
 import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
 import type {

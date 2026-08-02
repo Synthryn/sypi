@@ -30,7 +30,6 @@
       "sypi-sandbox/index.ts",
       "sypi-scheduler/index.ts",
       "sypi-sessions/index.ts",
-      "sypi-statusline/index.ts",
       "sypi-subagents/index.ts",
       "sypi-survey/index.ts",
       "sypi-theme/index.ts",
