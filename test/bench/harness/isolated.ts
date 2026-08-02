@@ -22,19 +22,34 @@ export const BENCHMARK_TARGETS = ["jardopi", "pi", "sypi"] as const;
 
 export type BenchmarkTarget = (typeof BENCHMARK_TARGETS)[number];
 
+export interface BenchmarkCorpus {
+  readonly id: string;
+  readonly path: string;
+  readonly tasks: readonly string[];
+}
+
 export interface OwnerRunInputs {
   readonly runId: string;
-  readonly corpus: string;
+  readonly corpora: readonly BenchmarkCorpus[];
   readonly metric: string;
-  readonly model: string;
+  readonly models: readonly string[];
   readonly repeats: number;
   readonly maxCostUsd: number;
   readonly resultsDir: string;
   readonly commands: Readonly<Record<BenchmarkTarget, readonly [string, ...string[]]>>;
 }
 
-export interface BenchmarkResult {
+export interface BenchmarkSelection {
   readonly target: BenchmarkTarget;
+  readonly model: string;
+  readonly corpus: string;
+  readonly corpusPath: string;
+  readonly task: string;
+  readonly sample: number;
+}
+
+export interface BenchmarkResult {
+  readonly selection: BenchmarkSelection;
   readonly exitCode: number;
   readonly elapsedMs: number;
   readonly stdout: string;
@@ -43,7 +58,40 @@ export interface BenchmarkResult {
 }
 
 export interface CommandRunner {
-  (target: BenchmarkTarget, command: readonly [string, ...string[]]): BenchmarkResult;
+  (
+    selection: BenchmarkSelection,
+    command: readonly [string, ...string[]],
+  ): Omit<BenchmarkResult, "selection">;
+}
+
+export interface ConfidenceInterval {
+  readonly confidence: 0.95;
+  readonly low: number;
+  readonly high: number;
+}
+
+export interface BenchmarkSummary {
+  readonly target: BenchmarkTarget;
+  readonly model: string;
+  readonly corpus: string;
+  readonly task: string;
+  readonly samples: number;
+  readonly succeeded: number;
+  readonly successRate: number;
+  readonly successInterval: ConfidenceInterval;
+  readonly meanElapsedMs: number;
+  readonly elapsedInterval: ConfidenceInterval;
+}
+
+export interface BenchmarkReport {
+  readonly design: {
+    readonly corpora: number;
+    readonly tasks: number;
+    readonly models: number;
+    readonly repeats: number;
+    readonly observations: number;
+  };
+  readonly summaries: readonly BenchmarkSummary[];
 }
 
 export interface CaseCaps {
@@ -121,9 +169,9 @@ interface ArchivedBenchmarkTrace {
 
 const REQUIRED_INPUTS = [
   "SYPI_BENCH_RUN_ID",
-  "SYPI_BENCH_CORPUS",
+  "SYPI_BENCH_CORPORA",
   "SYPI_BENCH_METRIC",
-  "SYPI_BENCH_MODEL",
+  "SYPI_BENCH_MODELS",
   "SYPI_BENCH_REPEATS",
   "SYPI_BENCH_MAX_COST_USD",
   "SYPI_BENCH_RESULTS_DIR",
@@ -136,6 +184,59 @@ function positiveNumber(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : undefined;
+}
+
+function nonEmptyStrings(value: unknown): string[] | undefined {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((entry) => typeof entry === "string" && entry.length > 0)
+  ) {
+    return undefined;
+  }
+  const strings = value as string[];
+  return new Set(strings).size === strings.length ? strings.toSorted() : undefined;
+}
+
+function stringList(value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return nonEmptyStrings(JSON.parse(value));
+  } catch {
+    return undefined;
+  }
+}
+
+function corpusList(value: string | undefined): BenchmarkCorpus[] | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return undefined;
+    const corpora: BenchmarkCorpus[] = [];
+    for (const entry of parsed) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return undefined;
+      const record = entry as Record<string, unknown>;
+      const id = record["id"];
+      const path = record["path"];
+      const tasks = nonEmptyStrings(record["tasks"]);
+      if (
+        typeof id !== "string" ||
+        id.length === 0 ||
+        typeof path !== "string" ||
+        path.length === 0 ||
+        tasks === undefined
+      ) {
+        return undefined;
+      }
+      corpora.push({ id, path, tasks });
+    }
+    const ids = corpora.map((corpus) => corpus.id);
+    const paths = corpora.map((corpus) => corpus.path);
+    if (new Set(ids).size !== ids.length || new Set(paths).size !== paths.length) return undefined;
+    return corpora.toSorted((left, right) => left.id.localeCompare(right.id));
+  } catch {
+    return undefined;
+  }
 }
 
 function command(value: string | undefined): readonly [string, ...string[]] | undefined {
@@ -206,29 +307,35 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
   const jardopi = command(environment["SYPI_BENCH_JARDOPI_COMMAND"]);
   const pi = command(environment["SYPI_BENCH_PI_COMMAND"]);
   const sypi = command(environment["SYPI_BENCH_SYPI_COMMAND"]);
-  const corpus = environment["SYPI_BENCH_CORPUS"];
+  const corpora = corpusList(environment["SYPI_BENCH_CORPORA"]);
   const metric = environment["SYPI_BENCH_METRIC"];
-  const model = environment["SYPI_BENCH_MODEL"];
+  const models = stringList(environment["SYPI_BENCH_MODELS"]);
   const resultsDir = environment["SYPI_BENCH_RESULTS_DIR"];
+  const taskCount = corpora?.reduce((total, corpus) => total + corpus.tasks.length, 0);
   if (
     id === undefined ||
     repeats === undefined ||
+    repeats < 4 ||
     maxCostUsd === undefined ||
     jardopi === undefined ||
     pi === undefined ||
     sypi === undefined ||
-    corpus === undefined ||
+    corpora === undefined ||
+    corpora.length < 2 ||
+    taskCount === undefined ||
+    taskCount < 4 ||
     metric === undefined ||
-    model === undefined ||
+    models === undefined ||
+    models.length < 2 ||
     resultsDir === undefined
   ) {
     return undefined;
   }
   return {
     runId: id,
-    corpus,
+    corpora,
     metric,
-    model,
+    models,
     repeats,
     maxCostUsd,
     resultsDir,
@@ -236,13 +343,160 @@ export function readOwnerRunInputs(environment: NodeJS.ProcessEnv): OwnerRunInpu
   };
 }
 
-/** Execute target commands in deterministic roster order; only caller opts into this. */
-export function runBenchmark(inputs: OwnerRunInputs, runner: CommandRunner): BenchmarkResult[] {
-  const results: BenchmarkResult[] = [];
-  for (let repeat = 0; repeat < inputs.repeats; repeat += 1) {
-    for (const target of BENCHMARK_TARGETS) results.push(runner(target, inputs.commands[target]));
+/** Expand an owner-approved design into a stable, complete measurement matrix. */
+export function benchmarkSelections(inputs: OwnerRunInputs): BenchmarkSelection[] {
+  const selections: BenchmarkSelection[] = [];
+  for (const model of inputs.models.toSorted()) {
+    for (const corpus of inputs.corpora.toSorted((left, right) =>
+      left.id.localeCompare(right.id),
+    )) {
+      for (const task of corpus.tasks.toSorted()) {
+        for (const target of BENCHMARK_TARGETS) {
+          for (let sample = 1; sample <= inputs.repeats; sample += 1) {
+            selections.push({
+              target,
+              model,
+              corpus: corpus.id,
+              corpusPath: corpus.path,
+              task,
+              sample,
+            });
+          }
+        }
+      }
+    }
   }
-  return results;
+  return selections;
+}
+
+/** Execute target commands in deterministic matrix order; only caller opts into this. */
+export function runBenchmark(inputs: OwnerRunInputs, runner: CommandRunner): BenchmarkResult[] {
+  return benchmarkSelections(inputs).map((selection) => ({
+    selection,
+    ...runner(selection, inputs.commands[selection.target]),
+  }));
+}
+
+function rounded(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+function wilsonInterval(succeeded: number, samples: number): ConfidenceInterval {
+  const z = 1.959963984540054;
+  const rate = succeeded / samples;
+  const denominator = 1 + (z * z) / samples;
+  const centre = rate + (z * z) / (2 * samples);
+  const margin = z * Math.sqrt((rate * (1 - rate) + (z * z) / (4 * samples)) / samples);
+  return {
+    confidence: 0.95,
+    low: rounded((centre - margin) / denominator),
+    high: rounded((centre + margin) / denominator),
+  };
+}
+
+const T95 = [0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262] as const;
+
+function meanInterval(values: readonly number[]): { mean: number; interval: ConfidenceInterval } {
+  const mean = values.reduce((total, value) => total + value, 0) / values.length;
+  const variance =
+    values.reduce((total, value) => total + (value - mean) ** 2, 0) / (values.length - 1);
+  const critical = T95[values.length - 1] ?? 1.96;
+  const margin = critical * Math.sqrt(variance / values.length);
+  return {
+    mean: rounded(mean),
+    interval: {
+      confidence: 0.95,
+      low: rounded(Math.max(0, mean - margin)),
+      high: rounded(mean + margin),
+    },
+  };
+}
+
+function selectionKey(selection: BenchmarkSelection, includeSample: boolean): string {
+  const fields = [selection.target, selection.model, selection.corpus, selection.task];
+  if (includeSample) fields.push(String(selection.sample));
+  return fields.join("\0");
+}
+
+/** Build complete per-cell statistics, refusing missing or duplicate observations. */
+export function createBenchmarkReport(
+  inputs: OwnerRunInputs,
+  results: readonly BenchmarkResult[],
+): BenchmarkReport {
+  const selections = benchmarkSelections(inputs);
+  const expected = new Set(selections.map((selection) => selectionKey(selection, true)));
+  const observed = new Map<string, BenchmarkResult>();
+  for (const result of results) {
+    const key = selectionKey(result.selection, true);
+    if (!expected.has(key) || observed.has(key)) {
+      throw new Error("benchmark results do not match the approved matrix");
+    }
+    observed.set(key, result);
+  }
+  if (observed.size !== expected.size) {
+    throw new Error("benchmark results do not contain every approved matrix sample");
+  }
+
+  const groups = new Map<string, BenchmarkResult[]>();
+  for (const selection of selections) {
+    const result = observed.get(selectionKey(selection, true));
+    if (result === undefined) {
+      throw new Error("benchmark results do not contain every approved matrix sample");
+    }
+    const key = selectionKey(selection, false);
+    const group = groups.get(key) ?? [];
+    group.push(result);
+    groups.set(key, group);
+  }
+  const summaries = [...groups.values()].map((group) => {
+    const first = group[0];
+    if (first === undefined) throw new Error("benchmark summary group is empty");
+    const succeeded = group.filter((result) => result.exitCode === 0).length;
+    const elapsed = meanInterval(group.map((result) => result.elapsedMs));
+    return {
+      target: first.selection.target,
+      model: first.selection.model,
+      corpus: first.selection.corpus,
+      task: first.selection.task,
+      samples: group.length,
+      succeeded,
+      successRate: rounded(succeeded / group.length),
+      successInterval: wilsonInterval(succeeded, group.length),
+      meanElapsedMs: elapsed.mean,
+      elapsedInterval: elapsed.interval,
+    };
+  });
+  return {
+    design: {
+      corpora: inputs.corpora.length,
+      tasks: inputs.corpora.reduce((total, corpus) => total + corpus.tasks.length, 0),
+      models: inputs.models.length,
+      repeats: inputs.repeats,
+      observations: results.length,
+    },
+    summaries,
+  };
+}
+
+function percent(value: number): string {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+/** Render sample sizes and confidence bounds without reducing cells to bare medians. */
+export function renderBenchmarkReport(report: BenchmarkReport): string {
+  const lines = [
+    "| target | model | corpus | task | n | success (95% CI) | elapsed ms (95% CI) |",
+    "| --- | --- | --- | --- | ---: | --- | --- |",
+  ];
+  for (const summary of report.summaries) {
+    lines.push(
+      `| ${summary.target} | ${summary.model} | ${summary.corpus} | ${summary.task} | ${summary.samples} | ` +
+        `${summary.succeeded}/${summary.samples} ${percent(summary.successRate)} ` +
+        `[${percent(summary.successInterval.low)}, ${percent(summary.successInterval.high)}] | ` +
+        `${summary.meanElapsedMs} [${summary.elapsedInterval.low}, ${summary.elapsedInterval.high}] |`,
+    );
+  }
+  return lines.join("\n");
 }
 
 /** Archive raw target output only after every result supplies all token classes. */
@@ -251,9 +505,7 @@ export function archiveBenchmarkTrace(
   results: readonly BenchmarkResult[],
   recordedAt: string,
 ): string {
-  if (results.length !== inputs.repeats * BENCHMARK_TARGETS.length) {
-    throw new Error("benchmark trace does not contain every target result");
-  }
+  const report = createBenchmarkReport(inputs, results);
   const tokens: BenchmarkTokenClasses = { prefix: 0, history: 0, retries: 0, cacheRead: 0 };
   for (const result of results) {
     if (result.trace === undefined) throw new Error("benchmark result is missing token classes");
@@ -266,9 +518,9 @@ export function archiveBenchmarkTrace(
   return archiveBenchmarkRun({
     runId: inputs.runId,
     recordedAt: trace.recordedAt,
-    subject: `${inputs.metric} ${inputs.model}`,
+    subject: `${inputs.metric} ${inputs.models.join(", ")}`,
     tokens: trace.tokens,
-    raw: { inputs, results },
+    raw: { inputs, results, report },
   });
 }
 
@@ -280,21 +532,31 @@ export function writeBenchmarkResults(
   const path = join(inputs.resultsDir, `run-${inputs.runId}.json`);
   if (existsSync(path)) throw new Error(`benchmark result already exists "${inputs.runId}"`);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${JSON.stringify({ inputs, results }, null, 2)}\n`, { mode: 0o600 });
+  const report = createBenchmarkReport(inputs, results);
+  writeFileSync(path, `${JSON.stringify({ inputs, results, report }, null, 2)}\n`, { mode: 0o600 });
   return path;
 }
 
 function localRunner(
-  target: BenchmarkTarget,
+  selection: BenchmarkSelection,
   commandToRun: readonly [string, ...string[]],
-): BenchmarkResult {
+): Omit<BenchmarkResult, "selection"> {
   const [file, ...args] = commandToRun;
   const startedAt = performance.now();
-  const output = spawnSync(file, args, { encoding: "utf8", shell: false });
+  const output = spawnSync(file, args, {
+    encoding: "utf8",
+    shell: false,
+    env: {
+      ...process.env,
+      SYPI_BENCH_CORPUS: selection.corpusPath,
+      SYPI_BENCH_TASK: selection.task,
+      SYPI_BENCH_MODEL: selection.model,
+      SYPI_BENCH_SAMPLE: String(selection.sample),
+    },
+  });
   const stdout = output.stdout ?? "";
   const trace = parseBenchmarkTokenTrace(stdout);
   return {
-    target,
     exitCode: output.status ?? 1,
     elapsedMs: Math.round(performance.now() - startedAt),
     stdout,
@@ -324,6 +586,7 @@ function main(arguments_: readonly string[], environment: NodeJS.ProcessEnv): nu
   const path = writeBenchmarkResults(inputs, results);
   if (results.some((result) => result.exitCode !== 0)) return 1;
   const archivePath = archiveBenchmarkTrace(inputs, results, new Date().toISOString());
+  process.stdout.write(`${renderBenchmarkReport(createBenchmarkReport(inputs, results))}\n`);
   process.stdout.write(`benchmark results stored ${path}; trace archived ${archivePath}\n`);
   return 0;
 }

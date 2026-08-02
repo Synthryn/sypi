@@ -7,12 +7,15 @@ import {
   BENCHMARK_TARGETS,
   assertCorpusUnchanged,
   archiveBenchmarkTrace,
+  benchmarkSelections,
   caseOutcome,
+  createBenchmarkReport,
   fingerprintCorpus,
   isolateCorpus,
   missingOwnerRunInputs,
   parseBenchmarkTokenTrace,
   readOwnerRunInputs,
+  renderBenchmarkReport,
   runBenchmark,
   writeBenchmarkResults,
   type BenchmarkResult,
@@ -32,10 +35,13 @@ function inputs(): OwnerRunInputs {
   roots.push(resultsDir);
   return {
     runId: "fixture-001",
-    corpus: "fixtures/edit.json",
+    corpora: [
+      { id: "js-service", path: "fixtures/js-service", tasks: ["create", "replace"] },
+      { id: "py-pipeline", path: "fixtures/py-pipeline", tasks: ["patch", "remove"] },
+    ],
     metric: "tokens",
-    model: "provider/model",
-    repeats: 2,
+    models: ["provider/cheap", "provider/frontier"],
+    repeats: 4,
     maxCostUsd: 1,
     resultsDir,
     commands: {
@@ -50,9 +56,9 @@ function environment(): NodeJS.ProcessEnv {
   const fixture = inputs();
   return {
     SYPI_BENCH_RUN_ID: fixture.runId,
-    SYPI_BENCH_CORPUS: fixture.corpus,
+    SYPI_BENCH_CORPORA: JSON.stringify(fixture.corpora),
     SYPI_BENCH_METRIC: fixture.metric,
-    SYPI_BENCH_MODEL: fixture.model,
+    SYPI_BENCH_MODELS: JSON.stringify(fixture.models),
     SYPI_BENCH_REPEATS: String(fixture.repeats),
     SYPI_BENCH_MAX_COST_USD: String(fixture.maxCostUsd),
     SYPI_BENCH_RESULTS_DIR: fixture.resultsDir,
@@ -60,6 +66,21 @@ function environment(): NodeJS.ProcessEnv {
     SYPI_BENCH_PI_COMMAND: JSON.stringify(fixture.commands.pi),
     SYPI_BENCH_SYPI_COMMAND: JSON.stringify(fixture.commands.sypi),
   };
+}
+
+function resultsFor(
+  fixture: OwnerRunInputs,
+  outcome: (sample: number) => { readonly exitCode: number; readonly elapsedMs: number } = () => ({
+    exitCode: 0,
+    elapsedMs: 12,
+  }),
+): BenchmarkResult[] {
+  return benchmarkSelections(fixture).map((selection) => ({
+    selection,
+    ...outcome(selection.sample),
+    stdout: `raw ${selection.target}`,
+    stderr: "",
+  }));
 }
 
 describe("isolated benchmark harness", () => {
@@ -107,9 +128,9 @@ describe("isolated benchmark harness", () => {
   it("blocks before execution until owner provides every live-run input", () => {
     expect(missingOwnerRunInputs({})).toEqual([
       "SYPI_BENCH_RUN_ID",
-      "SYPI_BENCH_CORPUS",
+      "SYPI_BENCH_CORPORA",
       "SYPI_BENCH_METRIC",
-      "SYPI_BENCH_MODEL",
+      "SYPI_BENCH_MODELS",
       "SYPI_BENCH_REPEATS",
       "SYPI_BENCH_MAX_COST_USD",
       "SYPI_BENCH_RESULTS_DIR",
@@ -118,6 +139,21 @@ describe("isolated benchmark harness", () => {
       "SYPI_BENCH_SYPI_COMMAND",
     ]);
     expect(readOwnerRunInputs({ SYPI_BENCH_REPEATS: "0" })).toBeUndefined();
+  });
+
+  it("requires a multi-corpus, multi-model design with more than three samples", () => {
+    const valid = environment();
+    expect(readOwnerRunInputs(valid)).toBeDefined();
+    expect(readOwnerRunInputs({ ...valid, SYPI_BENCH_REPEATS: "3" })).toBeUndefined();
+    expect(
+      readOwnerRunInputs({ ...valid, SYPI_BENCH_MODELS: '["provider/only"]' }),
+    ).toBeUndefined();
+    expect(
+      readOwnerRunInputs({
+        ...valid,
+        SYPI_BENCH_CORPORA: '[{"id":"one","path":"fixtures/one","tasks":["a","b","c","d"]}]',
+      }),
+    ).toBeUndefined();
   });
 
   it("accepts only complete non-negative token traces", () => {
@@ -137,46 +173,102 @@ describe("isolated benchmark harness", () => {
   it("runs injected commands in target order and writes raw durable evidence", () => {
     const fixture = inputs();
     const calls: string[] = [];
-    const result: BenchmarkResult = {
-      target: "sypi",
-      exitCode: 0,
-      elapsedMs: 12,
-      stdout: "raw provider response",
-      stderr: "",
-    };
-    const results = runBenchmark(fixture, (target, command) => {
+    const results = runBenchmark(fixture, (selection, command) => {
       calls.push(command[0]);
-      return { ...result, target };
+      return {
+        exitCode: 0,
+        elapsedMs: selection.sample + 10,
+        stdout: "raw provider response",
+        stderr: "",
+      };
     });
 
-    expect(calls).toEqual(["jardopi", "pi", "sypi", "jardopi", "pi", "sypi"]);
+    expect(calls).toHaveLength(96);
+    expect(calls.slice(0, 12)).toEqual([
+      "jardopi",
+      "jardopi",
+      "jardopi",
+      "jardopi",
+      "pi",
+      "pi",
+      "pi",
+      "pi",
+      "sypi",
+      "sypi",
+      "sypi",
+      "sypi",
+    ]);
     const path = writeBenchmarkResults(fixture, results);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ inputs: fixture, results });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      inputs: fixture,
+      results,
+      report: createBenchmarkReport(fixture, results),
+    });
+  });
+
+  it("reports deterministic per-cell confidence bounds and sample sizes", () => {
+    const fixture = inputs();
+    const results = resultsFor(fixture, (sample) => ({
+      exitCode: sample === 4 ? 1 : 0,
+      elapsedMs: 8 + sample * 2,
+    }));
+
+    const report = createBenchmarkReport(fixture, results);
+
+    expect(report.design).toEqual({
+      corpora: 2,
+      tasks: 4,
+      models: 2,
+      repeats: 4,
+      observations: 96,
+    });
+    expect(report.summaries).toHaveLength(24);
+    expect(report.summaries[0]).toMatchObject({
+      target: "jardopi",
+      model: "provider/cheap",
+      corpus: "js-service",
+      task: "create",
+      samples: 4,
+      succeeded: 3,
+      successRate: 0.75,
+      meanElapsedMs: 13,
+    });
+    expect(report.summaries[0]?.successInterval.low).toBeLessThan(0.75);
+    expect(report.summaries[0]?.successInterval.high).toBeGreaterThan(0.75);
+    expect(renderBenchmarkReport(report)).toContain("3/4 75.0%");
+    expect(renderBenchmarkReport(report)).toContain("success (95% CI)");
+  });
+
+  it("refuses missing or duplicate matrix observations", () => {
+    const fixture = inputs();
+    const results = resultsFor(fixture);
+    expect(() => createBenchmarkReport(fixture, results.slice(1))).toThrow(
+      "benchmark results do not contain every approved matrix sample",
+    );
+    expect(() =>
+      createBenchmarkReport(fixture, [...results, results[0] as BenchmarkResult]),
+    ).toThrow("benchmark results do not match the approved matrix");
   });
 
   it("archives every raw target trace with separated token classes", () => {
-    const fixture = { ...inputs(), repeats: 1 };
+    const fixture = inputs();
     const state = mkdtempSync(join(tmpdir(), "sypi-isolated-trace-"));
     roots.push(state);
     const previousState = process.env["SYPI_CODING_AGENT_DIR"];
     process.env["SYPI_CODING_AGENT_DIR"] = state;
     try {
-      const results: readonly BenchmarkResult[] = BENCHMARK_TARGETS.map((target, index) => ({
-        target,
-        exitCode: 0,
-        elapsedMs: index + 1,
-        stdout: `raw ${target}`,
-        stderr: "",
-        trace: { prefix: index + 1, history: 2, retries: 3, cacheRead: 4 },
+      const results = resultsFor(fixture).map((result) => ({
+        ...result,
+        trace: { prefix: 1, history: 2, retries: 3, cacheRead: 4 },
       }));
 
       const path = archiveBenchmarkTrace(fixture, results, "2026-08-02T12:00:00.000Z");
 
       expect(path).toBe(join(state, "benchmarks", "run-fixture-001.json"));
       expect(readBenchmarkRun(fixture.runId)).toMatchObject({
-        subject: "tokens provider/model",
-        tokens: { prefix: 6, history: 6, retries: 9, cacheRead: 12 },
-        raw: { inputs: fixture, results },
+        subject: "tokens provider/cheap, provider/frontier",
+        tokens: { prefix: 96, history: 192, retries: 288, cacheRead: 384 },
+        raw: { inputs: fixture, results, report: createBenchmarkReport(fixture, results) },
       });
     } finally {
       if (previousState === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
@@ -185,14 +277,8 @@ describe("isolated benchmark harness", () => {
   });
 
   it("refuses an incomplete token trace before archiving", () => {
-    const fixture = { ...inputs(), repeats: 1 };
-    const results: readonly BenchmarkResult[] = BENCHMARK_TARGETS.map((target) => ({
-      target,
-      exitCode: 0,
-      elapsedMs: 1,
-      stdout: "raw",
-      stderr: "",
-    }));
+    const fixture = inputs();
+    const results = resultsFor(fixture);
 
     expect(() => archiveBenchmarkTrace(fixture, results, "2026-08-02T12:00:00.000Z")).toThrow(
       "benchmark result is missing token classes",
@@ -202,6 +288,7 @@ describe("isolated benchmark harness", () => {
   it("reads a complete owner plan without inheriting runner credentials", () => {
     const plan = readOwnerRunInputs(environment());
     expect(plan?.commands.pi).toEqual(["pi", "--benchmark"]);
-    expect(plan?.repeats).toBe(2);
+    expect(plan?.repeats).toBe(4);
+    expect(plan?.models).toEqual(["provider/cheap", "provider/frontier"]);
   });
 });
