@@ -180,6 +180,7 @@ function createMinimalResourceLoader(systemPrompt: string): ResourceLoader {
 		getSystemPrompt: () => systemPrompt,
 		getAppendSystemPrompt: () => [],
 		extendResources: () => {},
+		materializeOptionalPackage: async () => {},
 		reload: async () => {},
 	};
 }
