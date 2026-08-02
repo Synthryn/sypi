@@ -335,6 +335,33 @@ describe("responsive TUI real artifact parity", () => {
 		}
 	});
 
+	it("keeps 20-column Settings palette pointer fallbacks local in real artifacts", async () => {
+		const viewport = { columns: 20, rows: 8 } as const;
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
+				await waitForText(terminal, "input active", `${artifact.kind} pointer fallback composer`);
+				await openSettingsPalette(terminal, `${artifact.kind} pointer fallback palette`);
+				const settings = selectedCommandCell(terminal, "settings");
+				terminal.send(`\x1b[<32;${settings.column};${settings.row}M`);
+				terminal.send(`\x1b[<64;${settings.column};${settings.row}M`);
+				terminal.send(`\x1b[<4;${settings.column};${settings.row}M`);
+				terminal.send(`\x1b[<4;${settings.column};${settings.row}m`);
+				await waitForText(terminal, "→ settings", `${artifact.kind} shift-click selection escape`);
+
+				click(terminal, settings);
+				await waitForText(terminal, "profiles", `${artifact.kind} pointer fallback settings board`);
+				terminal.resize(80, 24);
+				await waitForText(terminal, "profiles", `${artifact.kind} expanded settings board`);
+				assertViewport(terminal, 80);
+				terminal.resize(20, 8);
+				await waitForText(terminal, "profiles", `${artifact.kind} restored settings board`);
+				assertViewport(terminal, 20);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} pointer fallback cancel`);
+			});
+		}
+	});
+
 	it("keeps palette, picker, abort, and repeated Escape isolated at 20 columns", async () => {
 		const viewport = { columns: 20, rows: 8 } as const;
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
