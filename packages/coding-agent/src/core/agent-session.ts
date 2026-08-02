@@ -2262,9 +2262,10 @@ export class AgentSession {
 
     if (currentIndex === -1) currentIndex = 0;
     const len = availableModels.length;
-    const nextIndex =
-      direction === "forward" ? (currentIndex + 1) % len : (currentIndex - 1 + len) % len;
-    const nextModel = availableModels[nextIndex];
+		const nextIndex =
+			direction === "forward" ? (currentIndex + 1) % len : (currentIndex - 1 + len) % len;
+		const nextModel = availableModels[nextIndex];
+		if (nextModel === undefined) return undefined;
 
     const thinkingLevel = this._getThinkingLevelForModelSwitch();
     this.agent.state.model = nextModel;
@@ -2329,11 +2330,12 @@ export class AgentSession {
     if (!this.supportsThinking()) return undefined;
 
     const levels = this.getAvailableThinkingLevels();
-    const currentIndex = levels.indexOf(this.thinkingLevel);
-    const nextIndex = (currentIndex + 1) % levels.length;
-    const nextLevel = levels[nextIndex];
+		const currentIndex = levels.indexOf(this.thinkingLevel);
+		const nextIndex = (currentIndex + 1) % levels.length;
+		const nextLevel = levels[nextIndex];
+		if (nextLevel === undefined) return undefined;
 
-    this.setThinkingLevel(nextLevel);
+		this.setThinkingLevel(nextLevel);
     return nextLevel;
   }
 
