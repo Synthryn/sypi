@@ -15,8 +15,8 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { basename } from "node:path";
+import { isStructuredReportRecord } from "@synthryn/sypi-coding-agent/extension-api";
 import { clampLines } from "../../core/width.ts";
-import { isStructuredReportRecord } from "./model.ts";
 import type { StoredReportRecord } from "./store.ts";
 
 /** One board action the board resolves to (`undefined` = esc/cancel). */

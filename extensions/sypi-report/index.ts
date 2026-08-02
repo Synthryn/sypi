@@ -12,8 +12,19 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  buildReportMarkdown,
+  getSelectListTheme,
+  isStructuredReportRecord,
+  ReportWorkspaceComponent,
+  screenDraftSecrets,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ReportDraft,
+  type ReportWorkspaceTheme,
+  type SafeContextKey,
+  type SafeContextSource,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { mountBoard } from "../../core/tui/board.ts";
 import {
   ARCHIVED_HINT,
@@ -33,15 +44,6 @@ import {
   type StoredReportRecord,
   writeReports,
 } from "./store.ts";
-import {
-  buildReportMarkdown,
-  isStructuredReportRecord,
-  screenDraftSecrets,
-  type ReportDraft,
-  type SafeContextKey,
-  type SafeContextSource,
-} from "./model.ts";
-import { ReportWorkspaceComponent, type ReportWorkspaceTheme } from "./workspace.ts";
 
 export interface GitInfo {
   repo?: string;

@@ -208,6 +208,27 @@ export {
 	type Severity,
 } from "./gate.ts";
 export {
+	buildReportMarkdown,
+	isStructuredReportRecord,
+	REPORT_IMPACTS,
+	REPORT_KINDS,
+	SAFE_CONTEXT_KEYS,
+	screenDraftSecrets,
+	selectSafeContext,
+	validateDraft,
+	type DraftField,
+	type DraftProblem,
+	type ReportDraft,
+	type ReportImpact,
+	type ReportKind,
+	type SafeContext,
+	type SafeContextKey,
+	type SafeContextSource,
+	type SecretFinding,
+	type SecretKind,
+	type StructuredReportRecord,
+} from "./report-model.ts";
+export {
 	COMPACTION_NUDGE_PERCENT,
 	COMPACTION_NUDGE_TEXT,
 	COMPACTION_NUDGE_TYPE,

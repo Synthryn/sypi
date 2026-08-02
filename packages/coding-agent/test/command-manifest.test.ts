@@ -3,6 +3,7 @@ import {
 	COMMAND_MANIFEST,
 	formatCommandHelp,
 	getBuiltinSlashCommandAliases,
+	getBuiltinSlashCommandNames,
 	getBuiltinSlashCommands,
 	resolveCommandInvocation,
 } from "../src/core/command-manifest.ts";
@@ -357,7 +358,13 @@ describe("command manifest", () => {
 			"resume",
 			"reload",
 			"exit",
+			"changelog",
 		]);
+	});
+
+	it("keeps hidden slash commands in the manifest and out of autocomplete", () => {
+		expect(getBuiltinSlashCommandNames()).toContain("debug");
+		expect(getBuiltinSlashCommands().map((command) => command.name)).not.toContain("debug");
 	});
 
 	it("keeps compatibility aliases hidden and collision-free", () => {

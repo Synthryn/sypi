@@ -1,5 +1,5 @@
 /**
- * sypi-report/workspace — responsive editor for private structured reports.
+ * Responsive editor for private structured reports.
  *
  * Rendering stays local and side-effect free. Saving, copying, and archiving
  * remain owned by the command loop so a pointer action cannot bypass privacy
@@ -12,7 +12,8 @@ import type {
   TuiInputEvent,
   TuiInputLayer,
 } from "@synthryn/sypi-tui";
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { clampLines, truncateToWidth } from "@synthryn/sypi-tui";
+import { hstack } from "../../../core/tui/layout.ts";
 import {
   REPORT_IMPACTS,
   REPORT_KINDS,
@@ -24,7 +25,7 @@ import {
   type ReportDraft,
   type SafeContextKey,
   type SafeContextSource,
-} from "./model.ts";
+} from "../../../core/report-model.ts";
 
 const COMPACT_COLUMNS = 80;
 const WIDE_COLUMNS = 160;
@@ -63,10 +64,6 @@ function narrow(text: string, width: number): string {
   return truncateToWidth(text, Math.max(1, width), "");
 }
 
-function padded(text: string, width: number): string {
-  return `${text}${" ".repeat(Math.max(0, width - visibleWidth(text)))}`;
-}
-
 function fieldLabel(field: WorkspaceField): string {
   const labels: Readonly<Record<WorkspaceField, string>> = {
     kind: "kind",
@@ -85,7 +82,7 @@ function cycle<T>(items: readonly T[], value: T, direction: -1 | 1): T {
   return items[(index + direction + items.length) % items.length] ?? value;
 }
 
-/** Original report editor; caller owns persistence and clipboard effects. */
+/** Report editor; caller owns persistence and clipboard effects. */
 export class ReportWorkspaceComponent implements Component {
   readonly inputLayer: TuiInputLayer = {
     pointerPolicy: "full",
@@ -105,10 +102,13 @@ export class ReportWorkspaceComponent implements Component {
 
   render(width: number, context?: RenderContext): string[] {
     const available = Math.max(1, Math.floor(width));
-    const preview = this.previewLines(available);
-    if (available < COMPACT_COLUMNS) return this.renderDrillDown(available, context);
-    if (available < WIDE_COLUMNS) return this.renderCompact(available, context, preview);
-    return this.renderWide(available, context);
+    if (available < COMPACT_COLUMNS) {
+      return clampLines(this.renderDrillDown(available, context), available);
+    }
+    if (available < WIDE_COLUMNS) {
+      return clampLines(this.renderCompact(available, context), available);
+    }
+    return clampLines(this.renderWide(available, context), available);
   }
 
   handleInput(data: string): void {
@@ -171,7 +171,7 @@ export class ReportWorkspaceComponent implements Component {
     });
     return [
       narrow(this.options.theme.accent(`report / ${fieldLabel(field)}`), width),
-      narrow(this.options.theme.muted("tab fields · enter save · esc back"), width),
+      narrow(this.options.theme.muted("tab fields · enter save · esc cancel"), width),
       line,
       ...this.previewLines(width).slice(0, 4),
       narrow(this.options.theme.muted(this.message ?? "draft stays local until saved"), width),
@@ -181,15 +181,27 @@ export class ReportWorkspaceComponent implements Component {
   private renderCompact(
     width: number,
     context: RenderContext | undefined,
-    preview: readonly string[],
   ): string[] {
     const formWidth = Math.max(20, Math.floor((width - 3) * 0.58));
-    const detailWidth = Math.max(16, width - formWidth - 3);
-    const form = this.formLines(formWidth, context?.offset(1));
-    const detail = [this.options.theme.accent("preview"), ...preview];
+    const body = hstack(
+      [
+        {
+          child: (columnWidth) => this.formLines(columnWidth, context?.offset(1)),
+          size: formWidth,
+        },
+        {
+          child: (columnWidth) => [
+            this.options.theme.accent("preview"),
+            ...this.previewLines(columnWidth),
+          ],
+          size: "grow",
+        },
+      ],
+      { gap: 3 },
+    )(width);
     return [
       narrow(this.options.theme.accent("report draft"), width),
-      ...joinColumns(form, detail, formWidth, detailWidth),
+      ...body,
       narrow(
         this.options.theme.muted(this.message ?? "tab fields · enter save · esc cancel"),
         width,
@@ -200,16 +212,30 @@ export class ReportWorkspaceComponent implements Component {
   private renderWide(width: number, context: RenderContext | undefined): string[] {
     const railWidth = 23;
     const formWidth = Math.max(40, Math.floor((width - railWidth - 6) * 0.52));
-    const previewWidth = Math.max(30, width - railWidth - formWidth - 6);
-    const rail = this.railLines(railWidth, context?.offset(1));
-    const form = this.formLines(formWidth, context?.offset(1, railWidth + 3));
-    const detail = [
-      this.options.theme.accent("markdown preview"),
-      ...this.previewLines(previewWidth),
-    ];
+    const body = hstack(
+      [
+        {
+          child: (columnWidth) => this.railLines(columnWidth, context?.offset(1)),
+          size: railWidth,
+        },
+        {
+          child: (columnWidth) =>
+            this.formLines(columnWidth, context?.offset(1, railWidth + 3)),
+          size: formWidth,
+        },
+        {
+          child: (columnWidth) => [
+            this.options.theme.accent("markdown preview"),
+            ...this.previewLines(columnWidth),
+          ],
+          size: "grow",
+        },
+      ],
+      { gap: 3 },
+    )(width);
     return [
       narrow(this.options.theme.accent("report draft · local only"), width),
-      ...joinThreeColumns(rail, form, detail, railWidth, formWidth, previewWidth),
+      ...body,
       narrow(
         this.options.theme.muted(
           this.message ?? "tab fields · arrows choose · enter save · esc cancel",
@@ -342,34 +368,4 @@ export class ReportWorkspaceComponent implements Component {
 function omitContext(draft: ReportDraft): ReportDraft {
   const { context: _context, ...withoutContext } = draft;
   return withoutContext;
-}
-
-function joinColumns(
-  left: readonly string[],
-  right: readonly string[],
-  leftWidth: number,
-  rightWidth: number,
-): string[] {
-  const count = Math.max(left.length, right.length);
-  return Array.from(
-    { length: count },
-    (_, index) =>
-      `${padded(left[index] ?? "", leftWidth)} │ ${narrow(right[index] ?? "", rightWidth)}`,
-  );
-}
-
-function joinThreeColumns(
-  rail: readonly string[],
-  form: readonly string[],
-  preview: readonly string[],
-  railWidth: number,
-  formWidth: number,
-  previewWidth: number,
-): string[] {
-  const count = Math.max(rail.length, form.length, preview.length);
-  return Array.from(
-    { length: count },
-    (_, index) =>
-      `${padded(rail[index] ?? "", railWidth)} │ ${padded(form[index] ?? "", formWidth)} │ ${narrow(preview[index] ?? "", previewWidth)}`,
-  );
 }

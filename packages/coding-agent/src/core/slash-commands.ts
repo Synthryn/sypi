@@ -1,4 +1,8 @@
-import { getBuiltinSlashCommandAliases, getBuiltinSlashCommands } from "./command-manifest.ts";
+import {
+	getBuiltinSlashCommandAliases,
+	getBuiltinSlashCommandNames,
+	getBuiltinSlashCommands,
+} from "./command-manifest.ts";
 import type { SourceInfo } from "./source-info.ts";
 
 export type SlashCommandSource = "extension" | "prompt" | "skill";
@@ -29,8 +33,6 @@ export function resolveBuiltinSlashCommandAlias(raw: string): string {
 	const route = alias.route === undefined ? "" : ` ${alias.route}`;
 	return `/${alias.canonicalName}${route}${suffix}`;
 }
-
-const HIDDEN_SLASH_COMMANDS = ["debug"] as const;
 
 export interface UnknownSlashCommand {
 	name: string;
@@ -80,9 +82,9 @@ export function findUnknownSlashCommand(
 ): UnknownSlashCommand | undefined {
 	const name = parseSlashCommand(raw);
 	if (name === undefined || name.startsWith("skill:")) return undefined;
-	const builtinNames = BUILTIN_SLASH_COMMANDS.map((command) => command.name);
+	const builtinNames = getBuiltinSlashCommandNames();
 	const builtinAliases = BUILTIN_SLASH_COMMAND_ALIASES.map((alias) => alias.name);
-	const candidates = [...builtinNames, ...builtinAliases, ...HIDDEN_SLASH_COMMANDS, ...registeredCommandNames];
+	const candidates = [...builtinNames, ...builtinAliases, ...registeredCommandNames];
 	if (candidates.includes(name)) return undefined;
 	const suggestion = suggestCommand(name, candidates);
 	return suggestion === undefined ? { name } : { name, suggestion };

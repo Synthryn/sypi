@@ -7,6 +7,10 @@
  * malformed-line tolerance. Clipboard + git are injected fakes.
  */
 import { writeFileSync } from "node:fs";
+import {
+  isStructuredReportRecord,
+  type ReportDraft,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -29,7 +33,6 @@ import {
   reportsPath,
   readStoredReports,
 } from "./store.ts";
-import { isStructuredReportRecord, type ReportDraft } from "./model.ts";
 
 interface FakeDeps {
   deps: ReportDeps;

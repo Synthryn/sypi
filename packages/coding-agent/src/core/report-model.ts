@@ -1,5 +1,5 @@
 /**
- * sypi-report/model — private, structured issue drafts and safe export data.
+ * Structured issue drafts and safe export data.
  *
  * Nothing in this module discovers host data. Callers must provide each context
  * value and opt it in explicitly, which keeps a report draft a user-authored

@@ -584,6 +584,32 @@ export {
 	type Severity,
 } from "./core/gate.ts";
 export {
+	buildReportMarkdown,
+	isStructuredReportRecord,
+	REPORT_IMPACTS,
+	REPORT_KINDS,
+	SAFE_CONTEXT_KEYS,
+	screenDraftSecrets,
+	selectSafeContext,
+	validateDraft,
+	type DraftField,
+	type DraftProblem,
+	type ReportDraft,
+	type ReportImpact,
+	type ReportKind,
+	type SafeContext,
+	type SafeContextKey,
+	type SafeContextSource,
+	type SecretFinding,
+	type SecretKind,
+	type StructuredReportRecord,
+} from "./core/report-model.ts";
+export {
+	ReportWorkspaceComponent,
+	type ReportWorkspaceOptions,
+	type ReportWorkspaceTheme,
+} from "./modes/interactive/components/report-workspace.ts";
+export {
 	assistantUsageMessage,
 	cacheHitPercent,
 	createSessionFold,

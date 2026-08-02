@@ -26,6 +26,7 @@ interface SlashCommandMetadata {
 	name: string;
 	aliases?: readonly (string | SlashCommandAliasMetadata)[];
 	argumentHint?: string;
+	hiddenFromAutocomplete?: boolean;
 }
 
 export interface CommandDefinition {
@@ -414,6 +415,11 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 		description: "Reload app additions",
 		slash: { name: "reload" },
 	},
+	{
+		id: "interactive.debug",
+		description: "Write debug log",
+		slash: { name: "debug", hiddenFromAutocomplete: true },
+	},
 	{ id: "interactive.exit", description: `Exit ${APP_NAME}`, slash: { name: "exit", aliases: ["quit"] } },
 ] as const;
 
@@ -486,7 +492,7 @@ export function getBuiltinSlashCommandAliases(): readonly BuiltinCommandAlias[] 
 
 export function getBuiltinSlashCommands(): readonly BuiltinCommandMetadata[] {
 	const commands = COMMAND_MANIFEST.flatMap((command) => {
-		if (command.slash === undefined) return [];
+		if (command.slash === undefined || command.slash.hiddenFromAutocomplete === true) return [];
 		return [
 			{
 				name: command.slash.name,
@@ -500,6 +506,11 @@ export function getBuiltinSlashCommands(): readonly BuiltinCommandMetadata[] {
 		(left, right) =>
 			(order.get(left.name) ?? Number.POSITIVE_INFINITY) - (order.get(right.name) ?? Number.POSITIVE_INFINITY),
 	);
+}
+
+/** Built-in slash names accepted by the command guard, including hidden commands. */
+export function getBuiltinSlashCommandNames(): readonly string[] {
+	return COMMAND_MANIFEST.flatMap((command) => (command.slash === undefined ? [] : [command.slash.name]));
 }
 
 function commandAtPath(path: readonly string[]): CommandDefinition | undefined {

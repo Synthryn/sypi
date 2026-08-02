@@ -6,7 +6,7 @@ import {
   selectSafeContext,
   validateDraft,
   type ReportDraft,
-} from "./model.ts";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { appendStructuredReport, readStoredReports } from "./store.ts";
 import { createHarness } from "../../test/harness.ts";
 

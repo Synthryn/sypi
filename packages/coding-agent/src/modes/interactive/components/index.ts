@@ -24,6 +24,11 @@ export { LoginDialogComponent } from "./login-dialog.ts";
 export { ModelSelectorComponent } from "./model-selector.ts";
 export { OAuthSelectorComponent } from "./oauth-selector.ts";
 export { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
+export {
+	ReportWorkspaceComponent,
+	type ReportWorkspaceOptions,
+	type ReportWorkspaceTheme,
+} from "./report-workspace.ts";
 export { SessionSelectorComponent } from "./session-selector.ts";
 export {
 	type SettingsCallbacks,

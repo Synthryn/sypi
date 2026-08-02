@@ -19,6 +19,7 @@ import {
   contextFillPercent,
   discoverGate,
   EXTENSION_API_VERSION,
+  isStructuredReportRecord,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
@@ -453,6 +454,30 @@ describe("absorbed core ownership", () => {
   it("keeps session usage only in package core", () => {
     expect(existsSync(join(ROOT, "core/session-usage.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
+  });
+
+  it("keeps structured report state and workspace only in the product package", () => {
+    expect(existsSync(join(ROOT, "extensions/sypi-report/model.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "extensions/sypi-report/workspace.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/report-model.ts"))).toBe(true);
+    expect(
+      existsSync(
+        join(ROOT, "packages/coding-agent/src/modes/interactive/components/report-workspace.ts"),
+      ),
+    ).toBe(true);
+    expect(
+      isStructuredReportRecord({
+        version: 2,
+        id: "report-1",
+        createdAt: 1,
+        kind: "bug",
+        title: "input stops",
+        observed: "input is ignored",
+        expected: "input is accepted",
+        steps: "open the workspace",
+        impact: "blocked",
+      }),
+    ).toBe(true);
   });
 
   it("refuses retired board compatibility facades", () => {

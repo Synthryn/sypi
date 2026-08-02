@@ -1,7 +1,10 @@
 import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { visibleWidth } from "@synthryn/sypi-tui";
+import {
+  ReportWorkspaceComponent,
+  type ReportWorkspaceTheme,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { describe, expect, it } from "vitest";
-import { ReportWorkspaceComponent, type ReportWorkspaceTheme } from "./workspace.ts";
 
 const theme: ReportWorkspaceTheme = {
   accent: (text) => text,
@@ -10,10 +13,20 @@ const theme: ReportWorkspaceTheme = {
   warning: (text) => text,
 };
 
-function pointerContext(regions: RenderedRegion[]): RenderContext {
+function pointerContext(
+  regions: RenderedRegion[],
+  rowOffset: number = 0,
+  columnOffset: number = 0,
+): RenderContext {
   const context: RenderContext = {
-    publish: (region) => regions.push(region),
-    offset: () => context,
+    publish: (region) =>
+      regions.push({
+        ...region,
+        column: region.column + columnOffset,
+        row: region.row + rowOffset,
+      }),
+    offset: (rows, columns = 0) =>
+      pointerContext(regions, rowOffset + rows, columnOffset + columns),
   };
   return context;
 }
@@ -87,6 +100,21 @@ describe("report workspace", () => {
     ]);
   });
 
+  it("publishes pointer regions at the shared column-layout offsets", () => {
+    const component = new ReportWorkspaceComponent({
+      context: { platform: "darwin" },
+      theme,
+      onDone: () => {},
+    });
+    const regions: RenderedRegion[] = [];
+    component.render(160, pointerContext(regions));
+    const contextRegions = regions.filter((region) => region.id === "report-field:context");
+    expect(contextRegions.map((region) => [region.column, region.row])).toEqual([
+      [0, 8],
+      [26, 8],
+    ]);
+  });
+
   it("rejects blank drafts and likely credentials without exporting them", () => {
     const results: unknown[] = [];
     const component = new ReportWorkspaceComponent({
@@ -114,7 +142,8 @@ describe("report workspace", () => {
       theme,
       onDone: (draft) => results.push(draft),
     });
-    component.handleInput("\u001b");
+    expect(component.inputLayer.pointerPolicy).toBe("full");
+    component.inputLayer.handleInput({ type: "key", data: "\u001b" });
     const regions: RenderedRegion[] = [];
     component.render(160, pointerContext(regions));
     regions
