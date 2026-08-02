@@ -15,7 +15,6 @@ export * from "./frame.ts";
 export * from "./legend.ts";
 export * from "./keyvalue.ts";
 export * from "./layout.ts";
-export * from "./motion.ts";
 export * from "./mouse.ts";
 export * from "./shell/index.ts";
 export * from "./span.ts";

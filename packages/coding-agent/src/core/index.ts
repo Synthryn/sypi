@@ -45,12 +45,21 @@ export type { CompactionResult } from "./compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./event-bus.ts";
 export { areExperimentalFeaturesEnabled } from "./experimental.ts";
 export {
+	ACTIVITY_MOTION,
+	DEFAULT_MOTION_LEVEL,
 	Intro,
+	INTRO_MOTION,
+	MOTION_SPECS,
+	motionAllowed,
 	motionFrame,
+	motionLevel,
 	motionPeriod,
+	motionPeriodMs,
+	motionSpec,
 	ONBOARDING_MOTION,
 	parseMotionLevel,
 	resolveMotionLevel,
+	signatureMotion,
 	type IntroOptions,
 	type MotionIntensity,
 	type MotionLevel,

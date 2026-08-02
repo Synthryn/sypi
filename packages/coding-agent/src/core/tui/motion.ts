@@ -1,5 +1,7 @@
 export type MotionLevel = "full" | "reduced" | "none";
 
+export const DEFAULT_MOTION_LEVEL: MotionLevel = "full";
+
 export type MotionIntensity = "essential" | "decorative" | "signature";
 
 export type MotionSurface = "settled" | "live" | "operated";
@@ -14,6 +16,16 @@ export interface MotionSpec {
 	readonly still: string;
 }
 
+export const ACTIVITY_MOTION: MotionSpec = {
+	id: "activity",
+	intensity: "essential",
+	surface: "live",
+	periodMs: 120,
+	durationMs: "sustained",
+	reason: "a stopped mark and a live one look identical without it",
+	still: "",
+};
+
 export const ONBOARDING_MOTION: MotionSpec = {
 	id: "onboarding.intro",
 	intensity: "signature",
@@ -24,23 +36,73 @@ export const ONBOARDING_MOTION: MotionSpec = {
 	still: "sypi",
 };
 
+export const INTRO_MOTION = ONBOARDING_MOTION;
+
+export const MOTION_SPECS: readonly MotionSpec[] = [ACTIVITY_MOTION, INTRO_MOTION];
+
+const ADMITTED: Readonly<Record<MotionLevel, ReadonlySet<MotionIntensity>>> = {
+	full: new Set<MotionIntensity>(["essential", "decorative", "signature"]),
+	reduced: new Set<MotionIntensity>(["essential"]),
+	none: new Set<MotionIntensity>(),
+};
+
+const CARRIED: Readonly<Record<MotionSurface, ReadonlySet<MotionIntensity>>> = {
+	settled: new Set<MotionIntensity>(),
+	live: new Set<MotionIntensity>(["essential"]),
+	operated: new Set<MotionIntensity>(["essential", "decorative", "signature"]),
+};
+
 export function parseMotionLevel(value: unknown): MotionLevel | undefined {
 	return value === "full" || value === "reduced" || value === "none" ? value : undefined;
+}
+
+export function motionLevel(
+	configured: unknown,
+	environment: Readonly<Record<string, string | undefined>> = process.env,
+): MotionLevel {
+	const noMotion = environment["NO_MOTION"];
+	if (noMotion !== undefined && noMotion !== "" && noMotion !== "0") return "none";
+	return (
+		parseMotionLevel(environment["SYPI_MOTION"]) ??
+		parseMotionLevel(configured) ??
+		DEFAULT_MOTION_LEVEL
+	);
 }
 
 export function resolveMotionLevel(
 	configured: unknown,
 	environment: Readonly<Record<string, string | undefined>> = process.env,
 ): MotionLevel {
-	const noMotion = environment["NO_MOTION"];
-	if (noMotion !== undefined && noMotion !== "" && noMotion !== "0") return "none";
-	return parseMotionLevel(environment["SYPI_MOTION"]) ?? parseMotionLevel(configured) ?? "full";
+	return motionLevel(configured, environment);
+}
+
+export function motionAllowed(
+	level: MotionLevel,
+	intensity: MotionIntensity,
+	surface: MotionSurface,
+): boolean {
+	return CARRIED[surface].has(intensity) && ADMITTED[level].has(intensity);
+}
+
+export function motionPeriodMs(
+	spec: MotionSpec,
+	level: MotionLevel,
+	surface: MotionSurface,
+): number {
+	if (!motionAllowed(level, spec.intensity, surface)) return 0;
+	return spec.periodMs * (level === "reduced" ? 4 : 1);
 }
 
 export function motionPeriod(spec: MotionSpec, level: MotionLevel): number {
-	if (level === "none") return 0;
-	if (level === "reduced" && spec.intensity !== "essential") return 0;
-	return level === "reduced" ? spec.periodMs * 4 : spec.periodMs;
+	return motionPeriodMs(spec, level, spec.surface);
+}
+
+export function motionSpec(id: string): MotionSpec | undefined {
+	return MOTION_SPECS.find((spec) => spec.id === id);
+}
+
+export function signatureMotion(): MotionSpec | undefined {
+	return MOTION_SPECS.find((spec) => spec.intensity === "signature");
 }
 
 export function motionFrame(spec: MotionSpec, elapsedMs: number, frameCount: number): number {

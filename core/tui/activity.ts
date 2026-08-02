@@ -15,9 +15,14 @@
  */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
-import { compactElapsed, spinnerFrame } from "@synthryn/sypi-coding-agent";
+import {
+  ACTIVITY_MOTION,
+  compactElapsed,
+  type MotionLevel,
+  motionAllowed,
+  spinnerFrame,
+} from "@synthryn/sypi-coding-agent";
 import type { LineBuilder } from "./layout.ts";
-import { ACTIVITY_MOTION, type MotionLevel, motionAllowed } from "./motion.ts";
 
 /** Shown while nothing true is known — never a guess dressed up as one. */
 export const PLAIN_ACTIVITY = "working";

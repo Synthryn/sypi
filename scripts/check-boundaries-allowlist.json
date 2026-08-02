@@ -58,7 +58,6 @@
     "core/tui/keyvalue.ts",
     "core/tui/layout.ts",
     "core/tui/legend.ts",
-    "core/tui/motion.ts",
     "core/tui/mouse.ts",
     "core/tui/scroll.ts",
     "core/tui/shell/index.ts",
