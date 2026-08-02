@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "root": {
+    "key-free": [
+      "sypi-ask/index.ts",
+      "sypi-budget/index.ts",
+      "sypi-compaction/index.ts",
+      "sypi-debug/index.ts",
+      "sypi-doctor/index.ts",
+      "sypi-editor/index.ts",
+      "sypi-effort/index.ts",
+      "sypi-ext/index.ts",
+      "sypi-netpeek/index.ts",
+      "sypi-permissions/index.ts",
+      "sypi-playbook/index.ts",
+      "sypi-plumber/index.ts",
+      "sypi-report/index.ts",
+      "sypi-rtk/index.ts",
+      "sypi-sandbox/index.ts",
+      "sypi-scheduler/index.ts",
+      "sypi-sessions/index.ts",
+      "sypi-subagents/index.ts",
+      "sypi-survey/index.ts",
+      "sypi-theme/index.ts",
+      "sypi-tools/index.ts",
+      "sypi-verify/index.ts"
+    ],
+    "model-provider": [
+      "sypi-google-oauth/index.ts",
+      "sypi-kimi-oauth/index.ts",
+      "sypi-minimax-oauth/index.ts",
+      "sypi-openrouter/index.ts"
+    ],
+    "optional-account": [],
+    "product-owned": []
+  },
+  "catalog": {
+    "key-free": [
+      "ember",
+      "notify",
+      "ast-edit",
+      "cacheaudit",
+      "checkpoint",
+      "hashline",
+      "code-intel",
+      "context",
+      "compaction",
+      "codegraph",
+      "goal",
+      "loopguard",
+      "scope",
+      "redact",
+      "osc",
+      "scratch",
+      "slashguard",
+      "playbook",
+      "slop",
+      "tasks",
+      "plan",
+      "telemetry",
+      "digest",
+      "drift",
+      "stdin",
+      "view"
+    ],
+    "model-provider": ["minimax-provider"],
+    "optional-account": ["tracker"],
+    "product-owned": []
+  },
+  "source-only": ["sypi-atlassian", "sypi-mcp"]
+}

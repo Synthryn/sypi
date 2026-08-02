@@ -1,19 +1,21 @@
-/** Credential-ingress extensions remain source-only until their integration is key-free. */
+/** L4 keeps every shipped surface in an explicit credential-ingress category. */
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const CATEGORIES = ["key-free", "model-provider", "optional-account", "product-owned"] as const;
+const CREDENTIAL_REQUIREMENTS = new Set(["external-account", "api-key", "token", "password"]);
 
-const CREDENTIAL_INGRESS_SOURCES = ["extensions/sypi-mysql/index.ts"] as const;
-type CredentialIngressSource = (typeof CREDENTIAL_INGRESS_SOURCES)[number];
-const CREDENTIAL_INGRESS_EXTENSIONS = new Set(
-  CREDENTIAL_INGRESS_SOURCES.map((source) => basename(dirname(source))),
-);
+type Category = (typeof CATEGORIES)[number];
+type SurfaceGroup = Record<Category, readonly string[]>;
 
-function isCredentialIngressSource(source: string): source is CredentialIngressSource {
-  return CREDENTIAL_INGRESS_SOURCES.some((candidate) => candidate === source);
+interface L4Policy {
+  readonly version: 1;
+  readonly root: SurfaceGroup;
+  readonly catalog: SurfaceGroup;
+  readonly "source-only": readonly string[];
 }
 
 interface ExtensionManifest {
@@ -21,59 +23,138 @@ interface ExtensionManifest {
 }
 
 interface ProductManifest {
-  readonly pi?: ExtensionManifest;
   readonly sypi?: ExtensionManifest;
 }
 
+interface CatalogRequirement {
+  readonly kind?: unknown;
+}
+
 interface CatalogEntry {
+  readonly name: string;
   readonly extension: string;
-  readonly source: { readonly path?: string };
+  readonly requirements: readonly CatalogRequirement[];
+}
+
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((item) => typeof item === "string")
+    ? [...value]
+    : undefined;
+}
+
+function policyGroup(value: unknown): SurfaceGroup | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const categoryLists = CATEGORIES.map(
+    (category) => [category, stringList(record[category])] as const,
+  );
+  if (categoryLists.some(([, values]) => values === undefined)) return undefined;
+  return Object.fromEntries(categoryLists) as SurfaceGroup;
+}
+
+function readPolicy(): L4Policy {
+  const parsed: unknown = JSON.parse(
+    readFileSync(join(ROOT, "tooling/l4-surface-policy.json"), "utf8"),
+  );
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new Error("invalid L4 policy");
+  const record = parsed as Record<string, unknown>;
+  const root = policyGroup(record["root"]);
+  const catalog = policyGroup(record["catalog"]);
+  const sourceOnly = stringList(record["source-only"]);
+  if (
+    record["version"] !== 1 ||
+    root === undefined ||
+    catalog === undefined ||
+    sourceOnly === undefined
+  ) {
+    throw new Error("invalid L4 policy");
+  }
+  return { version: 1, root, catalog, "source-only": sourceOnly };
+}
+
+function surfaceNames(group: SurfaceGroup): string[] {
+  return CATEGORIES.flatMap((category) => group[category]);
 }
 
 function productExtensions(): string[] {
-  const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as ProductManifest;
-  const extensions = manifest.sypi?.extensions ?? manifest.pi?.extensions;
+  const manifest = JSON.parse(
+    readFileSync(join(ROOT, "extensions/package.json"), "utf8"),
+  ) as ProductManifest;
+  const extensions = manifest.sypi?.extensions;
   return Array.isArray(extensions)
     ? extensions.filter((entry): entry is string => typeof entry === "string")
     : [];
 }
 
 function catalogEntries(): CatalogEntry[] {
-  const parsed = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8")) as {
-    extensions?: unknown;
-  };
-  return Array.isArray(parsed.extensions)
-    ? parsed.extensions.filter(
-        (entry): entry is CatalogEntry =>
-          typeof entry === "object" &&
-          entry !== null &&
-          "extension" in entry &&
-          typeof entry.extension === "string" &&
-          "source" in entry &&
-          typeof entry.source === "object" &&
-          entry.source !== null,
-      )
-    : [];
+  const parsed: unknown = JSON.parse(
+    readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+  );
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [];
+  const candidates = (parsed as Record<string, unknown>)["extensions"];
+  if (!Array.isArray(candidates)) return [];
+  return candidates
+    .filter(
+      (entry): entry is CatalogEntry =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof (entry as Record<string, unknown>)["name"] === "string" &&
+        typeof (entry as Record<string, unknown>)["extension"] === "string" &&
+        Array.isArray((entry as Record<string, unknown>)["requirements"]),
+    )
+    .map((entry) => ({
+      name: entry.name,
+      extension: entry.extension,
+      requirements: entry.requirements,
+    }));
 }
 
-describe("credential-ingress shipped surface", () => {
-  it("keeps MySQL source-only", () => {
-    const shipped = productExtensions();
-    const catalog = catalogEntries();
+describe("L4 shipped-surface policy", () => {
+  it("classifies every root-manifest and catalog surface exactly once", () => {
+    const policy = readPolicy();
+    const root = surfaceNames(policy.root);
+    const catalog = surfaceNames(policy.catalog);
 
-    expect(shipped.filter(isCredentialIngressSource)).toEqual([]);
-    expect(
-      catalog.filter(
-        (entry) =>
-          CREDENTIAL_INGRESS_EXTENSIONS.has(entry.extension) ||
-          CREDENTIAL_INGRESS_EXTENSIONS.has(basename(entry.source.path ?? "")),
-      ),
-    ).toEqual([]);
+    expect(new Set(root).size).toBe(root.length);
+    expect(new Set(catalog).size).toBe(catalog.length);
+    expect(root.toSorted()).toEqual(productExtensions().toSorted());
+    expect(catalog.toSorted()).toEqual(
+      catalogEntries()
+        .map((entry) => entry.name)
+        .toSorted(),
+    );
   });
 
-  it("retains hermetic behavior tests beside the source-only path", () => {
-    for (const source of CREDENTIAL_INGRESS_SOURCES) {
-      expect(existsSync(join(ROOT, dirname(source), "test.ts"))).toBe(true);
+  it("rejects credential ingress on key-free catalog entries", () => {
+    const policy = readPolicy();
+    const byName = new Map(catalogEntries().map((entry) => [entry.name, entry]));
+    for (const name of policy.catalog["key-free"]) {
+      const entry = byName.get(name);
+      expect(entry, `${name} must remain cataloged`).toBeDefined();
+      expect(
+        entry?.requirements.some((requirement) =>
+          CREDENTIAL_REQUIREMENTS.has(String(requirement.kind)),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("permits account ingress only at named optional paths with disclosure", () => {
+    const policy = readPolicy();
+    const byName = new Map(catalogEntries().map((entry) => [entry.name, entry]));
+    for (const name of policy.catalog["optional-account"]) {
+      const entry = byName.get(name);
+      expect(
+        entry?.requirements.some((requirement) => requirement.kind === "external-account"),
+      ).toBe(true);
+    }
+    for (const sourceOnly of policy["source-only"]) {
+      expect(productExtensions()).not.toContain(`${sourceOnly}/index.ts`);
+      expect(catalogEntries().some((entry) => entry.extension === `@synthryn/${sourceOnly}`)).toBe(
+        false,
+      );
+      expect(existsSync(join(ROOT, "extensions", sourceOnly, "test.ts"))).toBe(true);
     }
   });
 });
