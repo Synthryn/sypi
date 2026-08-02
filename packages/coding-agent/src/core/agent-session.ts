@@ -509,7 +509,7 @@ export class AgentSession {
   private _extensionAbortHandler?: () => void;
   private _extensionShutdownHandler?: ShutdownHandler;
   private _extensionErrorListener?: ExtensionErrorListener;
-  private _extensionErrorUnsubscriber?: () => void;
+	private _extensionErrorUnsubscriber?: (() => void) | undefined;
   private readonly _providerAuth: ProviderAuthHost | undefined;
   private readonly _contextAppendAdmission: ContextAppendAdmission | undefined;
   private readonly _permissionApprovalHost: PermissionApprovalHost | undefined;
