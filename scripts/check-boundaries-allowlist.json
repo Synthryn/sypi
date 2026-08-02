@@ -46,7 +46,6 @@
     "core/tui/shell/index.ts",
     "core/tui/shell/mount.ts",
     "core/tui/shell/overlay.ts",
-    "core/tui/shell/router.ts",
     "core/tui/shell/surface.ts",
     "core/tui/span.ts",
     "core/tui/table.ts",
