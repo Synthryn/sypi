@@ -13,11 +13,12 @@ const DAX_HEX =
 
 const WIDTH = 32;
 const HEIGHT = 32;
+type Rgb = readonly [number, number, number];
 
-function parseImage(): number[][][] {
-	const pixels: number[][][] = [];
+function parseImage(): Rgb[][] {
+	const pixels: Rgb[][] = [];
 	for (let y = 0; y < HEIGHT; y++) {
-		const row: number[][] = [];
+		const row: Rgb[] = [];
 		for (let x = 0; x < WIDTH; x++) {
 			const idx = (y * WIDTH + x) * 6;
 			const r = parseInt(DAX_HEX.slice(idx, idx + 2), 16);
@@ -44,7 +45,7 @@ function buildImage(): string[] {
 	for (let row = 0; row < HEIGHT; row += 2) {
 		let line = "";
 		for (let x = 0; x < WIDTH; x++) {
-			const top = pixels[row][x];
+			const top = pixels[row]?.[x] ?? [0, 0, 0];
 			const bottom = pixels[row + 1]?.[x] ?? top;
 			line += `${rgb(bottom[0], bottom[1], bottom[2])}${rgb(top[0], top[1], top[2], true)}▄`;
 		}
@@ -55,7 +56,6 @@ function buildImage(): string[] {
 }
 
 export class DaxnutsComponent implements Component {
-	private ui: TUI;
 	private image: string[];
 	private interval: ReturnType<typeof setInterval> | null = null;
 	private tick = 0;
@@ -64,8 +64,7 @@ export class DaxnutsComponent implements Component {
 	private cachedWidth = 0;
 	private cachedTick = -1;
 
-	constructor(ui: TUI) {
-		this.ui = ui;
+	constructor(_ui: TUI) {
 		this.image = buildImage();
 		this.startAnimation();
 	}
@@ -110,7 +109,7 @@ export class DaxnutsComponent implements Component {
 
 		for (let i = 0; i < this.image.length; i++) {
 			if (i < revealedRows) {
-				lines.push(center(this.image[i]));
+				lines.push(center(this.image[i] ?? ""));
 			} else {
 				// Show scan line
 				if (i === revealedRows) {
