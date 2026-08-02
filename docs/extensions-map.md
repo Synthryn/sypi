@@ -160,11 +160,21 @@ core modules (`../../core/card.ts`, `../../core/tui/board.ts`).
 
 ## Declaring optional provider access
 
-Optional provider access is described as a `ProviderAuthSpec`: client id, token
-endpoint, grant, scopes, and required request headers. The shared runtime compiles
-the spec into login, refresh, and provider registration. `installProviderAuth(pi,
-spec, { config })` registers it and records the spec in a central inventory that
-`providerAuthSpecs()` enumerates.
+First-party composed provider modules describe subscription login with a
+`ProviderAuthSpec`: client id, token endpoint, grant, scopes, and required
+request headers. The shared runtime compiles the spec into login, refresh, and
+provider registration. `installProviderAuth(pi, spec, { config })` registers it
+and records the spec in a central inventory that `providerAuthSpecs()`
+enumerates. `installProviderAuthCatalog()` validates a declaration set before
+registering any of it, so one extension cannot partly install a duplicate
+provider catalog.
+
+Independently installed optional packages do not import that compiler or a
+credential store. They receive the public `ctx.providerAuth` host capability
+instead: catalog, status, authenticate, and remove requests are executed by the
+host. Credential values, storage paths, keyrings, and provider transport remain
+host-owned. An optional provider control should use that capability rather than
+maintaining a second provider registry or handling a secret itself.
 
 Three grants are declarable: `device-code` (RFC 8628), `auth-code` (RFC 6749 with
 PKCE and a loopback redirect), and `custom` for a provider whose grant is neither -
