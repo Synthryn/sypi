@@ -53,6 +53,28 @@ class TranscriptActions implements Component {
 	invalidate(): void {}
 }
 
+class TallAction implements Component {
+	readonly pointerPolicy = "full" as const;
+	activated = false;
+
+	render(width: number, context?: RenderContext): string[] {
+		const lines = ["history one", "history two", "history three", "open settings"];
+		context?.publish({
+			id: "settings",
+			column: 0,
+			row: lines.length - 1,
+			width: Math.max(1, width),
+			height: 1,
+			handlePointer: (intent) => {
+				if (intent.kind === "activate") this.activated = true;
+			},
+		});
+		return lines;
+	}
+
+	invalidate(): void {}
+}
+
 class RecordingTerminal extends VirtualTerminal {
 	readonly writes: string[] = [];
 	supportsAlternate = true;
@@ -130,6 +152,21 @@ describe("ViewportLayout", () => {
 		terminal.sendInput("\x1b[<0;1;2M");
 		terminal.sendInput("\x1b[<0;1;3M");
 		assert.deepStrictEqual(transcript.activations, ["current", "old", "current"]);
+		tui.stop();
+	});
+
+	it("maps clipped application pointer regions into the visible viewport", async () => {
+		const terminal = new VirtualTerminal(20, 2);
+		const action = new TallAction();
+		const tui = new TUI(terminal);
+		tui.setApplicationViewport(true);
+		tui.addChild(action);
+		tui.setFocus(action);
+		tui.start();
+		await terminal.waitForRender();
+		assert.deepStrictEqual(terminal.getViewport(), ["history three", "open settings"]);
+		terminal.sendInput("\x1b[<0;1;2M");
+		assert.strictEqual(action.activated, true);
 		tui.stop();
 	});
 

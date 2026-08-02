@@ -1992,13 +1992,14 @@ export class TUI extends Container {
 			lines = composite.lines;
 			coverage = composite.coverage;
 		}
-		lines = lines.slice(-height);
+		const viewportTop = Math.max(0, lines.length - height);
+		lines = lines.slice(viewportTop);
 		while (lines.length < height) lines.unshift("");
 		if (this.linePainter !== undefined) {
 			lines = lines.map((line) => (isImageLine(line) ? line : this.linePainter?.(line, width) ?? line));
 		}
 		lines = this.applyLineResets(lines);
-		this.publishPointerRegions(collector.snapshot(), coverage, 0);
+		this.publishPointerRegions(collector.snapshot(), coverage, viewportTop);
 		this.syncPointerTracking();
 		if (lines.length === this.altPreviousLines.length && lines.every((line, index) => line === this.altPreviousLines[index])) return;
 		let buffer = "\x1b[?2026h\x1b[H";

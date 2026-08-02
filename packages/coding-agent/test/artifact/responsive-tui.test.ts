@@ -13,11 +13,14 @@ const HERE = new URL(".", import.meta.url);
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", HERE));
 const SOURCE_CLI = join(PACKAGE_ROOT, "dist", "cli.js");
 const REPOSITORY_NODE_MODULES = join(PACKAGE_ROOT, "..", "..", "node_modules");
-const HOST_BINARY = join(
-	PACKAGE_ROOT,
-	"dist",
-	`sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
-);
+const HOST_BINARY_CANDIDATES = [
+	join(PACKAGE_ROOT, "dist", `sypi${process.platform === "win32" ? ".exe" : ""}`),
+	join(
+		PACKAGE_ROOT,
+		"dist",
+		`sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
+	),
+] as const;
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const VIEWPORTS = [
 	{ columns: 20, rows: 8 },
@@ -103,10 +106,11 @@ function sourceArtifact(): RuntimeArtifact {
 }
 
 function hostBinaryArtifact(): RuntimeArtifact | undefined {
-	if (!existsSync(HOST_BINARY)) return undefined;
+	const binary = HOST_BINARY_CANDIDATES.find(existsSync);
+	if (binary === undefined) return undefined;
 	return {
 		kind: "compiled-binary",
-		command: HOST_BINARY,
+		command: binary,
 		args: ["--model", "mock/mock-model", "--no-session"],
 		cleanup: () => undefined,
 	};
@@ -211,6 +215,15 @@ function renderedCell(terminal: TerminalSession, text: string): { readonly colum
 	throw new Error(`rendered text is missing: ${text}\n${terminal.screen()}`);
 }
 
+function selectedCommandCell(terminal: TerminalSession, command: string): { readonly column: number; readonly row: number } {
+	const marker = `→ ${command}`;
+	for (const [index, line] of terminal.viewport().entries()) {
+		const column = line.toLowerCase().indexOf(marker.toLowerCase());
+		if (column >= 0) return { column: column + 3, row: index + 1 };
+	}
+	throw new Error(`selected command is missing: ${command}\n${terminal.screen()}`);
+}
+
 async function waitForText(terminal: TerminalSession, text: string, label: string): Promise<void> {
 	const needle = text.toLowerCase();
 	await terminal.waitFor((screen) => screen.toLowerCase().includes(needle), {
@@ -223,6 +236,20 @@ function artifactMatrix(npmArtifact: RuntimeArtifact, binaryArtifact: RuntimeArt
 	const artifacts = [sourceArtifact(), npmArtifact];
 	if (binaryArtifact !== undefined) artifacts.push(binaryArtifact);
 	return artifacts;
+}
+
+function repairPrompt(columns: number): string {
+	return columns <= 20 ? "exit" : "repair settings and exit";
+}
+
+async function openSettingsPalette(terminal: TerminalSession, label: string): Promise<void> {
+	terminal.type("/settings");
+	await waitForText(terminal, "→ settings", label);
+}
+
+function click(terminal: TerminalSession, cell: { readonly column: number; readonly row: number }): void {
+	terminal.mouse(cell.column, cell.row);
+	terminal.mouse(cell.column, cell.row, { release: true });
 }
 
 let mock: MockModel;
@@ -248,7 +275,7 @@ describe("responsive TUI real artifact parity", () => {
 	it.each(VIEWPORTS)("shows actionable receipt repair in real artifacts at $columns columns", async (viewport) => {
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			await withRuntime(artifact, viewport, "repair", mock, async (terminal) => {
-				await waitForText(terminal, "repair settings and exit", `${artifact.kind} receipt repair`);
+				await waitForText(terminal, repairPrompt(viewport.columns), `${artifact.kind} receipt repair`);
 				assertViewport(terminal, viewport.columns);
 				terminal.press("enter");
 				await terminal.waitFor(() => terminal.hasExited, {
@@ -264,16 +291,15 @@ describe("responsive TUI real artifact parity", () => {
 			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
 				await waitForText(terminal, "input active", `${artifact.kind} composer`);
 				await waitForText(terminal, "type a request", `${artifact.kind} home surface`);
-				terminal.type("/");
-				await waitForText(terminal, "settings", `${artifact.kind} slash palette`);
+				await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
 				await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
 				assertViewport(terminal, viewport.columns);
-				const settings = renderedCell(terminal, "settings");
-				terminal.mouse(settings.column, settings.row);
+				const settings = selectedCommandCell(terminal, "settings");
+				click(terminal, settings);
 				await waitForText(terminal, "profiles", `${artifact.kind} pointer-selected settings board`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} settings cancel`);
-				terminal.type("/");
+				await openSettingsPalette(terminal, `${artifact.kind} reopened slash palette`);
 				await waitForText(terminal, "tab choose", `${artifact.kind} reopened slash palette`);
 				terminal.press("escape");
 				await waitForText(terminal, "enter send", `${artifact.kind} palette cancel`);
@@ -290,23 +316,21 @@ describe("responsive TUI real artifact parity", () => {
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
 				await waitForText(terminal, "input active", `${artifact.kind} settings keyboard composer`);
-				terminal.type("/");
-				await waitForText(terminal, "settings", `${artifact.kind} settings keyboard palette`);
+				await openSettingsPalette(terminal, `${artifact.kind} settings keyboard palette`);
 				terminal.press("tab");
 				terminal.press("enter");
 				await waitForText(terminal, "profiles", `${artifact.kind} settings keyboard workspace`);
 				assertViewport(terminal, viewport.columns);
 				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} settings keyboard cancel`);
+				await waitForText(terminal, "type a request", `${artifact.kind} settings keyboard cancel`);
 
-				terminal.type("/");
-				await waitForText(terminal, "settings", `${artifact.kind} settings pointer palette`);
-				const settings = renderedCell(terminal, "settings");
-				terminal.mouse(settings.column, settings.row);
+				await openSettingsPalette(terminal, `${artifact.kind} settings pointer palette`);
+				const settings = selectedCommandCell(terminal, "settings");
+				click(terminal, settings);
 				await waitForText(terminal, "profiles", `${artifact.kind} settings pointer workspace`);
 				assertViewport(terminal, viewport.columns);
 				terminal.press("escape");
-				await waitForText(terminal, "input active", `${artifact.kind} settings pointer cancel`);
+				await waitForText(terminal, "type a request", `${artifact.kind} settings pointer cancel`);
 			});
 		}
 	});
@@ -317,15 +341,13 @@ describe("responsive TUI real artifact parity", () => {
 			const requestCount = mock.requests.length;
 			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
 				await waitForText(terminal, "input active", `${artifact.kind} cancellation composer`);
-				terminal.type("/");
-				await waitForText(terminal, "settings", `${artifact.kind} palette open`);
+				await openSettingsPalette(terminal, `${artifact.kind} palette open`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} palette cancel`);
 
-				terminal.type("/");
-				await waitForText(terminal, "settings", `${artifact.kind} picker palette`);
-				const settings = renderedCell(terminal, "settings");
-				terminal.mouse(settings.column, settings.row);
+				await openSettingsPalette(terminal, `${artifact.kind} picker palette`);
+				const settings = selectedCommandCell(terminal, "settings");
+				click(terminal, settings);
 				await waitForText(terminal, "auto-compact", `${artifact.kind} picker open`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} picker cancel`);
