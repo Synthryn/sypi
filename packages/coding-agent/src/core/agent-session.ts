@@ -4103,9 +4103,9 @@ export class AgentSession {
       // Check if there's a valid assistant usage after the compaction boundary
       const compactionIndex = branchEntries.lastIndexOf(latestCompaction);
       let hasPostCompactionUsage = false;
-      for (let i = branchEntries.length - 1; i > compactionIndex; i--) {
-        const entry = branchEntries[i];
-        if (entry.type === "message" && entry.message.role === "assistant") {
+		for (let i = branchEntries.length - 1; i > compactionIndex; i--) {
+			const entry = branchEntries[i];
+			if (entry?.type === "message" && entry.message.role === "assistant") {
           const assistant = entry.message;
           if (assistant.stopReason !== "aborted" && assistant.stopReason !== "error") {
             const contextTokens = calculateContextTokens(assistant.usage);
