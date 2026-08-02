@@ -31,7 +31,14 @@ describe("sypi-codegraph package", () => {
       readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
     );
     const record = (catalog as { extensions: unknown[] }).extensions.find(
-      (entry): entry is { extension: string; source: unknown; requirements: unknown } =>
+      (
+        entry,
+      ): entry is {
+        extension: string;
+        source: unknown;
+        requirements: unknown;
+        official: unknown;
+      } =>
         typeof entry === "object" &&
         entry !== null &&
         (entry as { extension?: unknown }).extension === "@synthryn/sypi-codegraph",
@@ -48,7 +55,11 @@ describe("sypi-codegraph package", () => {
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
-    expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
+    expect(record?.official).toBe(true);
+    const source = readFileSync(join(PACKAGE_DIR, "index.js"), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+    expect(source).not.toMatch(/from "@synthryn\/sypi-coding-agent"/u);
+    expect(source).not.toContain("../../");
     expect(existsSync(join(ROOT, "extensions", "sypi-codegraph"))).toBe(false);
   });
 });
