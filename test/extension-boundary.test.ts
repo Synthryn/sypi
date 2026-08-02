@@ -444,7 +444,7 @@ describe("the compatibility extension manifest", () => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
     expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(31);
+    expect(compatibilityManifest.extensions).toHaveLength(29);
     const entries = compatibilityManifest.extensions as string[];
     expect(entries).toEqual(entries.toSorted());
     expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
@@ -457,7 +457,7 @@ describe("the compatibility extension manifest", () => {
     expect(existsSync(join(ROOT, "extensions/sypi-checkpoint"))).toBe(false);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(31);
+    expect(result.extensions).toHaveLength(29);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);
