@@ -95,7 +95,7 @@ word-wrapped into a narrow single column.
 `BoardHeight` has three values: `"centered"` (the default for interactive boards -
 pickers, editors, selection, settings, `/tokens`, `/profile`, etc.), `"anchored"` (the
 old `SelectList` mounted in place of the editor via
-`ctx.ui.custom(factory, { overlay: false })` - the same code path Pi's own `/model`
+`ctx.ui.custom(factory, { overlay: false })` - the same code path SyPi's `/model`
 picker uses), and `"full"` (full-height, screen-owning, the mouse seam).
 **Exclusions stay anchored/pinned, not centered:** surfaces that must stay visible
 _while work streams_, not a one-shot standing-state board - the subagent progress
