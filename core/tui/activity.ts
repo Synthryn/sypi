@@ -13,7 +13,7 @@
  * declared anything, the line falls back to {@link PLAIN_ACTIVITY} rather than
  * inventing activity to fill the space.
  */
-import type { Fg } from "../card.ts";
+import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import {
   ACTIVITY_MOTION,

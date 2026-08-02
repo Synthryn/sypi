@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../../../core/card.ts";
+import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import { visibleWidth } from "../../../../core/width.ts";
 import {
   createSegmentBar,

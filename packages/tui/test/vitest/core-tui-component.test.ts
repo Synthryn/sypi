@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../../../core/card.ts";
+import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import { box, hstack, renderSpans, span, tuiComponent, vstack } from "../../../../core/tui/index.ts";
 import { visibleWidth } from "../../../../core/width.ts";
 

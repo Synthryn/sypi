@@ -4,7 +4,7 @@
  * so a diff row can never wrap and crash the renderer.
  */
 import type { ThemeColor } from "@synthryn/sypi-coding-agent";
-import type { Fg } from "../card.ts";
+import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 
 /**

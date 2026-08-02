@@ -16,7 +16,7 @@
  */
 import type { Component } from "@synthryn/sypi-tui";
 import type { AbortReceipt } from "../../../packages/coding-agent/src/core/abort.ts";
-import type { Fg } from "../../card.ts";
+import type { Fg } from "../../../packages/coding-agent/src/core/card.ts";
 import type { PointerPolicy } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
 import {
   InputRouter,

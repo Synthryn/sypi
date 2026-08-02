@@ -20,7 +20,7 @@ import type {
   PointerHit,
 } from "../../../packages/coding-agent/src/core/tui/list-surface-event.ts";
 import { adaptLegacyStyledText } from "../../../packages/coding-agent/src/core/tui/span.ts";
-import type { Fg } from "../../card.ts";
+import type { Fg } from "../../../packages/coding-agent/src/core/card.ts";
 import type { LineBuilder } from "../layout.ts";
 import type { StyledText } from "../span.ts";
 

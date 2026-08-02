@@ -14,7 +14,7 @@
  * choose.
  */
 import { describe, expect, it } from "vitest";
-import { type Fg, linesComponent } from "../../../../core/card.ts";
+import { type Fg, linesComponent } from "../../../coding-agent/src/core/card.ts";
 import { activityLine } from "../../../../core/tui/activity.ts";
 import { boardWithSeparator } from "../../../../core/tui/board.ts";
 import { card } from "../../../../core/tui/card.ts";

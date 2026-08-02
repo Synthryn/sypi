@@ -4,7 +4,7 @@
  * property of the stack rather than a rule every surface has to remember.
  */
 import { describe, expect, it } from "vitest";
-import type { Fg } from "../../../../core/card.ts";
+import type { Fg } from "../../../coding-agent/src/core/card.ts";
 import type { PointerPolicy } from "../../../coding-agent/src/core/tui/list-surface-focus.ts";
 import { MOUSE_TRACKING_OFF, MOUSE_TRACKING_ON } from "../../../../core/tui/mouse.ts";
 import { inertSurface, mountSurface, surfaceComponent } from "../../../../core/tui/shell/mount.ts";

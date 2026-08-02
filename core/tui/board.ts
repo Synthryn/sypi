@@ -12,7 +12,7 @@ import type {
   SelectListTheme,
   SizeValue,
 } from "@synthryn/sypi-tui";
-import type { Fg } from "../card.ts";
+import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./layout.ts";
 import {

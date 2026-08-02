@@ -3,7 +3,7 @@
  * renders inside. `frameCard` is the pure pre-coloured builder; `card` is the
  * structured `StyledText` component. Both floor so a border can never wrap.
  */
-import type { Fg } from "../card.ts";
+import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import { FRAME_GLYPHS } from "../../packages/coding-agent/src/core/tui/frame.ts";
 import type { LineBuilder } from "./layout.ts";
