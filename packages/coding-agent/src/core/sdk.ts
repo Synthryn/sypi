@@ -229,7 +229,12 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 
 	const authPath = options.agentDir ? join(agentDir, "auth.json") : undefined;
 	const modelsPath = options.agentDir ? join(agentDir, "models.json") : undefined;
-	const modelRuntime = options.modelRuntime ?? (await ModelRuntime.create({ authPath, modelsPath }));
+	const modelRuntime =
+		options.modelRuntime ??
+		(await ModelRuntime.create({
+			...(authPath === undefined ? {} : { authPath }),
+			...(modelsPath === undefined ? {} : { modelsPath }),
+		}));
 
 	const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
 	const sessionManager = options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
@@ -261,10 +266,13 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 
 	// If still no model, use findInitialModel (checks settings default, then provider defaults)
 	if (!model) {
+		const defaultProvider = settingsManager.getDefaultProvider();
+		const defaultModelId = settingsManager.getDefaultModel();
+		const defaultThinkingLevel = settingsManager.getDefaultThinkingLevel();
 		const result = await findInitialModel({
-			defaultProvider: settingsManager.getDefaultProvider(),
-			defaultModelId: settingsManager.getDefaultModel(),
-			defaultThinkingLevel: settingsManager.getDefaultThinkingLevel(),
+			...(defaultProvider === undefined ? {} : { defaultProvider }),
+			...(defaultModelId === undefined ? {} : { defaultModelId }),
+			...(defaultThinkingLevel === undefined ? {} : { defaultThinkingLevel }),
 			modelRuntime,
 		});
 		model = result.model;
@@ -302,6 +310,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	const allowedToolNames = options.tools ?? (options.noTools === "all" ? [] : undefined);
 	const excludedToolNames = options.excludeTools;
 	const excludedToolNameSet = excludedToolNames ? new Set(excludedToolNames) : undefined;
+	const thinkingBudgets = settingsManager.getThinkingBudgets();
 	const initialActiveToolNames: string[] = (
 		options.tools ? [...options.tools] : options.noTools ? [] : defaultActiveToolNames
 	).filter((name) => !excludedToolNameSet?.has(name));
@@ -335,8 +344,8 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 										c.type === "text" &&
 										c.text === "Image reading is disabled." &&
 										i > 0 &&
-										arr[i - 1].type === "text" &&
-										(arr[i - 1] as { type: "text"; text: string }).text === "Image reading is disabled."
+										arr[i - 1]?.type === "text" &&
+										arr[i - 1]?.text === "Image reading is disabled."
 									),
 							);
 						return { ...msg, content: filteredContent };
@@ -352,7 +361,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	agent = new Agent({
 		initialState: {
 			systemPrompt: "",
-			model,
+				...(model === undefined ? {} : { model }),
 			thinkingLevel,
 			tools: [],
 		},
@@ -372,11 +381,12 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			const websocketConnectTimeoutMs =
 				options?.websocketConnectTimeoutMs ?? settingsManager.getWebSocketConnectTimeoutMs();
 			const headerRunner = extensionRunnerRef.current;
+			const maxRetries = options?.maxRetries ?? providerRetrySettings.maxRetries;
 			return modelRuntime.streamSimple(model, context, {
 				...options,
 				timeoutMs,
-				websocketConnectTimeoutMs,
-				maxRetries: options?.maxRetries ?? providerRetrySettings.maxRetries,
+				...(websocketConnectTimeoutMs === undefined ? {} : { websocketConnectTimeoutMs }),
+				...(maxRetries === undefined ? {} : { maxRetries }),
 				maxRetryDelayMs: options?.maxRetryDelayMs ?? providerRetrySettings.maxRetryDelayMs,
 				transformHeaders: async (requestHeaders) => {
 					const headers = mergeProviderAttributionHeaders(
@@ -431,7 +441,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		steeringMode: settingsManager.getSteeringMode(),
 		followUpMode: settingsManager.getFollowUpMode(),
 		transport: settingsManager.getTransport(),
-		thinkingBudgets: settingsManager.getThinkingBudgets(),
+		...(thinkingBudgets === undefined ? {} : { thinkingBudgets }),
 		maxRetryDelayMs: settingsManager.getProviderRetrySettings().maxRetryDelayMs,
 	});
 
@@ -470,17 +480,19 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		permissionAuthorityService,
 		checkpointHost: options.checkpointHost ?? createCheckpointHost(),
 		resourceLoader,
-		customTools: options.customTools,
-		subagentToolAdapter: options.subagentToolAdapter,
-		askUserToolAdapter: options.askUserToolAdapter,
+		...(options.customTools === undefined ? {} : { customTools: options.customTools }),
+		...(options.subagentToolAdapter === undefined ? {} : { subagentToolAdapter: options.subagentToolAdapter }),
+		...(options.askUserToolAdapter === undefined ? {} : { askUserToolAdapter: options.askUserToolAdapter }),
 		modelRuntime,
-		providerAuth: options.providerAuth,
-		contextAppendAdmission: options.contextAppendAdmission,
+		...(options.providerAuth === undefined ? {} : { providerAuth: options.providerAuth }),
+		...(options.contextAppendAdmission === undefined
+			? {}
+			: { contextAppendAdmission: options.contextAppendAdmission }),
 		initialActiveToolNames,
-		allowedToolNames,
-		excludedToolNames,
+		...(allowedToolNames === undefined ? {} : { allowedToolNames }),
+		...(excludedToolNames === undefined ? {} : { excludedToolNames }),
 		extensionRunnerRef,
-		sessionStartEvent: options.sessionStartEvent,
+		...(options.sessionStartEvent === undefined ? {} : { sessionStartEvent: options.sessionStartEvent }),
 	});
 	session.extensionRunner.bindContextAppendAdmission(options.contextAppendAdmission);
 	if (options.telemetry) {
@@ -497,6 +509,6 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	return {
 		session,
 		extensionsResult,
-		modelFallbackMessage,
+		...(modelFallbackMessage === undefined ? {} : { modelFallbackMessage }),
 	};
 }
