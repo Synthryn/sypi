@@ -78,6 +78,7 @@ function parseSessionCommand(args: readonly string[]): ParsedSessionCommand | { 
 	const parsed: ParsedSessionCommand = { command, positions: [], mode: "text", all: false, yes: false };
 	for (let index = 2; index < args.length; index++) {
 		const value = args[index];
+		if (value === undefined) continue;
 		if (value === "--all") {
 			parsed.all = true;
 			continue;
