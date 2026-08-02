@@ -215,7 +215,7 @@
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "boxDrawing": {},
   "widthMath": {},
-  "extensionCoreImportCeiling": 183,
+  "extensionCoreImportCeiling": 179,
   "extensionCoreImports": {
     "extensions/sypi-ask/index.ts::../../core/tui/span.ts": 1,
     "extensions/sypi-ask/index.ts::../../core/width.ts": 1,
@@ -375,16 +375,12 @@
     "extensions/sypi-verify/index.ts::../../core/gate.ts": 2,
     "extensions/sypi-verify/remedy.ts::../../core/gate.ts": 1,
     "extensions/sypi-web/content.ts::../../core/ssrf.ts": 1,
-    "extensions/sypi-web/crawl4ai.ts::../../core/paths.ts": 1,
     "extensions/sypi-web/crawl4ai.ts::../../core/ssrf.ts": 1,
-    "extensions/sypi-web/index.ts::../../core/profile.ts": 1,
-    "extensions/sypi-web/index.ts::../../core/toolcard.ts": 1,
     "extensions/sypi-web/index.ts::../../core/ssrf.ts": 1,
     "extensions/sypi-web/llms.ts::../../core/ssrf.ts": 1,
     "extensions/sypi-web/native.ts::../../core/ssrf.ts": 1,
     "extensions/sypi-web/search.ts::../../core/ssrf.ts": 1,
     "extensions/sypi-web/sitemap.ts::../../core/ssrf.ts": 1,
-    "extensions/sypi-web/tiered.ts::../../core/paths.ts": 1,
     "extensions/sypi-web/tiered.ts::../../core/ssrf.ts": 1
   },
   "oversizeLineCeilings": {
