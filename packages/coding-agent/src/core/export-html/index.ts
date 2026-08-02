@@ -259,8 +259,8 @@ function preRenderCustomTools(
 				if (rendered) {
 					renderedTools[msg.toolCallId] = {
 						...existing,
-						resultHtmlCollapsed: rendered.collapsed,
-						resultHtmlExpanded: rendered.expanded,
+						...(rendered.collapsed === undefined ? {} : { resultHtmlCollapsed: rendered.collapsed }),
+						...(rendered.expanded === undefined ? {} : { resultHtmlExpanded: rendered.expanded }),
 					};
 				}
 			}
