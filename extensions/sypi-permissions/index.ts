@@ -36,6 +36,7 @@ import type {
 } from "@synthryn/sypi-coding-agent";
 import {
   authorityBypassed,
+  bindTheme,
   clearAuthorityLedger,
   clearLearned,
   corePermissionQuarantineState,
@@ -44,12 +45,18 @@ import {
   highRiskEgress,
   isFileReadTool,
   loadLearnedDenies,
+  mountFramedOverlay,
   recordDenial,
   registerCompatibilityAuthorityDecider,
   rearmCorePermissionQuarantine,
   SessionQuarantine,
   setAuthorityBypass,
   setSessionPosture,
+  truncateToWidth,
+  type Foreground,
+  type PermissionDecision,
+  type PermissionQuery,
+  type PermissionRule,
 } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
@@ -58,24 +65,17 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { resolveProfile, rulesetFor } from "../../core/profile.ts";
-import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
-import { boundTheme, span, type StyledText } from "../../core/tui/span.ts";
+import { evaluate } from "@synthryn/sypi-coding-agent";
 import {
-  evaluate,
+  activeRuleset as activeRulesetForContext,
   appendRulesetRule,
   listRulesets,
   loadRuleset,
   rulesetPath,
   writeRuleset,
-  type PermissionDecision,
-  type PermissionQuery,
-  type PermissionRule,
-} from "../../core/perm-client.ts";
-import { stateDir } from "../../core/paths.ts";
-import type { Fg } from "../../core/card.ts";
-import { table, type TableColumn } from "../../core/tui/table.ts";
-import { isSecretFile } from "../../core/secrets.ts";
+  isSecretFile,
+  permissionsDir,
+} from "./state.ts";
 import {
   canonicalCommandText,
   guardConfigPath,
@@ -145,7 +145,7 @@ export function queryFromToolCall(
 }
 
 function activeRuleset(cwd: string, projectTrusted = false): string {
-  return rulesetFor(resolveProfile(cwd, projectTrusted));
+  return activeRulesetForContext(cwd, projectTrusted);
 }
 
 /** Append an "always" decision to the active ruleset (persists across sessions). */
@@ -631,7 +631,7 @@ function sha256(text: string): string {
  * file can be tracked against later bundle changes.
  */
 function seedHashesPath(): string {
-  return join(stateDir("permissions"), ".seed-hashes.json");
+  return join(permissionsDir(), ".seed-hashes.json");
 }
 
 /** Read the seed-hash sidecar; {} when missing/corrupt (never throws). */
@@ -1142,17 +1142,18 @@ export function createPermissionsPicker(
   return list;
 }
 
-/** Show the board anchored like native `/model` (overlay:false); resolve the chosen value. */
+/** Show a compact picker through the host board lifecycle. */
 async function pickPermissionsOverlay(
   c: CommandCtx,
   items: SelectItem[],
   activeIndex: number,
 ): Promise<string | undefined> {
-  return c.ui.custom<string | undefined>(
+  return mountFramedOverlay(
+    c.ui,
     (_tui, _theme, _keybindings, done) =>
-      boardWithSeparator(createPermissionsPicker(items, activeIndex, getSelectListTheme(), done)),
-    { overlay: false },
-  );
+      createPermissionsPicker(items, activeIndex, getSelectListTheme(), done),
+    { title: "permissions", cancelValue: () => undefined },
+  ).result;
 }
 
 /** Human-readable one-line description of a rule (also the numbered menu label). */
@@ -1212,7 +1213,7 @@ export function ruleWindow(
 export function createPermissionsBoard(
   rules: readonly PermissionRule[],
   listTheme: SelectListTheme,
-  fg: Fg,
+  fg: Foreground,
   done: (value: string | undefined) => void,
 ): Component {
   const items = buildPermissionsRows(rules);
@@ -1243,29 +1244,48 @@ export function createPermissionsBoard(
         lines.push(fg("dim", "no rules yet — every matching action prompts; add one below"));
       } else {
         const { start, end } = ruleWindow(index, ruleCount, PICKER_MAX_VISIBLE);
-        const columns: TableColumn[] = [
-          { header: "", size: 2 },
-          { header: span("dim", "effect"), size: effectW },
-          { header: span("dim", "tool"), size: toolW },
-          { header: span("dim", "match"), size: "grow" },
-        ];
-        const bodyRows: StyledText[][] = rules.slice(start, end).map((rule, offset) => {
+        if (width < 44) {
+          rules.slice(start, end).forEach((rule, offset) => {
+            const selected = start + offset === index;
+            const c = ruleColumns(rule);
+            const marker = selected ? `${CURSOR} ` : "  ";
+            const effect = fg(rule.action === "allow" ? "success" : "error", c.effect);
+            lines.push(truncateToWidth(`${marker}${effect} ${c.tool} ${c.match}`, width, "…"));
+          });
+          if (ruleCount > PICKER_MAX_VISIBLE) {
+            lines.push(fg("dim", `rules ${start + 1}-${end} of ${ruleCount}`));
+          }
+          lines.push("");
+          actionLabels.forEach((label, k) => {
+            const selected = index === ruleCount + k;
+            lines.push(selected ? fg("accent", `${CURSOR} ${label}`) : `  ${label}`);
+          });
+          return lines;
+        }
+        const header = `   ${"effect".padEnd(effectW)} ${"tool".padEnd(toolW)} match`;
+        lines.push(fg("dim", truncateToWidth(header, width, "…")));
+        rules.slice(start, end).forEach((rule, offset) => {
           const globalIndex = start + offset;
           const selected = globalIndex === index;
           const c = ruleColumns(rule);
-          const marker: StyledText = selected ? span("accent", CURSOR) : "";
+          const marker = selected ? `${CURSOR} ` : "  ";
+          const raw = `${marker}${c.effect.padEnd(effectW)} ${c.tool.padEnd(toolW)} ${c.match}`;
           if (selected) {
-            return [
-              marker,
-              span("accent", c.effect),
-              span("accent", c.tool),
-              span("accent", c.match),
-            ];
+            lines.push(fg("accent", truncateToWidth(raw, width, "…")));
+            return;
           }
-          const effect: StyledText = span(rule.action === "allow" ? "success" : "error", c.effect);
-          return [marker, effect, c.tool, span("dim", c.match)];
+          const effect = fg(
+            rule.action === "allow" ? "success" : "error",
+            c.effect.padEnd(effectW),
+          );
+          lines.push(
+            truncateToWidth(
+              `${marker}${effect} ${c.tool.padEnd(toolW)} ${fg("dim", c.match)}`,
+              width,
+              "…",
+            ),
+          );
         });
-        lines.push(...table({ columns, rows: bodyRows, gap: 1, collapseBelow: 44 }, fg)(width));
         if (ruleCount > PICKER_MAX_VISIBLE) {
           lines.push(fg("dim", `rules ${start + 1}-${end} of ${ruleCount}`));
         }
@@ -1286,18 +1306,21 @@ export function createPermissionsBoard(
   };
 }
 
-/** `mountBoard` falls back to the anchored mount on a host without overlay support. */
 async function mountPermissionsBoard(
   ctx: ExtensionCommandContext,
   ruleset: string,
   rules: readonly PermissionRule[],
 ): Promise<string | undefined> {
-  return mountBoard<string | undefined>(
-    ctx,
-    (done) =>
-      createPermissionsBoard(rules, getSelectListTheme(), boundTheme(ctx.ui.theme).fg, done),
-    { height: "centered", title: `permissions: ${ruleset}`, legend: () => [PERMISSIONS_LEGEND] },
-  );
+  return mountFramedOverlay(
+    ctx.ui,
+    (_tui, theme, _keybindings, done) =>
+      createPermissionsBoard(rules, getSelectListTheme(), bindTheme(theme).fg, done),
+    {
+      title: `permissions: ${ruleset}`,
+      legend: () => [PERMISSIONS_LEGEND],
+      cancelValue: () => undefined,
+    },
+  ).result;
 }
 
 /** Read-only fallback used when there is no interactive UI. */
