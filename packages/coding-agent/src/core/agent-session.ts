@@ -539,7 +539,7 @@ export class AgentSession {
   // Base system prompt (without extension appends) - used to apply fresh appends each turn
 	private _baseSystemPrompt = "";
 	private _baseSystemPromptOptions!: BuildSystemPromptOptions;
-	private _systemPromptOverride?: string;
+	private _systemPromptOverride?: string | undefined;
 
 	constructor(config: AgentSessionConfig) {
     this.agent = config.agent;
@@ -1598,8 +1598,8 @@ export class AgentSession {
       cwd: this._cwd,
       skills: loadedSkills,
       contextFiles: loadedContextFiles,
-      customPrompt: loaderSystemPrompt,
-      appendSystemPrompt,
+		...(loaderSystemPrompt === undefined ? {} : { customPrompt: loaderSystemPrompt }),
+		...(appendSystemPrompt === undefined ? {} : { appendSystemPrompt }),
       selectedTools: validToolNames,
       toolSnippets,
       promptGuidelines,
