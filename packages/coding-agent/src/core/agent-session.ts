@@ -151,6 +151,7 @@ import type { ModelRuntime } from "./model-runtime.ts";
 import type { RequirementDisclosure } from "./package-manager.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
+import { runOptionalExtensionLifecycle } from "./optional-extension-lifecycle.ts";
 import type {
   ProjectWriteAuthority,
   ProjectWriteConsentProvider,
@@ -2999,6 +3000,7 @@ export class AgentSession {
     // Before the handlers run, so a session never inherits the previous one's recorded
     // rejections or a bypass someone left on.
     this._extensionRunner.resetAuthoritySession();
+		this._runOptionalExtensionLifecycle();
     await this._surfaceAuthNote();
     await this._extensionRunner.emit(this._sessionStartEvent);
     this._syncApplyPatchToolPolicy(this.model);
@@ -3027,6 +3029,16 @@ export class AgentSession {
       notify: (message) => context.ui.notify(message, "info"),
     });
   }
+
+	private _runOptionalExtensionLifecycle(): void {
+		runOptionalExtensionLifecycle({
+			cwd: this._cwd,
+			agentDir: this._agentDir,
+			projectTrusted: this.settingsManager.isProjectTrusted(),
+			disabledExtensionPaths: this._resourceLoader.getDisabledExtensionPaths?.() ?? [],
+			notify: this._extensionUIContext?.notify,
+		});
+	}
 
   private async _surfaceAuthNote(): Promise<void> {
     const report = readAuthNote(this._agentDir);
@@ -3490,6 +3502,7 @@ export class AgentSession {
       this._extensionErrorListener;
     if (hasBindings) {
       await options?.beforeSessionStart?.();
+			this._runOptionalExtensionLifecycle();
       await this._extensionRunner.emit({ type: "session_start", reason: "reload" });
       this._syncApplyPatchToolPolicy(this.model);
       await this._runSessionDigest();

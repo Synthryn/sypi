@@ -14,7 +14,6 @@
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
-  ExtensionContext,
   MaterializationRequirements,
   RequirementDisclosure,
 } from "@synthryn/sypi-coding-agent";
@@ -25,14 +24,11 @@ import {
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { resolveProfile } from "../../core/profile.ts";
 import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
-import { sweepTranspileCache } from "../../core/paths.ts";
 import {
   declarationRefusal,
   editInstallList,
   entrySource,
-  gatedOffInstalls,
   gateNamesFor,
   type IndexEntry,
   type ExtensionRequirement,
@@ -316,44 +312,8 @@ async function runArgument(
  * the bookkeeping above, and under a whitelist gate an install that lands
  * disabled with no message reads as a broken install.
  */
-export function gateWarning(cwd: string, projectTrusted = false): string | undefined {
-  const { names, whitelist } = gatedOffInstalls(cwd, projectTrusted);
-  if (names.length === 0) return undefined;
-  const why = whitelist
-    ? "this profile's extension whitelist does not name them"
-    : "this profile disables them";
-  return `ext installed but not running: ${names.join(", ")} - ${why}, edit it with /profile`;
-}
-
-const DEFAULT_TRANSPILE_CACHE_MB = 32;
-
-/** Cache bound in MB from the active profile's `ext.transpileCacheMb`, else 32. */
-export function transpileCacheMb(cwd: string, projectTrusted = false): number {
-  const declared = resolveProfile(cwd, projectTrusted)?.ext?.transpileCacheMb;
-  if (declared === undefined || !Number.isFinite(declared) || declared < 0) {
-    return DEFAULT_TRANSPILE_CACHE_MB;
-  }
-  return declared;
-}
-
-/**
- * Trim the loader's transpile cache after the session is up. Deferred off the
- * hook: every entry this session needs is already written by the time a start
- * finishes, so the sweep has nothing to gain from delaying one.
- */
-function scheduleTranspileSweep(cwd: string, projectTrusted = false): void {
-  setTimeout((): void => {
-    sweepTranspileCache(transpileCacheMb(cwd, projectTrusted));
-  }, 0).unref();
-}
-
 export function registerExt(pi: ExtensionAPI): void {
   seedIndex();
-  pi.on("session_start", (_payload: unknown, ctx: ExtensionContext): void => {
-    scheduleTranspileSweep(ctx.cwd, ctx.isProjectTrusted());
-    const warning = gateWarning(ctx.cwd, ctx.isProjectTrusted());
-    if (warning !== undefined) ctx.ui.notify(warning, "warning");
-  });
   pi.registerCommand("ext", {
     description: "Install or remove optional extensions, by name or by source",
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
