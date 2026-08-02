@@ -36,7 +36,14 @@ export {
   type ProfileReport,
   type SchemaNode,
 } from "@synthryn/sypi-coding-agent";
-export * from "./profile-catalog.ts";
+export {
+  blockDescription,
+  getProfileField,
+  profileFieldCatalog,
+  setProfileField,
+  type ProfileField,
+  type ProfileFieldKind,
+} from "@synthryn/sypi-coding-agent";
 export * from "./profile-store.ts";
 
 /** Does a gate allow a name? Default (no gate / empty gate): yes. */

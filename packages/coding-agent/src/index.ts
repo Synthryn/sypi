@@ -503,6 +503,14 @@ export {
 	type SchemaNode,
 } from "./core/profile-schema.ts";
 export {
+	blockDescription,
+	getProfileField,
+	profileFieldCatalog,
+	setProfileField,
+	type ProfileField,
+	type ProfileFieldKind,
+} from "./core/profile-catalog.ts";
+export {
 	EffortPreferences,
 	isThinkingLevel,
 	THINKING_LEVELS,

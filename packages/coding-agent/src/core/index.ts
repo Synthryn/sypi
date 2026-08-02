@@ -127,6 +127,14 @@ export {
 	type ProfileReport,
 	type SchemaNode,
 } from "./profile-schema.ts";
+export {
+	blockDescription,
+	getProfileField,
+	profileFieldCatalog,
+	setProfileField,
+	type ProfileField,
+	type ProfileFieldKind,
+} from "./profile-catalog.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
 export {
 	BUILTIN_PATTERN_IDS,

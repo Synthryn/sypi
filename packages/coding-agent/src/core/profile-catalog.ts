@@ -1,14 +1,14 @@
 /**
  * Editable profile field catalog derived from the registry.
  */
-import { PROFILE_FIELDS } from "@synthryn/sypi-coding-agent";
+import { PROFILE_FIELDS } from "./profile-registry.ts";
 import {
   asNode,
   blockProperties,
   type Profile,
   type SchemaNode,
   isPlainObject,
-} from "@synthryn/sypi-coding-agent";
+} from "./profile-schema.ts";
 
 // ── field catalog ────────────────────────────────────────────────────────────
 

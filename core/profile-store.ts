@@ -5,13 +5,13 @@ import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 import {
+  getProfileField,
   type Profile,
   type ProfileDiagnostic,
   type ProfileReport,
   PROFILE_SCHEMA_URL,
   profileDiagnostics,
 } from "@synthryn/sypi-coding-agent";
-import { getProfileField } from "./profile-catalog.ts";
 
 /** One mtime-cache slot: parsed value plus source file identity. */
 export interface MtimeEntry<V> {
