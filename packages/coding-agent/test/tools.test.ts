@@ -23,7 +23,23 @@ import * as shellModule from "../src/utils/shell.ts";
 
 const readTool = createReadTool(process.cwd());
 const writeTool = createWriteTool(process.cwd());
-const editTool = createEditTool(process.cwd());
+const strictEditTool = createEditTool(process.cwd());
+type LegacyEditInput = {
+	readonly path: string;
+	readonly edits: { readonly oldText: string; readonly newText: string }[];
+};
+const editTool = {
+	...strictEditTool,
+	execute(
+		toolCallId: string,
+		input: Parameters<typeof strictEditTool.execute>[1] | LegacyEditInput,
+		signal?: AbortSignal,
+		onUpdate?: Parameters<typeof strictEditTool.execute>[3],
+	) {
+		const normalized = "kind" in input ? input : { kind: "replace" as const, ...input };
+		return strictEditTool.execute(toolCallId, normalized, signal, onUpdate);
+	},
+};
 const bashTool = createBashTool(process.cwd());
 const grepTool = createGrepTool(process.cwd());
 const findTool = createFindTool(process.cwd());
@@ -531,6 +547,7 @@ describe("Coding Agent Tools", () => {
 
 			await expect(
 				genericFailureTool.execute("test-call-16", {
+					kind: "replace",
 					path: "broken.txt",
 					edits: [{ oldText: "hello", newText: "world" }],
 				}),
