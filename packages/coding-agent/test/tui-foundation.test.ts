@@ -320,7 +320,7 @@ describe("mountFramedOverlay", () => {
 		let complete: (() => void) | undefined;
 		let hostOptions: (OverlayHostOptions & { overlay?: boolean }) | undefined;
 		let closed = 0;
-		const workspace = openSettingsWorkspace({
+		const workspace = openSettingsWorkspace<string | undefined>({
 			host: {
 				custom: <T>(
 					factory: OverlayFactory<T>,
@@ -333,7 +333,7 @@ describe("mountFramedOverlay", () => {
 				},
 			},
 			factory: (_tui, _theme, _keybindings, finish) => {
-				complete = () => finish(undefined);
+					complete = () => finish(undefined);
 				return { render: () => [], invalidate: () => {} };
 			},
 			frame: {
