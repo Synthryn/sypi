@@ -28,6 +28,8 @@ the product version and is the number the spec set is checked against.
 | ------------------------------------ | ---------------------------------------------------------------- | ------------- |
 | `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
 | `@synthryn/sypi-ast-edit`            | `.`                                                              | -             |
+| `@synthryn/sypi-atlassian`           | `.`                                                              | -             |
+| `@synthryn/sypi-budget`              | `.`                                                              | -             |
 | `@synthryn/sypi-checkpoint`          | `.`                                                              | -             |
 | `@synthryn/sypi-code-intel`          | `.`                                                              | -             |
 | `@synthryn/sypi-codegraph`           | `.`                                                              | -             |
@@ -42,10 +44,13 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
 | `@synthryn/sypi-minimax-provider`    | `.`                                                              | -             |
+| `@synthryn/sypi-netpeek`             | `.`                                                              | -             |
 | `@synthryn/sypi-notify`              | `.`                                                              | -             |
+| `@synthryn/sypi-openrouter`          | `.`                                                              | -             |
 | `@synthryn/sypi-osc`                 | `.`                                                              | -             |
 | `@synthryn/sypi-playbook`            | `.`                                                              | -             |
 | `@synthryn/sypi-plan`                | `.`                                                              | -             |
+| `@synthryn/sypi-plumber`             | `.`                                                              | -             |
 | `@synthryn/sypi-redact`              | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
 | `@synthryn/sypi-scope`               | `.`                                                              | -             |

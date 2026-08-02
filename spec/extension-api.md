@@ -186,6 +186,16 @@ redirects, and returns bounded bytes rather than a response stream. A package
 cannot use this capability to bypass the URL, redirect, DNS, or body-size
 policy.
 
+`ExtensionContext.oauth` is the host-owned authorization-code capability for
+optional account integrations. An extension supplies public provider metadata,
+scopes, optional protocol parameters, and an optional positive timeout. The host
+generates PKCE material, accepts only HTTPS authorization and token endpoints,
+binds the callback to a local loopback listener, and bounds token transport even
+when an injected transport ignores cancellation. The capability projects only
+access, refresh, expiry, scope, and token-type fields; it does not persist or log
+tokens. `refreshCode` retains a prior refresh token when the provider omits a
+replacement.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were

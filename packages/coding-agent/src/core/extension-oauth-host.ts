@@ -107,16 +107,34 @@ async function postToken(
 	url: URL,
 	form: Readonly<Record<string, string>>,
 	headers: Readonly<Record<string, string>> | undefined,
+	timeoutMs: number,
 ): Promise<ExtensionOAuthTokens> {
-	const response = await fetchImpl(url, {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/x-www-form-urlencoded",
-			Accept: "application/json",
-			...headers,
-		},
-		body: new URLSearchParams(form).toString(),
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => {
+			controller.abort();
+			reject(new Error(`extension-oauth: token request timed out after ${timeoutMs / 1_000}s`));
+		}, timeoutMs);
 	});
+	let response: Response;
+	try {
+		response = await Promise.race([
+			fetchImpl(url, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+					Accept: "application/json",
+					...headers,
+				},
+				body: new URLSearchParams(form).toString(),
+				signal: controller.signal,
+			}),
+			timeout,
+		]);
+	} finally {
+		if (timer !== undefined) clearTimeout(timer);
+	}
 	const body = asRecord(await response.json().catch(() => undefined));
 	if (response.status !== 200) {
 		const detail = tokenString(body, "error_description") ?? tokenString(body, "error");
@@ -179,6 +197,7 @@ export function createExtensionOAuthHost(io: ExtensionOAuthHostIO = {}): Extensi
 					...request.tokenParams,
 				},
 				request.tokenHeaders,
+				request.timeoutMs ?? 30_000,
 			);
 		},
 		refreshCode: async (request: Parameters<ExtensionOAuthHost["refreshCode"]>[0]) => {
@@ -194,6 +213,7 @@ export function createExtensionOAuthHost(io: ExtensionOAuthHostIO = {}): Extensi
 					...request.tokenParams,
 				},
 				request.tokenHeaders,
+				request.timeoutMs ?? 30_000,
 			);
 			return tokens.refresh === undefined
 				? Object.freeze({ ...tokens, refresh: request.refreshToken })

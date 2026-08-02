@@ -1,14 +1,21 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { createHarness, type Harness } from "../../test/harness.ts";
-import { renderCallLine, renderToolCard, type CardInput } from "../../core/toolcard.ts";
-import { writeProfile, writeState, type Profile } from "../../core/profile.ts";
-import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
-import type { Fg } from "../../core/card.ts";
+import type {
+  ExtensionContext,
+  ExtensionOAuthHost,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { createHarness, type Harness } from "../../../test/harness.ts";
+import {
+  renderToolCallLine as renderCallLine,
+  renderToolCard,
+  type ToolCardInput as CardInput,
+} from "../../coding-agent/src/core/tui/tool-card.ts";
+import type { BoundTheme } from "../../coding-agent/src/core/tui/span.ts";
+import type { AuthCodeCallbackWaiter } from "../../../core/oauth-code.ts";
+import { createExtensionOAuthHost } from "../../coding-agent/src/core/extension-oauth-host.ts";
 import { CredentialStoreUnavailableError, type CredentialStore } from "#sypi/credential-store";
 import extension, {
   READ_OPS,
@@ -41,7 +48,11 @@ import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
 import { atlassianSpec, describeCall, opOf, resultText } from "./render.ts";
 
 /** Identity colouring: strip theme escapes so assertions see plain text. */
-const cardFg: Fg = (_color, text) => text;
+const cardTheme: BoundTheme = {
+  fg: (_color, text) => text,
+  bg: (_color, text) => text,
+  bold: (text) => text,
+};
 import {
   buildMainRows,
   buildScopeRows,
@@ -156,8 +167,27 @@ function fakeCredentialStore(opts?: { unavailable?: boolean }): CredentialStore 
  * `setup` with a fake credential store unless the test supplies one, so no
  * test ever reaches the real OS keyring.
  */
-function setupExt(pi: Parameters<typeof setup>[0], deps: AtlassianDeps): void {
-  setup(pi, { store: fakeCredentialStore(), ...deps });
+type TestDeps = AtlassianDeps & {
+  readonly waitForCallback?: AuthCodeCallbackWaiter;
+  readonly store?: CredentialStore;
+};
+
+function fakeOAuthHost(deps: TestDeps, store: CredentialStore): ExtensionOAuthHost {
+  return createExtensionOAuthHost({
+    credentials: store,
+    fetch: deps.fetchImpl ?? fetch,
+    now: deps.now ?? Date.now,
+    ...(deps.waitForCallback === undefined ? {} : { waitForCallback: deps.waitForCallback }),
+  });
+}
+
+function setupExt(pi: Parameters<typeof setup>[0], deps: TestDeps): void {
+  const store = deps.store ?? fakeCredentialStore();
+  setup(pi, {
+    fetchImpl: deps.fetchImpl,
+    now: deps.now,
+    oauth: deps.oauth ?? fakeOAuthHost(deps, store),
+  });
 }
 
 function baseAuth(): StoredAuth {
@@ -261,14 +291,6 @@ function authorizeUrl(h: Harness): URL {
   return new URL(note.message.slice("Atlassian: open ".length));
 }
 
-/** Seed a profile whose `atlassian` extra key is `setting`, then activate it. */
-function seedProfile(setting: unknown): void {
-  const profile: Profile = { name: "work" };
-  (profile as unknown as Record<string, unknown>)["atlassian"] = setting;
-  writeProfile(profile);
-  writeState({ activeProfile: "work" });
-}
-
 /** The `op` literal values a registered tool's schema exposes to the model. */
 function opUnion(params: unknown): string[] {
   const anyOf = dig(params, "properties", "op", "anyOf");
@@ -279,11 +301,16 @@ function opUnion(params: unknown): string[] {
 /** Harness + seeded auth + scripted fetch, tool registered via the token gate. */
 function authedSetup(
   script: Scripted[],
-  options?: { auth?: StoredAuth; deps?: Partial<AtlassianDeps>; profileAtlassian?: unknown },
+  options?: { auth?: StoredAuth; deps?: Partial<TestDeps>; profileAtlassian?: unknown },
 ): { h: Harness; seen: Recorded[] } {
   const h = createHarness();
   writeAuth(options?.auth ?? baseAuth());
-  if (options?.profileAtlassian !== undefined) seedProfile(options.profileAtlassian);
+  if (typeof options?.profileAtlassian === "object" && options.profileAtlassian !== null) {
+    h.scopedSettings.set(
+      "atlassian",
+      options.profileAtlassian as Readonly<Record<string, unknown>>,
+    );
+  }
   const seen: Recorded[] = [];
   setupExt(h.pi, { fetchImpl: scriptedFetch(script, seen), now: () => 0, ...options?.deps });
   return { h, seen };
@@ -394,13 +421,10 @@ describe("sypi-atlassian", () => {
       expect(h.tools.has("atlassian")).toBe(true);
     });
 
-    it("stays hidden when the active profile sets atlassian:false", () => {
+    it("stays hidden when registration-scoped settings disable Atlassian", () => {
       const h = createHarness();
       writeAuth(baseAuth());
-      const profile: Profile = { name: "no-atlassian" };
-      (profile as unknown as Record<string, unknown>)["atlassian"] = false;
-      writeProfile(profile);
-      writeState({ activeProfile: "no-atlassian" });
+      h.scopedSettings.set("atlassian", { enabled: false });
       setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
       expect(h.tools.has("atlassian")).toBe(false);
     });
@@ -419,45 +443,31 @@ describe("sypi-atlassian", () => {
 
     it("keeps the legacy boolean meaning (true = enabled read-write)", () => {
       createHarness();
-      seedProfile(true);
-      expect(resolveAtlassianMode()).toEqual({ enabled: true, readOnly: false });
+      expect(resolveAtlassianMode(true)).toEqual({ enabled: true, readOnly: false });
     });
 
     it("treats boolean false as disabled", () => {
       createHarness();
-      seedProfile(false);
-      expect(resolveAtlassianMode()).toEqual({ enabled: false, readOnly: false });
+      expect(resolveAtlassianMode(false)).toEqual({ enabled: false, readOnly: false });
     });
 
     it("reads read-only mode from the object form", () => {
       createHarness();
-      seedProfile({ readOnly: true });
-      expect(resolveAtlassianMode()).toEqual({ enabled: true, readOnly: true });
+      expect(resolveAtlassianMode({ readOnly: true })).toEqual({ enabled: true, readOnly: true });
     });
 
-    it("applies an atlassian project layer only after project trust", () => {
-      const h = createHarness();
-      seedProfile({ readOnly: false });
-      const projectState = join(h.cwd, ".sypi");
-      mkdirSync(projectState);
-      writeFileSync(
-        join(projectState, "profile.json"),
-        '{"atlassian":{"enabled":false,"readOnly":true}}\n',
-      );
-
-      expect(resolveAtlassianMode(h.cwd, false)).toEqual({ enabled: true, readOnly: false });
-      expect(resolveAtlassianMode(h.cwd, true)).toEqual({ enabled: false, readOnly: true });
+    it("accepts the trusted effective block projected by the host", () => {
+      expect(resolveAtlassianMode({ enabled: false, readOnly: true })).toEqual({
+        enabled: false,
+        readOnly: true,
+      });
     });
 
     it("enforces a trusted project disable at tool execution", async () => {
       const h = createHarness();
-      seedProfile({ readOnly: false });
       writeAuth(baseAuth());
-      const projectState = join(h.cwd, ".sypi");
-      mkdirSync(projectState);
-      writeFileSync(join(projectState, "profile.json"), '{"atlassian":false}\n');
       setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
-      h.projectTrusted = true;
+      h.scopedSettings.set("atlassian", { enabled: false });
 
       const result = await h.callTool("atlassian", {
         op: "create_issue",
@@ -471,26 +481,28 @@ describe("sypi-atlassian", () => {
 
     it("honors an explicit enabled + readOnly object", () => {
       createHarness();
-      seedProfile({ enabled: true, readOnly: false });
-      expect(resolveAtlassianMode()).toEqual({ enabled: true, readOnly: false });
+      expect(resolveAtlassianMode({ enabled: true, readOnly: false })).toEqual({
+        enabled: true,
+        readOnly: false,
+      });
     });
 
     it("falls back to enabled read-write on an unrecognized scalar shape", () => {
       createHarness();
-      seedProfile("weird");
-      expect(resolveAtlassianMode()).toEqual({ enabled: true, readOnly: false });
+      expect(resolveAtlassianMode("weird")).toEqual({ enabled: true, readOnly: false });
     });
 
     it("fails safe to read-only on a malformed object (quoted-boolean readOnly)", () => {
       createHarness();
-      seedProfile({ readOnly: "true" });
-      expect(resolveAtlassianMode()).toEqual({ enabled: true, readOnly: true });
+      expect(resolveAtlassianMode({ readOnly: "true" })).toEqual({ enabled: true, readOnly: true });
     });
 
     it("still honors a valid enabled:false when another field is malformed", () => {
       createHarness();
-      seedProfile({ enabled: false, readOnly: 1 });
-      expect(resolveAtlassianMode()).toEqual({ enabled: false, readOnly: true });
+      expect(resolveAtlassianMode({ enabled: false, readOnly: 1 })).toEqual({
+        enabled: false,
+        readOnly: true,
+      });
     });
   });
 
@@ -590,7 +602,7 @@ describe("sypi-atlassian", () => {
       // Tool registers read-write; a later switch to a read-only profile must not
       // make status claim "read-only" while the registered tool still writes.
       const { h } = authedSetup([]);
-      seedProfile({ readOnly: true });
+      h.scopedSettings.set("atlassian", { readOnly: true });
       await h.runCommand("atlassian", "status");
       expect(h.notifications.at(-1)?.message).toContain("read-write");
     });
@@ -798,10 +810,10 @@ describe("sypi-atlassian", () => {
       expect(calls).toHaveLength(1);
       const options = calls[0]?.options as {
         overlay?: boolean;
-        overlayOptions?: { anchor?: string };
+        overlayOptions?: () => { anchor?: string };
       };
       expect(options.overlay).toBe(true);
-      expect(options.overlayOptions?.anchor).toBe("center");
+      expect(options.overlayOptions?.().anchor).toBe("center");
     });
 
     it("/atlassian --write steps up without typing 'login'", async () => {
@@ -1875,7 +1887,7 @@ describe("sypi-atlassian", () => {
         expanded: opts.expanded ?? false,
         durationMs: undefined,
       };
-      return renderToolCard("atlassian", atlassianSpec, input, 120, cardFg).join("\n");
+      return renderToolCard("atlassian", atlassianSpec, input, 120, cardTheme).join("\n");
     }
 
     it("opOf / describeCall / resultText read the call + result shape", () => {
@@ -1898,7 +1910,7 @@ describe("sypi-atlassian", () => {
       // Shared chrome collapses success to header + footer only; body hidden.
       expect(rendered).not.toContain("AAA");
       expect(rendered).not.toContain("DDD");
-      expect(rendered).toContain("ctrl+o for full output");
+      expect(rendered).toContain("ctrl+o expand");
     });
 
     it("expanded card shows the full (already-bounded) payload, no hint", () => {
@@ -1910,7 +1922,7 @@ describe("sypi-atlassian", () => {
       expect(rendered).toContain("AAA");
       expect(rendered).toContain("DDD");
       // The first line is the header summary, not repeated in the body.
-      expect(rendered).not.toContain("ctrl+o for full output");
+      expect(rendered).not.toContain("ctrl+o expand");
     });
 
     it("error card carries the failure line as its summary", () => {
@@ -1926,7 +1938,7 @@ describe("sypi-atlassian", () => {
         "atlassian",
         atlassianSpec,
         atlassianSpec.target({ op: "jira_search", jql: "project = X" }),
-        cardFg,
+        cardTheme,
       );
       expect(line).toContain("atlassian");
       expect(line).toContain("jira_search");

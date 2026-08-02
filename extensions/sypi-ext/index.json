@@ -68,6 +68,10 @@
       "requirements": [
         {
           "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "system-tool",
           "name": "git on PATH"
         }
       ],
@@ -83,7 +87,12 @@
         "spec": "npm:@synthryn/sypi-plumber@0.3.0",
         "integrity": "sha512-SGZ4bIU26Cml4GtZk5vs7EPzqXOU4HkS3+ZYU6iSCU169NZ4AwCGpXh/aTgDvI0q16BdszcKAbNGofPXbLDK/g=="
       },
-      "requirements": [],
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
       "official": true
     },
     {
@@ -134,6 +143,28 @@
         {
           "kind": "external-account",
           "name": "Google account for subscription access"
+        }
+      ],
+      "official": true
+    },
+    {
+      "name": "atlassian",
+      "extension": "@synthryn/sypi-atlassian",
+      "summary": "host-owned Jira and Confluence access through Atlassian OAuth",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-atlassian@0.3.0",
+        "integrity": "sha512-Zzk38Uj05SJFTn4LBb8GJjyxumalfHbmG0YSOF+0Msqz0sGHagclbTpd3W15SNBLcFfYAZb5zA9voNZR3OFrbg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "Atlassian account"
         }
       ],
       "official": true
@@ -257,6 +288,24 @@
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-context@0.3.0",
         "integrity": "sha512-1SRQ7dTcNa85VN0GY7yv4wWa5b2b3VUnQRkpDsZmAiYA1X+W85uGoNBISFtQf2eXEswRE+0l2zb+oj7Uv7qxvw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true
+    },
+    {
+      "name": "budget",
+      "extension": "@synthryn/sypi-budget",
+      "summary": "preflight token budgeting and prefix-cache accounting",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-budget@0.3.0",
+        "integrity": "sha512-8WfTrEPkdMTEYqHRzNWMsgn5lPPKg8rIuACEPn1tyk/S7Dkx4VekerC4FJfJRPyjTDyEkqZItE7XwJ1t0oN2fQ=="
       },
       "requirements": [
         {

@@ -363,6 +363,7 @@ export interface ExtensionOAuthHost {
 		readonly authParams?: Readonly<Record<string, string>>;
 		readonly tokenParams?: Readonly<Record<string, string>>;
 		readonly tokenHeaders?: Readonly<Record<string, string>>;
+		readonly timeoutMs?: number;
 		onAuthUrl(url: string): void;
 	}): Promise<ExtensionOAuthTokens>;
 	refreshCode(request: {
@@ -372,6 +373,7 @@ export interface ExtensionOAuthHost {
 		readonly refreshToken: string;
 		readonly tokenParams?: Readonly<Record<string, string>>;
 		readonly tokenHeaders?: Readonly<Record<string, string>>;
+		readonly timeoutMs?: number;
 	}): Promise<ExtensionOAuthTokens>;
 }
 

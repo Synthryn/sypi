@@ -14,9 +14,10 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
-import type { OAuthTokens } from "../../core/oauth-device.ts";
-import { authCodeLogin } from "../../core/oauth-code.ts";
+import type {
+  ExtensionOAuthHost,
+  ExtensionOAuthTokens,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   AtlassianError,
   AUTH_TIMEOUT_MS,
@@ -139,17 +140,16 @@ export async function registerClient(
 
 export interface McpLoginOptions {
   fetchImpl: typeof fetch;
-  now: () => number;
+  oauth: ExtensionOAuthHost;
   /** Step-up: request the write scopes on top of the read set. */
   write: boolean;
   /** Called once with the authorize URL to show/open for the user. */
   onAuthUrl: (url: string) => void;
-  waitForCallback?: AuthCodeCallbackWaiter;
   redirectUri?: string;
 }
 
 export interface McpLoginResult {
-  tokens: OAuthTokens;
+  tokens: ExtensionOAuthTokens;
   /** The DCR-minted client id, needed for refresh, so it is persisted. */
   clientId: string;
   /** The discovered token endpoint, persisted for rotation-safe refresh. */
@@ -169,7 +169,7 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
   const server = await discoverAuthServer(timedFetch);
   const clientId = await registerClient(timedFetch, server.registrationEndpoint, redirectUri);
   const scopes = scopesFor(options.write);
-  const tokens = await authCodeLogin({
+  const tokens = await options.oauth.authorizeCode({
     authUrl: server.authorizationEndpoint,
     tokenUrl: server.tokenEndpoint,
     clientId,
@@ -178,14 +178,12 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     // RFC 8707 resource binds the minted token to the MCP endpoint (the only
     // transport used); prompt=consent forces a fresh grant so step-up re-auth
     // always re-asks rather than reusing the prior grant.
-    extraAuthParams: { resource: MCP_ENDPOINT, prompt: "consent" },
+    authParams: { resource: MCP_ENDPOINT, prompt: "consent" },
     // RFC 8707 also requires resource on the token request — the token
     // endpoint is where the audience is actually minted.
-    extraTokenParams: { resource: MCP_ENDPOINT },
+    tokenParams: { resource: MCP_ENDPOINT },
+    timeoutMs: AUTH_TIMEOUT_MS,
     onAuthUrl: options.onAuthUrl,
-    fetchImpl: timedFetch,
-    now: options.now,
-    ...(options.waitForCallback !== undefined ? { waitForCallback: options.waitForCallback } : {}),
   });
   return { tokens, clientId, tokenUrl: server.tokenEndpoint, scopes };
 }

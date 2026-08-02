@@ -60,8 +60,8 @@
       "budget"
     ],
     "model-provider": ["google-oauth", "minimax-provider", "openrouter"],
-    "optional-account": ["tracker"],
+    "optional-account": ["atlassian", "tracker"],
     "product-owned": []
   },
-  "source-only": ["sypi-atlassian", "sypi-mcp"]
+  "source-only": ["sypi-mcp"]
 }

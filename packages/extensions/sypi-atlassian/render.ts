@@ -11,8 +11,11 @@
  * The bounded payload (see api.ts) sits behind ctrl+o; the header's first
  * line is the summary, so the raw result never lands in chat.
  */
-import { genericToolCard, type ResultView, type ToolCardSpec } from "../../core/toolcard.ts";
-import type { Fg } from "../../core/card.ts";
+import { genericToolCard } from "@synthryn/sypi-coding-agent/extension-api";
+
+type SharedCard = ReturnType<typeof genericToolCard>;
+type ResultView = Parameters<SharedCard["summarize"]>[0];
+type CardTheme = Parameters<SharedCard["summarize"]>[1];
 
 // Bullseye glyph (nf-fa-dot-circle-o) built via String.fromCodePoint so this
 // file carries no glyph literal; the glyph gate scans characters, and the
@@ -62,20 +65,20 @@ function target(args: unknown): string {
 }
 
 /** One-line summary: the leading count line (or done/error), semantically hued. */
-function summarize(view: ResultView, fg: Fg): string {
-  if (view.isError) return fg("error", firstLine(view.text) || "error");
-  return fg("success", firstLine(view.text) || "done");
+function summarize(view: ResultView, theme: CardTheme): string {
+  if (view.isError) return theme.fg("error", firstLine(view.text) || "error");
+  return theme.fg("success", firstLine(view.text) || "done");
 }
 
 /** Expanded body: the payload minus its first line (already the header summary). */
-function expand(view: ResultView, _target: string, _width: number, fg: Fg): string[] {
+function expand(view: ResultView, _target: string, _width: number, theme: CardTheme): string[] {
   const lines = view.text.replace(/\s+$/, "").split("\n");
   const body = lines.length > 1 ? lines.slice(1) : [];
-  return body.map((line) => fg("toolOutput", line));
+  return body.map((line) => theme.fg("toolOutput", line));
 }
 
 /** The atlassian tool's card spec: shared chrome, atlassian's own content. */
-export const atlassianSpec: ToolCardSpec = genericToolCard({
+export const atlassianSpec = genericToolCard({
   icon: GLYPH_TOOL,
   target,
   summarize,

@@ -17,7 +17,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "../../core/width.ts";
+import { clampLines } from "@synthryn/sypi-coding-agent/extension-api";
 import { tokenAllowsWrite, type McpToolSchema, type StoredAuth } from "./api.ts";
 
 const BOARD_MAX_VISIBLE = 8;

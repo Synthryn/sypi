@@ -14,18 +14,16 @@
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionUIContext,
-} from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import { resolveProfile } from "../../core/profile.ts";
-import { mountBoard } from "../../core/tui/board.ts";
-import { toolCardRenderers } from "../../core/toolcard.ts";
-import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
-import type { OAuthTokens } from "../../core/oauth-device.ts";
-import { keyringStore, type CredentialStore } from "#sypi/credential-store";
+import {
+  getSelectListTheme,
+  mountBoard,
+  toolCardRenderers,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  type ExtensionOAuthHost,
+  type ExtensionOAuthTokens,
+  type ExtensionUIContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   AtlassianError,
   boundResult,
@@ -59,8 +57,7 @@ import { atlassianSpec } from "./render.ts";
 export interface AtlassianDeps {
   fetchImpl?: typeof fetch;
   now?: () => number;
-  waitForCallback?: AuthCodeCallbackWaiter;
-  store?: CredentialStore;
+  oauth?: ExtensionOAuthHost;
 }
 
 /** Profile-level `atlassian` config, resolved to concrete flags. */
@@ -92,13 +89,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * keeps its old meaning (truthy = enabled, read-write; `false` disables). The
  * object form `{ enabled?, readOnly? }` adds an opt-in read-only mode.
  */
-export function resolveAtlassianMode(cwd?: string, projectTrusted = false): AtlassianMode {
-  const profile = resolveProfile(cwd, projectTrusted);
-  // Profile has no index signature; the flag is an extension-owned extra key.
-  const flag =
-    profile === undefined
-      ? undefined
-      : (profile as unknown as Record<string, unknown>)["atlassian"];
+export function resolveAtlassianMode(flag?: unknown): AtlassianMode {
   if (flag === undefined) return { enabled: true, readOnly: false };
   if (typeof flag === "boolean") return { enabled: flag, readOnly: false };
   if (Check(AtlassianProfileConfig, flag)) {
@@ -123,8 +114,8 @@ export function resolveAtlassianMode(cwd?: string, projectTrusted = false): Atla
  * The active profile may set `atlassian: false` (or `{ enabled: false }`)
  * to hide the tool even when authed.
  */
-export function profileAllows(cwd?: string, projectTrusted = false): boolean {
-  return resolveAtlassianMode(cwd, projectTrusted).enabled;
+export function profileAllows(flag?: unknown): boolean {
+  return resolveAtlassianMode(flag).enabled;
 }
 
 /** Read ops: always exposed. */
@@ -293,31 +284,24 @@ async function dispatch(deps: HttpDeps, params: Params, readOnly: boolean): Prom
 
 type NotifyUI = Pick<ExtensionUIContext, "notify" | "select">;
 /** The command-context slice the fast-path actions need. */
-type NotifyCtx = Pick<ExtensionCommandContext, "ui" | "hasUI" | "cwd" | "isProjectTrusted">;
+type NotifyCtx = Pick<ExtensionCommandContext, "ui" | "hasUI" | "oauth" | "readScopedSettings">;
 
 /** What a login minted: tokens plus the client identity to persist with them. */
 interface MintedLogin {
-  tokens: OAuthTokens;
+  tokens: ExtensionOAuthTokens;
   scopes: string[];
   clientId: string;
   tokenUrl: string;
 }
 
-async function login(
-  ui: NotifyUI,
-  hasUI: boolean,
-  deps: HttpDeps,
-  waitForCallback: AuthCodeCallbackWaiter | undefined,
-  write: boolean,
-): Promise<void> {
+async function login(ui: NotifyUI, hasUI: boolean, deps: HttpDeps, write: boolean): Promise<void> {
   const minted: MintedLogin = await mcpLogin({
     fetchImpl: deps.fetchImpl,
-    now: deps.now,
+    oauth: deps.oauth,
     write,
     onAuthUrl: (url) => {
       ui.notify(`Atlassian: open ${url}`, "info");
     },
-    ...(waitForCallback !== undefined ? { waitForCallback } : {}),
   });
   // Site (cloudId) lookup must match the token's audience: the minted token can
   // only reach the MCP server, which is also what makes custom-domain sites
@@ -360,11 +344,11 @@ function performLogout(ui: NotifyUI): void {
 }
 
 export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
-  const http: HttpDeps = {
+  const httpFor = (oauth: ExtensionOAuthHost): HttpDeps => ({
     fetchImpl: deps?.fetchImpl ?? fetch,
     now: deps?.now ?? Date.now,
-    store: deps?.store ?? keyringStore(),
-  };
+    oauth: deps?.oauth ?? oauth,
+  });
   let registered = false;
   // The readOnly flag captured at registration: the mode the tool actually
   // enforces. status reports this so it can never diverge from enforcement even
@@ -386,7 +370,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       ...toolCardRenderers("atlassian", atlassianSpec),
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
-          const mode = resolveAtlassianMode(ctx.cwd, ctx.isProjectTrusted());
+          const mode = resolveAtlassianMode(ctx.readScopedSettings("atlassian"));
           if (!mode.enabled) {
             return {
               content: [{ type: "text", text: "atlassian is disabled by this profile" }],
@@ -395,7 +379,11 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
             };
           }
           const text = boundResult(
-            await dispatch(http, params, mode.readOnly || !tokenAllowsWrite(readAuth())),
+            await dispatch(
+              httpFor(ctx.oauth),
+              params,
+              mode.readOnly || !tokenAllowsWrite(readAuth()),
+            ),
           );
           return { content: [{ type: "text", text }], details: { op: params.op } };
         } catch (error) {
@@ -413,25 +401,27 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   // Effective mode = profile readOnly OR the token lacks write scopes. The
   // scope check is the real boundary (a read-only token cannot write even if
   // the schema exposed the ops); hiding the ops just keeps the model honest.
-  const effectiveReadOnly = (cwd?: string, projectTrusted = false): boolean =>
-    resolveAtlassianMode(cwd, projectTrusted).readOnly || !tokenAllowsWrite(readAuth());
+  const effectiveReadOnly = (settings?: unknown): boolean =>
+    resolveAtlassianMode(settings).readOnly || !tokenAllowsWrite(readAuth());
 
-  const registerIfEnabled = (cwd?: string, projectTrusted = false): void => {
-    const mode = resolveAtlassianMode(cwd, projectTrusted);
+  const registerIfEnabled = (settings?: unknown): void => {
+    const mode = resolveAtlassianMode(settings);
     if (mode.enabled) registerAtlassianTool(mode.readOnly || !tokenAllowsWrite(readAuth()));
   };
 
   // Gate: only visible once Atlassian is authed.
-  if (readAuth() !== undefined) registerIfEnabled();
+  if (readAuth() !== undefined) {
+    registerIfEnabled(pi.readRegistrationScopedSettings("atlassian"));
+  }
 
   // A withdrawn login path used to read a user-supplied client id from
   // `config.json` and stash its secret in the keyring. Every `/atlassian` run
   // deletes whatever that path left behind and says so once, so the removal
   // reaches machines that ran the old build instead of stranding a secret.
-  const purgeWithdrawnState = async (ui: NotifyUI): Promise<void> => {
+  const purgeWithdrawnState = async (ui: NotifyUI, oauth: ExtensionOAuthHost): Promise<void> => {
     let report;
     try {
-      report = await purgeSelfRegisteredCredentials(http.store);
+      report = await purgeSelfRegisteredCredentials((deps?.oauth ?? oauth).credentials);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       ui.notify(`Atlassian: could not clear the withdrawn login state - ${message}`, "warning");
@@ -456,12 +446,12 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
     write: boolean,
     ui: NotifyUI,
     hasUI: boolean,
-    cwd?: string,
-    projectTrusted = false,
+    oauth: ExtensionOAuthHost,
+    settings?: unknown,
   ): Promise<void> => {
-    await login(ui, hasUI, http, deps?.waitForCallback, write);
-    registerIfEnabled(cwd, projectTrusted);
-    if (registered && registeredReadOnly !== effectiveReadOnly(cwd, projectTrusted)) {
+    await login(ui, hasUI, httpFor(oauth), write);
+    registerIfEnabled(settings);
+    if (registered && registeredReadOnly !== effectiveReadOnly(settings)) {
       ui.notify(
         "Atlassian: the tool schema was registered in " +
           `${registeredReadOnly ? "read-only" : "read-write"} mode — the new scopes ` +
@@ -482,8 +472,8 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
           flags.has("--write"),
           ctx.ui,
           ctx.hasUI,
-          ctx.cwd,
-          ctx.isProjectTrusted(),
+          ctx.oauth,
+          ctx.readScopedSettings("atlassian"),
         );
       } else if (action === "logout") {
         performLogout(ctx.ui);
@@ -497,7 +487,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
           // registered (e.g. profile-disabled), where nothing is exposed anyway.
           const readOnly = registered
             ? registeredReadOnly
-            : effectiveReadOnly(ctx.cwd, ctx.isProjectTrusted());
+            : effectiveReadOnly(ctx.readScopedSettings("atlassian"));
           ctx.ui.notify(`Atlassian: ${describeAuthStatus(auth, readOnly)}`, "info");
         }
       } else if (action === "tools") {
@@ -506,7 +496,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
         if (readAuth() === undefined) {
           ctx.ui.notify("Atlassian: not logged in — run /atlassian first", "warning");
         } else {
-          ctx.ui.notify(renderToolSchemas(await mcpListTools(http)), "info");
+          ctx.ui.notify(renderToolSchemas(await mcpListTools(httpFor(ctx.oauth))), "info");
         }
       } else {
         ctx.ui.notify("usage: /atlassian [--write] | logout | status | tools", "warning");
@@ -522,7 +512,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       "Atlassian: bare opens a board (auth state, scopes, tools, write step-up); " +
       "/atlassian [--write step-up] | logout | status | tools stay as fast-path args",
     handler: async (args, ctx): Promise<void> => {
-      await purgeWithdrawnState(ctx.ui);
+      await purgeWithdrawnState(ctx.ui, ctx.oauth);
       const parts = args
         .trim()
         .split(/\s+/)
@@ -569,11 +559,17 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
               auth: readAuth(),
               readOnly: registered
                 ? registeredReadOnly
-                : effectiveReadOnly(ctx.cwd, ctx.isProjectTrusted()),
+                : effectiveReadOnly(ctx.readScopedSettings("atlassian")),
             }),
-            listTools: () => mcpListTools(http),
+            listTools: () => mcpListTools(httpFor(ctx.oauth)),
             login: (write) =>
-              performLogin(write, ctx.ui, ctx.hasUI, ctx.cwd, ctx.isProjectTrusted()),
+              performLogin(
+                write,
+                ctx.ui,
+                ctx.hasUI,
+                ctx.oauth,
+                ctx.readScopedSettings("atlassian"),
+              ),
             logout: () => {
               performLogout(ctx.ui);
             },

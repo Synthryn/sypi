@@ -97,4 +97,25 @@ describe("extension OAuth host", () => {
 		).rejects.toThrow("authorization endpoint must use https");
 		expect(fetchImpl).not.toHaveBeenCalled();
 	});
+
+	it("bounds a token transport that ignores abort", async () => {
+		vi.useFakeTimers();
+		try {
+			const host = createExtensionOAuthHost({
+				credentials,
+				fetch: () => new Promise<Response>(() => undefined),
+			});
+			const pending = host.refreshCode({
+				tokenUrl: "https://auth.example/token",
+				clientId: "public-client",
+				refreshToken: "refresh-secret",
+				timeoutMs: 1_000,
+			});
+			const refusal = expect(pending).rejects.toThrow("token request timed out after 1s");
+			await vi.advanceTimersByTimeAsync(1_000);
+			await refusal;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

@@ -392,6 +392,13 @@ const requireOAuthString = (value: unknown, field: string): string => {
 	return value;
 };
 
+const requireOAuthTimeout = (value: unknown): number => {
+	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+		throw new Error("extension-oauth: invalid timeout");
+	}
+	return value;
+};
+
 function projectOAuthRecord(value: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
 	if (value === undefined) return undefined;
 	const projected: Record<string, string> = {};
@@ -460,6 +467,7 @@ function projectOAuthHost(host: ExtensionOAuthHost): ExtensionOAuthHost {
 					...(request.tokenHeaders === undefined
 						? {}
 						: { tokenHeaders: projectOAuthRecord(request.tokenHeaders) }),
+					...(request.timeoutMs === undefined ? {} : { timeoutMs: requireOAuthTimeout(request.timeoutMs) }),
 					onAuthUrl: request.onAuthUrl,
 				}),
 			);
@@ -481,6 +489,9 @@ function projectOAuthHost(host: ExtensionOAuthHost): ExtensionOAuthHost {
 						...(request.tokenHeaders === undefined
 							? {}
 							: { tokenHeaders: projectOAuthRecord(request.tokenHeaders) }),
+						...(request.timeoutMs === undefined
+							? {}
+							: { timeoutMs: requireOAuthTimeout(request.timeoutMs) }),
 					}),
 				),
 			),
