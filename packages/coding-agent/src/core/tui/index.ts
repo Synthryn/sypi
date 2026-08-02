@@ -115,7 +115,15 @@ export { clampLines, truncateToWidth, visibleWidth } from "./width.ts";
 export { fillMeter, type FillMeterOptions } from "./meter.ts";
 export { FRAME_HORIZONTAL, rule } from "./frame.ts";
 export { keyValue, type KeyValueOptions, type KeyValueRow } from "./key-value.ts";
-export { progressList, spinnerFrame, type ProgressOptions, type ProgressRowInput } from "./progress.ts";
+export {
+	compactElapsed,
+	progressList,
+	progressRow,
+	SPINNER_FRAMES,
+	spinnerFrame,
+	type ProgressOptions,
+	type ProgressRowInput,
+} from "./progress.ts";
 export {
 	createSegmentBar,
 	type SegmentBar,

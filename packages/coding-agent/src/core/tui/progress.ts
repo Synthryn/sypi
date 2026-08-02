@@ -1,12 +1,27 @@
 import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import type { LineBuilder } from "./component.ts";
 import type { Foreground, StyledText } from "./span.ts";
 import { renderStyledText, styledWidth } from "./span.ts";
 
+export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+
 /** Spinner glyph for a frame index, including negative indices. */
 export function spinnerFrame(tick: number): string {
-	const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
-	const index = ((Math.trunc(tick) % frames.length) + frames.length) % frames.length;
-	return frames[index] ?? frames[0];
+	const index =
+		((Math.trunc(tick) % SPINNER_FRAMES.length) + SPINNER_FRAMES.length) % SPINNER_FRAMES.length;
+	return SPINNER_FRAMES[index] ?? SPINNER_FRAMES[0];
+}
+
+/** Format elapsed milliseconds as a compact status cell. */
+export function compactElapsed(milliseconds: number): string {
+	const seconds = Math.max(
+		0,
+		Math.floor((Number.isFinite(milliseconds) ? milliseconds : 0) / 1_000),
+	);
+	if (seconds < 60) return `${seconds}s`;
+	const minutes = Math.floor(seconds / 60);
+	if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 export interface ProgressRowInput {
@@ -50,8 +65,22 @@ function linesFor(
 	return [fit(`${label}${pad}  ${meta}`, width)];
 }
 
+/** Render one progress row using its label as the status-column boundary. */
+export function progressRow(
+	input: ProgressRowInput,
+	fg: Foreground,
+	options: ProgressOptions = {},
+): LineBuilder {
+	const collapseBelow = options.collapseBelow ?? 0;
+	return (width) => linesFor(input, styledWidth(input.label), width, collapseBelow, fg);
+}
+
 /** Render compact aligned progress rows without leaking host TUI policy. */
-export function progressList(rows: readonly ProgressRowInput[], fg: Foreground, options: ProgressOptions = {}) {
+export function progressList(
+	rows: readonly ProgressRowInput[],
+	fg: Foreground,
+	options: ProgressOptions = {},
+): LineBuilder {
 	const collapseBelow = options.collapseBelow ?? 0;
 	return (width: number): string[] => {
 		if (rows.length === 0) return [fit(renderStyledText(options.empty ?? "no active items", { fg, bg: (_role, text) => text }), width)];

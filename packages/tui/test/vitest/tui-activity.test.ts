@@ -15,7 +15,7 @@ import {
   PLAIN_ACTIVITY,
   SUBJECT_MAX_COLUMNS,
 } from "../../../../core/tui/activity.ts";
-import { SPINNER_FRAMES } from "../../../../core/tui/progress.ts";
+import { SPINNER_FRAMES } from "../../../coding-agent/src/core/tui/progress.ts";
 import { visibleWidth } from "../../../../core/width.ts";
 
 const fg: Fg = (role, text) => `«${role}:${text}»`;

@@ -29,7 +29,7 @@ import { keyValue } from "../../../../core/tui/keyvalue.ts";
 import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
 import { legendLine, legendText } from "../../../../core/tui/legend.ts";
 import { fillMeter } from "../../../../core/tui/index.ts";
-import { progressList } from "../../../../core/tui/progress.ts";
+import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { scrollRegion } from "../../../../core/tui/scroll.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../../core/tui/shell/surface.ts";

@@ -69,7 +69,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/tui-meter.test.ts": "packages/tui/test/vitest/tui-meter.test.ts",
   "test/core/tui-motion.test.ts": "packages/tui/test/vitest/tui-motion.test.ts",
   "test/core/tui-mouse.test.ts": "packages/tui/test/vitest/tui-mouse.test.ts",
-  "test/core/tui-progress.test.ts": "packages/tui/test/vitest/tui-progress.test.ts",
+  "test/core/tui-progress.test.ts": "packages/coding-agent/test/tui-progress.test.ts",
   "test/core/tui-scroll.test.ts": "packages/tui/test/vitest/tui-scroll.test.ts",
   "test/core/tui-tabs.test.ts": "packages/tui/test/vitest/tui-tabs.test.ts",
 } as const;

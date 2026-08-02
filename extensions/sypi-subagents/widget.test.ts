@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spinnerFrame } from "../../core/tui/progress.ts";
+import { spinnerFrame } from "@synthryn/sypi-coding-agent";
 import type { AgentDef, AgentRecord } from "../../core/subagents/index.ts";
 import {
   type AgentSettingsInput,
