@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,6 +69,8 @@ describe("sypi-checkpoint package artifact", () => {
     expect(packageManifest.files).toEqual(["README.md", ...PACKAGE_RUNTIME_FILES]);
     expect(packageManifest.sypi?.extensions).toEqual(["index.ts"]);
     expect(rootManifest.sypi?.extensions).not.toContain("sypi-checkpoint/index.ts");
+    expect(existsSync(new URL("../../../core/checkpoint.ts", import.meta.url))).toBe(false);
+    expect(existsSync(new URL("../../../core/review.ts", import.meta.url))).toBe(false);
 
     for (const file of PACKAGE_RUNTIME_FILES) {
       const imports = [

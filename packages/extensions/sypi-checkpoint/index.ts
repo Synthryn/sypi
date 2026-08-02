@@ -1,7 +1,7 @@
 /**
  * sypi-checkpoint — the surface half of the core checkpoint and review
- * subsystems. `core/checkpoint.ts` owns the shadow repo (the project repo is
- * never touched) and package core owns the branch diff; this file owns the
+ * subsystems. Package core owns the shadow repo (the project repo is never
+ * touched) and the branch diff; this file owns the
  * tool, the hooks that auto-snapshot, `/undo`, `/review`, and the session
  * entries that map a snapshot back to a point in the conversation.
  *

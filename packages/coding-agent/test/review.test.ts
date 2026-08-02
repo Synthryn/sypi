@@ -18,7 +18,7 @@ import {
   prepareReview,
   resolveReviewRefs,
   validateTicket,
-} from "../../../core/review.ts";
+} from "../src/index.ts";
 
 const execFileAsync = promisify(execFile);
 

@@ -17,7 +17,7 @@ import {
   parseCheckpointRow,
   shadowGitError,
   validateLabel,
-} from "../../../core/checkpoint.ts";
+} from "../src/index.ts";
 import type { CommandResult } from "../../../core/git.ts";
 import { createHarness } from "../../../test/harness.ts";
 

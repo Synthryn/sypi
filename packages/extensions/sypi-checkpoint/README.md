@@ -3,9 +3,9 @@
 Optional checkpoint and review surface for SyPi. It uses only the public
 coding-agent extension API and host-resolved scoped settings.
 
-The surface half of two core subsystems. `core/checkpoint.ts` owns the shadow
-repo — the store, its serialization, and every git call against it —
-and package core owns parsing, ref resolution, the three-dot diff and its
+The surface half of two core subsystems. Package core owns the shadow repo —
+the store, its serialization, and every git call against it — plus parsing,
+ref resolution, the three-dot diff and its
 line budget, over an injected command runner. This extension owns what only an
 extension can: the tool, the hooks that trigger snapshots, `/undo`, `/review`,
 the branch picker, and the session entries mapping a snapshot to a point in the
