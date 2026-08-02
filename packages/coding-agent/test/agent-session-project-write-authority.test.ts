@@ -18,6 +18,18 @@ const UPDATE_PATCH = [
 	"*** End Patch",
 ].join("\n");
 
+const MULTI_FILE_PATCH = [
+	"*** Begin Patch",
+	"*** Add File: added.txt",
+	"+added",
+	"*** Update File: target.txt",
+	"@@",
+	"-before",
+	"+after",
+	"*** Delete File: deleted.txt",
+	"*** End Patch",
+].join("\n");
+
 function model(harness: Harness, id: string) {
 	const found = harness.getModel(id);
 	if (!found) throw new Error(`missing test model ${id}`);
@@ -83,6 +95,38 @@ describe("AgentSession edit authority", () => {
 
 		expect(seenTools).toContain("edit");
 		expect(await readFile(target, "utf8")).toBe("before\n");
+	});
+
+	it("applies a multi-file batch in one model tool call", async () => {
+		const seenTools: string[] = [];
+		const harness = await createHarness({
+			models: [{ id: "codex-test" }],
+			extensionFactories: [
+				(pi) => {
+					pi.on("tool_call", (event) => {
+						seenTools.push(event.toolName);
+					});
+				},
+			],
+		});
+		harnesses.push(harness);
+		await writeFile(join(harness.tempDir, "target.txt"), "before\n");
+		await writeFile(join(harness.tempDir, "deleted.txt"), "deleted\n");
+		harness.setResponses([
+			fauxAssistantMessage(fauxToolCall("edit", { kind: "patch", patch: MULTI_FILE_PATCH }), {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("done"),
+		]);
+
+		await harness.session.prompt("apply the coordinated change");
+
+		expect(seenTools).toEqual(["edit"]);
+		expect(await readFile(join(harness.tempDir, "added.txt"), "utf8")).toBe("added\n");
+		expect(await readFile(join(harness.tempDir, "target.txt"), "utf8")).toBe("after\n");
+		await expect(readFile(join(harness.tempDir, "deleted.txt"), "utf8")).rejects.toMatchObject({
+			code: "ENOENT",
+		});
 	});
 
 	it("binds built-in edit to the current session trust lifecycle", async () => {
