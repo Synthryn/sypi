@@ -343,6 +343,15 @@ export interface ExtensionOAuthTokens {
 	readonly expires?: number;
 }
 
+/** Public device-code fields an extension may display during authorization. */
+export interface ExtensionOAuthDeviceCode {
+	readonly userCode: string;
+	readonly verificationUri: string;
+	readonly verificationUriComplete?: string;
+	readonly intervalSeconds?: number;
+	readonly expiresInSeconds?: number;
+}
+
 /** OS credential operations available to an extension-owned integration. */
 export interface ExtensionCredentialHost {
 	get(service: string, account: string): Promise<string | undefined>;
@@ -353,6 +362,18 @@ export interface ExtensionCredentialHost {
 /** Host-owned authorization-code and credential capability for extensions. */
 export interface ExtensionOAuthHost {
 	readonly credentials: ExtensionCredentialHost;
+	authorizeDevice(request: {
+		readonly deviceAuthUrl: string;
+		readonly tokenUrl: string;
+		readonly clientId: string;
+		readonly scopes?: readonly string[];
+		readonly deviceParams?: Readonly<Record<string, string>>;
+		readonly tokenParams?: Readonly<Record<string, string>>;
+		readonly headers?: Readonly<Record<string, string>>;
+		readonly timeoutMs?: number;
+		readonly signal?: AbortSignal;
+		onDeviceCode(info: ExtensionOAuthDeviceCode): void;
+	}): Promise<ExtensionOAuthTokens>;
 	authorizeCode(request: {
 		readonly authUrl: string;
 		readonly tokenUrl: string;

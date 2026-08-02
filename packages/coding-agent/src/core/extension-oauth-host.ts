@@ -19,6 +19,7 @@ export interface ExtensionOAuthHostIO {
 	readonly fetch?: typeof fetch;
 	readonly now?: () => number;
 	readonly random?: (size: number) => Buffer;
+	readonly sleep?: (milliseconds: number) => Promise<void>;
 	readonly waitForCallback?: (
 		redirectUri: string,
 		expectedState: string,
@@ -87,6 +88,15 @@ function tokenString(body: Record<string, unknown>, key: string): string | undef
 	return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+function finiteNumber(body: Record<string, unknown>, key: string): number | undefined {
+	const value = body[key];
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function oauthError(body: Record<string, unknown>): string | undefined {
+	return tokenString(body, "error_description") ?? tokenString(body, "error");
+}
+
 function tokensFrom(body: Record<string, unknown>, now: () => number): ExtensionOAuthTokens {
 	const access = tokenString(body, "access_token");
 	if (access === undefined) throw new Error("extension-oauth: token response missing access_token");
@@ -145,14 +155,145 @@ async function postToken(
 	return tokensFrom(body, now);
 }
 
+async function postForm(
+	fetchImpl: typeof fetch,
+	url: URL,
+	form: Readonly<Record<string, string>>,
+	headers: Readonly<Record<string, string>> | undefined,
+	timeoutMs: number,
+	signal?: AbortSignal,
+): Promise<{ readonly status: number; readonly body: Record<string, unknown> }> {
+	if (signal?.aborted === true) throw new Error("extension-oauth: authorization cancelled");
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let abortListener: (() => void) | undefined;
+	const timeout = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => {
+			controller.abort();
+			reject(new Error(`extension-oauth: request timed out after ${timeoutMs / 1_000}s`));
+		}, timeoutMs);
+	});
+	const cancelled = new Promise<never>((_resolve, reject) => {
+		if (signal === undefined) return;
+		abortListener = () => {
+			controller.abort();
+			reject(new Error("extension-oauth: authorization cancelled"));
+		};
+		signal.addEventListener("abort", abortListener, { once: true });
+	});
+	try {
+		const response = await Promise.race([
+			fetchImpl(url, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+					Accept: "application/json",
+					...headers,
+				},
+				body: new URLSearchParams(form).toString(),
+				signal: controller.signal,
+			}),
+			timeout,
+			cancelled,
+		]);
+		return {
+			status: response.status,
+			body: asRecord(await response.json().catch(() => undefined)),
+		};
+	} finally {
+		if (timer !== undefined) clearTimeout(timer);
+		if (abortListener !== undefined) signal?.removeEventListener("abort", abortListener);
+	}
+}
+
 /** Create the host-owned authorization-code and credential capability exposed to extensions. */
 export function createExtensionOAuthHost(io: ExtensionOAuthHostIO = {}): ExtensionOAuthHost {
 	const fetchImpl = io.fetch ?? fetch;
 	const now = io.now ?? Date.now;
 	const random = io.random ?? randomBytes;
+	const sleep =
+		io.sleep ??
+		((milliseconds: number) =>
+			new Promise<void>((resolve) => {
+				setTimeout(resolve, milliseconds);
+			}));
 	const credentials = io.credentials ?? keyringStore();
 	return Object.freeze({
 		credentials,
+		authorizeDevice: async (request: Parameters<ExtensionOAuthHost["authorizeDevice"]>[0]) => {
+			const deviceAuth = requireHttps(request.deviceAuthUrl, "device authorization endpoint");
+			const token = requireHttps(request.tokenUrl, "token endpoint");
+			const requestTimeoutMs = request.timeoutMs ?? 30_000;
+			const device = await postForm(
+				fetchImpl,
+				deviceAuth,
+				{
+					client_id: request.clientId,
+					...(request.scopes === undefined || request.scopes.length === 0
+						? {}
+						: { scope: request.scopes.join(" ") }),
+					...request.deviceParams,
+				},
+				request.headers,
+				requestTimeoutMs,
+				request.signal,
+			);
+			if (device.status !== 200) {
+				const detail = oauthError(device.body);
+				throw new Error(
+					`extension-oauth: device endpoint returned HTTP ${device.status}${detail === undefined ? "" : ` (${detail})`}`,
+				);
+			}
+			const deviceCode = tokenString(device.body, "device_code");
+			const userCode = tokenString(device.body, "user_code");
+			const verificationUri = tokenString(device.body, "verification_uri");
+			if (deviceCode === undefined || userCode === undefined || verificationUri === undefined) {
+				throw new Error("extension-oauth: device response is missing required fields");
+			}
+			const verificationUriComplete = tokenString(device.body, "verification_uri_complete");
+			const expiresInSeconds = finiteNumber(device.body, "expires_in");
+			let intervalSeconds = Math.max(1, finiteNumber(device.body, "interval") ?? 5);
+			request.onDeviceCode({
+				userCode,
+				verificationUri,
+				...(verificationUriComplete === undefined ? {} : { verificationUriComplete }),
+				...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
+				intervalSeconds,
+			});
+			const pollWindowSeconds = Math.max(1, expiresInSeconds ?? 900);
+			let remainingAttempts = Math.ceil(pollWindowSeconds / intervalSeconds) + 1;
+			while (remainingAttempts > 0) {
+				remainingAttempts -= 1;
+				if (request.signal?.aborted === true) {
+					throw new Error("extension-oauth: authorization cancelled");
+				}
+				await sleep(intervalSeconds * 1_000);
+				const result = await postForm(
+					fetchImpl,
+					token,
+					{
+						grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+						device_code: deviceCode,
+						client_id: request.clientId,
+						...request.tokenParams,
+					},
+					request.headers,
+					requestTimeoutMs,
+					request.signal,
+				);
+				if (result.status === 200) return tokensFrom(result.body, now);
+				const error = tokenString(result.body, "error");
+				if (error === "authorization_pending") continue;
+				if (error === "slow_down") {
+					intervalSeconds += 5;
+					continue;
+				}
+				throw new Error(
+					`extension-oauth: ${oauthError(result.body) ?? `token endpoint returned HTTP ${result.status}`}`,
+				);
+			}
+			throw new Error("extension-oauth: device authorization expired");
+		},
 		authorizeCode: async (request: Parameters<ExtensionOAuthHost["authorizeCode"]>[0]) => {
 			const authorize = requireHttps(request.authUrl, "authorization endpoint");
 			const token = requireHttps(request.tokenUrl, "token endpoint");

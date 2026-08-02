@@ -186,15 +186,19 @@ redirects, and returns bounded bytes rather than a response stream. A package
 cannot use this capability to bypass the URL, redirect, DNS, or body-size
 policy.
 
-`ExtensionContext.oauth` is the host-owned authorization-code capability for
-optional account integrations. An extension supplies public provider metadata,
-scopes, optional protocol parameters, and an optional positive timeout. The host
-generates PKCE material, accepts only HTTPS authorization and token endpoints,
-binds the callback to a local loopback listener, and bounds token transport even
-when an injected transport ignores cancellation. The capability projects only
-access, refresh, expiry, scope, and token-type fields; it does not persist or log
-tokens. `refreshCode` retains a prior refresh token when the provider omits a
-replacement.
+`ExtensionContext.oauth` is the host-owned authorization-code and device-code
+capability for optional account integrations. An extension supplies public
+provider metadata, scopes, optional protocol parameters, and an optional
+positive timeout. For authorization code, the host generates PKCE material,
+accepts only HTTPS authorization and token endpoints, and binds the callback to
+a local loopback listener. For RFC 8628 device authorization, the host accepts
+only HTTPS device and token endpoints, projects only the user code and
+verification locations to the extension callback, and owns polling,
+`authorization_pending` and `slow_down` handling, expiry, timeout, and
+cancellation. Both flows bound token transport even when an injected transport
+ignores cancellation. The capability projects only access, refresh, and expiry
+token fields; it does not persist or log tokens. `refreshCode` retains a prior
+refresh token when the provider omits a replacement.
 
 ## 4. Compatibility range
 

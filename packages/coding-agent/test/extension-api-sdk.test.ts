@@ -55,6 +55,7 @@ const extensionCredentialHost: ExtensionCredentialHost = {
 };
 const extensionOAuthHost: ExtensionOAuthHost = {
 	credentials: extensionCredentialHost,
+	authorizeDevice: async () => extensionOAuthTokens,
 	authorizeCode: async () => extensionOAuthTokens,
 	refreshCode: async () => extensionOAuthTokens,
 };

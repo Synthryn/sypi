@@ -24,6 +24,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-goal", name: "@synthryn/sypi-goal" },
   { path: "packages/extensions/sypi-google-oauth", name: "@synthryn/sypi-google-oauth" },
   { path: "packages/extensions/sypi-hashline", name: "@synthryn/sypi-hashline" },
+  { path: "packages/extensions/sypi-kimi-oauth", name: "@synthryn/sypi-kimi-oauth" },
   { path: "packages/extensions/sypi-loopguard", name: "@synthryn/sypi-loopguard" },
   { path: "packages/extensions/sypi-minimax-provider", name: "@synthryn/sypi-minimax-provider" },
   { path: "packages/extensions/sypi-netpeek", name: "@synthryn/sypi-netpeek" },

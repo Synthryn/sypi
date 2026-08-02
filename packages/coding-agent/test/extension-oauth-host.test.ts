@@ -11,6 +11,48 @@ const credentials: NonNullable<ExtensionOAuthHostIO["credentials"]> = {
 };
 
 describe("extension OAuth host", () => {
+	it("owns device authorization polling", async () => {
+		const requests: Array<{ readonly url: string; readonly init?: RequestInit }> = [];
+		const responses = [
+			{ status: 200, body: { device_code: "device-secret", user_code: "ABCD-1234", verification_uri: "https://auth.example/activate", interval: 1, expires_in: 60 } },
+			{ status: 400, body: { error: "authorization_pending" } },
+			{ status: 200, body: { access_token: "access-secret", refresh_token: "refresh-secret", expires_in: 120 } },
+		];
+		const fetchImpl: typeof fetch = async (input, init) => {
+			requests.push({ url: String(input), ...(init === undefined ? {} : { init }) });
+			const response = responses.shift();
+			if (response === undefined) throw new Error("scripted OAuth response exhausted");
+			return new Response(JSON.stringify(response.body), { status: response.status });
+		};
+		const delays: number[] = [];
+		const codes: string[] = [];
+		const host = createExtensionOAuthHost({
+			credentials,
+			fetch: fetchImpl,
+			now: () => 1_000,
+			sleep: async (milliseconds) => { delays.push(milliseconds); },
+		});
+
+		const tokens = await host.authorizeDevice({
+			deviceAuthUrl: "https://auth.example/device",
+			tokenUrl: "https://auth.example/token",
+			clientId: "public-client",
+			scopes: ["read", "offline"],
+			headers: { "X-Client": "first-party" },
+			onDeviceCode: (info) => codes.push(info.userCode),
+		});
+
+		expect(tokens).toEqual({ access: "access-secret", refresh: "refresh-secret", expires: 121_000 });
+		expect(codes).toEqual(["ABCD-1234"]);
+		expect(delays).toEqual([1_000, 1_000]);
+		expect(requests.map((request) => request.url)).toEqual([
+			"https://auth.example/device", "https://auth.example/token", "https://auth.example/token",
+		]);
+		expect(new URLSearchParams(String(requests[0]?.init?.body)).get("scope")).toBe("read offline");
+		expect(new URLSearchParams(String(requests[1]?.init?.body)).get("device_code")).toBe("device-secret");
+		expect(requests[0]?.init?.headers).toMatchObject({ "X-Client": "first-party" });
+	});
+
 	it("owns PKCE authorization and returns only projected token material", async () => {
 		const requests: Array<{ readonly url: string; readonly init?: RequestInit }> = [];
 		const fetchImpl: typeof fetch = async (input, init) => {

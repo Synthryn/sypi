@@ -42,6 +42,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-goal`                | `.`                                                              | -             |
 | `@synthryn/sypi-google-oauth`        | `.`                                                              | -             |
 | `@synthryn/sypi-hashline`            | `.`                                                              | -             |
+| `@synthryn/sypi-kimi-oauth`          | `.`                                                              | -             |
 | `@synthryn/sypi-loopguard`           | `.`                                                              | -             |
 | `@synthryn/sypi-minimax-provider`    | `.`                                                              | -             |
 | `@synthryn/sypi-netpeek`             | `.`                                                              | -             |

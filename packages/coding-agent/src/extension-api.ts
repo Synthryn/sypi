@@ -319,6 +319,7 @@ export type {
 	ExtensionFactory,
 	ExtensionHandler,
 	ExtensionCredentialHost,
+	ExtensionOAuthDeviceCode,
 	ExtensionOAuthHost,
 	ExtensionOAuthTokens,
 	ExtensionUIContext,

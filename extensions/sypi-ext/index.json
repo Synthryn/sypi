@@ -148,6 +148,28 @@
       "official": true
     },
     {
+      "name": "kimi-oauth",
+      "extension": "@synthryn/sypi-kimi-oauth",
+      "summary": "Kimi subscription provider through host-owned device OAuth",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-kimi-oauth@0.3.0",
+        "integrity": "sha512-LGR4+lGLJiHdxyId+CgVIwAQGdLqn/jcsISGMZLp2EhEfqQoagfheywwDVruI60U8JEbKWu8xEBAk7EAskYRww=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "Kimi account with subscription access"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "atlassian",
       "extension": "@synthryn/sypi-atlassian",
       "summary": "host-owned Jira and Confluence access through Atlassian OAuth",

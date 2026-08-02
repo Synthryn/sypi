@@ -323,6 +323,7 @@ const unavailableOAuthHost: ExtensionOAuthHost = {
 		set: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
 		delete: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
 	},
+	authorizeDevice: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
 	authorizeCode: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
 	refreshCode: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
 };
@@ -446,6 +447,52 @@ function projectOAuthHost(host: ExtensionOAuthHost): ExtensionOAuthHost {
 					requireOAuthString(account, "credential account"),
 				),
 		}),
+		authorizeDevice: async (request: Parameters<ExtensionOAuthHost["authorizeDevice"]>[0]) => {
+			if (typeof request.onDeviceCode !== "function") {
+				throw new Error("extension-oauth: invalid device-code callback");
+			}
+			const tokens = await host.authorizeDevice(
+				Object.freeze({
+					deviceAuthUrl: requireOAuthString(request.deviceAuthUrl, "device authorization endpoint"),
+					tokenUrl: requireOAuthString(request.tokenUrl, "token endpoint"),
+					clientId: requireOAuthString(request.clientId, "client id"),
+					...(request.scopes === undefined
+						? {}
+						: { scopes: Object.freeze(request.scopes.map((scope) => requireOAuthString(scope, "scope"))) }),
+					...(request.deviceParams === undefined
+						? {}
+						: { deviceParams: projectOAuthRecord(request.deviceParams) }),
+					...(request.tokenParams === undefined
+						? {}
+						: { tokenParams: projectOAuthRecord(request.tokenParams) }),
+					...(request.headers === undefined ? {} : { headers: projectOAuthRecord(request.headers) }),
+					...(request.timeoutMs === undefined ? {} : { timeoutMs: requireOAuthTimeout(request.timeoutMs) }),
+					...(request.signal === undefined ? {} : { signal: request.signal }),
+					onDeviceCode: (info) =>
+						request.onDeviceCode(
+							Object.freeze({
+								userCode: requireOAuthString(info.userCode, "user code"),
+								verificationUri: requireOAuthString(info.verificationUri, "verification uri"),
+								...(info.verificationUriComplete === undefined
+									? {}
+									: {
+											verificationUriComplete: requireOAuthString(
+												info.verificationUriComplete,
+												"complete verification uri",
+											),
+										}),
+								...(info.intervalSeconds === undefined
+									? {}
+									: { intervalSeconds: requireOAuthTimeout(info.intervalSeconds) }),
+								...(info.expiresInSeconds === undefined
+									? {}
+									: { expiresInSeconds: requireOAuthTimeout(info.expiresInSeconds) }),
+							}),
+						),
+				}),
+			);
+			return projectOAuthTokens(tokens);
+		},
 		authorizeCode: async (request: Parameters<ExtensionOAuthHost["authorizeCode"]>[0]) => {
 			if (typeof request.onAuthUrl !== "function") {
 				throw new Error("extension-oauth: invalid authorization callback");

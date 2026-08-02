@@ -31,6 +31,7 @@ function createContext(
 				set: async () => {},
 				delete: async () => false,
 			},
+			authorizeDevice: async () => ({ access: "test" }),
 			authorizeCode: async () => ({ access: "test" }),
 			refreshCode: async () => ({ access: "test" }),
 		},
