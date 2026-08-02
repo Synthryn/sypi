@@ -13,7 +13,7 @@ import {
   renderBlast,
   touchedPaths,
 } from "./blast.ts";
-import { type ScopeConfig, DEFAULT_CONFIG } from "./config.ts";
+import { type ScopeConfig, DEFAULT_CONFIG, readScopeConfig } from "./config.ts";
 import { registerScope, type ScopeDeps } from "./index.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 
@@ -87,7 +87,7 @@ function addPatch(files: Array<{ path: string; lines: number }>): string {
 
 describe("scope profile resolution", () => {
   it("uses a project scope override only after project trust", async () => {
-    const h = await load({ readConfig: undefined });
+    const h = await load({ readConfig: readScopeConfig });
     writeProfile({ name: "personal", scope: { maxFiles: 9 } });
     const projectState = join(h.cwd, ".sypi");
     mkdirSync(projectState);
