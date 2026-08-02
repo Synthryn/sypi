@@ -60,7 +60,7 @@ describe("sypi-atlassian package", () => {
       expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
       expect(source).not.toContain('from "@synthryn/sypi-coding-agent"');
     }
-    expect(existsSync(join(ROOT, "extensions", "sypi-atlassian", "index.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "extensions", "sypi-atlassian"))).toBe(false);
 
     const catalog = JSON.parse(
       readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
