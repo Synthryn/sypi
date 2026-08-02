@@ -12,6 +12,10 @@ import { benchmarkRunsDir } from "./paths.ts";
 
 const RUN_VERSION = 1;
 const SAFE_RUN_ID = /^[a-z0-9][a-z0-9._-]*$/u;
+const FAILURE_ARGS_LIMIT = 1500;
+const FAILURE_ERROR_LIMIT = 800;
+const FAILURE_CONTEXT_LIMIT = 800;
+const FAILURE_CONTEXT_LINES = 12;
 
 const TOKEN_CLASSES_SCHEMA = Type.Object({
   prefix: Type.Integer({ minimum: 0 }),
@@ -41,6 +45,73 @@ export interface BenchmarkRunInput {
   readonly subject: string;
   readonly tokens: BenchmarkTokenClasses;
   readonly raw: unknown;
+}
+
+export type EditCallFailureClass =
+  | "argument-rejected"
+  | "tool-unavailable"
+  | "policy-rejected"
+  | "transport-failed"
+  | "execution-failed";
+
+/** Bounded, local-only evidence explaining one rejected edit call. */
+export interface EditCallFailureReceipt {
+  readonly tool: string;
+  readonly args: string;
+  readonly error: string;
+  readonly context: string;
+  readonly classification: EditCallFailureClass;
+}
+
+function head(value: string, limit: number): string {
+  if (value.length <= limit) return value;
+  return `${value.slice(0, limit)}… ${value.length - limit} more`;
+}
+
+function contextTail(value: string): string {
+  const lines = value.split("\n");
+  const tail = lines.slice(-FAILURE_CONTEXT_LINES).join("\n");
+  const omitted = Math.max(0, lines.length - FAILURE_CONTEXT_LINES);
+  const bounded = head(tail, FAILURE_CONTEXT_LIMIT);
+  return omitted === 0 ? bounded : `… ${omitted} earlier line(s)\n${bounded}`;
+}
+
+function serializeArgs(value: unknown): string {
+  try {
+    return head(JSON.stringify(value) ?? "undefined", FAILURE_ARGS_LIMIT);
+  } catch {
+    return "[unserializable arguments]";
+  }
+}
+
+/** Classify a rejection without guessing about the model's intent. */
+export function classifyEditCallFailure(error: string): EditCallFailureClass {
+  const normalized = error.toLowerCase();
+  if (/unknown tool|tool .*not found|not registered/.test(normalized)) return "tool-unavailable";
+  if (/permission|denied|blocked|not allowed/.test(normalized)) return "policy-rejected";
+  if (/timeout|timed out|network|econn|socket/.test(normalized)) return "transport-failed";
+  if (/schema|invalid|expected|required|must be|validation/.test(normalized))
+    return "argument-rejected";
+  return "execution-failed";
+}
+
+/**
+ * Build a deliberately bounded receipt for an edit-call failure. `context` is
+ * the assistant text before the call, never a session transcript.
+ */
+export function editCallFailureReceipt(input: {
+  readonly tool: string;
+  readonly args: unknown;
+  readonly error: string;
+  readonly context: string;
+}): EditCallFailureReceipt {
+  return Object.freeze({
+    tool: input.tool,
+    args: serializeArgs(input.args),
+    error: head(input.error, FAILURE_ERROR_LIMIT),
+    context: contextTail(input.context),
+    classification: classifyEditCallFailure(input.error),
+  });
 }
 
 /** Content-free durable evidence projected from the session ledger. */
