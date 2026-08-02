@@ -206,7 +206,7 @@ async function postForm(
 	}
 }
 
-/** Create the host-owned authorization-code and credential capability exposed to extensions. */
+/** Create the host-owned OAuth transport and credential capability exposed to extensions. */
 export function createExtensionOAuthHost(io: ExtensionOAuthHostIO = {}): ExtensionOAuthHost {
 	const fetchImpl = io.fetch ?? fetch;
 	const now = io.now ?? Date.now;

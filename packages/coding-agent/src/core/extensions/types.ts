@@ -359,7 +359,7 @@ export interface ExtensionCredentialHost {
 	delete(service: string, account: string): Promise<boolean>;
 }
 
-/** Host-owned authorization-code and credential capability for extensions. */
+/** Host-owned OAuth transport and credential capability for extensions. */
 export interface ExtensionOAuthHost {
 	readonly credentials: ExtensionCredentialHost;
 	authorizeDevice(request: {
@@ -491,7 +491,7 @@ export interface ExtensionContext {
 	getContextRuntimeSnapshot(): ContextRuntimeSnapshot | undefined;
 	/** Host-executed provider authentication; credentials never cross this boundary. */
 	readonly providerAuth: ProviderAuthHost;
-	/** Host-executed authorization-code flow and scoped credential operations. */
+	/** Host-executed OAuth flows and scoped credential operations. */
 	readonly oauth: ExtensionOAuthHost;
 	/** Run one bounded query through host-selected live model, credential, budget, cancellation, and redaction policy. */
 	readonly cheapQuery: CheapQueryHost;
@@ -1827,7 +1827,7 @@ export interface ExtensionContextActions {
 	getSystemPromptOptions?: () => BuildSystemPromptOptions;
 	/** Host-owned injection seam for provider authentication. */
 	providerAuth?: ProviderAuthHost;
-	/** Host-owned injection seam for extension authorization-code operations. */
+	/** Host-owned injection seam for extension OAuth operations. */
 	oauth?: ExtensionOAuthHost;
 	/** Host-owned injection seam for bounded background queries. */
 	cheapQuery?: CheapQueryHost;
