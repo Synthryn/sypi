@@ -19,7 +19,7 @@ export type RunCommandResolution =
 const VALUE_OPTIONS = new Set(["--prompt", "--cwd", "--file", "--model", "--tool", "--session", "--output"]);
 const SINGLE_VALUE_OPTIONS = new Set(["--prompt", "--cwd", "--model", "--session", "--output"]);
 
-function optionValue(args: readonly string[], index: number, option: string): { value: string; nextIndex: number } | undefined {
+function optionValue(args: readonly string[], index: number): { value: string; nextIndex: number } | undefined {
 	const value = args[index + 1];
 	if (value === undefined || value.length === 0 || value === "--" || value.startsWith("--")) return undefined;
 	return { value, nextIndex: index + 1 };
@@ -51,7 +51,7 @@ export function resolveRunCommand(args: readonly string[]): RunCommandResolution
 		if (!VALUE_OPTIONS.has(option)) {
 			return { kind: "error", message: `run only accepts named options; received "${token}"` };
 		}
-		const read = inlineValue === undefined ? optionValue(runArgs, index, option) : { value: inlineValue, nextIndex: index };
+			const read = inlineValue === undefined ? optionValue(runArgs, index) : { value: inlineValue, nextIndex: index };
 		if (read === undefined || read.value.length === 0) {
 			return { kind: "error", message: `${option} requires a value` };
 		}
