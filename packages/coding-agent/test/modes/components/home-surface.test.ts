@@ -1,4 +1,9 @@
-import { visibleWidth } from "@synthryn/sypi-tui";
+import {
+  type PointerIntent,
+  type RenderContext,
+  type RenderedRegion,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
 import {
@@ -53,9 +58,41 @@ describe("home surface", () => {
       const output = plain(lines);
       expect(output).toContain("sypi");
       expect(output).toContain("type a request");
+      expect(output).toContain("/ commands");
+      expect(output).toContain("/settings");
+      if (width >= 40) expect(output).toContain("/resume");
       expect(output).not.toContain("[Extensions]");
       expect(output).not.toContain("[Themes]");
     }
+  });
+
+  it("routes visible keyboard hints through equivalent pointer regions", () => {
+    const actions: string[] = [];
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const home = new HomeSurfaceComponent(
+      {
+        version: "0.2.0",
+        profile: "personal",
+        model: "choose model",
+        skillCount: 3,
+      },
+      (action) => actions.push(action),
+    );
+
+    const output = plain(home.render(80, context));
+    expect(output).toContain("/ commands · /settings · /resume");
+    expect(regions.map((region) => region.id)).toEqual([
+      "home-commands",
+      "home-settings",
+      "home-sessions",
+    ]);
+    const activate: PointerIntent = { kind: "activate", column: 0, row: 0 };
+    for (const region of regions) region.handlePointer(activate);
+    expect(actions).toEqual(["commands", "settings", "sessions"]);
   });
 });
 

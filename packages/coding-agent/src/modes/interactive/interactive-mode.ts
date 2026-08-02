@@ -128,7 +128,7 @@ import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { FooterComponent, formatTokens } from "./components/footer.ts";
-import { HomeSurfaceComponent } from "./components/home-surface.ts";
+import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-surface.ts";
 import { keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
@@ -641,7 +641,7 @@ export class InteractiveMode {
 			profile: this.session.getActiveProfileName(),
 			model: "choose model",
 			skillCount: 0,
-		});
+		}, (action) => this.openHomeAction(action));
 		this.startupDiagnosticsInbox = new StartupDiagnosticsInboxComponent([], {
 			onAction: (diagnostic) => this.openStartupDiagnostic(diagnostic),
 		});
@@ -1285,6 +1285,19 @@ export class InteractiveMode {
 		if (!command) return;
 		this.editor.setText("");
 		void this.defaultEditor.onSubmit?.(command);
+	}
+
+	private openHomeAction(action: HomeSurfaceAction): void {
+		if (action === "settings") {
+			this.showSettingsSelector();
+			return;
+		}
+		if (action === "sessions") {
+			this.showSessionSelector();
+			return;
+		}
+		this.editor.setText("");
+		this.editor.handleInput("/");
 	}
 
 	private showLoadedResources(options?: {
