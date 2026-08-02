@@ -45,6 +45,9 @@ export interface SubagentAgentDefDiagnostic {
 
 export type SubagentStatus = "running" | "needs-approval" | "done" | "failed";
 
+/** Keep a settled agent visible long enough for its result to be noticed. */
+export const SUBAGENT_FINISHED_TTL_MS = 60_000;
+
 export interface SubagentAgentRecord {
   id: string;
   name: string;

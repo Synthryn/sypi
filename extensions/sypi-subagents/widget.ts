@@ -17,11 +17,11 @@ import {
   progressList,
   span,
   spinnerFrame,
+  SUBAGENT_FINISHED_TTL_MS,
   type KeyValueRow,
   type ProgressRowInput,
   type StyledText,
 } from "@synthryn/sypi-coding-agent";
-import { WIDGET_FINISHED_TTL_MS } from "../../core/subagents/index.ts";
 type AgentStatus = SubagentActivityStatus;
 
 /** `progressList` is width-parametric, but widget rows are single-line
@@ -186,7 +186,7 @@ export function hasActive(records: readonly SubagentAgentRecord[]): boolean {
 function isRecentFinished(record: SubagentAgentRecord, now: number, opts?: WidgetOpts): boolean {
   if (isActive(record.status) || record.finishedAt === undefined) return false;
   if (opts?.holdFinished === true) return true; // held until merged/pruned
-  return now - record.finishedAt < (opts?.finishedTtlMs ?? WIDGET_FINISHED_TTL_MS);
+  return now - record.finishedAt < (opts?.finishedTtlMs ?? SUBAGENT_FINISHED_TTL_MS);
 }
 
 /** Whether a recently-finished agent should keep the widget ticking so its
@@ -195,7 +195,7 @@ function isRecentFinished(record: SubagentAgentRecord, now: number, opts?: Widge
 export function hasRecentFinished(
   records: readonly SubagentAgentRecord[],
   now: number,
-  finishedTtlMs: number = WIDGET_FINISHED_TTL_MS,
+  finishedTtlMs: number = SUBAGENT_FINISHED_TTL_MS,
 ): boolean {
   return records.some((r) => isRecentFinished(r, now, { finishedTtlMs }));
 }

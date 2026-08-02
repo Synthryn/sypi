@@ -210,6 +210,7 @@ export {
 export {
 	describeSubagentCatalogMiss,
 	resolveSubagentProfile,
+	SUBAGENT_FINISHED_TTL_MS,
 	type SubagentAgentDef,
 	type SubagentAgentDefDiagnostic,
 	type SubagentAgentRecord,
