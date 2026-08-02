@@ -74,8 +74,10 @@ function seedBundledProfiles(agentDir: string): void {
 export function bootstrapStartupSettings(cwd: string, agentDir: string): StartupBootstrap {
 	const profileState = readProfileStateWithWarning(agentDir);
 	const profileName = profileState.state.activeProfile ?? DEFAULT_PROFILE;
+	// The catalog is a core startup invariant, not conditional on which saved
+	// profile happened to be selected before a bundled profile was introduced.
+	seedBundledProfiles(agentDir);
 	if (profileName === DEFAULT_PROFILE) {
-		seedBundledProfiles(agentDir);
 		seedDefaultProfile(agentDir, profileState.warning === undefined);
 	}
 	const scopedSettingsReader = createScopedSettingsReader({ cwd, agentDir, projectTrusted: false });

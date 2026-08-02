@@ -439,7 +439,15 @@ describe("first-run startup bootstrap", () => {
 		});
 		expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
 		expect(resolveStartupChoiceTheme(bootstrap.settingsManager, "dark")).toBe("light");
-		expect(existsSync(join(agentDir, "profiles", "personal.json"))).toBe(false);
+		expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
+			"economy.json",
+			"frontier.json",
+			"personal.json",
+			"work.json",
+		]);
+		expect(JSON.parse(readFileSync(join(agentDir, "profiles", "work.json"), "utf8"))).toEqual({
+			settings: { theme: "light" },
+		});
 	});
 
 	it("does not overwrite unreadable profile selection during startup", () => {
