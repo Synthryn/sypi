@@ -178,6 +178,8 @@ function getMessageFromEntry(entry: SessionEntry): AgentMessage | undefined {
 		case "session_info":
 			return undefined;
 	}
+
+	return undefined;
 }
 
 /**
