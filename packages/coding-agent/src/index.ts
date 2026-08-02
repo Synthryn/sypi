@@ -176,6 +176,15 @@ export {
 	type SubagentActivityStripOptions,
 } from "./core/subagent-activity-strip.ts";
 export {
+	createSubagentRuntime,
+	SubagentRuntime,
+	type SubagentRuntimeChild,
+	type SubagentRuntimeOptions,
+	type SubagentRuntimeProfile,
+	type SubagentRuntimeSession,
+	type SubagentRuntimeSurface,
+} from "./core/subagent-runtime.ts";
+export {
 	createSubagentMonitor,
 	type SubagentMonitorActionResult,
 	type SubagentMonitorComponent,
