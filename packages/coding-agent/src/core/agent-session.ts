@@ -3028,7 +3028,7 @@ export class AgentSession {
 			agentDir: this._agentDir,
 			projectTrusted: this.settingsManager.isProjectTrusted(),
 			disabledExtensionPaths: this._resourceLoader.getDisabledExtensionPaths?.() ?? [],
-			notify: this._extensionUIContext?.notify,
+			...(this._extensionUIContext?.notify === undefined ? {} : { notify: this._extensionUIContext.notify }),
 		});
 	}
 
