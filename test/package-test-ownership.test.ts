@@ -46,7 +46,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/tui-layout.test.ts": "packages/coding-agent/test/tui-layout.test.ts",
   "test/core/tui-segment.test.ts": "packages/tui/test/vitest/core-tui-segment.test.ts",
   "test/core/tui-span.test.ts": "packages/tui/test/vitest/core-tui-span.test.ts",
-  "test/core/tui-table.test.ts": "packages/tui/test/vitest/core-tui-table.test.ts",
+  "test/core/tui-table.test.ts": "packages/coding-agent/test/tui-table.test.ts",
   "test/core/event-pipeline.test.ts": "packages/tui/test/vitest/event-pipeline.test.ts",
   "test/core/narrow-width.test.ts": "packages/tui/test/vitest/narrow-width.test.ts",
   "test/core/shell-overlay.test.ts": "packages/tui/test/vitest/shell-overlay.test.ts",

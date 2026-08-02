@@ -44,7 +44,7 @@ import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../../core/tui/shell/surface.ts";
 import { span } from "../../../../core/tui/span.ts";
-import { dottedLeaders, table } from "../../../../core/tui/table.ts";
+import { dottedLeaders, table } from "../../../coding-agent/src/core/tui/table.ts";
 import { Tabs } from "../../../coding-agent/src/core/tui/tabs.ts";
 import { visibleWidth } from "../../../../core/width.ts";
 

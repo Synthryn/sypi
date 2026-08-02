@@ -3,7 +3,7 @@ import type { Theme } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../../../../core/card.ts";
 import type { Bg } from "../../../../core/tui/index.ts";
 import { boundTheme, bgSpan, renderSpans, span, styledWidth } from "../../../../core/tui/index.ts";
-import { table } from "../../../../core/tui/table.ts";
+import { table } from "../../../coding-agent/src/core/tui/table.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —
 // this exact reset strips an outer colour when nested calls aren't repainted.

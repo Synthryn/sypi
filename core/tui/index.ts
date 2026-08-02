@@ -18,4 +18,3 @@ export { fillMeter, type FillMeterOptions } from "@synthryn/sypi-coding-agent/ex
 // Heavy components — types only (free); values via allowlisted deep import.
 export type * from "./diff.ts";
 export type * from "./form.ts";
-export type * from "./table.ts";
