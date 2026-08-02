@@ -6,8 +6,8 @@ configuration for different kinds of work separate.
 
 ## Where to start
 
-- **[Installation](getting-started/installation.md)** — choose a release,
-  package, or source install, then start `sypi`.
+- **[Installation](getting-started/installation.md)** — build from a source
+  checkout, then start `sypi`.
 - **[Profiles](concepts/profiles.md)** — set the model, permissions, and
   preferences for a personal or project context.
 - **[Permissions](concepts/permissions.md)** — understand when sypi asks

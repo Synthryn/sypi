@@ -26,8 +26,8 @@ authority posture before starting work.
 
 ## Documentation
 
-The documentation site covers installation, profiles, permissions, optional
-packages, and everyday usage. Contributor notes live in
+The [documentation site](site/docs/index.md) covers installation, profiles,
+permissions, optional packages, and everyday usage. Contributor notes live in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
