@@ -33,6 +33,8 @@ const TOOL_NAME = /name\s*:\s*(["'`])([^"'`]+)\1/u;
 const TOOL_CARD_NAME = /toolCardRenderers\(\s*(["'`])([^"'`]+)\1/u;
 /** Hashline's package factory keeps the stable `edit` name out of the extension body. */
 const HASHLINE_TOOL_FACTORY = /registerTool\s*\(\s*createHashlineToolDefinition\s*\(/u;
+/** The subagent tool adds renderers around its stable factory definition. */
+const SUBAGENT_TOOL_FACTORY = /registerTool\s*\(\s*\{\s*\.\.\.createSubagentToolDefinition\s*\(/u;
 /** How far past `registerTool(` a name may sit before the match is unresolved. */
 const TOOL_NAME_WINDOW = 400;
 
@@ -322,6 +324,7 @@ export function discover(root: string): Discovered {
       const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
       if (name?.[2] !== undefined) tools.set(name[2], owner);
       else if (HASHLINE_TOOL_FACTORY.test(window)) tools.set("edit", owner);
+      else if (SUBAGENT_TOOL_FACTORY.test(window)) tools.set("agent", owner);
       else dynamicTools.push(owner);
     }
   }
@@ -340,6 +343,8 @@ export function discover(root: string): Discovered {
         tools.set(name[2], owner);
       } else if (HASHLINE_TOOL_FACTORY.test(window)) {
         tools.set("edit", owner);
+      } else if (SUBAGENT_TOOL_FACTORY.test(window)) {
+        tools.set("agent", owner);
       } else {
         dynamicTools.push(owner);
       }
