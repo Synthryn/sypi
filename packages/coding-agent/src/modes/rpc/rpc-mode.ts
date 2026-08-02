@@ -70,13 +70,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 		data?: object | null,
 	): RpcResponse => {
 		if (data === undefined) {
-			return { id, type: "response", command, success: true } as RpcResponse;
+			return { type: "response", command, success: true, ...(id === undefined ? {} : { id }) } as RpcResponse;
 		}
-		return { id, type: "response", command, success: true, data } as RpcResponse;
+		return { type: "response", command, success: true, data, ...(id === undefined ? {} : { id }) } as RpcResponse;
 	};
 
 	const error = (id: string | undefined, command: string, message: string): RpcResponse => {
-		return { id, type: "response", command, success: false, error: message };
+		return { type: "response", command, success: false, error: message, ...(id === undefined ? {} : { id }) };
 	};
 
 	// Pending extension UI requests waiting for response
@@ -340,10 +340,10 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 				},
 				navigateTree: async (targetId, options) => {
 					const result = await session.navigateTree(targetId, {
-						summarize: options?.summarize,
-						customInstructions: options?.customInstructions,
-						replaceInstructions: options?.replaceInstructions,
-						label: options?.label,
+						...(options?.summarize === undefined ? {} : { summarize: options.summarize }),
+						...(options?.customInstructions === undefined ? {} : { customInstructions: options.customInstructions }),
+						...(options?.replaceInstructions === undefined ? {} : { replaceInstructions: options.replaceInstructions }),
+						...(options?.label === undefined ? {} : { label: options.label }),
 					});
 					return { cancelled: result.cancelled };
 				},
@@ -412,8 +412,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 				let preflightSucceeded = false;
 				void session
 					.prompt(command.message, {
-						images: command.images,
-						streamingBehavior: command.streamingBehavior,
+						...(command.images === undefined ? {} : { images: command.images }),
+						...(command.streamingBehavior === undefined ? {} : { streamingBehavior: command.streamingBehavior }),
 						source: "rpc",
 						preflightResult: (didSucceed) => {
 							if (didSucceed) {
@@ -460,15 +460,15 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 
 			case "get_state": {
 				const state: RpcSessionState = {
-					model: session.model,
+					...(session.model === undefined ? {} : { model: session.model }),
 					thinkingLevel: session.thinkingLevel,
 					isStreaming: session.isStreaming,
 					isCompacting: session.isCompacting,
 					steeringMode: session.steeringMode,
 					followUpMode: session.followUpMode,
-					sessionFile: session.sessionFile,
+					...(session.sessionFile === undefined ? {} : { sessionFile: session.sessionFile }),
 					sessionId: session.sessionId,
-					sessionName: session.sessionName,
+					...(session.sessionName === undefined ? {} : { sessionName: session.sessionName }),
 					autoCompactionEnabled: session.autoCompactionEnabled,
 					messageCount: session.messages.length,
 					pendingMessageCount: session.pendingMessageCount,
@@ -581,15 +581,17 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 
 				if (eventResult?.result) {
 					session.recordBashResult(command.command, eventResult.result, {
-						excludeFromContext: command.excludeFromContext,
+						...(command.excludeFromContext === undefined
+							? {}
+							: { excludeFromContext: command.excludeFromContext }),
 					});
 					return success(id, "bash", eventResult.result);
 				}
 
 				const result = await session.executeBash(command.command, undefined, {
-					excludeFromContext: command.excludeFromContext,
-					id,
-					operations: eventResult?.operations,
+						...(command.excludeFromContext === undefined ? {} : { excludeFromContext: command.excludeFromContext }),
+					...(id === undefined ? {} : { id }),
+					...(eventResult?.operations === undefined ? {} : { operations: eventResult.operations }),
 				});
 				return success(id, "bash", result);
 			}
@@ -696,7 +698,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 				for (const command of session.extensionRunner.getRegisteredCommands()) {
 					commands.push({
 						name: command.invocationName,
-						description: command.description,
+						...(command.description === undefined ? {} : { description: command.description }),
 						source: "extension",
 						sourceInfo: command.sourceInfo,
 					});
