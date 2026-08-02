@@ -452,6 +452,30 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     }
   });
 
+  it.each(BINARIES)(
+    "%s loads the structured report workspace from its source entrypoint",
+    (binary) => {
+      const root = mkdtempSync(join(tmpdir(), "sypi-report-extension-"));
+      try {
+        const runtime = spawnSync(binary, ["--extension", REPORT_EXTENSION, "--help"], {
+          cwd: root,
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            ...process.env,
+            HOME: root,
+            SYPI_CODING_AGENT_DIR: join(root, "state"),
+            SYPI_OFFLINE: "1",
+          },
+        });
+        expect(runtime.status, runtime.stderr).toBe(0);
+        expect(runtime.stderr).not.toContain("Failed to load extension");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it.each(BINARIES)("%s gives provider guidance with no files beside it", (binary) => {
     const installDir = mkdtempSync(join(tmpdir(), "sypi-provider-guidance-"));
     const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
