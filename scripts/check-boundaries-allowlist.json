@@ -54,7 +54,6 @@
     "core/tui/shell/surface.ts",
     "core/tui/span.ts",
     "core/tui/table.ts",
-    "core/tui/wrap.ts",
     "core/width.ts",
     "extensions/sypi-ask/index.ts",
     "extensions/sypi-atlassian/api.ts",

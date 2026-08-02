@@ -1,13 +1,11 @@
 /**
  * Edit transaction: snapshot, verify, stage, commit, roll back.
  *
- * The guarantee, stated exactly. Per-file atomicity: every write lands by
- * same-directory rename over a fully written, fsynced staging file, so no
- * reader ever sees a partial file and a crash cannot corrupt one. NOT
- * cross-file atomicity: renames happen one after another, so a failure at file
- * three of five is undone by rolling the first two back - and if that rollback
- * itself fails, every stranded file is named with the path its original bytes
- * were dumped to. A crash between renames leaves a subset applied, uncorrupted.
+ * Per-file atomicity: every write lands by same-directory rename over a fully
+ * written and fsynced stage, so readers never see partial files. This is not
+ * cross-file atomic: renames are sequential. A later failure rolls earlier
+ * renames back; stranded originals name their recovery paths. A crash between
+ * renames leaves an uncorrupted subset applied.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -27,23 +25,25 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import type {
+  Change,
+  CommitOptions,
+  CommitReport,
+  FailureCode,
+  Snapshot,
+  StrandedFile,
+  TxFs,
+} from "./schema.ts";
 
-export type FailureCode =
-  | "invalid-transaction"
-  | "dangling-symlink"
-  | "symlink-loop"
-  | "not-a-regular-file"
-  | "unreadable"
-  | "concurrent-modification"
-  | "stage-failed"
-  | "commit-failed"
-  | "rollback-failed";
-
-export interface StrandedFile {
-  path: string;
-  /** Where the pre-edit bytes were written when the file could not be restored. */
-  recovery: string;
-}
+export type {
+  Change,
+  CommitOptions,
+  CommitReport,
+  FailureCode,
+  Snapshot,
+  StrandedFile,
+  TxFs,
+} from "./schema.ts";
 
 /** Every abort path. `remedy` is the model-facing action, already in the message. */
 export class EditTransactionError extends Error {
@@ -65,56 +65,11 @@ export class EditTransactionError extends Error {
   }
 }
 
-export interface Snapshot {
-  /** The path as asked for, before symlink resolution. */
-  requested: string;
-  /** The regular file actually read and written. */
-  resolved: string;
-  text: string;
-  /** sha256 of `text`; empty when the file did not exist. */
-  sha: string;
-  /** Permission bits to restore onto the staging file; undefined for a new file. */
-  mode: number | undefined;
-  existed: boolean;
-  viaSymlink: boolean;
-  /** >1 means rename will break the other names for this inode. */
-  links: number;
-  /** Identity and metadata captured with the bytes; content alone is not a lock. */
-  device: number | undefined;
-  inode: number | undefined;
-  uid: number | undefined;
-  gid: number | undefined;
-  /** Rename replaces the inode, so a file owned by someone else changes owner. */
-  foreignOwner: boolean;
-}
-
-/** One resolved outcome. `next: undefined` removes the file. */
-export interface Change {
-  resolved: string;
-  next: string | undefined;
-}
-
-export interface CommitReport {
-  created: string[];
-  written: string[];
-  removed: string[];
-  /** Post-commit sha per path, for a later `expectSha`. */
-  hashes: Record<string, string>;
-  warnings: string[];
-}
-
 /**
  * The two operations that decide the commit's outcome, injectable so the
  * rollback and stranded-file paths are reachable in a test. Staging is not
  * injected - it must write real bytes for the guarantee to mean anything.
  */
-export interface TxFs {
-  rename(from: string, to: string): void;
-  unlink(path: string): void;
-  /** Test seam for directory durability after a namespace change. */
-  syncDirectory?(path: string): void;
-}
-
 const nodeTxFs: TxFs = {
   rename: (from, to) => {
     renameSync(from, to);
@@ -123,12 +78,6 @@ const nodeTxFs: TxFs = {
     unlinkSync(path);
   },
 };
-
-export interface CommitOptions {
-  /** Where pre-edit bytes are dumped if a rollback fails. Resolved only then. */
-  recoveryDir: string;
-  fs?: TxFs;
-}
 
 const STAGE_MARKER = "sypi-edit";
 

@@ -183,3 +183,71 @@ export const EDIT_KINDS = [
   "delete",
   "ast",
 ] as const satisfies readonly EditKind[];
+
+export type FailureCode =
+  | "invalid-transaction"
+  | "dangling-symlink"
+  | "symlink-loop"
+  | "not-a-regular-file"
+  | "unreadable"
+  | "concurrent-modification"
+  | "stage-failed"
+  | "commit-failed"
+  | "rollback-failed";
+
+export interface StrandedFile {
+  path: string;
+  /** Where the pre-edit bytes were written when the file could not be restored. */
+  recovery: string;
+}
+
+export interface Snapshot {
+  /** The path as asked for, before symlink resolution. */
+  requested: string;
+  /** The regular file actually read and written. */
+  resolved: string;
+  text: string;
+  /** sha256 of `text`; empty when the file did not exist. */
+  sha: string;
+  /** Permission bits to restore onto the staging file; undefined for a new file. */
+  mode: number | undefined;
+  existed: boolean;
+  viaSymlink: boolean;
+  /** >1 means rename will break the other names for this inode. */
+  links: number;
+  /** Identity and metadata captured with the bytes; content alone is not a lock. */
+  device: number | undefined;
+  inode: number | undefined;
+  uid: number | undefined;
+  gid: number | undefined;
+  /** Rename replaces the inode, so a file owned by someone else changes owner. */
+  foreignOwner: boolean;
+}
+
+/** One resolved outcome. `next: undefined` removes the file. */
+export interface Change {
+  resolved: string;
+  next: string | undefined;
+}
+
+export interface CommitReport {
+  created: string[];
+  written: string[];
+  removed: string[];
+  /** Post-commit sha per path, for a later `expectSha`. */
+  hashes: Record<string, string>;
+  warnings: string[];
+}
+
+export interface TxFs {
+  rename(from: string, to: string): void;
+  unlink(path: string): void;
+  /** Test seam for directory durability after a namespace change. */
+  syncDirectory?(path: string): void;
+}
+
+export interface CommitOptions {
+  /** Where pre-edit bytes are dumped if a rollback fails. Resolved only then. */
+  recoveryDir: string;
+  fs?: TxFs;
+}
