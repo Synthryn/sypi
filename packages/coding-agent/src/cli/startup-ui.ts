@@ -47,7 +47,7 @@ function firstRunCatalog(runtime: ModelRuntime): FirstRunProviderCatalog {
 				id: provider.id,
 				name: provider.name,
 				configured: availableProviders.has(provider.id),
-				authorization,
+				...(authorization === undefined ? {} : { authorization }),
 				models: runtime.getModels(provider.id).map((model) => ({ provider: model.provider, model: model.id })),
 			};
 		}),
