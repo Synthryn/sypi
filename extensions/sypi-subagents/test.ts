@@ -521,6 +521,34 @@ describe("subagents tool + command", () => {
     expect(h.statuses.get("subagents")).toBeUndefined();
   });
 
+  it("cancels live children before replacing an extension session generation", async () => {
+    const h = createHarness();
+    let cancelled = 0;
+    const wiring: SubagentWiring = {
+      ...testWiring(),
+      managerFor: (cwd, onPill) =>
+        new AgentManager({
+          repoRoot: cwd,
+          worktreeRoot: `${cwd}/.wt`,
+          git: async () => {},
+          launch: () => ({ wait: new Promise(() => {}), cancel: () => (cancelled += 1) }),
+          summarize: async () => "working",
+          now: () => 0,
+          idFor: (ordinal) => `agent-${ordinal + 1}`,
+          onChange: (records) => onPill(renderPill(records)),
+        }),
+    };
+    registerSubagents(h.pi, wiring);
+
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "review" });
+    await h.emit("session_start", { type: "session_start", reason: "reload" });
+
+    expect(cancelled).toBe(1);
+    expect((await h.callTool("agent", { op: "list" })).content[0]?.text).toBe("no active agents");
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+  });
+
   it("loads as an extension without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();

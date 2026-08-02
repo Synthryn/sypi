@@ -17,6 +17,7 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import {
   bindTheme,
   clampLines,
+  createSubagentRuntime,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   genericToolCard,
@@ -24,6 +25,7 @@ import {
   type LineBuilder,
   rule,
   toolCardRenderers,
+  type SubagentRuntimeSession,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import {
@@ -505,6 +507,20 @@ function managerKey(ctx: ExtensionContext): string {
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
+  const managerStops = new Map<string, () => void>();
+  const runtime = createSubagentRuntime({
+    resolveProfile: (cwd: string, projectTrusted: boolean) => ({
+      name: activeProfile(cwd, projectTrusted),
+    }),
+    projectPath: projectDir,
+    surface: {
+      board: mountBoard,
+      form: runForm,
+      toolCard: { create: genericToolCard, renderers: toolCardRenderers },
+      render: { rule },
+    },
+  });
+  let lifecycle: SubagentRuntimeSession | undefined;
   // the child-side ask channel — injected in tests, else auto-detected
   // from the channel env markers. Present ⇒ this process is a subagent that
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
@@ -619,6 +635,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       ctx.isProjectTrusted(),
     );
     managers.set(key, created);
+    const stop = lifecycle?.track(key, { cancel: () => created.shutdown() });
+    if (stop !== undefined) managerStops.set(key, stop);
     return created;
   };
 
@@ -702,7 +720,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     // Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
     // an explicit user confirmation, persisted per profile.
     if (spawnDef.model !== undefined && requiresCostConfirmation(spawnDef.model)) {
-      const profile = activeProfile(ctx.cwd);
+      const profile = runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name;
       if (!isModelConfirmed(profile, spawnDef.model)) {
         const confirmed = await ctx.ui.confirm(
           "Confirm paid model",
@@ -747,7 +765,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     // An explicit become adopts the def's tool surface too — the same
     // allowlist a spawned child gets. Only this explicit path restricts.
     if (def !== undefined) {
-      const tools = allowedToolsFor(def, activeProfile(ctx.cwd));
+      const tools = allowedToolsFor(def, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
       pi.setActiveTools(tools);
       explicitBecome = true;
       ctx.ui.notify(`persona ${name}: tools restricted to ${tools.join(", ")}`, "info");
@@ -781,6 +799,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // malformed defs as warnings — never fatal.
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     const generation = (sessionGeneration += 1);
+    const replacing = lifecycle !== undefined;
+    lifecycle = await runtime.start(`session-${generation}`);
+    if (replacing) {
+      managers.clear();
+      managerStops.clear();
+    } else {
+      for (const [key, manager] of managers) {
+        managerStops.set(key, lifecycle.track(key, { cancel: () => manager.shutdown() }));
+      }
+    }
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
@@ -790,7 +818,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     setTimeout(() => {
       const current = liveCtx;
       if (current === undefined || generation !== sessionGeneration) return;
-      const currentProfile = activeProfile(current.cwd);
+      const currentProfile = runtime.profile(current.cwd, current.isProjectTrusted()).name;
       for (const notice of seedRoster()) current.ui.notify(notice, "warning");
       for (const diagnostic of wiring.diagnostics?.(current.cwd, current.isProjectTrusted()) ??
         []) {
@@ -825,9 +853,11 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       clearInterval(widgetTimer);
       widgetTimer = undefined;
     }
-    // stop every running child and prune every isolated worktree, so a
-    // session exit never orphans a child process or leaks a worktree.
-    await Promise.all([...managers.values()].map((manager) => manager.shutdown()));
+    await runtime.shutdown();
+    lifecycle = undefined;
+    managers.clear();
+    for (const stop of managerStops.values()) stop();
+    managerStops.clear();
   });
 
   // Model-facing routing catalog: every loaded def as a compact
@@ -846,7 +876,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   } catch {
     // Unreadable defs — register the tool without a catalog rather than fail.
   }
-  const agentCard = genericToolCard({
+  const agentCard = runtime.surface.toolCard.create({
     target: (args): string => {
       const op = strArg(args, "op") ?? "";
       const ref = strArg(args, "id") ?? strArg(args, "name") ?? "";
@@ -869,7 +899,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       "an agent settles, so never poll." +
       catalog,
     parameters,
-    ...toolCardRenderers("agent", agentCard),
+    ...runtime.surface.toolCard.renderers("agent", agentCard),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (params.op === "ask") {
         // Routes a clarifying question up to the parent instead of guessing.
@@ -999,7 +1029,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           const tools =
             activeDef === undefined
               ? [...DEFAULT_CHILD_TOOLS]
-              : allowedToolsFor(activeDef, activeProfile(ctx.cwd));
+              : allowedToolsFor(activeDef, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
           return fail(
             `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
           );
@@ -1043,7 +1073,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // command, so both load on first use rather than on every session start.
         const { rosterTableText } = await import("./ui.ts");
         ctx.ui.notify(
-          `active agent: ${activeAgent}\n${rosterTableText(activeProfile(ctx.cwd))}`,
+          `active agent: ${activeAgent}\n${rosterTableText(
+            runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
+          )}`,
           "info",
         );
         return;
@@ -1052,7 +1084,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // The hovered row drills into a settings pane (model · tools · effort ·
       // source). `framed` drops the inner hint — the frame draws the legend
       // on its bottom rule.
-      const action = await mountBoard<AgentAction | undefined>(
+      const action = await runtime.surface.board<AgentAction | undefined>(
         ctx,
         (done) => {
           const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
@@ -1084,13 +1116,18 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // The editor also toggles the role's tools (buildToolsEditor).
         if (isRoleId(action.name)) {
           const { editRole } = await import("./ui.ts");
-          await editRole(ctx, activeProfile(ctx.cwd), action.name, buildToolsEditor(pi, ctx));
+          await editRole(
+            ctx,
+            runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
+            action.name,
+            buildToolsEditor(pi, ctx),
+          );
         }
         return;
       }
       // Centered (runForm), matching the centered `/agents` board it drills in
       // from — escape aborts cleanly (no spawn), same as an empty submission.
-      const form = await runForm(
+      const form = await runtime.surface.form(
         ctx,
         [{ kind: "input", key: "task", title: `Background task for ${action.name}` }],
         undefined,
