@@ -292,8 +292,8 @@ async function dispatch(deps: HttpDeps, params: Params, readOnly: boolean): Prom
 }
 
 type NotifyUI = Pick<ExtensionUIContext, "notify" | "select">;
-/** The command-context slice the fast-path actions need (bare notify + hasUI). */
-type NotifyCtx = Pick<ExtensionCommandContext, "ui" | "hasUI">;
+/** The command-context slice the fast-path actions need. */
+type NotifyCtx = Pick<ExtensionCommandContext, "ui" | "hasUI" | "cwd" | "isProjectTrusted">;
 
 /** What a login minted: tokens plus the client identity to persist with them. */
 interface MintedLogin {
