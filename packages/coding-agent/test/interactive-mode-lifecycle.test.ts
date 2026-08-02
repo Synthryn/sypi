@@ -1,4 +1,11 @@
-import type { Component, KeybindingsManager, OverlayHandle, OverlayOptions } from "@synthryn/sypi-tui";
+import type {
+	Component,
+	KeybindingsManager,
+	OverlayHandle,
+	OverlayOptions,
+	RenderContext,
+	TuiInputLayer,
+} from "@synthryn/sypi-tui";
 import { Container, TUI } from "@synthryn/sypi-tui";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
@@ -90,10 +97,38 @@ class SurfaceComponent implements Component {
 	}
 }
 
+class PointerSurface implements Component {
+	focused = false;
+	activations = 0;
+	readonly keys: string[] = [];
+	readonly inputLayer: TuiInputLayer = {
+		pointerPolicy: "full",
+		handleInput: (event) => {
+			if (event.type === "key") this.keys.push(event.data);
+		},
+	};
+
+	render(width: number, context?: RenderContext): string[] {
+		context?.publish({
+			id: "continue",
+			column: 0,
+			row: 0,
+			width: Math.max(1, width),
+			height: 1,
+			handlePointer: (intent) => {
+				if (intent.kind === "activate") this.activations += 1;
+			},
+		});
+		return ["continue"];
+	}
+
+	invalidate(): void {}
+}
+
 const methods = InteractiveMode.prototype as unknown as CustomSurfaceMethods;
 
-function createFixture(): SurfaceFixture {
-	const terminal = new VirtualTerminal(80, 24);
+function createFixture(columns = 80): SurfaceFixture {
+	const terminal = new VirtualTerminal(columns, 24);
 	const ui = new TUI(terminal);
 	const editor = new SurfaceComponent("editor");
 	const editorContainer = new Container();
@@ -215,6 +250,34 @@ describe("InteractiveMode custom surface transactions", () => {
 		}
 	});
 
+	test("routes a narrow custom overlay through one keyboard and pointer authority", async () => {
+		const fixture = createFixture(20);
+		const surface = new PointerSurface();
+		let finish: ((result: undefined) => void) | undefined;
+		try {
+			const result = showSurface(
+				fixture,
+				(_tui, _theme, _keybindings, done) => {
+					finish = done;
+					return surface;
+				},
+				{ overlay: true, overlayOptions: { fullscreen: true, pointerPolicy: "full" } },
+			);
+			await settleFactory();
+			await fixture.terminal.waitForRender();
+			fixture.terminal.sendInput("keyboard");
+			fixture.terminal.sendInput("\x1b[<0;1;1M");
+
+			expect(surface.keys).toEqual(["keyboard"]);
+			expect(surface.activations).toBe(1);
+			finish?.(undefined);
+			await expect(result).resolves.toBeUndefined();
+			expect(fixture.editor.focused).toBe(true);
+		} finally {
+			fixture.ui.dispose();
+		}
+	});
+
 	test("settles synchronous completion before factory return and disposes delayed component once", async () => {
 		const fixture = createFixture();
 		const surface = new SurfaceComponent("synchronous");
@@ -253,7 +316,8 @@ describe("InteractiveMode custom surface transactions", () => {
 
 			finishOuter?.("outer");
 			await expect(outerResult).resolves.toBe("outer");
-			expect(fixture.editorContainer.children).toEqual([inner]);
+			expect(fixture.editorContainer.children).toHaveLength(1);
+			expect((fixture.editorContainer.children[0] as { component?: Component }).component).toBe(inner);
 			expect(inner.focused).toBe(true);
 			finishInner?.("inner");
 			await expect(innerResult).resolves.toBe("inner");
