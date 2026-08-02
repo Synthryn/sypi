@@ -54,7 +54,8 @@ describe("Settings catalog", () => {
 		expect(() => validateSettingsContributions([base], new Set(["extension-doctor"]))).toThrow(
 			"already registered",
 		);
-		expect(() => validateSettingsContributions([{ ...base, id: "extension_doctor" }], new Set())).toThrow(
+		const malformed = [{ ...base, id: "extension_doctor" }] as unknown as SettingsContribution[];
+		expect(() => validateSettingsContributions(malformed, new Set())).toThrow(
 			"kebab-case",
 		);
 	});
