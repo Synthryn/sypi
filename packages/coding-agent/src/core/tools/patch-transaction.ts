@@ -273,10 +273,8 @@ async function readParentIdentities(path: string): Promise<readonly PatchTransac
 
 /**
  * Validate and prepare every file before mutation, then apply the set while all
- * target queues are held. A failed write or delete restores every attempted
- * target before the queues are released. Cancellation is completion-wins: abort
- * is observed only between filesystem operations, mutations that already
- * reached disk stay durable, and the abort error still rejects the call.
+ * target queues are held. A failed write, delete, or cancellation restores
+ * every attempted target before the queues are released.
  */
 export async function applyPatchTransaction(
 	mutations: readonly PatchMutation[],
@@ -308,15 +306,14 @@ export async function applyPatchTransaction(
 
 		const attempted: PreparedMutation[] = [];
 		for (const item of prepared) {
-			// Abort checks stay outside the catch: completed mutations are durable
-			// on cancellation and are never compensated, matching edit/write.
-			throwIfAborted(options.signal);
 			attempted.push(item);
 			try {
+				throwIfAborted(options.signal);
 				await verifyParentIdentities(item, fs);
 				if (item.mutation.type === "delete") await fs.remove(item.absolutePath);
 				else await fs.write(item.absolutePath, item.nextContent ?? "");
 				await verifyParentIdentities(item, fs);
+				throwIfAborted(options.signal);
 			} catch (error) {
 				const rollbackErrors: unknown[] = [];
 				for (let rollbackIndex = attempted.length - 1; rollbackIndex >= 0; rollbackIndex -= 1) {

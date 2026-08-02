@@ -319,16 +319,18 @@ describe("applyPatchTransaction", () => {
 		expect((await stat(deletedPath)).mode & 0o777).toBe(0o755);
 	});
 
-	it("keeps a completed mutation durable and reports abort when the signal aborts", async () => {
+	it("restores a completed mutation when the signal aborts after its write", async () => {
 		const cwd = await tempDir();
 		const path = join(await realpath(cwd), "a.txt");
 		const files = new Map([[path, "a0"]]);
 		const controller = new AbortController();
 		let firstWrite = true;
+		const writes: string[] = [];
 		const fs: PatchTransactionFs = {
 			exists: async (target) => files.has(target),
 			read: async (target) => files.get(target) ?? "",
 			write: async (target, content) => {
+				writes.push(target);
 				files.set(target, content);
 				if (firstWrite) {
 					firstWrite = false;
@@ -347,10 +349,11 @@ describe("applyPatchTransaction", () => {
 				signal: controller.signal,
 			}),
 		).rejects.toThrow("aborted");
-		expect(files.get(path)).toBe("a1");
+		expect(writes).toEqual([path, path]);
+		expect(files.get(path)).toBe("a0");
 	});
 
-	it("stops before the next mutation on abort without rolling back completed ones", async () => {
+	it("restores every target when cancellation follows the first write", async () => {
 		const cwd = await tempDir();
 		const canonicalCwd = await realpath(cwd);
 		const firstPath = join(canonicalCwd, "a.txt");
@@ -383,13 +386,16 @@ describe("applyPatchTransaction", () => {
 				{ cwd, fs, signal: controller.signal },
 			),
 		).rejects.toThrow("aborted");
-		expect(writes).toEqual([firstPath]);
+		expect(writes).toEqual([firstPath, firstPath]);
 		expect(files).toEqual(
 			new Map([
-				[firstPath, "a1"],
+				[firstPath, "a0"],
 				[secondPath, "b0"],
 			]),
 		);
+
+		await applyPatchTransaction([{ type: "update", path: "a.txt", update: () => "a2" }], { cwd, fs });
+		expect(files.get(firstPath)).toBe("a2");
 	});
 
 	it("mutates nothing when the signal is already aborted", async () => {
