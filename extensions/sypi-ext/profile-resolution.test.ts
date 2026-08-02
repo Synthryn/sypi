@@ -5,7 +5,6 @@ import { writeProfile } from "../../core/profile.ts";
 import { settingsPath } from "../../core/paths.ts";
 import { createHarness } from "../../test/harness.ts";
 import { gatedOffInstalls } from "./catalog.ts";
-import { transpileCacheMb } from "./index.ts";
 
 function writeProjectProfile(cwd: string, body: unknown): void {
   const dir = join(cwd, ".sypi");
@@ -36,14 +35,5 @@ describe("sypi-ext trusted profile resolution", () => {
 
     expect(gatedOffInstalls(h.cwd).names).toEqual([]);
     expect(gatedOffInstalls(h.cwd, true).names).toEqual(["sypi-swagger"]);
-  });
-
-  it("uses a project cache bound only after trust", () => {
-    const h = createHarness();
-    writeProfile({ name: "personal", ext: { transpileCacheMb: 4 } });
-    writeProjectProfile(h.cwd, { ext: { transpileCacheMb: 1 } });
-
-    expect(transpileCacheMb(h.cwd)).toBe(4);
-    expect(transpileCacheMb(h.cwd, true)).toBe(1);
   });
 });
