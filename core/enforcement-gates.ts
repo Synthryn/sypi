@@ -361,7 +361,7 @@ export interface NonGate {
  */
 export const DECLARED_NON_GATES: readonly NonGate[] = [
   {
-    source: "extensions/sypi-checkpoint/index.ts",
+    source: "packages/extensions/sypi-checkpoint/index.ts",
     shapes: ["triggerTurn"],
     reason:
       "hands a prepared diff to the model to review - it starts work rather than refusing any",
