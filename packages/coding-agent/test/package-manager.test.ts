@@ -134,6 +134,7 @@ describe("DefaultPackageManager", () => {
 		it("should return no package-sourced paths when no sources configured", async () => {
 			const result = await packageManager.resolve();
 			expect(result.extensions).toEqual([]);
+			expect(result.providerAuth).toEqual([]);
 			expect(result.prompts).toEqual([]);
 			expect(result.themes).toEqual([]);
 			expect(result.skills.every((r) => r.metadata.source === "auto" && r.metadata.origin === "top-level")).toBe(
@@ -1033,7 +1034,7 @@ Content`,
 	});
 
 	describe("npmCommand", () => {
-		it("should use npmCommand argv for npm installs", async () => {
+		it("should use npmCommand argv and write a SyPi-owned manifest for npm installs", async () => {
 			settingsManager = SettingsManager.inMemory({
 				npmCommand: ["mise", "exec", "node@20", "--", "npm"],
 			});
@@ -1047,6 +1048,10 @@ Content`,
 
 			await packageManager.install("npm:@scope/pkg");
 
+			expect(JSON.parse(readFileSync(join(agentDir, "npm", "package.json"), "utf8"))).toEqual({
+				name: "sypi-extensions",
+				private: true,
+			});
 			expect(runCommandSpy).toHaveBeenCalledWith(
 				"mise",
 				[
@@ -1346,7 +1351,7 @@ Content`,
 			expect(runCommandSyncSpy).not.toHaveBeenCalled();
 		});
 
-		it("should install user npm packages into the pi-managed npm root", async () => {
+		it("should install user npm packages into the SyPi-managed npm root", async () => {
 			settingsManager = SettingsManager.inMemory({
 				npmCommand: ["pnpm"],
 				packages: ["npm:pnpm-pkg"],

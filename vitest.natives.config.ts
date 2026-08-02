@@ -6,6 +6,6 @@ export default defineConfig({
     testTimeout: 180_000,
     hookTimeout: 300_000,
     maxWorkers: 1,
-    env: { PI_OFFLINE: "1" },
+    env: { SYPI_OFFLINE: "1" },
   },
 });

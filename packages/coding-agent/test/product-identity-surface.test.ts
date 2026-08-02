@@ -23,6 +23,7 @@ const INHERITED_PRODUCT_PROSE =
 const PROJECT_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const PROSE_ROOTS = ["core", "extensions", "packages", "site", "scripts"] as const;
 const PROSE_SUFFIXES = [".ts", ".tsx", ".js", ".mjs", ".md"] as const;
+const ROOT_TEST_CONFIGS = ["vitest.config.ts", "vitest.natives.config.ts"] as const;
 
 function proseFiles(directory: string): string[] {
 	const files: string[] = [];
@@ -89,5 +90,13 @@ describe("product identity surfaces", () => {
 			}
 		}
 		expect(violations).toEqual([]);
+	});
+
+	test("keeps test runtime environment variables SyPi-only", () => {
+		for (const path of ROOT_TEST_CONFIGS) {
+			const source = readFileSync(join(PROJECT_ROOT, path), "utf8");
+			expect(source, path).toContain("SYPI_OFFLINE");
+			expect(source, path).not.toMatch(/\bPI_OFFLINE\b/u);
+		}
 	});
 });

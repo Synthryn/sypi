@@ -31,7 +31,7 @@ export default defineConfig({
     // Auth storage prefers the OS credential store, which can raise a modal
     // prompt no test runner can answer, against the developer's real
     // credentials. Every run stays on the file backend.
-    env: { PI_OFFLINE: "1", SYPI_CREDENTIAL_STORE: "file" },
+    env: { SYPI_OFFLINE: "1", SYPI_CREDENTIAL_STORE: "file" },
     // Several suites spawn real child processes (pi children, git); on an
     // 8-core machine an unbounded fork pool oversubscribes the scheduler and
     // starves those children into timeouts. Cap workers for deterministic runs.
