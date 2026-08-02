@@ -1,6 +1,4 @@
-/**
- * Per-extension profile configuration coercion.
- */
+/** Per-extension profile configuration coercion. */
 
 /**
  * A per-key coercer/validator: returns the accepted value, or `undefined` to

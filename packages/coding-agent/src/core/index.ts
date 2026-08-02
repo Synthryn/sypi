@@ -103,6 +103,13 @@ export {
 	type ProfileScopedStateOptions,
 	type ProfileStateMigrationResult,
 } from "./profile-state.ts";
+export {
+	readExtConfig,
+	resetExtConfigWarnings,
+	type ConfigCoercer,
+	type ConfigCoercers,
+	type ReadExtConfigOptions,
+} from "./profile-config.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
 export {
 	BUILTIN_PATTERN_IDS,

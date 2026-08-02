@@ -479,6 +479,13 @@ export {
 	type ProfileStateMigrationResult,
 } from "./core/profile-state.ts";
 export {
+	readExtConfig,
+	resetExtConfigWarnings,
+	type ConfigCoercer,
+	type ConfigCoercers,
+	type ReadExtConfigOptions,
+} from "./core/profile-config.ts";
+export {
 	EffortPreferences,
 	isThinkingLevel,
 	THINKING_LEVELS,

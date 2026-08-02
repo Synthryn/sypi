@@ -15,7 +15,13 @@ import {
 } from "./profile-store.ts";
 
 export * from "./profile-registry.ts";
-export * from "./profile-config.ts";
+export {
+  readExtConfig,
+  resetExtConfigWarnings,
+  type ConfigCoercer,
+  type ConfigCoercers,
+  type ReadExtConfigOptions,
+} from "@synthryn/sypi-coding-agent";
 export * from "./profile-schema.ts";
 export * from "./profile-catalog.ts";
 export * from "./profile-store.ts";

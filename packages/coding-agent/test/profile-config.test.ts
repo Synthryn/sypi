@@ -10,14 +10,16 @@ import { fileURLToPath } from "node:url";
 import { Check } from "typebox/value";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  readExtConfig,
+  resetExtConfigWarnings,
+  type ConfigCoercers,
+} from "../src/core/profile-config.ts";
+import {
   PROFILE_DOC_SCHEMA,
   PROFILE_SCHEMA_URL,
   profilePath,
-  readExtConfig,
   readProfile,
-  resetExtConfigWarnings,
   writeProfile,
-  type ConfigCoercers,
 } from "../../../core/profile.ts";
 import { createHarness } from "../../../test/harness.ts";
 
