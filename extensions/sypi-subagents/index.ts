@@ -94,9 +94,9 @@ import {
   WAIT_TIMEOUT_MS,
   worktreeToken,
 } from "../../core/subagents/index.ts";
-import { mountBoard, pickValue } from "../../core/tui/board.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import { runForm } from "../../core/tui/form.ts";
-import { boundTheme, span } from "../../core/tui/span.ts";
+import { boundTheme } from "../../core/tui/span.ts";
 import { strArg } from "../../core/toolcard.ts";
 import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
