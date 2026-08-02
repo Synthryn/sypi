@@ -157,6 +157,18 @@ function bashReceipt(view: ToolCardResultView, theme: BoundTheme): string[] {
 	return warnings.length === 0 ? [] : [theme.fg("warning", `[${warnings.join(". ")}]`)];
 }
 
+function bashExpansion(view: ToolCardResultView, target: string, theme: BoundTheme): string[] {
+	const lines = [theme.fg("dim", `$ ${target}`)];
+	if (view.text.trim() === "") return lines;
+	return [
+		...lines,
+		...view.text
+			.replace(/\s+$/u, "")
+			.split("\n")
+			.map((line) => theme.fg("toolOutput", line)),
+	];
+}
+
 function builtInCardSpec(name: CardedBuiltIn, cwd: string): ToolCardSpec {
 	const family = FAMILY[name];
 	const spec = genericToolCard({
@@ -167,7 +179,11 @@ function builtInCardSpec(name: CardedBuiltIn, cwd: string): ToolCardSpec {
 		summarize: (view, theme) => summarize(name, view, theme),
 	});
 	if (name !== "bash") return spec;
-	return { ...spec, collapse: (view, _target, _width, theme) => bashReceipt(view, theme) };
+	return {
+		...spec,
+		collapse: (view, _target, _width, theme) => bashReceipt(view, theme),
+		expand: (view, target, _width, theme) => bashExpansion(view, target, theme),
+	};
 }
 
 function isCardedBuiltIn(name: string): name is CardedBuiltIn {

@@ -62,4 +62,27 @@ describe("package-owned built-in cards", () => {
 		});
 		expect(render(component)).toContain("Truncated: 1 line shown (50.0KB limit)");
 	});
+
+	it("keeps the command above expanded settled bash output", () => {
+		const cwd = process.cwd();
+		const component = new ToolExecutionComponent(
+			"bash",
+			"card-bash-expanded",
+			{ command: "printf 'hello\\nworld\\n'" },
+			{},
+			createAllToolDefinitions(cwd).bash,
+			fakeTui(),
+			cwd,
+		);
+		component.updateResult({
+			content: [{ type: "text", text: "hello\nworld" }],
+			isError: false,
+		});
+		component.setExpanded(true);
+		const expanded = render(component);
+		expect(expanded).toContain("$ printf 'hello\\nworld\\n'");
+		expect(expanded).toContain("hello");
+		expect(expanded).toContain("world");
+		expect(expanded.lastIndexOf("$ printf")).toBeLessThan(expanded.lastIndexOf("hello"));
+	});
 });
