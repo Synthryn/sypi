@@ -2940,8 +2940,9 @@ export class InteractiveMode {
 			text = resolveBuiltinSlashCommandAlias(text);
 
 			// Handle commands
-			if (text === "/settings") {
-				this.showSettingsSelector();
+			const settingsMatch = /^\/settings(?:\s+([^\s]+))?$/.exec(text);
+			if (settingsMatch !== null) {
+				this.showSettingsSelector(settingsMatch[1]);
 				this.editor.setText("");
 				return;
 			}
@@ -4411,7 +4412,7 @@ export class InteractiveMode {
 		this.ui.requestRender();
 	}
 
-	private showSettingsSelector(): void {
+	private showSettingsSelector(settingsDeepLink?: string): void {
 		const controller = openSettingsWorkspace<void>({
 			host: {
 				custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
@@ -4425,6 +4426,7 @@ export class InteractiveMode {
 				});
 				const selector = new SettingsSelectorComponent(
 				{
+					...(settingsDeepLink === undefined ? {} : { settingsDeepLink }),
 					presentation: {
 						currentValue: this.presentationSettingSummary(),
 						open: (finish) => this.createPresentationProfileSelector(finish),

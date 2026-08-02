@@ -25,7 +25,9 @@ export function resolveBuiltinSlashCommandAlias(raw: string): string {
 	const name = match[1];
 	const suffix = match[2] ?? "";
 	const alias = BUILTIN_SLASH_COMMAND_ALIASES.find((candidate) => candidate.name === name);
-	return alias === undefined ? raw : `/${alias.canonicalName}${suffix}`;
+	if (alias === undefined || (alias.bare === true && suffix.trim() !== "")) return raw;
+	const route = alias.route === undefined ? "" : ` ${alias.route}`;
+	return `/${alias.canonicalName}${route}${suffix}`;
 }
 
 const HIDDEN_SLASH_COMMANDS = ["debug"] as const;

@@ -365,10 +365,11 @@ describe("command manifest", () => {
 		const aliases = getBuiltinSlashCommandAliases();
 		expect(aliases).toEqual([
 			{ name: "models", canonicalName: "model" },
-			{ name: "config", canonicalName: "settings" },
-			{ name: "profile", canonicalName: "settings" },
-			{ name: "theme", canonicalName: "settings" },
-			{ name: "presentation", canonicalName: "settings" },
+			{ name: "config", canonicalName: "settings", bare: true },
+			{ name: "profile", canonicalName: "settings", bare: true, route: "profiles" },
+			{ name: "theme", canonicalName: "settings", bare: true, route: "appearance/theme" },
+			{ name: "presentation", canonicalName: "settings", bare: true, route: "appearance/presentation" },
+			{ name: "provider", canonicalName: "settings", bare: true, route: "models" },
 			{ name: "quit", canonicalName: "exit" },
 		]);
 		expect(new Set(aliases.map((alias) => alias.name)).size).toBe(aliases.length);

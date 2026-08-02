@@ -16,7 +16,7 @@ type CommandContext = {
 	};
 	flushPendingBashComponents: () => void;
 	handleModelCommand: (searchTerm?: string) => Promise<void>;
-	showSettingsSelector: () => void;
+	showSettingsSelector: (settingsDeepLink?: string) => void;
 	shutdown: () => Promise<void>;
 	onInputCallback?: (text: string) => void;
 	pendingUserInputs: string[];
@@ -77,12 +77,19 @@ describe("InteractiveMode canonical command aliases", () => {
 		await context.defaultEditor.onSubmit?.("/profile");
 		await context.defaultEditor.onSubmit?.("/theme");
 		await context.defaultEditor.onSubmit?.("/presentation");
+		await context.defaultEditor.onSubmit?.("/provider");
 
-		expect(context.showSettingsSelector).toHaveBeenCalledTimes(4);
+		expect(context.showSettingsSelector).toHaveBeenCalledTimes(5);
+		expect(context.showSettingsSelector).toHaveBeenNthCalledWith(1, undefined);
+		expect(context.showSettingsSelector).toHaveBeenNthCalledWith(2, "profiles");
+		expect(context.showSettingsSelector).toHaveBeenNthCalledWith(3, "appearance/theme");
+		expect(context.showSettingsSelector).toHaveBeenNthCalledWith(4, "appearance/presentation");
+		expect(context.showSettingsSelector).toHaveBeenNthCalledWith(5, "models");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("config");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("profile");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("presentation");
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("provider");
 	});
 
 	it("does not intercept removed /copy and /hotkeys commands", async () => {

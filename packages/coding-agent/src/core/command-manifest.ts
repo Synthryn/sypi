@@ -14,9 +14,17 @@ interface CliCommandMetadata {
 	dispatch?: CommandDispatch;
 }
 
+interface SlashCommandAliasMetadata {
+	name: string;
+	/** Route only the bare spelling; arguments continue to the legacy fast path. */
+	bare?: boolean;
+	/** Optional Settings route appended after the canonical command. */
+	route?: string;
+}
+
 interface SlashCommandMetadata {
 	name: string;
-	aliases?: readonly string[];
+	aliases?: readonly (string | SlashCommandAliasMetadata)[];
 	argumentHint?: string;
 }
 
@@ -255,7 +263,16 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			dispatch: { kind: "passthrough" },
 		},
 		// Compatibility routes preserve muscle memory without spending palette rows.
-		slash: { name: "settings", aliases: ["config", "profile", "theme", "presentation"] },
+		slash: {
+			name: "settings",
+			aliases: [
+				{ name: "config", bare: true },
+				{ name: "profile", bare: true, route: "profiles" },
+				{ name: "theme", bare: true, route: "appearance/theme" },
+				{ name: "presentation", bare: true, route: "appearance/presentation" },
+				{ name: "provider", bare: true, route: "models" },
+			],
+		},
 	},
 	{
 		id: "presentation",
@@ -424,6 +441,8 @@ const BUILTIN_SLASH_ORDER = [
 export interface BuiltinCommandAlias {
 	name: string;
 	canonicalName: string;
+	bare?: boolean;
+	route?: string;
 }
 
 export function getBuiltinSlashCommandAliases(): readonly BuiltinCommandAlias[] {
@@ -440,15 +459,21 @@ export function getBuiltinSlashCommandAliases(): readonly BuiltinCommandAlias[] 
 	const aliases: BuiltinCommandAlias[] = [];
 	for (const command of COMMAND_MANIFEST) {
 		if (command.slash === undefined) continue;
-		for (const alias of command.slash.aliases ?? []) {
-			if (canonicalNames.has(alias)) {
-				throw new Error(`Built-in slash alias /${alias} conflicts with a canonical command`);
+		for (const entry of command.slash.aliases ?? []) {
+			const alias = typeof entry === "string" ? { name: entry } : entry;
+			if (canonicalNames.has(alias.name)) {
+				throw new Error(`Built-in slash alias /${alias.name} conflicts with a canonical command`);
 			}
-			if (aliasNames.has(alias)) {
-				throw new Error(`Duplicate built-in slash alias: /${alias}`);
+			if (aliasNames.has(alias.name)) {
+				throw new Error(`Duplicate built-in slash alias: /${alias.name}`);
 			}
-			aliasNames.add(alias);
-			aliases.push({ name: alias, canonicalName: command.slash.name });
+			aliasNames.add(alias.name);
+			aliases.push({
+				name: alias.name,
+				canonicalName: command.slash.name,
+				...(alias.bare === true ? { bare: true } : {}),
+				...(alias.route === undefined ? {} : { route: alias.route }),
+			});
 		}
 	}
 	return aliases;

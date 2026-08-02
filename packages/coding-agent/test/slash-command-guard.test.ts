@@ -11,13 +11,17 @@ describe("findUnknownSlashCommand", () => {
 		expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
 	});
 
-	it("routes hidden aliases to canonical names without changing arguments", () => {
+	it("routes bare compatibility aliases to canonical Settings destinations", () => {
 		expect(resolveBuiltinSlashCommandAlias("/models anthropic/sonnet")).toBe("/model anthropic/sonnet");
 		expect(resolveBuiltinSlashCommandAlias("/quit")).toBe("/exit");
 		expect(resolveBuiltinSlashCommandAlias("/config")).toBe("/settings");
-		expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings");
-		expect(resolveBuiltinSlashCommandAlias("/theme")).toBe("/settings");
-		expect(resolveBuiltinSlashCommandAlias("/presentation")).toBe("/settings");
+		expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings profiles");
+		expect(resolveBuiltinSlashCommandAlias("/theme")).toBe("/settings appearance/theme");
+		expect(resolveBuiltinSlashCommandAlias("/presentation")).toBe("/settings appearance/presentation");
+		expect(resolveBuiltinSlashCommandAlias("/provider")).toBe("/settings models");
+		expect(resolveBuiltinSlashCommandAlias("/profile personal")).toBe("/profile personal");
+		expect(resolveBuiltinSlashCommandAlias("/theme maple")).toBe("/theme maple");
+		expect(resolveBuiltinSlashCommandAlias("/provider model/provider")).toBe("/provider model/provider");
 		expect(resolveBuiltinSlashCommandAlias("/model anthropic/sonnet")).toBe("/model anthropic/sonnet");
 		expect(resolveBuiltinSlashCommandAlias("plain text")).toBe("plain text");
 	});
