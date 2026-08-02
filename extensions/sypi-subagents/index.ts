@@ -33,6 +33,9 @@ import {
   type LineBuilder,
   type SubagentToolDetails,
   rule,
+  mountBoard,
+  runForm,
+  strArg,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
@@ -94,9 +97,6 @@ import {
   WAIT_TIMEOUT_MS,
   worktreeToken,
 } from "../../core/subagents/index.ts";
-import { mountBoard } from "../../core/tui/board.ts";
-import { runForm } from "../../core/tui/form.ts";
-import { strArg } from "../../core/toolcard.ts";
 import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
@@ -871,7 +871,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         async execute(params, ctx, signal) {
           return transactions.run(
             "agent",
-            async (_transactionSignal) => {
+            async (transactionSignal) => {
               if (params.op === "ask") {
                 // Routes a clarifying question up to the parent instead of guessing.
                 // Fails closed — no channel or no answer yields UNRESOLVED, never an
@@ -879,7 +879,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
                 const question = params.question?.trim() ?? "";
                 if (question === "") return fail("op:ask requires a question");
                 if (askChannel === undefined) return ok(ASK_NO_PARENT, { op: "ask" });
-                const result = await askChannel.ask(question);
+                const result = await askChannel.ask(question, transactionSignal);
                 // Any unsolicited parent notes (op:send) ride along with the answer.
                 const notes = askChannel.drain?.() ?? [];
                 const answer = result.resolved ? result.answer : ASK_TIMED_OUT;
@@ -931,7 +931,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
                   params.timeoutS > 0
                     ? Math.min(params.timeoutS * 1_000, WAIT_TIMEOUT_MS)
                     : WAIT_TIMEOUT_MS;
-                const settled = await waitForSettle(manager, params.id, timeoutMs);
+                const settled = await waitForSettle(
+                  manager,
+                  params.id,
+                  timeoutMs,
+                  transactionSignal,
+                );
                 if (settled === undefined) return fail(`no agent ${params.id}`);
                 // The model just read this settle — drop its queued push notice.
                 dropSettledNotice(settled.id);

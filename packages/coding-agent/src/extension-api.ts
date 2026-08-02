@@ -40,7 +40,21 @@ export {
 	type ReviewFileStat,
 	type ReviewTicketCapability,
 } from "./core/review-workspace.ts";
-export { genericToolCard, toolCardRenderers } from "./core/tui/tool-card.ts";
+export { genericToolCard, strArg, toolCardRenderers } from "./core/tui/tool-card.ts";
+export {
+	mountBoard,
+	pickValue,
+	runForm,
+	type BoardBuild,
+	type BoardHeight,
+	type BoardHost,
+	type BoardOptions,
+	type ConfirmStep,
+	type FormResult,
+	type FormStep,
+	type InputStep,
+	type PickStep,
+} from "./core/tui/selection.ts";
 export {
 	readAtomicStateObject,
 	updateAtomicStateObject,

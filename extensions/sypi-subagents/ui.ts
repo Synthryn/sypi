@@ -25,7 +25,9 @@ import { join } from "node:path";
 import {
   clampLines,
   DEFAULT_PROFILE,
+  pickValue,
   resolveActiveProfileName,
+  runForm,
   type ExtensionContext,
   type LineBuilder,
 } from "@synthryn/sypi-coding-agent";
@@ -36,8 +38,6 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { pickValue } from "../../core/tui/board.ts";
-import { runForm } from "../../core/tui/form.ts";
 import {
   type AuthMap,
   EFFORT_LEVELS,

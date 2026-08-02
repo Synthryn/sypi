@@ -46,6 +46,20 @@ export {
 } from "./settings-workspace.ts";
 export { type Align, type Column, type HstackOptions, hstack } from "./layout.ts";
 export {
+	mountBoard,
+	pickValue,
+	runForm,
+	type BoardBuild,
+	type BoardHeight,
+	type BoardHost,
+	type BoardOptions,
+	type ConfirmStep,
+	type FormResult,
+	type FormStep,
+	type InputStep,
+	type PickStep,
+} from "./selection.ts";
+export {
 	type LineBuilder,
 	type ManagedComponent,
 	tuiComponent,
