@@ -30,7 +30,10 @@ import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../coding-agent/src/core/tui/key-value.ts";
 import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
-import { legendLine, legendText } from "../../../../core/tui/legend.ts";
+import {
+  legendLine,
+  legendText,
+} from "../../../coding-agent/src/core/tui/list-surface-legend.ts";
 import { fillMeter } from "../../../../core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";

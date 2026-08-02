@@ -10,7 +10,6 @@ export * from "./component.ts";
 export * from "./event.ts";
 export * from "./focus.ts";
 export * from "./frame.ts";
-export * from "./legend.ts";
 export * from "./layout.ts";
 export * from "./mouse.ts";
 export * from "./shell/index.ts";

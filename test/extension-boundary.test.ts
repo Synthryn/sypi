@@ -481,6 +481,13 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/scroll.ts"))).toBe(true);
   });
 
+  it("keeps legend policy only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/legend.ts"))).toBe(false);
+    expect(
+      existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-legend.ts")),
+    ).toBe(true);
+  });
+
   it("keeps the key-value pane only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);
