@@ -121,7 +121,7 @@ describe("attribution files", () => {
     expect(read("THIRD-PARTY-NOTICES")).toContain(INHERITED_NOTICE);
   });
 
-  it("keeps every published package's attribution copies byte-identical", () => {
+  it("keeps every inherited published package's attribution copies byte-identical", () => {
     for (const packagePath of inheritedPackagePaths) {
       // npm's `files` list cannot reach above the package root, so each package
       // carries its own copies; identical bytes keep the notices from drifting.
@@ -138,14 +138,14 @@ describe("attribution files", () => {
     expect(license).toContain("Copyright (c) 2026 Synthryn");
   });
 
-  it("lists the third-party notice file for publication in every manifest", () => {
+  it("lists the third-party notice file for publication in every inherited package manifest", () => {
     expect(publishedFiles("package.json")).toContain("THIRD-PARTY-NOTICES");
     for (const packagePath of inheritedPackagePaths) {
       expect(publishedFiles(`${packagePath}/package.json`)).toContain("THIRD-PARTY-NOTICES");
     }
   });
 
-  it("includes both attribution files in every offline tarball preview", () => {
+  it("includes both attribution files in every inherited offline tarball preview", () => {
     for (const packagePath of inheritedPackagePaths) {
       const files = packedFiles(packagePath, packCache);
       expect(files).toContain("LICENSE");
@@ -153,7 +153,7 @@ describe("attribution files", () => {
     }
   });
 
-  it("uses the SyPi identity in published package metadata", () => {
+  it("uses the SyPi identity in inherited published package metadata", () => {
     for (const packagePath of inheritedPackagePaths) {
       const manifestPath = `${packagePath}/package.json`;
       expect(author(manifestPath)).toBe("Synthryn");
