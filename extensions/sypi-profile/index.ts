@@ -7,7 +7,7 @@
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import type { AutocompleteItem } from "@synthryn/sypi-tui";
-import { isStaleContextError, listProfiles, readProfile } from "./deps.ts";
+import { listProfiles, readProfile } from "./deps.ts";
 import { editProfile } from "./editor.ts";
 import { switchProfile } from "./editor-model.ts";
 import { createProfile } from "./lifecycle.ts";
@@ -17,7 +17,6 @@ import {
   pickProfileBoard,
   profileSummary,
 } from "./profile-board.ts";
-import { reportProfileDiagnostics, seedProfiles, stateUnreadable } from "./seeds.ts";
 
 export {
   buildProfileMenu,
@@ -85,34 +84,4 @@ export async function openProfileWorkspaceCommand(
   if (opened !== undefined) await editProfile(opened, ctx, registered);
 }
 
-export default function (pi: ExtensionAPI): void {
-  let warnedUnreadableState = false;
-  let reportedDiagnostics = false;
-  pi.on("session_start", async (_event, ctx) => {
-    // Defer seeding a tick past first paint; it is not needed for the first
-    // turn, and the tick preserves the original ordering.
-    setTimeout(() => {
-      // Seeding can end in a reload, which invalidates this captured ctx before
-      // the tick runs - and every read of it throws, taking the process with it.
-      // The replacement session fires its own session_start, so bailing here
-      // loses nothing; the flags stay unset so it reports there instead.
-      try {
-        seedProfiles();
-        if (!warnedUnreadableState && stateUnreadable()) {
-          ctx.ui.notify(
-            "profile: state.json unreadable — keeping last active profile, not resetting to default",
-            "warning",
-          );
-          warnedUnreadableState = true;
-        }
-        // After seeding, so a genuine first run has a profile to diagnose.
-        if (!reportedDiagnostics) {
-          reportProfileDiagnostics((message, level) => ctx.ui.notify(message, level), ctx.cwd);
-          reportedDiagnostics = true;
-        }
-      } catch (error) {
-        if (!isStaleContextError(error)) throw error;
-      }
-    }, 0);
-  });
-}
+export default function (_pi: ExtensionAPI): void {}

@@ -741,10 +741,9 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	const { migratedAuthProviders: migratedProviders, deprecationWarnings } = runMigrations(cwd);
 	time("runMigrations");
 
-	const startupBootstrap = appMode === "interactive" ? bootstrapStartupSettings(cwd, agentDir) : undefined;
-	const startupSettingsManager =
-		startupBootstrap?.settingsManager ?? SettingsManager.create(cwd, agentDir, { projectTrusted: false });
-	if (startupBootstrap?.profileStateWarning !== undefined) {
+	const startupBootstrap = bootstrapStartupSettings(cwd, agentDir);
+	const startupSettingsManager = startupBootstrap.settingsManager;
+	if (startupBootstrap.profileStateWarning !== undefined) {
 		process.stderr.write(`${startupBootstrap.profileStateWarning.message}\n`);
 	}
 	reportDiagnostics(collectSettingsDiagnostics(startupSettingsManager, "startup session lookup"));
