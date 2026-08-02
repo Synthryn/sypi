@@ -50,5 +50,11 @@ describe("sypi-context package", () => {
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
+    for (const runtime of ["index.ts", "view.ts"]) {
+      const source = readFileSync(join(PACKAGE_DIR, runtime), "utf8");
+      expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+      expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
+      expect(source).not.toMatch(/from "@synthryn\/sypi-coding-agent"/u);
+    }
   });
 });

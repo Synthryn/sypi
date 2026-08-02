@@ -12,7 +12,7 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
   ToolInfo,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   assistantUsageMessage,
   bindTheme,
@@ -24,7 +24,7 @@ import {
   sessionTotals,
   toolCardRenderers,
   type SessionTotals,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type {
   Component,
   SelectItem,

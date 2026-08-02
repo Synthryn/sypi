@@ -50,6 +50,7 @@ export {
 	type ReviewTicketCapability,
 } from "./core/review-workspace.ts";
 export { genericToolCard, strArg, toolCardRenderers } from "./core/tui/tool-card.ts";
+export { hstack, type Column, type HstackOptions } from "./core/tui/layout.ts";
 export {
 	mountBoard,
 	pickValue,
@@ -99,6 +100,7 @@ export { FRAME_HORIZONTAL, rule } from "./core/tui/frame.ts";
 export { fillMeter, type FillMeterOptions } from "./core/tui/meter.ts";
 export {
 	openBoardCount,
+	rowBudget,
 	runBoard,
 	type BoardRun,
 	type FramedOverlayOptions,
@@ -137,6 +139,17 @@ export {
 	type Theme,
 	type ThemeColor,
 } from "./modes/interactive/theme/theme.ts";
+export {
+	assistantUsageMessage,
+	sessionCost,
+	sessionTotals,
+	type SessionTotals,
+} from "./core/session-usage.ts";
+export {
+	readSessionLedgerHistory,
+	type SessionLedgerEntry,
+	type SessionLedgerReadOptions,
+} from "./core/session-manager.ts";
 export {
 	MINIMAL_SOLUTION_RULE,
 	sessionStyleBlocks,
@@ -237,12 +250,14 @@ export type {
 	SideRequestPrefixIdentity,
 } from "./core/side-request.ts";
 export type { ContextRuntimeSnapshot } from "./core/context-runtime-snapshot.ts";
+export type { BuildSystemPromptOptions } from "./core/system-prompt.ts";
 
 export type {
 	CheapQueryHost,
 	CheapQueryRequest,
 	CheapQueryResult,
 	CheapQueryUnavailableReason,
+	ContextUsage,
 	ExtensionAPI,
 	ExtensionBoardOptions,
 	ExtensionCommandContext,
@@ -256,6 +271,7 @@ export type {
 	ProviderAuthRequest,
 	ProviderAuthResult,
 	ProviderAuthStatus,
+	ToolInfo,
 } from "./core/extensions/types.ts";
 export type {
 	SypiExtensionManifest,
