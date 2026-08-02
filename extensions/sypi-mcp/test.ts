@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProfile, writeProfile } from "../../core/profile.ts";
 import { estimateTokens } from "@synthryn/sypi-ai";
@@ -21,6 +21,12 @@ import { activate, buildServerRows, classifyServers, resolveServers } from "./in
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
 import { outputSchemaDrift } from "./validate.ts";
+
+it("uses the public package tool-card helpers", () => {
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
+  expect(source).not.toContain("core/toolcard.ts");
+});
 
 /** Answer the MCP subset with canned results; drives the fake server below. */
 function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {

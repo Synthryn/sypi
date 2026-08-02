@@ -12,9 +12,13 @@
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  genericToolCard,
+  strArg,
+  toolCardRenderers,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { activeProfile, readProfile, resolveProfile, writeProfile } from "../../core/profile.ts";
 import { boundTheme } from "../../core/tui/span.ts";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard, pickValue } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { SelectItem } from "@synthryn/sypi-tui";
