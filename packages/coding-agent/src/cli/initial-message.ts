@@ -32,12 +32,15 @@ export function buildInitialMessage({
 	}
 
 	if (parsed.messages.length > 0) {
-		parts.push(parsed.messages[0]);
+		const message = parsed.messages[0];
+		if (message !== undefined) parts.push(message);
 		parsed.messages.shift();
 	}
 
+	const initialMessage = parts.length > 0 ? parts.join("") : undefined;
+	const initialImages = fileImages && fileImages.length > 0 ? fileImages : undefined;
 	return {
-		initialMessage: parts.length > 0 ? parts.join("") : undefined,
-		initialImages: fileImages && fileImages.length > 0 ? fileImages : undefined,
+		...(initialMessage === undefined ? {} : { initialMessage }),
+		...(initialImages === undefined ? {} : { initialImages }),
 	};
 }
