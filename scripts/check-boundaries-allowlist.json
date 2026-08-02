@@ -84,7 +84,6 @@
     "core/tui/table.ts",
     "core/tui/tabs.ts",
     "core/tui/wrap.ts",
-    "core/usage-ledger.ts",
     "core/width.ts",
     "extensions/sypi-ask/index.ts",
     "extensions/sypi-atlassian/api.ts",

@@ -41,7 +41,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/subagents-authority.test.ts": "packages/coding-agent/test/subagents-authority.test.ts",
   "test/core/subagents-handoff.test.ts": "packages/coding-agent/test/subagents-handoff.test.ts",
   "test/core/subagents-stream.test.ts": "packages/coding-agent/test/subagents-stream.test.ts",
-  "test/core/usage-ledger.test.ts": "packages/coding-agent/test/usage-ledger.test.ts",
+  "test/core/usage-ledger.test.ts": "packages/coding-agent/test/usage-runtime.test.ts",
   "test/core/usage.test.ts": "packages/coding-agent/test/usage-runtime.test.ts",
   "test/core/width.test.ts": "packages/coding-agent/test/width.test.ts",
   "test/core/tui-component.test.ts": "packages/tui/test/vitest/core-tui-component.test.ts",

@@ -16,6 +16,7 @@ describe("createRuntimeUsageSnapshotReader", () => {
 
 	it("owns provider usage without a root duplicate", () => {
 		expect(existsSync(join(ROOT, "core/usage.ts"))).toBe(false);
+		expect(existsSync(join(ROOT, "core/usage-ledger.ts"))).toBe(false);
 		expect(existsSync(join(ROOT, "packages/coding-agent/src/core/usage-runtime.ts"))).toBe(true);
 	});
 
