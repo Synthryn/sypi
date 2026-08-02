@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,11 @@ interface LedgerEntry {
   readonly survivors: readonly string[];
 }
 
+interface Ledger {
+  readonly origin: string;
+  readonly entries: readonly LedgerEntry[];
+}
+
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -25,33 +31,54 @@ function isStringArray(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((candidate) => typeof candidate === "string");
 }
 
-function readLedger(): readonly LedgerEntry[] {
+function readLedger(): Ledger {
   const parsed: unknown = JSON.parse(
     readFileSync(join(ROOT, "tooling/absorption-ledger.json"), "utf8"),
   );
-  if (!isRecord(parsed) || parsed["schemaVersion"] !== 1 || !Array.isArray(parsed["entries"])) {
+  if (
+    !isRecord(parsed) ||
+    parsed["schemaVersion"] !== 1 ||
+    typeof parsed["origin"] !== "string" ||
+    !Array.isArray(parsed["entries"])
+  ) {
     throw new Error("absorption ledger has invalid top-level shape");
   }
-  return parsed["entries"].map((value): LedgerEntry => {
+  const entries = parsed["entries"].map((value): LedgerEntry => {
     if (!isRecord(value)) throw new Error("absorption ledger entry is not an object");
     const formerRoot = value["formerRoot"];
     const outcome = value["outcome"];
     const survivors = value["survivors"];
     if (typeof formerRoot !== "string" || !isOutcome(outcome) || !isStringArray(survivors)) {
-      throw new Error(`absorption ledger entry is invalid: ${formerRoot ?? "unknown"}`);
+      const label = typeof formerRoot === "string" ? formerRoot : "unknown";
+      throw new Error(`absorption ledger entry is invalid: ${label}`);
     }
     return { formerRoot, outcome, survivors };
   });
+  return { origin: parsed["origin"], entries };
+}
+
+function formerRootInventory(origin: string): readonly string[] {
+  return execFileSync("git", ["ls-tree", "-d", "--name-only", origin], {
+    cwd: ROOT,
+    encoding: "utf8",
+  })
+    .trim()
+    .split("\n")
+    .filter((name) => name !== "")
+    .toSorted();
 }
 
 describe("root runtime absorption ledger", () => {
-  const entries = readLedger();
+  const ledger = readLedger();
+  const entries = ledger.entries;
 
-  it("accounts for all 73 former root extension directories exactly once", () => {
+  it("accounts for every directory in the immutable former-root inventory exactly once", () => {
     const names = entries.map((entry) => entry.formerRoot);
-    expect(entries).toHaveLength(73);
+    const inventory = formerRootInventory(ledger.origin);
+    expect(inventory).toHaveLength(73);
     expect(new Set(names).size).toBe(73);
     expect(names).toEqual(names.toSorted());
+    expect(names).toEqual(inventory);
     expect(names.every((name) => /^sypi-[a-z0-9-]+$/u.test(name))).toBe(true);
   });
 
