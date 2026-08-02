@@ -20,6 +20,10 @@
 			"types": "./dist/extension-api.d.ts",
 			"import": "./dist/extension-api.js"
 		},
+		"./extension-ui": {
+			"types": "./dist/extension-ui.d.ts",
+			"import": "./dist/extension-ui.js"
+		},
 		"./session-usage": {
 			"types": "./dist/core/session-usage.d.ts",
 			"import": "./dist/core/session-usage.js"

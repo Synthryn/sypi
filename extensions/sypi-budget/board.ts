@@ -8,11 +8,14 @@
  * detail that only costs rendering when the cursor is on it.
  */
 import type { Component } from "@synthryn/sypi-tui";
-import { ListSurface } from "../../core/tui/shell/surface.ts";
-import { span, type StyledText } from "../../core/tui/span.ts";
-import { surfaceComponent } from "../../core/tui/shell/mount.ts";
-import type { Fg } from "../../core/card.ts";
 import { describeCount, PREFIX_AGGREGATE_BOUND, type TokenCount } from "@synthryn/sypi-ai";
+import {
+  ListSurface,
+  span,
+  surfaceComponent,
+  type Fg,
+  type StyledText,
+} from "@synthryn/sypi-coding-agent/extension-ui";
 import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
 import type { ConversationLedger, PrefixPlan } from "./budget.ts";
 import type { BreakpointPlan } from "./breakpoints.ts";
