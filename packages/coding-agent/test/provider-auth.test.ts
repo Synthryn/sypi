@@ -488,7 +488,7 @@ describe("core/provider-auth", () => {
     expect(providerAuthSpec("example")).toBe(DEVICE_SPEC);
   });
 
-  it("installs a validated declarative catalog without partial duplicate registration", () => {
+	it("installs a validated declarative catalog without partial duplicate registration", () => {
     const registered: string[] = [];
     const pi: Pick<ExtensionAPI, "registerProvider"> = {
       registerProvider: (id, _config): void => {
@@ -508,6 +508,23 @@ describe("core/provider-auth", () => {
       "provider auth: duplicate catalog provider example",
     );
     expect(registered).toEqual([]);
-    expect(providerAuthSpecs()).toEqual([]);
-  });
+		expect(providerAuthSpecs()).toEqual([]);
+	});
+
+	it("publishes no catalog discovery entries when host configuration fails", () => {
+		const registered: string[] = [];
+		const pi: Pick<ExtensionAPI, "registerProvider"> = {
+			registerProvider: (id): void => {
+				registered.push(id);
+				if (id === "another") throw new Error("host rejected provider");
+			},
+		};
+		const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
+
+		expect(() => installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }])).toThrow(
+			"host rejected provider",
+		);
+		expect(registered).toEqual(["example", "another"]);
+		expect(providerAuthSpecs()).toEqual([]);
+	});
 });

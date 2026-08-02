@@ -464,6 +464,24 @@ export interface ProviderAuthRegistration {
   readonly install?: ProviderInstall;
 }
 
+function configuredProvider(
+  spec: ProviderAuthSpec,
+  install: ProviderInstall,
+): Parameters<ExtensionAPI["registerProvider"]>[1] {
+  validateProviderAuthSpec(spec);
+  const identity = install.transport?.identity ?? spec.identity;
+  const headers = {
+    ...(identity !== undefined ? resolveIdentity(identity) : {}),
+    ...install.config?.headers,
+  };
+  const config = {
+    ...install.config,
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    oauth: buildProviderOAuth(spec, install.transport),
+  };
+  return config as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
+}
+
 /**
  * Validate a catalog before it can mutate either the host or the inventory.
  * A duplicate provider id is ambiguous: catalog authors must replace the
@@ -492,18 +510,8 @@ export function installProviderAuth(
   spec: ProviderAuthSpec,
   install: ProviderInstall = {},
 ): void {
+  pi.registerProvider(spec.provider, configuredProvider(spec, install));
   registerProviderAuth(spec);
-  const identity = install.transport?.identity ?? spec.identity;
-  const headers = {
-    ...(identity !== undefined ? resolveIdentity(identity) : {}),
-    ...install.config?.headers,
-  };
-  const config = {
-    ...install.config,
-    ...(Object.keys(headers).length > 0 ? { headers } : {}),
-    oauth: buildProviderOAuth(spec, install.transport),
-  } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
-  pi.registerProvider(spec.provider, config);
 }
 
 /** Install a declarative catalog after validating every entry as one unit. */
@@ -512,7 +520,10 @@ export function installProviderAuthCatalog(
   entries: readonly ProviderAuthRegistration[],
 ): void {
   validateProviderAuthCatalog(entries);
-  for (const entry of entries) {
-    installProviderAuth(pi, entry.spec, entry.install);
-  }
+  const configured = entries.map((entry) => ({
+    spec: entry.spec,
+    config: configuredProvider(entry.spec, entry.install ?? {}),
+  }));
+  for (const entry of configured) pi.registerProvider(entry.spec.provider, entry.config);
+  for (const entry of configured) registerProviderAuth(entry.spec);
 }
