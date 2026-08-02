@@ -36,7 +36,7 @@ import {
 	showFirstTimeSetup,
 	showStartupSelector,
 } from "./cli/startup-ui.ts";
-import { APP_NAME, ENV_SESSION_DIR, expandTildePath, getAgentDir, getPackageDir, VERSION } from "./config.ts";
+import { APP_NAME, ENV_SESSION_DIR, expandTildePath, getAgentDir, VERSION } from "./config.ts";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "./core/agent-session-runtime.ts";
 import { createDefaultSubagentToolAdapter } from "./core/subagent-default-adapter.ts";
 import {
@@ -52,7 +52,7 @@ import type {
 } from "./core/footer-data-provider.ts";
 import { nativeSelectionStatuses } from "./core/native-selection-status.ts";
 import { exportFromFile } from "./core/export-html/index.ts";
-import type { InlineExtension } from "./core/extensions/types.ts";
+import type { InlineExtension, LoadExtensionsResult } from "./core/extensions/types.ts";
 import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dispatcher.ts";
 import { resolveCliModel } from "./core/model-resolver.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
@@ -254,7 +254,10 @@ async function prepareInitialMessage(
 	initialImages?: ImageContent[];
 }> {
 	if (parsed.fileArgs.length === 0) {
-		return buildInitialMessage({ parsed, stdinContent });
+		return buildInitialMessage({
+			parsed,
+			...(stdinContent === undefined ? {} : { stdinContent }),
+		});
 	}
 
 	const { text, images } = await processFileArguments(parsed.fileArgs, { autoResizeImages });
@@ -262,7 +265,7 @@ async function prepareInitialMessage(
 		parsed,
 		fileText: text,
 		fileImages: images,
-		stdinContent,
+		...(stdinContent === undefined ? {} : { stdinContent }),
 	});
 }
 
@@ -380,7 +383,12 @@ function openSessionOrExit(path: string, sessionDir?: string): SessionManager {
 
 function forkSessionOrExit(sourcePath: string, cwd: string, sessionDir?: string, sessionId?: string): SessionManager {
 	try {
-		return SessionManager.forkFrom(sourcePath, cwd, sessionDir, { id: sessionId });
+		return SessionManager.forkFrom(
+			sourcePath,
+			cwd,
+			sessionDir,
+			sessionId === undefined ? undefined : { id: sessionId },
+		);
 	} catch (error: unknown) {
 		const message = error instanceof Error ? error.message : String(error);
 		console.error(chalk.red(`Error: ${message}`));
@@ -478,7 +486,7 @@ async function createSessionManager(
 		);
 	}
 
-	return SessionManager.create(cwd, sessionDir, { id: parsed.sessionId });
+	return SessionManager.create(cwd, sessionDir, parsed.sessionId === undefined ? undefined : { id: parsed.sessionId });
 }
 
 function buildSessionOptions(
@@ -498,10 +506,10 @@ function buildSessionOptions(
 	// - supports --model <provider>/<pattern>
 	if (parsed.model) {
 		const resolved = resolveCliModel({
-			cliProvider: parsed.provider,
 			cliModel: parsed.model,
-			cliThinking: parsed.thinking,
 			modelRuntime,
+			...(parsed.provider === undefined ? {} : { cliProvider: parsed.provider }),
+			...(parsed.thinking === undefined ? {} : { cliThinking: parsed.thinking }),
 		});
 		if (resolved.warning) {
 			diagnostics.push({ type: "warning", message: resolved.warning });
@@ -640,9 +648,9 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		return;
 	}
 
-	const offlineMode = args.includes("--offline") || isTruthyEnvFlag(process.env.SYPI_OFFLINE);
+	const offlineMode = args.includes("--offline") || isTruthyEnvFlag(process.env["SYPI_OFFLINE"]);
 	if (offlineMode) {
-		process.env.SYPI_OFFLINE = "1";
+		process.env["SYPI_OFFLINE"] = "1";
 	}
 
 	const extensionFactories = options?.extensionFactories ?? [];
@@ -656,7 +664,6 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	if (await handlePackageCommand(args, { extensionFactories })) {
 		const exitCode = process.exitCode ?? 0;
 		process.exit(exitCode);
-		return;
 	}
 
 	if (await handleConfigCommand(args, { extensionFactories })) {
@@ -750,9 +757,9 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 
 	// First-time setup runs before runtime services so accepted settings apply everywhere.
 	const onboardingLaunch = resolveFirstTimeSetupLaunch({
-		replaySetup: parsed.setup,
 		resume:
 			parsed.resume || parsed.continue || parsed.session !== undefined || parsed.fork !== undefined,
+		...(parsed.setup === undefined ? {} : { replaySetup: parsed.setup }),
 	});
 	if (
 		appMode === "interactive" &&
@@ -833,48 +840,59 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 				parsed.projectTrustOverride ??
 				(!hasTrustRequiringResources || trustStore.get(cwd) === true));
 		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+		const resourceLoaderReloadOptions = shouldResolveProjectTrust
+			? {
+					resolveProjectTrust: async ({ extensionsResult }: { extensionsResult: LoadExtensionsResult }) => {
+						const trusted = await resolveProjectTrusted({
+							cwd,
+							trustStore,
+							defaultProjectTrust: startupSettingsManager.getDefaultProjectTrust(),
+							extensionsResult,
+							projectTrustContext:
+								projectTrustContext ??
+								createProjectTrustContext({
+									cwd,
+									mode: isInitialRuntime ? trustPromptMode : appMode,
+									settingsManager: startupSettingsManager,
+									hasUI: isInitialRuntime && trustPromptMode === "interactive",
+								}),
+							onExtensionError: (message) => projectTrustDiagnostics.push({ type: "warning", message }),
+							...(parsed.projectTrustOverride === undefined
+								? {}
+								: { trustOverride: parsed.projectTrustOverride }),
+						});
+						projectTrustByCwd.set(cwd, trusted);
+						return trusted;
+					},
+				}
+			: undefined;
 		const services = await createAgentSessionServices({
 			cwd,
 			agentDir,
 			settingsManager: runtimeSettingsManager,
 			extensionFlagValues: parsed.unknownFlags,
-			resourceLoaderReloadOptions: shouldResolveProjectTrust
-				? {
-						resolveProjectTrust: async ({ extensionsResult }) => {
-							const trusted = await resolveProjectTrusted({
-								cwd,
-								trustStore,
-								trustOverride: parsed.projectTrustOverride,
-								defaultProjectTrust: startupSettingsManager.getDefaultProjectTrust(),
-								extensionsResult,
-								projectTrustContext:
-									projectTrustContext ??
-									createProjectTrustContext({
-										cwd,
-										mode: isInitialRuntime ? trustPromptMode : appMode,
-										settingsManager: startupSettingsManager,
-										hasUI: isInitialRuntime && trustPromptMode === "interactive",
-									}),
-								onExtensionError: (message) => projectTrustDiagnostics.push({ type: "warning", message }),
-							});
-							projectTrustByCwd.set(cwd, trusted);
-							return trusted;
-						},
-					}
-				: undefined,
+			...(resourceLoaderReloadOptions === undefined ? {} : { resourceLoaderReloadOptions }),
 			resourceLoaderOptions: {
-				additionalExtensionPaths: resolvedExtensionPaths,
-				additionalSkillPaths: resolvedSkillPaths,
-				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
-				additionalThemePaths: resolvedThemePaths,
-				noExtensions: parsed.noExtensions,
-				noSkills: parsed.noSkills,
-				noPromptTemplates: parsed.noPromptTemplates,
-				noThemes: parsed.noThemes,
-				noContextFiles: parsed.noContextFiles,
-				systemPrompt: parsed.systemPrompt,
-				appendSystemPrompt: parsed.appendSystemPrompt,
 				extensionFactories,
+				...(resolvedExtensionPaths === undefined
+					? {}
+					: { additionalExtensionPaths: resolvedExtensionPaths }),
+				...(resolvedSkillPaths === undefined ? {} : { additionalSkillPaths: resolvedSkillPaths }),
+				...(resolvedPromptTemplatePaths === undefined
+					? {}
+					: { additionalPromptTemplatePaths: resolvedPromptTemplatePaths }),
+				...(resolvedThemePaths === undefined ? {} : { additionalThemePaths: resolvedThemePaths }),
+				...(parsed.noExtensions === undefined ? {} : { noExtensions: parsed.noExtensions }),
+				...(parsed.noSkills === undefined ? {} : { noSkills: parsed.noSkills }),
+				...(parsed.noPromptTemplates === undefined
+					? {}
+					: { noPromptTemplates: parsed.noPromptTemplates }),
+				...(parsed.noThemes === undefined ? {} : { noThemes: parsed.noThemes }),
+				...(parsed.noContextFiles === undefined ? {} : { noContextFiles: parsed.noContextFiles }),
+				...(parsed.systemPrompt === undefined ? {} : { systemPrompt: parsed.systemPrompt }),
+				...(parsed.appendSystemPrompt === undefined
+					? {}
+					: { appendSystemPrompt: parsed.appendSystemPrompt }),
 			},
 		});
 		const { settingsManager, modelRuntime, resourceLoader } = services;
@@ -896,11 +914,14 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		diagnostics.push(...sessionOptionDiagnostics);
 		const hasExistingSession = sessionManager.buildSessionContext().messages.length > 0;
 		if (!hasExistingSession && sessionOptions.thinkingLevel === undefined) {
-			sessionOptions.thinkingLevel = new EffortPreferences({
+			const thinkingLevel = new EffortPreferences({
 				cwd,
 				agentDir,
 				projectTrusted,
 			}).resolve();
+			if (thinkingLevel !== undefined) {
+				sessionOptions.thinkingLevel = thinkingLevel;
+			}
 		}
 
 		if (parsed.apiKey) {
@@ -918,13 +939,15 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		const created = await createAgentSessionFromServices({
 			services,
 			sessionManager,
-			sessionStartEvent,
-			model: sessionOptions.model,
-			thinkingLevel: sessionOptions.thinkingLevel,
-			tools: sessionOptions.tools,
-			excludeTools: sessionOptions.excludeTools,
-			noTools: sessionOptions.noTools,
-			customTools: sessionOptions.customTools,
+			...(sessionStartEvent === undefined ? {} : { sessionStartEvent }),
+			...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
+			...(sessionOptions.thinkingLevel === undefined
+				? {}
+				: { thinkingLevel: sessionOptions.thinkingLevel }),
+			...(sessionOptions.tools === undefined ? {} : { tools: sessionOptions.tools }),
+			...(sessionOptions.excludeTools === undefined ? {} : { excludeTools: sessionOptions.excludeTools }),
+			...(sessionOptions.noTools === undefined ? {} : { noTools: sessionOptions.noTools }),
+			...(sessionOptions.customTools === undefined ? {} : { customTools: sessionOptions.customTools }),
 			...(parsed.noExtensions ? { subagentToolAdapter: createDefaultSubagentToolAdapter() } : {}),
 		});
 		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
@@ -961,9 +984,9 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	if (parsed.listModels !== undefined) {
 		const searchPattern = typeof parsed.listModels === "string" ? parsed.listModels : undefined;
 		await listModels(modelRuntime, {
-			provider: parsed.provider,
-			searchPattern,
 			output: parsed.mode === "json" ? "json" : "text",
+			...(parsed.provider === undefined ? {} : { provider: parsed.provider }),
+			...(searchPattern === undefined ? {} : { searchPattern }),
 		});
 		process.exit(0);
 	}
@@ -1005,7 +1028,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		process.exit(1);
 	}
 
-	const startupBenchmark = isTruthyEnvFlag(process.env.SYPI_STARTUP_BENCHMARK);
+	const startupBenchmark = isTruthyEnvFlag(process.env["SYPI_STARTUP_BENCHMARK"]);
 	if (startupBenchmark && appMode !== "interactive") {
 		console.error(chalk.red("Error: SYPI_STARTUP_BENCHMARK only supports interactive mode"));
 		process.exit(1);
@@ -1024,12 +1047,12 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 			migratedProviders,
 			getNativeSelectionStatuses: options?.getNativeSelectionStatuses ?? nativeSelectionStatuses,
 			getToolResolutionStatuses: options?.getToolResolutionStatuses ?? toolResolutionReports,
-			modelFallbackMessage,
-			autoTrustOnReloadCwd,
-			initialMessage,
-			initialImages,
 			initialMessages: parsed.messages,
-			verbose: parsed.verbose,
+			...(modelFallbackMessage === undefined ? {} : { modelFallbackMessage }),
+			...(autoTrustOnReloadCwd === undefined ? {} : { autoTrustOnReloadCwd }),
+			...(initialMessage === undefined ? {} : { initialMessage }),
+			...(initialImages === undefined ? {} : { initialImages }),
+			...(parsed.verbose === undefined ? {} : { verbose: parsed.verbose }),
 		});
 		if (startupBenchmark) {
 			await interactiveMode.init();
@@ -1056,8 +1079,8 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		const exitCode = await runPrintMode(runtime, {
 			mode: toPrintOutputMode(appMode),
 			messages: parsed.messages,
-			initialMessage,
-			initialImages,
+			...(initialMessage === undefined ? {} : { initialMessage }),
+			...(initialImages === undefined ? {} : { initialImages }),
 		});
 		stopThemeWatcher();
 		restoreStdout();
