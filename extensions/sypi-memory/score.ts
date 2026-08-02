@@ -204,7 +204,7 @@ export function rankHybrid(
     const score = blended * sourceWeight(hit) * decay + bonus;
     return { hit, score, tokens: new Set(tokenize(hit.text)) };
   });
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.score - a.score || a.hit.id.localeCompare(b.hit.id));
 
   const ordered = opts.mmr === true ? mmrRerank(scored, opts.mmrLambda ?? MMR_LAMBDA) : scored;
   const floor = opts.floor;
