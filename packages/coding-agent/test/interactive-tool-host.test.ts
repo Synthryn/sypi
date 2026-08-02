@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createSubagentToolDefinition } from "../src/core/tools/subagent.ts";
 import { createInteractiveToolRegistration } from "../src/core/interactive-tool-host.ts";
 
 describe("InteractiveToolRegistration", () => {
@@ -42,5 +43,37 @@ describe("InteractiveToolRegistration", () => {
 		expect(await pending).toBe(true);
 		const receipt = await registration.shutdown();
 		expect(receipt?.cancelled.tool).toBe(0);
+	});
+});
+
+describe("createSubagentToolDefinition", () => {
+	it("keeps the agent schema and routes execution through its adapter", async () => {
+		const controller = new AbortController();
+		const context = {} as never;
+		let receivedSignal: AbortSignal | undefined;
+		const definition = createSubagentToolDefinition({
+			catalog: " Agents: reviewer — Reviews diffs.",
+			async execute(params, receivedContext, signal) {
+				expect(receivedContext).toBe(context);
+				receivedSignal = signal;
+				return {
+					content: [{ type: "text", text: params.op }],
+					details: { op: params.op },
+				};
+			},
+		});
+
+		expect(definition.name).toBe("agent");
+		expect(definition.description).toContain("Agents: reviewer — Reviews diffs.");
+		expect(definition.parameters.properties.op.anyOf).toHaveLength(9);
+		const result = await definition.execute(
+			"call",
+			{ op: "list" },
+			controller.signal,
+			() => {},
+			context,
+		);
+		expect(result.content[0]?.text).toBe("list");
+		expect(receivedSignal).toBe(controller.signal);
 	});
 });

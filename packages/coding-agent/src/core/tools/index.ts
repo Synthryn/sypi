@@ -1,4 +1,12 @@
 export {
+	createSubagentToolDefinition,
+	subagentToolParameters,
+	type SubagentToolAdapter,
+	type SubagentToolDetails,
+	type SubagentToolParams,
+	type SubagentToolResult,
+} from "./subagent.ts";
+export {
 	askUserParameters,
 	createAskUserToolDefinition,
 	normalizeAskQuestion,
