@@ -250,6 +250,8 @@ describe("ToolExecutionComponent parity", () => {
 			cwd,
 		);
 		expect(renderText(component, 120)).toContain("[skill] attio");
+		component.updateResult({ content: [{ type: "text", text: "skill body" }], isError: false });
+		expect(renderText(component, 120)).toContain("[skill] attio");
 	});
 
 	test("canonical cards preserve compact resource read previews", () => {
@@ -264,6 +266,8 @@ describe("ToolExecutionComponent parity", () => {
 			cwd,
 		);
 		expect(renderText(component, 120)).toContain("read resource .sypi/AGENTS.md");
+		component.updateResult({ content: [{ type: "text", text: "resource body" }], isError: false });
+		expect(renderText(component, 120)).toContain("resource .sypi/AGENTS.md");
 	});
 
 	test("canonical cards preserve incremental write previews", () => {
