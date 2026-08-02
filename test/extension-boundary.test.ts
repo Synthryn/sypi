@@ -454,6 +454,12 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "core/session-usage.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
   });
+
+  it("refuses retired board compatibility facades", () => {
+    expect(existsSync(join(ROOT, "core/board.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "core/picker.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "core/tui/board.ts"))).toBe(true);
+  });
 });
 
 describe("the compatibility extension manifest", () => {

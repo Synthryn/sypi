@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectListTheme } from "@synthryn/sypi-tui";
-import { openBoardCount, resetOpenBoards } from "../../../core/board.ts";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, pickValue } from "../../../core/picker.ts";
+import {
+  BOARD_LAYOUT,
+  BOARD_MAX_VISIBLE,
+  openBoardCount,
+  pickValue,
+  resetOpenBoards,
+} from "../../../core/tui/board.ts";
 
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {
