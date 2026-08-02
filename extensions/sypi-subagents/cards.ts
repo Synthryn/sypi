@@ -9,9 +9,16 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { card as cardBox, span, type StyledText, visibleWidth } from "@synthryn/sypi-coding-agent";
-import type { AgentStatus } from "../../core/subagents/index.ts";
+import {
+  card as cardBox,
+  span,
+  type StyledText,
+  type SubagentActivityStatus,
+  visibleWidth,
+} from "@synthryn/sypi-coding-agent";
 import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
+
+type AgentStatus = SubagentActivityStatus;
 
 /** Session-entry type carrying one lifecycle card (display-only). */
 export const CARD_ENTRY = "sypi.subagents.card";

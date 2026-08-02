@@ -5,17 +5,14 @@
  * the footer pill rolls the count up, this widget expands it. Pure + an
  * injected `fg`, so it tests without a real Theme.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import type { SubagentActivityStatus, ThemeColor } from "@synthryn/sypi-coding-agent";
 import { keyValue, type KeyValueRow } from "../../core/tui/keyvalue.ts";
 import { span, type StyledText } from "../../core/tui/span.ts";
 import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";
-import type {
-  AgentDef,
-  AgentRecord,
-  AgentSource,
-  AgentStatus,
-} from "../../core/subagents/index.ts";
+import type { AgentDef, AgentRecord, AgentSource } from "../../core/subagents/index.ts";
 import { WIDGET_FINISHED_TTL_MS } from "../../core/subagents/index.ts";
+
+type AgentStatus = SubagentActivityStatus;
 
 /** `progressList` is width-parametric, but widget rows are single-line
  *  surfaces the caller width-clamps; a wide nominal width keeps a value
