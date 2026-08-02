@@ -2531,11 +2531,11 @@ export class AgentSession {
 
       const compactionResult: CompactionResult = {
         summary,
-        firstKeptEntryId,
-        tokensBefore,
-        estimatedTokensAfter,
-        usage,
-        details,
+		firstKeptEntryId,
+		tokensBefore,
+		estimatedTokensAfter,
+		...(usage === undefined ? {} : { usage }),
+		details,
       };
       this._emit({
         type: "compaction_end",
@@ -2550,13 +2550,12 @@ export class AgentSession {
       const aborted =
         message === "Compaction cancelled" ||
         (error instanceof Error && error.name === "AbortError");
-      this._emit({
-        type: "compaction_end",
-        reason: "manual",
-        result: undefined,
-        aborted,
-        willRetry: false,
-        errorMessage: aborted ? undefined : `Compaction failed: ${message}`,
+		this._emit({
+			type: "compaction_end",
+			reason: "manual",
+			aborted,
+			willRetry: false,
+			...(aborted ? {} : { errorMessage: `Compaction failed: ${message}` }),
       });
       throw error;
     } finally {
