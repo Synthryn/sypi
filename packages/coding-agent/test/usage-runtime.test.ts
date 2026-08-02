@@ -1,14 +1,22 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntimeUsageSnapshotReader } from "../src/core/usage-runtime.ts";
+
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 describe("createRuntimeUsageSnapshotReader", () => {
 	const roots: string[] = [];
 
 	afterEach(() => {
 		for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	});
+
+	it("owns provider usage without a root duplicate", () => {
+		expect(existsSync(join(ROOT, "core/usage.ts"))).toBe(false);
+		expect(existsSync(join(ROOT, "packages/coding-agent/src/core/usage-runtime.ts"))).toBe(true);
 	});
 
 	it("refreshes package-owned provider state before exposing a public snapshot", async () => {
