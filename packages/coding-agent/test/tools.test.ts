@@ -126,6 +126,43 @@ describe("Coding Agent Tools", () => {
 			expect(result.details).toBeUndefined();
 		});
 
+		it("summarizes large supported code and names exact recovery ranges", async () => {
+			const testFile = join(testDir, "service.ts");
+			const content = ["export class Service {", ...Array.from({ length: 158 }, () => "  // implementation"), "}"].join(
+				"\n",
+			);
+			writeFileSync(testFile, content);
+			const tool = createReadTool(testDir);
+
+			const summarized = await tool.execute("structural-summary", { path: testFile });
+			const output = getTextOutput(summarized);
+			expect(output).toContain("[Structural summary:");
+			expect(output).toContain("L1: export class Service");
+			expect(output).toContain(
+				"[elided; re-read needed ranges: " + testFile + ":1-80, " + testFile + ":81-160.",
+			);
+			expect(summarized.details).toEqual({ structuralSummary: { totalLines: 160 } });
+
+			const recovered = await tool.execute("structural-recovery", { path: testFile, offset: 1, limit: 3 });
+			expect(getTextOutput(recovered)).toBe("export class Service {\n  // implementation\n  // implementation\n\n[157 more lines in file. Use offset=4 to continue.]");
+			expect(recovered.details).toBeUndefined();
+		});
+
+		it("keeps small and non-code reads unchanged", async () => {
+			const smallCode = join(testDir, "small.ts");
+			const plainText = join(testDir, "notes.txt");
+			writeFileSync(smallCode, Array.from({ length: 159 }, () => "const value = 1;").join("\n"));
+			writeFileSync(plainText, Array.from({ length: 160 }, () => "note").join("\n"));
+			const tool = createReadTool(testDir);
+
+			const small = await tool.execute("small-code", { path: smallCode });
+			const text = await tool.execute("plain-text", { path: plainText });
+			expect(getTextOutput(small)).toContain("const value = 1;");
+			expect(getTextOutput(small)).not.toContain("[Structural summary:");
+			expect(getTextOutput(text)).not.toContain("[Structural summary:");
+			expect(text.details).toBeUndefined();
+		});
+
 		it("should handle non-existent files", async () => {
 			const testFile = join(testDir, "nonexistent.txt");
 

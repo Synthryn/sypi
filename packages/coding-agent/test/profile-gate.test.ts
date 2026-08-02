@@ -14,6 +14,7 @@ import {
 	readProfileBlock,
 	readProfileState,
 	readProfileStateWithWarning,
+	readStructuralSummaryThreshold,
 	resolveEffectiveProfile,
 	resolveProfileName,
 } from "../src/core/profile.ts";
@@ -308,6 +309,18 @@ describe("bash timeout profile", () => {
 		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ bashTimeout: { defaultMs: 2_000 } }));
 		expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 10_000, maxMs: 20_000 });
 		expect(readBashTimeoutProfile(options(true))).toEqual({ defaultMs: 2_000, maxMs: 20_000 });
+	});
+});
+
+describe("structural read profile", () => {
+	it("uses only a positive trusted threshold override", () => {
+		expect(readStructuralSummaryThreshold(options())).toBeUndefined();
+		writeProfile("personal", { read: { structuralSummaryThreshold: 240.9 } });
+		expect(readStructuralSummaryThreshold(options())).toBe(240);
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ read: { structuralSummaryThreshold: 80 } }));
+		expect(readStructuralSummaryThreshold(options())).toBe(240);
+		expect(readStructuralSummaryThreshold(options(true))).toBe(80);
 	});
 });
 

@@ -403,6 +403,14 @@ export function readBashTimeoutProfile(options: EffectiveProfileOptions): BashTi
 	};
 }
 
+/** Read the trusted per-profile line threshold for structural code summaries. */
+export function readStructuralSummaryThreshold(options: EffectiveProfileOptions): number | undefined {
+	const threshold = readProfileBlock(options, "read")?.["structuralSummaryThreshold"];
+	return typeof threshold === "number" && Number.isFinite(threshold) && threshold >= 1
+		? Math.floor(threshold)
+		: undefined;
+}
+
 /** Read input filler-compression preference. ANSI stripping remains enabled. */
 export function readInputFillerEnabled(options: EffectiveProfileOptions): boolean {
 	return readProfileBlock(options, "inclean")?.["filler"] !== false;

@@ -1,4 +1,4 @@
-import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model, TextContent } from "@synthryn/sypi-ai";
 import { Text } from "@synthryn/sypi-tui";
@@ -27,6 +27,7 @@ export type ReadToolInput = Static<typeof readSchema>;
 
 export interface ReadToolDetails {
 	truncation?: TruncationResult;
+	structuralSummary?: { readonly totalLines: number };
 }
 
 interface CompactReadClassification {
@@ -62,6 +63,86 @@ export interface ReadToolOptions {
 	operations?: ReadOperations;
 	/** Optional internal route resolver, checked before filesystem path resolution. */
 	virtualResolver?: VirtualReadResolver;
+	/** Minimum code-file line count for the default structural summary. */
+	structuralSummaryThreshold?: number;
+}
+
+export const DEFAULT_STRUCTURAL_SUMMARY_THRESHOLD = 160;
+const STRUCTURAL_RECOVERY_LINES = 80;
+const STRUCTURAL_SIGNATURE_LIMIT = 16;
+const STRUCTURAL_CODE_EXTENSIONS = new Set([
+	".c",
+	".cc",
+	".cpp",
+	".cs",
+	".cts",
+	".go",
+	".h",
+	".hpp",
+	".java",
+	".js",
+	".jsx",
+	".kt",
+	".mjs",
+	".mts",
+	".php",
+	".py",
+	".rb",
+	".rs",
+	".swift",
+	".ts",
+	".tsx",
+]);
+
+function structuralSignature(line: string, extension: string): string | undefined {
+	const trimmed = line.trim();
+	const pattern =
+		extension === ".py"
+			? /^(?:async\s+def|def|class)\s+[A-Za-z_][\w]*/
+			: extension === ".go"
+				? /^(?:func|type|var|const)\s+(?:\([^)]*\)\s*)?[A-Za-z_][\w]*/
+				: extension === ".rs"
+					? /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|impl|mod|const)\s+[A-Za-z_][\w]*/
+					: /^(?:export\s+(?:default\s+)?|public\s+|private\s+|protected\s+)?(?:abstract\s+)?(?:async\s+)?(?:function|class|interface|type|enum|const|let|var|def|struct|trait|impl|module|namespace)\s+[A-Za-z_$][\w$]*/;
+	const match = trimmed.match(pattern);
+	if (match === null) return undefined;
+	return trimmed.replace(/\s+/g, " ").slice(0, 120);
+}
+
+function recoveryRanges(path: string, totalLines: number): string[] {
+	const ranges: string[] = [];
+	for (let start = 1; start <= totalLines; start += STRUCTURAL_RECOVERY_LINES) {
+		const end = Math.min(start + STRUCTURAL_RECOVERY_LINES - 1, totalLines);
+		ranges.push(path + ":" + start + "-" + end);
+	}
+	return ranges;
+}
+
+function structuralReadSummary(
+	path: string,
+	lines: readonly string[],
+	threshold: number,
+): string | undefined {
+	if (lines.length < threshold || !STRUCTURAL_CODE_EXTENSIONS.has(extname(path).toLowerCase())) return undefined;
+	const extension = extname(path).toLowerCase();
+	const signatures = lines
+		.map((line, index) => {
+			const signature = structuralSignature(line, extension);
+			return signature === undefined ? undefined : { line: index + 1, signature };
+		})
+		.filter((entry): entry is { readonly line: number; readonly signature: string } => entry !== undefined);
+	if (signatures.length === 0) return undefined;
+	const shown = signatures.slice(0, STRUCTURAL_SIGNATURE_LIMIT);
+	const omitted = signatures.length - shown.length;
+	const selectorPath = toPosixPath(path);
+	const ranges = recoveryRanges(selectorPath, lines.length);
+	return [
+		"[Structural summary: " + selectorPath + " (" + lines.length + " lines)]",
+		...shown.map((entry) => "L" + entry.line + ": " + entry.signature),
+		...(omitted === 0 ? [] : ["... " + omitted + " additional declarations"]),
+		"",
+		"[elided; re-read needed ranges: " + ranges.join(", ") + ". Use offset=<start> limit=<line-count>.]",
+	].join("\n");
 }
 
 interface VirtualReadRequest {
@@ -264,6 +345,13 @@ export function createReadToolDefinition(
 	options?: ReadToolOptions,
 ): ToolDefinition<typeof readSchema, ReadToolDetails | undefined> {
 	const autoResizeImages = options?.autoResizeImages ?? true;
+	const configuredStructuralSummaryThreshold = options?.structuralSummaryThreshold;
+	const structuralSummaryThreshold =
+		typeof configuredStructuralSummaryThreshold === "number" &&
+		Number.isFinite(configuredStructuralSummaryThreshold) &&
+		configuredStructuralSummaryThreshold >= 1
+			? Math.floor(configuredStructuralSummaryThreshold)
+			: DEFAULT_STRUCTURAL_SUMMARY_THRESHOLD;
 	const ops = options?.operations ?? defaultReadOperations;
 	const virtualResolver = options?.virtualResolver;
 	return {
@@ -345,6 +433,14 @@ export function createReadToolDefinition(
 								const buffer = await ops.readFile(absolutePath);
 								const textContent = buffer.toString("utf-8");
 								const allLines = textContent.split("\n");
+								const summary =
+									offset === undefined && limit === undefined
+										? structuralReadSummary(path, allLines, structuralSummaryThreshold)
+										: undefined;
+								if (summary !== undefined) {
+									content = [{ type: "text", text: summary }];
+									details = { structuralSummary: { totalLines: allLines.length } };
+								} else {
 								const totalFileLines = allLines.length;
 								// Apply offset if specified. Convert from 1-indexed input to 0-indexed array access.
 								const startLine = offset ? Math.max(0, offset - 1) : 0;
@@ -392,6 +488,7 @@ export function createReadToolDefinition(
 									outputText = truncation.content;
 								}
 								content = [{ type: "text", text: outputText }];
+								}
 							}
 
 							if (aborted) return;
