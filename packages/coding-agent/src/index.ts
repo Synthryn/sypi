@@ -176,6 +176,12 @@ export {
 	type SubagentActivityStripOptions,
 } from "./core/subagent-activity-strip.ts";
 export {
+	createInteractiveToolRegistration,
+	InteractiveToolHost,
+	InteractiveToolRegistration,
+	type InteractiveToolSession,
+} from "./core/interactive-tool-host.ts";
+export {
 	createSubagentAdapterBinding,
 	createSubagentAdapterRegistration,
 	createSubagentAdapterHost,

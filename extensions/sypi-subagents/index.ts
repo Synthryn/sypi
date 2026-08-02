@@ -15,9 +15,9 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
-  bindTheme,
   clampLines,
   createSubagentAdapterRegistration,
+  createInteractiveToolRegistration,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   genericToolCard,
@@ -513,6 +513,7 @@ function managerKey(ctx: ExtensionContext): string {
 
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
+  const transactions = createInteractiveToolRegistration();
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
   const runtime =
@@ -804,6 +805,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // Refresh live ctx + reset active agent, seed the roster dir, and surface
   // malformed defs as warnings — never fatal.
   pi.on("session_start", async (_event, ctx): Promise<void> => {
+    await transactions.start("agent");
     const generation = (sessionGeneration += 1);
     const replacing = lifecycle !== undefined;
     lifecycle = await runtime.start(`session-${generation}`);
@@ -860,6 +862,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       widgetTimer = undefined;
     }
     await runtime.shutdown();
+    await transactions.shutdown();
     lifecycle = undefined;
     managers.clear();
     for (const stop of managerStops.values()) stop();
@@ -889,175 +892,202 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       return ref === "" ? op : `${op} ${ref}`;
     },
   });
-  pi.registerTool({
-    name: "agent",
-    label: "Subagent",
-    description:
-      "Background subagents. spawn name+task starts one, in place unless worktree:true " +
-      "isolates it for parallel or risky edits; ticket:<id> binds it so a clean merge " +
-      "closes that ticket. list shows active agents. status id reports a running agent, " +
-      "and returns its full answer once done. wait id blocks for the result — prefer it " +
-      "over polling status. cancel id aborts one (settles failed, worktree discarded). " +
-      "send id message delivers a note it reads next turn. merge id folds a finished " +
-      "worktree back and prunes it. collisions tickets previews which of a batch touch " +
-      "the same files, so you serialize instead of colliding. ask (subagents only) routes " +
-      "one clarifying question to your parent rather than guessing. You are notified when " +
-      "an agent settles, so never poll." +
-      catalog,
-    parameters,
-    ...runtime.surface.toolCard.renderers("agent", agentCard),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      if (params.op === "ask") {
-        // Routes a clarifying question up to the parent instead of guessing.
-        // Fails closed — no channel or no answer yields UNRESOLVED, never an
-        // invented answer.
-        const question = params.question?.trim() ?? "";
-        if (question === "") return fail("op:ask requires a question");
-        if (askChannel === undefined) return ok(ASK_NO_PARENT, { op: "ask" });
-        const result = await askChannel.ask(question);
-        // Any unsolicited parent notes (op:send) ride along with the answer.
-        const notes = askChannel.drain?.() ?? [];
-        const answer = result.resolved ? result.answer : ASK_TIMED_OUT;
-        return ok(notes.length === 0 ? answer : `${answer}\n\n${parentNotesText(notes)}`, {
-          op: "ask",
-        });
-      }
-      const manager = managerFor(ctx);
-      if (params.op === "list") {
-        const records = manager.list();
-        // A finished agent's line hints at where its answer lives.
-        const lines = records.map((record) =>
-          record.result !== undefined && (record.status === "done" || record.status === "failed")
-            ? `${renderRecord(record)}  (op:status ${record.id} for result)`
-            : renderRecord(record),
+  transactions.register("agent", () =>
+    pi.registerTool({
+      name: "agent",
+      label: "Subagent",
+      description:
+        "Background subagents. spawn name+task starts one, in place unless worktree:true " +
+        "isolates it for parallel or risky edits; ticket:<id> binds it so a clean merge " +
+        "closes that ticket. list shows active agents. status id reports a running agent, " +
+        "and returns its full answer once done. wait id blocks for the result — prefer it " +
+        "over polling status. cancel id aborts one (settles failed, worktree discarded). " +
+        "send id message delivers a note it reads next turn. merge id folds a finished " +
+        "worktree back and prunes it. collisions tickets previews which of a batch touch " +
+        "the same files, so you serialize instead of colliding. ask (subagents only) routes " +
+        "one clarifying question to your parent rather than guessing. You are notified when " +
+        "an agent settles, so never poll." +
+        catalog,
+      parameters,
+      ...runtime.surface.toolCard.renderers("agent", agentCard),
+      async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+        return transactions.run(
+          "agent",
+          async (_transactionSignal) => {
+            if (params.op === "ask") {
+              // Routes a clarifying question up to the parent instead of guessing.
+              // Fails closed — no channel or no answer yields UNRESOLVED, never an
+              // invented answer.
+              const question = params.question?.trim() ?? "";
+              if (question === "") return fail("op:ask requires a question");
+              if (askChannel === undefined) return ok(ASK_NO_PARENT, { op: "ask" });
+              const result = await askChannel.ask(question);
+              // Any unsolicited parent notes (op:send) ride along with the answer.
+              const notes = askChannel.drain?.() ?? [];
+              const answer = result.resolved ? result.answer : ASK_TIMED_OUT;
+              return ok(notes.length === 0 ? answer : `${answer}\n\n${parentNotesText(notes)}`, {
+                op: "ask",
+              });
+            }
+            const manager = managerFor(ctx);
+            if (params.op === "list") {
+              const records = manager.list();
+              // A finished agent's line hints at where its answer lives.
+              const lines = records.map((record) =>
+                record.result !== undefined &&
+                (record.status === "done" || record.status === "failed")
+                  ? `${renderRecord(record)}  (op:status ${record.id} for result)`
+                  : renderRecord(record),
+              );
+              return ok(records.length === 0 ? "no active agents" : lines.join("\n"), {
+                op: "list",
+                count: records.length,
+              });
+            }
+            if (params.op === "collisions") {
+              const report = collisionReport(ctx.cwd, params.tickets);
+              return ok(renderCollisionReport(report), {
+                op: "collisions",
+                count: report.scopes.length,
+              });
+            }
+            if (params.op === "status") {
+              if (params.id === undefined || params.id === "")
+                return fail("op:status requires an id");
+              const record = manager.status(params.id);
+              if (record === undefined) return fail(`no agent ${params.id}`);
+              // A settled status just delivered the outcome — its push notice is moot.
+              if (record.status === "done" || record.status === "failed")
+                dropSettledNotice(record.id);
+              return ok(statusText(record), { op: "status", id: record.id });
+            }
+            if (params.op === "wait") {
+              if (params.id === undefined || params.id === "")
+                return fail("op:wait requires an id");
+              if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
+              // A caller-supplied timeoutS bounds the block for a recheck (live
+              // status on expiry, never an error); junk values fall back to the default.
+              const timeoutMs =
+                params.timeoutS !== undefined &&
+                Number.isFinite(params.timeoutS) &&
+                params.timeoutS > 0
+                  ? Math.min(params.timeoutS * 1_000, WAIT_TIMEOUT_MS)
+                  : WAIT_TIMEOUT_MS;
+              const settled = await waitForSettle(manager, params.id, timeoutMs);
+              if (settled === undefined) return fail(`no agent ${params.id}`);
+              // The model just read this settle — drop its queued push notice.
+              dropSettledNotice(settled.id);
+              return ok(statusText(settled), { op: "wait", id: settled.id });
+            }
+            if (params.op === "cancel") {
+              if (params.id === undefined || params.id === "")
+                return fail("op:cancel requires an id");
+              const record = manager.status(params.id);
+              if (record === undefined) return fail(`no agent ${params.id} — nothing to cancel`);
+              if (record.status === "done" || record.status === "failed") {
+                return fail(`${params.id} already settled (${record.status}) — nothing to cancel`);
+              }
+              manager.cancel(params.id);
+              const discard = record.isolated === true ? "; its worktree is discarded" : "";
+              return ok(
+                `cancelling ${params.id} (${record.name}) — it settles as failed${discard}`,
+                {
+                  op: "cancel",
+                  id: params.id,
+                },
+              );
+            }
+            if (params.op === "send") {
+              if (params.id === undefined || params.id === "")
+                return fail("op:send requires an id");
+              const text = params.message?.trim() ?? "";
+              if (text === "") return fail("op:send requires a message");
+              const record = manager.status(params.id);
+              if (record === undefined) return fail(`no agent ${params.id} — nothing to send to`);
+              if (record.status === "done" || record.status === "failed") {
+                return fail(
+                  `${params.id} already settled (${record.status}) — message not delivered; ` +
+                    `op:status ${params.id} for its result`,
+                );
+              }
+              // Down the reply-dir channel (NOT stdin — the child's stdin closed at
+              // launch). Fail closed: report non-delivery instead of pretending.
+              if (!manager.post(params.id, text)) {
+                return fail(`${params.id} has no live channel — message not delivered`);
+              }
+              return ok(
+                `sent to ${params.id} (${record.name}) — it reads the note at its next turn ` +
+                  `(or its next op:ask)`,
+                { op: "send", id: params.id },
+              );
+            }
+            if (params.op === "merge") {
+              if (params.id === undefined || params.id === "")
+                return fail("op:merge requires an id");
+              // Snapshot before the merge deletes the record (card name).
+              const target = manager.status(params.id);
+              const result: MergeResult = await manager.merge(params.id);
+              if (!result.ok) return fail(result.reason ?? "op:merge failed");
+              emitCard({
+                kind: "merged",
+                id: params.id,
+                name: target?.name ?? params.id,
+                noop: result.noop === true,
+              });
+              // A no-op merge (agent changed nothing) never auto-closes the ticket.
+              const closeNote =
+                result.noop !== true && target?.ticket !== undefined
+                  ? ` · ${closeTicket(ctx.cwd, target.ticket).note}`
+                  : "";
+              return ok(
+                result.noop === true
+                  ? `${params.id} made no changes — nothing to merge (worktree pruned)`
+                  : `merged ${params.id} into the working tree and pruned its worktree${closeNote}`,
+                { op: "merge", id: params.id },
+              );
+            }
+            // Defense-in-depth: an explicitly become'd persona without
+            // delegate:true must not spawn even if the tool is still reachable.
+            if (explicitBecome) {
+              const activeDef = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
+              if (activeDef === undefined || activeDef.delegate !== true) {
+                const tools =
+                  activeDef === undefined
+                    ? [...DEFAULT_CHILD_TOOLS]
+                    : allowedToolsFor(
+                        activeDef,
+                        runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name,
+                      );
+                return fail(
+                  `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
+                );
+              }
+            }
+            if (params.name === undefined || params.name === "")
+              return fail("op:spawn requires a name");
+            if (params.task === undefined || params.task === "")
+              return fail("op:spawn requires a task");
+            const result = await spawnAgent(
+              params.name,
+              params.task,
+              ctx,
+              params.worktree === true,
+              params.ticket,
+            );
+            if (typeof result === "string") return fail(result);
+            const where = result.isolated
+              ? `worktree ${result.worktree}`
+              : "the working tree (in place)";
+            return ok(`spawned ${result.id} (${result.name}) in ${where}`, {
+              op: "spawn",
+              id: result.id,
+            });
+          },
+          signal,
         );
-        return ok(records.length === 0 ? "no active agents" : lines.join("\n"), {
-          op: "list",
-          count: records.length,
-        });
-      }
-      if (params.op === "collisions") {
-        const report = collisionReport(ctx.cwd, params.tickets);
-        return ok(renderCollisionReport(report), {
-          op: "collisions",
-          count: report.scopes.length,
-        });
-      }
-      if (params.op === "status") {
-        if (params.id === undefined || params.id === "") return fail("op:status requires an id");
-        const record = manager.status(params.id);
-        if (record === undefined) return fail(`no agent ${params.id}`);
-        // A settled status just delivered the outcome — its push notice is moot.
-        if (record.status === "done" || record.status === "failed") dropSettledNotice(record.id);
-        return ok(statusText(record), { op: "status", id: record.id });
-      }
-      if (params.op === "wait") {
-        if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
-        if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
-        // A caller-supplied timeoutS bounds the block for a recheck (live
-        // status on expiry, never an error); junk values fall back to the default.
-        const timeoutMs =
-          params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
-            ? Math.min(params.timeoutS * 1_000, WAIT_TIMEOUT_MS)
-            : WAIT_TIMEOUT_MS;
-        const settled = await waitForSettle(manager, params.id, timeoutMs);
-        if (settled === undefined) return fail(`no agent ${params.id}`);
-        // The model just read this settle — drop its queued push notice.
-        dropSettledNotice(settled.id);
-        return ok(statusText(settled), { op: "wait", id: settled.id });
-      }
-      if (params.op === "cancel") {
-        if (params.id === undefined || params.id === "") return fail("op:cancel requires an id");
-        const record = manager.status(params.id);
-        if (record === undefined) return fail(`no agent ${params.id} — nothing to cancel`);
-        if (record.status === "done" || record.status === "failed") {
-          return fail(`${params.id} already settled (${record.status}) — nothing to cancel`);
-        }
-        manager.cancel(params.id);
-        const discard = record.isolated === true ? "; its worktree is discarded" : "";
-        return ok(`cancelling ${params.id} (${record.name}) — it settles as failed${discard}`, {
-          op: "cancel",
-          id: params.id,
-        });
-      }
-      if (params.op === "send") {
-        if (params.id === undefined || params.id === "") return fail("op:send requires an id");
-        const text = params.message?.trim() ?? "";
-        if (text === "") return fail("op:send requires a message");
-        const record = manager.status(params.id);
-        if (record === undefined) return fail(`no agent ${params.id} — nothing to send to`);
-        if (record.status === "done" || record.status === "failed") {
-          return fail(
-            `${params.id} already settled (${record.status}) — message not delivered; ` +
-              `op:status ${params.id} for its result`,
-          );
-        }
-        // Down the reply-dir channel (NOT stdin — the child's stdin closed at
-        // launch). Fail closed: report non-delivery instead of pretending.
-        if (!manager.post(params.id, text)) {
-          return fail(`${params.id} has no live channel — message not delivered`);
-        }
-        return ok(
-          `sent to ${params.id} (${record.name}) — it reads the note at its next turn ` +
-            `(or its next op:ask)`,
-          { op: "send", id: params.id },
-        );
-      }
-      if (params.op === "merge") {
-        if (params.id === undefined || params.id === "") return fail("op:merge requires an id");
-        // Snapshot before the merge deletes the record (card name).
-        const target = manager.status(params.id);
-        const result: MergeResult = await manager.merge(params.id);
-        if (!result.ok) return fail(result.reason ?? "op:merge failed");
-        emitCard({
-          kind: "merged",
-          id: params.id,
-          name: target?.name ?? params.id,
-          noop: result.noop === true,
-        });
-        // A no-op merge (agent changed nothing) never auto-closes the ticket.
-        const closeNote =
-          result.noop !== true && target?.ticket !== undefined
-            ? ` · ${closeTicket(ctx.cwd, target.ticket).note}`
-            : "";
-        return ok(
-          result.noop === true
-            ? `${params.id} made no changes — nothing to merge (worktree pruned)`
-            : `merged ${params.id} into the working tree and pruned its worktree${closeNote}`,
-          { op: "merge", id: params.id },
-        );
-      }
-      // Defense-in-depth: an explicitly become'd persona without
-      // delegate:true must not spawn even if the tool is still reachable.
-      if (explicitBecome) {
-        const activeDef = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
-        if (activeDef === undefined || activeDef.delegate !== true) {
-          const tools =
-            activeDef === undefined
-              ? [...DEFAULT_CHILD_TOOLS]
-              : allowedToolsFor(activeDef, runtime.profile(ctx.cwd, ctx.isProjectTrusted()).name);
-          return fail(
-            `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
-          );
-        }
-      }
-      if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
-      if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
-      const result = await spawnAgent(
-        params.name,
-        params.task,
-        ctx,
-        params.worktree === true,
-        params.ticket,
-      );
-      if (typeof result === "string") return fail(result);
-      const where = result.isolated ? `worktree ${result.worktree}` : "the working tree (in place)";
-      return ok(`spawned ${result.id} (${result.name}) in ${where}`, {
-        op: "spawn",
-        id: result.id,
-      });
-    },
-  });
+      },
+    }),
+  );
 
   // Orchestration mode: the directive injection and session reset wire here,
   // and the toggle it returns is the command's `ultra` subcommand.
@@ -1173,7 +1203,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           merge: (id) => manager.merge(id),
           prune: (id) => manager.prune(id),
           settings: (name) => summaries.get(name),
-          fg: bindTheme(ctx.ui.theme).fg,
+          fg: boundTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),
           requestRender: (): void => tui.requestRender(),
           done,

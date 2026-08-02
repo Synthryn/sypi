@@ -2,6 +2,7 @@
 import { Type, type Static } from "typebox";
 import {
   genericToolCard,
+  createInteractiveToolRegistration,
   mountFramedOverlay,
   type ReviewRow,
   reviewPane,
@@ -916,58 +917,71 @@ function summarize(
 // ── extension wiring ─────────────────────────────────────────────────────────
 
 export default function sypiAsk(pi: ExtensionAPI): void {
-  pi.registerTool({
-    ...toolCardRenderers("ask_user", genericToolCard()),
-    name: "ask_user",
-    label: "Ask User",
-    description:
-      "Ask the user 1-4 structured questions in one interactive prompt and get their answers " +
-      "back. Use when a decision genuinely needs the user (trade-offs, preferences, ambiguous " +
-      "requirements) — not for things you can decide yourself. Per question: a short header " +
-      "chip (max 12 chars), the full question text ending in '?', and 2-4 options each with a " +
-      "label (1-5 words) and a one-line description of the trade-off. Question texts and " +
-      "option labels must be unique. To recommend an option set its `recommended` flag (shown " +
-      "as a badge, at most one per question); it need not be first. Never include an 'Other' " +
-      "option — a free-text Other is always added automatically. Set multiSelect:true when " +
-      "several options can apply " +
-      "(answers come back comma-joined). An option may carry a `preview` (code/config/mockup) " +
-      "rendered side-by-side for comparison — single-select questions only. Returns an " +
-      "`answers` map keyed by question text, plus annotations with any free-text the user " +
-      "typed. Without an interactive UI the first option of each question is auto-selected " +
-      "and the result says so.",
-    parameters,
-    executionMode: "sequential",
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const questions = params.questions.map(toSpec);
-      const problem = validateAsk(questions);
-      if (problem !== undefined) return fail(problem);
-
-      let via: Via;
-      let outcome: AskOutcome;
-      if (!ctx.hasUI) {
-        via = "headless-default";
-        outcome = headlessOutcome(questions);
-      } else if (ctx.mode === "tui") {
-        via = "overlay";
-        outcome = await runBoard(ctx, questions, signal);
-      } else {
-        via = "dialogs";
-        outcome = await dialogFlow(questions, ctx.ui);
-      }
-
-      if (outcome.cancelled) {
-        return fail("The user dismissed the questions without answering.");
-      }
-      const details: AskDetails = {
-        via,
-        answers: outcome.answers,
-        annotations: buildAnnotations(params.annotations, outcome.notes),
-        ...(params.metadata?.source !== undefined ? { source: params.metadata.source } : {}),
-      };
-      return {
-        content: [{ type: "text", text: summarize(questions, outcome.answers, via) }],
-        details,
-      };
-    },
+  const transactions = createInteractiveToolRegistration();
+  pi.on("session_start", async (): Promise<void> => {
+    await transactions.start("ask_user");
   });
+  pi.on("session_shutdown", async (): Promise<void> => {
+    await transactions.shutdown();
+  });
+  transactions.register("ask_user", () =>
+    pi.registerTool({
+      ...toolCardRenderers("ask_user", genericToolCard()),
+      name: "ask_user",
+      label: "Ask User",
+      description:
+        "Ask the user 1-4 structured questions in one interactive prompt and get their answers " +
+        "back. Use when a decision genuinely needs the user (trade-offs, preferences, ambiguous " +
+        "requirements) — not for things you can decide yourself. Per question: a short header " +
+        "chip (max 12 chars), the full question text ending in '?', and 2-4 options each with a " +
+        "label (1-5 words) and a one-line description of the trade-off. Question texts and " +
+        "option labels must be unique. To recommend an option set its `recommended` flag (shown " +
+        "as a badge, at most one per question); it need not be first. Never include an 'Other' " +
+        "option — a free-text Other is always added automatically. Set multiSelect:true when " +
+        "several options can apply " +
+        "(answers come back comma-joined). An option may carry a `preview` (code/config/mockup) " +
+        "rendered side-by-side for comparison — single-select questions only. Returns an " +
+        "`answers` map keyed by question text, plus annotations with any free-text the user " +
+        "typed. Without an interactive UI the first option of each question is auto-selected " +
+        "and the result says so.",
+      parameters,
+      executionMode: "sequential",
+      async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+        const questions = params.questions.map(toSpec);
+        const problem = validateAsk(questions);
+        if (problem !== undefined) return fail(problem);
+
+        let via: Via;
+        let outcome: AskOutcome;
+        if (!ctx.hasUI) {
+          via = "headless-default";
+          outcome = headlessOutcome(questions);
+        } else if (ctx.mode === "tui") {
+          via = "overlay";
+          outcome = await transactions.run(
+            "ask_user",
+            (transactionSignal) => runBoard(ctx, questions, transactionSignal),
+            signal,
+          );
+        } else {
+          via = "dialogs";
+          outcome = await dialogFlow(questions, ctx.ui);
+        }
+
+        if (outcome.cancelled) {
+          return fail("The user dismissed the questions without answering.");
+        }
+        const details: AskDetails = {
+          via,
+          answers: outcome.answers,
+          annotations: buildAnnotations(params.annotations, outcome.notes),
+          ...(params.metadata?.source !== undefined ? { source: params.metadata.source } : {}),
+        };
+        return {
+          content: [{ type: "text", text: summarize(questions, outcome.answers, via) }],
+          details,
+        };
+      },
+    }),
+  );
 }
