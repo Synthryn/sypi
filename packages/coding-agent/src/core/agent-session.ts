@@ -3141,10 +3141,10 @@ export class AgentSession {
     const getCommands = (): SlashCommandInfo[] => {
       const extensionCommands: SlashCommandInfo[] = runner
         .getRegisteredCommands()
-        .map((command) => ({
-          name: command.invocationName,
-          description: command.description,
-          source: "extension",
+		.map((command) => ({
+			name: command.invocationName,
+			...(command.description === undefined ? {} : { description: command.description }),
+			source: "extension",
           sourceInfo: command.sourceInfo,
         }));
 
