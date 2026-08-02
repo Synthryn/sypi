@@ -15,7 +15,6 @@
  */
 import { describe, expect, it } from "vitest";
 import { type Fg, linesComponent } from "../../../../core/card.ts";
-import { genericToolCard, renderCallLine, renderToolCard } from "../../../../core/toolcard.ts";
 import { activityLine } from "../../../../core/tui/activity.ts";
 import { boardWithSeparator } from "../../../../core/tui/board.ts";
 import { card } from "../../../../core/tui/card.ts";
@@ -24,6 +23,12 @@ import {
   effectiveDensity,
   FRAME_MIN_COLUMNS,
 } from "../../../coding-agent/src/core/tui/density.ts";
+import {
+  genericToolCard,
+  renderToolCallLine as renderCallLine,
+  renderToolCard,
+} from "../../../coding-agent/src/core/tui/tool-card.ts";
+import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
 import { diffBody } from "../../../../core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";
@@ -58,6 +63,11 @@ const HOSTILE_WIDTHS = [1, 2, 8, FLOOR - 1] as const;
 
 /** Identity colouring — exact-width assertions need unpainted lines. */
 const fg: Fg = (_role, text) => text;
+const toolCardTheme: BoundTheme = {
+  fg,
+  bg: (_role, text) => text,
+  bold: (text) => text,
+};
 const segmentTheme = { fg, bg: (_role: string, text: string): string => text };
 
 /** Long enough that nothing fits without a deliberate decision. */
@@ -178,7 +188,7 @@ const SURFACES: readonly Surface[] = [
           durationMs: 1234,
         },
         width,
-        fg,
+        toolCardTheme,
       ),
   ],
   [
@@ -196,14 +206,16 @@ const SURFACES: readonly Surface[] = [
           durationMs: 12,
         },
         width,
-        fg,
+        toolCardTheme,
       ),
   ],
   // The in-flight line has no width of its own; its mount is the clamp.
   [
     "callLine",
     (width) =>
-      linesComponent(() => [renderCallLine("bash", genericToolCard(), LONG, fg)]).render(width),
+      linesComponent(() => [renderCallLine("bash", genericToolCard(), LONG, toolCardTheme)]).render(
+        width,
+      ),
   ],
   [
     "activityLine",
