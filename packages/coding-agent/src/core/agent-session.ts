@@ -3463,9 +3463,11 @@ export class AgentSession {
     if (this._subagentToolAdapter !== undefined) defaultActiveToolNames.push("agent");
     if (this._askUserToolAdapter !== undefined) defaultActiveToolNames.push("ask_user");
     const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
-    this._refreshToolRegistry({
-      activeToolNames: baseActiveToolNames,
-      includeAllExtensionTools: options.includeAllExtensionTools,
+		this._refreshToolRegistry({
+			activeToolNames: baseActiveToolNames,
+			...(options.includeAllExtensionTools === undefined
+				? {}
+				: { includeAllExtensionTools: options.includeAllExtensionTools }),
     });
   }
 
