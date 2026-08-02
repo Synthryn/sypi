@@ -3852,11 +3852,11 @@ export class AgentSession {
       targetId,
       oldLeafId,
       commonAncestorId,
-      entriesToSummarize,
-      userWantsSummary: options.summarize ?? false,
-      customInstructions,
-      replaceInstructions,
-      label,
+		entriesToSummarize,
+		userWantsSummary: options.summarize ?? false,
+		...(customInstructions === undefined ? {} : { customInstructions }),
+		...(replaceInstructions === undefined ? {} : { replaceInstructions }),
+		...(label === undefined ? {} : { label }),
     };
 
     // Set up abort controller for summarization
