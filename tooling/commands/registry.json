@@ -328,7 +328,7 @@
     {
       "name": "budget",
       "kind": "command",
-      "surface": "extensions/sypi-budget",
+      "surface": "packages/extensions/sypi-budget",
       "bar": {
         "b1": true,
         "b2": true,

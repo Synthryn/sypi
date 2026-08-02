@@ -181,6 +181,16 @@ describe("check-boundaries optional workspace ownership", () => {
     expect(result.stderr).toContain(specifier);
   });
 
+  it.each([
+    "@synthryn/sypi-coding-agent/extension-api",
+    "@synthryn/sypi-coding-agent/extension-ui",
+  ])("accepts supported optional package boundary %s", (specifier) => {
+    const root = boundaryTree();
+    addOptionalPackage(root, `import ${JSON.stringify(specifier)};\n`);
+
+    expect(check(root).status).toBe(0);
+  });
+
   it("refuses an import that escapes into a sibling optional package", () => {
     const root = boundaryTree();
     addOptionalPackage(root, 'import "../sibling/index.ts";\n');

@@ -39,6 +39,10 @@ const KEYRING_SPECIFIER = /(?:^|[/.-])keyring(?:[/.-]|$)/u;
 // committed site/count entry and the list must only shrink as SDK surface lands.
 const CORE_CLIMB_PREFIX = "../../core/";
 const ALLOWED_CLIMB = new Set(["../../test/harness.ts"]);
+const OPTIONAL_PRODUCT_ENTRYPOINTS = new Set([
+  "@synthryn/sypi-coding-agent/extension-api",
+  "@synthryn/sypi-coding-agent/extension-ui",
+]);
 
 type Allowlist = {
   boxDrawing: Record<string, string>;
@@ -212,7 +216,7 @@ function checkOptionalPackage(file: string, packageDir: string, out: Violation[]
       });
     }
     if (specifier.startsWith("@synthryn/sypi-coding-agent")) {
-      if (specifier !== "@synthryn/sypi-coding-agent/extension-api") {
+      if (!OPTIONAL_PRODUCT_ENTRYPOINTS.has(specifier)) {
         out.push({
           file: relPath,
           line: index + 1,

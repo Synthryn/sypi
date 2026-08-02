@@ -206,12 +206,17 @@ export type AppendVerdict =
 export class ConversationLedger {
   private readonly items = new Map<string, ResidentItem>();
   private residentTokens = 0;
+  private readonly limits: ConversationLimits;
+  private readonly prefixTokens: number;
 
   constructor(
-    private readonly limits: ConversationLimits,
+    limits: ConversationLimits,
     /** Worst-case tokens the sealed prefix contributes to every request. */
-    private readonly prefixTokens: number,
-  ) {}
+    prefixTokens: number,
+  ) {
+    this.limits = limits;
+    this.prefixTokens = prefixTokens;
+  }
 
   /** Worst-case tokens currently re-sent on every request, prefix excluded. */
   resident(): number {

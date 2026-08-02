@@ -11,7 +11,7 @@ import {
   UNKNOWN_MODEL_BOUND,
   worstCaseTokens,
 } from "@synthryn/sypi-ai";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness } from "../../../test/harness.ts";
 import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
 import {
   DEFAULT_BREAKPOINT_LIMIT,

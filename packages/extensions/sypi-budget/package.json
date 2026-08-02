@@ -1,0 +1,34 @@
+{
+  "name": "@synthryn/sypi-budget",
+  "version": "0.3.0",
+  "description": "Preflight token budgeting and prefix-cache accounting for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "attribution.ts",
+    "board.ts",
+    "breakpoints.ts",
+    "budget.ts",
+    "cachestate.ts",
+    "config.ts",
+    "drift.ts",
+    "fixtures.ts",
+    "index.ts",
+    "invalidation.ts",
+    "sources.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-ai": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

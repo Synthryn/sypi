@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { resolveProfile } from "../../core/profile.ts";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 import { TOKENIZER_FAMILIES, type TokenizerFamily } from "@synthryn/sypi-ai";
 import { DEFAULT_BREAKPOINT_LIMIT } from "./breakpoints.ts";
 
@@ -90,10 +90,8 @@ function readFamilies(raw: Record<string, string> | undefined): Record<string, T
   return out;
 }
 
-export function readBudgetConfig(cwd: string, projectTrusted = false): BudgetConfig {
-  const profile = resolveProfile(cwd, projectTrusted);
-  if (profile === undefined) return DEFAULT_BUDGET_CONFIG;
-  const raw: unknown = profile.budget;
+export function readBudgetConfig(ctx: Pick<ExtensionContext, "readScopedSettings">): BudgetConfig {
+  const raw: unknown = ctx.readScopedSettings("budget");
   if (raw === undefined) return DEFAULT_BUDGET_CONFIG;
   if (!Check(BUDGET_SCHEMA, raw)) return DEFAULT_BUDGET_CONFIG;
   const value = raw as RawBudget;

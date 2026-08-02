@@ -16,10 +16,9 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
-import { assistantUsageMessage } from "@synthryn/sypi-coding-agent";
-import { mountBoard, rowBudget } from "../../core/tui/board.ts";
+import { assistantUsageMessage } from "@synthryn/sypi-coding-agent/extension-api";
 import {
   countTokens,
   estimateTokens,
@@ -47,11 +46,10 @@ import {
 import { carveSources, type ToolSlice } from "./sources.ts";
 
 const MAX_INVALIDATION_LOG = 20;
-/** Placeholder until the mounted surface hands back the legend it generates. */
-const NO_LEGEND = (): string[] => [];
+const BOARD_ROWS = 14;
 
 export interface BudgetDeps {
-  readConfig?: (cwd: string, projectTrusted: boolean) => BudgetConfig;
+  readConfig?: (ctx: Pick<ExtensionContext, "readScopedSettings">) => BudgetConfig;
 }
 
 interface PrefixFingerprint {
@@ -328,7 +326,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
   };
 
   pi.on("session_start", (_event, ctx) => {
-    config = readConfig(ctx.cwd, ctx.isProjectTrusted());
+    config = readConfig(ctx);
     fingerprint = undefined;
     state.plan = undefined;
     state.ledger = undefined;
@@ -512,18 +510,23 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
         ctx.ui.notify(reportText(live), "info");
         return;
       }
-      // The legend comes from the surface's own binding table, which only
-      // exists once the host hands the factory a theme.
-      let legend: (width: number) => string[] = NO_LEGEND;
-      await mountBoard<void>(
-        ctx,
-        (done, host): Component => {
-          const board = buildBudgetBoard(live, host.fg, () => done(), rowBudget());
-          legend = board.legend;
-          return board.component;
+      const result = await ctx.ui.runBoard({
+        factory: (_tui, theme, _keybindings, done): Component =>
+          buildBudgetBoard(
+            live,
+            (color, text): string => theme.fg(color, text),
+            (): void => done(undefined),
+            BOARD_ROWS,
+          ).component,
+        frame: {
+          title: "budget",
+          legend: (): string[] => ["up/down select · enter expand · esc close"],
+          cancelValue: (): undefined => undefined,
         },
-        { height: "centered", title: "budget", legend: (width) => legend(width) },
-      );
+        dialog: async (): Promise<undefined> => undefined,
+        headless: (): undefined => undefined,
+      });
+      void result;
     },
   });
 }

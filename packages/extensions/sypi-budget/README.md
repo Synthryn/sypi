@@ -55,7 +55,7 @@ Regenerate and re-measure without adding a repository dependency:
 ```
 npx --yes --package=gpt-tokenizer --package=@anthropic-ai/tokenizer \
   node tooling/tokenizer-calibration/calibrate.mjs
-npx vitest run extensions/sypi-budget
+npx vitest run packages/extensions/sypi-budget
 ```
 
 ## Reconciliation and drift

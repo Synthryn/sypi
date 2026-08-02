@@ -12,6 +12,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/storage/sqlite-node", name: "@synthryn/sypi-storage-sqlite-node" },
   { path: "packages/coding-agent", name: "@synthryn/sypi-coding-agent" },
   { path: "packages/extensions/sypi-ast-edit", name: "@synthryn/sypi-ast-edit" },
+  { path: "packages/extensions/sypi-budget", name: "@synthryn/sypi-budget" },
   { path: "packages/extensions/sypi-checkpoint", name: "@synthryn/sypi-checkpoint" },
   { path: "packages/extensions/sypi-code-intel", name: "@synthryn/sypi-code-intel" },
   { path: "packages/extensions/sypi-codegraph", name: "@synthryn/sypi-codegraph" },
