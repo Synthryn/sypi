@@ -605,10 +605,27 @@ export {
 	type StructuredReportRecord,
 } from "./core/report-model.ts";
 export {
+	diagnosticsWorkspace,
+	type DiagnosticGroup,
+	type DiagnosticRow,
+	type DiagnosticsWorkspace,
+	type DoctorDiagnosticHealth,
+	type DoctorDiagnosticProbe,
+	type DoctorDiagnosticReport,
+} from "./core/doctor-diagnostics.ts";
+export {
 	ReportWorkspaceComponent,
 	type ReportWorkspaceOptions,
 	type ReportWorkspaceTheme,
 } from "./modes/interactive/components/report-workspace.ts";
+export {
+	createDiagnosticsBoard,
+	diagnosticsItems,
+	openDiagnosticsWorkspace,
+	type DiagnosticsBoard,
+	type DiagnosticsItem,
+	type OpenDiagnosticsWorkspaceOptions,
+} from "./modes/interactive/components/doctor-diagnostics-workspace.ts";
 export {
 	assistantUsageMessage,
 	cacheHitPercent,

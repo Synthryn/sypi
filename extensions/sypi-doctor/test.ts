@@ -3,9 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PointerIntent, RenderContext, SelectListTheme } from "@synthryn/sypi-tui";
+import {
+  createDiagnosticsBoard,
+  diagnosticsItems,
+  diagnosticsWorkspace,
+  type GateDescriptor,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { sypiHome, projectSlug } from "../../core/paths.ts";
 import type { AuthMap, CheapProvider } from "../../core/llm-child.ts";
-import type { GateDescriptor } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Profile } from "../../core/profile.ts";
 import { type SandboxResolution, sandboxSupport } from "../../core/sandbox/index.ts";
 import { createHarness } from "../../test/harness.ts";
@@ -18,9 +23,7 @@ import {
   readStateHealth,
   realSeams,
 } from "./collect.ts";
-import { createDiagnosticsBoard, diagnosticsItems } from "./settings-board.ts";
 import { registerDoctor } from "./index.ts";
-import { diagnosticsWorkspace, recheckDiagnostics } from "./settings.ts";
 import {
   authRows,
   buildReport,
@@ -697,10 +700,17 @@ describe("collect seams (impure, read-only)", () => {
 });
 
 describe("Settings Diagnostics facts", () => {
-  it("keeps its runtime owner on the public package board API", () => {
-    const source = readFileSync(new URL("./settings-board.ts", import.meta.url), "utf8");
+  it("keeps its runtime owner in the product package on the public board API", () => {
+    const source = readFileSync(
+      new URL(
+        "../../packages/coding-agent/src/modes/interactive/components/doctor-diagnostics-workspace.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
     expect(source).toContain("ctx.ui.runBoard");
-    expect(source).not.toMatch(/\.\.\/\.\.\/core\/tui\//u);
+    expect(existsSync(new URL("./settings-board.ts", import.meta.url))).toBe(false);
+    expect(existsSync(new URL("./settings.ts", import.meta.url))).toBe(false);
   });
 
   it("uses text and glyph severity, collapsing only healthy groups", () => {
@@ -731,7 +741,7 @@ describe("Settings Diagnostics facts", () => {
   });
 
   it("rechecks through the supplied read-only doctor seam", () => {
-    const workspace = recheckDiagnostics(makeSeams({ auth: {} }));
+    const workspace = diagnosticsWorkspace(buildReport(makeSeams({ auth: {} })));
     expect(workspace.generatedAt).toBe(NOW);
     expect(workspace.groups.length).toBeGreaterThan(0);
   });

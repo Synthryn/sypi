@@ -238,6 +238,15 @@ export {
 	type StructuredReportRecord,
 } from "./report-model.ts";
 export {
+	diagnosticsWorkspace,
+	type DiagnosticGroup,
+	type DiagnosticRow,
+	type DiagnosticsWorkspace,
+	type DoctorDiagnosticHealth,
+	type DoctorDiagnosticProbe,
+	type DoctorDiagnosticReport,
+} from "./doctor-diagnostics.ts";
+export {
 	COMPACTION_NUDGE_PERCENT,
 	COMPACTION_NUDGE_TEXT,
 	COMPACTION_NUDGE_TYPE,
