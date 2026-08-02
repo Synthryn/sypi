@@ -110,11 +110,25 @@ describe("AgentSession compaction characterization", () => {
 		harnesses.push(harness);
 		const internals = harness.session as unknown as SessionWithCompactionInternals;
 
-		await expect(internals._runAutoCompaction("threshold", false)).resolves.toBe(true);
+		await expect(internals._runAutoCompaction("threshold", false)).resolves.toBe(false);
 		expect(harness.session.model?.id).toBe("large");
 		expect(harness.eventsOfType("compaction_promotion")).toMatchObject([
 			{ reason: "threshold", previousModel: { id: "small" }, model: { id: "large" } },
 		]);
+		expect(harness.eventsOfType("compaction_start")).toEqual([]);
+	});
+
+	it("retries only an overflow turn after promotion", async () => {
+		const harness = await createHarness({
+			models: [
+				{ id: "small", contextWindow: 100 },
+				{ id: "large", contextWindow: 200 },
+			],
+		});
+		harnesses.push(harness);
+		const internals = harness.session as unknown as SessionWithCompactionInternals;
+
+		await expect(internals._runAutoCompaction("overflow", true)).resolves.toBe(true);
 		expect(harness.eventsOfType("compaction_start")).toEqual([]);
 	});
 

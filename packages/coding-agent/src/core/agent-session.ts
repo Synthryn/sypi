@@ -2750,7 +2750,7 @@ export class AgentSession {
       }
 
       const promotion = await this._promoteForCompaction(reason);
-      if (promotion) return true;
+      if (promotion) return willRetry;
 
       let apiKey: string | undefined;
       let headers: Record<string, string> | undefined;
