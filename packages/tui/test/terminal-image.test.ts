@@ -439,6 +439,25 @@ describe("Kitty image cursor movement", () => {
 		}
 	});
 
+	it("preserves image rows with a readable fallback when images are unavailable", () => {
+		setCapabilities({ images: null, trueColor: false, hyperlinks: false });
+		setCellDimensions({ widthPx: 10, heightPx: 10 });
+		try {
+			const image = new Image(
+				"AAAA",
+				"image/png",
+				{ fallbackColor: (value) => value },
+				{ maxWidthCells: 2 },
+				{ widthPx: 20, heightPx: 20 },
+			);
+			const lines = image.render(4);
+			assert.deepStrictEqual(lines, ["[Image: [image/png] 20x20]", ""]);
+		} finally {
+			resetCapabilitiesCache();
+			setCellDimensions({ widthPx: 9, heightPx: 18 });
+		}
+	});
+
 	it("places image sequence on first line with empty padding rows", () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
 		setCellDimensions({ widthPx: 10, heightPx: 10 });

@@ -1,4 +1,14 @@
-import { Box, type Component, Container, getCapabilities, Image, Spacer, Text, type TUI } from "@synthryn/sypi-tui";
+import {
+	Box,
+	type Component,
+	Container,
+	getCapabilities,
+	getImageDimensions,
+	Image,
+	Spacer,
+	Text,
+	type TUI,
+} from "@synthryn/sypi-tui";
 import type { ToolDefinition, ToolRenderContext } from "../../../core/extensions/types.ts";
 import { createAllToolDefinitions, type ToolName } from "../../../core/tools/index.ts";
 import { getTextOutput as getRenderedTextOutput } from "../../../core/tools/render-utils.ts";
@@ -9,7 +19,11 @@ import { theme } from "../theme/theme.ts";
 export interface ToolExecutionOptions {
 	showImages?: boolean;
 	imageWidthCells?: number;
+	imageMemoryBudgetBytes?: number;
 }
+
+/** Bound renderer-owned image payloads; newest images retain inline priority. */
+export const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024;
 
 export class ToolExecutionComponent extends Container {
 	private contentBox: Box;
@@ -26,6 +40,7 @@ export class ToolExecutionComponent extends Container {
 	private expanded = false;
 	private showImages: boolean;
 	private imageWidthCells: number;
+	private imageMemoryBudgetBytes: number;
 	private isPartial = true;
 	private toolDefinition?: ToolDefinition<any, any>;
 	private builtInToolDefinition?: ToolDefinition<any, any>;
@@ -58,6 +73,7 @@ export class ToolExecutionComponent extends Container {
 		this.builtInToolDefinition = createAllToolDefinitions(cwd)[toolName as ToolName];
 		this.showImages = options.showImages ?? true;
 		this.imageWidthCells = options.imageWidthCells ?? 60;
+		this.imageMemoryBudgetBytes = Math.max(0, Math.floor(options.imageMemoryBudgetBytes ?? MAX_INLINE_IMAGE_BYTES));
 		this.ui = ui;
 		this.cwd = cwd;
 
@@ -198,8 +214,10 @@ export class ToolExecutionComponent extends Container {
 		if (!this.result) return;
 
 		const imageBlocks = this.result.content.filter((c) => c.type === "image");
+		const inlineImages = this.inlineImageIndexes(imageBlocks);
 		for (let i = 0; i < imageBlocks.length; i++) {
 			const img = imageBlocks[i];
+			if (!inlineImages.has(i)) continue;
 			if (!img.data || !img.mimeType) continue;
 			if (img.mimeType === "image/png") continue;
 			if (this.convertedImages.has(i)) continue;
@@ -347,22 +365,24 @@ export class ToolExecutionComponent extends Container {
 		if (this.result) {
 			const imageBlocks = this.result.content.filter((c) => c.type === "image");
 			const caps = getCapabilities();
+			const inlineImages = this.inlineImageIndexes(imageBlocks);
 			for (let i = 0; i < imageBlocks.length; i++) {
 				const img = imageBlocks[i];
-				if (caps.images && this.showImages && img.data && img.mimeType) {
+				if (this.showImages && img.data && img.mimeType) {
 					const converted = this.convertedImages.get(i);
 					const imageData = converted?.data ?? img.data;
 					const imageMimeType = converted?.mimeType ?? img.mimeType;
-					if (caps.images === "kitty" && imageMimeType !== "image/png") continue;
+					if (caps.images === "kitty" && imageMimeType !== "image/png" && inlineImages.has(i)) continue;
 
 					const spacer = new Spacer(1);
 					this.addChild(spacer);
 					this.imageSpacers.push(spacer);
 					const imageComponent = new Image(
-						imageData,
+						inlineImages.has(i) ? imageData : "",
 						imageMimeType,
 						{ fallbackColor: (s: string) => theme.fg("toolOutput", s) },
-						{ maxWidthCells: this.imageWidthCells },
+						{ maxWidthCells: this.imageWidthCells, forceFallback: !inlineImages.has(i) },
+						getImageDimensions(img.data, img.mimeType) ?? undefined,
 					);
 					this.imageComponents.push(imageComponent);
 					this.addChild(imageComponent);
@@ -376,7 +396,21 @@ export class ToolExecutionComponent extends Container {
 	}
 
 	private getTextOutput(): string {
-		return getRenderedTextOutput(this.result, this.showImages);
+		return getRenderedTextOutput(this.result, this.showImages, !this.showImages);
+	}
+
+	private inlineImageIndexes(imageBlocks: Array<{ data?: string }>): Set<number> {
+		const inline = new Set<number>();
+		let remaining = this.imageMemoryBudgetBytes;
+		for (let index = imageBlocks.length - 1; index >= 0; index -= 1) {
+			const data = imageBlocks[index]?.data;
+			if (!data) continue;
+			const bytes = Math.floor((data.length * 3) / 4);
+			if (bytes > remaining) continue;
+			inline.add(index);
+			remaining -= bytes;
+		}
+		return inline;
 	}
 
 	private formatToolExecution(): string {

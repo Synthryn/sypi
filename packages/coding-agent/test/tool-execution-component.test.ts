@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import { Text, type TUI } from "@synthryn/sypi-tui";
+import { resetCapabilitiesCache, setCapabilities, Text, type TUI } from "@synthryn/sypi-tui";
 import { Type } from "typebox";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { getReadmePath } from "../src/config.ts";
@@ -43,6 +43,7 @@ function renderUnwrappedText(component: ToolExecutionComponent, width: number): 
 
 afterEach(() => {
 	toolActivity.reset();
+	resetCapabilitiesCache();
 });
 
 describe("ToolExecutionComponent parity", () => {
@@ -75,6 +76,34 @@ describe("ToolExecutionComponent parity", () => {
 		expect(toolActivity.current()?.subject).toBe("second.ts");
 		component.updateResult({ content: [], isError: false });
 		expect(toolActivity.current()).toBeUndefined();
+	});
+
+	test("demotes oldest inline images before exceeding the renderer budget", () => {
+		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+		const component = new ToolExecutionComponent(
+			"custom_tool",
+			"image-budget",
+			{},
+			{ imageMemoryBudgetBytes: 3 },
+			createBaseToolDefinition(),
+			createFakeTui(),
+			process.cwd(),
+		);
+
+		component.updateResult(
+			{
+				content: [
+					{ type: "image", data: "AAAA", mimeType: "image/png" },
+					{ type: "image", data: "AAAA", mimeType: "image/png" },
+				],
+				isError: false,
+			},
+			false,
+		);
+
+		const rendered = renderText(component, 80);
+		expect(rendered).toContain("[Image: [image/png] 800x600]");
+		expect(component.render(80).join("\n")).toContain("\x1b_G");
 	});
 
 	test("stacks custom call and result renderers like the old implementation", () => {

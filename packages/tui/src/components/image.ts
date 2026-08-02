@@ -1,5 +1,6 @@
 import {
 	allocateImageId,
+	calculateImageCellSize,
 	getCapabilities,
 	getCellDimensions,
 	getImageDimensions,
@@ -17,6 +18,8 @@ export interface ImageOptions {
 	maxWidthCells?: number;
 	maxHeightCells?: number;
 	filename?: string;
+	/** Render the stable text representation while retaining the image's reserved rows. */
+	forceFallback?: boolean;
 	/** Kitty image ID. If provided, reuses this ID (for animations/updates). */
 	imageId?: number;
 }
@@ -69,8 +72,13 @@ export class Image implements Component {
 
 		const caps = getCapabilities();
 		let lines: string[];
+		const fallback = (): string[] => {
+			const size = calculateImageCellSize(this.dimensions, maxWidth, maxHeight, cellDimensions);
+			const label = this.theme.fallbackColor(imageFallback(this.mimeType, this.dimensions, this.options.filename));
+			return [label, ...Array.from({ length: size.rows - 1 }, () => "")];
+		};
 
-		if (caps.images) {
+		if (caps.images && !this.options.forceFallback) {
 			if (caps.images === "kitty" && this.imageId === undefined) {
 				this.imageId = allocateImageId();
 			}
@@ -110,12 +118,10 @@ export class Image implements Component {
 					lines.push(moveUp + result.sequence);
 				}
 			} else {
-				const fallback = imageFallback(this.mimeType, this.dimensions, this.options.filename);
-				lines = [this.theme.fallbackColor(fallback)];
+				lines = fallback();
 			}
 		} else {
-			const fallback = imageFallback(this.mimeType, this.dimensions, this.options.filename);
-			lines = [this.theme.fallbackColor(fallback)];
+			lines = fallback();
 		}
 
 		this.cachedLines = lines;
