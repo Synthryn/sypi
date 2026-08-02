@@ -1,11 +1,29 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 interface PackReport {
   readonly files: readonly { readonly path: string }[];
+}
+
+interface ExtensionManifest {
+  readonly files?: unknown;
+  readonly sypi?: { readonly extensions?: unknown };
+}
+
+const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const PACKAGE_RUNTIME_FILES = ["board.ts", "config.ts", "index.ts"];
+const IMPORT_SPECIFIER = /\bfrom\s*["']([^"']+)["']/gu;
+
+function manifestAt(path: URL): ExtensionManifest {
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("checkpoint: invalid package manifest");
+  }
+  return parsed as ExtensionManifest;
 }
 
 function packedRuntimeFiles(): readonly string[] {
@@ -14,7 +32,7 @@ function packedRuntimeFiles(): readonly string[] {
     const output = execFileSync(
       "npm",
       ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", "--cache", cache],
-      { cwd: new URL(".", import.meta.url), encoding: "utf8" },
+      { cwd: PACKAGE_DIR, encoding: "utf8" },
     );
     const parsed: unknown = JSON.parse(output);
     if (!Array.isArray(parsed) || parsed.length !== 1)
@@ -42,5 +60,24 @@ describe("sypi-checkpoint package artifact", () => {
       "index.ts",
       "package.json",
     ]);
+  });
+
+  it("ships a self-contained optional entrypoint rather than a root compatibility path", () => {
+    const packageManifest = manifestAt(new URL("package.json", import.meta.url));
+    const rootManifest = manifestAt(new URL("../../../extensions/package.json", import.meta.url));
+
+    expect(packageManifest.files).toEqual(["README.md", ...PACKAGE_RUNTIME_FILES]);
+    expect(packageManifest.sypi?.extensions).toEqual(["index.ts"]);
+    expect(rootManifest.sypi?.extensions).not.toContain("sypi-checkpoint/index.ts");
+
+    for (const file of PACKAGE_RUNTIME_FILES) {
+      const imports = [
+        ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(IMPORT_SPECIFIER),
+      ].map((match) => match[1]);
+      expect(
+        imports.some((specifier) => specifier?.startsWith("../") === true),
+        file,
+      ).toBe(false);
+    }
   });
 });

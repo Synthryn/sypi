@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -21,6 +21,54 @@ function objectField(record: Record<string, unknown>, field: string): Record<str
   return value as Record<string, unknown>;
 }
 
+interface OptionalCatalogEntry {
+  readonly extension: string;
+  readonly extensionApi: string;
+  readonly official: boolean;
+  readonly source: {
+    readonly kind: string;
+    readonly spec?: string;
+  };
+}
+
+interface OptionalPackageManifest {
+  readonly name: string;
+  readonly version: string;
+  readonly sypi: {
+    readonly extensionApi: string;
+    readonly extensions: readonly string[];
+  };
+}
+
+function packageManifests(directory: string): readonly OptionalPackageManifest[] {
+  const manifests: OptionalPackageManifest[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === "examples") continue;
+    const path = join(directory, entry.name);
+    const manifestPath = join(path, "package.json");
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new Error(`${manifestPath} is not an object`);
+      }
+      const manifest = parsed as OptionalPackageManifest;
+      if ("sypi" in manifest && "name" in manifest && "version" in manifest) {
+        manifests.push(manifest);
+      }
+    } catch {
+      manifests.push(...packageManifests(path));
+    }
+  }
+  return manifests;
+}
+
+function optionalCatalog(): readonly OptionalCatalogEntry[] {
+  const catalog = readObject("extensions/sypi-ext/index.json");
+  const entries = catalog["extensions"];
+  if (!Array.isArray(entries)) throw new Error("extension catalog has no entries array");
+  return entries as OptionalCatalogEntry[];
+}
+
 describe("official optional package workspace", () => {
   it("is an npm workspace kept in lock metadata and aggregate typechecking", () => {
     const manifest = readObject("package.json");
@@ -30,5 +78,24 @@ describe("official optional package workspace", () => {
     expect(manifest["workspaces"]).toEqual(expect.arrayContaining(["packages/extensions/*"]));
     expect(lockRoot["workspaces"]).toEqual(expect.arrayContaining(["packages/extensions/*"]));
     expect(typecheck).toContain('"packages/extensions/**/*.ts"');
+  });
+
+  it("backs each official catalog entry with an independently versioned package", () => {
+    const manifests = packageManifests(join(ROOT, "packages"));
+    const byName = new Map(manifests.map((manifest) => [manifest.name, manifest]));
+
+    for (const entry of optionalCatalog()) {
+      if (!entry.official) continue;
+      expect(entry.source.kind, entry.extension).toBe("remote");
+      expect(entry.source.spec, entry.extension).toMatch(
+        new RegExp(`^npm:${entry.extension.replaceAll("/", "\\/")}@0\\.3\\.0$`, "u"),
+      );
+      const manifest = byName.get(entry.extension);
+      expect(manifest, entry.extension).toBeDefined();
+      if (manifest === undefined) continue;
+      expect(manifest.version, entry.extension).toBe("0.3.0");
+      expect(manifest.sypi.extensionApi, entry.extension).toBe(entry.extensionApi);
+      expect(manifest.sypi.extensions.length, entry.extension).toBeGreaterThan(0);
+    }
   });
 });
