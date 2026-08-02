@@ -29,6 +29,5 @@ export type * from "./diff.ts";
 export type * from "./form.ts";
 export type * from "./progress.ts";
 export type * from "./scroll.ts";
-export type * from "./segment.ts";
 export type * from "./table.ts";
 export type * from "./tabs.ts";

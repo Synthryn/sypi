@@ -31,7 +31,7 @@ import { legendLine, legendText } from "../../../../core/tui/legend.ts";
 import { fillMeter } from "../../../../core/tui/index.ts";
 import { progressList } from "../../../../core/tui/progress.ts";
 import { scrollRegion } from "../../../../core/tui/scroll.ts";
-import { createSegmentBar } from "../../../../core/tui/segment.ts";
+import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../../core/tui/shell/surface.ts";
 import { span } from "../../../../core/tui/span.ts";
 import { dottedLeaders, table } from "../../../../core/tui/table.ts";
@@ -53,6 +53,7 @@ const HOSTILE_WIDTHS = [1, 2, 8, FLOOR - 1] as const;
 
 /** Identity colouring — exact-width assertions need unpainted lines. */
 const fg: Fg = (_role, text) => text;
+const segmentTheme = { fg, bg: (_role: string, text: string): string => text };
 
 /** Long enough that nothing fits without a deliberate decision. */
 const LONG = "a long terminal line and then some more text";
@@ -82,7 +83,7 @@ function segmentBar(): (width: number) => string[] {
   bar.register(() => ({ text: "sypi", priority: 0, sticky: true }));
   bar.register(() => ({ text: LONG, priority: 5 }));
   bar.register(() => ({ text: "ctx 42%", priority: 3 }));
-  return (width) => [bar.render(width, fg)];
+  return (width) => [bar.render(width, segmentTheme)];
 }
 
 function tabs(): Tabs {

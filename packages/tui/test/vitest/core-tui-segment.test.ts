@@ -1,22 +1,37 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../../../core/card.ts";
-import { span } from "../../../../core/tui/index.ts";
-import { createSegmentBar, type SegmentSpec } from "../../../../core/tui/segment.ts";
 import { visibleWidth } from "../../../../core/width.ts";
+import {
+  createSegmentBar,
+  span,
+  type SegmentSpec,
+} from "../../../coding-agent/src/core/tui/index.ts";
 
 const RED = "\x1b[31m";
 const RESET = "\x1b[39m";
 const plain: Fg = (_color, text) => text;
 const color: Fg = (c, text) => (c === "error" ? `${RED}${text}${RESET}` : text);
+const bg = (_color: string, text: string): string => text;
+const plainTheme = { fg: plain, bg };
+const colorTheme = { fg: color, bg };
+const ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
 const texts = (specs: readonly SegmentSpec[]): unknown[] => specs.map((s) => s.text);
 
 describe("core/tui segment bar", () => {
+  it("uses the package segment owner without a root duplicate", () => {
+    expect(existsSync(join(ROOT, "core/tui/segment.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/segment.ts"))).toBe(true);
+  });
+
   it("joins live segments in registration order with the separator", () => {
     const bar = createSegmentBar();
     bar.register(() => ({ text: "cost", priority: 5 }));
     bar.register(() => ({ text: "cache", priority: 2 }));
-    expect(bar.render(40, plain)).toBe("cost · cache");
+    expect(bar.render(40, plainTheme)).toBe("cost · cache");
   });
 
   it("skips a provider that returns undefined", () => {
@@ -24,7 +39,7 @@ describe("core/tui segment bar", () => {
     bar.register(() => ({ text: "a", priority: 1 }));
     bar.register(() => undefined);
     bar.register(() => ({ text: "b", priority: 1 }));
-    expect(bar.render(40, plain)).toBe("a · b");
+    expect(bar.render(40, plainTheme)).toBe("a · b");
   });
 
   it("drops the lowest-priority segment first when the line will not fit", () => {
@@ -45,7 +60,7 @@ describe("core/tui segment bar", () => {
     const bar = createSegmentBar();
     bar.register(() => ({ text: "aaaaaaaa", priority: 1 }));
     expect(bar.fit(5)).toHaveLength(1);
-    const line = bar.render(5, plain);
+    const line = bar.render(5, plainTheme);
     expect(visibleWidth(line)).toBeLessThanOrEqual(5);
     expect(line).toContain("…");
   });
@@ -59,19 +74,19 @@ describe("core/tui segment bar", () => {
     expect(texts(bar.fit(12))).toEqual(["cost", "cache"]);
     // both sticky and still over-wide: kept anyway, render truncates the line
     expect(texts(bar.fit(4))).toEqual(["cost", "cache"]);
-    expect(visibleWidth(bar.render(4, plain))).toBeLessThanOrEqual(4);
+    expect(visibleWidth(bar.render(4, plainTheme))).toBeLessThanOrEqual(4);
   });
 
   it("renders the named empty state when nothing is live", () => {
     const bar = createSegmentBar({ empty: "statusline: no segments" });
     bar.register(() => undefined);
-    expect(bar.render(40, plain)).toBe("statusline: no segments");
+    expect(bar.render(40, plainTheme)).toBe("statusline: no segments");
   });
 
   it("paints segment text through the theme", () => {
     const bar = createSegmentBar();
     bar.register(() => ({ text: span("error", "err"), priority: 1 }));
-    expect(bar.render(40, color)).toBe(`${RED}err${RESET}`);
+    expect(bar.render(40, colorTheme)).toBe(`${RED}err${RESET}`);
   });
 
   it("stays within 20/40/60 columns", () => {
@@ -80,7 +95,7 @@ describe("core/tui segment bar", () => {
     bar.register(() => ({ text: "context 42%", priority: 5 }));
     bar.register(() => ({ text: "cost $1.20", priority: 1 }));
     for (const width of [20, 40, 60]) {
-      expect(visibleWidth(bar.render(width, plain))).toBeLessThanOrEqual(width);
+      expect(visibleWidth(bar.render(width, plainTheme))).toBeLessThanOrEqual(width);
     }
   });
 });
