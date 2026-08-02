@@ -178,6 +178,53 @@ describe("Settings workspace parity", () => {
 		expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
 	});
 
+	it.each(widths)("opens host contributions through keyboard and pointer at %i columns", (width) => {
+		let keyboardOpens = 0;
+		const keyboard = new SettingsSelectorComponent(
+			{
+				...config(),
+				contributions: [{
+					id: "extension-doctor",
+					category: "diagnostics",
+					label: "Diagnostics",
+					description: "Run read-only health checks",
+					currentValue: "open",
+					open: () => { keyboardOpens += 1; },
+				}],
+			},
+			callbacks([]),
+		);
+		filter(keyboard, "diagnostics");
+		keyboard.handleInput("\r");
+		expect(keyboardOpens).toBe(1);
+
+		let pointerOpens = 0;
+		const pointer = new SettingsSelectorComponent(
+			{
+				...config(),
+				contributions: [{
+					id: "extension-doctor",
+					category: "diagnostics",
+					label: "Diagnostics",
+					description: "Run read-only health checks",
+					currentValue: "open",
+					open: () => { pointerOpens += 1; },
+				}],
+			},
+			callbacks([]),
+		);
+		filter(pointer, "diagnostics");
+		const regions: RenderedRegion[] = [];
+		const lines = pointer.render(width, context(regions));
+		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+		regions.find((region) => region.id === "settings-item-extension-doctor")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+		expect(pointerOpens).toBe(keyboardOpens);
+	});
+
 	it("keeps text selection outside Settings input and carries non-color cues through all capability modes", () => {
 		const shiftedClick = {
 			type: "pointer" as const,

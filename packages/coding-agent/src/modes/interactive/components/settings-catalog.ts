@@ -96,13 +96,29 @@ export function categorizeSetting(id: string): SettingsCategory {
 
 /** Apply the stable category order without changing individual setting order. */
 export function orderSettings(items: readonly SettingItem[]): SettingItem[] {
-	return items
-		.map((item, index) => ({ item, index, category: categorizeSetting(item.id) }))
-		.sort((left, right) => {
-			const categoryOrder = CATEGORY_ORDER.indexOf(left.category) - CATEGORY_ORDER.indexOf(right.category);
-			return categoryOrder === 0 ? left.index - right.index : categoryOrder;
-		})
-		.map(({ item, category }) => ({
+	return orderSettingsWithCategories(items);
+}
+
+/** Apply stable category order, including narrow host-owned extension routes. */
+export function orderSettingsWithCategories(
+	items: readonly SettingItem[],
+	categoryById: ReadonlyMap<string, SettingsCategory> = new Map(),
+): SettingItem[] {
+	const entries = items.map((item, index) => ({
+		item,
+		index,
+		category: categoryById.get(item.id) ?? categorizeSetting(item.id),
+	}));
+	const ordered = entries.reduce<typeof entries>((result, entry) => {
+		const insertAt = result.findIndex((candidate) => {
+			const categoryOrder = CATEGORY_ORDER.indexOf(entry.category) - CATEGORY_ORDER.indexOf(candidate.category);
+			return categoryOrder < 0 || (categoryOrder === 0 && entry.index < candidate.index);
+		});
+		return insertAt === -1
+			? [...result, entry]
+			: [...result.slice(0, insertAt), entry, ...result.slice(insertAt)];
+	}, []);
+	return ordered.map(({ item, category }) => ({
 			...item,
 			group: settingsCategoryLabel(category),
 			searchTerms: `${settingsCategoryLabel(category)} ${item.id}`,

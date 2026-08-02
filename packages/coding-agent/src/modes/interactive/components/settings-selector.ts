@@ -1,7 +1,6 @@
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Transport } from "@synthryn/sypi-ai";
 import {
-	type Component,
 	Container,
 	getCapabilities,
 	type SelectItem,
@@ -15,6 +14,10 @@ import {
 	type TuiInputLayer,
 } from "@synthryn/sypi-tui";
 import type { AppearanceMode } from "../../../core/appearance.ts";
+import {
+	type SettingsContribution,
+	validateSettingsContributions,
+} from "../../../core/tui/settings-contributions.ts";
 import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
 import type { DefaultProjectTrust, WarningSettings } from "../../../core/settings-manager.ts";
 import {
@@ -37,8 +40,13 @@ import { SettingsUsageComponent, type SettingsUsageSource } from "./settings-usa
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
-import { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
-import { categorizeSetting, orderSettings, resolveSettingsDeepLink } from "./settings-catalog.ts";
+import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
+import {
+	categorizeSetting,
+	orderSettingsWithCategories,
+	resolveSettingsDeepLink,
+} from "./settings-catalog.ts";
+import type { SettingsCategory } from "./settings-catalog.ts";
 
 const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 	minPrimaryColumnWidth: 12,
@@ -110,6 +118,11 @@ export interface SettingsConfig {
 	};
 	/** Host-owned route content for persistent profile state. */
 	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
+	/**
+	 * Private host seam for original extension routes. This is intentionally not
+	 * part of the extension SDK; adapters stay in the interactive host.
+	 */
+	contributions?: readonly SettingsContribution[];
 }
 
 export interface SettingsCallbacks {
@@ -619,7 +632,23 @@ export class SettingsSelectorComponent extends Container {
 		// Add borders
 		this.addChild(new DynamicBorder());
 
-		const catalogItems = orderSettings(items);
+		const contributions = validateSettingsContributions(
+			config.contributions ?? [],
+			new Set(items.map((item) => item.id)),
+		);
+		const contributionCategories = new Map<string, SettingsCategory>(
+			[...contributions.values()].map((contribution) => [contribution.id, contribution.category]),
+		);
+		for (const contribution of contributions.values()) {
+			items.push({
+				id: contribution.id,
+				label: contribution.label,
+				description: contribution.description,
+				currentValue: contribution.currentValue,
+				values: [contribution.currentValue],
+			});
+		}
+		const catalogItems = orderSettingsWithCategories(items, contributionCategories);
 		const initialItemId = deepLink?.settingId
 			?? catalogItems.find((item) => categorizeSetting(item.id) === deepLink?.category)?.id;
 		this.settingsList = new SettingsList(
@@ -712,6 +741,9 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "theme":
 						callbacks.onThemeChange(newValue);
+						break;
+					default:
+						contributions.get(id)?.open();
 						break;
 				}
 			},

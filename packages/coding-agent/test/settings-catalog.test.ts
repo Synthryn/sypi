@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { categorizeSetting, orderSettings, resolveSettingsDeepLink } from "../src/modes/interactive/components/settings-catalog.ts";
+import { categorizeSetting, orderSettings, orderSettingsWithCategories, resolveSettingsDeepLink } from "../src/modes/interactive/components/settings-catalog.ts";
+import { validateSettingsContributions, type SettingsContribution } from "../src/core/tui/settings-contributions.ts";
 
 describe("Settings catalog", () => {
 	it("keeps categories stable while preserving settings inside each category", () => {
@@ -19,5 +20,42 @@ describe("Settings catalog", () => {
 		expect(resolveSettingsDeepLink("doctor")).toEqual({ category: "diagnostics" });
 		expect(resolveSettingsDeepLink("not-a-setting")).toBeUndefined();
 		expect(categorizeSetting("custom-setting")).toBe("advanced");
+	});
+
+	it("orders host-owned extension routes by their declared Settings category", () => {
+		const contribution: SettingsContribution = {
+			id: "extension-provider-routing",
+			category: "models",
+			label: "Provider routing",
+			description: "Choose a preferred upstream provider",
+			currentValue: "open",
+			open: () => {},
+		};
+		const contributions = validateSettingsContributions([contribution], new Set(["models"]));
+		const ordered = orderSettingsWithCategories(
+			[
+				{ id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
+				{ id: contribution.id, label: contribution.label, currentValue: contribution.currentValue },
+			],
+			new Map([...contributions.values()].map((entry) => [entry.id, entry.category])),
+		);
+		expect(ordered.map((item) => item.group)).toEqual(["Models & providers", "Advanced"]);
+	});
+
+	it("rejects unsafe and colliding Settings contribution ids", () => {
+		const base: SettingsContribution = {
+			id: "extension-doctor",
+			category: "diagnostics",
+			label: "Diagnostics",
+			description: "Run read-only checks",
+			currentValue: "open",
+			open: () => {},
+		};
+		expect(() => validateSettingsContributions([base], new Set(["extension-doctor"]))).toThrow(
+			"already registered",
+		);
+		expect(() => validateSettingsContributions([{ ...base, id: "extension_doctor" }], new Set())).toThrow(
+			"kebab-case",
+		);
 	});
 });
