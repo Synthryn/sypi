@@ -199,8 +199,8 @@
     },
     {
       "formerRoot": "sypi-osc",
-      "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/modes/interactive"]
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-osc"]
     },
     {
       "formerRoot": "sypi-outclean",

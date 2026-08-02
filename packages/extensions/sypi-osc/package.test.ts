@@ -48,7 +48,7 @@ describe("sypi-osc package", () => {
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
-    expect(existsSync(join(ROOT, "extensions/sypi-osc/index.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "extensions", "sypi-osc"))).toBe(false);
     expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
   });
 });
