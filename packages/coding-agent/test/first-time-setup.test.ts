@@ -14,7 +14,7 @@ import {
 import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
-import { SettingsManager } from "../src/core/settings-manager.ts";
+import { InMemorySettingsStorage, SettingsManager } from "../src/core/settings-manager.ts";
 import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
 import {
 	FirstTimeSetupComponent,
@@ -138,10 +138,14 @@ describe("analytics settings", () => {
 	});
 
 	it("drops a legacy tracking identifier when settings are loaded", () => {
-		const manager = SettingsManager.inMemory({
-			enableAnalytics: true,
-			trackingId: "6b296080-a497-4cf6-9442-e9e7b929bf03",
-		});
+		const storage = new InMemorySettingsStorage();
+		storage.withLock("global", () =>
+			JSON.stringify({
+				enableAnalytics: true,
+				trackingId: "6b296080-a497-4cf6-9442-e9e7b929bf03",
+			}),
+		);
+		const manager = SettingsManager.fromStorage(storage);
 
 		expect(manager.getEnableAnalytics()).toBe(true);
 		expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
