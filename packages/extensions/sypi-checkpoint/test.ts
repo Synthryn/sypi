@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { projectDir } from "../../../core/paths.ts";
+import { projectStateDir } from "@synthryn/sypi-coding-agent/extension-api";
 import { createHarness, type Harness } from "../../../test/harness.ts";
 import extension from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
@@ -34,7 +34,7 @@ describe("sypi-checkpoint", () => {
     project = mkdtempSync(join(tmpdir(), "sypi-checkpoint-proj-"));
     writeFileSync(join(project, "a.txt"), "one\n");
     h = createHarness({ cwd: project });
-    shadow = projectDir("checkpoints", project);
+    shadow = projectStateDir("checkpoints", project);
     await h.load(extension);
   });
 
