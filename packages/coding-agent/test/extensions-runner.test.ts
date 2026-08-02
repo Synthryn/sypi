@@ -145,7 +145,7 @@ describe("ExtensionRunner", () => {
 		await runner.emit({ type: "session_start", reason: "startup" });
 		expect(sessionStart).toHaveBeenCalledOnce();
 		expect(runner.hasHandlers("session_shutdown")).toBe(true);
-		await runner.emit({ type: "session_shutdown", reason: "exit" });
+		await runner.emit({ type: "session_shutdown", reason: "quit" });
 		expect(hook).toHaveBeenCalledOnce();
 	});
 
@@ -1841,8 +1841,9 @@ describe("ExtensionRunner", () => {
 				newSession: async () => ({ cancelled: false }),
 				fork,
 				navigateTree: async () => ({ cancelled: false }),
-				switchSession: async () => ({ cancelled: false }),
-				reload: async () => {},
+					switchSession: async () => ({ cancelled: false }),
+					materializeOptionalPackage: async () => {},
+					reload: async () => {},
 			});
 
 			const commandContext = runner.createCommandContext();
