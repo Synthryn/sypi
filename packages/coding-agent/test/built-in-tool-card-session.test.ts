@@ -15,6 +15,7 @@ function settledCard(
 	cwd: string,
 	args: unknown,
 	text: string,
+	isError = false,
 ): string {
 	const component = new ToolExecutionComponent(
 		definition.name,
@@ -26,7 +27,7 @@ function settledCard(
 		cwd,
 	);
 	component.markExecutionStarted();
-	component.updateResult({ content: [{ type: "text", text }], isError: false });
+	component.updateResult({ content: [{ type: "text", text }], isError });
 	return stripAnsi(component.render(160).join("\n"));
 }
 
@@ -55,6 +56,30 @@ it("keeps package cards active in a zero-extension session across reload", async
 				expect(rendered).toContain(fixture.name);
 				expect(rendered).toContain(fixture.receipt);
 			}
+		}
+	} finally {
+		harness.cleanup();
+	}
+});
+
+it("keeps one actionable detail in zero-extension failure cards", async () => {
+	const harness = await createHarness({ extensionFactories: [] });
+	const cases = [
+		{ name: "read", args: { path: "notes.ts" }, error: "read denied", summary: "failed" },
+		{ name: "write", args: { path: "notes.ts", content: "one" }, error: "write denied", summary: "failed" },
+		{ name: "grep", args: { pattern: "needle", path: "src" }, error: "grep denied", summary: "failed" },
+		{ name: "find", args: { pattern: "*.ts", path: "src" }, error: "find denied", summary: "failed" },
+		{ name: "ls", args: { path: "src" }, error: "ls denied", summary: "failed" },
+		{ name: "bash", args: { command: "npm test" }, error: "Process exited with code 7", summary: "exit 7" },
+	] as const;
+
+	try {
+		for (const fixture of cases) {
+			const definition = harness.session.getToolDefinition(fixture.name);
+			if (definition === undefined) throw new Error(`missing built-in ${fixture.name}`);
+			const rendered = settledCard(definition, harness.tempDir, fixture.args, fixture.error, true);
+			expect(rendered).toContain(fixture.summary);
+			expect(rendered.split(fixture.error)).toHaveLength(2);
 		}
 	} finally {
 		harness.cleanup();

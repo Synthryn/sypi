@@ -89,7 +89,7 @@ function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTh
 			const code = /(?:exit code:|exited with code)\s*(\d+)/iu.exec(view.text)?.[1];
 			return theme.fg("error", code === undefined ? "failed" : `exit ${code}`);
 		}
-		return theme.fg("error", view.text.split("\n")[0]?.trim() || "error");
+		return theme.fg("error", "failed");
 	}
 	if (name === "read") {
 		const lines = view.text === "" ? 0 : view.text.replace(/\n$/u, "").split("\n").length;
