@@ -1,8 +1,4 @@
-import {
-  memoryAutoCaptureEnabled,
-  memoryDreamEnabled,
-  resolveProfile,
-} from "../../core/profile.ts";
+import { getAgentDir, readProfileBlock } from "@synthryn/sypi-coding-agent";
 import { BGE_SMALL_DIM, type LocalEmbedderOptions } from "./embed.ts";
 
 /** Default peer module for the opt-in local embedder. */
@@ -16,16 +12,26 @@ export interface MemoryRuntimeSettings {
   readonly dream: boolean;
 }
 
+function memoryProfileBlock(
+  cwd: string | undefined,
+  projectTrusted: boolean,
+): Record<string, unknown> | undefined {
+  return readProfileBlock(
+    { cwd: cwd ?? process.cwd(), agentDir: getAgentDir(), projectTrusted },
+    "memory",
+  );
+}
+
 /** Resolve live memory toggles through the trusted effective profile. */
 export function resolveMemoryRuntimeSettings(
   cwd: string,
   projectTrusted = false,
 ): MemoryRuntimeSettings {
-  const profile = resolveProfile(cwd, projectTrusted);
+  const memory = memoryProfileBlock(cwd, projectTrusted);
   return {
-    reSearch: profile?.memory?.reSearch ?? false,
-    autoCapture: memoryAutoCaptureEnabled(profile),
-    dream: memoryDreamEnabled(profile),
+    reSearch: memory?.["reSearch"] === true,
+    autoCapture: memory?.["autoCapture"] === true,
+    dream: memory?.["dream"] === true,
   };
 }
 
@@ -34,9 +40,7 @@ export function localEmbedderOptions(
   cwd?: string,
   projectTrusted = false,
 ): LocalEmbedderOptions | undefined {
-  const memory: unknown = resolveProfile(cwd, projectTrusted)?.memory;
-  if (typeof memory !== "object" || memory === null) return undefined;
-  const raw = (memory as { localEmbedder?: unknown }).localEmbedder;
+  const raw = memoryProfileBlock(cwd, projectTrusted)?.["localEmbedder"];
   if (raw === undefined || raw === false) return undefined;
   let moduleSpec = DEFAULT_LOCAL_EMBEDDER_MODULE;
   let footprintBytes = DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES;

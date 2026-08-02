@@ -4,10 +4,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { initTheme } from "@synthryn/sypi-coding-agent";
+import { getAgentDir, initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { resetNativeSelections } from "../../core/natives.ts";
-import { profilePath, writeProfile } from "../../core/profile.ts";
 import { projectSlug, stateDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
@@ -87,6 +86,13 @@ it("uses the public package tool-card helpers", () => {
   expect(source).not.toContain("core/toolcard.ts");
 });
 
+it("uses the package effective-profile reader", () => {
+  const source = readFileSync(new URL("./config.ts", import.meta.url), "utf8");
+  expect(source).toContain("readProfileBlock");
+  expect(source).toContain("@synthryn/sypi-coding-agent");
+  expect(source).not.toContain("core/profile.ts");
+});
+
 const FACTS = [
   "Deploy to production with the command make ship",
   "The database backup runs nightly via a cron job",
@@ -95,6 +101,15 @@ const FACTS = [
 
 function memDeps(): MemoryDeps {
   return { store: new InMemoryStore(), embedder: hashEmbedder() };
+}
+
+function writeMemoryProfile(name: string, memory?: Record<string, unknown>): void {
+  const directory = join(getAgentDir(), "profiles");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, `${name}.json`),
+    JSON.stringify(memory === undefined ? {} : { memory }),
+  );
 }
 
 async function seed(deps: MemoryDeps, cwd: string, scope?: "global"): Promise<string[]> {
@@ -232,15 +247,13 @@ describe("sypi-memory local embedder gate", () => {
 describe("sypi-memory local embedder opt-in", () => {
   it("localEmbedderOptions: absent by default (no profile key → fastembed path)", () => {
     createHarness();
-    writeProfile({ name: "personal" });
+    writeMemoryProfile("personal");
     expect(localEmbedderOptions()).toBeUndefined();
   });
 
   it("localEmbedderOptions: memory.localEmbedder=true opts in with defaults", () => {
     createHarness();
-    // Written raw: the key is not in core's typed profile schema yet, so it is read
-    // defensively via unknown-narrowing (same pattern as the verify key).
-    writeFileSync(profilePath("personal"), JSON.stringify({ memory: { localEmbedder: true } }));
+    writeMemoryProfile("personal", { localEmbedder: true });
     const opts = localEmbedderOptions();
     expect(opts).toBeDefined();
     expect(opts?.footprintBytes).toBe(DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES);
@@ -249,10 +262,9 @@ describe("sypi-memory local embedder opt-in", () => {
 
   it("localEmbedderOptions: an object config carries module + footprintMb through", () => {
     createHarness();
-    writeFileSync(
-      profilePath("personal"),
-      JSON.stringify({ memory: { localEmbedder: { module: "my-embedder", footprintMb: 400 } } }),
-    );
+    writeMemoryProfile("personal", {
+      localEmbedder: { module: "my-embedder", footprintMb: 400 },
+    });
     const opts = localEmbedderOptions();
     expect(opts?.footprintBytes).toBe(400 * 1024 * 1024);
     expect(typeof opts?.load).toBe("function");
@@ -260,17 +272,22 @@ describe("sypi-memory local embedder opt-in", () => {
 
   it("resolves global memory settings until the project profile is trusted", () => {
     const h = createHarness();
-    writeProfile({
-      name: "personal",
-      memory: {
-        reSearch: false,
-        autoCapture: false,
-        dream: false,
-        localEmbedder: { module: "global-embedder", footprintMb: 128 },
-      },
+    writeMemoryProfile("personal", {
+      reSearch: false,
+      autoCapture: false,
+      dream: false,
+      localEmbedder: { module: "personal-embedder", footprintMb: 64 },
     });
+    writeMemoryProfile("work", {
+      reSearch: false,
+      autoCapture: false,
+      dream: false,
+      localEmbedder: { module: "global-embedder", footprintMb: 128 },
+    });
+    writeFileSync(join(getAgentDir(), "state.json"), JSON.stringify({ activeProfile: "work" }));
     const projectDir = join(h.cwd, ".sypi");
     mkdirSync(projectDir, { recursive: true });
+    writeFileSync(join(projectDir, "profile"), "personal\n");
     writeFileSync(
       join(projectDir, "profile.json"),
       JSON.stringify({
@@ -743,7 +760,7 @@ describe("sypi-memory post-compaction re-search", () => {
 
   it("re-injects a fact the summary dropped, when reSearch is on", async () => {
     const h = createHarness();
-    writeProfile({ name: "personal", memory: { reSearch: true } });
+    writeMemoryProfile("personal", { reSearch: true });
     const deps = memDeps();
     // A durable, global fact — retrievable from any cwd.
     await opAdd(deps, h.cwd, DROPPED_FACT, "global");
@@ -759,7 +776,7 @@ describe("sypi-memory post-compaction re-search", () => {
 
   it("stays off by default (no injection without the toggle)", async () => {
     const h = createHarness();
-    writeProfile({ name: "personal" });
+    writeMemoryProfile("personal");
     const deps = memDeps();
     await opAdd(deps, h.cwd, DROPPED_FACT, "global");
     registerMemory(h.pi, async () => deps);

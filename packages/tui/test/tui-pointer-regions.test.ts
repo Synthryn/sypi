@@ -142,6 +142,42 @@ class PassiveInteractiveOverlay implements Component {
 	invalidate(): void {}
 }
 
+class FocusTransferAction implements Component {
+	readonly intents: PointerIntent[] = [];
+
+	constructor(private readonly transferFocus: () => void) {}
+
+	render(width: number, context?: RenderContext): string[] {
+		context?.publish({
+			id: "focus-transfer-action",
+			column: 0,
+			row: 0,
+			width: Math.max(1, width),
+			height: 1,
+			handlePointer: (intent) => {
+			this.intents.push(intent);
+			if (intent.kind === "activate") this.transferFocus();
+			},
+		});
+		return ["open settings"];
+	}
+
+	invalidate(): void {}
+}
+
+class FocusTransferTarget implements Component {
+	readonly inputLayer = {
+		pointerPolicy: "full" as const,
+		handleInput: (): void => {},
+	};
+
+	render(): string[] {
+		return [];
+	}
+
+	invalidate(): void {}
+}
+
 async function settleFrame(): Promise<void> {
 	await new Promise<void>((resolve) => process.nextTick(resolve));
 	await new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -316,6 +352,26 @@ describe("TUI rendered pointer regions", () => {
 			{ kind: "drag", phase: "end", column: 19, row: 7 },
 		]);
 		handle.hide();
+		tui.stop();
+	});
+
+	it("clears a palette drag when activation transfers focus before release at 20 columns", async () => {
+		const terminal = new RecordingTerminal(20, 8);
+		const tui = new TUI(terminal);
+		const settings = new FocusTransferTarget();
+		const palette = new FocusTransferAction(() => tui.setFocus(settings));
+		tui.addChild(settings);
+		tui.addChild(palette);
+		tui.setFocus(palette);
+		tui.start();
+		await settleFrame();
+
+		terminal.sendInput("\x1b[<0;1;1M");
+		terminal.sendInput("\x1b[<0;1;1m");
+		tui.setFocus(palette);
+		terminal.sendInput("\x1b[<32;2;1M");
+
+		assert.deepStrictEqual(palette.intents, [{ kind: "activate", column: 0, row: 0 }]);
 		tui.stop();
 	});
 

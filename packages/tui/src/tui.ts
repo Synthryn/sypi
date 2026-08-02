@@ -1054,6 +1054,9 @@ export class TUI extends Container {
 			return "filtered";
 		}
 		const dragCapture = this.pointerDragCapture;
+		if (event.action === "release" && event.button === 0 && dragCapture?.owner !== owner) {
+			this.pointerDragCapture = undefined;
+		}
 		if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
 			const intent = this.toDragIntent(event, dragCapture.region);
 			if (event.action === "release") this.pointerDragCapture = undefined;
