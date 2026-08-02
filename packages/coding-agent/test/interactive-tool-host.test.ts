@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSubagentToolDefinition } from "../src/core/tools/subagent.ts";
+import { createAskUserToolAdapter, createAskUserToolDefinition } from "../src/core/tools/ask-user.ts";
 import { createInteractiveToolRegistration } from "../src/core/interactive-tool-host.ts";
 
 describe("InteractiveToolRegistration", () => {
@@ -43,6 +44,56 @@ describe("InteractiveToolRegistration", () => {
 		expect(await pending).toBe(true);
 		const receipt = await registration.shutdown();
 		expect(receipt?.cancelled.tool).toBe(0);
+	});
+
+	it("forwards an execution abort to the ask overlay through the package adapter", async () => {
+		const registration = createInteractiveToolRegistration();
+		await registration.start("live");
+		const controller = new AbortController();
+		let receivedAbort = false;
+		const adapter = createAskUserToolAdapter({
+			transactions: registration,
+			runOverlay: async (_ctx, _questions, signal) =>
+				new Promise((resolve) => {
+					signal.addEventListener("abort", () => {
+						receivedAbort = signal.aborted;
+						resolve({ cancelled: true });
+					}, { once: true });
+				}),
+		});
+
+		const pending = adapter.runOverlay({} as never, [], controller.signal);
+		controller.abort();
+
+		expect(await pending).toEqual({ cancelled: true });
+		expect(receivedAbort).toBe(true);
+	});
+
+	it("rejects a pre-aborted ask call before headless default selection", async () => {
+		const controller = new AbortController();
+		controller.abort();
+		const definition = createAskUserToolDefinition({
+			runOverlay: async () => ({ cancelled: true }),
+		});
+
+		const result = await definition.execute(
+			"call",
+			{
+				questions: [{
+					question: "Proceed?",
+					header: "Proceed",
+					options: [
+						{ label: "yes", description: "continue" },
+						{ label: "no", description: "stop" },
+					],
+				}],
+			},
+			controller.signal,
+			() => {},
+			{ hasUI: false } as never,
+		);
+
+		expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: "ask_user request cancelled" }] });
 	});
 });
 

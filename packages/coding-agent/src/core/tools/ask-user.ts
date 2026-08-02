@@ -229,6 +229,7 @@ export function createAskUserToolDefinition(options: AskUserToolOptions): ToolDe
 			const questions = params.questions.map(normalizeAskQuestion);
 			const problem = validateAsk(questions);
 			if (problem !== undefined) return fail(problem);
+			if (signal?.aborted === true) return fail("ask_user request cancelled");
 			const via: AskDetails["via"] = !ctx.hasUI ? "headless-default" : ctx.mode === "tui" ? "overlay" : "dialogs";
 			const outcome = via === "headless-default" ? headlessOutcome(questions) : via === "dialogs" ? await dialogOutcome(questions, ctx.ui) : await options.runOverlay(ctx, questions, signal ?? new AbortController().signal);
 			if (outcome.cancelled) return fail("The user dismissed the questions without answering.");
