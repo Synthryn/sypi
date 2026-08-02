@@ -95,6 +95,18 @@ function listedCount(name: "find" | "ls", view: ToolCardResultView): number {
 	return typeof limit === "number" ? limit : nonEmptyLineCount(view.text);
 }
 
+function readLineCount(view: ToolCardResultView): number {
+	const details = record(view.details);
+	const structuralSummary = record(details?.["structuralSummary"]);
+	const totalLines = structuralSummary?.["totalLines"];
+	if (typeof totalLines === "number") return totalLines;
+	const truncation = record(details?.["truncation"]);
+	const outputLines = truncation?.["outputLines"];
+	if (typeof outputLines === "number") return outputLines;
+	const content = view.text.replace(/\n\n\[\d+ more lines in file\. Use offset=\d+ to continue\.\]\s*$/u, "");
+	return content === "" ? 0 : content.replace(/\n$/u, "").split("\n").length;
+}
+
 function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTheme): string {
 	if (view.isError) {
 		if (name === "bash") {
@@ -104,7 +116,7 @@ function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTh
 		return theme.fg("error", "failed");
 	}
 	if (name === "read") {
-		const lines = view.text === "" ? 0 : view.text.replace(/\n$/u, "").split("\n").length;
+		const lines = readLineCount(view);
 		return theme.fg("success", `${lines} ${lines === 1 ? "line" : "lines"}`);
 	}
 	if (name === "write") {

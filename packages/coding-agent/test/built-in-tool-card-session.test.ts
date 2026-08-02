@@ -84,6 +84,26 @@ it("counts find and ls data instead of empty-state and limit notices", async () 
 	}
 });
 
+it("counts read data instead of continuation notices and summaries", async () => {
+	const harness = await createHarness({ extensionFactories: [] });
+	const cases = [
+		{ text: "one\ntwo\n\n[3 more lines in file. Use offset=3 to continue.]", receipt: "2 lines" },
+		{ text: "one\ntwo\n\n[Showing lines 1-2 of 5. Use offset=3 to continue.]", details: { truncation: { outputLines: 2 } }, receipt: "2 lines" },
+		{ text: "[Structural summary: src/a.ts (200 lines)]\nL1: export function one()", details: { structuralSummary: { totalLines: 200 } }, receipt: "200 lines" },
+	] as const;
+
+	try {
+		const definition = harness.session.getToolDefinition("read");
+		if (definition === undefined) throw new Error("missing built-in read");
+		for (const fixture of cases) {
+			const rendered = settledCard(definition, harness.tempDir, { path: "src/a.ts" }, fixture.text, false, fixture.details);
+			expect(rendered).toContain(fixture.receipt);
+		}
+	} finally {
+		harness.cleanup();
+	}
+});
+
 it("keeps one actionable detail in zero-extension failure cards", async () => {
 	const harness = await createHarness({ extensionFactories: [] });
 	const cases = [
