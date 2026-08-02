@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { SubagentMonitorRecord } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import type { AgentRecord } from "../../core/subagents/index.ts";
 import {
   agentOutputText,
   createDrilldown,
@@ -16,14 +16,12 @@ const untag = (s: string): string => s.replace(/«[^:]*:/g, "").replace(/»/g, "
 /** nf-fa chevron-right the tail prefixes tool actions with. */
 const BULLET = String.fromCodePoint(0xf054);
 
-function rec(over: Partial<AgentRecord>): AgentRecord {
+function rec(over: Partial<SubagentMonitorRecord>): SubagentMonitorRecord {
   return {
     id: "agent-1",
     name: "coder",
     task: "refactor the manager module",
-    worktree: "/wt/agent-1",
     status: "running",
-    summary: "working",
     startedAt: 0,
     ...over,
   };
@@ -87,7 +85,7 @@ describe("createDrilldown", () => {
   };
 
   function build(
-    records: AgentRecord[],
+    records: SubagentMonitorRecord[],
     over: Partial<DrilldownDeps> = {},
   ): { comp: ReturnType<typeof createDrilldown>; cancels: string[] } {
     const cancels: string[] = [];
@@ -171,7 +169,7 @@ describe("createDrilldown", () => {
   it("merges / prunes a finished agent from the board via the seams", async () => {
     const merges: string[] = [];
     const prunes: string[] = [];
-    const { comp } = build([rec({ id: "a", status: "done", isolated: true })], {
+    const { comp } = build([rec({ id: "a", status: "done" })], {
       merge: async (id) => {
         merges.push(id);
         return { ok: true };
