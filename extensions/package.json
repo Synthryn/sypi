@@ -8,7 +8,6 @@
     "extensionApi": ">=0.2 <0.3",
     "extensions": [
       "sypi-ask/index.ts",
-      "sypi-authnote/index.ts",
       "sypi-budget/index.ts",
       "sypi-compaction/index.ts",
       "sypi-debug/index.ts",
