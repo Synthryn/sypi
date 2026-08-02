@@ -1,9 +1,8 @@
-import type { ExtensionAPI } from "../extensions/types.ts";
 import { createEditToolDefinition, type EditToolOptions } from "./edit.ts";
 
 /** Register the one strict replace-or-patch edit definition for package hosts. */
 export function registerStrictEditRuntime(
-	api: Pick<ExtensionAPI, "registerTool">,
+	api: { registerTool(tool: ReturnType<typeof createEditToolDefinition>): void },
 	cwd: string,
 	options?: EditToolOptions,
 ): void {

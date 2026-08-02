@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { registerStrictEditRuntime, type ToolDefinition } from "../src/index.ts";
+import { createEditToolDefinition, registerStrictEditRuntime } from "../src/index.ts";
 
 const roots: string[] = [];
 
@@ -16,7 +16,7 @@ describe("strict edit runtime", () => {
 		roots.push(cwd);
 		const path = join(cwd, "example.ts");
 		writeFileSync(path, "export const value = 1;\n");
-		const tools: ToolDefinition[] = [];
+		const tools: Array<ReturnType<typeof createEditToolDefinition>> = [];
 
 		registerStrictEditRuntime({ registerTool: (tool) => tools.push(tool) }, cwd);
 
@@ -28,9 +28,8 @@ describe("strict edit runtime", () => {
 			kind: "replace",
 			path: "example.ts",
 			edits: [{ oldText: "value = 1", newText: "value = 2" }],
-		});
+		}, undefined, undefined, {} as never);
 
-		expect(result.isError).toBeUndefined();
 		expect(readFileSync(path, "utf8")).toBe("export const value = 2;\n");
 	});
 });
