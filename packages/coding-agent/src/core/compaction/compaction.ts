@@ -393,12 +393,15 @@ function protectedContextStartIndex(
 		const entry = entries[i];
 		if (!entry) continue;
 		const messages = sessionEntryToContextMessages(entry);
-		const protectedMessage = messages.some(
-			(message) => message.role === "toolResult" || (message.role === "custom" && message.customType === "sypi.plan"),
+		const protectedPlan = messages.some(
+			(message) => message.role === "custom" && message.customType === "sypi.plan",
 		);
+		const protectedMessage = protectedPlan || messages.some((message) => message.role === "toolResult");
 		if (!protectedMessage) continue;
 		protectedTokens += messages.reduce((sum, message) => sum + estimateTokens(message), 0);
-		const turnStart = findTurnStartIndex(entries, i, startIndex);
+		// A plan is a custom-message cut point, but its protected turn starts at
+		// the user request before it rather than at the plan entry itself.
+		const turnStart = findTurnStartIndex(entries, protectedPlan ? i - 1 : i, startIndex);
 		protectedStart = turnStart >= startIndex ? turnStart : i;
 		if (protectedTokens < protectedRecentTokens) continue;
 		return protectedStart;
