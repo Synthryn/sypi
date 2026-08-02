@@ -227,7 +227,7 @@ export function parseSkillBlock(text: string): ParsedSkillBlock | null {
   if (!match) return null;
 	const [name, location, content] = [match[1], match[2], match[3]];
 	if (name === undefined || location === undefined || content === undefined) return null;
-  return {
+	return {
 		name,
 		location,
 		content,
@@ -4062,9 +4062,10 @@ export class AgentSession {
         }
         addUsageToTotals(usageTotals, assistantMsg.usage);
       }
-    }
+	}
 
-    return {
+	const contextUsage = this.getContextUsage();
+	return {
       sessionFile: this.sessionFile,
       sessionId: this.sessionId,
       userMessages,
@@ -4079,9 +4080,9 @@ export class AgentSession {
         cacheWrite: usageTotals.cacheWrite,
         total:
           usageTotals.input + usageTotals.output + usageTotals.cacheRead + usageTotals.cacheWrite,
-      },
-      cost: usageTotals.cost,
-      contextUsage: this.getContextUsage(),
+		},
+		cost: usageTotals.cost,
+		...(contextUsage === undefined ? {} : { contextUsage }),
     };
   }
 
