@@ -13,8 +13,8 @@ export class LoginDialogComponent extends Container implements Focusable {
 	private input: Input;
 	private tui: TUI;
 	private abortController = new AbortController();
-	private inputResolver?: (value: string) => void;
-	private inputRejecter?: (error: Error) => void;
+	private inputResolver: ((value: string) => void) | undefined;
+	private inputRejecter: ((error: Error) => void) | undefined;
 	private onComplete: (success: boolean, message?: string) => void;
 
 	// Focusable implementation - propagate to input for IME cursor positioning
