@@ -23,11 +23,38 @@ import type { Embedder } from "./embed.ts";
 import { NEUTRAL_IMPORTANCE } from "./score.ts";
 import { GLOBAL_NAMESPACE, type MemorySource, type MemoryStore } from "./store.ts";
 
+/** Injected durable-memory dependencies shared by the extension's operations. */
+export interface MemoryDeps {
+  store: MemoryStore;
+  embedder: Embedder;
+  /** One line per declared degradation for the human-facing memory surface. */
+  notice?: string;
+}
+
 /** The cheap-LLM primitive from core, injectable for tests. */
 export type CheapQueryFn = (
   prompt: string,
   opts?: CheapQueryOptions,
 ) => Promise<string | undefined>;
+
+/**
+ * The session file's basename without its `.jsonl` extension. Feature-detected
+ * defensively, since the host context shape varies across versions.
+ */
+export function sessionIdOf(ctx: { sessionManager?: unknown }): string | undefined {
+  const sessionManager = ctx.sessionManager;
+  if (typeof sessionManager !== "object" || sessionManager === null) return undefined;
+  const getFile = (sessionManager as { getSessionFile?: unknown }).getSessionFile;
+  if (typeof getFile !== "function") return undefined;
+  try {
+    const file: unknown = (getFile as () => unknown).call(sessionManager);
+    if (typeof file !== "string" || file === "") return undefined;
+    const base = file.split("/").pop() ?? file;
+    return base.replace(/\.jsonl$/, "");
+  } catch {
+    return undefined;
+  }
+}
 
 /** Max facts accepted from one extraction pass (bounds the untrusted output). */
 export const MAX_FACTS = 12;

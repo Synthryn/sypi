@@ -36,8 +36,11 @@ import {
   captureSession,
   type CaptureOptions,
   type CheapQueryFn,
+  type MemoryDeps,
   type MessageLike as CaptureMessage,
+  sessionIdOf,
 } from "./capture.ts";
+export { type MemoryDeps, sessionIdOf } from "./capture.ts";
 import {
   commandKey,
   errorSnippet,
@@ -61,7 +64,6 @@ import {
 } from "./dream.ts";
 import {
   BGE_SMALL_DIM,
-  type Embedder,
   EmbedderUnavailableError,
   type LocalEmbedderOptions,
   resolveEmbedderChecked,
@@ -72,7 +74,6 @@ import {
   GLOBAL_NAMESPACE,
   type MemoryRecord,
   type MemorySource,
-  type MemoryStore,
   type SearchHit,
   openStore,
 } from "./store.ts";
@@ -98,14 +99,6 @@ export const LIST_LIMIT = 10;
 /** Result cap for `/memory <query>` (matches the tool's search default). */
 export const SEARCH_K = 5;
 
-export interface MemoryDeps {
-  store: MemoryStore;
-  embedder: Embedder;
-  /** Set when a declared fallback is in effect (non-durable store, embedding
-   * off), so `/memory` can say so. One line per degradation. */
-  notice?: string;
-}
-
 /** The namespaces a project reads from: its own slug plus the global bucket. */
 export function namespacesFor(cwd: string): string[] {
   return [projectSlug(cwd), GLOBAL_NAMESPACE];
@@ -113,25 +106,6 @@ export function namespacesFor(cwd: string): string[] {
 
 function resolveNamespace(cwd: string, scope: "project" | "global" | undefined): string {
   return scope === "global" ? GLOBAL_NAMESPACE : projectSlug(cwd);
-}
-
-/**
- * The session file's basename without its `.jsonl` extension. Feature-detected
- * defensively, since ctx shape drifts across Pi host versions.
- */
-export function sessionIdOf(ctx: { sessionManager?: unknown }): string | undefined {
-  const sm = ctx.sessionManager;
-  if (typeof sm !== "object" || sm === null) return undefined;
-  const getFile = (sm as { getSessionFile?: unknown }).getSessionFile;
-  if (typeof getFile !== "function") return undefined;
-  try {
-    const file: unknown = (getFile as () => unknown).call(sm);
-    if (typeof file !== "string" || file === "") return undefined;
-    const base = file.split("/").pop() ?? file;
-    return base.replace(/\.jsonl$/, "");
-  } catch {
-    return undefined;
-  }
 }
 
 export interface AddResult {
@@ -294,6 +268,36 @@ export function lastUserText(messages: readonly MessageLike[]): string {
 export function formatInjection(hits: readonly SearchHit[]): string {
   const lines = hits.map((hit) => `- ${hit.text}`);
   return `${MEMORY_MARKER} Relevant saved notes:\n${lines.join("\n")}`;
+}
+
+/**
+ * Turn each ranked recall into an independently admitted append. Byte length is
+ * a conservative upper bound for token count, so admission never under-reserves.
+ */
+export function recallAppends(
+  hits: readonly SearchHit[],
+  timestamp: number,
+): Array<{
+  id: string;
+  source: string;
+  kind: "memory";
+  content: { role: "user"; content: string; timestamp: number };
+  required: false;
+  value: number;
+  worstCaseTokens: number;
+}> {
+  return hits.map((hit, index) => {
+    const content = index === 0 ? formatInjection([hit]) : `- ${hit.text}`;
+    return {
+      id: `memory:recall:${hit.id}`,
+      source: "sypi-memory",
+      kind: "memory",
+      content: { role: "user", content, timestamp },
+      required: false,
+      value: hits.length - index,
+      worstCaseTokens: Buffer.byteLength(content, "utf8"),
+    };
+  });
 }
 
 const parameters = Type.Object({
@@ -700,14 +704,7 @@ export function registerMemory(
       // Injection-time prompt-injection scan (scan.ts): a poisoned note becomes
       // a [BLOCKED: <class>] placeholder here; the on-disk store is untouched.
       return {
-        messages: [
-          {
-            role: "user",
-            content: formatInjection(sanitizeForInjection(hits)),
-            timestamp: Date.now(),
-          },
-          ...event.messages,
-        ],
+        contextAppends: recallAppends(sanitizeForInjection(hits), Date.now()),
       };
     } catch {
       // Memory is best-effort context: never break a turn if it fails.
