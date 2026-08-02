@@ -449,6 +449,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/gate.ts"))).toBe(true);
     expect(discoverGate(ROOT).commands[0]?.label).toBe("npm run check");
   });
+
+  it("keeps session usage only in package core", () => {
+    expect(existsSync(join(ROOT, "core/session-usage.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
+  });
 });
 
 describe("the compatibility extension manifest", () => {

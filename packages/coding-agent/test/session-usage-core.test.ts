@@ -5,7 +5,7 @@ import {
   foldSessionUsage,
   sessionCost,
   sessionTotals,
-} from "../../../core/session-usage.ts";
+} from "../src/core/session-usage.ts";
 
 /** OAuth predicate fixture: anthropic (subscription) turns bill $0. */
 function isAnthropicOAuth(provider: string): boolean {
