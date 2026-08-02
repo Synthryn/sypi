@@ -51,6 +51,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
 | `@synthryn/sypi-slop`                | `.`                                                              | -             |
 | `@synthryn/sypi-stdin`               | `.`                                                              | -             |
+| `@synthryn/sypi-survey`              | `.`                                                              | -             |
 | `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
 | `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
 | `@synthryn/sypi-swagger`             | `.`                                                              | -             |

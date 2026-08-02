@@ -56,6 +56,24 @@
       "official": true
     },
     {
+      "name": "survey",
+      "extension": "@synthryn/sypi-survey",
+      "summary": "deterministic repository maps injected once at session start",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-survey@0.3.0",
+        "integrity": "sha512-Us5IohvtXDkc544Iz1X3j3vf+ND8patCYhZxRZzzDFqtTGZreLcpxuUZXoArS/hBKUqrVl3pXKnz8eanyIzMUg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "git on PATH"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "notify",
       "extension": "@synthryn/sypi-notify",
       "summary": "local desktop notifications after long interactive turns",

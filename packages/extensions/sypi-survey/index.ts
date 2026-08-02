@@ -11,8 +11,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { resolveProfile } from "../../core/profile.ts";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import { renderSurvey, SURVEY_MARKER } from "./render.ts";
 import { readSurvey, writeSurvey } from "./store.ts";
 import { computeSurvey, stampRepos, SURVEY_VERSION, type SurveyData, surveyKey } from "./survey.ts";
@@ -33,8 +32,7 @@ const CONFIG_SCHEMA = Type.Object({
 
 /** The active profile's `survey` knobs. Read defensively — a missing,
  *  malformed, or nonsense value falls back to the defaults. */
-export function readSurveyConfig(cwd: string, projectTrusted = false): SurveyConfig {
-  const raw = (resolveProfile(cwd, projectTrusted) as { survey?: unknown } | undefined)?.survey;
+export function readSurveyConfig(raw: unknown): SurveyConfig {
   if (!Check(CONFIG_SCHEMA, raw)) return DEFAULT_CONFIG;
   const cap = raw.tokenCap;
   return {
@@ -78,8 +76,8 @@ function containsMarker(content: unknown): boolean {
 }
 
 /** The injected block for `cwd`, or undefined when there is nothing to say. */
-export function surveyBlock(cwd: string, projectTrusted = false): string | undefined {
-  const config = readSurveyConfig(cwd, projectTrusted);
+export function surveyBlock(cwd: string, settings: unknown): string | undefined {
+  const config = readSurveyConfig(settings);
   if (!config.enabled) return undefined;
   const data = ensureSurvey(cwd);
   if (data === undefined) return undefined;
@@ -103,7 +101,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("context", (event, ctx) => {
     if (injected) return undefined;
     try {
-      const text = surveyBlock(ctx.cwd, ctx.isProjectTrusted());
+      const text = surveyBlock(ctx.cwd, ctx.readScopedSettings("survey"));
       if (text === undefined) return undefined;
       const messages = Array.isArray(event.messages) ? event.messages : [];
       injected = true;

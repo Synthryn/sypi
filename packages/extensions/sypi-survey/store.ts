@@ -7,13 +7,17 @@
  * other code consumes via `readSurvey(cwd)`.
  */
 import { join } from "node:path";
-import { projectDir } from "../../core/paths.ts";
-import { readJsonState, writeJsonState } from "../../core/state.ts";
+import {
+  projectStateDir,
+  readAtomicStateObject,
+  updateAtomicStateObject,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { Check } from "typebox/value";
 import { SURVEY_SCHEMA, type SurveyData } from "./survey.ts";
 
 /** Per-project state dir: `~/.sypi/survey/<slug>/`. */
 export function surveyDir(cwd: string): string {
-  return projectDir("survey", cwd);
+  return projectStateDir("survey", cwd);
 }
 
 /** The computed survey artifact for `cwd`. */
@@ -24,9 +28,14 @@ export function surveyPath(cwd: string): string {
 /** The last computed survey for `cwd`, or undefined when none was written
  *  yet (a regenerable cache treats a corrupt file as a miss). */
 export function readSurvey(cwd: string): SurveyData | undefined {
-  return readJsonState(surveyPath(cwd), SURVEY_SCHEMA, undefined);
+  try {
+    const value = readAtomicStateObject(surveyPath(cwd));
+    return value !== undefined && Check(SURVEY_SCHEMA, value) ? (value as SurveyData) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function writeSurvey(cwd: string, data: SurveyData): void {
-  writeJsonState(surveyPath(cwd), data);
+  updateAtomicStateObject(surveyPath(cwd), () => data);
 }

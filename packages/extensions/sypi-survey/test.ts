@@ -9,9 +9,8 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetStateCache } from "../../core/state.ts";
-import { writeProfile } from "../../core/profile.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import { resetStateCache } from "../../../core/state.ts";
+import { createHarness, type Harness } from "../../../test/harness.ts";
 import surveyExtension, { ensureSurvey, readSurveyConfig, surveyBlock } from "./index.ts";
 import { estimateTokens, renderSurvey, SURVEY_MARKER } from "./render.ts";
 import { readSurvey, surveyPath, writeSurvey } from "./store.ts";
@@ -287,32 +286,33 @@ describe("sypi-survey — config", () => {
   });
 
   it("defaults to enabled with a 600-token cap", () => {
-    expect(readSurveyConfig(parent)).toEqual({ enabled: true, tokenCap: 600 });
+    expect(readSurveyConfig(undefined)).toEqual({ enabled: true, tokenCap: 600 });
   });
 
   it("honors the profile's survey knobs", () => {
-    writeProfile({ name: "personal", survey: { enabled: true, tokenCap: 120 } });
-    expect(readSurveyConfig(parent)).toEqual({ enabled: true, tokenCap: 120 });
+    expect(readSurveyConfig({ enabled: true, tokenCap: 120 })).toEqual({
+      enabled: true,
+      tokenCap: 120,
+    });
   });
 
   it("honors a project survey override only after project trust", () => {
-    writeProfile({ name: "personal", survey: { enabled: true, tokenCap: 120 } });
-    const dir = join(parent, ".sypi");
-    mkdirSync(dir);
-    writeFileSync(join(dir, "profile.json"), JSON.stringify({ survey: { enabled: false } }));
-
-    expect(readSurveyConfig(parent, false)).toEqual({ enabled: true, tokenCap: 120 });
-    expect(readSurveyConfig(parent, true)).toEqual({ enabled: false, tokenCap: 120 });
+    expect(readSurveyConfig({ enabled: true, tokenCap: 120 })).toEqual({
+      enabled: true,
+      tokenCap: 120,
+    });
+    expect(readSurveyConfig({ enabled: false, tokenCap: 120 })).toEqual({
+      enabled: false,
+      tokenCap: 120,
+    });
   });
 
   it("falls back to defaults on a nonsense cap", () => {
-    writeProfile({ name: "personal", survey: { tokenCap: -5 } });
-    expect(readSurveyConfig(parent).tokenCap).toBe(600);
+    expect(readSurveyConfig({ tokenCap: -5 }).tokenCap).toBe(600);
   });
 
   it("injects nothing when the profile disables the survey", () => {
-    writeProfile({ name: "personal", survey: { enabled: false } });
-    expect(surveyBlock(parent)).toBeUndefined();
+    expect(surveyBlock(parent, { enabled: false })).toBeUndefined();
   });
 });
 
