@@ -2,12 +2,13 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { fauxAssistantMessage, fauxToolCall } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ExtensionFactory } from "../../src/index.ts";
 import type {
 	CheckpointSnapshotFailureDiagnostic,
 	CheckpointStorePort,
 } from "../../src/core/checkpoint-lifecycle.ts";
 import { CHECKPOINT_SESSION_ENTRY_TYPE } from "../../src/core/checkpoint-session.ts";
-import { createHarness, type Harness } from "./harness.ts";
+import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
 function checkpointStore(triggers: string[]): CheckpointStorePort {
 	let next = 0;
@@ -58,6 +59,61 @@ describe("AgentSession checkpoint lifecycle", () => {
 
 	afterEach(() => {
 		while (harnesses.length > 0) harnesses.pop()?.cleanup();
+	});
+
+	it("continues after a tool-requested rewind from the restored branch", async () => {
+		const rewindExtension: ExtensionFactory = (pi) => {
+			pi.registerTool({
+				name: "rewind",
+				label: "Rewind",
+				description: "rewind to the saved conversation point",
+				parameters: Type.Object({}),
+				execute: async (_toolCallId, _params, _signal, _onUpdate, ctx) => {
+					const target = ctx.sessionManager
+						.getEntries()
+						.find(
+							(entry) =>
+								entry.type === "message" &&
+								entry.message.role === "assistant" &&
+								entry.message.content.some(
+									(part) => part.type === "text" && part.text === "checkpoint context",
+								),
+						);
+					if (target === undefined) throw new Error("checkpoint entry missing");
+					await ctx.rewindConversation(target.id);
+					return { content: [{ type: "text", text: "rewinding" }], details: {} };
+				},
+			});
+		};
+		const harness = await createHarness({ extensionFactories: [rewindExtension] });
+		harnesses.push(harness);
+		harness.session.setActiveToolsByName(["rewind"]);
+		harness.setResponses([
+			fauxAssistantMessage("checkpoint context"),
+			fauxAssistantMessage(fauxToolCall("rewind", {}), { stopReason: "toolUse" }),
+			(context) => {
+				const texts = context.messages
+					.filter((message) => message.role === "user")
+					.flatMap((message) => message.content)
+					.filter((part) => part.type === "text")
+					.map((part) => part.text);
+				expect(texts).not.toContain("discard this turn");
+				return fauxAssistantMessage("restored continuation");
+			},
+		]);
+
+		await harness.session.prompt("checkpoint me");
+		await harness.session.prompt("discard this turn");
+		await harness.session.prompt("continue from checkpoint");
+
+		expect(harness.getPendingResponseCount()).toBe(0);
+		expect(harness.session.messages.some((message) => getMessageText(message) === "discard this turn")).toBe(
+			false,
+		);
+		expect(harness.session.messages.at(-1)).toMatchObject({
+			role: "assistant",
+			content: [{ type: "text", text: "restored continuation" }],
+		});
 	});
 
 	it("records core turn and successful final tool snapshots without extensions", async () => {

@@ -1776,6 +1776,27 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     expect(existsSync(join(outside, ".seed-hashes.json"))).toBe(false);
   });
 
+  it("fails closed when the roster parent is substituted after the seed lock", () => {
+    createHarness();
+    const parent = join(sypiHome(), "subagents");
+    const outside = join(sypiHome(), "outside-subagents");
+    const moved = join(sypiHome(), "moved-subagents");
+    mkdirSync(parent);
+    mkdirSync(outside);
+
+    const notices = seedRoster({
+      beforeRosterSeed: () => {
+        renameSync(parent, moved);
+        symlinkSync(outside, parent);
+      },
+    });
+
+    expect(notices).toContain("subagents: roster path changed during seed — skipped seed");
+    expect(lstatSync(parent).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(outside, "roster"))).toBe(false);
+    expect(existsSync(join(outside, ".roster-seed.lock"))).toBe(false);
+  });
+
   it("is idempotent across two session_start emissions — no change, no error", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());

@@ -485,6 +485,9 @@ export class ExtensionRunner {
 	private waitForIdleFn: () => Promise<void> = async () => {};
 	private abortFn: () => void = () => {};
 	private hasPendingMessagesFn: () => boolean = () => false;
+	private rewindConversationHandler: (targetId: string) => Promise<{ cancelled: boolean }> = async () => ({
+		cancelled: false,
+	});
 	private getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	private compactFn: (options?: CompactOptions) => void = () => {};
 	private getSystemPromptFn: () => string = () => "";
@@ -657,6 +660,7 @@ export class ExtensionRunner {
 		this.getSignalFn = contextActions.getSignal;
 		this.abortFn = contextActions.abort;
 		this.hasPendingMessagesFn = contextActions.hasPendingMessages;
+		this.rewindConversationHandler = contextActions.rewindConversation;
 		this.shutdownHandler = contextActions.shutdown;
 		this.getContextUsageFn = contextActions.getContextUsage;
 		this.compactFn = contextActions.compact;
@@ -1159,6 +1163,10 @@ export class ExtensionRunner {
 			hasPendingMessages: () => {
 				runner.assertActive();
 				return runner.hasPendingMessagesFn();
+			},
+			rewindConversation: async (targetId) => {
+				runner.assertActive();
+				return await runner.rewindConversationHandler(targetId);
 			},
 			shutdown: () => {
 				runner.assertActive();

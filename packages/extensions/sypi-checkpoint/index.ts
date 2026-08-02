@@ -5,7 +5,7 @@
  * tool, the hooks that auto-snapshot, `/undo`, `/review`, and the session
  * entries that map a snapshot back to a point in the conversation.
  *
- * Conversation restore reports the session entry the checkpoint was taken at.
+ * Conversation restore rewinds to the session entry the checkpoint was taken at.
  */
 import { Type } from "typebox";
 import {
@@ -189,8 +189,8 @@ export function atlassianActive(pi: ExtensionAPI): boolean {
   }
 }
 
-/** Report checkpoint's session mapping; file restore never rewinds history. */
-function conversationReport(ctx: ExtensionContext, commit: string): string {
+/** Request a host-owned rewind to this checkpoint's recorded conversation point. */
+async function restoreConversation(ctx: ExtensionContext, commit: string): Promise<string> {
   const mapped = findCheckpointSessionEntry(ctx.sessionManager.getEntries(), commit);
   if (mapped === undefined) {
     return `conversation: not rewound — no mapping recorded for ${commit.slice(0, 7)}`;
@@ -198,10 +198,10 @@ function conversationReport(ctx: ExtensionContext, commit: string): string {
   if (mapped.entryId === undefined) {
     return `conversation: not rewound — checkpoint ${commit.slice(0, 7)} has no entry id`;
   }
-  return (
-    `conversation: checkpoint ${commit.slice(0, 7)} maps to session entry ${mapped.entryId}; ` +
-    "not rewound"
-  );
+  const result = await ctx.rewindConversation(mapped.entryId);
+  return result.cancelled
+    ? `conversation: not rewound — restore of ${commit.slice(0, 7)} was cancelled`
+    : `conversation: rewound to checkpoint ${commit.slice(0, 7)} at session entry ${mapped.entryId}`;
 }
 
 const parameters = Type.Object({
@@ -222,7 +222,7 @@ const parameters = Type.Object({
   mode: Type.Optional(
     Type.Union([Type.Literal("files"), Type.Literal("conversation"), Type.Literal("both")], {
       description:
-        "op:restore — defaults to both; files reverts the tree, conversation reports the mapped entry",
+        "op:restore — defaults to both; files reverts the tree, conversation rewinds to its mapped entry",
     }),
   ),
   ref: Type.Optional(
@@ -433,7 +433,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
       "the tree (dedups when unchanged) and takes an optional label to bookmark it, op:list shows " +
       "`index shortid intent-label @bookmarks` newest first, op:restore with mode " +
       "files|conversation|both and ref (commit id, list index, or bookmark name) reverts files " +
-      "and/or reports the mapped conversation entry, op:restore_file with file reverts a single " +
+      "and/or rewinds to the mapped conversation entry, op:restore_file with file reverts a single " +
       "file to its last checkpoint (or git HEAD) using read-only git only — the recovery path " +
       "when stash/checkout/reset are permission-blocked.",
     parameters,
@@ -495,7 +495,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
         if (mode === "files") report.push("conversation: not rewound");
         if (mode === "conversation" || mode === "both") {
           if (mode === "conversation") report.push("files: not rewound");
-          report.push(conversationReport(ctx, commit));
+          report.push(await restoreConversation(ctx, commit));
         }
         return ok(report.join("\n"), { op: "restore", commit });
       } catch (error) {

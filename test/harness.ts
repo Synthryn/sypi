@@ -129,6 +129,8 @@ export class Harness {
   readonly confirmations: RecordedConfirmation[] = [];
   readonly sentMessages: RecordedMessage[] = [];
   readonly compactCalls: unknown[] = [];
+  /** Session entries requested for host-owned conversation rewinds. */
+  readonly conversationRewinds: string[] = [];
   /** Board frame requests made through the host-owned shared workspace seam. */
   readonly boardFrames: Array<{ readonly size: string | undefined }> = [];
   /** Theme names passed to `ctx.ui.setTheme`, in order. */
@@ -422,6 +424,10 @@ export class Harness {
         this.scopedSettings.get(name),
       isIdle: (): boolean => true,
       hasPendingMessages: (): boolean => false,
+      rewindConversation: async (targetId: string): Promise<{ cancelled: boolean }> => {
+        this.conversationRewinds.push(targetId);
+        return { cancelled: false };
+      },
       abort: (): void => {},
       shutdown: (): void => {},
       getContextUsage: (): undefined => undefined,

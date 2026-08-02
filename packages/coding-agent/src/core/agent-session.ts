@@ -899,13 +899,15 @@ export class AgentSession {
 			});
 		}
 
-      if (!hookResult && !finalResult.changed) return undefined;
+		const terminate = this._pendingConversationRewind !== undefined;
+		if (!hookResult && !finalResult.changed && !terminate) return undefined;
 
       return {
         content: finalResult.content,
         details: finalResult.details,
         isError,
         usage: extensionResult.usage,
+		terminate,
       };
     };
   }
@@ -1105,6 +1107,7 @@ export class AgentSession {
 
   // Track last assistant message for auto-compaction check
   private _lastAssistantMessage: AssistantMessage | undefined = undefined;
+  private _pendingConversationRewind: string | undefined;
 
   /** Internal handler for agent events - shared by subscribe and reconnect */
   private _handleAgentEvent = async (event: AgentEvent): Promise<void> => {
@@ -1184,7 +1187,18 @@ export class AgentSession {
         }
       }
     }
+
+    if (event.type === "agent_end") {
+      await this._applyPendingConversationRewind();
+    }
   };
+
+  private async _applyPendingConversationRewind(): Promise<void> {
+    const targetId = this._pendingConversationRewind;
+    this._pendingConversationRewind = undefined;
+    if (targetId === undefined) return;
+    await this.navigateTree(targetId, { summarize: false }, true);
+  }
 
   private _willRetryAfterAgentEnd(event: Extract<AgentEvent, { type: "agent_end" }>): boolean {
     const settings = this.settingsManager.getRetrySettings();
@@ -3226,6 +3240,14 @@ export class AgentSession {
           void this.abort();
         },
         hasPendingMessages: () => this.pendingMessageCount > 0,
+		rewindConversation: async (targetId) => {
+			if (this.sessionManager.getEntry(targetId) === undefined) {
+				throw new Error(`Entry ${targetId} not found`);
+			}
+			this._pendingConversationRewind = targetId;
+			this.agent.abort();
+			return { cancelled: false };
+		},
         shutdown: () => {
           this._extensionShutdownHandler?.();
         },
@@ -3805,13 +3827,14 @@ export class AgentSession {
       replaceInstructions?: boolean;
       label?: string;
     } = {},
+    allowActive = false,
   ): Promise<{
     editorText?: string;
     cancelled: boolean;
     aborted?: boolean;
     summaryEntry?: BranchSummaryEntry;
   }> {
-    if (this.isStreaming) {
+    if (this.isStreaming && !allowActive) {
       throw new Error(
         "Wait for the current response to finish before navigating the session tree.",
       );

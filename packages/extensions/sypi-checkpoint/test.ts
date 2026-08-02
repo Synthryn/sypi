@@ -96,7 +96,7 @@ describe("sypi-checkpoint", () => {
     expect(existsSync(join(project, ".git"))).toBe(false);
   });
 
-  it("restore mode:conversation reports its mapping without rewinding conversation state", async () => {
+  it("restore mode:conversation rewinds to its mapped session entry", async () => {
     const first = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
     h.entries.push({
       type: "custom",
@@ -104,7 +104,6 @@ describe("sypi-checkpoint", () => {
       data: { commit: first, trigger: "manual", entryId: "entry-42" },
     });
     h.entries.push({ type: "custom", customType: "sypi.later", data: "later conversation" });
-    const beforeRestore = structuredClone(h.entries);
     const result = await h.callTool("checkpoint", {
       op: "restore",
       mode: "conversation",
@@ -113,8 +112,8 @@ describe("sypi-checkpoint", () => {
     expect(result.isError).not.toBe(true);
     expect(result.content[0]?.text).toContain("entry-42");
     expect(result.content[0]?.text).toContain("files: not rewound");
-    expect(result.content[0]?.text).toContain("not rewound");
-    expect(h.entries).toEqual(beforeRestore);
+    expect(result.content[0]?.text).toContain("rewound");
+    expect(h.conversationRewinds).toEqual(["entry-42"]);
   });
 
   it("restore mode:both restores files and reports the conversation mapping", async () => {
@@ -128,7 +127,7 @@ describe("sypi-checkpoint", () => {
     expect(result.content[0]?.text).toContain("conversation:");
   });
 
-  it("restore defaults to files and conversation reporting", async () => {
+  it("restore defaults to files and conversation rewind", async () => {
     const first = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
     h.entries.push({
       type: "custom",
@@ -142,7 +141,8 @@ describe("sypi-checkpoint", () => {
     expect(result.isError).not.toBe(true);
     expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
     expect(result.content[0]?.text).toContain("files: restored");
-    expect(result.content[0]?.text).toContain("conversation:");
+    expect(result.content[0]?.text).toContain("conversation: rewound");
+    expect(h.conversationRewinds).toEqual(["entry-42"]);
   });
 
   it("restore defaults its mode and rejects unknown refs", async () => {

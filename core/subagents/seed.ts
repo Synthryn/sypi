@@ -56,6 +56,11 @@ interface BoundFile {
   readonly text: string;
 }
 
+interface BoundDirectory {
+  readonly path: string;
+  readonly stat: Stats;
+}
+
 type BoundRead =
   | { readonly kind: "missing" }
   | { readonly kind: "unsafe" }
@@ -67,6 +72,8 @@ interface SeedHashState {
 }
 
 export interface SeedRosterOptions {
+  /** Deterministic parent-substitution seam. Production callers leave this absent. */
+  readonly beforeRosterSeed?: (path: string) => void;
   /** Deterministic race seam. Production callers leave this absent. */
   readonly beforeRosterUpdate?: (path: string) => void;
   /** Deterministic lock-contention seam. Production callers leave this absent. */
@@ -138,24 +145,42 @@ function ensureDirectory(path: string): boolean {
   }
 }
 
-function rosterPaths(): { readonly parent: string; readonly roster: string } | undefined {
+function bindDirectory(path: string): BoundDirectory | undefined {
+  try {
+    const stat = lstatSync(path);
+    return stat.isDirectory() && !stat.isSymbolicLink() ? { path, stat } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameDirectory(directory: BoundDirectory): boolean {
+  const current = bindDirectory(directory.path);
+  return current !== undefined && sameFile(directory.stat, current.stat);
+}
+
+function rosterPaths(): { readonly parent: BoundDirectory; readonly roster: string } | undefined {
   const root = resolve(sypiHome());
   if (!ensureDirectory(root)) return undefined;
   const parent = join(root, "subagents");
   if (!ensureDirectory(parent)) return undefined;
-  return { parent, roster: join(parent, "roster") };
+  const boundParent = bindDirectory(parent);
+  return boundParent === undefined
+    ? undefined
+    : { parent: boundParent, roster: join(parent, "roster") };
 }
 
 function withRosterLock<T>(
-  parent: string,
+  parent: BoundDirectory,
   body: () => T,
   waitMs = LOCK_WAIT_MS,
 ): { readonly held: true; readonly value: T } | { readonly held: false } {
-  const lock = join(parent, ".roster-seed.lock");
+  const lock = join(parent.path, ".roster-seed.lock");
   const deadline = Date.now() + waitMs;
   let held = false;
   let heldLock: Stats | undefined;
   for (;;) {
+    if (!sameDirectory(parent)) return { held: false };
     try {
       mkdirSync(lock, { mode: 0o700 });
       heldLock = lstatSync(lock);
@@ -370,9 +395,23 @@ function reconcileOldRosterSeeds(dir: string, policy: FilePolicy): string[] {
   return notices;
 }
 
-function seedRosterLocked(dir: string, policy: FilePolicy, options: SeedRosterOptions): string[] {
+function seedRosterLocked(
+  dir: string,
+  parent: BoundDirectory,
+  policy: FilePolicy,
+  options: SeedRosterOptions,
+): string[] {
+  if (!sameDirectory(parent)) {
+    return ["subagents: roster path changed during seed — skipped seed"];
+  }
   if (!ensureDirectory(dir))
     return ["subagents: roster path is not a private directory — skipped seed"];
+  const roster = bindDirectory(dir);
+  if (roster === undefined)
+    return ["subagents: roster path is not a private directory — skipped seed"];
+  if (!sameDirectory(parent) || !sameDirectory(roster)) {
+    return ["subagents: roster path changed during seed — skipped seed"];
+  }
   const notices = reconcileOldRosterSeeds(dir, policy);
   const sidecarPath = join(dir, ".seed-hashes.json");
   const state = readSeedHashes(sidecarPath, policy);
@@ -457,7 +496,10 @@ export function seedRoster(options: SeedRosterOptions = {}): string[] {
   };
   const result = withRosterLock(
     paths.parent,
-    () => seedRosterLocked(paths.roster, policy, options),
+    () => {
+      options.beforeRosterSeed?.(paths.roster);
+      return seedRosterLocked(paths.roster, paths.parent, policy, options);
+    },
     options.lockWaitMs,
   );
   return result.held ? result.value : ["subagents: roster seed lock unavailable — skipped seed"];
