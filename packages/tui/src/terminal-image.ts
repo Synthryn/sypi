@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { encodePngAsSixel } from "./sixel.ts";
 
 export type ImageProtocol = "kitty" | "iterm2" | "sixel" | null;
 
@@ -469,6 +470,15 @@ export function renderImage(
 			preserveAspectRatio: options.preserveAspectRatio ?? true,
 		});
 		return { sequence, rows: size.rows };
+	}
+
+	if (caps.images === "sixel") {
+		const cells = getCellDimensions();
+		const sequence = encodePngAsSixel(base64Data, {
+			widthPx: size.columns * cells.widthPx,
+			heightPx: size.rows * cells.heightPx,
+		});
+		return sequence === null ? null : { sequence, rows: size.rows };
 	}
 
 	return null;

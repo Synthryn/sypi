@@ -329,7 +329,7 @@ describe("detectCapabilities", () => {
 		});
 	});
 
-	it("detects explicitly advertised Sixel without emitting unsupported raster data", () => {
+	it("detects explicitly advertised Sixel terminals", () => {
 		withEnv({ TERM: "xterm-sixel" }, () => {
 			const caps = detectCapabilities();
 			assert.strictEqual(caps.images, "sixel");
