@@ -1,4 +1,16 @@
 export {
+	askUserParameters,
+	createAskUserToolDefinition,
+	normalizeAskQuestion,
+	validateAsk,
+	type AskDetails,
+	type AskOption,
+	type AskOutcome,
+	type AskQuestion,
+	type AskUserParams,
+	type AskUserToolOptions,
+} from "./ask-user.ts";
+export {
 	applyParsedPatch,
 	ApplyPatchError,
 	applyUpdatePatch,

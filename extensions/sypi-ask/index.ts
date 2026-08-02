@@ -1,6 +1,6 @@
 /** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
-import { Type, type Static } from "typebox";
 import {
+  createAskUserToolDefinition,
   genericToolCard,
   createInteractiveToolRegistration,
   mountFramedOverlay,
@@ -9,11 +9,13 @@ import {
   type TabPane,
   Tabs,
   toolCardRenderers,
+  validateAsk as validateCoreAsk,
+  type AskOutcome as CoreAskOutcome,
+  type AskQuestion as CoreAskQuestion,
 } from "@synthryn/sypi-coding-agent";
 import type {
   ExtensionAPI,
   ExtensionContext,
-  ExtensionUIContext,
   Theme,
 } from "@synthryn/sypi-coding-agent";
 import { sliceByColumn } from "@synthryn/sypi-tui";
@@ -25,162 +27,10 @@ import { padTo } from "../../core/tui/layout.ts";
 
 const SQ = FRAME_GLYPHS.square;
 
-// ── input schema ─────────────────────────────────────────────────────────────
-
-const optionSchema = Type.Object({
-  label: Type.String({
-    description:
-      "Option label, 1-5 words. To recommend it set `recommended: true` (a legacy " +
-      "' (Recommended)' label suffix is still honoured for back-compat).",
-  }),
-  description: Type.String({
-    description: "One line: the trade-off or implication of choosing this option.",
-  }),
-  recommended: Type.Optional(
-    Type.Boolean({
-      description:
-        "Mark this the recommended option — rendered as a distinct badge and auto-picked " +
-        "when there is no interactive UI. At most one option per question.",
-    }),
-  ),
-  preview: Type.Optional(
-    Type.String({
-      description:
-        "Optional artifact (code, config, mockup) rendered in a monospace box beside the " +
-        "options. Single-select questions only.",
-    }),
-  ),
-});
-
-const questionSchema = Type.Object({
-  question: Type.String({
-    description: "The full question text, clear and ending with '?'. Unique across questions.",
-  }),
-  header: Type.String({
-    maxLength: 12,
-    description: "Short chip label shown as a tab, max 12 chars (e.g. 'Auth method').",
-  }),
-  options: Type.Array(optionSchema, {
-    minItems: 2,
-    maxItems: 4,
-    description:
-      "2-4 options; labels unique within the question. Never include an 'Other' option — " +
-      "a free-text Other is always added automatically.",
-  }),
-  multiSelect: Type.Optional(
-    Type.Boolean({
-      description:
-        "Allow choosing several options when they are not mutually exclusive (default " +
-        "false). Multi-select answers come back comma-joined.",
-    }),
-  ),
-});
-
-const parameters = Type.Object({
-  questions: Type.Array(questionSchema, {
-    minItems: 1,
-    maxItems: 4,
-    description: "1-4 questions to ask the user in one prompt.",
-  }),
-  annotations: Type.Optional(
-    Type.Array(
-      Type.Object({
-        question: Type.String({ description: "Question text this annotation belongs to." }),
-        preview: Type.Optional(Type.String()),
-        notes: Type.Optional(Type.String()),
-      }),
-      { description: "Optional per-question annotations, echoed back in the result." },
-    ),
-  ),
-  metadata: Type.Optional(
-    Type.Object({
-      source: Type.Optional(
-        Type.String({ description: "Free-form analytics tag for where this prompt came from." }),
-      ),
-    }),
-  ),
-});
-
-type AskParams = Static<typeof parameters>;
-type QuestionParam = AskParams["questions"][number];
-
-// ── domain types ─────────────────────────────────────────────────────────────
-
-export interface AskOption {
-  label: string;
-  description: string;
-  recommended?: boolean;
-  preview?: string;
-}
-
-export interface AskQuestion {
-  question: string;
-  header: string;
-  options: AskOption[];
-  multiSelect: boolean;
-}
-
-export type AskOutcome =
-  | { cancelled: true }
-  | { cancelled: false; answers: Record<string, string>; notes: Record<string, string> };
-
-/** Legacy convention: a ' (Recommended)' label suffix, still parsed for back-compat. */
-const RECOMMENDED_RE = /\(recommended\)\s*$/i;
-
-function toSpec(q: QuestionParam): AskQuestion {
-  return {
-    question: q.question,
-    header: q.header,
-    multiSelect: q.multiSelect === true,
-    options: q.options.map((o) => {
-      const recommended = o.recommended === true || RECOMMENDED_RE.test(o.label);
-      // Strip the legacy suffix; it becomes a rendered badge, never label text.
-      const label = o.label.replace(RECOMMENDED_RE, "").trimEnd();
-      return {
-        label,
-        description: o.description,
-        recommended,
-        ...(o.preview !== undefined ? { preview: o.preview } : {}),
-      };
-    }),
-  };
-}
-
-// ── validation (defense beyond the Typebox schema) ───────────────────────────
-
-export function validateAsk(questions: readonly AskQuestion[]): string | undefined {
-  if (questions.length < 1 || questions.length > 4) return "ask_user needs 1-4 questions";
-  const texts = new Set<string>();
-  for (const q of questions) {
-    if (texts.has(q.question)) return `duplicate question text: "${q.question}"`;
-    texts.add(q.question);
-    if (q.header.trim() === "") return `header must not be empty (question "${q.question}")`;
-    if (q.header.length > 12) return `header "${q.header}" is over 12 characters`;
-    if (q.options.length < 2 || q.options.length > 4) {
-      return `question "${q.question}" needs 2-4 options`;
-    }
-    const labels = new Set<string>();
-    let recommended = 0;
-    for (const option of q.options) {
-      const label = option.label.trim();
-      if (labels.has(label)) {
-        return `duplicate option label "${label}" in question "${q.question}"`;
-      }
-      labels.add(label);
-      if (label.toLowerCase() === "other") {
-        return `never list an "Other" option — one is added automatically (question "${q.question}")`;
-      }
-      if (option.recommended) recommended += 1;
-      if (option.preview !== undefined && q.multiSelect) {
-        return `preview is single-select only — question "${q.question}" is multiSelect`;
-      }
-    }
-    if (recommended > 1) {
-      return `only one option can be recommended (question "${q.question}")`;
-    }
-  }
-  return undefined;
-}
+export { type AskDetails } from "@synthryn/sypi-coding-agent";
+export type AskQuestion = CoreAskQuestion;
+export type AskOutcome = CoreAskOutcome;
+export const validateAsk = validateCoreAsk;
 
 // ── key parsing (legacy escape codes + Kitty CSI-u, no pi-tui runtime dep) ──
 
@@ -768,152 +618,6 @@ function runBoard(
   return controller.result.finally(() => signal?.removeEventListener("abort", onAbort));
 }
 
-// ── dialog fallback (hasUI but not the TUI, e.g. RPC mode) ───────────────────
-
-const OTHER_ROW = "Other…";
-const DONE_ROW = " Done";
-const MAX_ROUNDS = 50;
-
-type DialogUi = Pick<ExtensionUIContext, "select" | "input">;
-
-interface DialogAnswer {
-  answer: string;
-  note?: string;
-}
-
-async function singleDialog(q: AskQuestion, ui: DialogUi): Promise<DialogAnswer | undefined> {
-  const rows = q.options.map((o) => `${o.label} — ${o.description}`);
-  const title = `${q.header} — ${q.question}`;
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const pick = await ui.select(title, [...rows, OTHER_ROW]);
-    if (pick === undefined) return undefined;
-    if (pick === OTHER_ROW) {
-      const text = await ui.input(`Other — ${q.question}`);
-      if (text === undefined) return undefined;
-      const trimmed = text.trim();
-      if (trimmed === "") continue;
-      return { answer: trimmed, note: trimmed };
-    }
-    const option = q.options[rows.indexOf(pick)];
-    if (option !== undefined) return { answer: option.label };
-  }
-  return undefined;
-}
-
-async function multiDialog(q: AskQuestion, ui: DialogUi): Promise<DialogAnswer | undefined> {
-  const chosen = new Set<number>();
-  let otherText: string | undefined;
-  const title = `${q.header} — ${q.question} (choose several)`;
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const rows = q.options.map(
-      (o, i) => `${chosen.has(i) ? "[x]" : "[ ]"} ${o.label} — ${o.description}`,
-    );
-    const otherRow = otherText === undefined ? `[ ] ${OTHER_ROW}` : `[x] Other: ${otherText}`;
-    const pick = await ui.select(title, [...rows, otherRow, DONE_ROW]);
-    if (pick === undefined) return undefined;
-    if (pick === DONE_ROW) {
-      if (chosen.size === 0 && otherText === undefined) continue;
-      break;
-    }
-    if (pick === otherRow) {
-      const text = await ui.input(`Other — ${q.question}`);
-      if (text === undefined) return undefined;
-      const trimmed = text.trim();
-      otherText = trimmed === "" ? undefined : trimmed;
-      continue;
-    }
-    const index = rows.indexOf(pick);
-    if (index >= 0) {
-      if (chosen.has(index)) chosen.delete(index);
-      else chosen.add(index);
-    }
-  }
-  const parts = [...chosen]
-    .toSorted((a, b) => a - b)
-    .map((i) => q.options[i]?.label)
-    .filter((label): label is string => label !== undefined);
-  if (otherText !== undefined) parts.push(otherText);
-  if (parts.length === 0) return undefined;
-  return {
-    answer: parts.join(", "),
-    ...(otherText !== undefined ? { note: otherText } : {}),
-  };
-}
-
-async function dialogFlow(questions: readonly AskQuestion[], ui: DialogUi): Promise<AskOutcome> {
-  const answers: Record<string, string> = {};
-  const notes: Record<string, string> = {};
-  for (const q of questions) {
-    const result = q.multiSelect ? await multiDialog(q, ui) : await singleDialog(q, ui);
-    if (result === undefined) return { cancelled: true };
-    answers[q.question] = result.answer;
-    if (result.note !== undefined) notes[q.question] = result.note;
-  }
-  return { cancelled: false, answers, notes };
-}
-
-// ── headless degrade: default to each question's first (recommended) option ──
-
-function headlessOutcome(questions: readonly AskQuestion[]): AskOutcome {
-  const answers: Record<string, string> = {};
-  for (const q of questions) {
-    const pick = q.options.find((o) => o.recommended) ?? q.options[0];
-    answers[q.question] = pick === undefined ? "" : pick.label;
-  }
-  return { cancelled: false, answers, notes: {} };
-}
-
-// ── tool result assembly ─────────────────────────────────────────────────────
-
-type Via = "overlay" | "dialogs" | "headless-default";
-
-export interface AskDetails {
-  via: Via;
-  answers: Record<string, string>;
-  annotations: Record<string, { notes?: string; preview?: string }>;
-  source?: string;
-}
-
-interface ToolText {
-  content: Array<{ type: "text"; text: string }>;
-  details: AskDetails | undefined;
-  isError?: boolean;
-}
-
-function fail(message: string): ToolText {
-  return { content: [{ type: "text", text: message }], details: undefined, isError: true };
-}
-
-function buildAnnotations(
-  input: AskParams["annotations"],
-  notes: Record<string, string>,
-): Record<string, { notes?: string; preview?: string }> {
-  const out: Record<string, { notes?: string; preview?: string }> = {};
-  for (const annotation of input ?? []) {
-    out[annotation.question] = {
-      ...(annotation.preview !== undefined ? { preview: annotation.preview } : {}),
-      ...(annotation.notes !== undefined ? { notes: annotation.notes } : {}),
-    };
-  }
-  for (const [question, note] of Object.entries(notes)) {
-    out[question] = { ...out[question], notes: note };
-  }
-  return out;
-}
-
-function summarize(
-  questions: readonly AskQuestion[],
-  answers: Record<string, string>,
-  via: Via,
-): string {
-  const head =
-    via === "headless-default"
-      ? "No interactive UI — auto-selected the recommended option for each question.\n\n"
-      : "User answered:\n\n";
-  const blocks = questions.map((q) => `Q: ${q.question}\nA: ${answers[q.question] ?? ""}`);
-  return head + blocks.join("\n\n");
-}
-
 // ── extension wiring ─────────────────────────────────────────────────────────
 
 export default function sypiAsk(pi: ExtensionAPI): void {
@@ -926,62 +630,11 @@ export default function sypiAsk(pi: ExtensionAPI): void {
   });
   transactions.register("ask_user", () =>
     pi.registerTool({
+      ...createAskUserToolDefinition({
+        runOverlay: (ctx, questions, signal) =>
+          transactions.run("ask_user", (transactionSignal) => runBoard(ctx, questions, transactionSignal), signal),
+      }),
       ...toolCardRenderers("ask_user", genericToolCard()),
-      name: "ask_user",
-      label: "Ask User",
-      description:
-        "Ask the user 1-4 structured questions in one interactive prompt and get their answers " +
-        "back. Use when a decision genuinely needs the user (trade-offs, preferences, ambiguous " +
-        "requirements) — not for things you can decide yourself. Per question: a short header " +
-        "chip (max 12 chars), the full question text ending in '?', and 2-4 options each with a " +
-        "label (1-5 words) and a one-line description of the trade-off. Question texts and " +
-        "option labels must be unique. To recommend an option set its `recommended` flag (shown " +
-        "as a badge, at most one per question); it need not be first. Never include an 'Other' " +
-        "option — a free-text Other is always added automatically. Set multiSelect:true when " +
-        "several options can apply " +
-        "(answers come back comma-joined). An option may carry a `preview` (code/config/mockup) " +
-        "rendered side-by-side for comparison — single-select questions only. Returns an " +
-        "`answers` map keyed by question text, plus annotations with any free-text the user " +
-        "typed. Without an interactive UI the first option of each question is auto-selected " +
-        "and the result says so.",
-      parameters,
-      executionMode: "sequential",
-      async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-        const questions = params.questions.map(toSpec);
-        const problem = validateAsk(questions);
-        if (problem !== undefined) return fail(problem);
-
-        let via: Via;
-        let outcome: AskOutcome;
-        if (!ctx.hasUI) {
-          via = "headless-default";
-          outcome = headlessOutcome(questions);
-        } else if (ctx.mode === "tui") {
-          via = "overlay";
-          outcome = await transactions.run(
-            "ask_user",
-            (transactionSignal) => runBoard(ctx, questions, transactionSignal),
-            signal,
-          );
-        } else {
-          via = "dialogs";
-          outcome = await dialogFlow(questions, ctx.ui);
-        }
-
-        if (outcome.cancelled) {
-          return fail("The user dismissed the questions without answering.");
-        }
-        const details: AskDetails = {
-          via,
-          answers: outcome.answers,
-          annotations: buildAnnotations(params.annotations, outcome.notes),
-          ...(params.metadata?.source !== undefined ? { source: params.metadata.source } : {}),
-        };
-        return {
-          content: [{ type: "text", text: summarize(questions, outcome.answers, via) }],
-          details,
-        };
-      },
     }),
   );
 }
