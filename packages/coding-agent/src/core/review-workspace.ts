@@ -76,10 +76,12 @@ export function orderReviewBranches(branches: readonly ReviewBranch[]): readonly
 		const ref = normalizeRef(branch.ref);
 		if (ref === "") continue;
 		const previous = unique.get(ref);
+		const current = branch.current || previous?.current;
+		const isDefault = branch.default || previous?.default;
 		unique.set(ref, {
 			ref,
-			current: branch.current || previous?.current,
-			default: branch.default || previous?.default,
+			...(current ? { current } : {}),
+			...(isDefault ? { default: isDefault } : {}),
 		});
 	}
 	const ordered: ReviewBranch[] = [];
