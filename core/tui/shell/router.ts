@@ -11,7 +11,7 @@
  * asks the focus stack where that intent goes; a surface receives the same
  * intent whether an arrow key or a wheel notch produced it.
  */
-import type { AbortReceipt } from "../../abort.ts";
+import type { AbortReceipt } from "../../../packages/coding-agent/src/core/abort.ts";
 import {
   type DoubleEscapeAction,
   type EscapeContext,

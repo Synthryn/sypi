@@ -15,7 +15,7 @@
  * session-wide abort. Global abort stays with the process host until it moves.
  */
 import type { Component } from "@synthryn/sypi-tui";
-import type { AbortReceipt } from "../../abort.ts";
+import type { AbortReceipt } from "../../../packages/coding-agent/src/core/abort.ts";
 import type { Fg } from "../../card.ts";
 import type { PointerPolicy } from "../focus.ts";
 import { parseSgrMouse, type MouseTerminal, type TerminalInputRegistrar } from "../mouse.ts";

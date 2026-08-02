@@ -105,6 +105,7 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
   const anchored = (options.height ?? "anchored") === "anchored";
   const legend = options.legend;
   const wrapper: Board = {
+    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
     render: (width: number): string[] => [
       ...inner.render(width),
       ...(legend !== undefined ? legend(width) : []),
@@ -121,7 +122,6 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
       inner.handleInput?.(data === "q" ? "\x1b" : data);
     };
   }
-  if (inner.inputLayer !== undefined) wrapper.inputLayer = inner.inputLayer;
   const innerDispose = (inner as Board).dispose;
   wrapper.dispose = (): void => {
     markClosed(token);
