@@ -346,6 +346,19 @@
       "why": "Installing the optional ast-grep binary requires a person's consent; model ast_edit operations can only use an already available tool."
     },
     {
+      "name": "minimax",
+      "kind": "command",
+      "optional": true,
+      "surface": "packages/extensions/sypi-minimax-provider",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Optional MiniMax authentication and status are decisions a person makes, with login and logout receipts under the provider's familiar name."
+    },
+    {
       "name": "review",
       "kind": "command",
       "optional": true,
