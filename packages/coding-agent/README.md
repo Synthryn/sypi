@@ -272,7 +272,7 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 
 ### Provider attribution and offline mode
 
-`enableInstallTelemetry` controls optional attribution headers on OpenRouter, Cloudflare, and direct NVIDIA NIM requests, which identify this coding agent as the source of the traffic. No install or update ping is sent, and no usage is reported anywhere. Opt out by setting `enableInstallTelemetry` to `false` in `settings.json`, or by setting `SYPI_TELEMETRY=0`.
+`enableInstallTelemetry` controls optional attribution headers on OpenRouter, Cloudflare, and direct NVIDIA NIM requests, which identify this coding agent as the source of the traffic. It is off by default. No install or update ping is sent, and no usage is reported anywhere. Enable it by setting `enableInstallTelemetry` to `true` in `settings.json`, or by setting `SYPI_TELEMETRY=1`.
 
 Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, including package update checks. Attribution headers ride on provider requests rather than startup, so `enableInstallTelemetry` is what turns those off.
 

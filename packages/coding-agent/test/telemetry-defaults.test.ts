@@ -18,6 +18,17 @@ describe("telemetry defaults", () => {
     }
   });
 
+	it("allows only an explicit telemetry opt-in to enable provider attribution", () => {
+		const settings = SettingsManager.inMemory();
+
+		expect(isInstallTelemetryEnabled(settings, undefined)).toBe(false);
+		expect(isInstallTelemetryEnabled(settings, "0")).toBe(false);
+		expect(isInstallTelemetryEnabled(settings, "1")).toBe(true);
+
+		settings.setEnableInstallTelemetry(true);
+		expect(isInstallTelemetryEnabled(settings, undefined)).toBe(true);
+	});
+
   it("admits only anonymous allowlisted telemetry projections", () => {
     const telemetry = createTelemetryProjector({
       errors: [],
