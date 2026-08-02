@@ -5,8 +5,8 @@
  * When --ssh is provided, read/write/edit/bash run on the remote.
  *
  * Usage:
- *   pi -e ./ssh.ts --ssh user@host
- *   pi -e ./ssh.ts --ssh user@host:/remote/path
+ *   sypi -e ./ssh.ts --ssh user@host
+ *   sypi -e ./ssh.ts --ssh user@host:/remote/path
  *
  * Requirements:
  *   - SSH key-based auth (no password prompts)
@@ -64,18 +64,26 @@ function createRemoteReadOps(remote: string, remoteCwd: string, localCwd: string
 function createRemoteWriteOps(remote: string, remoteCwd: string, localCwd: string): WriteOperations {
 	const toRemote = (p: string) => p.replace(localCwd, remoteCwd);
 	return {
-		writeFile: async (p, content) => {
-			const b64 = Buffer.from(content).toString("base64");
-			await sshExec(remote, `echo ${JSON.stringify(b64)} | base64 -d > ${JSON.stringify(toRemote(p))}`);
+		fs: {
+			exists: async (p) =>
+				(await sshExec(remote, `if test -e ${JSON.stringify(toRemote(p))}; then printf true; else printf false; fi`))
+					.toString()
+					.trim() === "true",
+			read: async (p) => (await sshExec(remote, `cat ${JSON.stringify(toRemote(p))}`)).toString(),
+			write: async (p, content) => {
+				const b64 = Buffer.from(content).toString("base64");
+				const target = JSON.stringify(toRemote(p));
+				await sshExec(remote, `mkdir -p "$(dirname ${target})" && echo ${JSON.stringify(b64)} | base64 -d > ${target}`);
+			},
+			remove: (p) => sshExec(remote, `rm -- ${JSON.stringify(toRemote(p))}`).then(() => {}),
 		},
-		mkdir: (dir) => sshExec(remote, `mkdir -p ${JSON.stringify(toRemote(dir))}`).then(() => {}),
 	};
 }
 
 function createRemoteEditOps(remote: string, remoteCwd: string, localCwd: string): EditOperations {
 	const r = createRemoteReadOps(remote, remoteCwd, localCwd);
 	const w = createRemoteWriteOps(remote, remoteCwd, localCwd);
-	return { readFile: r.readFile, access: r.access, writeFile: w.writeFile };
+	return { readFile: r.readFile, access: r.access, writeFile: (path, content) => w.fs.write(path, content) };
 }
 
 function createRemoteBashOps(remote: string, remoteCwd: string, localCwd: string): BashOperations {
