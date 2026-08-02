@@ -1,7 +1,7 @@
 /**
  * sypi-minimax-oauth — MiniMax Coding Plan subscription OAuth.
  *
- * Pi's native `minimax` provider is API-key only AND points at the
+ * SyPi's native `minimax` provider is API-key only AND points at the
  * Anthropic-compat endpoint (`/anthropic`), whose M2.x streaming leaks
  * `reasoning_content` as OpenAI-style delta chunks into visible output. This
  * re-registers `minimax` on the OpenAI-compatible endpoint (`/v1`, api
@@ -279,7 +279,7 @@ function minimaxLogin(region: MinimaxRegion): (ctx: GrantContext) => Promise<Pro
  * Standard refresh_token grant against the same token endpoint, but read
  * through MiniMax's non-standard `status`/`expired_in` envelope rather than the
  * RFC-6749 one the compiler assumes. Unverified against the live service, so on
- * failure Pi falls back to asking for a fresh /login.
+ * failure SyPi falls back to asking for a fresh /login.
  */
 async function minimaxRefresh(input: RefreshContext): Promise<ProviderCredentials> {
   const { credentials } = input;
@@ -335,7 +335,7 @@ interface MinimaxModel {
   maxTokens: number;
 }
 
-/** Pi's native minimax catalog, re-based onto the OpenAI-compatible endpoint. */
+/** SyPi's native minimax catalog, re-based onto the OpenAI-compatible endpoint. */
 export function buildMinimaxModels(baseUrl: string): MinimaxModel[] {
   return [
     {
@@ -385,10 +385,11 @@ export default function (pi: ExtensionAPI): void {
   const region = resolveRegion(host);
   const baseUrl = resolveApiBaseUrl(host);
   const envKey = process.env["MINIMAX_API_KEY"];
-  // Re-register Pi's `minimax` provider: `models` replaces the native
+  // Re-register SyPi's `minimax` provider: `models` replaces the native
   // Anthropic-endpoint catalog with the OpenAI-compatible one, and the declared
   // login attaches /login.
   installProviderAuth(pi, minimaxAuthSpec(region), {
+    alternatives: ["api-key"],
     config: {
       name: "MiniMax",
       baseUrl,
