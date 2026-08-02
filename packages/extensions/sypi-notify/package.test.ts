@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,5 +88,6 @@ describe("sypi-notify package", () => {
       kind: "system-tool",
       name: "notify-send on Linux",
     });
+    expect(existsSync(join(ROOT, "extensions", "sypi-notify"))).toBe(false);
   });
 });
