@@ -419,6 +419,7 @@ export function buildProviderOAuth(
 
 interface AuthRegistry {
   readonly specs: Map<string, ProviderAuthSpec>;
+  readonly modes: Map<string, readonly ("oauth" | ProviderAuthAlternative)[]>;
 }
 
 const REGISTRY_KEY = Symbol.for("sypi.core.provider-auth.v1");
@@ -455,15 +456,19 @@ function registry(): AuthRegistry {
   const holder = globalThis as unknown as Record<symbol, AuthRegistry | undefined>;
   const existing = holder[REGISTRY_KEY];
   if (existing !== undefined) return existing;
-  const created: AuthRegistry = { specs: new Map() };
+  const created: AuthRegistry = { specs: new Map(), modes: new Map() };
   holder[REGISTRY_KEY] = created;
   return created;
 }
 
 /** Record a spec in the central inventory, replacing any earlier registration. */
-export function registerProviderAuth(spec: ProviderAuthSpec): void {
+export function registerProviderAuth(
+  spec: ProviderAuthSpec,
+  alternatives: readonly ProviderAuthAlternative[] = [],
+): void {
   validateProviderAuthSpec(spec);
   registry().specs.set(spec.provider, snapshotProviderAuthSpec(spec));
+  registry().modes.set(spec.provider, providerAuthModes(alternatives));
 }
 
 /** Every registered spec, ordered by provider id. */
@@ -478,13 +483,29 @@ export interface ProviderAuthDiscovery {
   readonly provider: string;
   readonly name: string;
   readonly grant: ProviderGrant["kind"];
+  readonly modes: readonly ("oauth" | ProviderAuthAlternative)[];
+}
+
+/** Non-secret routes a configured provider may offer beside subscription OAuth. */
+export type ProviderAuthAlternative = "api-key" | "enterprise";
+
+/** Merge OAuth with declared non-secret alternatives for a provider picker. */
+export function providerAuthModes(
+  alternatives: readonly ProviderAuthAlternative[] = [],
+): readonly ("oauth" | ProviderAuthAlternative)[] {
+  return Object.freeze(["oauth", ...new Set(alternatives)]);
 }
 
 /** Installed declarative providers without wire identity or credential details. */
 export function providerAuthDiscovery(): readonly ProviderAuthDiscovery[] {
   return Object.freeze(
     providerAuthSpecs().map((spec) =>
-      Object.freeze({ provider: spec.provider, name: spec.name, grant: spec.grant.kind }),
+      Object.freeze({
+        provider: spec.provider,
+        name: spec.name,
+        grant: spec.grant.kind,
+        modes: registry().modes.get(spec.provider) ?? providerAuthModes(),
+      }),
     ),
   );
 }
@@ -496,11 +517,13 @@ export function providerAuthSpec(provider: string): ProviderAuthSpec | undefined
 /** Drop every registered spec (test isolation only). */
 export function resetProviderAuthRegistry(): void {
   registry().specs.clear();
+  registry().modes.clear();
 }
 
 export interface ProviderInstall {
   /** Provider fields merged with the generated `oauth` block and identity headers. */
   readonly config?: Omit<ProviderConfig, "oauth">;
+  readonly alternatives?: readonly ProviderAuthAlternative[];
   readonly transport?: ProviderAuthTransport;
 }
 
@@ -557,7 +580,7 @@ export function installProviderAuth(
   install: ProviderInstall = {},
 ): void {
   pi.registerProvider(spec.provider, configuredProvider(spec, install));
-  registerProviderAuth(spec);
+  registerProviderAuth(spec, install.alternatives);
 }
 
 /** Install a declarative catalog after validating every entry as one unit. */
@@ -571,5 +594,7 @@ export function installProviderAuthCatalog(
     config: configuredProvider(entry.spec, entry.install ?? {}),
   }));
   for (const entry of configured) pi.registerProvider(entry.spec.provider, entry.config);
-  for (const entry of configured) registerProviderAuth(entry.spec);
+  for (const [index, entry] of configured.entries()) {
+    registerProviderAuth(entry.spec, entries[index]?.install?.alternatives);
+  }
 }

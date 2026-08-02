@@ -73,14 +73,20 @@ describe("provider auth inventory", () => {
       tokenUrl: "https://auth.example.test/token",
       identity: { "User-Agent": "example-cli/1.0" },
       grant: { kind: "device-code", deviceAuthUrl: "https://auth.example.test/device" },
-    });
+    }, ["api-key", "enterprise", "api-key"]);
 
     const discovered = providerAuthDiscovery();
     expect(discovered).toEqual([
-      { provider: "example", name: "Example", grant: "device-code" },
+      {
+        provider: "example",
+        name: "Example",
+        grant: "device-code",
+        modes: ["oauth", "api-key", "enterprise"],
+      },
     ]);
     expect(Object.isFrozen(discovered)).toBe(true);
     expect(Object.isFrozen(discovered[0])).toBe(true);
+    expect(Object.isFrozen(discovered[0]?.modes)).toBe(true);
     expect("clientId" in (discovered[0] ?? {})).toBe(false);
     expect("identity" in (discovered[0] ?? {})).toBe(false);
   });
