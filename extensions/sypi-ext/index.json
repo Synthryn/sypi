@@ -722,6 +722,24 @@
       "official": true
     },
     {
+      "name": "scheduler",
+      "extension": "@synthryn/sypi-scheduler",
+      "summary": "persistent cron, interval, and one-time prompts",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-scheduler@0.3.0",
+        "integrity": "sha512-gc6rwyX1CCKjJNBZCSuSoF+VsDgYE27Z351JYP989W+8U7SLtQnj+MDrichmwpg+Sy9Ju7LvOylw+AoVVZnoSg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "view",
       "extension": "@synthryn/sypi-view",
       "summary": "render project markdown as a display-only transcript entry",

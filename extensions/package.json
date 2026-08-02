@@ -20,7 +20,6 @@
       "sypi-report/index.ts",
       "sypi-rtk/index.ts",
       "sypi-sandbox/index.ts",
-      "sypi-scheduler/index.ts",
       "sypi-sessions/index.ts",
       "sypi-subagents/index.ts",
       "sypi-survey/index.ts",

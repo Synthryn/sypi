@@ -1,12 +1,11 @@
 /**
  * sypi-scheduler tests — cron/interval/once parsing, the single-runner lock,
  * fire logic (fake timers), the op-dispatch tool, and the command surfaces.
- * All state lands in the harness's temp PI_CODING_AGENT_DIR, never real ~/.pi.
+ * All state lands in the harness's temporary SyPi state directory.
  */
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetStateCache } from "../../core/state.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import { createHarness, type Harness } from "../../../test/harness.ts";
 import {
   matchesCron,
   nextCronFire,
@@ -124,7 +123,6 @@ describe("single-runner lock", () => {
   let h: Harness;
   beforeEach(() => {
     h = createHarness();
-    resetStateCache();
   });
   afterEach(() => {
     void h;
@@ -163,7 +161,6 @@ describe("fireDue", () => {
   let h: Harness;
   beforeEach(() => {
     h = createHarness();
-    resetStateCache();
   });
   afterEach(() => {
     void h;
@@ -207,7 +204,6 @@ describe("runner tick + fake timers", () => {
   let h: Harness;
   beforeEach(() => {
     h = createHarness();
-    resetStateCache();
     vi.useFakeTimers();
   });
   afterEach(() => {
@@ -236,7 +232,6 @@ describe("runner tick + fake timers", () => {
     const base = Date.now();
     // Pre-seed the lock as held by a live foreign pid.
     acquireRunnerLock({ now: () => base, pid: 5000, isAlive: () => true });
-    resetStateCache();
     addSchedule(makeSchedule({ id: "x", nextRunAt: base - 1000 }));
     const sent: string[] = [];
     runTick({ now: () => base, pid: 6000, isAlive: () => true, send: (p) => sent.push(p) });
@@ -248,7 +243,6 @@ describe("schedule tool", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
-    resetStateCache();
     await h.load(extension);
   });
 
@@ -308,7 +302,6 @@ describe("schedule command", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
-    resetStateCache();
     await h.load(extension);
   });
 

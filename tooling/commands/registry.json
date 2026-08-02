@@ -525,7 +525,7 @@
     {
       "name": "schedule",
       "kind": "command",
-      "surface": "extensions/sypi-scheduler",
+      "surface": "packages/extensions/sypi-scheduler",
       "bar": {
         "b1": true,
         "b2": true,
@@ -817,7 +817,7 @@
     {
       "name": "schedule",
       "domain": "scheduler",
-      "surface": "extensions/sypi-scheduler",
+      "surface": "packages/extensions/sypi-scheduler",
       "why": "The model files a scheduled prompt; the user reviews the standing set through /schedule."
     },
     {

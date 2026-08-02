@@ -54,6 +54,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-plumber`             | `.`                                                              | -             |
 | `@synthryn/sypi-redact`              | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
+| `@synthryn/sypi-scheduler`           | `.`                                                              | -             |
 | `@synthryn/sypi-scope`               | `.`                                                              | -             |
 | `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
 | `@synthryn/sypi-slop`                | `.`                                                              | -             |

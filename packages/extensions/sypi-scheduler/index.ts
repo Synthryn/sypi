@@ -6,21 +6,22 @@
  * only injects the prompt via `pi.sendUserMessage`; it never auto-executes
  * anything beyond that, so the agent's normal permission gate still governs
  * whatever the prompt asks for. A single-runner PID lock (`store.ts`) means
- * only one pi instance fires at a time; a crashed runner's stale lock is
+ * only one SyPi instance fires at a time; a crashed runner's stale lock is
  * taken over on the next live session's tick. `/schedule` opens a board to
  * review/run/remove schedules; adding is the model's job through the tool.
  */
 import { randomUUID } from "node:crypto";
 import { type Static, Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import {
+  type ExtensionAPI,
+  type ExtensionContext,
   genericToolCard,
+  getSelectListTheme,
+  pickValue,
   strArg,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import { pickValue } from "../../core/tui/board.ts";
 import { nextFire, ScheduleParseError, validateSchedule } from "./cron.ts";
 import {
   acquireRunnerLock,

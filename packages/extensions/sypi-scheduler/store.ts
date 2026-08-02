@@ -2,15 +2,20 @@
  * sypi-scheduler/store — schedule persistence and the single-runner lock.
  *
  * All state is global under `~/.sypi/scheduler/`: schedules in
- * `schedules.json`, the runner lock in `runner.lock`, both through core's
- * crash-safe atomic `readJsonState`/`updateJsonState`. The lock record carries
+ * `schedules.json`, the runner lock in `runner.lock`, both through the public
+ * crash-safe atomic state helpers. The lock record carries
  * the holder's pid and a heartbeat; a candidate takes over when it's empty,
  * its own, held by a dead pid, or stale — so a crashed runner self-heals.
  */
 import { join } from "node:path";
+import {
+  extensionStateDir,
+  readAtomicStateObject,
+  updateAtomicStateObject,
+  type JsonObject,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { type Static, Type } from "typebox";
-import { readJsonState, updateJsonState } from "../../core/state.ts";
-import { stateDir } from "../../core/paths.ts";
+import { Check } from "typebox/value";
 
 export const ScheduleSchema = Type.Object({
   id: Type.String(),
@@ -69,30 +74,53 @@ export function processAlive(pid: number): boolean {
 }
 
 export function schedulesPath(): string {
-  return join(stateDir("scheduler"), "schedules.json");
+  return join(extensionStateDir("scheduler"), "schedules.json");
 }
 
 export function lockPath(): string {
-  return join(stateDir("scheduler"), "runner.lock");
+  return join(extensionStateDir("scheduler"), "runner.lock");
+}
+
+function readState<S extends JsonObject>(
+  path: string,
+  valid: (value: JsonObject) => value is S,
+  fallback: S,
+  onCorrupt?: (message: string) => void,
+): S {
+  try {
+    const value = readAtomicStateObject(path);
+    if (value === undefined) return fallback;
+    if (valid(value)) return value;
+    onCorrupt?.(`scheduler: invalid state file ${path}`);
+  } catch (error) {
+    onCorrupt?.(error instanceof Error ? error.message : String(error));
+  }
+  return fallback;
+}
+
+function isStore(value: JsonObject): value is Store {
+  return Check(StoreSchema, value);
+}
+
+function isLock(value: JsonObject): value is Lock {
+  return Check(LockSchema, value);
 }
 
 /** Every stored schedule (a corrupt file surfaces the notice, keeps last-good). */
 export function listSchedules(onCorrupt?: (message: string) => void): Schedule[] {
-  return readJsonState(schedulesPath(), StoreSchema, EMPTY_STORE, {
-    label: "scheduler/schedules.json",
-    ...(onCorrupt ? { onCorrupt } : {}),
-  }).schedules;
+  return readState(schedulesPath(), isStore, EMPTY_STORE, onCorrupt).schedules;
 }
 
 export function addSchedule(schedule: Schedule): void {
-  updateJsonState(schedulesPath(), StoreSchema, EMPTY_STORE, (cur) => ({
-    schedules: [...cur.schedules, schedule],
+  updateAtomicStateObject(schedulesPath(), (current) => ({
+    schedules: [...(current !== undefined && isStore(current) ? current.schedules : []), schedule],
   }));
 }
 
 export function removeSchedule(id: string): boolean {
   let removed = false;
-  updateJsonState(schedulesPath(), StoreSchema, EMPTY_STORE, (cur) => {
+  updateAtomicStateObject(schedulesPath(), (current) => {
+    const cur = current !== undefined && isStore(current) ? current : EMPTY_STORE;
     const next = cur.schedules.filter((s) => s.id !== id);
     removed = next.length !== cur.schedules.length;
     return { schedules: next };
@@ -108,8 +136,10 @@ export function removeSchedule(id: string): boolean {
 export function persistUpdates(updates: readonly Schedule[]): void {
   if (updates.length === 0) return;
   const byId = new Map(updates.map((u) => [u.id, u]));
-  updateJsonState(schedulesPath(), StoreSchema, EMPTY_STORE, (cur) => ({
-    schedules: cur.schedules.map((s) => byId.get(s.id) ?? s),
+  updateAtomicStateObject(schedulesPath(), (current) => ({
+    schedules: (current !== undefined && isStore(current) ? current.schedules : []).map(
+      (s) => byId.get(s.id) ?? s,
+    ),
   }));
 }
 
@@ -120,7 +150,8 @@ export function persistUpdates(updates: readonly Schedule[]): void {
  */
 export function acquireRunnerLock(deps: LockDeps): boolean {
   let held = false;
-  updateJsonState(lockPath(), LockSchema, EMPTY_LOCK, (cur) => {
+  updateAtomicStateObject(lockPath(), (current) => {
+    const cur = current !== undefined && isLock(current) ? current : EMPTY_LOCK;
     const stale =
       cur.pid === 0 ||
       cur.pid === deps.pid ||
@@ -137,7 +168,8 @@ export function acquireRunnerLock(deps: LockDeps): boolean {
 }
 
 export function releaseRunnerLock(deps: Pick<LockDeps, "pid">): void {
-  updateJsonState(lockPath(), LockSchema, EMPTY_LOCK, (cur) =>
-    cur.pid === deps.pid ? EMPTY_LOCK : cur,
-  );
+  updateAtomicStateObject(lockPath(), (current) => {
+    const cur = current !== undefined && isLock(current) ? current : EMPTY_LOCK;
+    return cur.pid === deps.pid ? EMPTY_LOCK : cur;
+  });
 }
