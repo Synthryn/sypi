@@ -11,18 +11,12 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
-} from "@synthryn/sypi-tui";
+import type { Component } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
 import type { CredentialStore } from "../../core/credentials.ts";
 import { toolCardRenderers } from "../../core/toolcard.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "../../core/credentials.ts";
-import { mysqlCardSpec } from "./render.ts";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {
@@ -50,6 +44,62 @@ import {
   parseExplainTree,
   renderCostTree,
 } from "./explain.ts";
+import type { CommandCtx, ConnAction, MysqlAction } from "./render.ts";
+import {
+  ADD_TABLE,
+  BACK,
+  CANCEL,
+  CONNECTION_BOARD_LEGEND,
+  connectionBoardRows,
+  createConnectionBoard,
+  createMysqlBoard,
+  createSchemaBoard,
+  ENV_DEV,
+  ENV_PROD,
+  ENV_TEST,
+  IMPORT_KV,
+  IMPORT_XML,
+  MAIN_BOARD_LEGEND,
+  mysqlCardSpec,
+  mainBoardRows,
+  PROD_TABLES,
+  SCHEMA_BOARD_LEGEND,
+  SCHEMA_NONE,
+  SET_PASSWORD,
+  SET_SCHEMA,
+  UNLOCK,
+} from "./render.ts";
+export {
+  ADD,
+  ADD_TABLE,
+  BACK,
+  CANCEL,
+  connectionBoardRows,
+  createConnectionBoard,
+  createMysqlBoard,
+  createSchemaBoard,
+  DONE,
+  ENV_DEV,
+  ENV_PROD,
+  ENV_TEST,
+  IMPORT,
+  IMPORT_KV,
+  IMPORT_XML,
+  KEY_DIR,
+  keyDirLabel,
+  LOCK_ALL,
+  LOCK_ONE,
+  mainBoardRows,
+  PROD_TABLES,
+  REMOVE,
+  SCHEMA_NONE,
+  SET_PASSWORD,
+  SET_SCHEMA,
+  TABLES,
+  TEST,
+  UNLOCK,
+} from "./render.ts";
+export type { ConnAction, MysqlAction } from "./render.ts";
 
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "sypi-mysql";
@@ -58,56 +108,6 @@ const SERVICE = "sypi-mysql";
  * from its MySQL password. Never touches disk. */
 function sshAccount(name: string): string {
   return `${name}#ssh`;
-}
-
-/** Menu labels. Exported so tests select by the exact string the user sees. */
-export const ADD = "+ Add connection";
-export const IMPORT = "Import connections";
-/** Stable row value for the SSH-key-directory row; its label is dynamic. */
-export const KEY_DIR = "SSH key directory";
-export const PROD_TABLES = "Prod table allowlist";
-export const LOCK_ALL = "Lock all prod";
-export const DONE = " Done";
-export const TEST = "Test connection";
-export const TABLES = "List tables";
-export const SET_PASSWORD = "Set password";
-/** Stable row value for the default-schema row; its label is dynamic. */
-export const SET_SCHEMA = "Default schema";
-/** Picker row that persists a deliberate schema-less choice. */
-export const SCHEMA_NONE = "(none — no default)";
-export const UNLOCK = "Unlock prod for 30 min";
-export const LOCK_ONE = "Lock now";
-export const REMOVE = " Remove connection";
-export const BACK = " Back";
-export const ADD_TABLE = "+ Allow a table";
-export const IMPORT_XML = "MySQL Workbench connections.xml file";
-export const IMPORT_KV = "Paste JDBC url / key=value / JSON";
-export const CANCEL = " Cancel";
-export const ENV_DEV = "dev — agent reads freely";
-export const ENV_TEST = "test — agent reads freely";
-export const ENV_PROD = "prod — locked; allowlisted tables only";
-
-/** What the `/mysql` handler needs from ctx. `custom` mounts a Convention-A board;
- * its tui/theme/keybindings args are unused here, so typed `unknown`. */
-interface CommandCtx {
-  cwd: string;
-  isProjectTrusted(): boolean;
-  hasUI: boolean;
-  ui: {
-    select: (title: string, options: string[]) => Promise<string | undefined>;
-    input: (title: string, placeholder?: string) => Promise<string | undefined>;
-    confirm: (title: string, message: string) => Promise<boolean>;
-    notify: (message: string, level?: "info" | "warning" | "error") => void;
-    custom: <T>(
-      factory: (
-        tui: unknown,
-        theme: unknown,
-        keybindings: unknown,
-        done: (result: T) => void,
-      ) => Component,
-      options: { overlay: boolean },
-    ) => Promise<T>;
-  };
 }
 
 /** How long a prod unlock lasts. Short on purpose. */
@@ -332,25 +332,6 @@ function notifyStatus(c: CommandCtx): void {
   c.ui.notify(`MySQL connections:\n${lines.join("\n")}`, "info");
 }
 
-// --- board (Convention A) -------------------------------------------------
-// `/mysql` renders a `SelectList` centered over the transcript via
-// `mountBoard(height:"centered")`. Enter acts on the highlighted row, Esc dismisses.
-
-const BOARD_MAX_VISIBLE = 12;
-const BOARD_LAYOUT: SelectListLayoutOptions = {
-  minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 72,
-};
-
-/** Key legend for the top-level connections board (drawn on the frame footer). */
-const MAIN_BOARD_LEGEND = "↑↓ move · enter open · q/esc close";
-/** Key legend for a connection's drill-in board. */
-const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
-/** Key legend for the default-schema picker board. */
-const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
-
-/** `c` is the real `ExtensionContext` narrowed to {@link CommandCtx}; `mountBoard`
- * needs the full `ui` type, hence the cast. */
 function centeredBoard<T>(
   c: CommandCtx,
   build: (done: (result: T) => void) => Component,
@@ -361,166 +342,6 @@ function centeredBoard<T>(
     title: spec.title,
     legend: () => [spec.legend],
   });
-}
-
-/** What Enter on a top-level board row does (undefined = Esc/dismiss). */
-export type MysqlAction =
-  | { readonly kind: "connection"; readonly name: string }
-  | { readonly kind: "add" }
-  | { readonly kind: "import" }
-  | { readonly kind: "keyDir" }
-  | { readonly kind: "prodTables" }
-  | { readonly kind: "lockAll" }
-  | { readonly kind: "done" };
-
-/** What Enter on a connection drill-in row does (undefined = Esc/dismiss). */
-export type ConnAction =
-  | { readonly kind: "test" }
-  | { readonly kind: "tables" }
-  | { readonly kind: "setPassword" }
-  | { readonly kind: "setSchema" }
-  | { readonly kind: "unlock" }
-  | { readonly kind: "lock" }
-  | { readonly kind: "remove" }
-  | { readonly kind: "back" };
-
-/** A board row: what the user sees, plus the typed action Enter performs. */
-interface BoardRow<A> {
-  readonly item: SelectItem;
-  readonly action: A;
-}
-
-/** Label for the SSH-key-directory row: the setting name and its current value. */
-export function keyDirLabel(keyDir: string | undefined): string {
-  return `${KEY_DIR}: ${keyDir ?? "(not set)"}`;
-}
-
-/** `PROD_TABLES` and `LOCK_ALL` rows appear only when a prod connection exists /
- * a grant is active. */
-export function mainBoardRows(
-  connections: readonly { readonly value: string; readonly label: string }[],
-  opts: {
-    readonly hasProd: boolean;
-    readonly hasActiveGrant: boolean;
-    readonly keyDir: string | undefined;
-  },
-): BoardRow<MysqlAction>[] {
-  const rows: BoardRow<MysqlAction>[] = connections.map((c) => ({
-    item: { value: c.value, label: c.label },
-    action: { kind: "connection", name: c.value },
-  }));
-  rows.push({ item: { value: ADD, label: ADD }, action: { kind: "add" } });
-  rows.push({ item: { value: IMPORT, label: IMPORT }, action: { kind: "import" } });
-  rows.push({
-    item: { value: KEY_DIR, label: keyDirLabel(opts.keyDir) },
-    action: { kind: "keyDir" },
-  });
-  if (opts.hasProd) {
-    rows.push({ item: { value: PROD_TABLES, label: PROD_TABLES }, action: { kind: "prodTables" } });
-  }
-  if (opts.hasActiveGrant) {
-    rows.push({ item: { value: LOCK_ALL, label: LOCK_ALL }, action: { kind: "lockAll" } });
-  }
-  rows.push({ item: { value: DONE, label: DONE }, action: { kind: "done" } });
-  return rows;
-}
-
-/** A connection's drill-in rows: Test/Tables/Set-password, then Unlock-or-Lock
- * (prod only), Remove, and Back. */
-export function connectionBoardRows(opts: {
-  readonly isProd: boolean;
-  readonly unlocked: boolean;
-  readonly schemaLabel?: string | undefined;
-}): BoardRow<ConnAction>[] {
-  const rows: BoardRow<ConnAction>[] = [
-    { item: { value: TEST, label: TEST }, action: { kind: "test" } },
-    { item: { value: TABLES, label: TABLES }, action: { kind: "tables" } },
-    { item: { value: SET_PASSWORD, label: SET_PASSWORD }, action: { kind: "setPassword" } },
-  ];
-  // Never offered on prod: SHOW DATABASES would defeat the table allowlist.
-  if (!opts.isProd) {
-    rows.push({
-      item: { value: SET_SCHEMA, label: opts.schemaLabel ?? SET_SCHEMA },
-      action: { kind: "setSchema" },
-    });
-  }
-  if (opts.isProd) {
-    rows.push(
-      opts.unlocked
-        ? { item: { value: LOCK_ONE, label: LOCK_ONE }, action: { kind: "lock" } }
-        : { item: { value: UNLOCK, label: UNLOCK }, action: { kind: "unlock" } },
-    );
-  }
-  rows.push({ item: { value: REMOVE, label: REMOVE }, action: { kind: "remove" } });
-  rows.push({ item: { value: BACK, label: BACK }, action: { kind: "back" } });
-  return rows;
-}
-
-/** The top-level board: a `SelectList` whose Enter resolves the row's typed
- * action, Esc resolves `undefined`. `listTheme` is injected for tests. */
-export function createMysqlBoard(
-  rows: readonly BoardRow<MysqlAction>[],
-  listTheme: SelectListTheme,
-  done: (result: MysqlAction | undefined) => void,
-): SelectList {
-  const list = new SelectList(
-    rows.map((r) => r.item),
-    BOARD_MAX_VISIBLE,
-    listTheme,
-    BOARD_LAYOUT,
-  );
-  const byValue = new Map<string, MysqlAction>(rows.map((r) => [r.item.value, r.action] as const));
-  list.onSelect = (item): void => {
-    done(byValue.get(item.value) ?? { kind: "done" });
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  return list;
-}
-
-/** A connection's drill-in board. Title rides the centered frame's top rule
- * (see {@link centeredBoard}), so the list stands bare. */
-export function createConnectionBoard(
-  rows: readonly BoardRow<ConnAction>[],
-  listTheme: SelectListTheme,
-  done: (result: ConnAction | undefined) => void,
-): SelectList {
-  const list = new SelectList(
-    rows.map((r) => r.item),
-    BOARD_MAX_VISIBLE,
-    listTheme,
-    BOARD_LAYOUT,
-  );
-  const byValue = new Map<string, ConnAction>(rows.map((r) => [r.item.value, r.action] as const));
-  list.onSelect = (item): void => {
-    done(byValue.get(item.value) ?? { kind: "back" });
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  return list;
-}
-
-/** Same shape as {@link createConnectionBoard}: title rides the frame, list stands bare. */
-export function createSchemaBoard(
-  values: readonly string[],
-  listTheme: SelectListTheme,
-  done: (result: string | undefined) => void,
-): SelectList {
-  const list = new SelectList(
-    values.map((v) => ({ value: v, label: v })),
-    BOARD_MAX_VISIBLE,
-    listTheme,
-    BOARD_LAYOUT,
-  );
-  list.onSelect = (item): void => {
-    done(item.value);
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  return list;
 }
 
 /** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
@@ -541,6 +362,84 @@ async function keyDirFlow(c: CommandCtx, config: Config): Promise<void> {
   }
   writeConfig({ ...config, keyDir: trimmed });
   c.ui.notify(`SSH key directory set to ${trimmed}.`, "info");
+}
+
+async function cancellableFlow<T>(
+  c: CommandCtx,
+  label: string,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<{ kind: "ok"; value: T } | { kind: "cancelled" } | { kind: "error"; error: unknown }> {
+  const controller = new AbortController();
+  const flow = run(controller.signal).then(
+    (value) => ({ kind: "ok", value }) as const,
+    (error: unknown) => ({ kind: "error", error }) as const,
+  );
+  if (!c.hasUI) return flow;
+  let closeBoard: ((result: "settled" | "cancel" | undefined) => void) | undefined;
+  const board = c.ui.custom<"settled" | "cancel" | undefined>(
+    (_tui, _theme, _keybindings, done) => {
+      closeBoard = done;
+      const list = new SelectList([{ value: "cancel", label }], 1, getSelectListTheme(), {
+        minPrimaryColumnWidth: 12,
+        maxPrimaryColumnWidth: 72,
+      });
+      list.onSelect = (): void => done("cancel");
+      list.onCancel = (): void => done("cancel");
+      return boardWithSeparator(list);
+    },
+    { overlay: false },
+  );
+  const first = await Promise.race([
+    flow.then(() => "flow" as const),
+    board.then((result) => (result === "settled" ? ("flow" as const) : ("cancel" as const))),
+  ]);
+  if (first === "cancel") {
+    controller.abort();
+    await flow;
+    return { kind: "cancelled" };
+  }
+  closeBoard?.("settled");
+  await board.then(
+    () => undefined,
+    () => undefined,
+  );
+  return await flow;
+}
+
+async function prodTablesFlow(c: CommandCtx, config: Config): Promise<void> {
+  for (;;) {
+    const current = config.prod?.tables ?? [];
+    const options = [...current.map((table, index) => `${index + 1}. ${table}`), ADD_TABLE, BACK];
+    const choice = await c.ui.select(
+      current.length === 0
+        ? "Prod allowlist — EMPTY (every prod query is refused)"
+        : `Prod allowlist — ${current.length} table(s), shared by every prod-* connection`,
+      options,
+    );
+    if (choice === undefined || choice === BACK) return;
+    if (choice === ADD_TABLE) {
+      const table = await c.ui.input("Table to allow (globs like ref_* are fine)", "orders");
+      if (table === undefined || table.trim() === "") continue;
+      const next = { ...config, prod: { ...config.prod, tables: [...current, table.trim()] } };
+      writeConfig(next);
+      config = next;
+      continue;
+    }
+    const index = /^(\d+)\. /.exec(choice)?.[1];
+    if (index === undefined) continue;
+    const table = current[Number(index) - 1];
+    if (table === undefined) continue;
+    if (
+      await c.ui.confirm("Remove from allowlist?", `Block '${table}' on every prod connection?`)
+    ) {
+      const next = {
+        ...config,
+        prod: { ...config.prod, tables: current.filter((entry) => entry !== table) },
+      };
+      writeConfig(next);
+      config = next;
+    }
+  }
 }
 
 export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
@@ -1262,7 +1161,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const user = await c.ui.input(`User for ${name}`, "readonly");
     if (user === undefined || user.trim() === "") return c.ui.notify("Cancelled.", "info");
 
-    // Pi's input dialog has no masked mode, so this is typed in the clear.
+    // SyPi's input dialog has no masked mode, so this is typed in the clear.
     const password = await c.ui.input(`Password for ${name} (typed visibly)`, "");
     if (password === undefined || password === "") return c.ui.notify("Cancelled.", "info");
 
@@ -1440,52 +1339,6 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     c.ui.notify(parts.join(" "), pwFailures.length > 0 ? "warning" : "info");
   }
 
-  /** The cancel row's signal destroys the mysql2 connection (and SSH tunnel),
-   * killing the work immediately instead of waiting out a timeout. */
-  async function cancellableFlow<T>(
-    c: CommandCtx,
-    label: string,
-    run: (signal: AbortSignal) => Promise<T>,
-  ): Promise<{ kind: "ok"; value: T } | { kind: "cancelled" } | { kind: "error"; error: unknown }> {
-    const controller = new AbortController();
-    const flow = run(controller.signal).then(
-      (value) => ({ kind: "ok", value }) as const,
-      (error: unknown) => ({ kind: "error", error }) as const,
-    );
-    if (!c.hasUI) return flow;
-    let closeBoard: ((result: "settled" | "cancel" | undefined) => void) | undefined;
-    const board = c.ui.custom<"settled" | "cancel" | undefined>(
-      (_tui, _theme, _keybindings, done) => {
-        closeBoard = done;
-        const list = new SelectList(
-          [{ value: "cancel", label }],
-          1,
-          getSelectListTheme(),
-          BOARD_LAYOUT,
-        );
-        list.onSelect = (): void => done("cancel");
-        list.onCancel = (): void => done("cancel");
-        return boardWithSeparator(list);
-      },
-      { overlay: false },
-    );
-    const first = await Promise.race([
-      flow.then(() => "flow" as const),
-      board.then((b) => (b === "settled" ? ("flow" as const) : ("cancel" as const))),
-    ]);
-    if (first === "cancel") {
-      controller.abort();
-      await flow; // settles promptly: abort destroys the connection
-      return { kind: "cancelled" };
-    }
-    closeBoard?.("settled");
-    await board.then(
-      () => undefined,
-      () => undefined,
-    );
-    return await flow;
-  }
-
   /** Connect and run SELECT 1, reporting failures in the caller's own terms. */
   async function testFlow(c: CommandCtx, name: string): Promise<void> {
     const prepared = await prepare(name, c.cwd, c.isProjectTrusted());
@@ -1562,42 +1415,5 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     if (!sure) return c.ui.notify("Cancelled — prod stays locked.", "info");
     grants.grant(name);
     c.ui.notify(`'${name}' unlocked for 30 minutes.`, "warning");
-  }
-
-  /** Curate the shared prod table allowlist. Everything starts blocked. */
-  async function prodTablesFlow(c: CommandCtx, config: Config): Promise<void> {
-    for (;;) {
-      const current = config.prod?.tables ?? [];
-      const options = [...current.map((t, i) => `${i + 1}. ${t}`), ADD_TABLE, BACK];
-      const choice = await c.ui.select(
-        current.length === 0
-          ? "Prod allowlist — EMPTY (every prod query is refused)"
-          : `Prod allowlist — ${current.length} table(s), shared by every prod-* connection`,
-        options,
-      );
-      if (choice === undefined || choice === BACK) return;
-      if (choice === ADD_TABLE) {
-        const table = await c.ui.input("Table to allow (globs like ref_* are fine)", "orders");
-        if (table === undefined || table.trim() === "") continue;
-        const next = { ...config, prod: { ...config.prod, tables: [...current, table.trim()] } };
-        writeConfig(next);
-        config = next;
-        continue;
-      }
-      const index = /^(\d+)\. /.exec(choice)?.[1];
-      if (index === undefined) continue;
-      const table = current[Number(index) - 1];
-      if (table === undefined) continue;
-      if (
-        await c.ui.confirm("Remove from allowlist?", `Block '${table}' on every prod connection?`)
-      ) {
-        const next = {
-          ...config,
-          prod: { ...config.prod, tables: current.filter((t) => t !== table) },
-        };
-        writeConfig(next);
-        config = next;
-      }
-    }
   }
 }
