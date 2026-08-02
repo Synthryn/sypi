@@ -491,8 +491,9 @@ describe("core/provider-auth", () => {
 	it("installs a validated declarative catalog without partial duplicate registration", () => {
     const registered: string[] = [];
     const pi: Pick<ExtensionAPI, "registerProvider"> = {
-      registerProvider: (id, _config): void => {
-        registered.push(id);
+		registerProvider: (...args: unknown[]): void => {
+			const [id] = args;
+			if (typeof id === "string") registered.push(id);
       },
     };
     const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
@@ -514,7 +515,9 @@ describe("core/provider-auth", () => {
 	it("publishes no catalog discovery entries when host configuration fails", () => {
 		const registered: string[] = [];
 		const pi: Pick<ExtensionAPI, "registerProvider"> = {
-			registerProvider: (id): void => {
+			registerProvider: (...args: unknown[]): void => {
+				const [id] = args;
+				if (typeof id !== "string") return;
 				registered.push(id);
 				if (id === "another") throw new Error("host rejected provider");
 			},
