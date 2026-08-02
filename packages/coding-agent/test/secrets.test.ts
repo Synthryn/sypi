@@ -6,7 +6,7 @@ import {
   maskContent,
   maskValue,
   parseDotenv,
-} from "../../../core/secrets.ts";
+} from "../src/core/secrets.ts";
 
 describe("core/secrets", () => {
   it("detects secret files by name and path", () => {
