@@ -546,6 +546,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/sqlite.ts"))).toBe(true);
   });
 
+  it("keeps OS credential storage only in package core", () => {
+    expect(existsSync(join(ROOT, "core/credentials.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/credentials.ts"))).toBe(true);
+  });
+
   it("keeps profile config coercion only in package core", () => {
     expect(existsSync(join(ROOT, "core/profile-config.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-config.ts"))).toBe(true);

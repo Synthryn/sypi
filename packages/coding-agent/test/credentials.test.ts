@@ -3,7 +3,7 @@ import {
   type CredentialStore,
   CredentialStoreUnavailableError,
   keyringStore,
-} from "../../../core/credentials.ts";
+} from "../src/core/credentials.ts";
 
 /**
  * The real keyring backend needs native `@napi-rs/keyring` and a GUI login

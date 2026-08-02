@@ -14,9 +14,9 @@ import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
-import type { CredentialStore } from "../../core/credentials.ts";
+import type { CredentialStore } from "#sypi/credential-store";
 import { toolCardRenderers } from "../../core/toolcard.ts";
-import { CredentialStoreUnavailableError, keyringStore } from "../../core/credentials.ts";
+import { CredentialStoreUnavailableError, keyringStore } from "#sypi/credential-store";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {

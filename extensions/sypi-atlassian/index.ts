@@ -25,7 +25,7 @@ import { mountBoard } from "../../core/tui/board.ts";
 import { toolCardRenderers } from "../../core/toolcard.ts";
 import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
 import type { OAuthTokens } from "../../core/oauth-device.ts";
-import { keyringStore, type CredentialStore } from "../../core/credentials.ts";
+import { keyringStore, type CredentialStore } from "#sypi/credential-store";
 import {
   AtlassianError,
   boundResult,

@@ -9,7 +9,7 @@ import { renderCallLine, renderToolCard, type CardInput } from "../../core/toolc
 import { writeProfile, writeState, type Profile } from "../../core/profile.ts";
 import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
 import type { Fg } from "../../core/card.ts";
-import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
+import { CredentialStoreUnavailableError, type CredentialStore } from "#sypi/credential-store";
 import extension, {
   READ_OPS,
   resolveAtlassianMode,

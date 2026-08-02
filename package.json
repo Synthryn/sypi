@@ -17,6 +17,9 @@
     "THIRD-PARTY-NOTICES"
   ],
   "type": "module",
+  "imports": {
+    "#sypi/credential-store": "./packages/coding-agent/dist/core/credentials.js"
+  },
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
     "typecheck": "tsc --noEmit",

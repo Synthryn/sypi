@@ -15,7 +15,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { platform } from "node:os";
 import { setNativeSelectionStatusProvider } from "@synthryn/sypi-coding-agent";
 import * as sqliteRuntime from "../packages/coding-agent/src/core/sqlite.ts";
-import { keyringStore, CredentialStoreUnavailableError } from "./credentials.ts";
+import { CredentialStoreUnavailableError, keyringStore } from "#sypi/credential-store";
 
 export const { openSqlite, sqliteVecLibrary } = sqliteRuntime;
 /** How a dependency reaches the machine. */
