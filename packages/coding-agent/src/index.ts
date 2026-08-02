@@ -778,6 +778,13 @@ export {
 	type ToolResultSessionLedger,
 } from "./core/tool-results.ts";
 export {
+	FRAME_GLYPHS,
+	plainFrame,
+	type FrameGlyphSet,
+	type FrameVariant,
+	type PlainFrameSpec,
+} from "./core/tui/frame.ts";
+export {
 	activityMessage,
 	type ActivityDeclaration,
 	type ActivityListener,

@@ -7,7 +7,6 @@ export * from "./activity.ts";
 export * from "./board.ts";
 export * from "./card.ts";
 export * from "./component.ts";
-export * from "./frame.ts";
 export * from "./layout.ts";
 export * from "./mouse.ts";
 export * from "./shell/index.ts";

@@ -1,6 +1,7 @@
 /** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
 import {
   createAskUserToolDefinition,
+  FRAME_GLYPHS,
   genericToolCard,
   createInteractiveToolRegistration,
   mountFramedOverlay,
@@ -12,12 +13,12 @@ import {
   validateAsk as validateCoreAsk,
   type AskOutcome as CoreAskOutcome,
   type AskQuestion as CoreAskQuestion,
+  rule,
 } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
 import { sliceByColumn } from "@synthryn/sypi-tui";
 import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
-import { FRAME_GLYPHS, rule } from "../../core/tui/frame.ts";
 import { frameCard } from "../../core/tui/card.ts";
 import { padTo } from "../../core/tui/layout.ts";
 

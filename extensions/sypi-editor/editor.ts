@@ -5,10 +5,14 @@
  * never a top-level `extends`, so a Pi build lacking the class can no-op
  * instead of throwing at module load.
  */
-import type { CustomEditor, KeybindingsManager, Theme } from "@synthryn/sypi-coding-agent";
+import {
+  FRAME_GLYPHS,
+  type CustomEditor,
+  type KeybindingsManager,
+  type Theme,
+} from "@synthryn/sypi-coding-agent";
 import type { EditorTheme, TUI } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
-import { FRAME_GLYPHS } from "../../core/tui/frame.ts";
 import { padTo } from "../../core/tui/layout.ts";
 
 /** SGR reset — the base editor emits it, so the interior bg must be re-armed after each one. */

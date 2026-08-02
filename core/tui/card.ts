@@ -5,7 +5,7 @@
  */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
-import { FRAME_GLYPHS } from "./frame.ts";
+import { FRAME_GLYPHS } from "../../packages/coding-agent/src/core/tui/frame.ts";
 import type { LineBuilder } from "./layout.ts";
 import { renderSpans, span, type StyledText, styledWidth } from "./span.ts";
 

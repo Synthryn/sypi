@@ -31,7 +31,7 @@ import {
 import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
 import { diffBody } from "../../../../core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
-import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";
+import { FRAME_GLYPHS, plainFrame, rule } from "../../../coding-agent/src/core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../coding-agent/src/core/tui/key-value.ts";
 import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
