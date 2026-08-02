@@ -23,7 +23,7 @@ import {
   resetStateCache,
   updateJsonState,
   writeJsonState,
-} from "../../../core/state.ts";
+} from "../src/core/state.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -273,7 +273,7 @@ describe("core/state writeJsonState / updateJsonState", () => {
 describe("core/state concurrent writers (cross-process lock)", () => {
   it("does not clobber under real concurrent updateJsonState writers", async () => {
     const path = join(home, "concurrent.json");
-    const modUrl = new URL("../../../core/state.ts", import.meta.url).href;
+    const modUrl = new URL("../src/core/state.ts", import.meta.url).href;
     const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
     const keys = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
     const script = [

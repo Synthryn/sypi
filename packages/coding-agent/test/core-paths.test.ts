@@ -20,7 +20,7 @@ import {
   projectSlug,
   sessionSummaryCachePath,
   stateDir,
-} from "../../../core/paths.ts";
+} from "../src/core/paths.ts";
 import { ENV_AGENT_DIR, getAgentDir } from "../src/config.ts";
 
 const temporaryDirectories: string[] = [];
