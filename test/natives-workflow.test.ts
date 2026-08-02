@@ -47,4 +47,14 @@ describe("native hosted evidence workflow", () => {
     expect(workflow).toContain("runs-on: ${{ matrix.os }}");
     expect(workflow).toContain('BUN_VERSION: "1.3.14"');
   });
+
+  it("keeps the private-phase matrix manual, bounded, and fail-closed", () => {
+    expect(workflow).toContain("default: false");
+    expect(workflow).toContain("fail-fast: false");
+    expect(workflow).toContain("timeout-minutes: 25");
+    expect(workflow).toContain("- run: npm run acceptance:natives");
+    expect(workflow).not.toContain(
+      "continue-on-error: true\n        run: npm run acceptance:natives",
+    );
+  });
 });
