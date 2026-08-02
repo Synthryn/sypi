@@ -4,8 +4,8 @@
   "entries": [
     {
       "formerRoot": "sypi-anthropic-billing",
-      "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-anthropic-billing"]
+      "outcome": "deletion",
+      "survivors": []
     },
     {
       "formerRoot": "sypi-applypatch",

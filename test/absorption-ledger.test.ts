@@ -92,14 +92,19 @@ describe("root runtime absorption ledger", () => {
     for (const entry of entries) counts[entry.outcome] += 1;
     expect(counts).toEqual({
       "target-core-seam": 24,
-      "optional-package": 37,
+      "optional-package": 36,
       "merge-survivor": 11,
-      deletion: 1,
+      deletion: 2,
     });
   });
 
   it("routes every survivor out of the workspace runtime roots", () => {
     expect(entries.filter((entry) => entry.outcome === "deletion")).toEqual([
+      {
+        formerRoot: "sypi-anthropic-billing",
+        outcome: "deletion",
+        survivors: [],
+      },
       {
         formerRoot: "sypi-diagnostics",
         outcome: "deletion",
