@@ -50,9 +50,11 @@ describe("review workspace component", () => {
 		component.handleInput("\r");
 		component.handleInput("\r");
 		expect(result).toEqual({ destination: "main", source: "feature/review", ticket: "PROJ-12" });
-		const compact = component.render(40).join("\n");
+		const compact = component.render(20).join("\n");
 		expect(compact).toContain("tab switches to source");
 		expect(compact).toContain("diff preview is capped");
+		expect(component.render(80).join("\n")).toContain(" │ ");
+		expect(component.render(160).join("\n")).toContain("diff overview");
 	});
 
 	it("cancels on escape without a review request", () => {

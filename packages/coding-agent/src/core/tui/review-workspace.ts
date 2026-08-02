@@ -72,6 +72,7 @@ export class ReviewWorkspaceComponent implements Component {
 	private state: ReviewWorkspaceState;
 	private destinationCursor = 0;
 	private sourceCursor = 0;
+	private showHelp = false;
 
 	constructor(options: ReviewWorkspaceOptions) {
 		this.options = options;
@@ -104,9 +105,18 @@ export class ReviewWorkspaceComponent implements Component {
 			query: this.state.source.query,
 			rows: projection.source,
 		};
+		if (this.showHelp) {
+			return [
+				heading,
+				this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
+				this.options.theme.muted("arrows, j, k, wheel move · enter or click selects"),
+				this.options.theme.muted("esc cancels · ? returns to workspace"),
+			];
+		}
+		const bodyContext = context?.offset(0, 3);
 		const body = available < NARROW_COLUMNS
-			? this.renderNarrow(available, context, destination, source)
-			: this.renderColumns(available, context, destination, source);
+			? this.renderNarrow(available, bodyContext, destination, source)
+			: this.renderColumns(available, bodyContext, destination, source);
 		const overview = this.overviewLines(available, projection.ticket.available, projection.ticket.message);
 		const layout = available >= WIDE_COLUMNS ? "wide" : "compact";
 		const footer = this.options.theme.muted(
@@ -118,7 +128,11 @@ export class ReviewWorkspaceComponent implements Component {
 	}
 
 	handleInput(data: string): void {
-		if (data === "\u001b" || data === "q") {
+		if (data === "?") {
+			this.showHelp = !this.showHelp;
+			return;
+		}
+		if (data === "\u001b") {
 			this.options.onDone(undefined);
 			return;
 		}
