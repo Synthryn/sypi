@@ -52,6 +52,7 @@ function nextAction(probe: ProbeResult): string | undefined {
 }
 
 function row(probe: ProbeResult): DiagnosticRow {
+  const action = nextAction(probe);
   return {
     id: probe.id,
     title: probe.title,
@@ -60,7 +61,7 @@ function row(probe: ProbeResult): DiagnosticRow {
     label: label(probe.health),
     summary: probe.summary,
     detail: probe.detail,
-    ...(nextAction(probe) === undefined ? {} : { nextAction: nextAction(probe) }),
+    ...(action === undefined ? {} : { nextAction: action }),
   };
 }
 

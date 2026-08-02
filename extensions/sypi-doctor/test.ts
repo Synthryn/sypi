@@ -17,7 +17,7 @@ import {
   readStateHealth,
   realSeams,
 } from "./collect.ts";
-import { registerDoctor } from "./index.ts";
+import { diagnosticsItems } from "./settings-board.ts";
 import { diagnosticsWorkspace, recheckDiagnostics } from "./settings.ts";
 import {
   authRows,
@@ -694,43 +694,6 @@ describe("collect seams (impure, read-only)", () => {
   });
 });
 
-describe("/doctor command (harness smoke)", () => {
-  it("notifies the rendered report at the rolled-up level", async () => {
-    const h = createHarness();
-    let executable = "";
-    await h.load((pi) =>
-      registerDoctor(pi, () =>
-        makeSeams({
-          auth: {},
-          binaryExists: (b) => b === executable,
-          rtkBinary: "rtk",
-        }),
-      ),
-    );
-    executable = "never";
-    await h.runCommand("doctor");
-    expect(h.notifications).toHaveLength(1);
-    const note = h.notifications[0];
-    expect(note?.message).toContain("sypi doctor");
-    // No auth + missing rtk => warn overall => "warning" level.
-    expect(note?.level).toBe("warning");
-  });
-
-  it("passes the post-registration live tool inventory through the injected seam", async () => {
-    const h = createHarness();
-    let received: readonly string[] | undefined;
-    await h.load((pi) =>
-      registerDoctor(pi, (_cwd, toolNames) => {
-        received = toolNames;
-        return makeSeams();
-      }),
-    );
-    await h.runCommand("doctor");
-    expect(received).toBeDefined();
-    expect(received).toEqual([...(received ?? [])].toSorted());
-  });
-});
-
 describe("Settings Diagnostics facts", () => {
   it("uses text and glyph severity, collapsing only healthy groups", () => {
     const workspace = diagnosticsWorkspace({
@@ -763,5 +726,29 @@ describe("Settings Diagnostics facts", () => {
     const workspace = recheckDiagnostics(makeSeams({ auth: {} }));
     expect(workspace.generatedAt).toBe(NOW);
     expect(workspace.groups.length).toBeGreaterThan(0);
+  });
+
+  it("keeps healthy groups compact and exposes affected evidence in the Settings route", () => {
+    const items = diagnosticsItems(
+      diagnosticsWorkspace({
+        generatedAt: NOW,
+        overall: "warn",
+        probes: [
+          { id: "runtime", title: "runtime", health: "ok", summary: "ready", detail: [] },
+          {
+            id: "auth",
+            title: "provider auth",
+            health: "warn",
+            summary: "partial",
+            detail: ["next: sign in to one provider"],
+          },
+        ],
+      }),
+    );
+    expect(items.map((item) => item.hint)).toEqual(["enter/click inspect", "enter/click inspect"]);
+    expect(items[0]?.summary).toEqual(expect.arrayContaining([expect.any(Object)]));
+    expect(items[1]?.detail?.(80)).toEqual(
+      expect.arrayContaining(["  next: sign in to one provider"]),
+    );
   });
 });

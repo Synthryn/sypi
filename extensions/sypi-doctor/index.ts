@@ -6,14 +6,8 @@
  */
 import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
 import { realSeams } from "./collect.ts";
-import { buildReport, type DoctorSeams, type Health } from "./probes.ts";
-import { renderReport } from "./render.ts";
-
-function notifyLevel(overall: Health): "info" | "warning" | "error" {
-  if (overall === "fail") return "error";
-  if (overall === "warn") return "warning";
-  return "info";
-}
+import type { DoctorSeams } from "./probes.ts";
+import { openDiagnosticsWorkspace } from "./settings-board.ts";
 
 /** Host tool registry is read at command time, after every extension registered. */
 function liveToolNames(pi: ExtensionAPI): readonly string[] | undefined {
@@ -39,11 +33,9 @@ export function registerDoctor(
 ): void {
   pi.registerCommand("doctor", {
     description:
-      "Read-only health check: auth, background-LLM reachability, rtk, MCP, profiles, config, sandbox coverage, gate, scratch",
+      "Open Settings Diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
     handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
-      const report = buildReport(seamsFor(ctx.cwd, liveToolNames(pi)));
-      ctx.ui.notify(renderReport(report), notifyLevel(report.overall));
-      return Promise.resolve();
+      return openDiagnosticsWorkspace(ctx, seamsFor, liveToolNames(pi));
     },
   });
 }
