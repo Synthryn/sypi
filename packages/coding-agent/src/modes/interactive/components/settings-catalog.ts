@@ -130,6 +130,7 @@ export function resolveSettingsDeepLink(value: string | undefined): SettingsDeep
 	const segments = value?.trim().toLowerCase().split(/[/:]/u).filter(Boolean) ?? [];
 	if (segments.length === 0) return undefined;
 	const [first, second] = segments;
+	if (first === undefined) return undefined;
 	if (second !== undefined && CATEGORY_ALIASES[first] !== undefined) {
 		return { category: CATEGORY_ALIASES[first], settingId: second };
 	}
