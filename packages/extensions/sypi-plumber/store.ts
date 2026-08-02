@@ -9,8 +9,12 @@
  */
 import { join } from "node:path";
 import { Type } from "typebox";
-import { readJsonState, writeJsonState } from "../../core/state.ts";
-import { stateDir } from "../../core/paths.ts";
+import {
+  extensionStateDir,
+  readAtomicStateObject,
+  updateAtomicStateObject,
+} from "@synthryn/sypi-coding-agent/extension-api";
+import { Check } from "typebox/value";
 import type { Table } from "./types.ts";
 
 const CELL_SCHEMA = Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]);
@@ -39,13 +43,18 @@ const TABLE_SCHEMA = Type.Object({
 // `readJsonState` produces, is the compile-time check the two never drift.
 
 function currentPath(): string {
-  return join(stateDir("plumber"), "current.json");
+  return join(extensionStateDir("plumber"), "current.json");
 }
 
 export function writeCurrent(table: Table): void {
-  writeJsonState(currentPath(), table);
+  updateAtomicStateObject(currentPath(), () => table);
 }
 
 export function readCurrent(): Table | undefined {
-  return readJsonState(currentPath(), TABLE_SCHEMA, undefined);
+  try {
+    const value = readAtomicStateObject(currentPath());
+    return value !== undefined && Check(TABLE_SCHEMA, value) ? (value as Table) : undefined;
+  } catch {
+    return undefined;
+  }
 }

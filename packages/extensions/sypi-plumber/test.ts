@@ -8,8 +8,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createHarness } from "../../test/harness.ts";
-import type { Harness, ToolResultLike } from "../../test/harness.ts";
+import { createHarness } from "../../../test/harness.ts";
+import type { Harness, ToolResultLike } from "../../../test/harness.ts";
 import plumber from "./index.ts";
 
 it("uses package tool-card helpers instead of root toolcard", () => {
