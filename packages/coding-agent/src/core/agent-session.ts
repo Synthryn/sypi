@@ -3676,7 +3676,11 @@ export class AgentSession {
         {
           onChunk: (delta) => {
             onChunk?.(delta);
-            this._emit({ type: "bash_execution_update", id: options?.id, delta });
+			this._emit({
+				type: "bash_execution_update",
+				delta,
+				...(options?.id === undefined ? {} : { id: options.id }),
+			});
           },
           signal: abortController.signal,
           ...(minimizeOutput ? { minimizeOutput: true } : {}),
@@ -3702,14 +3706,14 @@ export class AgentSession {
   ): void {
     const bashMessage: BashExecutionMessage = {
       role: "bashExecution",
-      command,
-      output: result.output,
-      exitCode: result.exitCode,
-      cancelled: result.cancelled,
-      truncated: result.truncated,
-      fullOutputPath: result.fullOutputPath,
-      timestamp: Date.now(),
-      excludeFromContext: options?.excludeFromContext,
+		command,
+		output: result.output,
+		exitCode: result.exitCode,
+		cancelled: result.cancelled,
+		truncated: result.truncated,
+		...(result.fullOutputPath === undefined ? {} : { fullOutputPath: result.fullOutputPath }),
+		timestamp: Date.now(),
+		...(options?.excludeFromContext === undefined ? {} : { excludeFromContext: options.excludeFromContext }),
     };
 
     // If agent is streaming, defer adding to avoid breaking tool_use/tool_result ordering
