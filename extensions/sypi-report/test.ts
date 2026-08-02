@@ -29,7 +29,7 @@ import {
   reportsPath,
   readStoredReports,
 } from "./store.ts";
-import { isStructuredReportRecord } from "./model.ts";
+import { isStructuredReportRecord, type ReportDraft } from "./model.ts";
 
 interface FakeDeps {
   deps: ReportDeps;
@@ -64,15 +64,16 @@ function seed(h: Harness, text: string, extra?: Partial<ReportRecord>): ReportRe
 }
 
 function queueStructuredDraft(h: Harness): void {
-  h.queueCustom("bug");
-  h.queueCustom("editor loses focus");
-  h.queueCustom("Enter inserts a newline after a board closes.");
-  h.queueCustom("Enter sends the message after a board closes.");
-  h.queueCustom("1. Open a board\n2. Close it\n3. Press Enter");
-  h.queueCustom("degraded");
-  h.queueCustom("skip");
-  h.queueCustom("skip");
-  h.queueCustom("include");
+  const draft: ReportDraft = {
+    kind: "bug",
+    title: "editor loses focus",
+    observed: "Enter inserts a newline after a board closes.",
+    expected: "Enter sends the message after a board closes.",
+    steps: "1. Open a board\n2. Close it\n3. Press Enter",
+    impact: "degraded",
+    context: { platform: process.platform },
+  };
+  h.queueCustom(draft);
 }
 
 describe("sypi-report capture", () => {

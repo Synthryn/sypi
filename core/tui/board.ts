@@ -121,6 +121,7 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
       inner.handleInput?.(data === "q" ? "\x1b" : data);
     };
   }
+  if (inner.inputLayer !== undefined) wrapper.inputLayer = inner.inputLayer;
   const innerDispose = (inner as Board).dispose;
   wrapper.dispose = (): void => {
     markClosed(token);

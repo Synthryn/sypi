@@ -15,7 +15,6 @@ import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import { mountBoard } from "../../core/tui/board.ts";
-import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   ARCHIVED_HINT,
   buildReportBoardRows,
@@ -38,11 +37,11 @@ import {
   buildReportMarkdown,
   isStructuredReportRecord,
   screenDraftSecrets,
-  selectSafeContext,
   type ReportDraft,
   type SafeContextKey,
   type SafeContextSource,
 } from "./model.ts";
+import { ReportWorkspaceComponent, type ReportWorkspaceTheme } from "./workspace.ts";
 
 export interface GitInfo {
   repo?: string;
@@ -144,66 +143,34 @@ function safeContextSource(ctx: ExtensionContext, git: GitInfo): SafeContextSour
   return source;
 }
 
+function workspaceTheme(
+  fg: (role: "accent" | "muted" | "warning", text: string) => string,
+): ReportWorkspaceTheme {
+  return {
+    accent: (text) => fg("accent", text),
+    muted: (text) => fg("muted", text),
+    selected: (text) => fg("accent", text),
+    warning: (text) => fg("warning", text),
+  };
+}
+
 async function captureStructured(ctx: ExtensionContext, deps: ReportDeps): Promise<void> {
-  const basics: readonly FormStep[] = [
-    {
-      kind: "pick",
-      key: "kind",
-      title: "Report kind",
-      items: [
-        { value: "bug", label: "Bug" },
-        { value: "behavior", label: "Behavior" },
-        { value: "idea", label: "Idea" },
-      ],
-    },
-    { kind: "input", key: "title", title: "Title", placeholder: "what happened?" },
-    { kind: "input", key: "observed", title: "Observed result", placeholder: "what did it do?" },
-    { kind: "input", key: "expected", title: "Expected result", placeholder: "what should it do?" },
-    {
-      kind: "input",
-      key: "steps",
-      title: "Steps to reproduce",
-      placeholder: "how can we reproduce it?",
-    },
-    {
-      kind: "pick",
-      key: "impact",
-      title: "Impact",
-      items: [
-        { value: "blocked", label: "Blocked" },
-        { value: "degraded", label: "Degraded" },
-        { value: "cosmetic", label: "Cosmetic" },
-      ],
-    },
-  ];
-  const entered = await runForm(ctx, basics, getSelectListTheme(), "centered");
-  if (entered.aborted) return;
   const git = await deps.git(ctx.cwd);
   const source = safeContextSource(ctx, git);
-  const contextSteps: FormStep[] = Object.keys(source)
-    .toSorted()
-    .map((key) => ({
-      kind: "confirm",
-      key: `context:${key}`,
-      title: `Include safe ${key} context?`,
-      yes: "include",
-      no: "skip",
-    }));
-  const contextResult = await runForm(ctx, contextSteps, getSelectListTheme(), "centered");
-  if (contextResult.aborted) return;
-  const selected = Object.entries(contextResult.values)
-    .filter(([, value]) => value === "include")
-    .map(([key]) => key.slice("context:".length) as SafeContextKey);
-  const draftBase: Omit<ReportDraft, "context"> = {
-    kind: entered.values["kind"] as ReportDraft["kind"],
-    title: entered.values["title"] ?? "",
-    observed: entered.values["observed"] ?? "",
-    expected: entered.values["expected"] ?? "",
-    steps: entered.values["steps"] ?? "",
-    impact: entered.values["impact"] as ReportDraft["impact"],
-  };
-  const context = selectSafeContext(selected, source);
-  const draft: ReportDraft = context === undefined ? draftBase : { ...draftBase, context };
+  const draft = await mountBoard<ReportDraft | undefined>(
+    ctx,
+    (done, host) =>
+      new ReportWorkspaceComponent({
+        context: source,
+        theme: workspaceTheme(host.fg),
+        onDone: done,
+      }),
+    {
+      height: "full",
+      legend: () => ["tab fields  arrows choose  enter save  esc cancel"],
+    },
+  );
+  if (draft === undefined) return;
   const secrets = screenDraftSecrets(draft);
   if (secrets.length > 0) {
     ctx.ui.notify(`report contains likely credential in ${secrets[0]?.field ?? "draft"}`, "error");
