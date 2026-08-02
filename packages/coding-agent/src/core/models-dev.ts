@@ -1,5 +1,5 @@
 /**
- * sypi-core/models-dev — the models.dev public model index as a catalog
+ * sypi-coding-agent/core/models-dev — the models.dev public model index as a catalog
  * source. Resolution reads only what {@link refreshModelsDevIndex} last wrote
  * to disk; that refresh is this module's one network-bearing export, taken
  * explicitly at a call site, never in the background. The index is public, so
@@ -9,8 +9,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import type { CatalogEntry } from "./catalog.ts";
-import { sypiHome } from "./paths.ts";
+import { getAgentDir } from "../config.ts";
+
+export interface ModelsDevCatalogEntry {
+  readonly provider: string;
+  readonly id: string;
+}
 
 /** How this source is named in a resolution report. */
 export const MODELS_DEV_LABEL = "the models.dev index";
@@ -20,7 +24,7 @@ export const MODELS_DEV_ENDPOINT = "https://models.dev/api.json";
 
 /** The refreshed index on disk. */
 export function modelsDevIndexPath(): string {
-  return join(sypiHome(), "catalog", "models-dev.json");
+  return join(getAgentDir(), "catalog", "models-dev.json");
 }
 
 export class ModelsDevIndexError extends Error {
@@ -43,11 +47,11 @@ const fetchOverHttp: IndexFetch = async (endpoint) => {
  * record — into the entry shape every other catalog source produces. A
  * provider without a readable `models` record is skipped rather than fatal.
  */
-export function mapModelsDevIndex(payload: unknown): readonly CatalogEntry[] {
+export function mapModelsDevIndex(payload: unknown): readonly ModelsDevCatalogEntry[] {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
     throw new ModelsDevIndexError("index payload is not an object of providers");
   }
-  const entries: CatalogEntry[] = [];
+  const entries: ModelsDevCatalogEntry[] = [];
   for (const [provider, held] of Object.entries(payload)) {
     if (held === null || typeof held !== "object" || Array.isArray(held)) continue;
     const models = (held as Record<string, unknown>)["models"];
@@ -81,7 +85,7 @@ export async function refreshModelsDevIndex(
 const STORED_SCHEMA = Type.Array(Type.Object({ provider: Type.String(), id: Type.String() }));
 
 /** The refreshed index as last written; an unavailable snapshot must be named to callers. */
-export function readModelsDevIndex(): readonly CatalogEntry[] {
+export function readModelsDevIndex(): readonly ModelsDevCatalogEntry[] {
   const path = modelsDevIndexPath();
   let parsed: unknown;
   try {

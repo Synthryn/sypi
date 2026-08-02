@@ -50,6 +50,18 @@ export type { CompactionResult } from "./compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./event-bus.ts";
 export { areExperimentalFeaturesEnabled } from "./experimental.ts";
 export {
+	mapModelsDevIndex,
+	MODELS_DEV_ENDPOINT,
+	MODELS_DEV_LABEL,
+	ModelsDevIndexError,
+	modelsDevIndexPath,
+	readModelsDevIndex,
+	refreshModelsDevIndex,
+	type IndexFetch,
+	type ModelsDevCatalogEntry,
+	type RefreshModelsDevOptions,
+} from "./models-dev.ts";
+export {
 	ACTIVITY_MOTION,
 	DEFAULT_DENSITY,
 	DEFAULT_MOTION_LEVEL,

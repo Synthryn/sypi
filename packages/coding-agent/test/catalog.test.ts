@@ -22,7 +22,7 @@ import {
   modelsDevIndexPath,
   readModelsDevIndex,
   refreshModelsDevIndex,
-} from "../../../core/models-dev.ts";
+} from "../src/core/models-dev.ts";
 import { agentDir } from "../../../core/paths.ts";
 import { profilePath } from "../../../core/profile.ts";
 import { resetExtConfigWarnings } from "../../../core/profile.ts";

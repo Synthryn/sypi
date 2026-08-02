@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
-import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
+import { MODELS_DEV_LABEL, readModelsDevIndex } from "@synthryn/sypi-coding-agent";
 import { discoverProviderModels, type ProviderDiscoveryOptions } from "./provider-discovery.ts";
 import { agentDir } from "./paths.ts";
 import {

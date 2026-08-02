@@ -117,6 +117,18 @@ export {
 	type NativeSelectionStatusProvider,
 } from "./core/native-selection-status.ts";
 export {
+	mapModelsDevIndex,
+	MODELS_DEV_ENDPOINT,
+	MODELS_DEV_LABEL,
+	ModelsDevIndexError,
+	modelsDevIndexPath,
+	readModelsDevIndex,
+	refreshModelsDevIndex,
+	type IndexFetch,
+	type ModelsDevCatalogEntry,
+	type RefreshModelsDevOptions,
+} from "./core/models-dev.ts";
+export {
 	AgentSession,
 	type AgentSessionConfig,
 	type AgentSessionEvent,
