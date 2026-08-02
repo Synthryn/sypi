@@ -81,6 +81,12 @@ import extension, {
   retrieve,
 } from "./index.ts";
 
+it("uses the public package tool-card helpers", () => {
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
+  expect(source).not.toContain("core/toolcard.ts");
+});
+
 const FACTS = [
   "Deploy to production with the command make ship",
   "The database backup runs nightly via a cron job",

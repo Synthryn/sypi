@@ -141,7 +141,7 @@
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "boxDrawing": {},
   "widthMath": {},
-  "extensionCoreImportCeiling": 93,
+  "extensionCoreImportCeiling": 92,
   "extensionCoreImports": {
     "extensions/sypi-ask/index.ts::../../core/tui/span.ts": 1,
     "extensions/sypi-ask/index.ts::../../core/width.ts": 1,
@@ -181,7 +181,6 @@
     "extensions/sypi-memory/capture.ts::../../core/paths.ts": 1,
     "extensions/sypi-memory/embed.ts::../../core/natives.ts": 1,
     "extensions/sypi-memory/index.ts::../../core/profile.ts": 1,
-    "extensions/sypi-memory/index.ts::../../core/toolcard.ts": 1,
     "extensions/sypi-memory/index.ts::../../core/tui/board.ts": 1,
     "extensions/sypi-memory/index.ts::../../core/paths.ts": 1,
     "extensions/sypi-memory/index.ts::../../core/llm-child.ts": 1,

@@ -16,7 +16,11 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import {
+  genericToolCard,
+  strArg,
+  toolCardRenderers,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { mountBoard } from "../../core/tui/board.ts";
 import { projectSlug, stateDir } from "../../core/paths.ts";
 import { cheapQuery } from "../../core/llm-child.ts";
