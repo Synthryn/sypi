@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname, machine, release } from "node:os";
 import { join } from "node:path";
-import { activeProfile, readExtConfig, readProfile } from "../../core/profile.ts";
+import { readExtConfig, resolveProfile } from "../../core/profile.ts";
 import { stateDir } from "../../core/paths.ts";
 import {
   buildProviderOAuth,
@@ -137,8 +137,9 @@ function defaultKimiCodeHome(): string {
 export function resolveKimiHome(
   cwd?: string,
   onBadKey?: (message: string, key: string) => void,
+  projectTrusted = false,
 ): string {
-  const profile = readProfile(activeProfile(cwd)) as unknown as
+  const profile = resolveProfile(cwd, projectTrusted) as unknown as
     | { providers?: Record<string, unknown> }
     | undefined;
   const block = profile?.providers?.["kimi"];

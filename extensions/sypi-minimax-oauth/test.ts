@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { profilePath, resetExtConfigWarnings } from "../../core/profile.ts";
 import { providerAuthSpec } from "../../core/provider-auth.ts";
@@ -115,6 +116,18 @@ describe("sypi-minimax-oauth", () => {
     // The env var overrides the profile base when set.
     process.env["MINIMAX_API_HOST"] = "https://api.minimax.io";
     expect(resolveMinimaxHost()).toBe("https://api.minimax.io");
+  });
+
+  it("uses a project host only after project trust", () => {
+    const h = createHarness();
+    writeProvidersProfile({ minimax: { host: "https://api.minimax.io" } });
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(
+      join(h.cwd, ".sypi", "profile.json"),
+      JSON.stringify({ providers: { minimax: { host: "https://api.minimaxi.com" } } }),
+    );
+    expect(resolveMinimaxHost(h.cwd)).toBe("https://api.minimax.io");
+    expect(resolveMinimaxHost(h.cwd, undefined, true)).toBe("https://api.minimaxi.com");
   });
 
   it("warns and falls back to the region default on a mistyped host", () => {

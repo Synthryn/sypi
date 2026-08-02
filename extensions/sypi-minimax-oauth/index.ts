@@ -17,7 +17,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readExtConfig, readProfile } from "../../core/profile.ts";
+import { readExtConfig, resolveProfile } from "../../core/profile.ts";
 import type { OAuthTokens } from "../../core/oauth-device.ts";
 import { OAuthError } from "../../core/oauth-device.ts";
 import {
@@ -87,8 +87,9 @@ export interface MinimaxProviderConfig {
 export function resolveMinimaxHost(
   cwd?: string,
   onBadKey?: (message: string, key: string) => void,
+  projectTrusted = false,
 ): string {
-  const profile = readProfile(activeProfile(cwd)) as unknown as
+  const profile = resolveProfile(cwd, projectTrusted) as unknown as
     | { providers?: Record<string, unknown> }
     | undefined;
   const block = profile?.providers?.["minimax"];

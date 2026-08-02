@@ -363,6 +363,18 @@ describe("sypi-kimi-oauth", () => {
     expect(resolveKimiHome()).toBe("/tmp/env-kimi");
   });
 
+  it("uses a project home only after project trust", () => {
+    const h = createHarness();
+    writeProvidersProfile({ kimi: { home: "/tmp/global-kimi" } });
+    mkdirSync(join(h.cwd, ".sypi"));
+    writeFileSync(
+      join(h.cwd, ".sypi", "profile.json"),
+      JSON.stringify({ providers: { kimi: { home: "/tmp/project-kimi" } } }),
+    );
+    expect(resolveKimiHome(h.cwd)).toBe("/tmp/global-kimi");
+    expect(resolveKimiHome(h.cwd, undefined, true)).toBe("/tmp/project-kimi");
+  });
+
   it("warns and falls back to the default home on a mistyped home", () => {
     createHarness();
     resetExtConfigWarnings();
