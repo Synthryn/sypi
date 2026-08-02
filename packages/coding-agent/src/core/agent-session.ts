@@ -2757,11 +2757,10 @@ export class AgentSession {
 
       if (this._extensionRunner.hasHandlers("session_before_compact")) {
         const extensionResult = (await this._extensionRunner.emit({
-          type: "session_before_compact",
-          preparation,
-          branchEntries: pathEntries,
-          customInstructions: undefined,
-          reason,
+			type: "session_before_compact",
+			preparation,
+			branchEntries: pathEntries,
+			reason,
           willRetry,
           signal: this._autoCompactionAbortController.signal,
         })) as SessionBeforeCompactResult | undefined;
@@ -2861,10 +2860,10 @@ export class AgentSession {
       const result: CompactionResult = {
         summary,
         firstKeptEntryId,
-        tokensBefore,
-        estimatedTokensAfter,
-        usage,
-        details,
+		tokensBefore,
+		estimatedTokensAfter,
+		...(usage === undefined ? {} : { usage }),
+		details,
       };
       this._emit({ type: "compaction_end", reason, result, aborted: false, willRetry });
 
