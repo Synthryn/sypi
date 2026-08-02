@@ -179,4 +179,11 @@ describe("green gate", () => {
     expect(workflow).toContain("|| '[\"ubuntu-latest\"]'");
     expect(workflow).toContain("fail-fast: false");
   });
+
+  it("reserves the expensive matrix for master and explicit dispatch", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(workflow).toContain("github.event_name == 'push' && github.ref == 'refs/heads/master'");
+    expect(workflow).toContain("github.event_name == 'workflow_dispatch' && inputs.full_matrix");
+    expect(workflow).toContain("|| '[\"ubuntu-latest\"]'");
+  });
 });
