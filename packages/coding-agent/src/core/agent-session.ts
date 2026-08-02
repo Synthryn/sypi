@@ -2553,6 +2553,7 @@ export class AgentSession {
 		this._emit({
 			type: "compaction_end",
 			reason: "manual",
+			result: undefined,
 			aborted,
 			willRetry: false,
 			...(aborted ? {} : { errorMessage: `Compaction failed: ${message}` }),
@@ -2650,7 +2651,8 @@ export class AgentSession {
       // Remove the error message from agent state (it IS saved to session for history,
       // but we don't want it in context for the retry)
       const messages = this.agent.state.messages;
-      if (messages.length > 0 && messages[messages.length - 1].role === "assistant") {
+		const lastMessage = messages[messages.length - 1];
+		if (lastMessage?.role === "assistant") {
         this.agent.state.messages = messages.slice(0, -1);
       }
       return await this._runAutoCompaction("overflow", willRetry);
@@ -2671,10 +2673,10 @@ export class AgentSession {
       // Verify the usage source is post-compaction. Kept pre-compaction messages
       // have stale usage reflecting the old (larger) context and would falsely
       // trigger compaction right after one just finished.
-      const usageMsg = messages[estimate.lastUsageIndex];
-      if (
-        compactionEntry &&
-        usageMsg.role === "assistant" &&
+		const usageMsg = messages[estimate.lastUsageIndex];
+		if (
+			compactionEntry &&
+			usageMsg?.role === "assistant" &&
         (usageMsg as AssistantMessage).timestamp <= new Date(compactionEntry.timestamp).getTime()
       ) {
         return false;
