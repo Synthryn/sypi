@@ -33,7 +33,7 @@ import {
 	type SessionSummary,
 } from "./session-summary-cache.ts";
 
-export const CURRENT_SESSION_VERSION = 3;
+export const CURRENT_SESSION_VERSION = 4;
 
 export interface SessionHeader {
 	type: "session";
@@ -126,6 +126,26 @@ export interface SessionInfoEntry extends SessionEntryBase {
 	name?: string;
 }
 
+/** Content-free provider usage retained with the session that produced it. */
+export interface TokenUsageEntry extends SessionEntryBase {
+	type: "token_usage";
+	provider: string;
+	modelId: string;
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+}
+
+/** Outcome of an automatic provider retry. The associated response remains a message entry. */
+export interface RetryEntry extends SessionEntryBase {
+	type: "retry";
+	provider: string;
+	modelId: string;
+	attempt: number;
+	outcome: "scheduled" | "succeeded" | "failed" | "cancelled";
+}
+
 /**
  * Custom message entry for extensions to inject messages into LLM context.
  * Use customType to identify your extension's entries.
@@ -156,7 +176,9 @@ export type SessionEntry =
 	| CustomEntry
 	| CustomMessageEntry
 	| LabelEntry
-	| SessionInfoEntry;
+	| SessionInfoEntry
+	| TokenUsageEntry
+	| RetryEntry;
 
 /** Raw file entry (includes header) */
 export type FileEntry = SessionHeader | SessionEntry;
@@ -285,6 +307,13 @@ function migrateV2ToV3(entries: FileEntry[]): void {
 	}
 }
 
+/** Migrate v3 → v4: session token and retry entries are additive. */
+function migrateV3ToV4(entries: FileEntry[]): void {
+	for (const entry of entries) {
+		if (entry.type === "session") entry.version = 4;
+	}
+}
+
 /**
  * Run all necessary migrations to bring entries to current version.
  * Mutates entries in place. Returns true if any migration was applied.
@@ -297,6 +326,7 @@ function migrateToCurrentVersion(entries: FileEntry[]): boolean {
 
 	if (version < 2) migrateV1ToV2(entries);
 	if (version < 3) migrateV2ToV3(entries);
+	if (version < 4) migrateV3ToV4(entries);
 
 	return true;
 }
@@ -1223,6 +1253,45 @@ export class SessionManager {
 			parentId: this.leafId,
 			timestamp: new Date().toISOString(),
 			name: sanitizedName,
+		};
+		this._appendEntry(entry);
+		return entry.id;
+	}
+
+	/** Append content-free usage for one provider response. */
+	appendTokenUsage(provider: string, modelId: string, usage: Usage): string {
+		const entry: TokenUsageEntry = {
+			type: "token_usage",
+			id: generateId(this.byId),
+			parentId: this.leafId,
+			timestamp: new Date().toISOString(),
+			provider,
+			modelId,
+			input: usage.input,
+			output: usage.output,
+			cacheRead: usage.cacheRead,
+			cacheWrite: usage.cacheWrite,
+		};
+		this._appendEntry(entry);
+		return entry.id;
+	}
+
+	/** Append one automatic retry lifecycle outcome. */
+	appendRetry(
+		provider: string,
+		modelId: string,
+		attempt: number,
+		outcome: RetryEntry["outcome"],
+	): string {
+		const entry: RetryEntry = {
+			type: "retry",
+			id: generateId(this.byId),
+			parentId: this.leafId,
+			timestamp: new Date().toISOString(),
+			provider,
+			modelId,
+			attempt,
+			outcome,
 		};
 		this._appendEntry(entry);
 		return entry.id;

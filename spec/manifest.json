@@ -50,9 +50,9 @@
       "editorial": []
     },
     "state-layout.md": {
-      "revision": 7,
-      "hash": "sha256:0eefc0ec351a17ac85109baf7c3016ca19b8bf6fc80ae1d27531550e87a8b1bc",
-      "compat": "breaking",
+      "revision": 8,
+      "hash": "sha256:37e56479d400d284faa83aba01cde186a67cff97441a53a908d56fa9cbf58dfd",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": []
     }

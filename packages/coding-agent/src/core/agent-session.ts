@@ -1160,6 +1160,9 @@ export class AgentSession {
         this._lastAssistantMessage = event.message;
 
         const assistantMsg = event.message as AssistantMessage;
+		if (assistantMsg.usage !== undefined) {
+			this.sessionManager.appendTokenUsage(assistantMsg.provider, assistantMsg.model, assistantMsg.usage);
+		}
         if (assistantMsg.stopReason !== "error") {
           this._overflowRecoveryAttempted = false;
         }
@@ -1167,6 +1170,7 @@ export class AgentSession {
         // Reset retry counter immediately on successful assistant response
         // This prevents accumulation across multiple LLM calls within a turn
         if (assistantMsg.stopReason !== "error" && this._retryAttempt > 0) {
+			this.sessionManager.appendRetry(assistantMsg.provider, assistantMsg.model, this._retryAttempt, "succeeded");
           this._emit({
             type: "auto_retry_end",
             success: true,
@@ -1631,6 +1635,7 @@ export class AgentSession {
     }
 
     if (msg.stopReason === "error" && this._retryAttempt > 0) {
+		this.sessionManager.appendRetry(msg.provider, msg.model, this._retryAttempt, "failed");
       this._emit({
         type: "auto_retry_end",
         success: false,
@@ -3557,6 +3562,7 @@ export class AgentSession {
       delayMs,
       errorMessage: message.errorMessage || "Unknown error",
     });
+	this.sessionManager.appendRetry(message.provider, message.model, this._retryAttempt, "scheduled");
 
     // Remove error message from agent state (keep in session for history)
     const messages = this.agent.state.messages;
@@ -3572,6 +3578,7 @@ export class AgentSession {
       // Aborted during sleep - emit end event so UI can clean up
       const attempt = this._retryAttempt;
       this._retryAttempt = 0;
+		this.sessionManager.appendRetry(message.provider, message.model, attempt, "cancelled");
       this._emit({
         type: "auto_retry_end",
         success: false,

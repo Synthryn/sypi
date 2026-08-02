@@ -128,6 +128,22 @@ session files the lister can read again, so deleting it costs one slow listing
 and never any state. A key that does not match is a full re-read, which is what
 makes a rewritten or truncated session file correct rather than stale.
 
+### Sessions
+
+`<root>/sessions/<project-slug>/` holds append-only session JSONL files. The
+header's session-format integer is currently `4`. Version 4 adds content-free
+`token_usage` entries (provider, model, input, output, cache-read, and
+cache-write counts) and `retry` entries (provider, model, attempt, and
+scheduled/succeeded/failed/cancelled outcome). They contain no prompt,
+response, credential, or repository content.
+
+Usage and retry records have exactly the same retention as their session. The
+existing explicit `session delete` command removes the complete session file
+and therefore purges its ledger records; there is no silent age or count
+retention policy and no aggregate token-history file. Version 3 sessions are
+migrated by changing only their header to version 4, because the new entry
+kinds are additive and old message usage remains readable.
+
 ## 3. Project-local override
 
 Exactly one in-repository path is honored:

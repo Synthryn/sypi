@@ -24,8 +24,8 @@ describe("migrateSessionEntries", () => {
 
 		migrateSessionEntries(entries);
 
-		// Header should have version set (v3 is current after hookMessage->custom migration)
-		expect((entries[0] as any).version).toBe(3);
+		// Header should have version set after the additive token/retry ledger migration.
+		expect((entries[0] as any).version).toBe(4);
 
 		// Entries should have id/parentId
 		const msg1 = entries[1] as any;
@@ -74,5 +74,23 @@ describe("migrateSessionEntries", () => {
 		expect((entries[1] as any).id).toBe("abc12345");
 		expect((entries[2] as any).id).toBe("def67890");
 		expect((entries[2] as any).parentId).toBe("abc12345");
+	});
+
+	it("migrates a v3 session by updating only its header", () => {
+		const entries: FileEntry[] = [
+			{ type: "session", id: "sess-1", version: 3, timestamp: "2025-01-01T00:00:00Z", cwd: "/tmp" },
+			{
+				type: "message",
+				id: "abc12345",
+				parentId: null,
+				timestamp: "2025-01-01T00:00:01Z",
+				message: { role: "user", content: "hi", timestamp: 1 },
+			},
+		] as FileEntry[];
+
+		migrateSessionEntries(entries);
+
+		expect(entries[0]).toMatchObject({ type: "session", version: 4 });
+		expect(entries[1]).toMatchObject({ type: "message", id: "abc12345", parentId: null });
 	});
 });

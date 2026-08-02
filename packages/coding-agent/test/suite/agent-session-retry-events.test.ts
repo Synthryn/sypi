@@ -47,6 +47,11 @@ describe("AgentSession retry and event characterization", () => {
 		await harness.session.prompt("test");
 
 		expect(retryEvents).toEqual(["start:1", "end:true"]);
+		expect(harness.session.sessionManager.getEntries().filter((entry) => entry.type === "retry")).toMatchObject([
+			{ attempt: 1, outcome: "scheduled" },
+			{ attempt: 1, outcome: "succeeded" },
+		]);
+		expect(harness.session.sessionManager.getEntries().filter((entry) => entry.type === "token_usage")).toHaveLength(2);
 		expect(harness.eventsOfType("agent_end").map((event) => event.willRetry)).toEqual([true, false]);
 		expect(harness.faux.state.callCount).toBe(2);
 		expect(harness.session.isRetrying).toBe(false);
@@ -91,6 +96,11 @@ describe("AgentSession retry and event characterization", () => {
 		await harness.session.prompt("test");
 
 		expect(retryEvents).toEqual(["start:1", "start:2", "end:false"]);
+		expect(harness.session.sessionManager.getEntries().filter((entry) => entry.type === "retry")).toMatchObject([
+			{ attempt: 1, outcome: "scheduled" },
+			{ attempt: 2, outcome: "scheduled" },
+			{ attempt: 2, outcome: "failed" },
+		]);
 		expect(harness.eventsOfType("agent_end").map((event) => event.willRetry)).toEqual([true, true, false]);
 		expect(harness.faux.state.callCount).toBe(3);
 		expect(harness.session.isRetrying).toBe(false);
