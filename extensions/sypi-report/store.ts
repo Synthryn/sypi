@@ -85,7 +85,7 @@ export function appendStructuredReport(record: StructuredReportRecord): void {
 }
 
 /** Rewrite the whole log (archive / delete), write-then-rename atomic. */
-export function writeReports(records: readonly ReportRecord[]): void {
+export function writeReports(records: readonly StoredReportRecord[]): void {
   const path = reportsPath();
   const tmp = `${path}.tmp`;
   const body = records.map((record) => JSON.stringify(record)).join("\n");
@@ -93,10 +93,10 @@ export function writeReports(records: readonly ReportRecord[]): void {
   renameSync(tmp, path);
 }
 
-export function openReports(records: readonly ReportRecord[]): ReportRecord[] {
+export function openReports<T extends StoredReportRecord>(records: readonly T[]): T[] {
   return records.filter((record) => record.archivedAt === undefined);
 }
 
-export function archivedReports(records: readonly ReportRecord[]): ReportRecord[] {
+export function archivedReports<T extends StoredReportRecord>(records: readonly T[]): T[] {
   return records.filter((record) => record.archivedAt !== undefined);
 }

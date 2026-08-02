@@ -34,7 +34,8 @@ describe("structured report model", () => {
       platform: "ignored",
     });
     expect(context).toEqual({ app: "sypi 0.2.0", repository: "jardopi@dev" });
-    const markdown = buildReportMarkdown({ ...draft, context });
+    const withContext: ReportDraft = context === undefined ? draft : { ...draft, context };
+    const markdown = buildReportMarkdown(withContext);
     expect(markdown).toContain("- App/build: sypi 0.2.0");
     expect(markdown).toContain("- Repository/branch: jardopi@dev");
     expect(markdown).not.toContain("ignored");

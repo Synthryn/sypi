@@ -16,7 +16,8 @@ import type {
 import { SelectList } from "@synthryn/sypi-tui";
 import { basename } from "node:path";
 import { clampLines } from "../../core/width.ts";
-import type { ReportRecord } from "./store.ts";
+import { isStructuredReportRecord } from "./model.ts";
+import type { StoredReportRecord } from "./store.ts";
 
 /** One board action the board resolves to (`undefined` = esc/cancel). */
 export type ReportBoardAction =
@@ -51,16 +52,22 @@ export function age(now: number, then: number): string {
   return `${Math.floor(seconds / 86400)}d`;
 }
 
-function whereOf(record: ReportRecord): string {
+function whereOf(record: StoredReportRecord): string {
+  if (isStructuredReportRecord(record)) return "structured draft";
   if (record.repo === undefined) return basename(record.cwd);
   return record.branch === undefined ? record.repo : `${record.repo}@${record.branch}`;
 }
 
-export function buildReportBoardRows(records: readonly ReportRecord[], now: number): SelectItem[] {
+export function buildReportBoardRows(
+  records: readonly StoredReportRecord[],
+  now: number,
+): SelectItem[] {
   return records.map((record) => ({
     value: record.id,
-    label: collapse(record.text),
-    description: `${age(now, record.createdAt)} · ${whereOf(record)}`,
+    label: collapse(isStructuredReportRecord(record) ? record.title : record.text),
+    description: `${age(now, record.createdAt)} · ${whereOf(record)}${
+      isStructuredReportRecord(record) ? ` · ${record.kind}` : ""
+    }`,
   }));
 }
 

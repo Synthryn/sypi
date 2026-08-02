@@ -148,15 +148,15 @@ export function isStructuredReportRecord(value: unknown): value is StructuredRep
   if (!isStringRecord(value) || value["version"] !== 2) return false;
   const context = readSafeContext(value["context"]);
   if (value["context"] !== undefined && context === undefined) return false;
-  const draft: ReportDraft = {
+  const draftBase: Omit<ReportDraft, "context"> = {
     kind: value["kind"] as ReportKind,
     title: typeof value["title"] === "string" ? value["title"] : "",
     observed: typeof value["observed"] === "string" ? value["observed"] : "",
     expected: typeof value["expected"] === "string" ? value["expected"] : "",
     steps: typeof value["steps"] === "string" ? value["steps"] : "",
     impact: value["impact"] as ReportImpact,
-    context,
   };
+  const draft: ReportDraft = context === undefined ? draftBase : { ...draftBase, context };
   return (
     typeof value["id"] === "string" &&
     typeof value["createdAt"] === "number" &&

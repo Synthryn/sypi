@@ -21,12 +21,15 @@ import {
 import { formatReports, type GitInfo, registerReport, type ReportDeps } from "./index.ts";
 import {
   appendReport,
+  appendStructuredReport,
   archivedReports,
   openReports,
   readReports,
   type ReportRecord,
   reportsPath,
+  readStoredReports,
 } from "./store.ts";
+import { isStructuredReportRecord } from "./model.ts";
 
 interface FakeDeps {
   deps: ReportDeps;
@@ -58,6 +61,18 @@ function seed(h: Harness, text: string, extra?: Partial<ReportRecord>): ReportRe
   };
   appendReport(record);
   return record;
+}
+
+function queueStructuredDraft(h: Harness): void {
+  h.queueCustom("bug");
+  h.queueCustom("editor loses focus");
+  h.queueCustom("Enter inserts a newline after a board closes.");
+  h.queueCustom("Enter sends the message after a board closes.");
+  h.queueCustom("1. Open a board\n2. Close it\n3. Press Enter");
+  h.queueCustom("degraded");
+  h.queueCustom("skip");
+  h.queueCustom("skip");
+  h.queueCustom("include");
 }
 
 describe("sypi-report capture", () => {
@@ -100,11 +115,14 @@ describe("sypi-report bare command", () => {
     expect(message).toContain("second bug");
   });
 
-  it("TUI with no reports notifies instead of opening a board", async () => {
+  it("TUI with no reports starts the structured report workspace", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
+    queueStructuredDraft(h);
     await h.runCommand("report");
-    expect(h.notifications.at(-1)?.message).toContain("no open reports");
+    const [record] = readStoredReports();
+    expect(isStructuredReportRecord(record)).toBe(true);
+    expect(h.notifications.at(-1)?.message).toContain("report saved");
   });
 });
 
@@ -118,7 +136,7 @@ describe("sypi-report board actions", () => {
     h.queueCustom({ kind: "copy" } satisfies ReportBoardAction);
     await h.runCommand("report");
     expect(copied).toHaveLength(1);
-    expect(copied[0]).toContain("# sypi bug reports (2)");
+    expect(copied[0]).toContain("# sypi reports (2)");
     expect(copied[0]).toContain("bug one");
     expect(copied[0]).toContain("bug two");
     const records = readReports();
@@ -153,35 +171,26 @@ describe("sypi-report board actions", () => {
     expect(records[0]?.text).toBe("surviving bug");
   });
 
-  it("new files a report from the board's input prompt", async () => {
+  it("new opens the structured report workspace", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
     seed(h, "existing bug");
     h.queueCustom({ kind: "new" } satisfies ReportBoardAction);
-    h.queueCustom("board-filed bug"); // the "New report" prompt now mounts centered
+    queueStructuredDraft(h);
     h.queueCustom(undefined);
     await h.runCommand("report");
-    expect(readReports().map((r) => r.text)).toContain("board-filed bug");
+    const drafts = readStoredReports().filter(isStructuredReportRecord);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.title).toBe("editor loses focus");
   });
 
-  it("an empty input from new files nothing", async () => {
+  it("escape in the structured workspace saves nothing", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
     seed(h, "existing bug");
     h.queueCustom({ kind: "new" } satisfies ReportBoardAction);
-    h.queueCustom("   ");
     h.queueCustom(undefined);
-    await h.runCommand("report");
-    expect(readReports()).toHaveLength(1);
-  });
-
-  it("esc on the centered 'new report' prompt aborts cleanly, files nothing", async () => {
-    const h = createHarness();
-    registerReport(h.pi, fakeDeps().deps);
-    seed(h, "existing bug");
-    h.queueCustom({ kind: "new" } satisfies ReportBoardAction);
-    h.queueCustom(undefined); // esc on the centered input — runForm reports aborted
-    h.queueCustom(undefined); // board reopens; esc out
+    h.queueCustom(undefined);
     await h.runCommand("report");
     expect(readReports()).toHaveLength(1);
   });
@@ -195,6 +204,31 @@ describe("sypi-report board actions", () => {
     await h.runCommand("report");
     const viewed = h.notifications.find((n) => n.message.includes("long detailed bug text"));
     expect(viewed?.message).toContain("sypi@master");
+  });
+
+  it("views and archives a structured draft after a successful copy", async () => {
+    const h = createHarness();
+    const { deps, copied } = fakeDeps();
+    registerReport(h.pi, deps);
+    seed(h, "legacy note");
+    appendStructuredReport({
+      version: 2,
+      id: "structured-1",
+      createdAt: Date.now(),
+      kind: "bug",
+      title: "editor loses focus",
+      observed: "Enter inserts a newline after a board closes.",
+      expected: "Enter sends the message after a board closes.",
+      steps: "1. Open a board\n2. Close it\n3. Press Enter",
+      impact: "degraded",
+    });
+    h.queueCustom({ kind: "view", id: "structured-1" } satisfies ReportBoardAction);
+    h.queueCustom({ kind: "copy" } satisfies ReportBoardAction);
+    await h.runCommand("report");
+    expect(copied[0]).toContain("# Bug report: editor loses focus");
+    expect(h.notifications.some((item) => item.message.includes("## Observed result"))).toBe(true);
+    const entries = readStoredReports();
+    expect(entries.every((entry) => entry.archivedAt !== undefined)).toBe(true);
   });
 
   it("toggle flips to the archived view (empty archive notifies)", async () => {
