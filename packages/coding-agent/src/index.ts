@@ -571,6 +571,19 @@ export {
 	type ContextUsageLike,
 } from "./core/context-fill.ts";
 export {
+	discoverGate,
+	findGateRoot,
+	findingFingerprint,
+	parseGateOutput,
+	type Finding,
+	type GateCommand,
+	type GateDescriptor,
+	type GateResult,
+	type GateSource,
+	type ParseOptions,
+	type Severity,
+} from "./core/gate.ts";
+export {
 	assistantUsageMessage,
 	cacheHitPercent,
 	createSessionFold,

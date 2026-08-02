@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Finding, GateDescriptor } from "../../core/gate.ts";
+import type { Finding, GateDescriptor } from "@synthryn/sypi-coding-agent/extension-api";
 import { projectDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {

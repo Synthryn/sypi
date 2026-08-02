@@ -82,6 +82,19 @@ export {
 	type ContextFillLevel,
 	type ContextUsageLike,
 } from "./core/context-fill.ts";
+export {
+	discoverGate,
+	findGateRoot,
+	findingFingerprint,
+	parseGateOutput,
+	type Finding,
+	type GateCommand,
+	type GateDescriptor,
+	type GateResult,
+	type GateSource,
+	type ParseOptions,
+	type Severity,
+} from "./core/gate.ts";
 export { FRAME_HORIZONTAL, rule } from "./core/tui/frame.ts";
 export { fillMeter, type FillMeterOptions } from "./core/tui/meter.ts";
 export {

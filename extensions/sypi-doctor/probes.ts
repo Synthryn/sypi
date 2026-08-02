@@ -4,7 +4,7 @@
  * live in `collect.ts`, injected as seams, so every probe here is pure.
  */
 import type { AuthMap, CheapProvider, CheapQueryFailure } from "../../core/llm-child.ts";
-import type { GateDescriptor } from "../../core/gate.ts";
+import type { GateDescriptor } from "@synthryn/sypi-coding-agent/extension-api";
 import { type Profile, PROFILE_DOC_SCHEMA } from "../../core/profile.ts";
 import { credentialValid, resolveCheapProvider } from "../../core/llm-child.ts";
 import {

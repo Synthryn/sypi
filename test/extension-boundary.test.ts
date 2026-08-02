@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { discoverAndLoadExtensions } from "@synthryn/sypi-coding-agent";
 import {
   contextFillPercent,
+  discoverGate,
   EXTENSION_API_VERSION,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -441,6 +442,12 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "core/context-fill.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/context-fill.ts"))).toBe(true);
     expect(contextFillPercent({ tokens: 50, contextWindow: 100, percent: null })).toBe(50);
+  });
+
+  it("keeps gate discovery only in package core", () => {
+    expect(existsSync(join(ROOT, "core/gate.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/gate.ts"))).toBe(true);
+    expect(discoverGate(ROOT).commands[0]?.label).toBe("npm run check");
   });
 });
 

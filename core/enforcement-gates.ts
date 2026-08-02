@@ -2,7 +2,7 @@
  * sypi-core/enforcement-gates — the roster of every point in this repository
  * that refuses something the model or the user asked for.
  *
- * Not `core/gate.ts`, which is the build gate (`npm run check`). This is the
+ * Not package core's gate discovery, which locates the build gate. This is the
  * other meaning of the word: authorization, guards, and tripwires.
  *
  * The three classes and their degradation contracts live in the tool-call

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import {
   findGateRoot,
   findingFingerprint,
   parseGateOutput,
-} from "../../../core/gate.ts";
+} from "../src/extension-api.ts";
 
 /** Repo root resolved from this package-owned test, never from runner cwd. */
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -18,6 +18,11 @@ function tempRepo(): string {
 }
 
 describe("core/gate — discoverGate", () => {
+  it("runs from package core without a root compatibility owner", () => {
+    expect(existsSync(join(repoRoot, "core/gate.ts"))).toBe(false);
+    expect(existsSync(join(repoRoot, "packages/coding-agent/src/core/gate.ts"))).toBe(true);
+  });
+
   it("detects this repo's real gate as `npm run check`", () => {
     const gate = discoverGate(repoRoot);
     expect(gate.found).toBe(true);

@@ -195,6 +195,19 @@ export {
 	type ContextUsageLike,
 } from "./context-fill.ts";
 export {
+	discoverGate,
+	findGateRoot,
+	findingFingerprint,
+	parseGateOutput,
+	type Finding,
+	type GateCommand,
+	type GateDescriptor,
+	type GateResult,
+	type GateSource,
+	type ParseOptions,
+	type Severity,
+} from "./gate.ts";
+export {
 	COMPACTION_NUDGE_PERCENT,
 	COMPACTION_NUDGE_TEXT,
 	COMPACTION_NUDGE_TYPE,

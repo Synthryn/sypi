@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sypiHome, projectSlug } from "../../core/paths.ts";
 import type { AuthMap, CheapProvider } from "../../core/llm-child.ts";
-import type { GateDescriptor } from "../../core/gate.ts";
+import type { GateDescriptor } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Profile } from "../../core/profile.ts";
 import { type SandboxResolution, sandboxSupport } from "../../core/sandbox/index.ts";
 import { createHarness } from "../../test/harness.ts";
