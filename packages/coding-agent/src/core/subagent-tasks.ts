@@ -1,10 +1,10 @@
 /**
- * sypi-core/subagents/tasks — batch orchestration helpers over the task board
+ * sypi-coding-agent/subagent-tasks — batch orchestration helpers over the task board
  * (collision preview, ticket↔worktree binding + auto-close).
  *
  * This extension may NOT import sypi-tasks. The on-disk task board is a
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
- * reads and writes it DIRECTLY through core paths — never a cross-extension
+ * reads and writes it directly through its package state paths — never a cross-extension
  * import. Source detection mirrors sypi-tasks/store.ts (`.ordna/config.yaml`
  * → bare `tasks/` → product per-project store) so both see the
  * same board, but the two share no code. Everything here is deterministic and
@@ -12,7 +12,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { projectDir } from "../paths.ts";
+import { projectStateDir } from "./state-paths.ts";
 
 /** Any task-shaped filename: `<prefix>-<n>.md`, prefix-agnostic (T-/MEM-/J-…). */
 const TASK_FILE = /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/;
@@ -178,7 +178,7 @@ export function resolveTaskSource(cwd: string): TaskSource {
   if (bareRoot !== undefined) {
     return { dir: join(bareRoot, "tasks"), statuses: [...DEFAULT_STATUSES] };
   }
-  return { dir: projectDir("tasks", cwd), statuses: [...DEFAULT_STATUSES] };
+  return { dir: projectStateDir("tasks", cwd), statuses: [...DEFAULT_STATUSES] };
 }
 
 /** Canonical id key: `PREFIX-<number>` (pad/case-agnostic), or undefined. */
@@ -223,7 +223,7 @@ export function listTasks(dir: string): RawTask[] {
     return [];
   }
   const tasks: RawTask[] = [];
-  for (const name of names.toSorted()) {
+  for (const name of [...names].sort()) {
     if (!TASK_FILE.test(name)) continue;
     let text: string;
     try {
@@ -389,7 +389,7 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
   const unknown = scopes
     .filter((s) => s.source === "none" || s.files.length === 0)
     .map((s) => s.id)
-    .toSorted(compareIds);
+    .sort(compareIds);
 
   const adj = new Map<string, Set<string>>();
   for (const scope of known) adj.set(scope.id, new Set());
@@ -426,7 +426,7 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
       }
     }
     if (component.length === 1 && component[0] !== undefined) parallel.push(component[0]);
-    else serialize.push(component.toSorted(compareIds));
+    else serialize.push(component.sort(compareIds));
   }
   parallel.sort(compareIds);
   serialize.sort((x, y) => compareIds(x[0] ?? "", y[0] ?? ""));

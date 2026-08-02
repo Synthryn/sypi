@@ -38,7 +38,6 @@ import {
   agentSource,
   ALIAS_MODELS,
   allowedToolsFor,
-  analyzeCollisions,
   type AskResult,
   type AuthMap,
   autoQuestionChannel,
@@ -52,8 +51,6 @@ import {
   childEnv,
   childFailureReason,
   type ChildUsage,
-  closeTicket,
-  collisionReport,
   COMPLETION_ENTRY,
   type CompletionEntry,
   createCooldownRegistry,
@@ -97,14 +94,12 @@ import {
   type QuestionChannel,
   readPrefs,
   readWidgetPrefs,
-  renderCollisionReport,
   renderPill,
   repoAgentsDir,
   requiresCostConfirmation,
   resolveAlias,
   resolveRoleOverrides,
   resolveSpawnDef,
-  resolveTaskSource,
   resolveTools,
   rewriteToolsFrontmatter,
   rewriteRosterFileEdited,
@@ -121,7 +116,6 @@ import {
   stepAvailability,
   subagentsStatePath,
   TAIL_BULLET,
-  ticketScope,
   type ToolsSpec,
   UsageAccountant,
   USAGE_ENTRY,
@@ -133,6 +127,14 @@ import {
   waitForSettle,
   walkFallback,
 } from "../../core/subagents/index.ts";
+import {
+  analyzeCollisions,
+  closeTicket,
+  collisionReport,
+  renderCollisionReport,
+  resolveTaskSource,
+  ticketScope,
+} from "@synthryn/sypi-coding-agent";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } from "./cards.ts";
 import type { Fg } from "./widget.ts";

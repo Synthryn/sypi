@@ -16,6 +16,5 @@ export * from "./report.ts";
 export * from "./roster.ts";
 export * from "./seed.ts";
 export * from "./stream.ts";
-export * from "./tasks.ts";
 export * from "./usage.ts";
 export * from "./worktree.ts";

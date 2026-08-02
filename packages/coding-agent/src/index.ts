@@ -253,6 +253,21 @@ export {
 	type ToolsSpec,
 } from "./core/subagent-roster-policy.ts";
 export {
+	analyzeCollisions,
+	closeTicket,
+	collisionReport,
+	renderCollisionReport,
+	resolveTaskSource,
+	ticketScope,
+	type CloseResult,
+	type CollisionPair,
+	type CollisionReport,
+	type RawTask,
+	type ScopeSource,
+	type TaskSource,
+	type TicketScope,
+} from "./core/subagent-tasks.ts";
+export {
 	gateSubagentOfferedModels,
 	readSubagentAuthMap,
 	subagentProviderAuthed,
