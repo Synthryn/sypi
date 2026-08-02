@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,5 +48,6 @@ describe("sypi-cacheaudit package", () => {
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
     expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
+    expect(existsSync(join(ROOT, "extensions/sypi-cacheaudit"))).toBe(false);
   });
 });
