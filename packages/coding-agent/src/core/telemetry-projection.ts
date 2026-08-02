@@ -206,7 +206,13 @@ export function createTelemetryProjector(
 export function createTelemetryRecorder(options: TelemetryRecorderOptions): TelemetryRecorder {
   return Object.freeze({
     record(signal: unknown): TelemetryRecordResult {
-      if (!options.consent()) return "disabled";
+      let consent = false;
+      try {
+        consent = options.consent();
+      } catch {
+        return "disabled";
+      }
+      if (!consent) return "disabled";
       const projection = options.projector.project(signal);
       if (projection === undefined) return "rejected";
       try {

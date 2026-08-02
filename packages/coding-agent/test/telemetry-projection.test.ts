@@ -197,5 +197,16 @@ describe("telemetry projection", () => {
       },
     });
     expect(failed.record({ kind: "tool", name: "bash", count: 1 })).toBe("failed");
+
+    const captureWhenConsentFails = vi.fn<(projection: TelemetryProjection) => void>();
+    const consentFailure = createTelemetryRecorder({
+      consent: () => {
+        throw new Error("settings unavailable");
+      },
+      projector: projector(),
+      capture: captureWhenConsentFails,
+    });
+    expect(consentFailure.record({ kind: "tool", name: "bash", count: 1 })).toBe("disabled");
+    expect(captureWhenConsentFails).not.toHaveBeenCalled();
   });
 });
