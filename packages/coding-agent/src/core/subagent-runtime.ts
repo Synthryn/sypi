@@ -211,12 +211,13 @@ export class SubagentAdapterBinding<
     toolCard: TToolCard,
     render: TRender,
   ): SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> {
+    const abort = this.options.abort;
     return createSubagentAdapterHost({
       resolveProfile: this.options.resolveProfile,
       resolveRoster: this.options.resolveRoster,
       projectPath: this.options.projectPath,
       surface: { board: this.options.board, form: this.options.form, toolCard, render },
-      abort: this.options.abort,
+      ...(abort === undefined ? {} : { abort }),
     });
   }
 }
