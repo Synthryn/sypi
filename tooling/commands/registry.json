@@ -817,7 +817,7 @@
       "name": "swagger",
       "domain": "swagger",
       "optional": true,
-      "surface": "extensions/sypi-swagger",
+      "surface": "packages/extensions/sypi-swagger",
       "why": "Queries a spec without pouring the document into context."
     },
     {
