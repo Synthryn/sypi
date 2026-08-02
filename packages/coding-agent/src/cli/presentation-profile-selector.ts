@@ -20,8 +20,8 @@ const ACCESSIBLE_PALETTE: PresentationPalette = {
 };
 
 function terminalDepth(environment: NodeJS.ProcessEnv): PresentationColorDepth {
-	if (environment.COLORTERM?.toLowerCase().includes("truecolor")) return "truecolor";
-	return environment.TERM?.includes("256color") ? "256color" : "16color";
+	if (environment["COLORTERM"]?.toLowerCase().includes("truecolor")) return "truecolor";
+	return environment["TERM"]?.includes("256color") ? "256color" : "16color";
 }
 
 export interface SelectPresentationProfileOptions {
@@ -42,7 +42,7 @@ export async function selectPresentationProfile(options: SelectPresentationProfi
 		}),
 		{
 			colorDepth: terminalDepth(process.env),
-			unicode: process.env.TERM !== "dumb",
+			unicode: process.env["TERM"] !== "dumb",
 			enhancedGlyphs: false,
 			reducedMotion: options.settingsManager.getMotionLevel() !== "full",
 		},
