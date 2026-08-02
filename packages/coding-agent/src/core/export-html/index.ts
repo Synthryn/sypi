@@ -43,18 +43,22 @@ export interface ExportOptions {
 function parseColor(color: string): { r: number; g: number; b: number } | undefined {
 	const hexMatch = color.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
 	if (hexMatch) {
+		const [, r, g, b] = hexMatch;
+		if (r === undefined || g === undefined || b === undefined) return undefined;
 		return {
-			r: Number.parseInt(hexMatch[1], 16),
-			g: Number.parseInt(hexMatch[2], 16),
-			b: Number.parseInt(hexMatch[3], 16),
+			r: Number.parseInt(r, 16),
+			g: Number.parseInt(g, 16),
+			b: Number.parseInt(b, 16),
 		};
 	}
 	const rgbMatch = color.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/);
 	if (rgbMatch) {
+		const [, r, g, b] = rgbMatch;
+		if (r === undefined || g === undefined || b === undefined) return undefined;
 		return {
-			r: Number.parseInt(rgbMatch[1], 10),
-			g: Number.parseInt(rgbMatch[2], 10),
-			b: Number.parseInt(rgbMatch[3], 10),
+			r: Number.parseInt(r, 10),
+			g: Number.parseInt(g, 10),
+			b: Number.parseInt(b, 10),
 		};
 	}
 	return undefined;
