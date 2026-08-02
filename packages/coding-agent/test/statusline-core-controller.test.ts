@@ -34,7 +34,7 @@ describe("package-owned statusline HUD", () => {
 		expect(setWorkingIndicator).toHaveBeenCalledOnce();
 		expect(setFooter.mock.calls[0]?.[0]).toBeTypeOf("function");
 
-		hooks.sessionShutdown({ type: "session_shutdown", reason: "exit" }, context);
+		hooks.sessionShutdown({ type: "session_shutdown", reason: "quit" }, context);
 		expect(setWorkingMessage).not.toHaveBeenCalled();
 	});
 });
