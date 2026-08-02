@@ -219,16 +219,19 @@ class TreeList implements Component {
 			const allNodes: SessionTreeNode[] = [];
 			const preOrderStack: SessionTreeNode[] = [...roots];
 			while (preOrderStack.length > 0) {
-				const node = preOrderStack.pop()!;
+				const node = preOrderStack.pop();
+				if (node === undefined) continue;
 				allNodes.push(node);
 				// Push children in reverse so they're processed left-to-right
 				for (let i = node.children.length - 1; i >= 0; i--) {
-					preOrderStack.push(node.children[i]);
+					const child = node.children[i];
+					if (child !== undefined) preOrderStack.push(child);
 				}
 			}
 			// Process in reverse (post-order): children before parents
 			for (let i = allNodes.length - 1; i >= 0; i--) {
 				const node = allNodes[i];
+				if (node === undefined) continue;
 				let has = leafId !== null && node.entry.id === leafId;
 				for (const child of node.children) {
 					if (containsActive.get(child)) {
@@ -244,12 +247,16 @@ class TreeList implements Component {
 		const multipleRoots = roots.length > 1;
 		const orderedRoots = [...roots].sort((a, b) => Number(containsActive.get(b)) - Number(containsActive.get(a)));
 		for (let i = orderedRoots.length - 1; i >= 0; i--) {
+			const root = orderedRoots[i];
+			if (root === undefined) continue;
 			const isLast = i === orderedRoots.length - 1;
-			stack.push([orderedRoots[i], multipleRoots ? 1 : 0, multipleRoots, multipleRoots, isLast, [], multipleRoots]);
+			stack.push([root, multipleRoots ? 1 : 0, multipleRoots, multipleRoots, isLast, [], multipleRoots]);
 		}
 
 		while (stack.length > 0) {
-			const [node, indent, justBranched, showConnector, isLast, gutters, isVirtualRootChild] = stack.pop()!;
+			const item = stack.pop();
+			if (item === undefined) continue;
+			const [node, indent, justBranched, showConnector, isLast, gutters, isVirtualRootChild] = item;
 
 			// Extract tool calls from assistant messages for later lookup
 			const entry = node.entry;
@@ -311,9 +318,11 @@ class TreeList implements Component {
 
 			// Add children in reverse order
 			for (let i = orderedChildren.length - 1; i >= 0; i--) {
+				const child = orderedChildren[i];
+				if (child === undefined) continue;
 				const childIsLast = i === orderedChildren.length - 1;
 				stack.push([
-					orderedChildren[i],
+					child,
 					childIndent,
 					multipleChildren,
 					multipleChildren,
@@ -473,7 +482,7 @@ class TreeList implements Component {
 		}
 
 		// Update multipleRoots based on visible roots
-		const visibleRootIds = visibleChildren.get(null)!;
+		const visibleRootIds = visibleChildren.get(null) ?? [];
 		this.multipleRoots = visibleRootIds.length > 1;
 
 		// Build a map for quick lookup: nodeId → FlatNode
@@ -489,9 +498,11 @@ class TreeList implements Component {
 
 		// Add visible roots in reverse order (to process in forward order via stack)
 		for (let i = visibleRootIds.length - 1; i >= 0; i--) {
+			const rootId = visibleRootIds[i];
+			if (rootId === undefined) continue;
 			const isLast = i === visibleRootIds.length - 1;
 			stack.push([
-				visibleRootIds[i],
+				rootId,
 				this.multipleRoots ? 1 : 0,
 				this.multipleRoots,
 				this.multipleRoots,
@@ -502,7 +513,9 @@ class TreeList implements Component {
 		}
 
 		while (stack.length > 0) {
-			const [nodeId, indent, justBranched, showConnector, isLast, gutters, isVirtualRootChild] = stack.pop()!;
+			const item = stack.pop();
+			if (item === undefined) continue;
+			const [nodeId, indent, justBranched, showConnector, isLast, gutters, isVirtualRootChild] = item;
 
 			const flatNode = filteredNodeMap.get(nodeId);
 			if (!flatNode) continue;
@@ -538,9 +551,11 @@ class TreeList implements Component {
 
 			// Add children in reverse order (to process in forward order via stack)
 			for (let i = children.length - 1; i >= 0; i--) {
+				const childId = children[i];
+				if (childId === undefined) continue;
 				const childIsLast = i === children.length - 1;
 				stack.push([
-					children[i],
+					childId,
 					childIndent,
 					multipleChildren,
 					multipleChildren,
@@ -632,8 +647,16 @@ class TreeList implements Component {
 	updateNodeLabel(entryId: string, label: string | undefined, labelTimestamp?: string): void {
 		for (const flatNode of this.flatNodes) {
 			if (flatNode.node.entry.id === entryId) {
-				flatNode.node.label = label;
-				flatNode.node.labelTimestamp = label ? (labelTimestamp ?? new Date().toISOString()) : undefined;
+				if (label === undefined) {
+					delete flatNode.node.label;
+				} else {
+					flatNode.node.label = label;
+				}
+				if (label) {
+					flatNode.node.labelTimestamp = labelTimestamp ?? new Date().toISOString();
+				} else {
+					delete flatNode.node.labelTimestamp;
+				}
 				break;
 			}
 		}
@@ -682,6 +705,7 @@ class TreeList implements Component {
 		const renderedRows: HorizontalViewportRow[] = [];
 		for (let i = startIndex; i < endIndex; i++) {
 			const flatNode = this.filteredNodes[i];
+			if (flatNode === undefined) continue;
 			const entry = flatNode.node.entry;
 			const isSelected = i === this.selectedIndex;
 
@@ -937,16 +961,16 @@ class TreeList implements Component {
 
 	private formatToolCall(name: string, args: Record<string, unknown>): string {
 		const shortenPath = (p: string): string => {
-			const home = process.env.HOME || process.env.USERPROFILE || "";
+			const home = process.env["HOME"] || process.env["USERPROFILE"] || "";
 			if (home && p.startsWith(home)) return `~${p.slice(home.length)}`;
 			return p;
 		};
 
 		switch (name) {
 			case "read": {
-				const path = shortenPath(String(args.path || args.file_path || ""));
-				const offset = args.offset as number | undefined;
-				const limit = args.limit as number | undefined;
+				const path = shortenPath(String(args["path"] || args["file_path"] || ""));
+				const offset = args["offset"] as number | undefined;
+				const limit = args["limit"] as number | undefined;
 				let display = path;
 				if (offset !== undefined || limit !== undefined) {
 					const start = offset ?? 1;
@@ -956,15 +980,15 @@ class TreeList implements Component {
 				return `[read: ${display}]`;
 			}
 			case "write": {
-				const path = shortenPath(String(args.path || args.file_path || ""));
+				const path = shortenPath(String(args["path"] || args["file_path"] || ""));
 				return `[write: ${path}]`;
 			}
 			case "edit": {
-				const path = shortenPath(String(args.path || args.file_path || ""));
+				const path = shortenPath(String(args["path"] || args["file_path"] || ""));
 				return `[edit: ${path}]`;
 			}
 			case "bash": {
-				const rawCmd = String(args.command || "");
+				const rawCmd = String(args["command"] || "");
 				const cmd = rawCmd
 					.replace(/[\n\t]/g, " ")
 					.trim()
@@ -972,17 +996,17 @@ class TreeList implements Component {
 				return `[bash: ${cmd}${rawCmd.length > 50 ? "..." : ""}]`;
 			}
 			case "grep": {
-				const pattern = String(args.pattern || "");
-				const path = shortenPath(String(args.path || "."));
+				const pattern = String(args["pattern"] || "");
+				const path = shortenPath(String(args["path"] || "."));
 				return `[grep: /${pattern}/ in ${path}]`;
 			}
 			case "find": {
-				const pattern = String(args.pattern || "");
-				const path = shortenPath(String(args.path || "."));
+				const pattern = String(args["pattern"] || "");
+				const path = shortenPath(String(args["path"] || "."));
 				return `[find: ${pattern} in ${path}]`;
 			}
 			case "ls": {
-				const path = shortenPath(String(args.path || "."));
+				const path = shortenPath(String(args["path"] || "."));
 				return `[ls: ${path}]`;
 			}
 			default: {
@@ -1065,14 +1089,16 @@ class TreeList implements Component {
 			// Cycle filter backwards
 			const modes: FilterMode[] = ["default", "no-tools", "user-only", "labeled-only", "all"];
 			const currentIndex = modes.indexOf(this.filterMode);
-			this.filterMode = modes[(currentIndex - 1 + modes.length) % modes.length];
+			const previousMode = modes[(currentIndex - 1 + modes.length) % modes.length];
+			if (previousMode !== undefined) this.filterMode = previousMode;
 			this.foldedNodes.clear();
 			this.applyFilter();
 		} else if (kb.matches(keyData, "app.tree.filter.cycleForward")) {
 			// Cycle filter forwards: default → no-tools → user-only → labeled-only → all → default
 			const modes: FilterMode[] = ["default", "no-tools", "user-only", "labeled-only", "all"];
 			const currentIndex = modes.indexOf(this.filterMode);
-			this.filterMode = modes[(currentIndex + 1) % modes.length];
+			const nextMode = modes[(currentIndex + 1) % modes.length];
+			if (nextMode !== undefined) this.filterMode = nextMode;
 			this.foldedNodes.clear();
 			this.applyFilter();
 		} else if (kb.matches(keyData, "tui.editor.deleteCharBackward")) {
@@ -1131,20 +1157,21 @@ class TreeList implements Component {
 		if (direction === "down") {
 			while (true) {
 				const children: string[] = this.visibleChildrenMap.get(currentId) ?? [];
-				if (children.length === 0) return indexByEntryId.get(currentId)!;
-				if (children.length > 1) return indexByEntryId.get(children[0])!;
-				currentId = children[0];
+				const firstChild = children[0];
+				if (firstChild === undefined) return indexByEntryId.get(currentId) ?? this.selectedIndex;
+				if (children.length > 1) return indexByEntryId.get(firstChild) ?? this.selectedIndex;
+				currentId = firstChild;
 			}
 		}
 
 		// direction === "up"
 		while (true) {
 			const parentId: string | null = this.visibleParentMap.get(currentId) ?? null;
-			if (parentId === null) return indexByEntryId.get(currentId)!;
+			if (parentId === null) return indexByEntryId.get(currentId) ?? this.selectedIndex;
 			const children = this.visibleChildrenMap.get(parentId) ?? [];
 			if (children.length > 1) {
-				const segmentStart = indexByEntryId.get(currentId)!;
-				if (segmentStart < this.selectedIndex) {
+				const segmentStart = indexByEntryId.get(currentId);
+				if (segmentStart !== undefined && segmentStart < this.selectedIndex) {
 					return segmentStart;
 				}
 			}
@@ -1330,7 +1357,7 @@ export class TreeSelectorComponent extends Container implements Focusable {
 	private labelInput: LabelInput | null = null;
 	private labelInputContainer: Container;
 	private treeContainer: Container;
-	private onLabelChangeCallback?: (entryId: string, label: string | undefined) => void;
+	private onLabelChangeCallback: ((entryId: string, label: string | undefined) => void) | undefined;
 	public onCopy?: (text: string | undefined) => void;
 
 	// Focusable implementation - propagate to labelInput when active for IME cursor positioning
