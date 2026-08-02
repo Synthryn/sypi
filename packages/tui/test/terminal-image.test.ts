@@ -32,6 +32,7 @@ const ENV_KEYS = [
 	"CMUX_WORKSPACE_ID",
 	"WARP_SESSION_ID",
 	"WARP_TERMINAL_SESSION_UUID",
+	"SIXEL_TEST",
 ] as const;
 
 function withEnv(overrides: Record<string, string | undefined>, fn: () => void): void {
@@ -103,6 +104,12 @@ describe("isImageLine", () => {
 			// Kitty protocol adds padding to escape sequences
 			const kittyWithPadding = "  \x1b_Ga=T,f=100...\x1b\\\x1b_Gm=i=1;\x1b\\  ";
 			assert.strictEqual(isImageLine(kittyWithPadding), true);
+		});
+	});
+
+	describe("Sixel image protocol", () => {
+		it("detects Sixel DCS output", () => {
+			assert.strictEqual(isImageLine("\x1bPq#0;2;0;0;0~\x1b\\"), true);
 		});
 	});
 
@@ -319,6 +326,14 @@ describe("detectCapabilities", () => {
 		withEnv({ TERM_PROGRAM: "iterm.app" }, () => {
 			const caps = detectCapabilities();
 			assert.strictEqual(caps.hyperlinks, true);
+		});
+	});
+
+	it("detects explicitly advertised Sixel without emitting unsupported raster data", () => {
+		withEnv({ TERM: "xterm-sixel" }, () => {
+			const caps = detectCapabilities();
+			assert.strictEqual(caps.images, "sixel");
+			assert.strictEqual(caps.hyperlinks, false);
 		});
 	});
 

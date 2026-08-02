@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 
-export type ImageProtocol = "kitty" | "iterm2" | null;
+export type ImageProtocol = "kitty" | "iterm2" | "sixel" | null;
 
 export interface TerminalCapabilities {
 	images: ImageProtocol;
@@ -101,6 +101,14 @@ export function detectCapabilities(tmuxForwardsHyperlink: () => boolean = probeT
 		return { images: "iterm2", trueColor: true, hyperlinks: true };
 	}
 
+	// Sixel is advertised in TERM by terminals which enable its graphics
+	// extension. Keep it below protocols with a raster transport: the Image
+	// component reserves its fallback rows until an in-process raster encoder is
+	// available, so this declaration never emits a malformed escape sequence.
+	if (term.includes("sixel")) {
+		return { images: "sixel", trueColor: true, hyperlinks: false };
+	}
+
 	if (process.env.WT_SESSION) {
 		return { images: null, trueColor: true, hyperlinks: true };
 	}
@@ -142,14 +150,15 @@ export function setCapabilities(caps: TerminalCapabilities): void {
 
 const KITTY_PREFIX = "\x1b_G";
 const ITERM2_PREFIX = "\x1b]1337;File=";
+const SIXEL_PREFIX = "\x1bPq";
 
 export function isImageLine(line: string): boolean {
 	// Fast path: sequence at line start (single-row images)
-	if (line.startsWith(KITTY_PREFIX) || line.startsWith(ITERM2_PREFIX)) {
+	if (line.startsWith(KITTY_PREFIX) || line.startsWith(ITERM2_PREFIX) || line.startsWith(SIXEL_PREFIX)) {
 		return true;
 	}
 	// Slow path: sequence elsewhere (multi-row images have cursor-up prefix)
-	return line.includes(KITTY_PREFIX) || line.includes(ITERM2_PREFIX);
+	return line.includes(KITTY_PREFIX) || line.includes(ITERM2_PREFIX) || line.includes(SIXEL_PREFIX);
 }
 
 /**
