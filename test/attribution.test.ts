@@ -37,6 +37,9 @@ const INHERITED_NOTICE = [
   "SOFTWARE.",
 ].join("\n");
 
+const INHERITED_PRODUCT_IDENTITY =
+  /\bpi\b|\.pi\b|pi\.dev|pi-mono|badlogic|earendil-works|mariozechner/iu;
+
 function read(file: string): string {
   return readFileSync(join(ROOT, file), "utf8");
 }
@@ -150,5 +153,33 @@ describe("attribution files", () => {
       expect(author(manifestPath)).toBe("Synthryn");
       expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/jardo5/sypi.git");
     }
+  });
+
+  it("publishes only owned coding-agent documentation outside legal attribution", () => {
+    const packagePath = "packages/coding-agent";
+    const files = packedFiles(packagePath, packCache);
+    const markdown = files.filter((path) => path.endsWith(".md"));
+
+    expect(markdown).toContain("README.md");
+    expect(
+      markdown.every(
+        (path) => path === "README.md" || /^dist\/(?:core\/)?agents\/[^/]+\.md$/u.test(path),
+      ),
+    ).toBe(true);
+    expect(files.some((path) => /^(?:docs|examples)(?:\/|$)|^CHANGELOG\.md$/u.test(path))).toBe(
+      false,
+    );
+
+    for (const path of markdown) {
+      expect(read(`${packagePath}/${path}`), path).not.toMatch(INHERITED_PRODUCT_IDENTITY);
+    }
+
+    const manifest: unknown = JSON.parse(read(`${packagePath}/package.json`));
+    expect(manifest).toMatchObject({
+      name: "@synthryn/sypi-coding-agent",
+      author: "Synthryn",
+      bin: { sypi: "dist/cli.js" },
+      sypi: { stateDir: ".sypi" },
+    });
   });
 });

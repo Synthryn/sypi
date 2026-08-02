@@ -330,10 +330,10 @@ Place in `~/.sypi/agent/skills/`, `~/.agents/skills/`, `.sypi/skills/`, or `.age
 TypeScript modules that extend SyPi with custom tools, commands, keyboard shortcuts, event handlers, and UI components.
 
 ```typescript
-export default function (pi: ExtensionAPI) {
-  pi.registerTool({ name: "deploy", ... });
-  pi.registerCommand("stats", { ... });
-  pi.on("tool_call", async (event, ctx) => { ... });
+export default function (api: ExtensionAPI) {
+  api.registerTool({ name: "deploy", ... });
+  api.registerCommand("stats", { ... });
+  api.on("tool_call", async (event, ctx) => { ... });
 }
 ```
 
@@ -409,8 +409,7 @@ Create a package by adding a `sypi` key to `package.json`:
 
 Optional packages declare both `extensionApi` and a non-empty `extensions`
 list. Product metadata is a separate shape: only the product package declares
-`"sypi": { "stateDir": ".sypi" }`. Do not use `pi`, `piConfig`, or
-`sypiConfig`; those legacy fields are rejected.
+`"sypi": { "stateDir": ".sypi" }`. Legacy shadow fields are rejected.
 
 Without a `sypi` manifest, SyPi auto-discovers from conventional directories (`extensions/`, `skills/`, `prompts/`, `themes/`).
 

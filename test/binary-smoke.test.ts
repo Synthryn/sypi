@@ -350,6 +350,32 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     }
   });
 
+  it.each(BINARIES)("%s keeps copied metadata paths SyPi-only and stateless", (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-metadata-"));
+    const installedName = process.platform === "win32" ? "sypi.exe" : "sypi";
+    const installed = join(installDir, installedName);
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      const metadataEnv = { ...process.env, HOME: installDir, USERPROFILE: installDir };
+      delete metadataEnv["SYPI_CODING_AGENT_DIR"];
+      delete metadataEnv["PI_CODING_AGENT_DIR"];
+
+      for (const argument of ["--help", "--version"]) {
+        const metadata = spawnSync(installed, [argument], {
+          encoding: "utf8",
+          timeout: 60_000,
+          env: metadataEnv,
+        });
+        expect(metadata.status).toBe(0);
+        expect(`${metadata.stdout}\n${metadata.stderr}`).not.toContain(".pi");
+      }
+      expect(readdirSync(installDir)).toEqual([installedName]);
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
   it.each(BINARIES)("%s ignores a legacy state tree under a clean HOME", async (binary) => {
     const seeded = seedAgentDir({
       extensions: [],
