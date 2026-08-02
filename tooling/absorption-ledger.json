@@ -371,7 +371,10 @@
     {
       "formerRoot": "sypi-tools",
       "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/core/tui/tool-card.ts"]
+      "survivors": [
+        "packages/coding-agent/src/core/tui/built-in-tool-card.ts",
+        "packages/coding-agent/src/core/tui/tool-card.ts"
+      ]
     },
     {
       "formerRoot": "sypi-tracker",

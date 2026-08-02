@@ -691,13 +691,6 @@
   ],
   "tools": [
     {
-      "name": "<builtin overrides>",
-      "domain": "tools",
-      "surface": "extensions/sypi-tools",
-      "dynamic": true,
-      "why": "Re-registers each host built-in under its existing name purely to attach card renderers. The name is computed from the built-in being wrapped."
-    },
-    {
       "name": "agent",
       "domain": "subagents",
       "surface": "extensions/sypi-subagents",

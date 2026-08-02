@@ -24,8 +24,7 @@
       "sypi-sessions/index.ts",
       "sypi-subagents/index.ts",
       "sypi-survey/index.ts",
-      "sypi-theme/index.ts",
-      "sypi-tools/index.ts"
+      "sypi-theme/index.ts"
     ]
   }
 }
