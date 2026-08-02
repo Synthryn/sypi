@@ -129,6 +129,31 @@ describe("sypi-ast-edit", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("passes structural preview options through ast-grep", async () => {
+    const args = buildSgArgs("preview", {
+      pattern: "if ($COND) { $CALL }",
+      rewrite: "if ($COND) { await $CALL }",
+      lang: "ts",
+      paths: ["src"],
+      globs: ["src/**/*.ts"],
+    });
+    expect(args).toEqual([
+      "run",
+      "--pattern",
+      "if ($COND) { $CALL }",
+      "--lang",
+      "ts",
+      "--rewrite",
+      "if ($COND) { await $CALL }",
+      "--color",
+      "never",
+      "--globs",
+      "src/**/*.ts",
+      "src",
+    ]);
+    expect(args).not.toContain("--update-all");
+  });
+
   it("reports absent required binary without reaching host internals", async () => {
     await harness.load(
       buildAstEdit({ run: async () => ({ stdout: "", stderr: "not found", code: 127 }) }),
