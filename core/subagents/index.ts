@@ -26,4 +26,9 @@ export * from "./roster.ts";
 export * from "./seed.ts";
 export { TAIL_BULLET, extractAssistantText, extractTailLines } from "@synthryn/sypi-coding-agent";
 export * from "./usage.ts";
-export * from "./worktree.ts";
+export {
+  mergeSubagentWorktree as mergeWorktreeReal,
+  pruneSubagentWorktree as pruneWorktreeReal,
+  runSubagentGit as gitRunner,
+  subagentWorktreeToken as worktreeToken,
+} from "@synthryn/sypi-coding-agent";
