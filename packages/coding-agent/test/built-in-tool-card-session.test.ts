@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { TUI } from "@synthryn/sypi-tui";
 import { beforeAll, expect, it } from "vitest";
 import type { ToolDefinition } from "../src/core/extensions/types.ts";
@@ -99,6 +100,28 @@ it("counts read data instead of continuation notices and summaries", async () =>
 			const rendered = settledCard(definition, harness.tempDir, { path: "src/a.ts" }, fixture.text, false, fixture.details);
 			expect(rendered).toContain(fixture.receipt);
 		}
+	} finally {
+		harness.cleanup();
+	}
+});
+
+it("reports UTF-8 bytes consistently through write and its settled card", async () => {
+	const harness = await createHarness({ extensionFactories: [] });
+
+	try {
+		const definition = harness.session.getToolDefinition("write");
+		if (definition === undefined) throw new Error("missing built-in write");
+		const path = join(harness.tempDir, "unicode.txt");
+		const result = await definition.execute(
+			"write-unicode",
+			{ path, content: "é\n" },
+			undefined,
+			undefined,
+			undefined as never,
+		);
+		const text = result.content.find((block) => block.type === "text")?.text ?? "";
+		expect(text).toContain("Successfully wrote 3 bytes");
+		expect(settledCard(definition, harness.tempDir, { path, content: "é\n" }, text)).toContain("3 b");
 	} finally {
 		harness.cleanup();
 	}
