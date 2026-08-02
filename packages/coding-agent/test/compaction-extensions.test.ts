@@ -79,9 +79,10 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
 			handlers,
 			tools: new Map(),
 			messageRenderers: new Map(),
-			commands: new Map(),
-			flags: new Map(),
-			shortcuts: new Map(),
+		commands: new Map(),
+		flags: new Map(),
+		shortcuts: new Map(),
+		settingsRoutes: new Map(),
 		};
 	}
 
@@ -255,9 +256,10 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
 			]),
 			tools: new Map(),
 			messageRenderers: new Map(),
-			commands: new Map(),
-			flags: new Map(),
-			shortcuts: new Map(),
+		commands: new Map(),
+		flags: new Map(),
+		shortcuts: new Map(),
+		settingsRoutes: new Map(),
 		};
 
 		await createSession([throwingExtension]);
@@ -304,9 +306,10 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
 			]),
 			tools: new Map(),
 			messageRenderers: new Map(),
-			commands: new Map(),
-			flags: new Map(),
-			shortcuts: new Map(),
+		commands: new Map(),
+		flags: new Map(),
+		shortcuts: new Map(),
+		settingsRoutes: new Map(),
 		};
 
 		const extension2: Extension = {
@@ -335,9 +338,10 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
 			]),
 			tools: new Map(),
 			messageRenderers: new Map(),
-			commands: new Map(),
-			flags: new Map(),
-			shortcuts: new Map(),
+		commands: new Map(),
+		flags: new Map(),
+		shortcuts: new Map(),
+		settingsRoutes: new Map(),
 		};
 
 		await createSession([extension1, extension2]);
