@@ -19,7 +19,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import {
+  AgentManager,
+  type ExtensionAPI,
+  type ExtensionContext,
+} from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { sypiHome } from "../../core/paths.ts";
 import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../../core/style.ts";
@@ -33,7 +37,6 @@ import { visibleWidth } from "../../core/width.ts";
 import {
   type AgentDef,
   type AgentHandle,
-  AgentManager,
   type AgentRecord,
   agentSource,
   ALIAS_MODELS,
