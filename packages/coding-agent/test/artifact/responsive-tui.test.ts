@@ -286,6 +286,31 @@ describe("responsive TUI real artifact parity", () => {
 		}
 	});
 
+	it.each(VIEWPORTS)("keeps keyboard and pointer Settings routes equivalent in real artifacts at $columns columns", async (viewport) => {
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
+				await waitForText(terminal, "input active", `${artifact.kind} settings keyboard composer`);
+				terminal.type("/");
+				await waitForText(terminal, "settings", `${artifact.kind} settings keyboard palette`);
+				terminal.press("tab");
+				terminal.press("enter");
+				await waitForText(terminal, "profiles", `${artifact.kind} settings keyboard workspace`);
+				assertViewport(terminal, viewport.columns);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} settings keyboard cancel`);
+
+				terminal.type("/");
+				await waitForText(terminal, "settings", `${artifact.kind} settings pointer palette`);
+				const settings = renderedCell(terminal, "settings");
+				terminal.mouse(settings.column, settings.row);
+				await waitForText(terminal, "profiles", `${artifact.kind} settings pointer workspace`);
+				assertViewport(terminal, viewport.columns);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} settings pointer cancel`);
+			});
+		}
+	});
+
 	it("keeps palette, picker, abort, and repeated Escape isolated at 20 columns", async () => {
 		const viewport = { columns: 20, rows: 8 } as const;
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
