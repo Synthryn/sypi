@@ -33,8 +33,8 @@ describe("SubagentRuntime", () => {
     const subject = runtime();
     const first = await subject.start("first");
     const stopped: string[] = [];
-    first.track("reader", { cancel: () => stopped.push("reader") });
-    first.track("writer", { cancel: () => stopped.push("writer") });
+    first.track("reader", { cancel: () => { stopped.push("reader"); } });
+    first.track("writer", { cancel: () => { stopped.push("writer"); } });
 
     const second = await subject.start("reload");
 
@@ -48,7 +48,7 @@ describe("SubagentRuntime", () => {
     const subject = runtime();
     const session = await subject.start("live");
     let calls = 0;
-    session.track("child", { cancel: () => (calls += 1) });
+    session.track("child", { cancel: () => { calls += 1; } });
 
     const receipt = await subject.shutdown();
     const repeated = await subject.shutdown();
@@ -72,13 +72,13 @@ describe("SubagentRuntime", () => {
     const firstHost = registration.register();
     const first = await firstHost.start("first");
     let staleCancels = 0;
-    first.track("stale", { cancel: () => (staleCancels += 1) });
+    first.track("stale", { cancel: () => { staleCancels += 1; } });
 
     await registration.unregister();
     const replacement = registration.register();
     const current = await replacement.start("replacement");
     let currentCancels = 0;
-    current.track("current", { cancel: () => (currentCancels += 1) });
+    current.track("current", { cancel: () => { currentCancels += 1; } });
 
     expect(registration.pointer()).toBe(replacement);
     expect(replacement).not.toBe(firstHost);
