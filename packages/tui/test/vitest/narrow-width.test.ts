@@ -28,7 +28,7 @@ import { Intro } from "../../../../core/tui/intro.ts";
 import { keyValue } from "../../../../core/tui/keyvalue.ts";
 import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
 import { legendLine, legendText } from "../../../../core/tui/legend.ts";
-import { fillMeter } from "../../../../core/tui/meter.ts";
+import { fillMeter } from "../../../../core/tui/index.ts";
 import { progressList } from "../../../../core/tui/progress.ts";
 import { scrollRegion } from "../../../../core/tui/scroll.ts";
 import { createSegmentBar } from "../../../../core/tui/segment.ts";

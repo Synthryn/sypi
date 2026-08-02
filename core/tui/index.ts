@@ -16,13 +16,13 @@ export * from "./intro.ts";
 export * from "./legend.ts";
 export * from "./keyvalue.ts";
 export * from "./layout.ts";
-export * from "./meter.ts";
 export * from "./motion.ts";
 export * from "./mouse.ts";
 export * from "./shell/index.ts";
 export * from "./span.ts";
 export * from "./wrap.ts";
 export { sliceByColumn } from "@synthryn/sypi-tui";
+export { fillMeter, type FillMeterOptions } from "@synthryn/sypi-coding-agent/extension-api";
 
 // Heavy components — types only (free); values via allowlisted deep import.
 export type * from "./diff.ts";
