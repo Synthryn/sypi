@@ -31,15 +31,25 @@ const ANSI_COLORS = [
 	"#ffffff", // 15: bright white
 ];
 
+function ansiColor(index: number): string {
+	const color = ANSI_COLORS[index];
+	if (color === undefined) throw new RangeError(`invalid ANSI color index: ${index}`);
+	return color;
+}
+
+function ansiParameter(params: readonly number[], index: number): number {
+	const parameter = params[index];
+	if (parameter === undefined) throw new RangeError(`missing ANSI SGR parameter at index ${index}`);
+	return parameter;
+}
+
 /**
  * Convert 256-color index to hex.
  */
 function color256ToHex(index: number): string {
 	// Standard colors (0-15)
 	if (index < 16) {
-		const color = ANSI_COLORS[index];
-		if (color === undefined) throw new RangeError(`invalid ANSI color index: ${index}`);
-		return color;
+		return ansiColor(index);
 	}
 
 	// Color cube (16-231): 6x6x6 = 216 colors
@@ -112,7 +122,7 @@ function hasStyle(style: TextStyle): boolean {
 function applySgrCode(params: number[], style: TextStyle): void {
 	let i = 0;
 	while (i < params.length) {
-		const code = params[i];
+		const code = ansiParameter(params, i);
 
 		if (code === 0) {
 			// Reset all
@@ -140,18 +150,18 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.underline = false;
 		} else if (code >= 30 && code <= 37) {
 			// Standard foreground colors
-			style.fg = ANSI_COLORS[code - 30];
+			style.fg = ansiColor(code - 30);
 		} else if (code === 38) {
 			// Extended foreground color
 			if (params[i + 1] === 5 && params.length > i + 2) {
 				// 256-color: 38;5;N
-				style.fg = color256ToHex(params[i + 2]);
+				style.fg = color256ToHex(ansiParameter(params, i + 2));
 				i += 2;
 			} else if (params[i + 1] === 2 && params.length > i + 4) {
 				// RGB: 38;2;R;G;B
-				const r = params[i + 2];
-				const g = params[i + 3];
-				const b = params[i + 4];
+				const r = ansiParameter(params, i + 2);
+				const g = ansiParameter(params, i + 3);
+				const b = ansiParameter(params, i + 4);
 				style.fg = `rgb(${r},${g},${b})`;
 				i += 4;
 			}
@@ -160,18 +170,18 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.fg = null;
 		} else if (code >= 40 && code <= 47) {
 			// Standard background colors
-			style.bg = ANSI_COLORS[code - 40];
+			style.bg = ansiColor(code - 40);
 		} else if (code === 48) {
 			// Extended background color
 			if (params[i + 1] === 5 && params.length > i + 2) {
 				// 256-color: 48;5;N
-				style.bg = color256ToHex(params[i + 2]);
+				style.bg = color256ToHex(ansiParameter(params, i + 2));
 				i += 2;
 			} else if (params[i + 1] === 2 && params.length > i + 4) {
 				// RGB: 48;2;R;G;B
-				const r = params[i + 2];
-				const g = params[i + 3];
-				const b = params[i + 4];
+				const r = ansiParameter(params, i + 2);
+				const g = ansiParameter(params, i + 3);
+				const b = ansiParameter(params, i + 4);
 				style.bg = `rgb(${r},${g},${b})`;
 				i += 4;
 			}
@@ -180,10 +190,10 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.bg = null;
 		} else if (code >= 90 && code <= 97) {
 			// Bright foreground colors
-			style.fg = ANSI_COLORS[code - 90 + 8];
+			style.fg = ansiColor(code - 90 + 8);
 		} else if (code >= 100 && code <= 107) {
 			// Bright background colors
-			style.bg = ANSI_COLORS[code - 100 + 8];
+			style.bg = ansiColor(code - 100 + 8);
 		}
 		// Ignore unrecognized codes
 
