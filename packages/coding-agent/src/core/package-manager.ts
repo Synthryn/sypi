@@ -260,7 +260,11 @@ function materializationRequestsMatch(left: MaterializationRequest, right: Mater
 	return left.source === right.source && left.reason === right.reason;
 }
 
-function isRequirementDisclosure(value: unknown, request: MaterializationRequest): value is RequirementDisclosure {
+/** Validate a receipt before a package operation can materialize a remote source. */
+export function isExactMaterializationReceipt(
+	value: unknown,
+	request: MaterializationRequest,
+): value is RequirementDisclosure {
 	if (!isRecord(value) || !hasExactKeys(value, ["request", "requirements", "acceptance"])) return false;
 	if (
 		!isMaterializationRequest(value["request"]) ||
@@ -1614,7 +1618,7 @@ export class DefaultPackageManager implements PackageManager {
 			throw new Error(decision.message);
 		}
 		if (decision.action !== "install" || !hasExactKeys(decision, ["action", "evidence"])) return false;
-		return isRequirementDisclosure(decision.evidence, request);
+		return isExactMaterializationReceipt(decision.evidence, request);
 	}
 
 	private findAutoloadDeltaBase(
