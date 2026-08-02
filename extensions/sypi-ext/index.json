@@ -196,6 +196,24 @@
       "official": true
     },
     {
+      "name": "compaction",
+      "extension": "@synthryn/sypi-compaction",
+      "summary": "model-requested conversation compaction at a natural task boundary",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-compaction@0.3.0",
+        "integrity": "sha512-+nzCS+aDdMt5cNn8nGbfhI5k64KU5vlkzfFqUST+kCBeRXrgtM1DjwuN29Ok0zGsqbBC0Bm7SYRm5e7/mCN+Mg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "codegraph",
       "extension": "@synthryn/sypi-codegraph",
       "summary": "local TypeScript and JavaScript structural code graph",

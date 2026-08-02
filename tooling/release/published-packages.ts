@@ -16,6 +16,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-checkpoint", name: "@synthryn/sypi-checkpoint" },
   { path: "packages/extensions/sypi-code-intel", name: "@synthryn/sypi-code-intel" },
   { path: "packages/extensions/sypi-codegraph", name: "@synthryn/sypi-codegraph" },
+  { path: "packages/extensions/sypi-compaction", name: "@synthryn/sypi-compaction" },
   { path: "packages/extensions/sypi-context", name: "@synthryn/sypi-context" },
   { path: "packages/extensions/sypi-digest", name: "@synthryn/sypi-digest" },
   { path: "packages/extensions/sypi-drift", name: "@synthryn/sypi-drift" },

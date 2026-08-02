@@ -705,7 +705,7 @@ describe("packed npm artifact", () => {
       });
       expect(runtime.status, runtime.stderr).toBe(0);
       expect(runtime.stdout).toContain("--packed-sdk-proof");
-      expect(runtime.stdout).toContain("packed-sdk-0.1");
+      expect(runtime.stdout).toContain("packed-sdk-0.2");
 
       for (const legacyNamespace of ["pi", "piConfig", "sypiConfig"]) {
         writeFileSync(
