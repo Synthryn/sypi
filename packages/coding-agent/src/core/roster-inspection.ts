@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
@@ -108,5 +108,13 @@ export function inspectAgentRoster(options: RosterInspectionOptions): RosterInsp
 
 /** Directory containing the host-owned bundled roster for read-only consumers. */
 export function getBundledRosterDir(): string {
-	return fileURLToPath(new URL("./agents/", import.meta.url));
+	return resolveBundledRosterDir(import.meta.url, process.execPath);
+}
+
+/** Resolve package assets first, then the compiled binary's sidecar layout. */
+export function resolveBundledRosterDir(moduleUrl: string, executablePath: string): string {
+	const packageAssets = fileURLToPath(new URL("./agents/", moduleUrl));
+	if (existsSync(packageAssets)) return packageAssets;
+	const binaryAssets = join(dirname(executablePath), "agents");
+	return existsSync(binaryAssets) ? binaryAssets : packageAssets;
 }
