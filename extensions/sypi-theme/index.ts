@@ -7,12 +7,7 @@
  * destructive-action prompt rendering as ordinary text.
  */
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import {
-  builtinThemeIdentities,
-  libraryThemes,
-  loadCollection,
-  seedThemes,
-} from "./library.ts";
+import { builtinThemeIdentities, libraryThemes, loadCollection, seedThemes } from "./library.ts";
 
 /** Built-ins select by visual identity; user-authored files remain separate rows. */
 export function themePickerNames(available: readonly string[]): readonly string[] {

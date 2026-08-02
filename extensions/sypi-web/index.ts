@@ -8,11 +8,7 @@
  * selected via the active profile's `web` section.
  */
 import { Type } from "typebox";
-import {
-  genericToolCard,
-  toolCardRenderers,
-  type ExtensionAPI,
-} from "@synthryn/sypi-coding-agent";
+import { genericToolCard, toolCardRenderers, type ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";

@@ -13,8 +13,8 @@ import type { Harness, ToolResultLike } from "../../test/harness.ts";
 import plumber from "./index.ts";
 
 it("uses package tool-card helpers instead of root toolcard", () => {
-	const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
-	expect(source).not.toContain('core/toolcard.ts');
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  expect(source).not.toContain("core/toolcard.ts");
 });
 
 async function newHarness(): Promise<Harness> {

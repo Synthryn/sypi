@@ -13,11 +13,7 @@ import {
   type AskOutcome as CoreAskOutcome,
   type AskQuestion as CoreAskQuestion,
 } from "@synthryn/sypi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  Theme,
-} from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
 import { sliceByColumn } from "@synthryn/sypi-tui";
 import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
@@ -632,7 +628,11 @@ export default function sypiAsk(pi: ExtensionAPI): void {
     pi.registerTool({
       ...createAskUserToolDefinition({
         runOverlay: (ctx, questions, signal) =>
-          transactions.run("ask_user", (transactionSignal) => runBoard(ctx, questions, transactionSignal), signal),
+          transactions.run(
+            "ask_user",
+            (transactionSignal) => runBoard(ctx, questions, transactionSignal),
+            signal,
+          ),
       }),
       ...toolCardRenderers("ask_user", genericToolCard()),
     }),
