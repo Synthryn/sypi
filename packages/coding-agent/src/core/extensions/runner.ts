@@ -56,6 +56,7 @@ import type {
 	ExtensionFlag,
 	ExtensionMode,
 	ExtensionRuntime,
+	SettingsRouteRegistration,
 	ExtensionShortcut,
 	ExtensionUIContext,
 	InputEvent,
@@ -93,6 +94,7 @@ import type {
 	UserBashEvent,
 	UserBashEventResult,
 } from "./types.ts";
+import type { SettingsContribution } from "../tui/settings-contributions.ts";
 
 // Extension shortcuts compete with canonical keybinding ids from keybindings.json.
 // Only editor-global shortcuts are reserved here. Picker-specific bindings are not.
@@ -983,6 +985,28 @@ export class ExtensionRunner {
 	getRegisteredCommands(): ResolvedCommand[] {
 		this.commandDiagnostics = [];
 		return this.resolveRegisteredCommands();
+	}
+
+	/** Adapt extension-owned routes to the interactive host's private Settings seam. */
+	getSettingsContributions(): readonly SettingsContribution[] {
+		const routes: SettingsRouteRegistration[] = [];
+		for (const extension of this.extensions) routes.push(...extension.settingsRoutes.values());
+		return routes.map((route) => ({
+			id: route.id,
+			category: route.category,
+			label: route.label,
+			description: route.description,
+			currentValue: route.currentValue(),
+			open: () => {
+				void route.open(this.createCommandContext()).catch((error: unknown) => {
+					this.emitError({
+						extensionPath: `settings:${route.id}`,
+						event: "settings route",
+						error: error instanceof Error ? error.message : String(error),
+					});
+				});
+			},
+		}));
 	}
 
 	getCommandDiagnostics(): ResourceDiagnostic[] {

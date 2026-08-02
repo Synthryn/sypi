@@ -118,6 +118,7 @@ export class Harness {
 
   readonly tools = new Map<string, RegisteredTool>();
   readonly commands = new Map<string, RegisteredCommand>();
+  readonly settingsRoutes = new Map<string, unknown>();
   readonly shortcuts = new Map<string, RegisteredShortcut>();
   readonly entries: CustomEntry[] = [];
   readonly statuses = new Map<string, string>();
@@ -369,6 +370,9 @@ export class Harness {
       },
       registerCommand: (name: string, options: RegisteredCommand): void => {
         this.commands.set(name, options);
+      },
+      registerSettingsRoute: (route: { readonly id: string }): void => {
+        this.settingsRoutes.set(route.id, route);
       },
       registerShortcut: (shortcut: string, options: RegisteredShortcut): void => {
         this.shortcuts.set(shortcut, options);

@@ -802,7 +802,7 @@ export class InteractiveMode {
 		]);
 		const extensionCommands: PaletteSlashCommand[] = this.session.extensionRunner
 			.getRegisteredCommands()
-			.filter((cmd) => !builtinCommandNames.has(cmd.name))
+			.filter((cmd) => !builtinCommandNames.has(cmd.name) && cmd.name !== "provider")
 			.map((cmd) => ({
 				candidate: {
 					kind: "extension",
@@ -4510,6 +4510,7 @@ export class InteractiveMode {
 						},
 						onNotice: (message, level) => this.showExtensionNotify(message, level),
 					},
+					contributions: this.session.extensionRunner.getSettingsContributions(),
 				},
 				{
 					onProfilesOpen: () => {},

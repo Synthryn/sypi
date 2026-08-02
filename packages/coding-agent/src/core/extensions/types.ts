@@ -69,6 +69,7 @@ import type { SourceInfo } from "../source-info.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import type { ToolAuthority } from "../tool-authority.ts";
 import type { ActivityDeclaration } from "../tui/activity.ts";
+import type { SettingsContributionCategory } from "../tui/settings-contributions.ts";
 import type { BoardRun, RunBoardOptions } from "../tui/overlay.ts";
 import type { UsageSnapshotReader } from "../usage-snapshot.ts";
 import type { ProviderCacheStateReceipt } from "../side-request.ts";
@@ -1254,6 +1255,16 @@ export interface RegisteredCommand {
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
 }
 
+/** Internal-only Settings route registration. Never part of the extension SDK. */
+export interface SettingsRouteRegistration {
+	readonly id: `extension-${string}`;
+	readonly category: SettingsContributionCategory;
+	readonly label: string;
+	readonly description: string;
+	currentValue(): string;
+	open(ctx: ExtensionCommandContext): Promise<void>;
+}
+
 export interface ResolvedCommand extends RegisteredCommand {
 	invocationName: string;
 	disabled?: boolean;
@@ -1779,6 +1790,7 @@ export interface Extension {
 	messageRenderers: Map<string, MessageRenderer>;
 	entryRenderers?: Map<string, EntryRenderer>;
 	commands: Map<string, RegisteredCommand>;
+	settingsRoutes: Map<string, SettingsRouteRegistration>;
 	flags: Map<string, ExtensionFlag>;
 	shortcuts: Map<KeyId, ExtensionShortcut>;
 }

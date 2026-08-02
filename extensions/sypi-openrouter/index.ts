@@ -48,6 +48,19 @@ import {
 import { stateDir } from "../../core/paths.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 
+interface PrivateSettingsRoute {
+  readonly id: `extension-${string}`;
+  readonly category: "models";
+  readonly label: string;
+  readonly description: string;
+  currentValue(): string;
+  open(ctx: ExtensionCommandContext): Promise<void>;
+}
+
+interface PrivateSettingsRouteAPI {
+  registerSettingsRoute(route: PrivateSettingsRoute): void;
+}
+
 // ── pins store (model id → OpenRouter provider slug) ────────────────────────
 //
 // The active profile's `openrouter.pins` block is the only source of truth.
@@ -180,7 +193,7 @@ export function parseProviders(json: unknown): string[] {
   return [...slugs].toSorted();
 }
 
-function loadCachedProviders(): string[] {
+export function loadCachedProviders(): string[] {
   try {
     const parsed: unknown = JSON.parse(readFileSync(providersCachePath(), "utf8"));
     if (Check(ProvidersCacheSchema, parsed)) return parsed.providers;
@@ -190,22 +203,32 @@ function loadCachedProviders(): string[] {
   return [];
 }
 
-/** Fetch the live providers list (best effort), falling back to the local cache. */
-async function fetchProviders(): Promise<string[]> {
+export interface ProviderRefreshResult {
+  readonly providers: readonly string[];
+  readonly error?: string;
+}
+
+/** Refresh only on an explicit route action, retaining cached choices on failure. */
+export async function refreshProviders(signal?: AbortSignal): Promise<ProviderRefreshResult> {
+  const cached = loadCachedProviders();
   try {
     const key = process.env["OPENROUTER_API_KEY"];
     const init =
       key !== undefined && key !== "" ? { headers: { Authorization: `Bearer ${key}` } } : {};
-    const res = await fetch(PROVIDERS_URL, init);
-    if (!res.ok) return loadCachedProviders();
+    const res = await fetch(PROVIDERS_URL, {
+      ...init,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (!res.ok) return { providers: cached, error: `provider catalog returned ${res.status}` };
     const slugs = parseProviders(await res.json());
     if (slugs.length > 0) {
       writeFileSync(providersCachePath(), `${JSON.stringify({ providers: slugs }, null, 2)}\n`);
-      return slugs;
+      return { providers: slugs };
     }
-    return loadCachedProviders();
-  } catch {
-    return loadCachedProviders();
+    return { providers: cached, error: "provider catalog returned no choices" };
+  } catch (error) {
+    if (signal?.aborted) return { providers: cached, error: "provider refresh cancelled" };
+    return { providers: cached, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -325,6 +348,7 @@ function createPicker(
 }
 
 const CLEAR_PIN = "\u0000clear"; // sentinel value for the "(auto)" row
+const REFRESH_PROVIDERS = "\u0000refresh";
 
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
 const PICKER_HINT = "type filter · ↑↓ move · enter pick · q/esc close";
@@ -374,35 +398,49 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
       description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "(auto)",
     };
   });
-  const modelId = await pick(ctx, modelItems, 0, "provider: pick a model");
+  const modelId = await pick(ctx, modelItems, 0, "settings: provider routing");
   if (modelId === undefined || modelId === "") return;
 
-  const providers = await fetchProviders();
-  if (providers.length === 0) {
+  let providers = loadCachedProviders();
+  let refreshError: string | undefined;
+  while (true) {
+    const current = pins[modelId];
+    const providerItems: SelectItem[] = [
+      { value: CLEAR_PIN, label: "automatic", description: "clear this model pin" },
+      {
+        value: REFRESH_PROVIDERS,
+        label: "refresh providers",
+        description: "check the upstream catalog",
+      },
+      ...providers.map((slug) => ({
+        value: slug,
+        label: slug,
+        description: slug === current ? "current pin" : "cached choice",
+      })),
+    ];
+    const activeIndex = current === undefined ? 0 : Math.max(0, providers.indexOf(current) + 2);
+    const title =
+      refreshError === undefined
+        ? `provider routing: ${modelId}`
+        : `provider routing: ${modelId} (${refreshError})`;
+    const chosen = await pick(ctx, providerItems, activeIndex, title);
+    if (chosen === undefined) return;
+    if (chosen === REFRESH_PROVIDERS) {
+      const refreshed = await refreshProviders(ctx.signal);
+      providers = [...refreshed.providers];
+      refreshError = refreshed.error;
+      continue;
+    }
+    const slug = chosen === CLEAR_PIN ? undefined : chosen;
+    setPin(ctx.cwd, modelId, slug, warn);
     ctx.ui.notify(
-      `couldn't fetch OpenRouter providers — set manually: /provider ${modelId} <slug>`,
-      "warning",
+      slug !== undefined
+        ? `openrouter: ${modelId} → ${slug}`
+        : `openrouter: ${modelId} → automatic`,
+      "info",
     );
     return;
   }
-  const current = pins[modelId];
-  const providerItems: SelectItem[] = [
-    { value: CLEAR_PIN, label: "(auto — let OpenRouter route)", description: "clear the pin" },
-    ...providers.map((slug) => ({
-      value: slug,
-      label: slug,
-      description: slug === current ? "current" : "",
-    })),
-  ];
-  const activeIndex = current === undefined ? 0 : Math.max(0, providers.indexOf(current) + 1);
-  const chosen = await pick(ctx, providerItems, activeIndex, `provider: ${modelId}`);
-  if (chosen === undefined) return; // Esc — leave the pin untouched
-  const slug = chosen === CLEAR_PIN ? undefined : chosen;
-  setPin(ctx.cwd, modelId, slug, warn);
-  ctx.ui.notify(
-    slug !== undefined ? `openrouter: ${modelId} → ${slug}` : `openrouter: ${modelId} → (auto)`,
-    "info",
-  );
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -419,16 +457,27 @@ export default function (pi: ExtensionAPI): void {
     return next === event.payload ? undefined : next;
   });
 
+  (pi as unknown as PrivateSettingsRouteAPI).registerSettingsRoute({
+    id: "extension-provider-routing",
+    category: "models",
+    label: "Provider routing",
+    description: "Optional upstream pins for OpenRouter models",
+    currentValue: () => {
+      const count = Object.keys(loadPins(undefined)).length;
+      return count === 0 ? "automatic · profile" : `${count} pinned · profile`;
+    },
+    open: runPicker,
+  });
+
   pi.registerCommand("provider", {
-    description:
-      "Pin an OpenRouter model to an upstream provider: /provider opens a picker, /provider <model> [slug] is a fast-path (blank slug clears)",
+    description: "Compatibility fast path for OpenRouter provider pins",
     handler: async (args, ctx): Promise<void> => {
       const parts = args
         .trim()
         .split(/\s+/)
         .filter((part) => part !== "");
       if (parts.length === 0) {
-        await runPicker(ctx);
+        ctx.ui.notify("provider routing moved to /settings models", "info");
         return;
       }
       const modelId = parts[0];

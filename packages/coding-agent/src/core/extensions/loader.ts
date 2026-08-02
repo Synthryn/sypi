@@ -292,6 +292,11 @@ function createExtensionAPI(
 			});
 		},
 
+		registerSettingsRoute(route: import("./types.ts").SettingsRouteRegistration): void {
+			runtime.assertActive();
+			extension.settingsRoutes.set(route.id, route);
+		},
+
 		registerShortcut(
 			shortcut: KeyId,
 			options: {
@@ -529,6 +534,7 @@ function createExtension(extensionPath: string, resolvedPath: string): Extension
 		messageRenderers: new Map(),
 		entryRenderers: new Map(),
 		commands: new Map(),
+		settingsRoutes: new Map(),
 		flags: new Map(),
 		shortcuts: new Map(),
 	};

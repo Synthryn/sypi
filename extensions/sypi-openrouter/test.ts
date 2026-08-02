@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import {
@@ -17,6 +17,7 @@ import extension, {
   loadPins,
   openrouterModels,
   parseProviders,
+  refreshProviders,
   setPin,
 } from "./index.ts";
 import {
@@ -32,6 +33,10 @@ beforeEach(() => {
   process.env["SYPI_CODING_AGENT_DIR"] = home;
   resetExtConfigWarnings();
   resetProfileWatch();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 /** Write a profile fixture (the active "personal" profile) with an arbitrary body. */
@@ -232,6 +237,30 @@ describe("Settings provider-routing facts", () => {
 });
 
 describe("extension wiring", () => {
+  it("registers one private Models route while keeping the bare command as migration help", async () => {
+    const h = createHarness();
+    await h.load(extension);
+
+    const route = h.settingsRoutes.get("extension-provider-routing") as
+      | { readonly category: string; readonly currentValue: () => string }
+      | undefined;
+    expect(route?.category).toBe("models");
+    expect(route?.currentValue()).toBe("automatic · profile");
+
+    await h.runCommand("provider");
+    expect(h.notifications.at(-1)?.message).toContain("/settings models");
+  });
+
+  it("refreshes explicitly and retains cached choices on a failed catalog request", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("offline", { status: 503 })),
+    );
+    const result = await refreshProviders();
+    expect(result.providers).toEqual([]);
+    expect(result.error).toContain("503");
+  });
+
   it("before_provider_request injects only when a pin matches", async () => {
     const h = createHarness();
     await h.load(extension);
