@@ -4,7 +4,7 @@ import { readFileSync, unlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
-import { clipboard } from "./clipboard-native.ts";
+import { clipboard } from "./clipboard-native.js";
 import { loadPhoton } from "./photon.ts";
 
 export type ClipboardImage = {
@@ -20,7 +20,7 @@ const DEFAULT_POWERSHELL_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_BUFFER_BYTES = 50 * 1024 * 1024;
 
 export function isWaylandSession(env: NodeJS.ProcessEnv = process.env): boolean {
-	return Boolean(env.WAYLAND_DISPLAY) || env.XDG_SESSION_TYPE === "wayland";
+	return Boolean(env["WAYLAND_DISPLAY"]) || env["XDG_SESSION_TYPE"] === "wayland";
 }
 
 function baseMimeType(mimeType: string): string {
@@ -141,7 +141,7 @@ function readClipboardImageViaWlPaste(): ClipboardImage | null {
 }
 
 function isWSL(env: NodeJS.ProcessEnv = process.env): boolean {
-	if (env.WSL_DISTRO_NAME || env.WSLENV) {
+	if (env["WSL_DISTRO_NAME"] || env["WSLENV"]) {
 		return true;
 	}
 
@@ -258,7 +258,7 @@ export async function readClipboardImage(options?: {
 	const env = options?.env ?? process.env;
 	const platform = options?.platform ?? process.platform;
 
-	if (env.TERMUX_VERSION) {
+	if (env["TERMUX_VERSION"]) {
 		return null;
 	}
 

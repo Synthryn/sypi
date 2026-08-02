@@ -1,7 +1,7 @@
 import { execSync, spawn } from "child_process";
 import { platform } from "os";
-import { isWaylandSession } from "./clipboard-image.ts";
-import { clipboard } from "./clipboard-native.ts";
+import { isWaylandSession } from "./clipboard-image.js";
+import { clipboard } from "./clipboard-native.js";
 
 type NativeClipboardExecOptions = {
 	input: string;
@@ -20,7 +20,7 @@ function copyToX11Clipboard(options: NativeClipboardExecOptions): void {
 const MAX_OSC52_ENCODED_LENGTH = 100_000;
 
 function isRemoteSession(env: NodeJS.ProcessEnv = process.env): boolean {
-	return Boolean(env.SSH_CONNECTION || env.SSH_CLIENT || env.MOSH_CONNECTION);
+	return Boolean(env["SSH_CONNECTION"] || env["SSH_CLIENT"] || env["MOSH_CONNECTION"]);
 }
 
 function emitOsc52(text: string): boolean {
@@ -87,7 +87,7 @@ export async function copyToClipboard(text: string): Promise<void> {
 				copied = true;
 			} else {
 				// Linux. Try Termux, Wayland, or X11 clipboard tools.
-				if (process.env.TERMUX_VERSION) {
+				if (process.env["TERMUX_VERSION"]) {
 					try {
 						execSync("termux-clipboard-set", options);
 						copied = true;
@@ -97,8 +97,8 @@ export async function copyToClipboard(text: string): Promise<void> {
 				}
 
 				if (!copied) {
-					const hasWaylandDisplay = Boolean(process.env.WAYLAND_DISPLAY);
-					const hasX11Display = Boolean(process.env.DISPLAY);
+					const hasWaylandDisplay = Boolean(process.env["WAYLAND_DISPLAY"]);
+					const hasX11Display = Boolean(process.env["DISPLAY"]);
 					const isWayland = isWaylandSession();
 					if (isWayland && hasWaylandDisplay) {
 						try {
