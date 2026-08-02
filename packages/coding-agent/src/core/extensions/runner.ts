@@ -1630,10 +1630,10 @@ export class ExtensionRunner {
 			for (const handler of handlers) {
 				try {
 					const event: BeforeAgentStartEvent = {
-						type: "before_agent_start",
-						prompt,
-						images,
-						systemPrompt: currentSystemPrompt,
+							type: "before_agent_start",
+							prompt,
+							...(images === undefined ? {} : { images }),
+							systemPrompt: currentSystemPrompt,
 						systemPromptOptions,
 					};
 					const handlerResult = await runWithToolAuthority(this.runtime.toolAuthority, () => handler(event, ctx));
