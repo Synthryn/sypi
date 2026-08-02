@@ -3,6 +3,15 @@ import { Type } from "typebox";
 import { createDefaultSubagentToolAdapter } from "../src/core/subagent-default-adapter.ts";
 import { createHarness, type Harness } from "./suite/harness.ts";
 
+function answerDetails(details: unknown): Readonly<Record<string, string>> | undefined {
+	if (typeof details !== "object" || details === null || !("answers" in details)) return undefined;
+	const answers = details.answers;
+	if (typeof answers !== "object" || answers === null) return undefined;
+	return Object.fromEntries(
+		Object.entries(answers).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+	);
+}
+
 describe("AgentSession package subagent registration", () => {
 	let harness: Harness | undefined;
 
@@ -92,7 +101,7 @@ describe("AgentSession package subagent registration", () => {
 			{ hasUI: true, mode: "tui" } as never,
 		);
 
-		expect(result?.details?.answers).toEqual({ "Proceed?": "yes" });
+		expect(answerDetails(result?.details)).toEqual({ "Proceed?": "yes" });
 		expect(calls).toEqual(["1:false"]);
 	});
 
@@ -144,7 +153,7 @@ describe("AgentSession package subagent registration", () => {
 			{ hasUI: true, mode: "tui" } as never,
 		);
 
-		expect(result?.details?.answers).toEqual({ "Proceed?": "yes" });
+		expect(answerDetails(result?.details)).toEqual({ "Proceed?": "yes" });
 		expect(calls).toEqual(["package:1"]);
 	});
 });
