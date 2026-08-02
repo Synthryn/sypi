@@ -69,7 +69,12 @@ async function measure(useRecall: boolean): Promise<BenchmarkMeasurement> {
 			admitted.push(result.reservation.candidate);
 			admittedTokens += result.reservation.candidate.worstCaseTokens;
 		}
-		if (admitted.some((candidate) => candidate.content.content === scenario.requiredFact)) {
+		if (
+			admitted.some(
+				(candidate) =>
+					candidate.content.role === "user" && candidate.content.content === scenario.requiredFact,
+			)
+		) {
 			successfulTasks += 1;
 		}
 	}
