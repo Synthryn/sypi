@@ -1,26 +1,32 @@
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { auditLogPath } from "@synthryn/sypi-coding-agent";
-import { auditPath, readAuditLog, redactArg, redactUrl } from "../../../core/audit.ts";
+import { auditLogPath, readAuditLog, redactArg, redactUrl } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "../../../test/harness.ts";
 
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+
 describe("core/audit", () => {
-  it("agrees with the writer on the canonical path", () => {
+  it("keeps the canonical path and reader in package core", () => {
     createHarness();
-    expect(auditPath()).toBe(auditLogPath());
+    expect(existsSync(join(repoRoot, "core/audit.ts"))).toBe(false);
+    expect(existsSync(join(repoRoot, "packages/coding-agent/src/core/audit-log.ts"))).toBe(true);
+    expect(auditLogPath()).toContain("/audit/audit.jsonl");
   });
 
   it("reads records oldest-first and skips torn lines", () => {
     createHarness();
-    writeFileSync(auditPath(), "");
+    mkdirSync(dirname(auditLogPath()), { recursive: true });
+    writeFileSync(auditLogPath(), "");
     appendFileSync(
-      auditPath(),
+      auditLogPath(),
       `${JSON.stringify({ at: "2026-07-28T00:00:00.000Z", extension: "a.ts", kind: "provider_hook", event: "before_provider_headers" })}\n`,
     );
-    appendFileSync(auditPath(), "{ not json\n");
-    appendFileSync(auditPath(), `${JSON.stringify({ nope: true })}\n`);
+    appendFileSync(auditLogPath(), "{ not json\n");
+    appendFileSync(auditLogPath(), `${JSON.stringify({ nope: true })}\n`);
     appendFileSync(
-      auditPath(),
+      auditLogPath(),
       `${JSON.stringify({ at: "2026-07-28T00:00:01.000Z", extension: "b.ts", kind: "provider_unregister", provider: "anthropic" })}\n`,
     );
 

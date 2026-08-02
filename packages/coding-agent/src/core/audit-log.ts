@@ -11,16 +11,15 @@
  * for, plus every change to the authority in force. Those are enforcement, and
  * this is the record of it.
  *
- * It lives in this tree rather than the repository's `core/` because the
- * extension loader is its only writer and this package builds with
- * `rootDir: src`. `core/audit.ts` owns the canonical path and re-exports it.
+ * It lives beside the extension loader, its only writer, and owns both the
+ * canonical path and the read/write contract.
  */
 
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "../config.ts";
 
-/** Directory and file name of the log, shared with `core/audit.ts`. */
+/** Directory and file name of the audit log. */
 export const AUDIT_LOG_DIR = "audit";
 export const AUDIT_LOG_FILE = "audit.jsonl";
 
@@ -106,7 +105,7 @@ export type AuditRecord =
 	  })
 	| (AuditBase & { readonly kind: "posture"; readonly change: string; readonly from: string; readonly to: string });
 
-/** `<agent>/audit/audit.jsonl`. Pinned to `core/paths` by a test. */
+/** `<agent>/audit/audit.jsonl`. */
 export function auditLogPath(): string {
 	return join(getAgentDir(), AUDIT_LOG_DIR, AUDIT_LOG_FILE);
 }
