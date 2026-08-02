@@ -681,6 +681,36 @@ describe("ExtensionRunner", () => {
 			);
 			expect(persisted).toMatchObject({ sibling: { secret: true } });
 		});
+
+		it("keeps trusted project overrides read-only across global updates", async () => {
+			const { agentDir, context } = await contextWithSettings(true);
+			writeRunnerProfile(agentDir, {
+				openrouter: { pins: { "global/model": "old" }, retained: true },
+			});
+			writeProjectProfile({
+				openrouter: { pins: { "project/model": "override" }, projectOnly: true },
+			});
+			const projectProfilePath = path.join(tempDir, ".sypi", "profile.json");
+			const projectBefore = fs.readFileSync(projectProfilePath, "utf8");
+
+			const updated = context.updateScopedSettings("openrouter", (current) => ({
+				...current,
+				localWrite: true,
+			}));
+
+			expect(updated).toEqual({
+				pins: { "global/model": "old" },
+				retained: true,
+				localWrite: true,
+			});
+			expect(context.readScopedSettings("openrouter")).toEqual({
+				pins: { "project/model": "override" },
+				retained: true,
+				localWrite: true,
+				projectOnly: true,
+			});
+			expect(fs.readFileSync(projectProfilePath, "utf8")).toBe(projectBefore);
+		});
 	});
 
 	describe("registration scoped settings", () => {
