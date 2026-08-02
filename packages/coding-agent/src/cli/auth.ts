@@ -24,6 +24,7 @@ function parseOutput(args: readonly string[]): { readonly output: OutputFormat; 
 	let output: OutputFormat = "text";
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
+		if (arg === undefined) continue;
 		if (arg === "--mode") {
 			const value = takeValue(args, index, arg);
 			if (value !== "text" && value !== "json") {
@@ -66,7 +67,9 @@ export function parseAuthCommand(args: readonly string[]): AuthCommand | undefin
 	}
 	if (action === "logout") {
 		if (remaining.length !== 1) throw new AuthCommandError("auth logout requires exactly one provider");
-		return { kind: "logout", provider: remaining[0], output };
+		const provider = remaining[0];
+		if (provider === undefined) throw new AuthCommandError("auth logout requires exactly one provider");
+		return { kind: "logout", provider, output };
 	}
 	if (action !== "login") {
 		throw new AuthCommandError(`Unknown auth command "${action ?? ""}". Use login, list, or logout.`);
@@ -76,6 +79,7 @@ export function parseAuthCommand(args: readonly string[]): AuthCommand | undefin
 	let apiKey: string | undefined;
 	for (let index = 0; index < remaining.length; index++) {
 		const arg = remaining[index];
+		if (arg === undefined) continue;
 		if (arg === "--api-key") {
 			apiKey = takeValue(remaining, index, arg);
 			index++;
