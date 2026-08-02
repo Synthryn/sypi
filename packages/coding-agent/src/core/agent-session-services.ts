@@ -6,6 +6,7 @@ import { resolvePath } from "../utils/paths.ts";
 import type { SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
 import type { ProviderAuthHost } from "./extensions/types.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
+import type { SubagentToolAdapter } from "./tools/subagent.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import {
 	DefaultResourceLoader,
@@ -65,6 +66,8 @@ export interface CreateAgentSessionFromServicesOptions {
 	/** Host-owned provider authentication exposed to optional packages without credentials. */
 	providerAuth?: ProviderAuthHost;
 	checkpointHost?: CheckpointLifecycleHost;
+	/** Package-owned `agent` executor, including the extension-free CLI path. */
+	subagentToolAdapter?: SubagentToolAdapter;
 }
 
 /**
@@ -219,6 +222,7 @@ export async function createAgentSessionFromServices(
 		customTools: options.customTools,
 		providerAuth: options.providerAuth,
 		checkpointHost: options.checkpointHost,
+		subagentToolAdapter: options.subagentToolAdapter,
 		sessionStartEvent: options.sessionStartEvent,
 	});
 }

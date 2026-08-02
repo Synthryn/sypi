@@ -38,6 +38,7 @@ import {
 } from "./cli/startup-ui.ts";
 import { APP_NAME, ENV_SESSION_DIR, expandTildePath, getAgentDir, getPackageDir, VERSION } from "./config.ts";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "./core/agent-session-runtime.ts";
+import { createDefaultSubagentToolAdapter } from "./core/subagent-default-adapter.ts";
 import {
 	type AgentSessionRuntimeDiagnostic,
 	createAgentSessionFromServices,
@@ -925,6 +926,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 			excludeTools: sessionOptions.excludeTools,
 			noTools: sessionOptions.noTools,
 			customTools: sessionOptions.customTools,
+			...(parsed.noExtensions ? { subagentToolAdapter: createDefaultSubagentToolAdapter() } : {}),
 		});
 		const cliThinkingOverride = parsed.thinking !== undefined || cliThinkingFromModel;
 		if (created.session.model && cliThinkingOverride) {

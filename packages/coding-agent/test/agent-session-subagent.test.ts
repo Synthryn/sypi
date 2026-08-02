@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
+import { createDefaultSubagentToolAdapter } from "../src/core/subagent-default-adapter.ts";
 import { createHarness, type Harness } from "./suite/harness.ts";
 
 describe("AgentSession package subagent registration", () => {
@@ -32,6 +33,22 @@ describe("AgentSession package subagent registration", () => {
 
 		expect(result?.content).toEqual([{ type: "text", text: "no active agents" }]);
 		expect(calls).toEqual(["list:undefined"]);
+	});
+
+	it("runs the package child-manager adapter without an extension loader", async () => {
+		harness = await createHarness({ subagentToolAdapter: createDefaultSubagentToolAdapter() });
+
+		const definition = harness.session.getToolDefinition("agent");
+		const result = await definition?.execute(
+			"call",
+			{ op: "list" },
+			undefined,
+			() => {},
+			{ cwd: harness.tempDir, isProjectTrusted: () => false } as never,
+		);
+
+		expect(harness.session.getActiveToolNames()).toContain("agent");
+		expect(result?.content).toEqual([{ type: "text", text: "no active agents" }]);
 	});
 
 	it("keeps the package agent tool after an extension-free reload", async () => {
