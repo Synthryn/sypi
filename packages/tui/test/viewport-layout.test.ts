@@ -7,7 +7,11 @@ import { TUI, type Component } from "../src/tui.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 class Lines implements Component {
-	constructor(readonly lines: string[]) {}
+	readonly lines: string[];
+
+	constructor(lines: string[]) {
+		this.lines = lines;
+	}
 	render(): string[] {
 		return this.lines;
 	}
