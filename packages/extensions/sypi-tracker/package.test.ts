@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,5 +53,6 @@ describe("sypi-tracker package", () => {
       { kind: "external-account", name: "GitHub account authenticated with gh auth login" },
     ]);
     expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
+    expect(existsSync(join(ROOT, "extensions", "sypi-tracker"))).toBe(false);
   });
 });
