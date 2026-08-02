@@ -8,7 +8,11 @@
  * itself is separately ticketed.
  */
 import { describe, expect, it } from "vitest";
-import { type AbortScope, createAbortRoot, describeReceipt } from "../../../../core/abort.ts";
+import {
+  type AbortScope,
+  createAbortRoot,
+  describeReceipt,
+} from "../../../coding-agent/src/core/abort.ts";
 import {
   BindingTable,
   type Intent,
@@ -16,7 +20,7 @@ import {
   KEY_ESC,
   type PointerHit,
 } from "../../../../core/tui/event.ts";
-import { resolveEscape } from "../../../../core/tui/escape.ts";
+import { resolveEscape } from "../../../coding-agent/src/core/tui/escape.ts";
 import { FocusCursor, type FocusLayer, FocusStack } from "../../../../core/tui/focus.ts";
 import { parseSgrMouse } from "../../../../core/tui/mouse.ts";
 

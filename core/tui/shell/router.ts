@@ -17,7 +17,7 @@ import {
   type EscapeContext,
   type EscapeOutcome,
   resolveEscape,
-} from "../escape.ts";
+} from "../../../packages/coding-agent/src/core/tui/escape.ts";
 import { type Intent, KEY_ESC } from "../event.ts";
 import type { FocusStack } from "../focus.ts";
 import { parseSgrMouse } from "../mouse.ts";

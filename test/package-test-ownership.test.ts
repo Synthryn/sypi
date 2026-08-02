@@ -58,7 +58,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/tui-card.test.ts": "packages/tui/test/vitest/tui-card.test.ts",
   "test/core/tui-density.test.ts": "packages/tui/test/vitest/tui-density.test.ts",
   "test/core/tui-diff.test.ts": "packages/tui/test/vitest/tui-diff.test.ts",
-  "test/core/tui-escape.test.ts": "packages/tui/test/vitest/tui-escape.test.ts",
+  "test/core/tui-escape.test.ts": "packages/coding-agent/test/tui-escape.test.ts",
   "test/core/tui-event.test.ts": "packages/tui/test/vitest/tui-event.test.ts",
   "test/core/tui-focus.test.ts": "packages/tui/test/vitest/tui-focus.test.ts",
   "test/core/tui-form.test.ts": "packages/tui/test/vitest/tui-form.test.ts",

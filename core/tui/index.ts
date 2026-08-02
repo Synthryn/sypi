@@ -8,7 +8,6 @@ export * from "./board.ts";
 export * from "./card.ts";
 export * from "./component.ts";
 export * from "./density.ts";
-export * from "./escape.ts";
 export * from "./event.ts";
 export * from "./focus.ts";
 export * from "./frame.ts";
