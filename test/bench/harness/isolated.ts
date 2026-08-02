@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { archiveBenchmarkRun, type BenchmarkTokenClasses } from "../../../core/benchmark-runs.ts";
 
 export const BENCHMARK_TARGETS = ["jardopi", "pi", "sypi"] as const;
 
@@ -27,10 +28,16 @@ export interface BenchmarkResult {
   readonly elapsedMs: number;
   readonly stdout: string;
   readonly stderr: string;
+  readonly trace?: BenchmarkTokenClasses;
 }
 
 export interface CommandRunner {
   (target: BenchmarkTarget, command: readonly [string, ...string[]]): BenchmarkResult;
+}
+
+interface ArchivedBenchmarkTrace {
+  readonly recordedAt: string;
+  readonly tokens: BenchmarkTokenClasses;
 }
 
 const REQUIRED_INPUTS = [
@@ -73,6 +80,34 @@ function command(value: string | undefined): readonly [string, ...string[]] | un
 
 function runId(value: string | undefined): string | undefined {
   return value !== undefined && /^[a-z0-9][a-z0-9._-]*$/u.test(value) ? value : undefined;
+}
+
+/** Parse the bounded token trace a benchmark target writes to stdout. */
+export function parseBenchmarkTokenTrace(stdout: string): BenchmarkTokenClasses | undefined {
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+    const record = parsed as Record<string, unknown>;
+    const prefix = record["prefix"];
+    const history = record["history"];
+    const retries = record["retries"];
+    const cacheRead = record["cacheRead"];
+    if (
+      !isNonNegativeInteger(prefix) ||
+      !isNonNegativeInteger(history) ||
+      !isNonNegativeInteger(retries) ||
+      !isNonNegativeInteger(cacheRead)
+    ) {
+      return undefined;
+    }
+    return { prefix, history, retries, cacheRead };
+  } catch {
+    return undefined;
+  }
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** Missing values are reported before any external command can begin. */
@@ -131,6 +166,33 @@ export function runBenchmark(inputs: OwnerRunInputs, runner: CommandRunner): Ben
   return results;
 }
 
+/** Archive raw target output only after every result supplies all token classes. */
+export function archiveBenchmarkTrace(
+  inputs: OwnerRunInputs,
+  results: readonly BenchmarkResult[],
+  recordedAt: string,
+): string {
+  if (results.length !== inputs.repeats * BENCHMARK_TARGETS.length) {
+    throw new Error("benchmark trace does not contain every target result");
+  }
+  const tokens: BenchmarkTokenClasses = { prefix: 0, history: 0, retries: 0, cacheRead: 0 };
+  for (const result of results) {
+    if (result.trace === undefined) throw new Error("benchmark result is missing token classes");
+    tokens.prefix += result.trace.prefix;
+    tokens.history += result.trace.history;
+    tokens.retries += result.trace.retries;
+    tokens.cacheRead += result.trace.cacheRead;
+  }
+  const trace: ArchivedBenchmarkTrace = { recordedAt, tokens };
+  return archiveBenchmarkRun({
+    runId: inputs.runId,
+    recordedAt: trace.recordedAt,
+    subject: `${inputs.metric} ${inputs.model}`,
+    tokens: trace.tokens,
+    raw: { inputs, results },
+  });
+}
+
 /** Persist exact command output after an owner-triggered run for later review. */
 export function writeBenchmarkResults(
   inputs: OwnerRunInputs,
@@ -150,12 +212,15 @@ function localRunner(
   const [file, ...args] = commandToRun;
   const startedAt = performance.now();
   const output = spawnSync(file, args, { encoding: "utf8", shell: false });
+  const stdout = output.stdout ?? "";
+  const trace = parseBenchmarkTokenTrace(stdout);
   return {
     target,
     exitCode: output.status ?? 1,
     elapsedMs: Math.round(performance.now() - startedAt),
-    stdout: output.stdout ?? "",
+    stdout,
     stderr: output.stderr ?? output.error?.message ?? "",
+    ...(trace === undefined ? {} : { trace }),
   };
 }
 
@@ -178,8 +243,10 @@ function main(arguments_: readonly string[], environment: NodeJS.ProcessEnv): nu
   }
   const results = runBenchmark(inputs, localRunner);
   const path = writeBenchmarkResults(inputs, results);
-  process.stdout.write(`benchmark results stored ${path}\n`);
-  return results.some((result) => result.exitCode !== 0) ? 1 : 0;
+  if (results.some((result) => result.exitCode !== 0)) return 1;
+  const archivePath = archiveBenchmarkTrace(inputs, results, new Date().toISOString());
+  process.stdout.write(`benchmark results stored ${path}; trace archived ${archivePath}\n`);
+  return 0;
 }
 
 if (process.argv[1]?.endsWith("isolated.ts"))
