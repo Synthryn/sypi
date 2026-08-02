@@ -460,6 +460,13 @@
       "why": "Profiles are managed in Settings; this direct route remains a compatibility shortcut for switching the active profile."
     },
     {
+      "name": "presentation",
+      "kind": "alias",
+      "aliasOf": "settings",
+      "surface": "builtin",
+      "why": "A compatibility route to Settings appearance preserves the familiar word without adding another palette surface."
+    },
+    {
       "name": "provider",
       "kind": "command",
       "optional": true,
