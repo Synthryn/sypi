@@ -354,6 +354,7 @@ describe("mountFramedOverlay", () => {
 		expect(typeof overlayOptions === "function" ? overlayOptions() : undefined).toMatchObject({
 			anchor: "center",
 			fullscreen: true,
+			pointerPolicy: "full",
 			width: 80,
 			maxHeight: "100%",
 		});
@@ -389,12 +390,15 @@ describe("mountFramedOverlay", () => {
 			width: 72,
 			maxHeight: "90%",
 		});
-		expect(modalOverlayOptions("fullscreen", { columns: 80, rows: 24 })).toEqual({
-			anchor: "center",
-			width: 80,
-			maxHeight: "100%",
-			fullscreen: true,
-		});
+		for (const columns of [20, 80, 160]) {
+			expect(modalOverlayOptions("fullscreen", { columns, rows: 24 })).toEqual({
+				anchor: "center",
+				width: columns,
+				maxHeight: "100%",
+				fullscreen: true,
+				pointerPolicy: "full",
+			});
+		}
 		expect(modalOverlayOptions("large", { columns: 20, rows: 10 })).toEqual({
 			anchor: "center",
 			width: 20,

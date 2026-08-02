@@ -38,6 +38,7 @@ describe("InteractiveMode /settings board", () => {
 		expect(typeof overlayOptions === "function" ? overlayOptions() : undefined).toMatchObject({
 			anchor: "center",
 			fullscreen: true,
+			pointerPolicy: "full",
 			width: expect.anything(),
 			maxHeight: expect.anything(),
 		});
