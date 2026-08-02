@@ -5,11 +5,11 @@ describe("Settings catalog", () => {
 	it("keeps categories stable while preserving settings inside each category", () => {
 		const ordered = orderSettings([
 			{ id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
-			{ id: "appearance", label: "Appearance", currentValue: "maple" },
+			{ id: "theme", label: "Appearance", currentValue: "maple" },
 			{ id: "editor-padding", label: "Editor padding", currentValue: "0" },
 			{ id: "models", label: "Models", currentValue: "open" },
 		]);
-		expect(ordered.map((item) => item.id)).toEqual(["appearance", "editor-padding", "models", "quiet-startup"]);
+		expect(ordered.map((item) => item.id)).toEqual(["theme", "editor-padding", "models", "quiet-startup"]);
 		expect(ordered.map((item) => item.group)).toEqual(["Appearance", "Appearance", "Models & providers", "Advanced"]);
 	});
 
