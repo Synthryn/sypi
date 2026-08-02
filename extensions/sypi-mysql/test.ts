@@ -99,6 +99,12 @@ import {
   resolveKeyFile,
 } from "./import.ts";
 
+it("registers its card through the public package helpers", () => {
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
+  expect(source).not.toContain("core/toolcard.ts");
+});
+
 /** The real parser, adapted exactly as index.ts adapts it. Tests run against
  * the genuine article: a hand-rolled fake would test the fake, not the gate. */
 async function realParse(): Promise<ParseFn> {
