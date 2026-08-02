@@ -98,6 +98,13 @@ const EMBEDDED_TOOLS = ["fd", "rg"] as const;
  */
 const OPTIONAL_EMBEDDED_LIBRARIES = ["libsqlite3", "vec0"] as const;
 
+/** Optional native payload names for one release target. */
+export function optionalLibrariesForTarget(targetName: string): readonly string[] {
+  return targetName.startsWith("darwin-")
+    ? OPTIONAL_EMBEDDED_LIBRARIES
+    : OPTIONAL_EMBEDDED_LIBRARIES.filter((library) => library !== "libsqlite3");
+}
+
 interface Target {
   /** `<platform>-<arch>` in Node's vocabulary; the released binary's suffix. */
   readonly name: string;
@@ -198,8 +205,7 @@ function libraryInputs(target: Target): string[] {
   const source = join(VENDOR_LIB, target.name);
   const suffix = librarySuffix(target);
   const inputs: string[] = [];
-  for (const library of OPTIONAL_EMBEDDED_LIBRARIES) {
-    if (library === "libsqlite3" && !target.name.startsWith("darwin-")) continue;
+  for (const library of optionalLibrariesForTarget(target.name)) {
     const from = join(source, library + suffix);
     if (!existsSync(from)) {
       console.log(`binaries: ${target.name} has no optional vendored ${library}`);
@@ -313,4 +319,5 @@ function main(): void {
   );
 }
 
-main();
+const invoked = process.argv[1];
+if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) await main();
