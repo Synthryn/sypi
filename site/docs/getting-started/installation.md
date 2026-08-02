@@ -1,6 +1,6 @@
 # Installation
 
-sypi currently runs from a source checkout. You need a current Node.js release,
+sypi currently runs from a source checkout. You need Node.js 22.19.0 or newer,
 git, and npm. Optional integrations may name additional requirements when you
 choose to install them; they are not required for core use.
 
