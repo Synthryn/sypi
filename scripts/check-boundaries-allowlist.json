@@ -29,7 +29,6 @@
     "core/subagents/roster.ts",
     "core/subagents/seed.ts",
     "core/subagents/usage.ts",
-    "core/toolcard.ts",
     "core/tui/activity.ts",
     "core/tui/board.ts",
     "core/tui/card.ts",

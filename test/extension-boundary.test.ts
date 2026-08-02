@@ -456,6 +456,12 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/session-usage.ts"))).toBe(true);
   });
 
+  it("keeps tool-card rendering only in package core", () => {
+    expect(existsSync(join(ROOT, "core/toolcard.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tool-card.ts"))).toBe(true);
+    expect(existsSync(join(ROOT, "packages/tui/test/vitest/toolcard.test.ts"))).toBe(false);
+  });
+
   it("keeps subagent authentication policy only in package core", () => {
     expect(existsSync(join(ROOT, "core/subagents/auth.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/subagent-auth-policy.ts"))).toBe(

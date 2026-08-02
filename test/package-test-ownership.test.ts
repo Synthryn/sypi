@@ -52,7 +52,6 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/shell-overlay.test.ts": "packages/tui/test/vitest/shell-overlay.test.ts",
   "test/core/shell-router.test.ts": "packages/coding-agent/test/list-surface-router.test.ts",
   "test/core/shell-surface.test.ts": "packages/tui/test/vitest/shell-surface.test.ts",
-  "test/core/toolcard.test.ts": "packages/tui/test/vitest/toolcard.test.ts",
   "test/core/tui-activity.test.ts": "packages/tui/test/vitest/tui-activity.test.ts",
   "test/core/tui-board.test.ts": "packages/tui/test/vitest/tui-board.test.ts",
   "test/core/tui-card.test.ts": "packages/tui/test/vitest/tui-card.test.ts",
