@@ -49,6 +49,9 @@ function isSource(path: string): boolean {
   return path.endsWith(".ts") && !path.endsWith("test.ts") && !path.endsWith(".test.ts");
 }
 
+/** Package-owned optional extensions can ship JavaScript runtime entrypoints. */
+const PACKAGED_RUNTIME_SOURCES: readonly string[] = ["packages/extensions/sypi-scope/index.js"];
+
 function walk(dir: string, out: string[]): string[] {
   for (const entry of readdirSync(dir)) {
     if (entry === "node_modules" || entry === "dist" || entry.startsWith(".")) continue;
@@ -59,7 +62,10 @@ function walk(dir: string, out: string[]): string[] {
   return out;
 }
 
-const sources: string[] = SCANNED_ROOTS.flatMap((root) => walk(join(ROOT, root), []));
+const sources: string[] = [
+  ...SCANNED_ROOTS.flatMap((root) => walk(join(ROOT, root), [])),
+  ...PACKAGED_RUNTIME_SOURCES,
+];
 
 /** Every (file, shape) pair present in the tree — the ground truth the roster is checked against. */
 const found: Array<{ source: string; shape: EnforcementShape }> = [];

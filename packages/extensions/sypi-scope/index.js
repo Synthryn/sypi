@@ -261,7 +261,7 @@ export function registerScope(pi, deps = {}) {
         const rels = unread.map((path) => relative(cwd, path) || path);
         return {
           block: true,
-          reason: `read-before-edit: ${rels.join(", ")} must be read this session before editing`,
+          reason: `read-before-edit: ${rels.join(", ")} must be read this session before editing; use the read tool first, then edit.`,
         };
       }
     }

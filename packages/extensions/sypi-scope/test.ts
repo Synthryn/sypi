@@ -30,7 +30,10 @@ describe("sypi-scope", () => {
         toolCallId: "unread",
         input: { path: "known.ts", text: "after" },
       }),
-    ).toMatchObject({ block: true, reason: expect.stringContaining("read-before-edit") });
+    ).toMatchObject({
+      block: true,
+      reason: expect.stringContaining("use the read tool first, then edit."),
+    });
     await harness.emitToolCall({
       toolName: "read",
       toolCallId: "read",

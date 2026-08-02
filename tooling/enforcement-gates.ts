@@ -269,27 +269,26 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "scope.read-before-edit",
     domain: "sypi-scope",
-    source: "extensions/sypi-scope/index.ts",
+    source: "packages/extensions/sypi-scope/index.js",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",
     rationale:
       "the edit is not forbidden, it is unfounded, and reading the file is a remedy that must not be answered by a memo of the old refusal",
-    remedy: ["with the read tool first, then edit."],
+    remedy: ["use the read tool first, then edit."],
   },
   {
     id: "scope.blast-radius",
     domain: "sypi-scope",
-    source: "extensions/sypi-scope/index.ts",
+    source: "packages/extensions/sypi-scope/index.js",
     seam: "tool_call",
     shape: "block",
     gateClass: "policy",
     rationale:
       "already advisory-after-rejection in its own code - it blocks a large batch once and honors an identical repeat as deliberate",
     remedy: [
-      "re-send the identical write to proceed ",
-      "repeat this exact change to ",
-      "Recovery carve-out: a whole-file write to a path you ",
+      "repeat this exact change to proceed deliberately",
+      "split it into smaller verifiable edits or repeat exactly to proceed deliberately",
     ],
   },
 
