@@ -9,7 +9,7 @@ import {
 import { SettingsManager } from "./settings-manager.ts";
 
 const DEFAULT_PROFILE = "personal";
-const BUNDLED_PROFILE_SOURCES: Readonly<Record<string, string>> = {
+const BUNDLED_PROFILE_SOURCES = {
 	personal:
 		'{"description":"your own machine - loose permissions, memory learns as you go","memory":{"autoCapture":true,"reSearch":true},"osc":{"hyperlinks":true,"marks":true},"permissions":"personal","settings":{"theme":"dark"},"statusline":{"contextMeter":true,"usageLimit":true}}\n',
 	work:
@@ -18,7 +18,7 @@ const BUNDLED_PROFILE_SOURCES: Readonly<Record<string, string>> = {
 		'{"budget":{"compactAtPressure":0.94},"compaction":{"autoCompact":true,"maxToolResultChars":24000,"segments":true,"threshold":0.85},"description":"a top-tier model - long leash, wide changes, fewer interruptions","drift":{"detour":false},"effort":"high","memory":{"autoCapture":true,"dream":true,"reSearch":true},"scope":{"maxFiles":12,"maxLines":600},"statusline":{"contextMeter":true,"tempo":true,"usageLimit":true},"survey":{"tokenCap":2000},"verify":{"doneGate":true,"receipt":true}}\n',
 	economy:
 		'{"budget":{"announceCache":"never","compactAtPressure":0.75},"compaction":{"autoCompact":true,"maxToolResultChars":4000,"threshold":0.7,"truncateToolResults":true},"description":"a small or cheap model - tight context, tight scope, every claim checked","drift":{"classifier":false,"detourThreshold":8},"effort":"low","memory":{"autoCapture":false,"dream":false},"outclean":{"prose":true},"plan":{"minSteps":5},"scope":{"maxFiles":2,"maxLines":60},"survey":{"tokenCap":300},"verify":{"diagnosticsOnEdit":true,"doneGate":true,"testOnNonzero":true}}\n',
-};
+} as const satisfies Readonly<Record<string, string>>;
 
 export interface StartupBootstrap {
 	readonly profileName: string;
