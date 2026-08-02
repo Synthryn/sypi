@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  getSelectListTheme,
+  readJsonState,
+  updateJsonState,
+  writeJsonState,
+} from "@synthryn/sypi-coding-agent";
 import type {
   AutocompleteItem,
   SelectItem,
@@ -21,7 +26,6 @@ import {
 } from "../../core/profile.ts";
 import { sypiHome } from "../../core/paths.ts";
 import { mountBoard } from "../../core/tui/board.ts";
-import { readJsonState, updateJsonState, writeJsonState } from "../../core/state.ts";
 
 /** Pi's thinking level union, derived from the extension API (no re-export exists). */
 export type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;

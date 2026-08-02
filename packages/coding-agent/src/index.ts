@@ -49,6 +49,12 @@ export {
 export { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "./core/rtk.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	readJsonState,
+	type ReadJsonStateOptions,
+	updateJsonState,
+	writeJsonState,
+} from "./core/state.ts";
+export {
 	SETUP_SURFACE_PRESENTATION_MATRIX,
 	SetupSurface,
 	renderSetupSurface,
