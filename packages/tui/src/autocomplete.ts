@@ -248,6 +248,8 @@ export type PaletteCandidate =
 
 export interface PaletteSlashCommand {
 	readonly candidate: Extract<PaletteCandidate, { readonly kind: "command" | "extension" }>;
+	/** Accept arguments without creating a second visible command-palette row. */
+	readonly hiddenFromCommandPalette?: boolean;
 	getArgumentCompletions?(argumentPrefix: string): Awaitable<AutocompleteItem[] | null>;
 }
 
@@ -386,6 +388,7 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		if (!options.force && slashCommandMatch) {
 			const prefix = slashCommandMatch[2] ?? "";
 			const commandItems = this.commands
+				.filter((command) => !("hiddenFromCommandPalette" in command && command.hiddenFromCommandPalette === true))
 				.map(commandCandidate)
 				.filter((candidate): candidate is PaletteCandidate => candidate !== undefined);
 

@@ -37,7 +37,7 @@ export interface AskResult {
 export interface QuestionChannel {
   /** Escalate a clarifying question up to the parent; resolves to the owner's
    *  answer, or `resolved:false` on timeout / empty answer (fail closed). */
-  ask: (text: string) => Promise<AskResult>;
+  ask: (text: string, signal?: AbortSignal) => Promise<AskResult>;
   /** Consume any pending unsolicited parent→child notes (op:send), oldest
    *  first. Only `note-*.json` files are touched, so the ask flow's
    *  `<askId>.json` replies compose over the same dir. Optional for test fakes. */
@@ -158,19 +158,27 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
 
   return {
     drain,
-    ask: (text: string): Promise<AskResult> => {
+    ask: (text: string, signal?: AbortSignal): Promise<AskResult> => {
       const id = nextId();
       const line: ChildMessage = { type: CHILD_MESSAGE, id, kind: "question", text };
       deps.write(`${JSON.stringify(line)}\n`);
-      return new Promise<AskResult>((resolve) => {
+      return new Promise<AskResult>((resolve, reject) => {
         let settled = false;
         let cancelPoll: (() => void) | undefined;
         let cancelDeadline: (() => void) | undefined;
+        const abort = (): void => {
+          if (settled) return;
+          settled = true;
+          cancelPoll?.();
+          cancelDeadline?.();
+          reject(new Error("Operation aborted"));
+        };
         const settle = (result: AskResult): void => {
           if (settled) return;
           settled = true;
           cancelPoll?.();
           cancelDeadline?.();
+          signal?.removeEventListener("abort", abort);
           resolve(result);
         };
         const check = (): void => {
@@ -189,6 +197,8 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
           () => settle({ resolved: false, answer: "" }),
           deps.timeoutMs,
         );
+        if (signal?.aborted === true) abort();
+        else signal?.addEventListener("abort", abort, { once: true });
       });
     },
   };

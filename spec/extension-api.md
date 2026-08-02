@@ -82,7 +82,8 @@ profile access. `ExtensionContext.activeProfileName` is the effective profile
 name after the global selection and any trusted project pin are resolved.
 `ExtensionContext.readScopedSettings(name)` returns one merged object-valued
 block from that profile. Callers cannot choose a different profile or override
-the trust decision.
+the trust decision. Every successful read is a deep-frozen copy, so an
+extension cannot mutate the host projection or affect a later reader.
 
 The stable SDK exposes two state-path capabilities. `extensionStateDir(domain)`
 lazily creates the extension's global collection at `<state>/<domain>/`;

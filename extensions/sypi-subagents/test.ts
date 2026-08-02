@@ -4478,6 +4478,14 @@ describe("subagents createQuestionChannel", () => {
     expect(await pending).toEqual({ resolved: false, answer: "" });
   });
 
+  it("cancels the pending question when its interactive transaction ends", async () => {
+    const c = fakeAskChannel();
+    const controller = new AbortController();
+    const pending = c.channel.ask("which option?", controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toThrow("Operation aborted");
+  });
+
   it("treats an empty/cancelled answer as unresolved (fail closed)", async () => {
     const c = fakeAskChannel();
     const pending = c.channel.ask("proceed?");
@@ -4571,6 +4579,20 @@ describe("subagents op:ask tool", () => {
     registerSubagents(h.pi, askWiring(stub.channel));
     expect((await h.callTool("agent", { op: "ask" })).isError).toBe(true);
     expect(stub.asked).toEqual([]); // never escalated an empty question
+  });
+  it("passes the interactive transaction signal to the parent channel", async () => {
+    let received: AbortSignal | undefined;
+    const channel: QuestionChannel = {
+      ask: async (_text, signal) => {
+        received = signal;
+        return { resolved: true, answer: "yes" };
+      },
+    };
+    const h = createHarness();
+    registerSubagents(h.pi, askWiring(channel));
+    await h.callTool("agent", { op: "ask", question: "continue?" });
+    expect(received).toBeDefined();
+    expect(received?.aborted).toBe(false);
   });
 });
 
@@ -5968,6 +5990,17 @@ describe("subagents waitForSettle", () => {
   it("returns undefined for an unknown id", async () => {
     const manager = { waitFor: () => Promise.resolve(undefined), status: () => undefined };
     expect(await waitForSettle(manager, "ghost", 20)).toBeUndefined();
+  });
+
+  it("rejects when its caller cancels", async () => {
+    const controller = new AbortController();
+    const manager = {
+      waitFor: () => new Promise<AgentRecord | undefined>(() => {}),
+      status: () => runningRecord,
+    };
+    const pending = waitForSettle(manager, "agent-1", 10_000, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toThrow("Operation aborted");
   });
 });
 

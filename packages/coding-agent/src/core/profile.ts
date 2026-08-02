@@ -371,8 +371,20 @@ export function readProfileBlock(
 
 export type ScopedSettingsReader = (key: string) => Readonly<Record<string, unknown>> | undefined;
 
+function freezeScopedSettings<T>(value: T, seen = new WeakSet<object>()): T {
+	if (typeof value !== "object" || value === null || seen.has(value)) return value;
+	seen.add(value);
+	for (const key of Reflect.ownKeys(value)) {
+		freezeScopedSettings(Reflect.get(value, key), seen);
+	}
+	return Object.freeze(value);
+}
+
 export function createScopedSettingsReader(options: EffectiveProfileOptions): ScopedSettingsReader {
-	return (key: string): Readonly<Record<string, unknown>> | undefined => readProfileBlock(options, key);
+	return (key: string): Readonly<Record<string, unknown>> | undefined => {
+		const block = readProfileBlock(options, key);
+		return block === undefined ? undefined : freezeScopedSettings(structuredClone(block));
+	};
 }
 
 function positiveFiniteNumber(value: unknown): number | undefined {

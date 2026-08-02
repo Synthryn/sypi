@@ -278,6 +278,19 @@ describe("scoped profile settings reader", () => {
 
 		expect(createScopedSettingsReader(options())("settings")).toEqual({ enabled: true });
 	});
+
+	it("returns an immutable snapshot without exposing subsequent readers", () => {
+		writeProfile("personal", { settings: { enabled: true, nested: { value: "source" } } });
+		const reader = createScopedSettingsReader(options());
+		const first = reader("settings");
+		if (first === undefined) throw new Error("expected scoped settings");
+
+		expect(Object.isFrozen(first)).toBe(true);
+		expect(Object.isFrozen(first["nested"])).toBe(true);
+		expect(Reflect.set(first, "enabled", false)).toBe(false);
+		expect(Reflect.set(first["nested"] as object, "value", "changed")).toBe(false);
+		expect(reader("settings")).toEqual({ enabled: true, nested: { value: "source" } });
+	});
 });
 
 describe("bash timeout profile", () => {

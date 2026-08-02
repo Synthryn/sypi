@@ -161,15 +161,29 @@ export async function waitForSettle(
   manager: WaitableManager,
   id: string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<AgentRecord | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let removeAbort: (() => void) | undefined;
   const onTimeout = new Promise<AgentRecord | undefined>((resolve) => {
     timer = setTimeout(() => resolve(manager.status(id)), timeoutMs);
     timer.unref?.();
   });
+  const onAbort = new Promise<never>((_resolve, reject) => {
+    const abort = (): void => reject(new Error("Operation aborted"));
+    if (signal?.aborted === true) {
+      abort();
+      return;
+    }
+    if (signal !== undefined) {
+      signal.addEventListener("abort", abort, { once: true });
+      removeAbort = (): void => signal.removeEventListener("abort", abort);
+    }
+  });
   try {
-    return await Promise.race([manager.waitFor(id), onTimeout]);
+    return await Promise.race([manager.waitFor(id), onTimeout, onAbort]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    removeAbort?.();
   }
 }

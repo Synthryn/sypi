@@ -209,13 +209,17 @@ Project skill`,
 		type: "boolean",
 		default: tracker !== undefined && !("sibling" in tracker),
 	});
+	pi.registerFlag("tracker-frozen", {
+		type: "boolean",
+		default: tracker !== undefined && Object.isFrozen(tracker),
+	});
 }`,
 			);
 			const profilesDir = join(agentDir, "profiles");
 			mkdirSync(profilesDir, { recursive: true });
 			writeFileSync(
 				join(profilesDir, "personal.json"),
-				JSON.stringify({ tracker: { readOnly: false, inherited: true }, sibling: { secret: true } }),
+				JSON.stringify({ tracker: { readOnly: false, inherited: true, nested: { source: "global" } }, sibling: { secret: true } }),
 			);
 			mkdirSync(join(cwd, ".sypi"), { recursive: true });
 			writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ tracker: { readOnly: true } }));
@@ -234,6 +238,7 @@ Project skill`,
 			if (extension === undefined) throw new Error("registration settings fixture did not load");
 			expect(extension.flags.get("tracker-read-only")?.default).toBe(false);
 			expect(extension.flags.get("tracker-isolated")?.default).toBe(true);
+			expect(extension.flags.get("tracker-frozen")?.default).toBe(true);
 
 			settingsManager.setProjectTrusted(true);
 			await loader.reload();
@@ -243,6 +248,7 @@ Project skill`,
 			expect(extension).toBeDefined();
 			if (extension === undefined) throw new Error("registration settings fixture did not reload");
 			expect(extension.flags.get("tracker-read-only")?.default).toBe(true);
+			expect(extension.flags.get("tracker-frozen")?.default).toBe(true);
 			expect(readFileSync(join(profilesDir, "personal.json"), "utf-8")).toContain('"readOnly":false');
 		});
 

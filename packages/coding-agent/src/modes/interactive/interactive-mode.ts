@@ -97,6 +97,7 @@ import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { CORE_USAGE_PROVIDER_IDS, createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
 import { usageProviderSummary } from "../../core/usage-surface.ts";
+import { listProfileNames, setActiveProfile } from "../../core/profile.ts";
 import {
 	mountFramedOverlay,
 	runBoard,
@@ -783,6 +784,28 @@ export class InteractiveMode {
 			};
 		}
 
+		const profileRoute: PaletteSlashCommand = {
+			candidate: {
+				kind: "command",
+				id: "core:profile-route",
+				displayLabel: "profile",
+				invocationText: "profile",
+				source: "core",
+				argumentHint: "<name>",
+			},
+			hiddenFromCommandPalette: true,
+			getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
+				const names = listProfileNames(this.runtimeHost.services.agentDir)
+					.filter((name) => name.startsWith(prefix))
+					.map((name) => ({
+						value: name,
+						label: name,
+						description: "switch profile and reload",
+					}));
+				return names.length === 0 ? null : names;
+			},
+		};
+
 		// Convert prompt templates to SlashCommand format for autocomplete
 		const templateCommands: PaletteSlashCommand[] = this.session.promptTemplates.map((cmd) => ({
 			candidate: {
@@ -799,6 +822,7 @@ export class InteractiveMode {
 		// Convert extension commands to SlashCommand format
 		const builtinCommandNames = new Set([
 			...slashCommands.map((command) => command.candidate.invocationText),
+			profileRoute.candidate.invocationText,
 			...BUILTIN_SLASH_COMMAND_ALIASES.map((command) => command.name),
 		]);
 		const extensionCommands: PaletteSlashCommand[] = this.session.extensionRunner
@@ -839,7 +863,7 @@ export class InteractiveMode {
 		}
 
 		return new CombinedAutocompleteProvider(
-			[...slashCommands, ...templateCommands, ...extensionCommands, ...skillCommandList],
+			[...slashCommands, profileRoute, ...templateCommands, ...extensionCommands, ...skillCommandList],
 			this.sessionManager.getCwd(),
 			this.fdPath,
 		);
@@ -2950,6 +2974,12 @@ export class InteractiveMode {
 				this.editor.setText("");
 				return;
 			}
+			const profileMatch = /^\/profile\s+(.+)$/u.exec(text);
+			if (profileMatch !== null) {
+				this.editor.setText("");
+				await this.handleProfileCommand(profileMatch[1].trim());
+				return;
+			}
 			if (text === "/usage" || text.startsWith("/usage ")) {
 				const providerRef = text.slice(6).trim();
 				this.editor.setText("");
@@ -4682,6 +4712,17 @@ export class InteractiveMode {
 		void controller.result.catch((error: unknown) => {
 			this.showError(error instanceof Error ? error.message : String(error));
 		});
+	}
+
+	private async handleProfileCommand(name: string): Promise<void> {
+		try {
+			setActiveProfile(this.runtimeHost.services.agentDir, name);
+			await this.session.reload();
+			await this.themeController.applyFromSettings();
+			this.showStatus(`profile: ${name}`);
+		} catch (error: unknown) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	private async handleUsageCommand(providerRef: string): Promise<void> {

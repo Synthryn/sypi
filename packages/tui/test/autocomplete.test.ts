@@ -90,6 +90,30 @@ describe("CombinedAutocompleteProvider", () => {
 		);
 	});
 
+	it("keeps a hidden route out of the palette while completing its arguments", async () => {
+		const commands: PaletteSlashCommand[] = [
+			{
+				candidate: {
+					kind: "command",
+					id: "core:profile-route",
+					displayLabel: "profile",
+					invocationText: "profile",
+					source: "core",
+				},
+				hiddenFromCommandPalette: true,
+				getArgumentCompletions: (prefix) =>
+					prefix === "w" ? [{ value: "work", label: "work" }] : null,
+			},
+		];
+		const provider = new CombinedAutocompleteProvider(commands, "/tmp");
+
+		const palette = await getSuggestions(provider, ["/pro"], 0, 4);
+		const argumentsResult = await getSuggestions(provider, ["/profile w"], 0, 10);
+
+		assert.strictEqual(palette, null);
+		assert.deepStrictEqual(argumentsResult?.items.map((item) => item.value), ["work"]);
+	});
+
 	describe("extractPathPrefix", () => {
 		it("extracts / from 'hey /' when forced", async () => {
 			const provider = new CombinedAutocompleteProvider([], "/tmp");

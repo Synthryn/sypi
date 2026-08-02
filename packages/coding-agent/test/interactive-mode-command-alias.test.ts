@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
@@ -16,6 +19,7 @@ type CommandContext = {
 	};
 	flushPendingBashComponents: () => void;
 	handleModelCommand: (searchTerm?: string) => Promise<void>;
+	handleProfileCommand: (name: string) => Promise<void>;
 	handleUsageCommand: (providerRef: string) => Promise<void>;
 	showSettingsSelector: (settingsDeepLink?: string) => void;
 	shutdown: () => Promise<void>;
@@ -25,6 +29,15 @@ type CommandContext = {
 
 type InteractiveModePrototype = {
 	setupEditorSubmitHandler(this: CommandContext): void;
+	handleProfileCommand(this: ProfileCommandContext, name: string): Promise<void>;
+};
+
+type ProfileCommandContext = {
+	runtimeHost: { services: { agentDir: string } };
+	session: { reload: () => Promise<void> };
+	themeController: { applyFromSettings: () => Promise<void> };
+	showStatus: (message: string) => void;
+	showError: (message: string) => void;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
@@ -41,6 +54,7 @@ function createContext(): CommandContext {
 		},
 		flushPendingBashComponents: vi.fn(),
 		handleModelCommand: vi.fn(async () => {}),
+		handleProfileCommand: vi.fn(async () => {}),
 		handleUsageCommand: vi.fn(async () => {}),
 		showSettingsSelector: vi.fn(),
 		shutdown: vi.fn(async () => {}),
@@ -103,6 +117,41 @@ describe("InteractiveMode canonical command aliases", () => {
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("presentation");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("provider");
+	});
+
+	it("routes a direct profile selection through the core profile route", async () => {
+		const context = createContext();
+		interactiveModePrototype.setupEditorSubmitHandler.call(context);
+
+		await context.defaultEditor.onSubmit?.("/profile work");
+
+		expect(context.handleProfileCommand).toHaveBeenCalledWith("work");
+		expect(context.showSettingsSelector).not.toHaveBeenCalled();
+	});
+
+	it("persists, reloads, and reapplies theme through the package profile route", async () => {
+		const agentDir = mkdtempSync(join(tmpdir(), "sypi-profile-command-"));
+		try {
+			mkdirSync(join(agentDir, "profiles"));
+			writeFileSync(join(agentDir, "profiles", "work.json"), "{}");
+			const context: ProfileCommandContext = {
+				runtimeHost: { services: { agentDir } },
+				session: { reload: vi.fn(async () => {}) },
+				themeController: { applyFromSettings: vi.fn(async () => {}) },
+				showStatus: vi.fn(),
+				showError: vi.fn(),
+			};
+
+			await interactiveModePrototype.handleProfileCommand.call(context, "work");
+
+			expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({ activeProfile: "work" });
+			expect(context.session.reload).toHaveBeenCalledOnce();
+			expect(context.themeController.applyFromSettings).toHaveBeenCalledOnce();
+			expect(context.showStatus).toHaveBeenCalledWith("profile: work");
+			expect(context.showError).not.toHaveBeenCalled();
+		} finally {
+			rmSync(agentDir, { recursive: true, force: true });
+		}
 	});
 
 	it("does not intercept removed /copy and /hotkeys commands", async () => {
