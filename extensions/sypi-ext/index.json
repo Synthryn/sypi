@@ -117,6 +117,28 @@
       "official": true
     },
     {
+      "name": "google-oauth",
+      "extension": "@synthryn/sypi-google-oauth",
+      "summary": "Google subscription providers through host-owned OAuth",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-google-oauth@0.3.0",
+        "integrity": "sha512-FBoFMJU4cR2M+EN0aNcfOIi4GXo1QJon/2E0k659InEzfOo1wcM8/uDWqiHAC0OpolRPvVqHTbTNgsB8Vtqu2w=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "Google account for subscription access"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "minimax-provider",
       "extension": "@synthryn/sypi-minimax-provider",
       "summary": "host-owned MiniMax provider login, status, and removal controls",

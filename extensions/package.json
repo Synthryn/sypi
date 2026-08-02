@@ -14,7 +14,6 @@
       "sypi-editor/index.ts",
       "sypi-effort/index.ts",
       "sypi-ext/index.ts",
-      "sypi-google-oauth/index.ts",
       "sypi-kimi-oauth/index.ts",
       "sypi-minimax-oauth/index.ts",
       "sypi-permissions/index.ts",

@@ -21,11 +21,7 @@
       "sypi-theme/index.ts",
       "sypi-tools/index.ts"
     ],
-    "model-provider": [
-      "sypi-google-oauth/index.ts",
-      "sypi-kimi-oauth/index.ts",
-      "sypi-minimax-oauth/index.ts"
-    ],
+    "model-provider": ["sypi-kimi-oauth/index.ts", "sypi-minimax-oauth/index.ts"],
     "optional-account": [],
     "product-owned": []
   },
@@ -63,7 +59,7 @@
       "verify",
       "budget"
     ],
-    "model-provider": ["minimax-provider", "openrouter"],
+    "model-provider": ["google-oauth", "minimax-provider", "openrouter"],
     "optional-account": ["tracker"],
     "product-owned": []
   },

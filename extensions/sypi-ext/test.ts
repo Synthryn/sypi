@@ -96,6 +96,7 @@ const OFFICIAL_NAMES = [
   "ember",
   "verify",
   "notify",
+  "google-oauth",
   "minimax-provider",
   "ast-edit",
   "checkpoint",
