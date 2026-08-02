@@ -20,7 +20,6 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/identity-witness.test.ts": "packages/coding-agent/test/identity-witness.test.ts",
   "test/core/llm-child.test.ts": "packages/coding-agent/test/llm-child.test.ts",
   "test/core/markdown.test.ts": "packages/coding-agent/test/markdown.test.ts",
-  "test/core/multiplexer.test.ts": "packages/coding-agent/test/multiplexer.test.ts",
   "test/core/natives-nodepty.test.ts": "packages/coding-agent/test/natives-nodepty.test.ts",
   "test/core/oauth-code.test.ts": "packages/coding-agent/test/oauth-code.test.ts",
   "test/core/oauth-device.test.ts": "packages/coding-agent/test/oauth-device.test.ts",

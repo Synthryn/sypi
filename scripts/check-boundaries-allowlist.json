@@ -13,7 +13,6 @@
     "core/llm-child.ts",
     "core/markdown.ts",
     "core/models-dev.ts",
-    "core/multiplexer.ts",
     "core/natives.ts",
     "core/oauth-code.ts",
     "core/oauth-device.ts",
