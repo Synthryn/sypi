@@ -268,6 +268,36 @@ function formatCompactReadCall(
 	);
 }
 
+function readRenderArgs(value: unknown): ReadRenderArgs | undefined {
+	if (typeof value !== "object" || value === null) return undefined;
+	const record = value as Record<string, unknown>;
+	return {
+		...(typeof record["path"] === "string" ? { path: record["path"] } : {}),
+		...(typeof record["file_path"] === "string" ? { file_path: record["file_path"] } : {}),
+		...(typeof record["offset"] === "number" ? { offset: record["offset"] } : {}),
+		...(typeof record["limit"] === "number" ? { limit: record["limit"] } : {}),
+	};
+}
+
+function plainReadLineRange(args: ReadRenderArgs | undefined): string {
+	if (args?.offset === undefined && args?.limit === undefined) return "";
+	const startLine = args.offset ?? 1;
+	const endLine = args.limit === undefined ? "" : startLine + args.limit - 1;
+	return `:${startLine}${endLine === "" ? "" : `-${endLine}`}`;
+}
+
+/** Compact target used by the package-owned built-in card. */
+export function describeReadToolCardTarget(value: unknown, cwd: string): string {
+	const args = readRenderArgs(value);
+	const classification = getCompactReadClassification(args, cwd);
+	const range = plainReadLineRange(args);
+	if (classification?.kind === "skill") return `[skill] ${classification.label}${range}`;
+	if (classification !== undefined) return `${classification.kind} ${classification.label}${range}`;
+	const rawPath = str(args?.file_path ?? args?.path);
+	if (rawPath === null) return "";
+	return formatPathRelativeToCwdOrAbsolute(resolveToCwd(rawPath, cwd), cwd) + range;
+}
+
 function formatReadResult(
 	args: ReadRenderArgs | undefined,
 	result: { content: (TextContent | ImageContent)[]; details?: ReadToolDetails },

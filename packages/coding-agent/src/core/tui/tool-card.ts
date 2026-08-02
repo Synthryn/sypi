@@ -40,6 +40,7 @@ export function readToolCardDuration(state: unknown, now: number = Date.now()): 
 export interface ToolCardResultView {
 	readonly text: string;
 	readonly diff: string | undefined;
+	readonly details: unknown;
 	readonly isError: boolean;
 }
 
@@ -49,6 +50,12 @@ export interface ToolCardSpec {
 	readonly nameWidth: number;
 	readonly target: (args: unknown) => string;
 	readonly summarize: (view: ToolCardResultView, theme: BoundTheme) => string;
+	readonly collapse?: (
+		view: ToolCardResultView,
+		target: string,
+		width: number,
+		theme: BoundTheme,
+	) => string[];
 	readonly expand: (
 		view: ToolCardResultView,
 		target: string,
@@ -100,6 +107,7 @@ export function genericToolCard(overrides: Partial<ToolCardSpec> = {}): ToolCard
 export interface ToolCardInput {
 	readonly text: string;
 	readonly diff: string | undefined;
+	readonly details?: unknown;
 	readonly target: string;
 	readonly isError: boolean;
 	readonly expanded: boolean;
@@ -120,14 +128,14 @@ export function renderToolCard(
 ): string[] {
 	const mark = input.isError ? theme.fg("error", FAIL) : theme.fg("success", OK);
 	const target = input.target === "" ? "" : `${theme.fg("dim", input.target)} `;
-	const view = { text: input.text, diff: input.diff, isError: input.isError };
+	const view = { text: input.text, diff: input.diff, details: input.details, isError: input.isError };
 	const duration =
 		input.durationMs === undefined
 			? ""
 			: ` ${theme.fg("dim", `· ${formatDuration(input.durationMs)}`)}`;
 	const header = `${label(name, spec, theme)} ${mark} ${target}${theme.fg("dim", "→")} ${spec.summarize(view, theme)}${duration}`;
 	const full = spec.expand(view, input.target, width, theme);
-	const collapsed: string[] = [];
+	const collapsed = spec.collapse?.(view, input.target, width, theme) ?? [];
 	if (input.isError) {
 		const detail = input.text.split("\n").find((line) => line.trim() !== "");
 		if (detail !== undefined) collapsed.push(theme.fg("error", detail.trim()));
@@ -233,6 +241,7 @@ export function toolCardRenderers(
 						{
 							text: resultText(result),
 							diff: resultDiff(result),
+							details: result.details,
 							target: spec.target(context.args),
 							isError: context.isError,
 							expanded: options.expanded,

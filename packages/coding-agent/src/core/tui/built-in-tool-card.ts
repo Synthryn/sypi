@@ -1,0 +1,177 @@
+import { homedir } from "node:os";
+import type { TSchema } from "typebox";
+import type { ToolDefinition } from "../extensions/types.ts";
+import { describeReadToolCardTarget } from "../tools/read.ts";
+import type { ActivityDeclaration } from "./activity.ts";
+import {
+	genericToolCard,
+	stampToolCardStart,
+	type ToolCardResultView,
+	type ToolCardSpec,
+	toolCardRenderers,
+} from "./tool-card.ts";
+import type { BoundTheme } from "./span.ts";
+
+type CardedBuiltIn = "bash" | "find" | "grep" | "ls" | "read" | "write";
+
+const FAMILY = {
+	read: { icon: "", color: "mdQuote" },
+	grep: { icon: "", color: "mdQuote" },
+	find: { icon: "", color: "mdQuote" },
+	ls: { icon: "", color: "mdQuote" },
+	write: { icon: "", color: "syntaxType" },
+	bash: { icon: "", color: "syntaxKeyword" },
+} as const;
+
+const ACTIVITY: Record<CardedBuiltIn, ActivityDeclaration> = {
+	read: { verb: "reading" },
+	grep: { verb: "searching" },
+	find: { verb: "finding" },
+	ls: { verb: "listing" },
+	write: { verb: "writing" },
+	bash: { verb: "running" },
+};
+
+function record(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+}
+
+function stringField(value: unknown, key: string): string | undefined {
+	const field = record(value)?.[key];
+	return typeof field === "string" ? field : undefined;
+}
+
+function shortPath(path: string): string {
+	const home = homedir();
+	if (path === home) return "~";
+	return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
+function describeTarget(name: CardedBuiltIn, args: unknown, cwd: string): string {
+	if (name === "read") return describeReadToolCardTarget(args, cwd);
+	if (name === "bash") return (stringField(args, "command") ?? "").replace(/\s+/gu, " ").trim();
+	if (name === "grep" || name === "find") {
+		const pattern = stringField(args, "pattern") ?? "";
+		const path = stringField(args, "path");
+		return path === undefined || path === "" ? pattern : `${pattern} · ${shortPath(path)}`;
+	}
+	return shortPath(stringField(args, "path") ?? "");
+}
+
+function nonEmptyLineCount(text: string): number {
+	return text.trim() === "" ? 0 : text.trim().split("\n").filter((line) => line.trim() !== "").length;
+}
+
+function counted(count: number, singular: string): string {
+	return `${count} ${count === 1 ? singular : `${singular}s`}`;
+}
+
+function grepCounts(text: string): { readonly files: number; readonly matches: number } {
+	if (text.trim().startsWith("No matches")) return { matches: 0, files: 0 };
+	const condensed = /^(\d+) matches across (\d+) files?:/u.exec(text.trimStart());
+	if (condensed?.[1] !== undefined && condensed[2] !== undefined) {
+		return { matches: Number(condensed[1]), files: Number(condensed[2]) };
+	}
+	const files = new Set<string>();
+	let matches = 0;
+	for (const line of text.split("\n")) {
+		const hit = /^(.+?):\d+:/u.exec(line);
+		if (hit?.[1] === undefined) continue;
+		matches += 1;
+		files.add(hit[1]);
+	}
+	return { matches, files: files.size };
+}
+
+function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTheme): string {
+	if (view.isError) {
+		if (name === "bash") {
+			const code = /(?:exit code:|exited with code)\s*(\d+)/iu.exec(view.text)?.[1];
+			return theme.fg("error", code === undefined ? "failed" : `exit ${code}`);
+		}
+		return theme.fg("error", view.text.split("\n")[0]?.trim() || "error");
+	}
+	if (name === "read") {
+		const lines = view.text === "" ? 0 : view.text.replace(/\n$/u, "").split("\n").length;
+		return theme.fg("success", `${lines} ${lines === 1 ? "line" : "lines"}`);
+	}
+	if (name === "write") {
+		const bytes = /wrote\s+(\d+)\s+bytes/iu.exec(view.text)?.[1];
+		return theme.fg("success", bytes === undefined ? "written" : `${bytes} b`);
+	}
+	if (name === "grep") {
+		const count = grepCounts(view.text);
+		return theme.fg("success", `${counted(count.matches, "match")} · ${counted(count.files, "file")}`);
+	}
+	if (name === "find") return theme.fg("success", counted(nonEmptyLineCount(view.text), "file"));
+	if (name === "ls") return theme.fg("success", counted(nonEmptyLineCount(view.text), "entry"));
+	return theme.fg("success", "done");
+}
+
+function bashReceipt(view: ToolCardResultView, theme: BoundTheme): string[] {
+	const details = record(view.details);
+	const truncation = record(details?.["truncation"]);
+	const fullOutputPath = details?.["fullOutputPath"];
+	const warnings: string[] = [];
+	if (typeof fullOutputPath === "string" && fullOutputPath !== "") warnings.push(`Full output: ${fullOutputPath}`);
+	if (truncation?.["truncated"] === true) {
+		const outputLines = truncation["outputLines"];
+		const totalLines = truncation["totalLines"];
+		if (truncation["truncatedBy"] === "lines" && typeof outputLines === "number" && typeof totalLines === "number") {
+			warnings.push(`Truncated: showing ${outputLines} of ${totalLines} lines`);
+		} else if (typeof outputLines === "number") {
+			warnings.push(`Truncated: ${outputLines} lines shown`);
+		}
+	}
+	return warnings.length === 0 ? [] : [theme.fg("warning", `[${warnings.join(". ")}]`)];
+}
+
+function builtInCardSpec(name: CardedBuiltIn, cwd: string): ToolCardSpec {
+	const family = FAMILY[name];
+	const spec = genericToolCard({
+		icon: family.icon,
+		color: family.color,
+		nameWidth: 5,
+		target: (args) => describeTarget(name, args, cwd),
+		summarize: (view, theme) => summarize(name, view, theme),
+	});
+	if (name !== "bash") return spec;
+	return { ...spec, collapse: (view, _target, _width, theme) => bashReceipt(view, theme) };
+}
+
+function isCardedBuiltIn(name: string): name is CardedBuiltIn {
+	return ["bash", "find", "grep", "ls", "read", "write"].includes(name);
+}
+
+/** Add package-owned compact cards while retaining specialized streaming renderers. */
+export function withBuiltInToolCard<TParams extends TSchema, TDetails, TState>(
+	definition: ToolDefinition<TParams, TDetails, TState>,
+	cwd: string,
+): ToolDefinition<TParams, TDetails, TState> {
+	if (!isCardedBuiltIn(definition.name)) return definition;
+	const name = definition.name;
+	const originalCall = definition.renderCall;
+	const originalResult = definition.renderResult;
+	const cardRenderers = toolCardRenderers(name, builtInCardSpec(name, cwd));
+	return {
+		...definition,
+		activity: definition.activity ?? {
+			...ACTIVITY[name],
+			subject: (args) => describeTarget(name, args, cwd),
+		},
+		renderShell: "self",
+		renderCall: (args, theme, context) => {
+			if (context.isPartial && (name === "read" || name === "write") && originalCall !== undefined) {
+				if (context.executionStarted) stampToolCardStart(context.state);
+				return originalCall(args, theme, context);
+			}
+			return cardRenderers.renderCall(args, theme, context);
+		},
+		renderResult: (result, options, theme, context) => {
+			if (options.isPartial && originalResult !== undefined) {
+				return originalResult(result, options, theme, context);
+			}
+			return cardRenderers.renderResult(result, options, theme, context);
+		},
+	};
+}

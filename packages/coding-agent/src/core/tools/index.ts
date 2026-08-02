@@ -160,6 +160,7 @@ export {
 
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { ToolDefinition } from "../extensions/types.ts";
+import { withBuiltInToolCard } from "../tui/built-in-tool-card.ts";
 import { type BashToolOptions, createBashTool, createBashToolDefinition } from "./bash.ts";
 import { createEditTool, createEditToolDefinition, type EditToolOptions } from "./edit.ts";
 import { createFindTool, createFindToolDefinition, type FindToolOptions } from "./find.ts";
@@ -245,13 +246,26 @@ export function createReadOnlyToolDefinitions(cwd: string, options?: ToolsOption
 
 export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): Record<ToolName, ToolDef> {
 	return {
-		read: createReadToolDefinition(cwd, options?.read),
-		bash: createBashToolDefinition(cwd, options?.bash),
+		read: withBuiltInToolCard(createReadToolDefinition(cwd, options?.read), cwd),
+		bash: withBuiltInToolCard(createBashToolDefinition(cwd, options?.bash), cwd),
 		edit: createEditToolDefinition(cwd, options?.edit),
-		write: createWriteToolDefinition(cwd, options?.write),
-		grep: createGrepToolDefinition(cwd, options?.grep),
-		find: createFindToolDefinition(cwd, options?.find),
-		ls: createLsToolDefinition(cwd, options?.ls),
+		write: withBuiltInToolCard(createWriteToolDefinition(cwd, options?.write), cwd),
+		grep: withBuiltInToolCard(createGrepToolDefinition(cwd, options?.grep), cwd),
+		find: withBuiltInToolCard(createFindToolDefinition(cwd, options?.find), cwd),
+		ls: withBuiltInToolCard(createLsToolDefinition(cwd, options?.ls), cwd),
+	};
+}
+
+/** Unframed built-in renderers used only to fill missing custom renderer slots. */
+export function createBuiltInRendererDefinitions(cwd: string): Record<ToolName, ToolDef> {
+	return {
+		read: createReadToolDefinition(cwd),
+		bash: createBashToolDefinition(cwd),
+		edit: createEditToolDefinition(cwd),
+		write: createWriteToolDefinition(cwd),
+		grep: createGrepToolDefinition(cwd),
+		find: createFindToolDefinition(cwd),
+		ls: createLsToolDefinition(cwd),
 	};
 }
 

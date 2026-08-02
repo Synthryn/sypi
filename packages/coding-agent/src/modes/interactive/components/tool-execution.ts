@@ -10,7 +10,7 @@ import {
 	type TUI,
 } from "@synthryn/sypi-tui";
 import type { ToolDefinition, ToolRenderContext } from "../../../core/extensions/types.ts";
-import { createAllToolDefinitions, type ToolName } from "../../../core/tools/index.ts";
+import { createBuiltInRendererDefinitions, type ToolName } from "../../../core/tools/index.ts";
 import { getTextOutput as getRenderedTextOutput } from "../../../core/tools/render-utils.ts";
 import { toolActivity, type ActivityDeclaration } from "../../../core/tui/activity.ts";
 import { convertToPng } from "../../../utils/image-convert.ts";
@@ -70,7 +70,7 @@ export class ToolExecutionComponent extends Container {
 		this.toolCallId = toolCallId;
 		this.args = args;
 		this.toolDefinition = toolDefinition;
-		this.builtInToolDefinition = createAllToolDefinitions(cwd)[toolName as ToolName];
+		this.builtInToolDefinition = createBuiltInRendererDefinitions(cwd)[toolName as ToolName];
 		this.showImages = options.showImages ?? true;
 		this.imageWidthCells = options.imageWidthCells ?? 60;
 		this.imageMemoryBudgetBytes = Math.max(0, Math.floor(options.imageMemoryBudgetBytes ?? MAX_INLINE_IMAGE_BYTES));

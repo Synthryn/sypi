@@ -8,6 +8,7 @@ import { toolActivity } from "../src/core/tui/activity.ts";
 import { type BashOperations, createBashToolDefinition } from "../src/core/tools/bash.ts";
 import { createReadTool, createReadToolDefinition, createReadToolRenderer } from "../src/core/tools/read.ts";
 import { createWriteToolDefinition } from "../src/core/tools/write.ts";
+import { createAllToolDefinitions } from "../src/core/tools/index.ts";
 import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
@@ -234,6 +235,50 @@ describe("ToolExecutionComponent parity", () => {
 		builtIn.updateResult(result);
 		transferred.updateResult(result);
 		expect(renderText(transferred, 120)).toBe(renderText(builtIn, 120));
+	});
+
+	test("canonical cards preserve compact skill read previews", () => {
+		const cwd = process.cwd();
+		const path = join(cwd, "attio", "SKILL.md");
+		const component = new ToolExecutionComponent(
+			"read",
+			"canonical-read",
+			{ path },
+			{},
+			createAllToolDefinitions(cwd).read,
+			createFakeTui(),
+			cwd,
+		);
+		expect(renderText(component, 120)).toContain("[skill] attio");
+	});
+
+	test("canonical cards preserve compact resource read previews", () => {
+		const cwd = process.cwd();
+		const component = new ToolExecutionComponent(
+			"read",
+			"canonical-resource",
+			{ path: join(cwd, ".sypi", "AGENTS.md") },
+			{},
+			createAllToolDefinitions(cwd).read,
+			createFakeTui(),
+			cwd,
+		);
+		expect(renderText(component, 120)).toContain("read resource .sypi/AGENTS.md");
+	});
+
+	test("canonical cards preserve incremental write previews", () => {
+		const cwd = process.cwd();
+		const component = new ToolExecutionComponent(
+			"write",
+			"canonical-write",
+			{ path: "notes.ts", content: "const one = 1;" },
+			{},
+			createAllToolDefinitions(cwd).write,
+			createFakeTui(),
+			cwd,
+		);
+		component.updateArgs({ path: "notes.ts", content: "const one = 1;\nconst two = 2;" });
+		expect(renderText(component, 120)).toContain("const two = 2;");
 	});
 
 	test("bash execute emits an initial empty partial update before output arrives", async () => {
