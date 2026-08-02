@@ -254,9 +254,8 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			outputModes: ["interactive"],
 			dispatch: { kind: "passthrough" },
 		},
-		// Profile and theme now live inside Settings. Keep their former names as
-		// hidden routes so muscle memory opens the same core workspace.
-		slash: { name: "settings", aliases: ["profile", "theme"] },
+		// Compatibility routes preserve muscle memory without spending palette rows.
+		slash: { name: "settings", aliases: ["config", "profile", "theme", "presentation"] },
 	},
 	{
 		id: "presentation",
@@ -267,7 +266,6 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			outputModes: ["interactive"],
 			dispatch: { kind: "legacy", prefix: ["--presentation"] },
 		},
-		slash: { name: "presentation" },
 	},
 	{
 		id: "resource",
@@ -405,7 +403,6 @@ export interface BuiltinCommandMetadata {
 
 const BUILTIN_SLASH_ORDER = [
 	"settings",
-	"presentation",
 	"model",
 	"export",
 	"import",

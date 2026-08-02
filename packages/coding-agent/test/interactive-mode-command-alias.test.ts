@@ -69,16 +69,20 @@ describe("InteractiveMode canonical command aliases", () => {
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("models");
 	});
 
-	it("routes retired profile and theme commands to Settings", async () => {
+	it("routes retired customization commands to Settings", async () => {
 		const context = createContext();
 		interactiveModePrototype.setupEditorSubmitHandler.call(context);
 
+		await context.defaultEditor.onSubmit?.("/config");
 		await context.defaultEditor.onSubmit?.("/profile");
 		await context.defaultEditor.onSubmit?.("/theme");
+		await context.defaultEditor.onSubmit?.("/presentation");
 
-		expect(context.showSettingsSelector).toHaveBeenCalledTimes(2);
+		expect(context.showSettingsSelector).toHaveBeenCalledTimes(4);
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("config");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("profile");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("theme");
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("presentation");
 	});
 
 	it("does not intercept removed /copy and /hotkeys commands", async () => {
