@@ -4,6 +4,8 @@ import {
   buildProviderOAuth,
   installProviderAuth,
   installProviderAuthCatalog,
+  installResolvedProviderAuth,
+  providerAuthDiscovery,
   providerAuthSpec,
   providerAuthSpecs,
   registerProviderAuth,
@@ -486,6 +488,28 @@ describe("core/provider-auth", () => {
     expect(entry?.config["headers"]).toEqual(IDENTITY);
     expect(entry?.config["oauth"]).toMatchObject({ name: "Example (subscription)" });
     expect(providerAuthSpec("example")).toStrictEqual(DEVICE_SPEC);
+  });
+
+  it("resolves provider-local configuration from credential-free declared facts", () => {
+    const registered: string[] = [];
+    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+      registerProvider: (...args: unknown[]): void => {
+        const [id] = args;
+        if (typeof id === "string") registered.push(id);
+      },
+    };
+    let resolved: { provider: string; modes: readonly string[] } | undefined;
+
+    installResolvedProviderAuth(pi, DEVICE_SPEC, (context) => {
+      resolved = context;
+      return { alternatives: ["api-key"], config: { name: "Example" } };
+    });
+
+    expect(registered).toEqual(["example"]);
+    expect(resolved).toEqual({ provider: "example", modes: ["oauth"] });
+    expect(providerAuthDiscovery()).toEqual([
+      expect.objectContaining({ provider: "example", modes: ["oauth", "api-key"] }),
+    ]);
   });
 
 	it("installs a validated declarative catalog without partial duplicate registration", () => {

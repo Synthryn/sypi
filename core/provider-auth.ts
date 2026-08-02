@@ -527,6 +527,17 @@ export interface ProviderInstall {
   readonly transport?: ProviderAuthTransport;
 }
 
+/** Credential-free facts available while an optional package resolves its configuration. */
+export interface ProviderAuthConfigurationContext {
+  readonly provider: string;
+  readonly modes: readonly ("oauth" | ProviderAuthAlternative)[];
+}
+
+/** Optional-package-owned configuration resolver; it never receives credentials. */
+export type ProviderAuthConfigurationResolver = (
+  context: ProviderAuthConfigurationContext,
+) => ProviderInstall;
+
 /** One data entry in a provider-auth registration catalog. */
 export interface ProviderAuthRegistration {
   readonly spec: ProviderAuthSpec;
@@ -581,6 +592,15 @@ export function installProviderAuth(
 ): void {
   pi.registerProvider(spec.provider, configuredProvider(spec, install));
   registerProviderAuth(spec, install.alternatives);
+}
+
+/** Resolve provider-local configuration without letting core own optional-package policy. */
+export function installResolvedProviderAuth(
+  pi: Pick<ExtensionAPI, "registerProvider">,
+  spec: ProviderAuthSpec,
+  resolve: ProviderAuthConfigurationResolver,
+): void {
+  installProviderAuth(pi, spec, resolve({ provider: spec.provider, modes: providerAuthModes() }));
 }
 
 /** Install a declarative catalog after validating every entry as one unit. */
