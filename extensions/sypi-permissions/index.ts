@@ -1144,12 +1144,12 @@ export function createPermissionsPicker(
 
 /** Show a compact picker through the host board lifecycle. */
 async function pickPermissionsOverlay(
-  c: CommandCtx,
+  ctx: ExtensionCommandContext,
   items: SelectItem[],
   activeIndex: number,
 ): Promise<string | undefined> {
-  return mountFramedOverlay(
-    c.ui,
+  return mountFramedOverlay<string | undefined>(
+    ctx.ui,
     (_tui, _theme, _keybindings, done) =>
       createPermissionsPicker(items, activeIndex, getSelectListTheme(), done),
     { title: "permissions", cancelValue: () => undefined },
@@ -1311,7 +1311,7 @@ async function mountPermissionsBoard(
   ruleset: string,
   rules: readonly PermissionRule[],
 ): Promise<string | undefined> {
-  return mountFramedOverlay(
+  return mountFramedOverlay<string | undefined>(
     ctx.ui,
     (_tui, theme, _keybindings, done) =>
       createPermissionsBoard(rules, getSelectListTheme(), bindTheme(theme).fg, done),
@@ -1346,7 +1346,7 @@ async function editorLoop(ctx: ExtensionCommandContext, initial: string): Promis
       continue;
     }
     if (chosen === SWITCH_ROW) {
-      ruleset = await switchRulesetFlow(c, ruleset);
+      ruleset = await switchRulesetFlow(ctx, ruleset);
       continue;
     }
     const index = Number(chosen);
@@ -1418,12 +1418,12 @@ async function addRuleFlow(
  * on Esc). The active ruleset is marked in its row `label` (`name *`) via
  * `buildRulesetSwitchRows`.
  */
-async function switchRulesetFlow(c: CommandCtx, current: string): Promise<string> {
+async function switchRulesetFlow(ctx: ExtensionCommandContext, current: string): Promise<string> {
   const names = listRulesets();
   const all = names.includes(current) ? names : [...names, current].toSorted();
   const activeIndex = all.indexOf(current);
   const chosen = await pickPermissionsOverlay(
-    c,
+    ctx,
     buildRulesetSwitchRows(all, current),
     Math.max(0, activeIndex),
   );

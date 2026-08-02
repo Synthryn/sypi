@@ -30,9 +30,9 @@ export interface ApprovalConfig {
    * - `copilot`: also fast-path every in-cwd edit/write (no glob needed).
    * - `autopilot`: additionally fast-path local, non-egress shell commands.
    */
-  posture: PermissionPosture;
+  readonly posture: PermissionPosture;
   /** Path globs (cwd-relative) whose edits/writes skip confirmation under any posture. */
-  autoApprove: string[];
+  readonly autoApprove: readonly string[];
 }
 
 /** The safe default: conservative posture, no auto-approved paths, no auto-trust. */
