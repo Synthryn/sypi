@@ -13,6 +13,17 @@ export {
 } from "./activity.ts";
 export { card, type CardOptions } from "./card.ts";
 export {
+	DEFAULT_DENSITY,
+	densityLevel,
+	densityMetrics,
+	effectiveDensity,
+	entryRows,
+	FRAME_MIN_COLUMNS,
+	parseDensity,
+	type Density,
+	type DensityMetrics,
+} from "./density.ts";
+export {
 	centeredOverlayMaxHeight,
 	centeredOverlayOptions,
 	centeredOverlayWidth,

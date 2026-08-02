@@ -12,11 +12,15 @@
  * `intent.source`. Expansion follows focus, so hovering and stepping open the
  * same entry, and a pointer's pin is a click on the entry's header rule.
  */
-import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import {
+  type Density,
+  densityMetrics,
+  effectiveDensity,
+  type ThemeColor,
+} from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../../card.ts";
 import { truncateToWidth, visibleWidth } from "../../width.ts";
 import { card } from "../card.ts";
-import { type Density, densityMetrics, effectiveDensity } from "../density.ts";
 import {
   type Binding,
   BindingTable,

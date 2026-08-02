@@ -20,7 +20,10 @@ import { activityLine } from "../../../../core/tui/activity.ts";
 import { boardWithSeparator } from "../../../../core/tui/board.ts";
 import { card } from "../../../../core/tui/card.ts";
 import { tuiComponent } from "../../../../core/tui/component.ts";
-import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../../../core/tui/density.ts";
+import {
+  effectiveDensity,
+  FRAME_MIN_COLUMNS,
+} from "../../../coding-agent/src/core/tui/density.ts";
 import { diffBody } from "../../../../core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../../../core/tui/event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../../core/tui/frame.ts";

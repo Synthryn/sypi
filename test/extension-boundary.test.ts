@@ -471,6 +471,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/tabs.ts"))).toBe(true);
   });
 
+  it("keeps transcript density policy only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/density.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/density.ts"))).toBe(true);
+  });
+
   it("keeps structured report state and workspace only in the product package", () => {
     expect(existsSync(join(ROOT, "extensions/sypi-report/model.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "extensions/sypi-report/workspace.ts"))).toBe(false);
