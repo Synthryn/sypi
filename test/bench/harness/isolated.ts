@@ -2,8 +2,19 @@
  * Owner-gated benchmark runner. Validation is offline; `--run` is explicit
  * because it invokes provider-backed commands and may spend credits.
  */
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 import { archiveBenchmarkRun, type BenchmarkTokenClasses } from "../../../core/benchmark-runs.ts";
 
@@ -33,6 +44,74 @@ export interface BenchmarkResult {
 
 export interface CommandRunner {
   (target: BenchmarkTarget, command: readonly [string, ...string[]]): BenchmarkResult;
+}
+
+export interface CaseCaps {
+  readonly maxCalls: number;
+  readonly maxElapsedMs: number;
+}
+
+export type CaseOutcome = "complete" | "exhausted-calls" | "exhausted-time";
+
+/** Classify a completed case without letting a cap failure masquerade as success. */
+export function caseOutcome(calls: number, elapsedMs: number, caps: CaseCaps): CaseOutcome {
+  if (!Number.isInteger(calls) || calls < 0 || !Number.isFinite(elapsedMs) || elapsedMs < 0) {
+    throw new Error("invalid benchmark case metrics");
+  }
+  if (
+    !Number.isInteger(caps.maxCalls) ||
+    caps.maxCalls < 1 ||
+    !Number.isFinite(caps.maxElapsedMs) ||
+    caps.maxElapsedMs < 1
+  ) {
+    throw new Error("invalid benchmark case caps");
+  }
+  if (calls > caps.maxCalls) return "exhausted-calls";
+  if (elapsedMs > caps.maxElapsedMs) return "exhausted-time";
+  return "complete";
+}
+
+function corpusFiles(root: string, current = root): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(current, { withFileTypes: true })) {
+    const path = join(current, entry.name);
+    if (entry.isDirectory()) files.push(...corpusFiles(root, path));
+    else if (entry.isFile()) files.push(relative(root, path));
+  }
+  return files.toSorted();
+}
+
+/** Byte-stable fingerprint of one corpus tree; no content is retained. */
+export function fingerprintCorpus(root: string): string {
+  const hash = createHash("sha256");
+  for (const file of corpusFiles(root)) {
+    hash.update(file);
+    hash.update("\0");
+    hash.update(readFileSync(join(root, file)));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+/** Materialize one disposable corpus copy and retain the source fingerprint for verification. */
+export function isolateCorpus(source: string): {
+  readonly workdir: string;
+  readonly sourceFingerprint: string;
+  dispose(): void;
+} {
+  const sourceFingerprint = fingerprintCorpus(source);
+  const workdir = mkdtempSync(join(tmpdir(), "sypi-edit-bench-case-"));
+  cpSync(source, workdir, { recursive: true, force: false });
+  return {
+    workdir,
+    sourceFingerprint,
+    dispose: (): void => rmSync(workdir, { recursive: true, force: true }),
+  };
+}
+
+/** Refuse a run whose source corpus changed, naming the integrity boundary. */
+export function assertCorpusUnchanged(source: string, before: string): void {
+  if (fingerprintCorpus(source) !== before) throw new Error("benchmark corpus changed during run");
 }
 
 interface ArchivedBenchmarkTrace {

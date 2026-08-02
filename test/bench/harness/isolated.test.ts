@@ -1,11 +1,15 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BENCHMARK_TARGETS,
+  assertCorpusUnchanged,
   archiveBenchmarkTrace,
+  caseOutcome,
+  fingerprintCorpus,
+  isolateCorpus,
   missingOwnerRunInputs,
   parseBenchmarkTokenTrace,
   readOwnerRunInputs,
@@ -59,12 +63,41 @@ function environment(): NodeJS.ProcessEnv {
 }
 
 describe("isolated benchmark harness", () => {
-  it("keeps benchmark execution out of tracked package scripts", () => {
+  it("materializes a disposable corpus copy and detects source mutation", () => {
+    const corpus = mkdtempSync(join(tmpdir(), "sypi-edit-bench-corpus-"));
+    roots.push(corpus);
+    writeFileSync(join(corpus, "fixture.ts"), "export const value = 1;\n");
+    const isolated = isolateCorpus(corpus);
+    try {
+      writeFileSync(join(isolated.workdir, "fixture.ts"), "export const value = 2;\n");
+      expect(readFileSync(join(corpus, "fixture.ts"), "utf8")).toContain("= 1");
+      expect(fingerprintCorpus(corpus)).toBe(isolated.sourceFingerprint);
+      expect(() => assertCorpusUnchanged(corpus, isolated.sourceFingerprint)).not.toThrow();
+      writeFileSync(join(corpus, "fixture.ts"), "export const value = 3;\n");
+      expect(() => assertCorpusUnchanged(corpus, isolated.sourceFingerprint)).toThrow(
+        "benchmark corpus changed during run",
+      );
+    } finally {
+      isolated.dispose();
+    }
+  });
+
+  it("reports call and wall-time exhaustion deterministically", () => {
+    const caps = { maxCalls: 40, maxElapsedMs: 120_000 };
+    expect(caseOutcome(40, 120_000, caps)).toBe("complete");
+    expect(caseOutcome(41, 1, caps)).toBe("exhausted-calls");
+    expect(caseOutcome(1, 120_001, caps)).toBe("exhausted-time");
+    expect(() => caseOutcome(-1, 1, caps)).toThrow("invalid benchmark case metrics");
+  });
+  it("allows only the deterministic edit fixture check in tracked package scripts", () => {
     const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       readonly scripts: Readonly<Record<string, string>>;
     };
 
-    expect(Object.keys(manifest.scripts).filter((name) => name.includes("bench"))).toEqual([]);
+    expect(manifest.scripts["bench:edit"]).toBe("vitest run test/edit-benchmark.test.ts");
+    expect(
+      Object.values(manifest.scripts).some((script) => /isolated\.ts\s+--run/u.test(script)),
+    ).toBe(false);
   });
 
   it("keeps required comparison targets in a stable roster", () => {
