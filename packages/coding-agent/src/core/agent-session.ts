@@ -456,7 +456,7 @@ export class AgentSession {
   readonly settingsManager: SettingsManager;
 
   // Event subscription state
-  private _unsubscribeAgent?: () => void;
+	private _unsubscribeAgent?: (() => void) | undefined;
   private _eventListeners: AgentSessionEventListener[] = [];
   private _isAgentRunActive = false;
   private _idleWaitPromise: Promise<void> | undefined;
@@ -520,7 +520,7 @@ export class AgentSession {
   private readonly _projectWriteAuthority: ProjectWriteAuthority;
   private readonly _effortPreferences: EffortPreferences;
   private _preferredThinkingLevel?: ThinkingLevel;
-  private _unsubscribeEffortPreferences?: () => void;
+	private _unsubscribeEffortPreferences?: (() => void) | undefined;
   private _toolResultStateStore: ToolResultStateStore;
   private _toolResultLedger: ToolResultSessionLedger = createToolResultSessionLedger();
   private _toolResultReadCache = new ToolResultReadCache();
