@@ -43,6 +43,7 @@ const resourceLoader: ResourceLoader = {
 Available: read, bash. Be concise.`,
 	getAppendSystemPrompt: () => [],
 	extendResources: () => {},
+	materializeOptionalPackage: async () => {},
 	reload: async () => {},
 };
 
