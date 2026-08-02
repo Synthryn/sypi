@@ -7,14 +7,13 @@
  * `agent` tool. Also bumps the thinking level to `xhigh`, restored when toggled
  * off.
  */
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import type { EffortLevel } from "../../core/subagents/index.ts";
+import type { ExtensionAPI, ExtensionContext, ThinkingLevel } from "@synthryn/sypi-coding-agent";
 
 /** Session-entry type the statusline reads to render the indicator. */
 export const ULTRACODE_ENTRY = "sypi.ultracode";
 
 /** Thinking level ultracode bumps to while ON (Pi clamps to model capability). */
-const ULTRACODE_LEVEL: EffortLevel = "xhigh";
+const ULTRACODE_LEVEL: ThinkingLevel = "xhigh";
 
 /** The orchestration directive appended to the system prompt while on. Kept
  *  short and imperative — changes how the main model works a turn, adds no tools. */
@@ -35,7 +34,7 @@ const USAGE = "/agents ultra [on|off|status]";
 export function registerUltracode(pi: ExtensionAPI): (arg: string, ctx: ExtensionContext) => void {
   let on = false;
   // The thinking level captured when we bumped to xhigh, restored on OFF.
-  let restoreLevel: EffortLevel | undefined;
+  let restoreLevel: ThinkingLevel | undefined;
 
   const enterBump = (): void => {
     restoreLevel = pi.getThinkingLevel();

@@ -14,12 +14,14 @@ import {
 	updateReviewSelector,
 	type ReviewBranch,
 	type ReviewDiffOverview,
+	type ReviewFileStat,
 	type ReviewFocus,
 	type ReviewTicketCapability,
 	type ReviewWorkspaceState,
 } from "../review-workspace.ts";
 
 const MAX_BRANCH_ROWS = 8;
+const MAX_OVERVIEW_ROWS = 5;
 const NARROW_COLUMNS = 80;
 const WIDE_COLUMNS = 160;
 
@@ -318,6 +320,10 @@ export class ReviewWorkspaceComponent implements Component {
 				this.options.theme.muted(truncateToWidth(ticket, width, "")),
 			];
 		}
+		const filePreview = projection.overview.files
+			.slice(0, Math.min(MAX_OVERVIEW_ROWS, width < NARROW_COLUMNS ? 2 : MAX_OVERVIEW_ROWS))
+			.map((file) => this.fileOverviewLine(file, width));
+		const hiddenFiles = projection.overview.files.length - filePreview.length;
 		return [
 			this.options.theme.accent("diff overview"),
 			truncateToWidth(
@@ -325,9 +331,19 @@ export class ReviewWorkspaceComponent implements Component {
 				width,
 				"",
 			),
+			...filePreview,
+			...(hiddenFiles > 0 ? [this.options.theme.muted(`and ${hiddenFiles} more changed files`)] : []),
 			this.options.theme.muted(truncateToWidth(ticket, width, "")),
 			...(projection.overview.capped ? [this.options.theme.warning("diff preview is capped; review uses complete changed-file list")] : []),
 		];
+	}
+
+	private fileOverviewLine(file: ReviewFileStat, width: number): string {
+		const additions = this.options.theme.added(`+${file.additions}`);
+		const deletions = this.options.theme.removed(`-${file.deletions}`);
+		const counts = `${additions} ${deletions}`;
+		const pathWidth = Math.max(1, width - visibleWidth(counts) - 1);
+		return `${truncateToWidth(file.path, pathWidth, "…")} ${counts}`;
 	}
 
 	private submit(): void {

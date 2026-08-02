@@ -13,4 +13,8 @@ describe("commands hashline discovery", () => {
   it("records the package edit factory under the extension that registers it", () => {
     expect(discover(ROOT).tools.get("edit")).toBe("packages/extensions/sypi-hashline");
   });
+
+  it("records the optional AST editor under its package-owned surface", () => {
+    expect(discover(ROOT).tools.get("ast_edit")).toBe("packages/extensions/sypi-ast-edit");
+  });
 });

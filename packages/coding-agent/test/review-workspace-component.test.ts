@@ -102,4 +102,28 @@ describe("review workspace component", () => {
 			expect(view).toContain("7 additions");
 		}
 	});
+
+	it("renders a bounded per-file diff preview without clipping narrow controls", () => {
+		const component = new ReviewWorkspaceComponent({
+			branches,
+			overview: {
+				files: [
+					{ path: "src/very-long-component-name.ts", additions: 12, deletions: 3 },
+					{ path: "src/second.ts", additions: 1, deletions: 0 },
+					{ path: "src/third.ts", additions: 2, deletions: 5 },
+				],
+				capped: false,
+			},
+			theme,
+			onDone: () => {},
+		});
+		const narrow = component.render(20).join("\n");
+		expect(narrow).toContain("+12");
+		expect(narrow).toContain("-3");
+		expect(narrow).toContain("src/secon");
+		expect(narrow).not.toContain("third.ts");
+		const wide = component.render(160).join("\n");
+		expect(wide).toContain("very-long-component-name.ts");
+		expect(wide).toContain("third.ts");
+	});
 });

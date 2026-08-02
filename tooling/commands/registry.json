@@ -669,7 +669,7 @@
     {
       "name": "ast_edit",
       "domain": "ast",
-      "surface": "extensions/sypi-ast-edit",
+      "surface": "packages/extensions/sypi-ast-edit",
       "why": "Structural search and rewrite the model drives; no human would hand-write the query."
     },
     {
