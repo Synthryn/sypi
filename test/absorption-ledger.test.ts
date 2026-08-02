@@ -1,0 +1,109 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const OUTCOMES = ["target-core-seam", "optional-package", "merge-survivor", "deletion"] as const;
+type Outcome = (typeof OUTCOMES)[number];
+
+interface LedgerEntry {
+  readonly formerRoot: string;
+  readonly outcome: Outcome;
+  readonly survivors: readonly string[];
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOutcome(value: unknown): value is Outcome {
+  return OUTCOMES.some((candidate) => candidate === value);
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((candidate) => typeof candidate === "string");
+}
+
+function readLedger(): readonly LedgerEntry[] {
+  const parsed: unknown = JSON.parse(
+    readFileSync(join(ROOT, "tooling/absorption-ledger.json"), "utf8"),
+  );
+  if (!isRecord(parsed) || parsed["schemaVersion"] !== 1 || !Array.isArray(parsed["entries"])) {
+    throw new Error("absorption ledger has invalid top-level shape");
+  }
+  return parsed["entries"].map((value): LedgerEntry => {
+    if (!isRecord(value)) throw new Error("absorption ledger entry is not an object");
+    const formerRoot = value["formerRoot"];
+    const outcome = value["outcome"];
+    const survivors = value["survivors"];
+    if (typeof formerRoot !== "string" || !isOutcome(outcome) || !isStringArray(survivors)) {
+      throw new Error(`absorption ledger entry is invalid: ${formerRoot ?? "unknown"}`);
+    }
+    return { formerRoot, outcome, survivors };
+  });
+}
+
+describe("root runtime absorption ledger", () => {
+  const entries = readLedger();
+
+  it("accounts for all 73 former root extension directories exactly once", () => {
+    const names = entries.map((entry) => entry.formerRoot);
+    expect(entries).toHaveLength(73);
+    expect(new Set(names).size).toBe(73);
+    expect(names).toEqual(names.toSorted());
+    expect(names.every((name) => /^sypi-[a-z0-9-]+$/u.test(name))).toBe(true);
+  });
+
+  it("uses only the four owner-approved outcomes", () => {
+    const counts: Record<Outcome, number> = {
+      "target-core-seam": 0,
+      "optional-package": 0,
+      "merge-survivor": 0,
+      deletion: 0,
+    };
+    for (const entry of entries) counts[entry.outcome] += 1;
+    expect(counts).toEqual({
+      "target-core-seam": 27,
+      "optional-package": 34,
+      "merge-survivor": 11,
+      deletion: 1,
+    });
+  });
+
+  it("routes every survivor out of the workspace runtime roots", () => {
+    expect(entries.filter((entry) => entry.outcome === "deletion")).toEqual([
+      {
+        formerRoot: "sypi-diagnostics",
+        outcome: "deletion",
+        survivors: [],
+      },
+    ]);
+    const survivors = entries.filter((entry) => entry.outcome !== "deletion");
+    for (const entry of survivors) {
+      expect(entry.survivors.length, entry.formerRoot).toBeGreaterThan(0);
+      expect(
+        entry.survivors.every(
+          (path) => path.startsWith("packages/") && !path.startsWith("packages/extensions/../"),
+        ),
+        entry.formerRoot,
+      ).toBe(true);
+    }
+    expect(
+      entries
+        .filter((entry) => entry.outcome === "optional-package")
+        .every(
+          (entry) =>
+            entry.survivors.length === 1 &&
+            entry.survivors[0] === `packages/extensions/${entry.formerRoot}`,
+        ),
+    ).toBe(true);
+    expect(
+      entries
+        .filter((entry) => entry.outcome === "target-core-seam")
+        .every((entry) =>
+          entry.survivors.every((path) => path.startsWith("packages/coding-agent/")),
+        ),
+    ).toBe(true);
+  });
+});

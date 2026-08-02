@@ -1,0 +1,391 @@
+{
+  "schemaVersion": 1,
+  "origin": "c103a65^:extensions",
+  "entries": [
+    {
+      "formerRoot": "sypi-anthropic-billing",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-anthropic-billing"]
+    },
+    {
+      "formerRoot": "sypi-applypatch",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/tools/apply-patch.ts"]
+    },
+    {
+      "formerRoot": "sypi-ask",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/tools/ask-user.ts"]
+    },
+    {
+      "formerRoot": "sypi-ast-edit",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-ast-edit"]
+    },
+    {
+      "formerRoot": "sypi-atlassian",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-atlassian"]
+    },
+    {
+      "formerRoot": "sypi-authnote",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/auth-note.ts"]
+    },
+    {
+      "formerRoot": "sypi-bash-timeout",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/bash-executor.ts"]
+    },
+    {
+      "formerRoot": "sypi-budget",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-budget"]
+    },
+    {
+      "formerRoot": "sypi-cacheaudit",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/prompt-cache-audit.ts"]
+    },
+    {
+      "formerRoot": "sypi-checkpoint",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/checkpoint-lifecycle.ts",
+        "packages/coding-agent/src/core/checkpoint-review.ts"
+      ]
+    },
+    {
+      "formerRoot": "sypi-code-intel",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-code-intel"]
+    },
+    {
+      "formerRoot": "sypi-codegraph",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-codegraph"]
+    },
+    {
+      "formerRoot": "sypi-compaction",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/compaction"]
+    },
+    {
+      "formerRoot": "sypi-context",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/context-runtime-snapshot.ts",
+        "packages/coding-agent/src/core/usage-runtime.ts"
+      ]
+    },
+    {
+      "formerRoot": "sypi-debug",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-debug"]
+    },
+    { "formerRoot": "sypi-diagnostics", "outcome": "deletion", "survivors": [] },
+    {
+      "formerRoot": "sypi-digest",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-digest"]
+    },
+    {
+      "formerRoot": "sypi-doctor",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/modes/interactive"]
+    },
+    {
+      "formerRoot": "sypi-drift",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-drift"]
+    },
+    {
+      "formerRoot": "sypi-edit",
+      "outcome": "merge-survivor",
+      "survivors": [
+        "packages/coding-agent/src/core/tools/edit.ts",
+        "packages/extensions/sypi-ast-edit"
+      ]
+    },
+    {
+      "formerRoot": "sypi-editor",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/modes/interactive"]
+    },
+    {
+      "formerRoot": "sypi-effort",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/effort.ts"]
+    },
+    {
+      "formerRoot": "sypi-ext",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/optional-extension-lifecycle.ts"]
+    },
+    {
+      "formerRoot": "sypi-goal",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-goal"]
+    },
+    {
+      "formerRoot": "sypi-google-oauth",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-google-oauth"]
+    },
+    {
+      "formerRoot": "sypi-hashline",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/tools/hashline.ts"]
+    },
+    {
+      "formerRoot": "sypi-inclean",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/input-clean.ts"]
+    },
+    {
+      "formerRoot": "sypi-jsonheal",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/json-heal.ts"]
+    },
+    {
+      "formerRoot": "sypi-kimi-oauth",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-kimi-oauth"]
+    },
+    {
+      "formerRoot": "sypi-loopguard",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/loop-guard.ts"]
+    },
+    {
+      "formerRoot": "sypi-mcp",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-mcp"]
+    },
+    {
+      "formerRoot": "sypi-memory",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-memory"]
+    },
+    {
+      "formerRoot": "sypi-minimax-oauth",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-minimax-oauth"]
+    },
+    {
+      "formerRoot": "sypi-mysql",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-mysql"]
+    },
+    {
+      "formerRoot": "sypi-netpeek",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-netpeek"]
+    },
+    {
+      "formerRoot": "sypi-notify",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-notify"]
+    },
+    {
+      "formerRoot": "sypi-onboarding",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/setup-lifecycle.ts"]
+    },
+    {
+      "formerRoot": "sypi-openrouter",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-openrouter"]
+    },
+    {
+      "formerRoot": "sypi-osc",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/modes/interactive"]
+    },
+    {
+      "formerRoot": "sypi-outclean",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/output-clean.ts"]
+    },
+    {
+      "formerRoot": "sypi-permissions",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/permission-authority-service.ts"]
+    },
+    {
+      "formerRoot": "sypi-plan",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-plan"]
+    },
+    {
+      "formerRoot": "sypi-playbook",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-playbook"]
+    },
+    {
+      "formerRoot": "sypi-plumber",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-plumber"]
+    },
+    {
+      "formerRoot": "sypi-profile",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/profile.ts",
+        "packages/coding-agent/src/core/settings-manager.ts"
+      ]
+    },
+    {
+      "formerRoot": "sypi-prompt",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/system-prompt.ts",
+        "packages/coding-agent/src/core/session-prompt.ts"
+      ]
+    },
+    {
+      "formerRoot": "sypi-queue",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/agent-session.ts"]
+    },
+    {
+      "formerRoot": "sypi-redact",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/tool-result-redaction.ts"]
+    },
+    {
+      "formerRoot": "sypi-report",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/modes/interactive"]
+    },
+    {
+      "formerRoot": "sypi-rtk",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/bash-executor.ts"]
+    },
+    {
+      "formerRoot": "sypi-sandbox",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-sandbox"]
+    },
+    {
+      "formerRoot": "sypi-scheduler",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-scheduler"]
+    },
+    {
+      "formerRoot": "sypi-scope",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/project-write-authority.ts"]
+    },
+    {
+      "formerRoot": "sypi-scratch",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-scratch"]
+    },
+    {
+      "formerRoot": "sypi-sessions",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/session-manager.ts"]
+    },
+    {
+      "formerRoot": "sypi-skills",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/skills.ts",
+        "packages/coding-agent/src/core/resource-loader.ts"
+      ]
+    },
+    {
+      "formerRoot": "sypi-slashguard",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/slash-commands.ts"]
+    },
+    {
+      "formerRoot": "sypi-slop",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-slop"]
+    },
+    {
+      "formerRoot": "sypi-statusline",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/tui/statusline"]
+    },
+    {
+      "formerRoot": "sypi-stdin",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/modes/interactive/interactive-mode.ts"]
+    },
+    {
+      "formerRoot": "sypi-subagents",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/subagent-manager.ts",
+        "packages/coding-agent/src/core/tools/subagent.ts"
+      ]
+    },
+    {
+      "formerRoot": "sypi-survey",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-survey"]
+    },
+    {
+      "formerRoot": "sypi-swagger",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-swagger"]
+    },
+    {
+      "formerRoot": "sypi-tasks",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-tasks"]
+    },
+    {
+      "formerRoot": "sypi-telemetry",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-telemetry"]
+    },
+    {
+      "formerRoot": "sypi-theme",
+      "outcome": "target-core-seam",
+      "survivors": [
+        "packages/coding-agent/src/core/appearance.ts",
+        "packages/coding-agent/src/modes/interactive/theme"
+      ]
+    },
+    {
+      "formerRoot": "sypi-tool-pair-guard",
+      "outcome": "merge-survivor",
+      "survivors": ["packages/coding-agent/src/core/tool-pairs.ts"]
+    },
+    {
+      "formerRoot": "sypi-toolresult",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/tool-results.ts"]
+    },
+    {
+      "formerRoot": "sypi-tools",
+      "outcome": "target-core-seam",
+      "survivors": ["packages/coding-agent/src/core/tui/tool-card.ts"]
+    },
+    {
+      "formerRoot": "sypi-tracker",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-tracker"]
+    },
+    {
+      "formerRoot": "sypi-verify",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-verify"]
+    },
+    {
+      "formerRoot": "sypi-view",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-view"]
+    },
+    {
+      "formerRoot": "sypi-web",
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-web"]
+    }
+  ]
+}
