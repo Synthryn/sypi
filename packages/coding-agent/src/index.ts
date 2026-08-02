@@ -213,6 +213,14 @@ export {
 	SUBAGENT_MONITOR_HINT,
 	SUBAGENT_MONITOR_READ_HINT,
 } from "./core/subagent-monitor.ts";
+export {
+	BUILTIN_TOOL_NAMES,
+	lintRosterTools,
+	ROSTER_OPTIONAL_TOOL_CATALOG,
+	rosterKnownTools,
+	resolveTools,
+	type ToolsSpec,
+} from "./core/subagent-roster-policy.ts";
 export { readStoredCredential, writeStoredCredentialIfAbsent } from "./core/auth-storage.ts";
 export {
 	applyCommandRules,
@@ -248,6 +256,7 @@ export {
 	THINKING_LEVELS,
 	type EffortTarget,
 } from "./core/effort.ts";
+export type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 export {
 	BUILTIN_PATTERN_IDS,
 	canonicalCommandText,
@@ -812,6 +821,8 @@ export {
 	createApplyPatchTool,
 	createApplyPatchToolDefinition,
 	createAskUserToolDefinition,
+	createSubagentToolDefinition,
+	subagentToolParameters,
 	validateAsk,
 	type BashSpawnContext,
 	type BashSpawnHook,
@@ -830,6 +841,10 @@ export {
 	type AskQuestion,
 	type AskUserParams,
 	type AskUserToolOptions,
+	type SubagentToolAdapter,
+	type SubagentToolDetails,
+	type SubagentToolParams,
+	type SubagentToolResult,
 	type BashRenderState,
 	applyPatchTransaction,
 	type AddPatchMutation,
@@ -1003,4 +1018,3 @@ export { convertToPng } from "./utils/image-convert.ts";
 export { formatDimensionNote, type ResizedImage, resizeImage } from "./utils/image-resize.ts";
 // Shell utilities
 export { getShellConfig } from "./utils/shell.ts";
-export type { ThinkingLevel } from "@synthryn/sypi-agent-core";

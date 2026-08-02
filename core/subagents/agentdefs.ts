@@ -14,6 +14,14 @@ import { Check } from "typebox/value";
 import { parseFrontmatter } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { getBundledRosterDir } from "@synthryn/sypi-coding-agent/extension-api";
+import { lintRosterTools, type ToolsSpec } from "@synthryn/sypi-coding-agent";
+export {
+  BUILTIN_TOOL_NAMES,
+  ROSTER_OPTIONAL_TOOL_CATALOG,
+  rosterKnownTools,
+  resolveTools,
+  type ToolsSpec,
+} from "@synthryn/sypi-coding-agent";
 import { agentDir, projectOverrideDir, stateDir } from "../paths.ts";
 import { DEFAULT_PROFILE } from "../profile.ts";
 
@@ -59,8 +67,6 @@ export const FallbackStepSchema = Type.Object({
 /** A def's tool allowlist: a flat list (same on every profile) or a
  *  per-profile map keyed by name with a `base` default (each value is a full
  *  list, no additive syntax). Resolved at spawn time by `resolveTools`. */
-export type ToolsSpec = string[] | Record<string, string[]>;
-
 const ToolsSpecSchema = Type.Union([
   Type.Array(Type.String()),
   Type.Record(Type.String(), Type.Array(Type.String())),
@@ -77,14 +83,6 @@ export const AgentDefSchema = Type.Object({
   fallback: Type.Optional(Type.Array(FallbackStepSchema)),
   prompt: Type.String(),
 });
-
-/** Resolve a def's tool spec to a flat list for a profile: a flat list is
- *  profile-independent; a map picks the profile's key, else `base`. */
-export function resolveTools(tools: ToolsSpec | undefined, profile?: string): string[] | undefined {
-  if (tools === undefined || Array.isArray(tools)) return tools;
-  const byProfile = profile !== undefined ? tools[profile] : undefined;
-  return byProfile ?? tools["base"];
-}
 
 /** Typebox gate for anything def-shaped from outside (files, stores). */
 export function validateAgentDef(value: unknown): AgentDef | undefined {
@@ -359,53 +357,6 @@ export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]
   reviewer: ["78378906297e7db4663292896569d107af24bf2481f18bb124d4b11cef2d443e"],
 };
 
-/** Core tool names — always part of the roster doctor's known-tool set,
- *  unioned with the live `getAllTools()` names at session start. */
-export const BUILTIN_TOOL_NAMES: readonly string[] = [
-  "read",
-  "grep",
-  "find",
-  "ls",
-  "bash",
-  "edit",
-  "write",
-  "apply_patch",
-];
-
-/**
- * Optional SyPi tools the bundled roster may name. Their packages are not
- * always installed or enabled for a profile, but that never makes a roster
- * spelling invalid. Live registrations are still added by the caller.
- */
-export const ROSTER_OPTIONAL_TOOL_CATALOG = [
-  { tool: "web", extension: "sypi-web" },
-  { tool: "code_intel", extension: "sypi-code-intel" },
-  { tool: "codegraph", extension: "@synthryn/sypi-codegraph" },
-  { tool: "ast_edit", extension: "sypi-ast-edit" },
-  { tool: "debug", extension: "sypi-debug" },
-  { tool: "netpeek", extension: "sypi-netpeek" },
-  { tool: "tasks", extension: "@synthryn/sypi-tasks" },
-  { tool: "memory", extension: "sypi-memory" },
-  { tool: "scratch", extension: "sypi-scratch" },
-  { tool: "slop", extension: "sypi-slop" },
-  { tool: "atlassian", extension: "sypi-atlassian" },
-  { tool: "mysql", extension: "sypi-mysql" },
-  { tool: "swagger", extension: "sypi-swagger" },
-] as const;
-
-/**
- * Roster validation recognizes shipped optional capability names even when a
- * profile gate, an absent package, or a startup ordering leaves them out of
- * the live registry. A miss outside this catalog remains actionable.
- */
-export function rosterKnownTools(live: readonly string[]): ReadonlySet<string> {
-  return new Set([
-    ...BUILTIN_TOOL_NAMES,
-    ...ROSTER_OPTIONAL_TOOL_CATALOG.map(({ tool }) => tool),
-    ...live,
-  ]);
-}
-
 /** Semantic lint of one agent def against the live tool + profile sets (the
  *  "roster doctor"). Never mutates the def — only warns loudly on a typo. */
 export function lintAgentDef(
@@ -415,30 +366,7 @@ export function lintAgentDef(
   knownProfiles: ReadonlySet<string>,
   activeProfile?: string,
 ): string[] {
-  const issues: string[] = [];
-  const spec = def.tools;
-  if (spec === undefined) return issues;
-  const flagUnknownTool = (tool: string, key?: string): void => {
-    if (knownTools === undefined || knownTools.has(tool)) return;
-    issues.push(`roster: ${file} — unknown tool "${tool}"${key === undefined ? "" : ` (${key})`}`);
-  };
-  if (Array.isArray(spec)) {
-    for (const tool of spec) flagUnknownTool(tool);
-    return issues;
-  }
-  for (const key of Object.keys(spec)) {
-    if (key !== "base" && !knownProfiles.has(key)) {
-      issues.push(`roster: ${file} — unknown profile "${key}"`);
-    }
-  }
-  // Tool-name validation only against the active profile's resolved list —
-  // other profiles legitimately reference tools only registered under their
-  // own extension gate.
-  const activeList = resolveTools(spec, activeProfile);
-  const activeKey =
-    activeProfile !== undefined && spec[activeProfile] !== undefined ? activeProfile : "base";
-  for (const tool of activeList ?? []) flagUnknownTool(tool, activeKey);
-  return issues;
+  return lintRosterTools(file, def.tools, knownTools, knownProfiles, activeProfile);
 }
 
 /** A `.md` file that could not be parsed — surfaced as a startup diagnostic. */
