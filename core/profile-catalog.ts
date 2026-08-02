@@ -8,7 +8,7 @@ import {
   type Profile,
   type SchemaNode,
   isPlainObject,
-} from "./profile-schema.ts";
+} from "@synthryn/sypi-coding-agent";
 
 // ── field catalog ────────────────────────────────────────────────────────────
 

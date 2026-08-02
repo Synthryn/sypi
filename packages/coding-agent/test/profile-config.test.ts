@@ -15,12 +15,11 @@ import {
   type ConfigCoercers,
 } from "../src/core/profile-config.ts";
 import {
-  PROFILE_DOC_SCHEMA,
-  PROFILE_SCHEMA_URL,
   profilePath,
   readProfile,
   writeProfile,
 } from "../../../core/profile.ts";
+import { PROFILE_DOC_SCHEMA, PROFILE_SCHEMA_URL } from "../src/core/profile-schema.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 interface SampleConfig {

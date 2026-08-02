@@ -3,9 +3,8 @@
  * behind this stable import surface.
  */
 import { existsSync, watch, type FSWatcher } from "node:fs";
-import { type ToggleGate } from "@synthryn/sypi-coding-agent";
+import { type Profile, type ToggleGate } from "@synthryn/sypi-coding-agent";
 import { statePath, stateDir } from "./paths.ts";
-import { type Profile } from "./profile-schema.ts";
 import {
   activeProfile,
   profilePath,
@@ -22,7 +21,21 @@ export {
   type ConfigCoercers,
   type ReadExtConfigOptions,
 } from "@synthryn/sypi-coding-agent";
-export * from "./profile-schema.ts";
+export {
+  asNode,
+  blockProperties,
+  describeProfileDiagnostic,
+  isPlainObject,
+  PROFILE_DOC_SCHEMA,
+  PROFILE_SCHEMA_URL,
+  profileDiagnostics,
+  type Profile,
+  type ProfileDiagnostic,
+  type ProfileIssue,
+  type ProfileLayer,
+  type ProfileReport,
+  type SchemaNode,
+} from "@synthryn/sypi-coding-agent";
 export * from "./profile-catalog.ts";
 export * from "./profile-store.ts";
 

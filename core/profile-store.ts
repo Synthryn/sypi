@@ -10,7 +10,7 @@ import {
   type ProfileReport,
   PROFILE_SCHEMA_URL,
   profileDiagnostics,
-} from "./profile-schema.ts";
+} from "@synthryn/sypi-coding-agent";
 import { getProfileField } from "./profile-catalog.ts";
 
 /** One mtime-cache slot: parsed value plus source file identity. */

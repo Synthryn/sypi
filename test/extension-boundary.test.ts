@@ -510,6 +510,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-registry.ts"))).toBe(true);
   });
 
+  it("keeps the profile document schema only in package core", () => {
+    expect(existsSync(join(ROOT, "core/profile-schema.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/profile-schema.ts"))).toBe(true);
+  });
+
   it("keeps structured report state and workspace only in the product package", () => {
     expect(existsSync(join(ROOT, "extensions/sypi-report/model.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "extensions/sypi-report/workspace.ts"))).toBe(false);

@@ -112,6 +112,21 @@ export {
 } from "./profile-config.ts";
 export { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
 export { PROFILE_FIELDS, STRICT_FIELDS, type ToggleGate } from "./profile-registry.ts";
+export {
+	asNode,
+	blockProperties,
+	describeProfileDiagnostic,
+	isPlainObject,
+	PROFILE_DOC_SCHEMA,
+	PROFILE_SCHEMA_URL,
+	profileDiagnostics,
+	type Profile,
+	type ProfileDiagnostic,
+	type ProfileIssue,
+	type ProfileLayer,
+	type ProfileReport,
+	type SchemaNode,
+} from "./profile-schema.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
 export {
 	BUILTIN_PATTERN_IDS,

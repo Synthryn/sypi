@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { PROFILE_FIELDS } from "@synthryn/sypi-coding-agent";
 import { describe, expect, it } from "vitest";
-import { PROFILE_FIELDS } from "../core/profile-registry.ts";
 
 const REFERENCE = fileURLToPath(
   new URL("../site/docs/reference/profile-config.md", import.meta.url),
