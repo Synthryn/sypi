@@ -1,3 +1,4 @@
+import { DOCUMENTATION_URL, EXAMPLES_URL } from "../config.ts";
 import { type EffectiveProfileOptions, resolveEffectiveProfile } from "./profile.ts";
 import { sessionStyleBlocks, type SessionStyleRules } from "./session-style.ts";
 
@@ -42,9 +43,6 @@ export interface SessionDocsPaths {
 	readonly docs: string;
 	readonly examples: string;
 }
-
-const DOCUMENTATION_URL = "https://jardo5.github.io/sypi/";
-const EXAMPLES_URL = "https://github.com/jardo5/sypi/tree/dev/examples";
 
 function objectValue(value: unknown): Readonly<Record<string, unknown>> | undefined {
 	return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -98,6 +96,10 @@ function containsRulesBlock(prompt: string): boolean {
 	return prompt.includes(`sypi:\n- ${STANDING_RULES[0]}`);
 }
 
+function missingStyleBlocks(current: string, switches: SessionPromptSwitches): string[] {
+	return sessionStyleBlocks(switches).filter((block) => !current.includes(block));
+}
+
 /** Add the package-owned session policy once, before optional prompt hooks run. */
 export function composeSessionPrompt(
 	current: string,
@@ -105,7 +107,9 @@ export function composeSessionPrompt(
 	switches: SessionPromptSwitches = DEFAULT_SESSION_PROMPT_SWITCHES,
 	docsPaths?: SessionDocsPaths,
 ): string {
-	if (containsRulesBlock(current)) return current;
+	if (containsRulesBlock(current)) {
+		return [current, ...missingStyleBlocks(current, switches)].filter((part) => part !== "").join("\n\n");
+	}
 	const docs = switches.docs ? sessionDocsBlock(docsPaths ?? bundledSessionDocsPaths()) : "";
 	return [current, rulesBlock(modelId, switches), ...sessionStyleBlocks(switches), docs]
 		.filter((part) => part !== "")
