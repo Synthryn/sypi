@@ -47,9 +47,13 @@ import {
   resolveSubagentProfile,
   rule,
   mountBoard,
+  mergeSubagentWorktree,
+  pruneSubagentWorktree,
+  runSubagentGit,
   runForm,
   strArg,
   toolCardRenderers,
+  subagentWorktreeToken,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import {
@@ -68,19 +72,16 @@ import {
   createQuirkRegistry,
   DEFAULT_CHILD_TOOLS,
   describeQuery,
-  gitRunner,
   isModelConfirmed,
   isRoleId,
   launchChild,
   loadAgentDefsFromDirs,
   loadAllDefs,
   rewriteRosterFileEdited,
-  mergeWorktreeReal,
   noteExhaustion,
   parentNotesText,
   personaBlock,
   projectAgentsDir,
-  pruneWorktreeReal,
   readAuthMap,
   renderCollisionReport,
   renderPill,
@@ -96,7 +97,6 @@ import {
   UsageAccountant,
   waitForSettle,
   WAIT_TIMEOUT_MS,
-  worktreeToken,
 } from "../../core/subagents/index.ts";
 import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
@@ -400,7 +400,7 @@ const realWiring: SubagentWiring = {
     new AgentManager({
       repoRoot: cwd,
       worktreeRoot: join(projectStateDir("subagents", cwd), "worktrees"),
-      git: gitRunner,
+      git: runSubagentGit,
       launch: (record, def, onTail, onControl) => {
         const handle = launchChild(
           record,
@@ -422,9 +422,9 @@ const realWiring: SubagentWiring = {
       summarize: heuristicSummary,
       now: () => Date.now(),
       idFor: (ordinal) => `agent-${ordinal + 1}`,
-      token: worktreeToken,
-      mergeWorktree: (record) => mergeWorktreeReal(record, cwd),
-      pruneWorktree: (record) => pruneWorktreeReal(record, cwd),
+      token: subagentWorktreeToken,
+      mergeWorktree: (record) => mergeSubagentWorktree(record, cwd),
+      pruneWorktree: (record) => pruneSubagentWorktree(record, cwd),
       onChange: (records) => onPill(renderPill(records)),
       // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
       ...(hooks === undefined

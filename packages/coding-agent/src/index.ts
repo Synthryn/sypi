@@ -251,6 +251,12 @@ export {
 	resolveTools,
 	type ToolsSpec,
 } from "./core/subagent-roster-policy.ts";
+export {
+	mergeSubagentWorktree,
+	pruneSubagentWorktree,
+	runSubagentGit,
+	subagentWorktreeToken,
+} from "./core/subagent-worktree.ts";
 export { readStoredCredential, writeStoredCredentialIfAbsent } from "./core/auth-storage.ts";
 export {
 	applyCommandRules,
