@@ -777,9 +777,10 @@ function resolveExtensionEntries(dir: string): string[] | null {
 	const packageJsonPath = join(dir, "package.json");
 	if (existsSync(packageJsonPath)) {
 		const manifest = readSypiManifestFile(packageJsonPath);
-		if (manifest?.kind === "extension" && manifest.extensions.length > 0) {
+		const extensions = manifest?.kind === "extension" ? manifest.extensions : undefined;
+		if (extensions !== undefined) {
 			const entries: string[] = [];
-			for (const extPath of manifest.extensions) {
+			for (const extPath of extensions) {
 				const resolvedExtPath = resolve(dir, extPath);
 				if (existsSync(resolvedExtPath)) {
 					entries.push(resolvedExtPath);
@@ -2306,7 +2307,7 @@ export class DefaultPackageManager implements PackageManager {
 		markPathIgnoredByCloudSync(installRoot);
 		this.ensureGitIgnore(installRoot);
 		if (!existsSync(packageJsonPath)) {
-			const pkgJson = { name: "pi-extensions", private: true };
+			const pkgJson = { name: "sypi-extensions", private: true };
 			writeFileSync(packageJsonPath, JSON.stringify(pkgJson, null, 2), "utf-8");
 		}
 	}
