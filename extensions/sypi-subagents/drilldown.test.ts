@@ -117,6 +117,16 @@ describe("createDrilldown", () => {
     comp.dispose();
   });
 
+  it("leads the monitor with the current persona and honest activity metadata", () => {
+    const { comp } = build([rec({ latestActivity: "calling rg", toolCalls: 3 })], {
+      currentPersona: () => "planner",
+    });
+    const lines = comp.render(200).map(untag);
+    expect(lines[0]).toBe("you · planner");
+    expect(lines.join("\n")).toContain("activity  calling rg · 3 tool calls");
+    comp.dispose();
+  });
+
   it("renders an actionable empty state", () => {
     const { comp } = build([]);
     const body = comp.render(80).map(untag).join("\n");

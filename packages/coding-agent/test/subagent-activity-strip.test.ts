@@ -88,6 +88,16 @@ describe("subagent activity strip", () => {
     expect(body).toContain("alt+a details");
   });
 
+  it("puts the foreground persona before active child activity", () => {
+    const lines = renderSubagentActivityStrip(
+      { currentPersona: "planner", active: [record()] },
+      6_000,
+      fg,
+      120,
+    );
+    expect(lines[0]).toContain("you · planner · subagents");
+  });
+
   it("is empty without active agents", () => {
     expect(renderSubagentActivityStrip(snapshot([]), 0, fg, 80)).toEqual([]);
     expect(canOpenSubagentActivity(snapshot([]))).toBe(false);

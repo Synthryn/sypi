@@ -28,6 +28,11 @@ export interface SubagentMonitorRecord {
 	readonly task: string;
 	readonly status: SubagentMonitorStatus;
 	readonly startedAt: number;
+	readonly latestActivity?: string;
+	readonly tool?: string;
+	readonly toolCalls?: number;
+	readonly lastActivityAt?: number;
+	readonly finishedAt?: number;
 	readonly tail?: readonly string[];
 	readonly result?: string;
 }
@@ -42,6 +47,8 @@ export type SubagentMonitorForeground = (color: ThemeColor, text: string) => str
 
 export interface SubagentMonitorDeps {
 	readonly records: readonly SubagentMonitorRecord[];
+	/** Persona for the foreground turn; it always leads the monitor. */
+	readonly currentPersona?: () => string | undefined;
 	readonly status: (id: string) => SubagentMonitorRecord | undefined;
 	readonly now: () => number;
 	readonly cancel: (id: string) => void;
@@ -141,6 +148,11 @@ function actionLines(
 	return actions;
 }
 
+function personaLine(deps: SubagentMonitorDeps): string | undefined {
+	const persona = deps.currentPersona?.();
+	return persona === undefined || persona === "" ? undefined : `you · ${persona}`;
+}
+
 /** Text shown by read mode: terminal result, live tail, or truthful empty state. */
 export function subagentMonitorOutput(record: SubagentMonitorRecord): string {
 	if (record.result !== undefined && record.result.trim() !== "") return record.result;
@@ -160,6 +172,11 @@ export function renderSubagentMonitorDetail(
 		fg("dim", `task  ${collapse(record.task)}`),
 	];
 	if (settings !== undefined && settings !== "") lines.push(fg("dim", settings));
+	const activity = record.latestActivity ?? record.tool;
+	if (activity !== undefined && activity.trim() !== "") {
+		const calls = record.toolCalls === undefined ? "" : ` · ${record.toolCalls} tool calls`;
+		lines.push(fg("dim", `activity  ${collapse(activity)}${calls}`));
+	}
 	const tail = record.tail ?? [];
 	if (tail.length === 0) lines.push(fg("dim", "(no activity yet)"));
 	else for (const entry of tail.slice(-DETAIL_TAIL_ROWS)) lines.push(fg("dim", entry));
@@ -284,7 +301,9 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 			const listLines = list.render(width, context);
 			const detail = record === undefined ? [deps.fg("dim", "no agent selected")] : renderSubagentMonitorDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
 			const actions = actionLines(record, deps);
+			const currentPersona = personaLine(deps);
 			const lines = clampLines([
+				...(currentPersona === undefined ? [] : [deps.fg("accent", currentPersona)]),
 				...listLines,
 				deps.fg("dim", rule()(Math.min(Math.max(1, width), SEPARATOR_WIDTH))[0] ?? ""),
 				...detail,
@@ -292,7 +311,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 				...(notice === undefined ? [] : [deps.fg("dim", notice)]),
 				deps.fg("dim", SUBAGENT_MONITOR_HINT),
 			], width);
-			const actionRow = listLines.length + 1 + detail.length;
+			const actionRow = (currentPersona === undefined ? 0 : 1) + listLines.length + 1 + detail.length;
 			for (const [offset, action] of actions.entries()) {
 				const row = actionRow + offset;
 				pointerActions.set(row, action.pointer);
@@ -329,7 +348,7 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		},
 		invalidate(): void { list.invalidate(); },
 		mouseTarget: {
-			hitTest: (row) => pointerActions.get(row) ?? (readMode ? undefined : itemIndex(row, selected, items.length)),
+			hitTest: (row) => pointerActions.get(row) ?? (readMode ? undefined : itemIndex(row - (personaLine(deps) === undefined ? 0 : 1), selected, items.length)),
 			scrollBy: (delta) => {
 				if (readMode) scroll += delta;
 				else if (items.length > 0) select(selected + delta);

@@ -16,6 +16,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   bindTheme,
+  createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   getSelectListTheme,
 } from "@synthryn/sypi-coding-agent";
@@ -625,14 +626,20 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return createSubagentActivityStrip({
           snapshot: () => {
             const mgr = liveCtx === undefined ? undefined : managers.get(managerKey(liveCtx));
-            return {
-              active: (mgr?.activity().active ?? []).map(({ name, task, status, startedAt }) => ({
-                name,
-                task,
-                status,
-                startedAt,
+            return createSubagentActivitySnapshot({
+              currentPersona: activeAgent,
+              records: (mgr?.activity().timeline ?? []).map((record) => ({
+                id: record.id,
+                name: record.name,
+                task: record.task,
+                status: record.status,
+                startedAt: record.startedAt,
+                latestActivity: record.summary,
+                ...(record.toolCalls === undefined ? {} : { toolCalls: record.toolCalls }),
+                ...(record.lastBeatAt === undefined ? {} : { lastActivityAt: record.lastBeatAt }),
+                ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }),
               })),
-            };
+            });
           },
           now: () => Date.now(),
           fg: boundTheme(theme).fg,
@@ -1107,6 +1114,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       factory: (tui, _theme, _keybindings, done) =>
         createDrilldown({
           records,
+          currentPersona: () => activeAgent,
           // Live record first, else the history-log snapshot.
           status: (id) => manager.status(id) ?? manager.historyEntry(id),
           now: () => Date.now(),

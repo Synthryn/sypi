@@ -111,10 +111,11 @@ function countLabel(count: number): string {
 	return `${count} agent${count === 1 ? "" : "s"}`;
 }
 
-function header(count: number, width: number): string {
+function header(count: number, width: number, currentPersona?: string): string {
+	const persona = currentPersona === undefined || currentPersona.trim() === "" ? "" : `you · ${currentPersona} · `;
 	return width < NARROW_WIDTH
-		? `${count} · alt+a open`
-		: `subagents · ${countLabel(count)} active · alt+a details`;
+		? `${persona}${count} · alt+a open`
+		: `${persona}subagents · ${countLabel(count)} active · alt+a details`;
 }
 
 function collapse(text: string): string {
@@ -190,7 +191,7 @@ export function renderSubagentActivityStrip(
 	if (snapshot.active.length === 0) return [];
 	const maxRows = width < NARROW_WIDTH ? NARROW_ROWS : WIDE_ROWS;
 	const shown = snapshot.active.slice(0, maxRows);
-	const lines = [fg("dim", header(snapshot.active.length, width))];
+	const lines = [fg("dim", header(snapshot.active.length, width, snapshot.currentPersona))];
 	for (const record of shown) lines.push(activityRow(record, now, fg, width));
 	const hidden = snapshot.active.length - shown.length;
 	if (hidden > 0) lines.push(fg("dim", `  +${hidden} more · alt+a details`));
