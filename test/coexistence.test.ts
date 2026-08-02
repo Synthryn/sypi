@@ -72,6 +72,13 @@ function snapshotTree(root: string, relative = ""): readonly string[] {
     .toSorted();
 }
 
+function seedIndependentState(root: string, marker: string): void {
+  mkdirSync(join(root, "agent"), { recursive: true });
+  mkdirSync(join(root, "sessions", "nested"), { recursive: true });
+  writeFileSync(join(root, "agent", "settings.json"), `${marker} settings\n`);
+  writeFileSync(join(root, "sessions", "nested", "history.jsonl"), `${marker} session\n`);
+}
+
 describe("coexistence state layout", () => {
   const originalProductHome = process.env["SYPI_CODING_AGENT_DIR"];
   const originalLegacyHome = process.env["PI_CODING_AGENT_DIR"];
@@ -183,6 +190,35 @@ describe("coexistence state layout", () => {
       expect(existsSync(paths.sypiHome())).toBe(false);
     } finally {
       rmSync(legacy, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves pi and Jardopi fixture roots untouched through product uninstall", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "sypi-coexist-fixtures-"));
+    try {
+      const piState = join(fixture, "pi-state");
+      const jardopiState = join(fixture, "jardopi-state");
+      const productState = join(fixture, "sypi-state");
+      seedIndependentState(piState, "pi");
+      seedIndependentState(jardopiState, "jardopi");
+      const piBefore = snapshotTree(piState);
+      const jardopiBefore = snapshotTree(jardopiState);
+
+      process.env["PI_CODING_AGENT_DIR"] = piState;
+      process.env["SYPI_CODING_AGENT_DIR"] = productState;
+      expect(existsSync(productState)).toBe(false);
+      mkdirSync(productState, { recursive: true });
+      writeFileSync(paths.settingsPath(), '{"theme":"dark"}\n', { encoding: "utf8", flag: "wx" });
+      paths.stateDir("coexistence");
+      paths.projectDir("checkpoints", join(fixture, "project"));
+
+      rmSync(paths.sypiHome(), { recursive: true, force: true });
+
+      expect(snapshotTree(piState)).toEqual(piBefore);
+      expect(snapshotTree(jardopiState)).toEqual(jardopiBefore);
+      expect(existsSync(productState)).toBe(false);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
     }
   });
 
