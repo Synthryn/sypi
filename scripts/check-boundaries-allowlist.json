@@ -40,7 +40,6 @@
     "core/tui/card.ts",
     "core/tui/component.ts",
     "core/tui/diff.ts",
-    "core/tui/focus.ts",
     "core/tui/form.ts",
     "core/tui/frame.ts",
     "core/tui/index.ts",
