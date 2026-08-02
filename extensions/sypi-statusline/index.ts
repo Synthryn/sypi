@@ -95,7 +95,7 @@ function messageOutput(message: unknown): number | undefined {
   return typeof output === "number" ? output : undefined;
 }
 
-export default function (pi: ExtensionAPI): void {
+export function createRetiredStatuslineHooks(pi: ExtensionAPI): void {
   let state: HudState | undefined;
   let requestRender: (() => void) | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -526,3 +526,6 @@ export default function (pi: ExtensionAPI): void {
     thinkingLevelSelect,
   });
 }
+
+/** The interactive HUD is package-owned and starts without optional extensions. */
+export default function (): void {}

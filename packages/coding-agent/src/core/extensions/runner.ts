@@ -96,6 +96,7 @@ import type {
 	UserBashEventResult,
 } from "./types.ts";
 import type { SettingsContribution } from "../tui/settings-contributions.ts";
+import type { StatuslineLiveHooks } from "../statusline-live-hooks.ts";
 
 // Extension shortcuts compete with canonical keybinding ids from keybindings.json.
 // Only editor-global shortcuts are reserved here. Picker-specific bindings are not.
@@ -467,6 +468,7 @@ function retainContextAppends(
 }
 
 export class ExtensionRunner {
+	private coreStatuslineLiveHooks: StatuslineLiveHooks | undefined;
 	private extensions: Extension[];
 	private runtime: ExtensionRuntime;
 	private uiContext: ExtensionUIContext;
@@ -884,6 +886,53 @@ export class ExtensionRunner {
 		return () => this.errorListeners.delete(listener);
 	}
 
+	/** Bind the package-owned interactive HUD without registering an extension. */
+	setCoreStatuslineLiveHooks(hooks: StatuslineLiveHooks | undefined): void {
+		this.coreStatuslineLiveHooks = hooks;
+	}
+
+	private async emitCoreStatuslineHook(event: RunnerEmitEvent, context: ExtensionContext): Promise<void> {
+		const hooks = this.coreStatuslineLiveHooks;
+		if (hooks === undefined) return;
+		switch (event.type) {
+			case "session_start":
+				await hooks.sessionStart(event, context);
+				return;
+			case "session_shutdown":
+				hooks.sessionShutdown(event, context);
+				return;
+			case "agent_start":
+				hooks.agentStart(event, context);
+				return;
+			case "turn_start":
+				hooks.turnStart(event, context);
+				return;
+			case "message_start":
+				hooks.messageStart(event, context);
+				return;
+			case "message_update":
+				hooks.messageUpdate(event, context);
+				return;
+			case "tool_execution_start":
+				hooks.toolExecutionStart(event, context);
+				return;
+			case "tool_execution_end":
+				hooks.toolExecutionEnd(event, context);
+				return;
+			case "turn_end":
+				await hooks.turnEnd(event, context);
+				return;
+			case "model_select":
+				await hooks.modelSelect(event, context);
+				return;
+			case "thinking_level_select":
+				hooks.thinkingLevelSelect(event, context);
+				return;
+			default:
+				return;
+		}
+	}
+
 	emitError(error: ExtensionError): void {
 		this.telemetryRecorder?.record({
 			kind: "error",
@@ -896,6 +945,7 @@ export class ExtensionRunner {
 	}
 
 	hasHandlers(eventType: string): boolean {
+		if (eventType === "session_shutdown" && this.coreStatuslineLiveHooks !== undefined) return true;
 		for (const ext of this.extensions) {
 			const handlers = ext.handlers.get(eventType);
 			if (handlers && handlers.length > 0) {
@@ -1200,6 +1250,7 @@ export class ExtensionRunner {
 	async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
 		if (isUserHookEvent(event.type)) await this.emitUserHooks(event.type);
 		const ctx = this.createContext();
+		await this.emitCoreStatuslineHook(event, ctx);
 		let result: SessionBeforeEventResult | undefined;
 
 		for (const ext of this.extensions) {
@@ -1234,6 +1285,7 @@ export class ExtensionRunner {
 
 	async emitMessageEnd(event: MessageEndEvent): Promise<AgentMessage | undefined> {
 		const ctx = this.createContext();
+		this.coreStatuslineLiveHooks?.messageEnd(event, ctx);
 		let currentMessage = event.message;
 		let modified = false;
 

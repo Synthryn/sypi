@@ -9,6 +9,7 @@ import {
   toolActivity,
   type OverlayHost,
   type ExtensionContext,
+  type ExtensionAPI,
   type ExtensionUIContext,
   type Theme,
   type UsageSnapshot,
@@ -28,7 +29,7 @@ import {
   TempoLedger,
   TPS_NONE,
 } from "./tempo.ts";
-import statusline, {
+import {
   bar,
   barCells,
   clearDiffCache,
@@ -73,6 +74,8 @@ import statusline, {
   type Span,
   type UsageRowOptions,
 } from "./index.ts";
+import { createStatuslineLiveHooks } from "../../packages/coding-agent/src/core/tui/statusline/controller.ts";
+import { registerStatuslineLiveHooks } from "../../packages/coding-agent/src/core/statusline-live-hooks.ts";
 import {
   DEFAULT_USAGE_FRESHNESS_MS,
   readingStale,
@@ -91,6 +94,11 @@ import {
 } from "./usage-board.ts";
 
 const NOW = Date.parse("2026-07-13T12:00:00Z");
+
+/** Test-only bridge: production loads the package controller from interactive runtime. */
+function statusline(pi: ExtensionAPI): void {
+  registerStatuslineLiveHooks(pi, createStatuslineLiveHooks(pi));
+}
 
 /**
  * Stand in for the tool extensions declaring themselves at registration. The

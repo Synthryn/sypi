@@ -79,6 +79,7 @@ import {
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
+import { execCommand } from "../../core/exec.ts";
 import {
 	defaultModelPerProvider,
 	findExactModelReferenceMatch,
@@ -106,6 +107,7 @@ import {
 	type OverlayHostOptions,
 } from "../../core/tui/overlay.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
+import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
 import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
@@ -1825,6 +1827,12 @@ export class InteractiveMode {
 	 */
 	private async bindCurrentSessionExtensions(): Promise<void> {
 		const uiContext = this.createExtensionUIContext();
+		this.session.extensionRunner.setCoreStatuslineLiveHooks(
+			createStatuslineLiveHooks({
+				exec: (command, args, options) =>
+					execCommand(command, args, this.sessionManager.getCwd(), options),
+			}),
+		);
 		await this.session.bindExtensions({
 			uiContext,
 			mode: "tui",
