@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +48,7 @@ describe("sypi-osc package", () => {
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
+    expect(existsSync(join(ROOT, "extensions/sypi-osc/index.ts"))).toBe(false);
     expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
   });
 });
