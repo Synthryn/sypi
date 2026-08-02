@@ -497,11 +497,11 @@ export class AgentSession {
   private readonly _askUserToolAdapter: AskUserToolAdapter | undefined;
   private _baseToolDefinitions: Map<string, ToolDefinition> = new Map();
   private _cwd: string;
-  private _extensionRunnerRef?: { current?: ExtensionRunner };
-  private _initialActiveToolNames?: string[];
-  private _allowedToolNames?: Set<string>;
-  private _excludedToolNames?: Set<string>;
-  private _baseToolsOverride?: Record<string, AgentTool>;
+	private _extensionRunnerRef?: { current?: ExtensionRunner } | undefined;
+	private _initialActiveToolNames?: string[] | undefined;
+	private _allowedToolNames?: Set<string> | undefined;
+	private _excludedToolNames?: Set<string> | undefined;
+	private _baseToolsOverride?: Record<string, AgentTool> | undefined;
   private _sessionStartEvent: SessionStartEvent;
   private _extensionUIContext?: ExtensionUIContext;
   private _extensionMode: ExtensionMode = "print";
@@ -528,7 +528,7 @@ export class AgentSession {
   private readonly _cheapQueryHost: CheapQueryHost;
 	private _liveSideRequestPrefix: LiveSideRequestPrefix | undefined;
   private _contextRuntimeSnapshot: ContextRuntimeSnapshot | undefined;
-	private readonly _checkpointLifecycle?: CheckpointLifecycle;
+	private readonly _checkpointLifecycle?: CheckpointLifecycle | undefined;
 
   // Tool registry for extension getTools/setTools
   private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -633,7 +633,7 @@ export class AgentSession {
     this._installAgentNextTurnRefresh();
 
     this._buildRuntime({
-      activeToolNames: this._initialActiveToolNames,
+		...(this._initialActiveToolNames === undefined ? {} : { activeToolNames: this._initialActiveToolNames }),
       includeAllExtensionTools: true,
     });
   }
