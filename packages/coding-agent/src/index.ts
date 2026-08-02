@@ -18,6 +18,11 @@ export {
 	type PermissionRulesetStoreOptions,
 } from "./core/permission-ruleset-store.ts";
 export {
+	isPermissionSecretFile,
+	PermissionState,
+	type PermissionStateOptions,
+} from "./core/permission-state.ts";
+export {
 	commandGlobMatches,
 	evaluate,
 	globToRegExp,

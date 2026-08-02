@@ -44,6 +44,7 @@ import {
   hasCorePermissionAuthorityService,
   highRiskEgress,
   isFileReadTool,
+  isPermissionSecretFile,
   loadLearnedDenies,
   mountFramedOverlay,
   recordDenial,
@@ -57,6 +58,7 @@ import {
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
+  PermissionState,
 } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
@@ -66,16 +68,6 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { evaluate } from "@synthryn/sypi-coding-agent";
-import {
-  activeRuleset as activeRulesetForContext,
-  appendRulesetRule,
-  listRulesets,
-  loadRuleset,
-  rulesetPath,
-  writeRuleset,
-  isSecretFile,
-  permissionsDir,
-} from "./state.ts";
 import {
   canonicalCommandText,
   guardConfigPath,
@@ -99,6 +91,7 @@ import {
  * owner to answer a live prompt — a couple of minutes.
  */
 const PERM_TIMEOUT_MS = 120_000;
+const permissionState = new PermissionState();
 
 /** Read-only tools whose zero-guard-hit ask stays cheap (auto-allow, no owner
  *  round-trip) even with a live channel — matches the read collapse. */
@@ -145,12 +138,12 @@ export function queryFromToolCall(
 }
 
 function activeRuleset(cwd: string, projectTrusted = false): string {
-  return activeRulesetForContext(cwd, projectTrusted);
+  return permissionState.activeRuleset(cwd, projectTrusted);
 }
 
 /** Append an "always" decision to the active ruleset (persists across sessions). */
 export function persistRule(ruleset: string, rule: PermissionRule): void {
-  appendRulesetRule(ruleset, rule);
+  permissionState.append(ruleset, rule);
 }
 
 export interface CommandDecision {
@@ -457,7 +450,7 @@ function corePermissionPolicy(): boolean {
 /**
  * The two profile rulesets, seeded on session start. JSONL, first match
  * wins, unmatched → ask. Comment lines are kept verbatim, so these are
- * written raw rather than through `writeRuleset`. The global catastrophic
+ * written raw rather than through `permissionState.write`. The global catastrophic
  * floor (see the `tool_call` handler) protects both profiles regardless of
  * what a ruleset allows.
  */
@@ -591,7 +584,7 @@ function oldSeedBody(name: string): string | undefined {
 function reconcileOldSeeds(): string[] {
   const notices: string[] = [];
   for (const name of ["personal", "work"] as const) {
-    const path = rulesetPath(name);
+    const path = permissionState.path(name);
     const old = oldSeedBody(name);
     const next = SEED_RULESETS[name];
     if (old === undefined || next === undefined || !existsSync(path)) continue;
@@ -601,7 +594,7 @@ function reconcileOldSeeds(): string[] {
     if (readFileSync(path, "utf8") === old) writeFileSync(path, seedBody(next));
   }
   for (const name of ["readonly", "default", "git"] as const) {
-    const path = rulesetPath(name);
+    const path = permissionState.path(name);
     const old = oldSeedBody(name);
     if (old === undefined || !existsSync(path)) continue;
     if (readFileSync(path, "utf8") === old) unlinkSync(path);
@@ -631,7 +624,7 @@ function sha256(text: string): string {
  * file can be tracked against later bundle changes.
  */
 function seedHashesPath(): string {
-  return join(permissionsDir(), ".seed-hashes.json");
+  return join(permissionState.directory(), ".seed-hashes.json");
 }
 
 /** Read the seed-hash sidecar; {} when missing/corrupt (never throws). */
@@ -682,7 +675,7 @@ export function seedRulesets(): string[] {
   let dirty = false;
   for (const [name, lines] of Object.entries(SEED_RULESETS)) {
     const key = `${name}.jsonl`;
-    const path = rulesetPath(name);
+    const path = permissionState.path(name);
     const bundled = seedBody(lines);
     const bundledHash = sha256(bundled);
     if (!existsSync(path)) {
@@ -748,11 +741,11 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     const query = queryFromToolCall(request.tool, request.args);
 
     // Secret files are redact's domain — never rejected here.
-    if (query.path !== undefined && isSecretFile(query.path)) return ALLOW;
+    if (query.path !== undefined && isPermissionSecretFile(query.path)) return ALLOW;
 
     const cwd = request.cwd;
     const ruleset = activeRuleset(cwd, request.projectTrusted === true);
-    const rules = loadRuleset(ruleset);
+    const rules = permissionState.load(ruleset);
 
     // Semantic path for bash commands; plain first-match for everything else.
     // The non-interactive "ask" downgrade happens below so the rejection names
@@ -1325,11 +1318,11 @@ async function mountPermissionsBoard(
 
 /** Read-only fallback used when there is no interactive UI. */
 function notifyRuleset(c: CommandCtx, ruleset: string): void {
-  const rules = loadRuleset(ruleset);
+  const rules = permissionState.load(ruleset);
   const lines = rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`);
   const body =
     `${approvalSummary(c.cwd, ruleset, c.isProjectTrusted() === true)}\n` +
-    `ruleset "${ruleset}" (${rulesetPath(ruleset)})\n` +
+    `ruleset "${ruleset}" (${permissionState.path(ruleset)})\n` +
     (lines.length > 0 ? lines.join("\n") : "(no rules — everything prompts)");
   c.ui.notify(body, "info");
 }
@@ -1338,7 +1331,7 @@ async function editorLoop(ctx: ExtensionCommandContext, initial: string): Promis
   const c = ctx as unknown as CommandCtx;
   let ruleset = initial;
   for (;;) {
-    const rules = loadRuleset(ruleset);
+    const rules = permissionState.load(ruleset);
     const chosen = await mountPermissionsBoard(ctx, ruleset, rules);
     if (chosen === undefined) return;
     if (chosen === ADD_ROW) {
@@ -1376,11 +1369,11 @@ async function editRuleFlow(
   if (choice === toggle) {
     const updated = [...rules];
     updated[index] = { ...rule, action: next };
-    writeRuleset(ruleset, updated);
+    permissionState.write(ruleset, updated);
     c.ui.notify(`Rule ${index + 1} → ${next}.`, "info");
   } else if (choice === remove) {
     const updated = rules.filter((_, i) => i !== index);
-    writeRuleset(ruleset, updated);
+    permissionState.write(ruleset, updated);
     c.ui.notify(`Removed rule ${index + 1}.`, "info");
   }
 }
@@ -1409,7 +1402,7 @@ async function addRuleFlow(
     if (glob === undefined || glob === "") return;
     rule.path = glob;
   }
-  writeRuleset(ruleset, [...rules, rule]);
+  permissionState.write(ruleset, [...rules, rule]);
   c.ui.notify(`Added: ${describeRule(rule)}`, "info");
 }
 
@@ -1419,7 +1412,7 @@ async function addRuleFlow(
  * `buildRulesetSwitchRows`.
  */
 async function switchRulesetFlow(ctx: ExtensionCommandContext, current: string): Promise<string> {
-  const names = listRulesets();
+  const names = permissionState.list();
   const all = names.includes(current) ? names : [...names, current].toSorted();
   const activeIndex = all.indexOf(current);
   const chosen = await pickPermissionsOverlay(

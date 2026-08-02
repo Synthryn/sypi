@@ -210,7 +210,10 @@
     {
       "formerRoot": "sypi-permissions",
       "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/core/permission-authority-service.ts"]
+      "survivors": [
+        "packages/coding-agent/src/core/permission-authority-service.ts",
+        "packages/coding-agent/src/core/permission-state.ts"
+      ]
     },
     {
       "formerRoot": "sypi-plan",

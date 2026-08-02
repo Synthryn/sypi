@@ -1,5 +1,5 @@
 /** Persisted JSONL permission rules behind injectable state and file reads. */
-import { appendFileSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Check } from "typebox/value";
 import { extensionStateDir } from "./state-paths.ts";
@@ -17,6 +17,8 @@ export interface PermissionRulesetStoreOptions {
 	readonly mtimeMs?: (path: string) => number;
 	readonly ctimeMs?: (path: string) => number;
 	readonly appendText?: (path: string, text: string) => void;
+	readonly listEntries?: (directory: string) => readonly string[];
+	readonly writeText?: (path: string, text: string) => void;
 }
 
 function requireName(name: string): string {
@@ -52,6 +54,8 @@ export class PermissionRulesetStore {
 	readonly #mtimeMs: (path: string) => number;
 	readonly #ctimeMs: (path: string) => number;
 	readonly #appendText: (path: string, text: string) => void;
+	readonly #listEntries: (directory: string) => readonly string[];
+	readonly #writeText: (path: string, text: string) => void;
 	readonly #cache = new Map<string, { readonly mtimeMs: number; readonly ctimeMs: number; readonly rules: PermissionRule[] }>();
 
 	constructor(options: PermissionRulesetStoreOptions = {}) {
@@ -60,6 +64,8 @@ export class PermissionRulesetStore {
 		this.#mtimeMs = options.mtimeMs ?? ((path) => statSync(path).mtimeMs);
 		this.#ctimeMs = options.ctimeMs ?? options.mtimeMs ?? ((path) => statSync(path).ctimeMs);
 		this.#appendText = options.appendText ?? ((path, text) => appendFileSync(path, text));
+		this.#listEntries = options.listEntries ?? ((directory) => readdirSync(directory));
+		this.#writeText = options.writeText ?? ((path, text) => writeFileSync(path, text));
 	}
 
 	path(name: string): string {
@@ -74,6 +80,26 @@ export class PermissionRulesetStore {
 	append(name: string, rule: PermissionRule): void {
 		if (!Check(PERMISSION_RULE_SCHEMA, rule)) throw new PermissionRulesetError("permission rule is invalid");
 		this.#appendText(this.path(name), `${JSON.stringify(rule)}\n`);
+		this.reset();
+	}
+
+	/** List valid ruleset file names without exposing malformed state entries. */
+	list(): string[] {
+		try {
+			return this.#listEntries(this.#directory())
+				.filter((entry) => entry.endsWith(".jsonl"))
+				.map((entry) => entry.slice(0, -".jsonl".length))
+				.filter((name) => NAME.test(name))
+				.sort();
+		} catch {
+			return [];
+		}
+	}
+
+	/** Replace one ruleset and invalidate cached authorization state. */
+	write(name: string, rules: readonly PermissionRule[]): void {
+		const body = rules.map((rule) => JSON.stringify(rule)).join("\n");
+		this.#writeText(this.path(name), rules.length === 0 ? "" : `${body}\n`);
 		this.reset();
 	}
 

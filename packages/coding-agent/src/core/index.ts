@@ -17,6 +17,11 @@ export {
 	type PermissionRulesetStoreOptions,
 } from "./permission-ruleset-store.ts";
 export {
+	isPermissionSecretFile,
+	PermissionState,
+	type PermissionStateOptions,
+} from "./permission-state.ts";
+export {
 	AgentSession,
 	type AgentSessionConfig,
 	type AgentSessionEvent,
