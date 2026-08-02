@@ -52,7 +52,6 @@ import {
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import { resolveProfile } from "../../core/profile.ts";
 import {
   AgentManager,
   agentSource,
@@ -411,7 +410,7 @@ const realWiring: SubagentWiring = {
           onControl,
           resolveActiveProfileName(cwd, projectTrusted),
           loadAllDefs(cwd, projectTrusted),
-          resolveProfile(cwd, projectTrusted),
+          resolveSubagentProfile(cwd, projectTrusted),
         );
         void handle.wait.then((outcome) => noteExhaustion(cooldowns, def, outcome));
         const finished = hooks?.onFinish;

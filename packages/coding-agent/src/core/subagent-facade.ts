@@ -119,11 +119,40 @@ export interface SubagentQuestionChannel {
 export interface SubagentProfile {
   readonly name: string;
   readonly body: Readonly<Record<string, unknown>>;
+  readonly style?: SubagentStyle;
+}
+
+/** The child-prompt style subset shared across the package/host boundary. */
+export interface SubagentStyle {
+  readonly terseOutput?: boolean;
+  readonly minimalSolution?: boolean;
+}
+
+function readSubagentStyle(body: Readonly<Record<string, unknown>>): SubagentStyle | undefined {
+  const raw = body["style"];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const style = raw as Readonly<Record<string, unknown>>;
+  const terseOutput = style["terseOutput"];
+  const minimalSolution = style["minimalSolution"];
+  if (typeof terseOutput !== "boolean" && typeof minimalSolution !== "boolean") return undefined;
+  return {
+    ...(typeof terseOutput === "boolean" ? { terseOutput } : {}),
+    ...(typeof minimalSolution === "boolean" ? { minimalSolution } : {}),
+  };
+}
+
+/** Project the effective package profile onto the child-runtime contract. */
+export function toSubagentProfile(profile: {
+  readonly name: string;
+  readonly body: Readonly<Record<string, unknown>>;
+}): SubagentProfile {
+  const style = readSubagentStyle(profile.body);
+  return { ...profile, ...(style === undefined ? {} : { style }) };
 }
 
 /** Resolve the profile through the package's trust-aware state policy. */
 export function resolveSubagentProfile(cwd: string, projectTrusted = false): SubagentProfile {
-  return resolveEffectiveProfile({ cwd, agentDir: getAgentDir(), projectTrusted });
+  return toSubagentProfile(resolveEffectiveProfile({ cwd, agentDir: getAgentDir(), projectTrusted }));
 }
 
 /** A concise, non-probing message for a model absent from the active runtime catalog. */
