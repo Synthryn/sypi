@@ -34,6 +34,29 @@ describe("sypi package manifest", () => {
     expect(result.manifest.kind).toBe("extension");
   });
 
+  it("parses an auth-only package declaration without importing its entry", () => {
+    const result = parse({
+      sypi: {
+        extensionApi: ">=0.2 <0.3",
+        providerAuth: [
+          {
+            provider: "example",
+            name: "Example",
+            modes: ["api-key", "oauth"],
+            entry: "provider.ts",
+          },
+        ],
+      },
+    });
+
+    expect(result.status).toBe("valid");
+    if (result.status !== "valid") return;
+    expect(result.manifest).toMatchObject({
+      kind: "extension",
+      providerAuth: [{ provider: "example", entry: "provider.ts" }],
+    });
+  });
+
   it("accepts portable package-relative paths and patterns", () => {
     const result = parse({
       sypi: {
@@ -98,6 +121,16 @@ describe("sypi package manifest", () => {
     { sypi: { extensionApi: ">=0.1", extensions: [] } },
     { sypi: { extensionApi: ">=0.1", extensions: [""] } },
     { sypi: { extensionApi: ">=0.1", extensions: [1] } },
+    { sypi: { extensionApi: ">=0.1", providerAuth: [] } },
+    { sypi: { extensionApi: ">=0.1", providerAuth: [{ provider: "example" }] } },
+    {
+      sypi: {
+        extensionApi: ">=0.1",
+        providerAuth: [
+          { provider: "example", name: "Example", modes: ["api-key"], entry: "providers/*.ts" },
+        ],
+      },
+    },
     { sypi: { skills: [] } },
   ])("refuses malformed owned metadata: $sypi", (value) => {
     expect(parse(value).status).toBe("invalid");
@@ -131,6 +164,22 @@ describe("sypi package manifest", () => {
       issue: "unsafe-entry",
     });
   });
+
+  it.each(["../provider.ts", "/tmp/provider.ts", "providers/*.ts"])(
+    "refuses unsafe provider auth entry %j",
+    (entry) => {
+      expect(
+        parse({
+          sypi: {
+            extensionApi: ">=0.1",
+            providerAuth: [
+              { provider: "example", name: "Example", modes: ["oauth"], entry },
+            ],
+          },
+        }),
+      ).toEqual({ status: "invalid", issue: "unsafe-entry" });
+    },
+  );
 
   it.each(["/tmp/skill", "../skill", "https://example.test/skill", "C:\\skills"])(
     "refuses unsafe resource entry %j",

@@ -46,6 +46,59 @@ describe("DefaultResourceLoader", () => {
 			expect(loader.getThemes().themes).toEqual([]);
 		});
 
+		it("loads a package-owned provider declaration through the native provider hook", async () => {
+			const packageDir = join(tempDir, "provider-package");
+			mkdirSync(packageDir, { recursive: true });
+			writeFileSync(
+				join(packageDir, "package.json"),
+				JSON.stringify({
+					name: "provider-package",
+					sypi: {
+						extensionApi: ">=0.2 <0.3",
+						providerAuth: [
+							{
+								provider: "package-example",
+								name: "Package Example",
+								modes: ["api-key"],
+								entry: "provider.ts",
+							},
+						],
+					},
+				}),
+			);
+			writeFileSync(
+				join(packageDir, "provider.ts"),
+				`export default function(context) {
+					if (Object.keys(context).some((key) => /credential|store|token/u.test(key))) {
+						throw new Error("credential capability leaked");
+					}
+					return {
+						id: context.provider,
+						name: context.name,
+						auth: { apiKey: { name: "Package key", resolve: async () => undefined } },
+						getModels: () => [],
+						stream: () => { throw new Error("unused"); },
+						streamSimple: () => { throw new Error("unused"); },
+					};
+				}`,
+			);
+			const settingsManager = SettingsManager.inMemory();
+			settingsManager.setPackages([packageDir]);
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
+
+			await loader.reload();
+
+			const result = loader.getExtensions();
+			expect(result.errors).toEqual([]);
+			expect(result.runtime.pendingNativeProviderRegistrations).toHaveLength(1);
+			expect(result.runtime.pendingNativeProviderRegistrations[0]?.provider.id).toBe(
+				"package-example",
+			);
+			expect(result.extensions.map((extension) => extension.path)).toContain(
+				join(packageDir, "provider.ts"),
+			);
+		});
+
 		it("should discover skills from agentDir", async () => {
 			const skillsDir = join(agentDir, "skills");
 			mkdirSync(skillsDir, { recursive: true });

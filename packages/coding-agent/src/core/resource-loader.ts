@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve, sep } from "node:path";
+import { loadProviderAuthPackage } from "@synthryn/sypi-ai";
 import chalk from "chalk";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { loadThemeFromPath, type Theme } from "../modes/interactive/theme/theme.ts";
@@ -9,8 +10,10 @@ export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
 
 import { canonicalizePath, isLocalPath, resolvePath } from "../utils/paths.ts";
 import { createEventBus, type EventBus } from "./event-bus.ts";
+import { extensionApiRefusal } from "./extension-api-gate.ts";
 import {
 	clearExtensionCache,
+	createExtensionModuleImporter,
 	createExtensionRuntime,
 	loadExtensionFromFactory,
 	loadExtensionsCached,
@@ -21,6 +24,7 @@ import {
 	isExactMaterializationReceipt,
 	type PathMetadata,
 	type RequirementDisclosure,
+	type ResolvedProviderAuthPackage,
 	type ResolvedResource,
 } from "./package-manager.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
@@ -494,8 +498,18 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const extensionPaths = this.noExtensions
 			? cliEnabledExtensions
 			: this.mergePaths(cliEnabledExtensions, enabledExtensions);
+		const providerAuth = this.mergeProviderAuthDeclarations(
+			(cliExtensionPaths.providerAuth ?? []).filter((entry) => entry.enabled),
+			this.noExtensions
+				? []
+				: (resolvedPaths.providerAuth ?? []).filter((entry) => entry.enabled),
+		);
 
-		const extensionsResult = await this.loadFinalExtensionSet(extensionPaths, preTrustExtensions);
+		const extensionsResult = await this.loadFinalExtensionSet(
+			extensionPaths,
+			providerAuth,
+			preTrustExtensions,
+		);
 		for (const p of this.additionalExtensionPaths) {
 			if (isLocalPath(p)) {
 				const resolved = this.resolveResourcePath(p);
@@ -600,12 +614,24 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const extensionPaths = this.noExtensions
 			? cliEnabledExtensions
 			: this.mergePaths(cliEnabledExtensions, enabledExtensions);
+		const providerAuth = this.mergeProviderAuthDeclarations(
+			(cliExtensionPaths.providerAuth ?? []).filter((entry) => entry.enabled),
+			this.noExtensions
+				? []
+				: (resolvedPaths.providerAuth ?? []).filter((entry) => entry.enabled),
+		);
 		const extensionsResult = await loadExtensionsCached(
 			extensionPaths,
 			this.cwd,
 			this.eventBus,
 			this.createHostExtensionRuntime(),
 		);
+		const providerAuthExtensions = await this.loadProviderAuthDeclarations(
+			providerAuth,
+			extensionsResult.runtime,
+		);
+		extensionsResult.extensions.push(...providerAuthExtensions.extensions);
+		extensionsResult.errors.push(...providerAuthExtensions.errors);
 		if (!options.includeInlineFactories) {
 			return extensionsResult;
 		}
@@ -620,8 +646,64 @@ export class DefaultResourceLoader implements ResourceLoader {
 		return resolvePath(path, this.cwd, { normalizeUnicodeSpaces: true });
 	}
 
+	private mergeProviderAuthDeclarations(
+		...groups: readonly (readonly ResolvedProviderAuthPackage[])[]
+	): ResolvedProviderAuthPackage[] {
+		const merged = new Map<string, ResolvedProviderAuthPackage>();
+		for (const group of groups) {
+			for (const entry of group) {
+				if (!merged.has(entry.provider)) merged.set(entry.provider, entry);
+			}
+		}
+		return [...merged.values()];
+	}
+
+	private async loadProviderAuthDeclarations(
+		entries: readonly ResolvedProviderAuthPackage[],
+		runtime: ExtensionRuntime,
+	): Promise<{ extensions: Extension[]; errors: Array<{ path: string; error: string }> }> {
+		const extensions: Extension[] = [];
+		const errors: Array<{ path: string; error: string }> = [];
+		const importer = createExtensionModuleImporter();
+		for (const entry of entries) {
+			const refusal = extensionApiRefusal(entry.path, entry.provider);
+			if (refusal !== undefined) {
+				errors.push({ path: entry.path, error: refusal });
+				continue;
+			}
+			try {
+				const provider = await loadProviderAuthPackage(
+					{
+						provider: entry.provider,
+						name: entry.name,
+						modes: entry.modes,
+						specifier: entry.path,
+					},
+					importer,
+				);
+				const extension = await loadExtensionFromFactory(
+					(pi) => {
+						pi.registerProvider(provider);
+					},
+					this.cwd,
+					this.eventBus,
+					runtime,
+					entry.path,
+				);
+				extensions.push(extension);
+			} catch (error) {
+				errors.push({
+					path: entry.path,
+					error: error instanceof Error ? error.message : "failed to load provider auth declaration",
+				});
+			}
+		}
+		return { extensions, errors };
+	}
+
 	private async loadFinalExtensionSet(
 		extensionPaths: string[],
+		providerAuth: readonly ResolvedProviderAuthPackage[],
 		preTrustExtensions: LoadExtensionsResult | undefined,
 	): Promise<LoadExtensionsResult> {
 		if (!preTrustExtensions) {
@@ -632,8 +714,14 @@ export class DefaultResourceLoader implements ResourceLoader {
 				this.createHostExtensionRuntime(),
 			);
 			const inlineExtensions = await this.loadExtensionFactories(extensionsResult.runtime);
+			const providerAuthExtensions = await this.loadProviderAuthDeclarations(
+				providerAuth,
+				extensionsResult.runtime,
+			);
 			extensionsResult.extensions.push(...inlineExtensions.extensions);
+			extensionsResult.extensions.push(...providerAuthExtensions.extensions);
 			extensionsResult.errors.push(...inlineExtensions.errors);
+			extensionsResult.errors.push(...providerAuthExtensions.errors);
 			this.addExtensionConflictDiagnostics(extensionsResult);
 			return extensionsResult;
 		}
@@ -664,14 +752,30 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const inlineExtensions = preTrustExtensions.extensions.filter((extension) =>
 			extension.path.startsWith("<inline:"),
 		);
+		const providerAuthPaths = new Set(providerAuth.map((entry) => entry.path));
+		const preloadedProviderAuth = preTrustExtensions.extensions.filter((extension) =>
+			providerAuthPaths.has(extension.path),
+		);
+		const remainingProviderAuth = providerAuth.filter(
+			(entry) => !preloadedByPath.has(this.resolveExtensionLoadPath(entry.path)),
+		);
+		const providerAuthExtensions = await this.loadProviderAuthDeclarations(
+			remainingProviderAuth,
+			remainingExtensions.runtime,
+		);
 		const orderedExtensions = extensionPaths
 			.map((path) => loadedByPath.get(this.resolveExtensionLoadPath(path)))
 			.filter((extension): extension is Extension => extension !== undefined);
 		orderedExtensions.push(...inlineExtensions);
+		orderedExtensions.push(...preloadedProviderAuth, ...providerAuthExtensions.extensions);
 
 		const extensionsResult: LoadExtensionsResult = {
 			extensions: orderedExtensions,
-			errors: [...preTrustExtensions.errors, ...remainingExtensions.errors],
+			errors: [
+				...preTrustExtensions.errors,
+				...remainingExtensions.errors,
+				...providerAuthExtensions.errors,
+			],
 			runtime: preTrustExtensions.runtime,
 		};
 		this.addExtensionConflictDiagnostics(extensionsResult);

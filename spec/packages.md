@@ -89,6 +89,38 @@ that contract.
 Removing a package from this table, removing a subpath from an export map,
 or removing a binary is breaking. Adding any of them is compatible.
 
+### Provider authentication declarations
+
+An optional package may declare provider factories beside, or instead of,
+extension entry points:
+
+```json
+{
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "providerAuth": [
+      {
+        "provider": "example",
+        "name": "Example",
+        "modes": ["api-key", "oauth"],
+        "entry": "provider.ts"
+      }
+    ]
+  }
+}
+```
+
+Each `entry` is one exact package-relative file, not a glob or exclusion. The
+host discovers and ownership-checks this metadata before importing code. The
+entry's default export is a provider factory. It receives only a frozen copy of
+`provider`, `name`, and `modes`; credentials, tokens, stores, profile data, and
+extension capabilities are not passed. The returned provider id, display name,
+and available authentication modes must match the manifest before registration.
+
+Loaded providers use the normal native-provider registration hook. Credential
+storage, locked refresh, login interaction, and request-time auth resolution
+remain host-owned through the AI provider contract.
+
 ## 3. What this file does not cover
 
 The behavior behind these entry points is inherited work under `packages/`,

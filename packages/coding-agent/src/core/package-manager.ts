@@ -1,4 +1,5 @@
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
+import type { ProviderAuthPackageMode } from "@synthryn/sypi-ai";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
@@ -90,6 +91,13 @@ export interface ResolvedPaths {
 	skills: ResolvedResource[];
 	prompts: ResolvedResource[];
 	themes: ResolvedResource[];
+	providerAuth?: ResolvedProviderAuthPackage[];
+}
+
+export interface ResolvedProviderAuthPackage extends ResolvedResource {
+	readonly provider: string;
+	readonly name: string;
+	readonly modes: readonly ProviderAuthPackageMode[];
 }
 
 export interface MaterializationRequest {
@@ -320,6 +328,16 @@ interface ResourceAccumulator {
 	skills: Map<string, { metadata: PathMetadata; enabled: boolean }>;
 	prompts: Map<string, { metadata: PathMetadata; enabled: boolean }>;
 	themes: Map<string, { metadata: PathMetadata; enabled: boolean }>;
+	providerAuth: Map<
+		string,
+		{
+			metadata: PathMetadata;
+			enabled: boolean;
+			provider: string;
+			name: string;
+			modes: readonly ProviderAuthPackageMode[];
+		}
+	>;
 }
 
 /**
@@ -1297,7 +1315,8 @@ export class DefaultPackageManager implements PackageManager {
 	private assertManifestEntriesOwned(packageRoot: string, manifest: SypiExtensionManifest): void {
 		const owner = realpathSync(packageRoot);
 		const entries = [
-			...manifest.extensions,
+			...(manifest.extensions ?? []),
+			...(manifest.providerAuth ?? []).map((entry) => entry.entry),
 			...(manifest.skills ?? []),
 			...(manifest.prompts ?? []),
 			...(manifest.themes ?? []),
@@ -1649,22 +1668,23 @@ export class DefaultPackageManager implements PackageManager {
 		}
 		this.assertIndexedExtensionApiAgreement(resolved, pkg);
 
+		let stats: ReturnType<typeof statSync>;
 		try {
-			const stats = statSync(resolved);
-			if (stats.isFile()) {
-				metadata.baseDir = dirname(resolved);
-				this.addResource(accumulator.extensions, resolved, metadata, true);
-				return;
-			}
-			if (stats.isDirectory()) {
-				metadata.baseDir = resolved;
-				const resources = this.collectPackageResources(resolved, accumulator, filter, metadata);
-				if (!resources) {
-					this.addResource(accumulator.extensions, resolved, metadata, true);
-				}
-			}
+			stats = statSync(resolved);
 		} catch {
 			return;
+		}
+		if (stats.isFile()) {
+			metadata.baseDir = dirname(resolved);
+			this.addResource(accumulator.extensions, resolved, metadata, true);
+			return;
+		}
+		if (stats.isDirectory()) {
+			metadata.baseDir = resolved;
+			const resources = this.collectPackageResources(resolved, accumulator, filter, metadata);
+			if (!resources) {
+				this.addResource(accumulator.extensions, resolved, metadata, true);
+			}
 		}
 	}
 
@@ -2427,6 +2447,21 @@ export class DefaultPackageManager implements PackageManager {
 		filter: PackageFilter | undefined,
 		metadata: PathMetadata,
 	): boolean {
+		const manifest = this.readSypiManifest(packageRoot);
+		if (manifest?.kind === "extension") {
+			this.assertManifestEntriesOwned(packageRoot, manifest);
+			for (const declaration of manifest.providerAuth ?? []) {
+				const path = resolve(packageRoot, declaration.entry);
+				if (!existsSync(path) || accumulator.providerAuth.has(path)) continue;
+				accumulator.providerAuth.set(path, {
+					metadata,
+					enabled: true,
+					provider: declaration.provider,
+					name: declaration.name,
+					modes: Object.freeze([...declaration.modes]),
+				});
+			}
+		}
 		if (filter) {
 			for (const resourceType of RESOURCE_TYPES) {
 				const patterns = filter[resourceType];
@@ -2442,7 +2477,6 @@ export class DefaultPackageManager implements PackageManager {
 			return true;
 		}
 
-		const manifest = this.readSypiManifest(packageRoot);
 		if (manifest) {
 			for (const resourceType of RESOURCE_TYPES) {
 				const entries = manifestEntries(manifest, resourceType);
@@ -2838,6 +2872,7 @@ export class DefaultPackageManager implements PackageManager {
 			skills: new Map(),
 			prompts: new Map(),
 			themes: new Map(),
+			providerAuth: new Map(),
 		};
 	}
 
@@ -2875,6 +2910,20 @@ export class DefaultPackageManager implements PackageManager {
 			skills: mapToResolved(accumulator.skills),
 			prompts: mapToResolved(accumulator.prompts),
 			themes: mapToResolved(accumulator.themes),
+			providerAuth: [...accumulator.providerAuth.entries()]
+				.map(([path, declaration]) => ({
+					path,
+					enabled: declaration.enabled && profileGate.allows(path),
+					metadata: declaration.metadata,
+					provider: declaration.provider,
+					name: declaration.name,
+					modes: declaration.modes,
+				}))
+				.sort(
+					(a, b) =>
+						resourcePrecedenceRank(a.metadata) - resourcePrecedenceRank(b.metadata) ||
+						a.provider.localeCompare(b.provider),
+				),
 		};
 	}
 

@@ -477,6 +477,12 @@ function createExtensionJiti(): ReturnType<typeof createJiti> {
 	});
 }
 
+/** Create one pass-scoped importer for restricted package declaration loaders. */
+export function createExtensionModuleImporter(): (specifier: string) => Promise<unknown> {
+	const jiti = createExtensionJiti();
+	return (specifier) => jiti.import(specifier);
+}
+
 async function loadExtensionModule(
 	extensionPath: string,
 	jiti: ReturnType<typeof createJiti>,

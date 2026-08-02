@@ -5,6 +5,19 @@ const EntryListSchema = Type.Array(Type.String({ minLength: 1, pattern: "\\S" })
   minItems: 1,
 });
 
+const ProviderAuthEntrySchema = Type.Object(
+  {
+    provider: Type.String({ minLength: 1, pattern: "\\S" }),
+    name: Type.String({ minLength: 1, pattern: "\\S" }),
+    modes: Type.Array(Type.Union([Type.Literal("api-key"), Type.Literal("oauth")]), {
+      minItems: 1,
+      uniqueItems: true,
+    }),
+    entry: Type.String({ minLength: 1, pattern: "\\S" }),
+  },
+  { additionalProperties: false },
+);
+
 const ProductManifestSchema = Type.Object(
   { stateDir: Type.Literal(".sypi") },
   { additionalProperties: false },
@@ -13,7 +26,8 @@ const ProductManifestSchema = Type.Object(
 const ExtensionManifestSchema = Type.Object(
   {
     extensionApi: Type.String({ minLength: 1, pattern: "\\S" }),
-    extensions: EntryListSchema,
+    extensions: Type.Optional(EntryListSchema),
+    providerAuth: Type.Optional(Type.Array(ProviderAuthEntrySchema, { minItems: 1 })),
     skills: Type.Optional(EntryListSchema),
     prompts: Type.Optional(EntryListSchema),
     themes: Type.Optional(EntryListSchema),
@@ -76,7 +90,7 @@ export type SypiManifestResult =
       readonly issue: SypiManifestIssue;
     };
 
-const OPTIONAL_KEYS = ["extensionApi", "extensions", "skills", "prompts", "themes"] as const;
+const OPTIONAL_KEYS = ["extensionApi", "extensions", "providerAuth", "skills", "prompts", "themes"] as const;
 const RESOURCE_KEYS = ["skills", "prompts", "themes"] as const;
 const ENTRY_KEYS = ["extensions", ...RESOURCE_KEYS] as const;
 const LEGACY_NAMESPACE_KEYS = ["pi", "piConfig", "sypiConfig"] as const;
@@ -102,8 +116,18 @@ function isSafeManifestEntry(entry: string): boolean {
   return true;
 }
 
+function isSafeProviderAuthEntry(entry: string): boolean {
+  return (
+    !entry.startsWith("!") &&
+    !entry.startsWith("+") &&
+    !entry.startsWith("-") &&
+    !["*", "?", "[", "]", "{", "}"].some((character) => entry.includes(character)) &&
+    isSafeManifestEntry(entry)
+  );
+}
+
 function hasSafeManifestEntries(manifest: Readonly<Record<string, unknown>>): boolean {
-  return ENTRY_KEYS.every((key) => {
+  const resourceEntriesSafe = ENTRY_KEYS.every((key) => {
     const entries = manifest[key];
     return (
       entries === undefined ||
@@ -111,6 +135,18 @@ function hasSafeManifestEntries(manifest: Readonly<Record<string, unknown>>): bo
         entries.every((entry) => typeof entry === "string" && isSafeManifestEntry(entry)))
     );
   });
+  if (!resourceEntriesSafe) return false;
+  const providerAuth = manifest["providerAuth"];
+  return (
+    providerAuth === undefined ||
+    (Array.isArray(providerAuth) &&
+      providerAuth.every(
+        (entry) =>
+          isRecord(entry) &&
+          typeof entry["entry"] === "string" &&
+          isSafeProviderAuthEntry(entry["entry"]),
+      ))
+  );
 }
 
 export function parseSypiPackageManifest(serialized: string): SypiManifestResult {
@@ -143,9 +179,12 @@ export function parseSypiPackageManifest(serialized: string): SypiManifestResult
 
   const declaresApi = Object.hasOwn(manifest, "extensionApi");
   const declaresExtensions = Object.hasOwn(manifest, "extensions");
-  if (declaresApi || declaresExtensions) {
+  const declaresProviderAuth = Object.hasOwn(manifest, "providerAuth");
+  if (declaresApi || declaresExtensions || declaresProviderAuth) {
     if (!declaresApi) return { status: "invalid", issue: "missing-extension-api" };
-    if (!declaresExtensions) return { status: "invalid", issue: "missing-extensions" };
+    if (!declaresExtensions && !declaresProviderAuth) {
+      return { status: "invalid", issue: "missing-extensions" };
+    }
     if (!Check(ExtensionManifestSchema, manifest)) {
       return { status: "invalid", issue: "invalid-sypi" };
     }
