@@ -36,6 +36,7 @@
 		"dist/**/*.png",
 		"dist/**/*.css",
 		"dist/**/*.html",
+		"dist/**/*.md",
 		"THIRD-PARTY-NOTICES"
 	],
 	"scripts": {

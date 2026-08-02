@@ -1003,3 +1003,4 @@ export { convertToPng } from "./utils/image-convert.ts";
 export { formatDimensionNote, type ResizedImage, resizeImage } from "./utils/image-resize.ts";
 // Shell utilities
 export { getShellConfig } from "./utils/shell.ts";
+export type { ThinkingLevel } from "@synthryn/sypi-agent-core";
