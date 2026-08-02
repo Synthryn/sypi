@@ -5,8 +5,12 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "composition.ts",
     "index.ts",
     "measure.ts",
+    "report.ts",
+    "routing.ts",
+    "savings.ts",
     "usage.ts",
     "view.ts"
   ],

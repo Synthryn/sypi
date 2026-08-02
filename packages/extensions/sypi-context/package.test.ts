@@ -30,9 +30,13 @@ describe("sypi-context package", () => {
     const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
       "README.md",
+      "composition.ts",
       "index.ts",
       "measure.ts",
       "package.json",
+      "report.ts",
+      "routing.ts",
+      "savings.ts",
       "usage.ts",
       "view.ts",
     ]);
