@@ -47,7 +47,7 @@ function currentPath(): string {
 }
 
 export function writeCurrent(table: Table): void {
-  updateAtomicStateObject(currentPath(), () => table);
+  updateAtomicStateObject(currentPath(), () => ({ ...table }));
 }
 
 export function readCurrent(): Table | undefined {
