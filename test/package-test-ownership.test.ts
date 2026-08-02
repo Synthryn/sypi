@@ -36,7 +36,6 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/session-usage.test.ts": "packages/coding-agent/test/session-usage-core.test.ts",
   "test/core/sqlite-storage.test.ts": "packages/coding-agent/test/sqlite-storage.test.ts",
   "test/core/state.test.ts": "packages/coding-agent/test/state.test.ts",
-  "test/core/style.test.ts": "packages/coding-agent/test/style.test.ts",
   "test/core/subagents-authority.test.ts": "packages/coding-agent/test/subagents-authority.test.ts",
   "test/core/subagents-handoff.test.ts": "packages/coding-agent/test/subagents-handoff.test.ts",
   "test/core/subagents-stream.test.ts": "packages/coding-agent/test/subagents-stream.test.ts",

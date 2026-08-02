@@ -26,7 +26,10 @@ import {
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { sypiHome } from "../../core/paths.ts";
-import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../../core/style.ts";
+import {
+  MINIMAL_SOLUTION_RULE,
+  TERSE_OUTPUT_RULE,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
   readProfile,
   resetExtConfigWarnings,

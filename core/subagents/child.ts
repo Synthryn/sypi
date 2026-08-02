@@ -15,9 +15,15 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { AUTHORITY_CEILING_ENV, childCeiling } from "@synthryn/sypi-coding-agent";
+import { sessionStyleBlocks } from "@synthryn/sypi-coding-agent/extension-api";
 import { hostCommand, stateDir } from "../paths.ts";
-import { activeProfile, readProfile, type Profile } from "../profile.ts";
-import { styleBlockFor } from "../style.ts";
+import {
+  activeProfile,
+  minimalSolutionEnabled,
+  readProfile,
+  type Profile,
+  terseOutputEnabled,
+} from "../profile.ts";
 import { type AgentDef, resolveTools } from "./agentdefs.ts";
 import { type ChildControl, parseChildControl } from "./channel.ts";
 import { HANDOFF_INSTRUCTION } from "./handoff.ts";
@@ -104,7 +110,11 @@ export function buildChildPrompt(
   effectiveProfile?: Profile,
 ): string {
   const tools = allowedToolsFor(def, profile);
-  const style = styleBlockFor(effectiveProfile ?? readProfile(profile ?? activeProfile()));
+  const active = effectiveProfile ?? readProfile(profile ?? activeProfile());
+  const style = sessionStyleBlocks({
+    terseOutput: terseOutputEnabled(active),
+    minimalSolution: minimalSolutionEnabled(active),
+  }).join("\n\n");
   const parts = [
     `${style}\n\n${def.prompt}`.trim(),
     `AVAILABLE TOOLS — your tools are exactly: ${tools.join(", ")}. This list is ` +

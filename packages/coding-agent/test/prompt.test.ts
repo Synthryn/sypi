@@ -10,7 +10,7 @@ import {
   presetFor,
   promptSwitchesFor,
 } from "../../../core/prompt.ts";
-import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../../../core/style.ts";
+import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../src/core/session-style.ts";
 
 describe("core/prompt", () => {
   it("defaults every block on and switches each off independently", () => {

@@ -15,8 +15,7 @@ import {
   type SessionDocsPaths,
   type SessionPromptSwitches,
 } from "@synthryn/sypi-coding-agent";
-import type { Profile } from "./profile.ts";
-import { styleRulesFor } from "./style.ts";
+import { minimalSolutionEnabled, type Profile, terseOutputEnabled } from "./profile.ts";
 
 /** The extra rule for a model family, or undefined when none matches. */
 export function presetFor(modelId: string): string | undefined {
@@ -38,7 +37,8 @@ export const PROMPT_PREFIX_TOKEN_BUDGET = SESSION_PROMPT_PREFIX_TOKEN_BUDGET;
 /** Which prompt blocks a profile leaves on; every block is on unless set false. */
 export function promptSwitchesFor(profile: Profile | undefined): PromptSwitches {
   return {
-    ...styleRulesFor(profile),
+    terseOutput: terseOutputEnabled(profile),
+    minimalSolution: minimalSolutionEnabled(profile),
     guidelines: profile?.promptGuidelines !== false,
     docs: profile?.promptDocs === true,
   };
