@@ -168,7 +168,7 @@ async function mountReviewWorkspace(
         legend: () => ["tab focus · type filter · enter review · esc cancel"],
         cancelValue: (): undefined => undefined,
       },
-      dialog: async (): Promise<undefined> => undefined,
+      dialog: async (): Promise<ReviewWorkspaceResult | undefined> => undefined,
       headless: (): undefined => undefined,
     });
     return result.value;
@@ -514,11 +514,13 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     description:
       "Revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
     handler: async (_args: string, ctx: ExtensionContext): Promise<void> => {
-      const preTurnCommit = ctx.sessionManager
-        .getEntries()
-        .toReversed()
-        .find((entry) => isCheckpointSessionEntry(entry) && entry.data.trigger === "turn start")
-        ?.data.commit;
+      let preTurnCommit: string | undefined;
+      for (const entry of ctx.sessionManager.getEntries().toReversed()) {
+        if (isCheckpointSessionEntry(entry) && entry.data.trigger === "turn start") {
+          preTurnCommit = entry.data.commit;
+          break;
+        }
+      }
       if (preTurnCommit === undefined) {
         ctx.ui.notify("undo: no pre-turn snapshot yet — nothing to revert", "info");
         return;

@@ -12,6 +12,8 @@ export interface ToolResult {
 
 interface ToolDefinition {
   readonly name: string;
+  readonly description?: string;
+  readonly parameters?: unknown;
   readonly execute: (
     id: string,
     params: unknown,
@@ -65,8 +67,10 @@ export class CheckpointHarness {
   hasUI = true;
   private readonly customQueue: unknown[] = [];
   private cleaned = false;
+  readonly cwd: string;
 
-  constructor(readonly cwd: string) {
+  constructor(cwd: string) {
+    this.cwd = cwd;
     if (activeHarnesses.length === 0) initialStateDir = process.env["SYPI_CODING_AGENT_DIR"];
     activeHarnesses.push(this);
     process.env["SYPI_CODING_AGENT_DIR"] = this.home;
