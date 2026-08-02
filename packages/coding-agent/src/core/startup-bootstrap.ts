@@ -9,7 +9,16 @@ import {
 import { SettingsManager } from "./settings-manager.ts";
 
 const DEFAULT_PROFILE = "personal";
-const DEFAULT_PROFILE_SOURCE = '{"settings":{"theme":"dark"}}\n';
+const BUNDLED_PROFILE_SOURCES: Readonly<Record<string, string>> = {
+	personal:
+		'{"description":"your own machine - loose permissions, memory learns as you go","memory":{"autoCapture":true,"reSearch":true},"osc":{"hyperlinks":true,"marks":true},"permissions":"personal","settings":{"theme":"dark"},"statusline":{"contextMeter":true,"usageLimit":true}}\n',
+	work:
+		'{"approval":{"posture":"suggest"},"description":"someone else\\u0027s codebase - guarded, nothing captured, nothing auto-trusted","drift":{"detourThreshold":8},"memory":{"autoCapture":false,"dream":false,"reSearch":false},"osc":{"hyperlinks":true,"marks":true},"permissions":"work","sandbox":{"approval":"on-request","mode":"shadow"},"scope":{"maxFiles":3,"maxLines":80},"statusline":{"contextMeter":true,"egress":true},"verify":{"diagnosticsOnEdit":true}}\n',
+	frontier:
+		'{"budget":{"compactAtPressure":0.94},"compaction":{"autoCompact":true,"maxToolResultChars":24000,"segments":true,"threshold":0.85},"description":"a top-tier model - long leash, wide changes, fewer interruptions","drift":{"detour":false},"effort":"high","memory":{"autoCapture":true,"dream":true,"reSearch":true},"scope":{"maxFiles":12,"maxLines":600},"statusline":{"contextMeter":true,"tempo":true,"usageLimit":true},"survey":{"tokenCap":2000},"verify":{"doneGate":true,"receipt":true}}\n',
+	economy:
+		'{"budget":{"announceCache":"never","compactAtPressure":0.75},"compaction":{"autoCompact":true,"maxToolResultChars":4000,"threshold":0.7,"truncateToolResults":true},"description":"a small or cheap model - tight context, tight scope, every claim checked","drift":{"classifier":false,"detourThreshold":8},"effort":"low","memory":{"autoCapture":false,"dream":false},"outclean":{"prose":true},"plan":{"minSteps":5},"scope":{"maxFiles":2,"maxLines":60},"survey":{"tokenCap":300},"verify":{"diagnosticsOnEdit":true,"doneGate":true,"testOnNonzero":true}}\n',
+};
 
 export interface StartupBootstrap {
 	readonly profileName: string;
@@ -26,7 +35,7 @@ function seedDefaultProfile(agentDir: string, writeState: boolean): void {
 	const profileDirectory = join(agentDir, "profiles");
 	mkdirSync(profileDirectory, { recursive: true });
 	try {
-		writeFileSync(join(profileDirectory, `${DEFAULT_PROFILE}.json`), DEFAULT_PROFILE_SOURCE, {
+		writeFileSync(join(profileDirectory, `${DEFAULT_PROFILE}.json`), BUNDLED_PROFILE_SOURCES[DEFAULT_PROFILE], {
 			encoding: "utf-8",
 			flag: "wx",
 			mode: 0o600,
@@ -42,6 +51,22 @@ function seedDefaultProfile(agentDir: string, writeState: boolean): void {
 	}
 }
 
+function seedBundledProfiles(agentDir: string): void {
+	for (const [name, source] of Object.entries(BUNDLED_PROFILE_SOURCES)) {
+		const profileDirectory = join(agentDir, "profiles");
+		mkdirSync(profileDirectory, { recursive: true });
+		try {
+			writeFileSync(join(profileDirectory, `${name}.json`), source, {
+				encoding: "utf-8",
+				flag: "wx",
+				mode: 0o600,
+			});
+		} catch (error) {
+			if (!isAlreadyPresent(error)) throw error;
+		}
+	}
+}
+
 /**
  * Establish profile-scoped settings and its selected theme before any startup
  * TUI starts. Existing profile files and selected pointers are never replaced.
@@ -49,7 +74,10 @@ function seedDefaultProfile(agentDir: string, writeState: boolean): void {
 export function bootstrapStartupSettings(cwd: string, agentDir: string): StartupBootstrap {
 	const profileState = readProfileStateWithWarning(agentDir);
 	const profileName = profileState.state.activeProfile ?? DEFAULT_PROFILE;
-	if (profileName === DEFAULT_PROFILE) seedDefaultProfile(agentDir, profileState.warning === undefined);
+	if (profileName === DEFAULT_PROFILE) {
+		seedBundledProfiles(agentDir);
+		seedDefaultProfile(agentDir, profileState.warning === undefined);
+	}
 	const scopedSettingsReader = createScopedSettingsReader({ cwd, agentDir, projectTrusted: false });
 	return {
 		profileName,

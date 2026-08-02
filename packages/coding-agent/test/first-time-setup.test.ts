@@ -1,5 +1,5 @@
 import { setKeybindings, visibleWidth } from "@synthryn/sypi-tui";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -403,8 +403,19 @@ describe("first-run startup bootstrap", () => {
 
 		expect(bootstrap.profileName).toBe("personal");
 		expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({ activeProfile: "personal" });
+		expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
+			"economy.json",
+			"frontier.json",
+			"personal.json",
+			"work.json",
+		]);
 		expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
+			description: "your own machine - loose permissions, memory learns as you go",
+			memory: { autoCapture: true, reSearch: true },
+			osc: { hyperlinks: true, marks: true },
+			permissions: "personal",
 			settings: { theme: "dark" },
+			statusline: { contextMeter: true, usageLimit: true },
 		});
 		expect(bootstrap.settingsManager.getFirstRunState()).toEqual({
 			status: "pending",
