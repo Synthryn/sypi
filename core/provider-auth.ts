@@ -171,6 +171,31 @@ export interface ProviderAuthSpec {
   apiKey?(credentials: ProviderCredentials): string;
 }
 
+function requireDeclaredText(value: string, field: string): void {
+  if (value.trim().length === 0) throw new Error(`provider auth: ${field} must be non-empty`);
+}
+
+/** Reject an incomplete declarative identity before it reaches the host registry. */
+export function validateProviderAuthSpec(spec: ProviderAuthSpec): void {
+  requireDeclaredText(spec.provider, "provider");
+  requireDeclaredText(spec.name, "name");
+  requireDeclaredText(spec.clientId, "client id");
+  requireDeclaredText(spec.tokenUrl, "token url");
+  switch (spec.grant.kind) {
+    case "device-code":
+      requireDeclaredText(spec.grant.deviceAuthUrl, "device authorization url");
+      return;
+    case "auth-code":
+      requireDeclaredText(spec.grant.authorizeUrl, "authorization url");
+      if (typeof spec.grant.redirectUri === "string") {
+        requireDeclaredText(spec.grant.redirectUri, "redirect uri");
+      }
+      return;
+    case "custom":
+      return;
+  }
+}
+
 /** Injectable transport and flow implementations. */
 export interface ProviderAuthTransport {
   fetchImpl?: typeof fetch;
@@ -282,6 +307,7 @@ export function buildProviderOAuth(
   spec: ProviderAuthSpec,
   transport: ProviderAuthTransport = {},
 ): ProviderOAuth {
+  validateProviderAuthSpec(spec);
   const identity = transport.identity ?? spec.identity;
   const fetchImpl = withIdentityHeaders(transport.fetchImpl ?? fetch, identity);
   const sleep = transport.sleep ?? defaultSleep;
@@ -392,6 +418,7 @@ function registry(): AuthRegistry {
 
 /** Record a spec in the central inventory, replacing any earlier registration. */
 export function registerProviderAuth(spec: ProviderAuthSpec): void {
+  validateProviderAuthSpec(spec);
   registry().specs.set(spec.provider, spec);
 }
 

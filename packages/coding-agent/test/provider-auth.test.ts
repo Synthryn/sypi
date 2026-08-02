@@ -6,6 +6,7 @@ import {
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
+  validateProviderAuthSpec,
   withIdentityHeaders,
   type ProviderAuthSpec,
   type ProviderCredentials,
@@ -346,6 +347,25 @@ describe("core/provider-auth", () => {
     registerProviderAuth({ ...DEVICE_SPEC, name: "Example v2" });
     expect(providerAuthSpecs()).toHaveLength(2);
     expect(providerAuthSpec("example")?.name).toBe("Example v2");
+  });
+
+  it("rejects incomplete declarations before registering or compiling them", () => {
+    const blankProvider = { ...DEVICE_SPEC, provider: " " };
+    const blankDeviceUrl = {
+      ...DEVICE_SPEC,
+      grant: { ...DEVICE_SPEC.grant, deviceAuthUrl: " " },
+    } as ProviderAuthSpec;
+
+    expect(() => validateProviderAuthSpec(blankProvider)).toThrow(
+      "provider auth: provider must be non-empty",
+    );
+    expect(() => registerProviderAuth(blankDeviceUrl)).toThrow(
+      "provider auth: device authorization url must be non-empty",
+    );
+    expect(providerAuthSpecs()).toEqual([]);
+    expect(() => buildProviderOAuth(blankDeviceUrl)).toThrow(
+      "provider auth: device authorization url must be non-empty",
+    );
   });
 
   it("folds a provisioning step's result into the credential's extra fields", async () => {
