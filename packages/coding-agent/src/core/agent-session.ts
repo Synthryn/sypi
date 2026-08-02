@@ -740,12 +740,13 @@ export class AgentSession {
       }
       throw error;
     }
-    if (result && (result.auth.apiKey || result.auth.headers)) {
-      return {
-        apiKey: result.auth.apiKey,
-        headers: withoutDeletedHeaders(result.auth.headers),
-        env: result.env,
-      };
+		if (result && (result.auth.apiKey || result.auth.headers)) {
+			const headers = withoutDeletedHeaders(result.auth.headers);
+			return {
+				...(result.auth.apiKey === undefined ? {} : { apiKey: result.auth.apiKey }),
+				...(headers === undefined ? {} : { headers }),
+				...(result.env === undefined ? {} : { env: result.env }),
+			};
     }
 
     const isOAuth = this._modelRuntime.isUsingOAuth(model.provider);
@@ -770,13 +771,13 @@ export class AgentSession {
 
     try {
       const result = await this._modelRuntime.getAuth(model);
-      return result
-        ? {
-            apiKey: result.auth.apiKey,
-            headers: withoutDeletedHeaders(result.auth.headers),
-            env: result.env,
-          }
-        : {};
+			if (result === undefined) return {};
+			const headers = withoutDeletedHeaders(result.auth.headers);
+			return {
+				...(result.auth.apiKey === undefined ? {} : { apiKey: result.auth.apiKey }),
+				...(headers === undefined ? {} : { headers }),
+				...(result.env === undefined ? {} : { env: result.env }),
+			};
     } catch {
       return {};
     }
