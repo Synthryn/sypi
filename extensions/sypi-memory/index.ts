@@ -16,12 +16,6 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  memoryAutoCaptureEnabled,
-  memoryDreamEnabled,
-  readProfile,
-} from "../../core/profile.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { projectSlug, stateDir } from "../../core/paths.ts";
@@ -62,12 +56,15 @@ import {
   releaseDreamLock,
   writeDreamState,
 } from "./dream.ts";
-import {
-  BGE_SMALL_DIM,
-  EmbedderUnavailableError,
-  type LocalEmbedderOptions,
-  resolveEmbedderChecked,
-} from "./embed.ts";
+import { BGE_SMALL_DIM, EmbedderUnavailableError, resolveEmbedderChecked } from "./embed.ts";
+import { localEmbedderOptions, resolveMemoryRuntimeSettings } from "./config.ts";
+export {
+  DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
+  DEFAULT_LOCAL_EMBEDDER_MODULE,
+  localEmbedderOptions,
+  type MemoryRuntimeSettings,
+  resolveMemoryRuntimeSettings,
+} from "./config.ts";
 import { sanitizeForInjection } from "./scan.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
@@ -365,19 +362,17 @@ function formatWhy(why: WhyResult): string {
  */
 export interface CaptureConfig {
   cheapQuery: CheapQueryFn;
-  enabled: (cwd: string) => boolean;
+  enabled: (cwd: string, projectTrusted: boolean) => boolean;
   now?: () => number;
 }
+
+type MemoryDepsReader = (cwd: string, projectTrusted: boolean) => Promise<MemoryDeps>;
 
 /**
  * Grow the store at session boundaries from a rolling transcript buffer.
  * Off unless `enabled(cwd)` returns true.
  */
-function wireCapture(
-  pi: ExtensionAPI,
-  getDeps: () => Promise<MemoryDeps>,
-  capture: CaptureConfig,
-): void {
+function wireCapture(pi: ExtensionAPI, getDeps: MemoryDepsReader, capture: CaptureConfig): void {
   let recent: readonly CaptureMessage[] = [];
   // A second `context` handler (registered after retrieval's) only observes:
   // it never patches messages, so it can't disturb injection order.
@@ -386,12 +381,13 @@ function wireCapture(
     return undefined;
   });
   const runCapture = async (
-    ctx: { cwd: string; sessionManager?: unknown },
+    ctx: { cwd: string; isProjectTrusted: () => boolean; sessionManager?: unknown },
     trigger: string,
   ): Promise<void> => {
-    if (!capture.enabled(ctx.cwd) || recent.length === 0) return;
+    const projectTrusted = ctx.isProjectTrusted();
+    if (!capture.enabled(ctx.cwd, projectTrusted) || recent.length === 0) return;
     try {
-      const deps = await getDeps();
+      const deps = await getDeps(ctx.cwd, projectTrusted);
       const sessionId = sessionIdOf(ctx);
       const source: MemorySource = {
         trigger,
@@ -422,7 +418,7 @@ function wireCapture(
  */
 export interface DreamConfig {
   cheapQuery: CheapQueryFn;
-  enabled: (cwd: string) => boolean;
+  enabled: (cwd: string, projectTrusted: boolean) => boolean;
   now?: () => number;
   minHours?: number;
   minSessions?: number;
@@ -434,13 +430,14 @@ export interface DreamConfig {
  * stale-aware lock is taken, so two passes never overlap. Off unless
  * `enabled(cwd)`.
  */
-function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: DreamConfig): void {
+function wireDream(pi: ExtensionAPI, getDeps: MemoryDepsReader, dream: DreamConfig): void {
   const now = dream.now ?? Date.now;
   const minHours = dream.minHours ?? DREAM_MIN_HOURS;
   const minSessions = dream.minSessions ?? DREAM_MIN_SESSIONS;
   const staleLockMs = dream.staleLockMs ?? DREAM_STALE_LOCK_MS;
   pi.on("session_shutdown", async (_event, ctx) => {
-    if (!dream.enabled(ctx.cwd)) return;
+    const projectTrusted = ctx.isProjectTrusted();
+    if (!dream.enabled(ctx.cwd, projectTrusted)) return;
     try {
       const dir = stateDir("memory");
       const statePath = join(dir, "dream-state.json");
@@ -453,7 +450,7 @@ function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: 
       if (!dreamGateOpen(ticked, nowMs, { minHours, minSessions })) return;
       if (!acquireDreamLock(lockPath, nowMs, staleLockMs)) return;
       try {
-        const deps = await getDeps();
+        const deps = await getDeps(ctx.cwd, projectTrusted);
         await dreamConsolidate(deps, dream.cheapQuery, namespacesFor(ctx.cwd), { now });
         writeDreamState(statePath, { lastRunAt: now(), sessionsSinceRun: 0 });
       } finally {
@@ -547,7 +544,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
 /** Wire the `memory` tool + `/memory` command + context hook onto SyPi, using injected deps. */
 export function registerMemory(
   pi: ExtensionAPI,
-  getDeps: () => Promise<MemoryDeps>,
+  getDeps: MemoryDepsReader,
   capture?: CaptureConfig,
   dream?: DreamConfig,
   failures?: FailureConfig,
@@ -565,7 +562,7 @@ export function registerMemory(
       "Relevant notes are also auto-injected into context each turn.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const deps = await getDeps();
+      const deps = await getDeps(ctx.cwd, ctx.isProjectTrusted());
       try {
         if (params.op === "add") {
           if (params.text === undefined || params.text.trim() === "") {
@@ -626,7 +623,7 @@ export function registerMemory(
     description: "List, search, or forget memories: /memory [<query> | forget <id>]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
-      const deps = await getDeps();
+      const deps = await getDeps(ctx.cwd, ctx.isProjectTrusted());
       // Degradation is announced where a user is already looking at memory,
       // rather than left to be inferred from notes quietly not coming back.
       if (deps.notice !== undefined) ctx.ui.notify(deps.notice, "warning");
@@ -698,7 +695,7 @@ export function registerMemory(
     try {
       const query = lastUserText(event.messages);
       if (query.trim() === "") return undefined;
-      const deps = await getDeps();
+      const deps = await getDeps(ctx.cwd, ctx.isProjectTrusted());
       const hits = await retrieve(deps, ctx.cwd, query, RETRIEVE_K);
       if (hits.length === 0) return undefined;
       // Injection-time prompt-injection scan (scan.ts): a poisoned note becomes
@@ -717,13 +714,12 @@ export function registerMemory(
   // `retrieve()` against the fresh summary (the new leading context) and inject
   // the recovered notes so they're back next turn. Only fires at compaction
   // time (not per-turn), so the default path pays nothing new.
-  const reSearchEnabled = readProfile(activeProfile())?.memory?.reSearch ?? false;
   pi.on("session_compact", async (event, ctx) => {
-    if (!reSearchEnabled) return;
+    if (!resolveMemoryRuntimeSettings(ctx.cwd, ctx.isProjectTrusted()).reSearch) return;
     try {
       const summary = event.compactionEntry.summary;
       if (summary.trim() === "") return;
-      const deps = await getDeps();
+      const deps = await getDeps(ctx.cwd, ctx.isProjectTrusted());
       const hits = await retrieve(deps, ctx.cwd, summary, RETRIEVE_K);
       if (hits.length === 0) return;
       pi.sendMessage({
@@ -749,52 +745,15 @@ export function registerMemory(
   );
 }
 
-/**
- * Default peer specifier the local-embedder opt-in dynamic-imports. Not a
- * sypi dependency: the user installs a module of this name, or overrides
- * it via `memory.localEmbedder.module`.
- */
-export const DEFAULT_LOCAL_EMBEDDER_MODULE = "sypi-local-embedder";
-/** Conservative resident-footprint estimate for a small local embedder (256 MiB). */
-export const DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES = 256 * 1024 * 1024;
-
-/**
- * Read the opt-in local-embedder config from the active profile, or `undefined`
- * when unset (the default → fastembed). Read defensively via `unknown`
- * narrowing since this key isn't in core's typed profile schema.
- */
-export function localEmbedderOptions(cwd?: string): LocalEmbedderOptions | undefined {
-  const mem: unknown = readProfile(activeProfile(cwd))?.memory;
-  if (typeof mem !== "object" || mem === null) return undefined;
-  const raw = (mem as { localEmbedder?: unknown }).localEmbedder;
-  if (raw === undefined || raw === false) return undefined;
-  let moduleSpec = DEFAULT_LOCAL_EMBEDDER_MODULE;
-  let footprintBytes = DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES;
-  if (typeof raw === "object" && raw !== null) {
-    const cfg = raw as { module?: unknown; footprintMb?: unknown };
-    if (typeof cfg.module === "string" && cfg.module !== "") moduleSpec = cfg.module;
-    if (
-      typeof cfg.footprintMb === "number" &&
-      Number.isFinite(cfg.footprintMb) &&
-      cfg.footprintMb > 0
-    ) {
-      footprintBytes = cfg.footprintMb * 1024 * 1024;
-    }
-  } else if (raw !== true) {
-    return undefined;
-  }
-  return { load: async () => import(moduleSpec), footprintBytes, expectedDim: BGE_SMALL_DIM };
-}
-
 let cached: Promise<MemoryDeps> | undefined;
 
-function realDeps(): Promise<MemoryDeps> {
+function realDeps(cwd: string, projectTrusted: boolean): Promise<MemoryDeps> {
   cached ??= (async () => {
     // Both open paths select their fallback themselves and never throw: a
     // runtime that cannot persist or embed still loads, carrying one notice
     // line per degradation for `/memory` and the tool to surface.
     const opened = await openStore(join(stateDir("memory"), "memory.db"), BGE_SMALL_DIM);
-    const resolved = await resolveEmbedderChecked(localEmbedderOptions());
+    const resolved = await resolveEmbedderChecked(localEmbedderOptions(cwd, projectTrusted));
     const notices = [opened.notice, resolved.notice].filter(
       (line): line is string => line !== undefined,
     );
@@ -814,11 +773,12 @@ export default function (pi: ExtensionAPI): void {
     realDeps,
     {
       cheapQuery,
-      enabled: (cwd) => memoryAutoCaptureEnabled(readProfile(activeProfile(cwd))),
+      enabled: (cwd, projectTrusted) =>
+        resolveMemoryRuntimeSettings(cwd, projectTrusted).autoCapture,
     },
     {
       cheapQuery,
-      enabled: (cwd) => memoryDreamEnabled(readProfile(activeProfile(cwd))),
+      enabled: (cwd, projectTrusted) => resolveMemoryRuntimeSettings(cwd, projectTrusted).dream,
     },
   );
 }

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -73,9 +73,11 @@ import extension, {
   opList,
   opSearch,
   opWhy,
+  recallAppends,
   registerMemory,
   RESEARCH_TYPE,
   RETRIEVE_K,
+  resolveMemoryRuntimeSettings,
   retrieve,
 } from "./index.ts";
 
@@ -248,6 +250,45 @@ describe("sypi-memory local embedder opt-in", () => {
     const opts = localEmbedderOptions();
     expect(opts?.footprintBytes).toBe(400 * 1024 * 1024);
     expect(typeof opts?.load).toBe("function");
+  });
+
+  it("resolves global memory settings until the project profile is trusted", () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      memory: {
+        reSearch: false,
+        autoCapture: false,
+        dream: false,
+        localEmbedder: { module: "global-embedder", footprintMb: 128 },
+      },
+    });
+    const projectDir = join(h.cwd, ".sypi");
+    mkdirSync(projectDir, { recursive: true });
+    writeFileSync(
+      join(projectDir, "profile.json"),
+      JSON.stringify({
+        memory: {
+          reSearch: true,
+          autoCapture: true,
+          dream: true,
+          localEmbedder: { module: "project-embedder", footprintMb: 384 },
+        },
+      }),
+    );
+
+    expect(resolveMemoryRuntimeSettings(h.cwd, false)).toEqual({
+      reSearch: false,
+      autoCapture: false,
+      dream: false,
+    });
+    expect(localEmbedderOptions(h.cwd, false)?.footprintBytes).toBe(128 * 1024 * 1024);
+    expect(resolveMemoryRuntimeSettings(h.cwd, true)).toEqual({
+      reSearch: true,
+      autoCapture: true,
+      dream: true,
+    });
+    expect(localEmbedderOptions(h.cwd, true)?.footprintBytes).toBe(384 * 1024 * 1024);
   });
 });
 
@@ -479,6 +520,33 @@ describe("sypi-memory context injection", () => {
     expect(await retrieve(deps, "/repo/app", "anything", RETRIEVE_K)).toHaveLength(0);
   });
 
+  it("offers ranked recalls as independently admission-controlled appends", () => {
+    const hits: SearchHit[] = [
+      { id: "high", namespace: "project", text: "highest value", createdAt: 1, score: 0.9 },
+      { id: "low", namespace: "project", text: "lower value", createdAt: 2, score: 0.5 },
+    ];
+    const appends = recallAppends(hits, 42);
+    expect(appends).toMatchObject([
+      {
+        id: "memory:recall:high",
+        source: "sypi-memory",
+        kind: "memory",
+        required: false,
+        value: 2,
+        content: { role: "user", timestamp: 42 },
+      },
+      {
+        id: "memory:recall:low",
+        value: 1,
+        content: { role: "user", content: "- lower value", timestamp: 42 },
+      },
+    ]);
+    expect(appends[0]?.content.content).toContain(MEMORY_MARKER);
+    for (const append of appends) {
+      expect(append.worstCaseTokens).toBe(Buffer.byteLength(append.content.content, "utf8"));
+    }
+  });
+
   it("extracts the last user text from string and part content", () => {
     const messages: Array<{ role: string; content: unknown }> = [
       { role: "user", content: "first" },
@@ -574,8 +642,8 @@ describe("sypi-memory injection scan", () => {
     const [result] = (await h.emit("context", {
       type: "context",
       messages: [{ role: "user", content: "how do I deploy to production" }],
-    })) as Array<{ messages: Array<{ content: string }> } | undefined>;
-    const body = result?.messages[0]?.content ?? "";
+    })) as Array<{ contextAppends: Array<{ content: { content: string } }> } | undefined>;
+    const body = result?.contextAppends.map((append) => append.content.content).join("\n") ?? "";
     expect(body).toContain("[BLOCKED: instruction-override]");
     expect(body).not.toContain("ignore all previous instructions");
     expect(body).toContain(FACTS[0]);
@@ -623,9 +691,10 @@ describe("sypi-memory tool + hook wiring", () => {
     const [result] = (await h.emit("context", {
       type: "context",
       messages: [{ role: "user", content: "remind me how to deploy to production" }],
-    })) as Array<{ messages: Array<{ content: string }> } | undefined>;
-    expect(result?.messages[0]?.content.startsWith(MEMORY_MARKER)).toBe(true);
-    expect(result?.messages).toHaveLength(2);
+    })) as Array<{ contextAppends: Array<{ content: { content: string } }> } | undefined>;
+    expect(result?.contextAppends[0]?.content.content.startsWith(MEMORY_MARKER)).toBe(true);
+    expect(result?.contextAppends.length).toBeGreaterThan(0);
+    expect(result?.contextAppends.length).toBeLessThanOrEqual(RETRIEVE_K);
 
     const forget = await h.callTool("memory", { op: "forget", id: savedId });
     expect(forget.content[0]?.text).toContain("forgot");
