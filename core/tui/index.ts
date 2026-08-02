@@ -14,7 +14,6 @@ export * from "./layout.ts";
 export * from "./mouse.ts";
 export * from "./shell/index.ts";
 export * from "./span.ts";
-export * from "./wrap.ts";
 export { sliceByColumn } from "@synthryn/sypi-tui";
 export { fillMeter, type FillMeterOptions } from "@synthryn/sypi-coding-agent/extension-api";
 

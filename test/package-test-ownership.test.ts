@@ -72,6 +72,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/tui-progress.test.ts": "packages/coding-agent/test/tui-progress.test.ts",
   "test/core/tui-scroll.test.ts": "packages/coding-agent/test/tui-scroll.test.ts",
   "test/core/tui-tabs.test.ts": "packages/coding-agent/test/tui-tabs.test.ts",
+  "test/core/tui-wrap.test.ts": "packages/coding-agent/test/tui-wrap.test.ts",
 } as const;
 
 const CROSS_PACKAGE_TESTS = [

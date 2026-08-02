@@ -488,6 +488,11 @@ describe("absorbed core ownership", () => {
     ).toBe(true);
   });
 
+  it("keeps styled-text wrapping only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/wrap.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/wrap.ts"))).toBe(true);
+  });
+
   it("keeps the key-value pane only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);
