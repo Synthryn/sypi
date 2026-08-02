@@ -300,14 +300,20 @@ export async function exportSessionToHtml(
 			renderedTools = undefined;
 		}
 	}
+	const systemPrompt = state?.systemPrompt;
+	const tools = state?.tools?.map((tool) => ({
+		name: tool.name,
+		description: tool.description,
+		parameters: tool.parameters,
+	}));
 
 	const sessionData: SessionData = {
 		header: sm.getHeader(),
 		entries,
 		leafId: sm.getLeafId(),
-		systemPrompt: state?.systemPrompt,
-		tools: state?.tools?.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
-		renderedTools,
+		...(systemPrompt === undefined ? {} : { systemPrompt }),
+		...(tools === undefined ? {} : { tools }),
+		...(renderedTools === undefined ? {} : { renderedTools }),
 	};
 
 	const html = await generateHtml(sessionData, opts.themeName);
@@ -340,8 +346,6 @@ export async function exportFromFile(inputPath: string, options?: ExportOptions 
 		header: sm.getHeader(),
 		entries: sm.getEntries(),
 		leafId: sm.getLeafId(),
-		systemPrompt: undefined,
-		tools: undefined,
 	};
 
 	const html = await generateHtml(sessionData, opts.themeName);
