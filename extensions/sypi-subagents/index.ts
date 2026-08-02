@@ -16,9 +16,14 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   bindTheme,
+  clampLines,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
+  genericToolCard,
   getSelectListTheme,
+  type LineBuilder,
+  rule,
+  toolCardRenderers,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import {
@@ -29,11 +34,8 @@ import {
 } from "../../core/profile.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { boundTheme } from "../../core/tui/span.ts";
-import { clampLines } from "../../core/width.ts";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
-import type { LineBuilder } from "../../core/tui/layout.ts";
+import { strArg } from "../../core/toolcard.ts";
 import { projectDir } from "../../core/paths.ts";
-import { rule } from "../../core/tui/frame.ts";
 import { runForm } from "../../core/tui/form.ts";
 import {
   type AgentDef,

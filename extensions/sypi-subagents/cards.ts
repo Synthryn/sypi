@@ -9,9 +9,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { card as cardBox } from "../../core/tui/card.ts";
-import { span, type StyledText } from "../../core/tui/span.ts";
-import { visibleWidth } from "../../core/width.ts";
+import { card as cardBox, span, type StyledText, visibleWidth } from "@synthryn/sypi-coding-agent";
 import type { AgentStatus } from "../../core/subagents/index.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
 
