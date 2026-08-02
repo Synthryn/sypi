@@ -622,7 +622,11 @@ export class InteractiveMode {
 		this.startupDiagnosticsInbox = new StartupDiagnosticsInboxComponent([], {
 			onAction: (diagnostic) => this.openStartupDiagnostic(diagnostic),
 		});
-		this.chatContainer = new TranscriptComponent();
+		this.chatContainer = new TranscriptComponent({
+			onOpen: ({ row }) => {
+				this.ui.showOverlay(row.component, { fullscreen: true, pointerPolicy: "full" });
+			},
+		});
 		this.pendingMessagesContainer = new Container();
 		this.statusContainer = new Container();
 		this.widgetContainerAbove = new Container();

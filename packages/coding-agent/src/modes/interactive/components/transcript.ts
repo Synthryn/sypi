@@ -12,6 +12,11 @@ export interface TranscriptRow {
 	readonly outcome?: TranscriptOutcome;
 }
 
+export interface TranscriptOpenRequest {
+	readonly index: number;
+	readonly row: TranscriptRow;
+}
+
 export interface TranscriptViewport {
 	readonly columns: number;
 	readonly rows: number;
@@ -64,6 +69,12 @@ function padForScrollbar(line: string, width: number): string {
  */
 export class TranscriptComponent extends Container {
 	private rows: TranscriptRow[] = [];
+	private readonly onOpen: ((request: TranscriptOpenRequest) => void) | undefined;
+
+	constructor(options: { onOpen?: (request: TranscriptOpenRequest) => void } = {}) {
+		super();
+		this.onOpen = options.onOpen;
+	}
 
 	legend(): readonly string[] {
 		return TRANSCRIPT_LEGEND;
@@ -71,6 +82,13 @@ export class TranscriptComponent extends Container {
 
 	snapshot(): readonly TranscriptRow[] {
 		return this.rows.map((row) => ({ ...row }));
+	}
+
+	openRow(index: number): boolean {
+		const row = this.rows[index];
+		if (row === undefined || this.onOpen === undefined) return false;
+		this.onOpen({ index, row });
+		return true;
 	}
 
 	stablePrefixLength(): number {
@@ -183,9 +201,20 @@ export class TranscriptComponent extends Container {
 			);
 		}
 		const lines: string[] = [];
-		for (const row of this.rows) {
+		for (const [index, row] of this.rows.entries()) {
 			const childContext = context?.offset(lines.length);
-			lines.push(...clampLines(row.component.render(columns, childContext), columns));
+			const rendered = clampLines(row.component.render(columns, childContext), columns);
+			context?.publish({
+				id: `transcript-row-${index}`,
+				column: 0,
+				row: lines.length,
+				width: columns,
+				height: rendered.length,
+				handlePointer: (intent) => {
+					if (intent.kind === "activate") this.openRow(index);
+				},
+			});
+			lines.push(...rendered);
 		}
 		return lines;
 	}

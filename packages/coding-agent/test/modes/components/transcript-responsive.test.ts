@@ -1,4 +1,4 @@
-import { Text, visibleWidth } from "@synthryn/sypi-tui";
+import { Text, type PointerIntent, type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { TranscriptComponent } from "../../../src/modes/interactive/components/transcript.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
@@ -85,5 +85,23 @@ describe("responsive transcript", () => {
 		expect(transcript.legend()).toEqual(["enter send", "esc cancel"]);
 		expect("inputLayer" in transcript).toBe(false);
 		expectWidthBound(lines, 20);
+	});
+
+	it("opens the same transcript row through keyboard and rendered pointer activation at 20 columns", () => {
+		const opened: number[] = [];
+		const regions: Array<{ readonly id: string; readonly handlePointer: (intent: PointerIntent) => void }> = [];
+		const context: RenderContext = {
+			publish: (region) => regions.push(region),
+			offset: () => context,
+		};
+		const transcript = new TranscriptComponent({ onOpen: ({ index }) => opened.push(index) });
+		transcript.appendSettled(text("first transcript item"));
+		transcript.appendSettled(text("second transcript item"));
+
+		transcript.render(20, context);
+		expect(transcript.openRow(1)).toBe(true);
+		regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(opened).toEqual([1, 0]);
+		expectWidthBound(transcript.render(20), 20);
 	});
 });
