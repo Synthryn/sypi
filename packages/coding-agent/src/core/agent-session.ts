@@ -3381,13 +3381,14 @@ export class AgentSession {
     includeAllExtensionTools?: boolean;
   }): void {
     const autoResizeImages = this.settingsManager.getImageAutoResize();
-    const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
-    const shellPath = this.settingsManager.getShellPath();
-    const profileOptions = {
+	const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
+	const shellPath = this.settingsManager.getShellPath();
+	const profileOptions = {
       cwd: this._cwd,
       agentDir: this._agentDir,
-      projectTrusted: this.settingsManager.isProjectTrusted(),
-    };
+		projectTrusted: this.settingsManager.isProjectTrusted(),
+	};
+	const structuralSummaryThreshold = readStructuralSummaryThreshold(profileOptions);
     const baseToolDefinitions = this._baseToolsOverride
       ? Object.fromEntries(
           Object.entries(this._baseToolsOverride).map(([name, tool]) => [
@@ -3395,15 +3396,15 @@ export class AgentSession {
             createToolDefinitionFromAgentTool(tool),
           ]),
         )
-      : createAllToolDefinitions(this._cwd, {
-          read: {
-            autoResizeImages,
-            structuralSummaryThreshold: readStructuralSummaryThreshold(profileOptions),
-            virtualResolver: createToolResultVirtualReadResolver(profileOptions),
-          },
-          bash: {
-            commandPrefix: shellCommandPrefix,
-            shellPath,
+		: createAllToolDefinitions(this._cwd, {
+			read: {
+				autoResizeImages,
+				...(structuralSummaryThreshold === undefined ? {} : { structuralSummaryThreshold }),
+				virtualResolver: createToolResultVirtualReadResolver(profileOptions),
+			},
+			bash: {
+				...(shellCommandPrefix === undefined ? {} : { commandPrefix: shellCommandPrefix }),
+				...(shellPath === undefined ? {} : { shellPath }),
             timeoutPolicy: readBashTimeoutProfile(profileOptions),
           },
           edit: { projectWrite: { authority: this._projectWriteAuthority } },
