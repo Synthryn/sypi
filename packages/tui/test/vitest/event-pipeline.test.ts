@@ -21,7 +21,11 @@ import {
   type PointerHit,
 } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { resolveEscape } from "../../../coding-agent/src/core/tui/escape.ts";
-import { FocusCursor, type FocusLayer, FocusStack } from "../../../../core/tui/focus.ts";
+import {
+  FocusCursor,
+  type FocusLayer,
+  FocusStack,
+} from "../../../coding-agent/src/core/tui/list-surface-focus.ts";
 import { parseSgrMouse } from "../../../../core/tui/mouse.ts";
 
 const BOARD: FocusLayer = { id: "board", pointer: "full" };

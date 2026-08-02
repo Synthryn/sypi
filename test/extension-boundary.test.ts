@@ -500,6 +500,13 @@ describe("absorbed core ownership", () => {
     );
   });
 
+  it("keeps list-surface focus ownership only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/focus.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-focus.ts"))).toBe(
+      true,
+    );
+  });
+
   it("keeps the key-value pane only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);

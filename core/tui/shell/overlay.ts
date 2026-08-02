@@ -12,7 +12,7 @@
  * `click` layer asks for click reporting only, because any-motion swallows a
  * touch terminal's native tap-scroll and long-press-copy gestures.
  */
-import { FocusStack } from "../focus.ts";
+import { FocusStack } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
 import {
   MOUSE_TRACKING_OFF,
   MOUSE_TRACKING_OFF_CLICK,

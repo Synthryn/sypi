@@ -22,7 +22,7 @@ import {
   type Intent,
   KEY_ESC,
 } from "../../../packages/coding-agent/src/core/tui/list-surface-event.ts";
-import type { FocusStack } from "../focus.ts";
+import type { FocusStack } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
 import { parseSgrMouse } from "../mouse.ts";
 import type { ListSurface } from "./surface.ts";
 

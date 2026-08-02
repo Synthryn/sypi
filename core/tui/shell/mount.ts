@@ -17,7 +17,7 @@
 import type { Component } from "@synthryn/sypi-tui";
 import type { AbortReceipt } from "../../../packages/coding-agent/src/core/abort.ts";
 import type { Fg } from "../../card.ts";
-import type { PointerPolicy } from "../focus.ts";
+import type { PointerPolicy } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
 import { parseSgrMouse, type MouseTerminal, type TerminalInputRegistrar } from "../mouse.ts";
 import { ShellHost } from "./overlay.ts";
 import { InputRouter, type RouterOutcome } from "./router.ts";

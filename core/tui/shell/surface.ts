@@ -10,7 +10,10 @@ import {
   adaptLegacySurfaceItem,
   ListSurface as PackageListSurface,
 } from "../../../packages/coding-agent/src/core/tui/list-surface.ts";
-import type { FocusCursor as PackageFocusCursor } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
+import type {
+  FocusCursor,
+  PointerPolicy,
+} from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
 import type {
   Binding,
   Intent,
@@ -18,7 +21,6 @@ import type {
 } from "../../../packages/coding-agent/src/core/tui/list-surface-event.ts";
 import { adaptLegacyStyledText } from "../../../packages/coding-agent/src/core/tui/span.ts";
 import type { Fg } from "../../card.ts";
-import type { FocusCursor, PointerPolicy } from "../focus.ts";
 import type { LineBuilder } from "../layout.ts";
 import type { StyledText } from "../span.ts";
 
@@ -59,7 +61,7 @@ export class ListSurface {
   private readonly implementation: PackageListSurface;
 
   constructor(options: ListSurfaceOptions) {
-    const cursor = options.cursor as PackageFocusCursor | undefined;
+    const cursor = options.cursor;
     this.implementation = new PackageListSurface({
       id: options.id,
       pointer: options.pointer,

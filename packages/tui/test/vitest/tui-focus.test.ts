@@ -15,7 +15,7 @@ import {
   type FocusLayer,
   FocusStack,
   TRANSCRIPT_LAYER,
-} from "../../../../core/tui/focus.ts";
+} from "../../../coding-agent/src/core/tui/list-surface-focus.ts";
 import { parseSgrMouse, type SgrMouseEvent } from "../../../../core/tui/mouse.ts";
 
 const BOARD: FocusLayer = { id: "board", pointer: "full" };
