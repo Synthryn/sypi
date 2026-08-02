@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -105,6 +105,7 @@ describe("core/benchmark-runs", () => {
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 1, ...RUN });
     expect(readBenchmarkRun(RUN.runId)).toEqual({ version: 1, ...RUN });
+    expect(readdirSync(join(home, "benchmarks"))).toEqual(["run-mock-001.json"]);
     expect(accountedTokens(RUN.tokens)).toBe(73);
   });
 
@@ -119,5 +120,18 @@ describe("core/benchmark-runs", () => {
     const path = benchmarkRunPath("corrupt");
     writeFileSync(path, "{ nope");
     expect(() => readBenchmarkRun("corrupt")).toThrow('invalid benchmark run "corrupt"');
+  });
+
+  it("fails closed on unaccounted fields and unsafe token totals", () => {
+    expect(() =>
+      archiveBenchmarkRun({
+        ...RUN,
+        runId: "overflow",
+        tokens: { ...RUN.tokens, prefix: Number.MAX_SAFE_INTEGER + 1 },
+      }),
+    ).toThrow("invalid benchmark run");
+    const path = benchmarkRunPath("extra-field");
+    writeFileSync(path, JSON.stringify({ version: 1, ...RUN, unaccounted: true }));
+    expect(() => readBenchmarkRun("extra-field")).toThrow('invalid benchmark run "extra-field"');
   });
 });

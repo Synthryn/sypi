@@ -17,21 +17,27 @@ const FAILURE_ERROR_LIMIT = 800;
 const FAILURE_CONTEXT_LIMIT = 800;
 const FAILURE_CONTEXT_LINES = 12;
 
-const TOKEN_CLASSES_SCHEMA = Type.Object({
-  prefix: Type.Integer({ minimum: 0 }),
-  history: Type.Integer({ minimum: 0 }),
-  retries: Type.Integer({ minimum: 0 }),
-  cacheRead: Type.Integer({ minimum: 0 }),
-});
+const TOKEN_CLASSES_SCHEMA = Type.Object(
+  {
+    prefix: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+    history: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+    retries: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+    cacheRead: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+  },
+  { additionalProperties: false },
+);
 
-const RUN_SCHEMA = Type.Object({
-  version: Type.Literal(RUN_VERSION),
-  runId: Type.String({ pattern: "^[a-z0-9][a-z0-9._-]*$" }),
-  recordedAt: Type.String(),
-  subject: Type.String({ minLength: 1 }),
-  tokens: TOKEN_CLASSES_SCHEMA,
-  raw: Type.Unknown(),
-});
+const RUN_SCHEMA = Type.Object(
+  {
+    version: Type.Literal(RUN_VERSION),
+    runId: Type.String({ pattern: "^[a-z0-9][a-z0-9._-]*$" }),
+    recordedAt: Type.String({ minLength: 1 }),
+    subject: Type.String({ minLength: 1 }),
+    tokens: TOKEN_CLASSES_SCHEMA,
+    raw: Type.Unknown(),
+  },
+  { additionalProperties: false },
+);
 
 /** Independent token classes from a benchmark's complete raw trace. */
 export type BenchmarkTokenClasses = Static<typeof TOKEN_CLASSES_SCHEMA>;
