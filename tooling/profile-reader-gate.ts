@@ -39,7 +39,7 @@ function profileAccessPath(checker: ts.TypeChecker, node: ts.Expression): string
 
 function scopeLiteral(node: ts.CallExpression): string | undefined {
   const candidate = node.arguments.at(-1);
-  if (!ts.isObjectLiteralExpression(candidate)) return undefined;
+  if (candidate === undefined || !ts.isObjectLiteralExpression(candidate)) return undefined;
   for (const property of candidate.properties) {
     if (!ts.isPropertyAssignment(property) || property.name.getText() !== "scope") continue;
     return ts.isStringLiteral(property.initializer) ? property.initializer.text : undefined;

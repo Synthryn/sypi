@@ -63,4 +63,14 @@ describe("profile reader gate", () => {
     );
     expect(reads).toEqual(new Set(["providers", "providers.xai", "providers.xai.clientId"]));
   });
+
+  it("ignores a config call without scope options", () => {
+    const reads = collectProfileReaderPaths(
+      program(`
+        declare function readExtConfig<T>(): T;
+        readExtConfig<{ clientId: string }>();
+      `),
+    );
+    expect(reads).toEqual(new Set());
+  });
 });
