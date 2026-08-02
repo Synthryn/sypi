@@ -3085,11 +3085,11 @@ export class AgentSession {
         : dirname(entry.extensionPath);
       return {
         path: entry.path,
-        metadata: {
-          source,
-          scope: "temporary",
-          origin: "top-level",
-          baseDir,
+			metadata: {
+				source,
+				scope: "temporary",
+				origin: "top-level",
+				...(baseDir === undefined ? {} : { baseDir }),
         },
       };
     });
