@@ -273,18 +273,6 @@
       "why": "The roster board is standing state a person picks from; orchestration mode folded in as `/agents ultra` rather than earning its own name."
     },
     {
-      "name": "subagents",
-      "kind": "command",
-      "surface": "extensions/sypi-subagents",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "The live monitor stays anchored beside streaming work while /agents uses a centered board; one mount cannot serve both."
-    },
-    {
       "name": "budget",
       "kind": "command",
       "surface": "extensions/sypi-budget",
@@ -299,7 +287,8 @@
     {
       "name": "cacheaudit",
       "kind": "command",
-      "surface": "extensions/sypi-cacheaudit",
+      "optional": true,
+      "surface": "packages/extensions/sypi-cacheaudit",
       "bar": {
         "b1": true,
         "b2": true,
@@ -337,7 +326,8 @@
     {
       "name": "tokens",
       "kind": "command",
-      "surface": "extensions/sypi-context",
+      "optional": true,
+      "surface": "packages/extensions/sypi-context",
       "bar": {
         "b1": true,
         "b2": true,
@@ -350,7 +340,8 @@
       "name": "context",
       "kind": "alias",
       "aliasOf": "tokens",
-      "surface": "extensions/sypi-context",
+      "optional": true,
+      "surface": "packages/extensions/sypi-context",
       "why": "Half of users reach for the resource and half for the thing it measures; both words already exist in the wild."
     },
     {
@@ -392,7 +383,8 @@
     {
       "name": "goal",
       "kind": "command",
-      "surface": "extensions/sypi-goal",
+      "optional": true,
+      "surface": "packages/extensions/sypi-goal",
       "bar": {
         "b1": true,
         "b2": true,
@@ -708,7 +700,7 @@
     {
       "name": "context_report",
       "domain": "context",
-      "surface": "extensions/sypi-context",
+      "surface": "packages/extensions/sypi-context",
       "optional": true,
       "why": "The model reads its own context budget when deciding whether to compact. Registered generically, which is why it escaped this roster until the discovery shape was widened."
     },
@@ -728,7 +720,8 @@
     {
       "name": "goal",
       "domain": "goal",
-      "surface": "extensions/sypi-goal",
+      "optional": true,
+      "surface": "packages/extensions/sypi-goal",
       "why": "The model reads and clears the goal the user set; the shared name across both surfaces is deliberate."
     },
     {

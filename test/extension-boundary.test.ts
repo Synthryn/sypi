@@ -432,8 +432,8 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 21;
-const EXPECTED_TOOL_COUNT = 17;
+const EXPECTED_COMMAND_COUNT = 11;
+const EXPECTED_TOOL_COUNT = 13;
 
 describe("the compatibility extension manifest", () => {
   const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
@@ -444,7 +444,7 @@ describe("the compatibility extension manifest", () => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
     expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(27);
+    expect(compatibilityManifest.extensions).toHaveLength(26);
     const entries = compatibilityManifest.extensions as string[];
     expect(entries).toEqual(entries.toSorted());
     expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
@@ -459,9 +459,12 @@ describe("the compatibility extension manifest", () => {
     expect(existsSync(join(ROOT, "extensions/sypi-statusline"))).toBe(false);
     expect(entries).not.toContain("sypi-profile/index.ts");
     expect(existsSync(join(ROOT, "extensions/sypi-profile"))).toBe(false);
+    expect(entries).not.toContain("sypi-osc/index.ts");
+    expect(existsSync(join(ROOT, "extensions/sypi-osc/index.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/extensions/sypi-osc/index.js"))).toBe(true);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(27);
+    expect(result.extensions).toHaveLength(26);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);
