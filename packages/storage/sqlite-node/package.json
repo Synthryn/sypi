@@ -1,7 +1,7 @@
 {
   "name": "@synthryn/sypi-storage-sqlite-node",
   "version": "0.3.0",
-  "description": "Node sqlite storage backend for @synthryn/sypi-agent-core sessions",
+  "description": "SQLite storage backend for @synthryn/sypi-agent-core sessions",
   "license": "MIT",
   "author": "Synthryn",
   "repository": {

@@ -9,6 +9,8 @@ import type {
   SqliteStatement,
 } from "./sqlite/types.ts";
 
+export * from "./runtime-adapter.ts";
+
 function isNamedParameters(value: unknown): value is Record<string, SQLInputValue> {
   if (value === null || typeof value !== "object") return false;
   if (Array.isArray(value) || ArrayBuffer.isView(value)) return false;
