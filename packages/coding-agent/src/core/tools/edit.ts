@@ -26,6 +26,7 @@ import {
 	type PatchTransactionFs,
 	type PatchTransactionOptions,
 } from "./patch-transaction.ts";
+import { applyParsedPatch, parseApplyPatch, type AppliedPatchChange } from "./apply-patch.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { renderToolPath, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -49,11 +50,15 @@ const replaceEditSchema = Type.Object(
 
 const editSchema = Type.Object(
 	{
-		path: Type.String({ description: "Path to the file to edit (relative or absolute)" }),
-		edits: Type.Array(replaceEditSchema, {
+		path: Type.Optional(Type.String({ description: "Path to the file to edit (relative or absolute)" })),
+		edits: Type.Optional(Type.Array(replaceEditSchema, {
 			description:
 				"One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
-		}),
+		})),
+		patch: Type.Optional(Type.String({
+			description:
+				"An atomic multi-file patch envelope with Add File, Update File, or Delete File sections. Use this instead of edits only when one coordinated change spans files.",
+		})),
 	},
 	{},
 );
@@ -66,11 +71,13 @@ type LegacyEditToolInput = EditToolInput & {
 
 export interface EditToolDetails {
 	/** Display-oriented diff of the changes made */
-	diff: string;
+	diff?: string;
 	/** Standard unified patch of the changes made */
-	patch: string;
+	patch?: string;
 	/** Line number of the first change in the new file (for editor navigation) */
 	firstChangedLine?: number;
+	/** Atomic multi-file mutations when the `patch` input form was used. */
+	changes?: readonly AppliedPatchChange[];
 }
 
 /**
@@ -97,6 +104,8 @@ export interface EditToolOptions {
 	operations?: EditOperations;
 	/** Optional project-write authority applied inside the edit transaction */
 	projectWrite?: AuthorizeProjectWriteOptions;
+	/** Injected transaction filesystem for atomic patch-mode tests or remote hosts. */
+	patchFs?: PatchTransactionFs;
 }
 
 function editAccessError(path: string, error: unknown): Error {
@@ -163,10 +172,21 @@ function prepareEditArguments(input: unknown): EditToolInput {
 }
 
 function validateEditInput(input: EditToolInput): { path: string; edits: Edit[] } {
+	if (typeof input.path !== "string" || input.path === "") {
+		throw new Error("Edit tool input is invalid. path must be a non-empty string.");
+	}
 	if (!Array.isArray(input.edits) || input.edits.length === 0) {
 		throw new Error("Edit tool input is invalid. edits must contain at least one replacement.");
 	}
 	return { path: input.path, edits: input.edits };
+}
+
+function patchInput(input: EditToolInput): string | undefined {
+	if (typeof input.patch !== "string" || input.patch === "") return undefined;
+	if (input.path !== undefined || input.edits !== undefined) {
+		throw new Error("Edit tool input is invalid. Use either patch or path with edits, not both.");
+	}
+	return input.patch;
 }
 
 type RenderableEditArgs = {
@@ -175,6 +195,7 @@ type RenderableEditArgs = {
 	edits?: Edit[];
 	oldText?: string;
 	newText?: string;
+	patch?: string;
 };
 
 type EditToolResultLike = {
@@ -427,19 +448,41 @@ export function createEditToolDefinition(
 		name: "edit",
 		label: "edit",
 		description:
-			"Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
+			"Edit files with exact replacements or one atomic multi-file patch. Every edits[].oldText must match a unique, non-overlapping region of the original file. Use patch only for coordinated add, update, or delete operations across files.",
 		promptSnippet:
-			"Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
+			"Make precise replacements or one atomic multi-file patch",
 		promptGuidelines: [
 			"Use edit for precise changes (edits[].oldText must match exactly)",
 			"When changing multiple separate locations in one file, use one edit call with multiple entries in edits[] instead of multiple edit calls",
 			"Each edits[].oldText is matched against the original file, not after earlier edits are applied. Do not emit overlapping or nested edits. Merge nearby changes into one edit.",
 			"Keep edits[].oldText as small as possible while still being unique in the file. Do not pad with large unchanged regions.",
+			"Use patch for coordinated add, update, or delete operations across files; never combine patch with path or edits.",
 		],
 		parameters: editSchema,
 		prepareArguments: prepareEditArguments,
 		...createEditToolRenderer(),
 		async execute(_toolCallId, input: EditToolInput, signal?: AbortSignal, _onUpdate?, _ctx?) {
+			const patch = patchInput(input);
+			if (patch !== undefined) {
+				try {
+					const changes = await applyParsedPatch(parseApplyPatch(patch), {
+						cwd,
+						...(options?.projectWrite === undefined ? {} : { projectWrite: options.projectWrite }),
+						...(options?.patchFs === undefined ? {} : { fs: options.patchFs }),
+						...(signal === undefined ? {} : { signal }),
+					});
+					return {
+						content: [{ type: "text", text: `applied ${changes.length} change(s)\n${changes.map((change) => `${change.op} ${change.path}`).join("\n")}` }],
+						details: { changes },
+					};
+				} catch (error) {
+					return {
+						content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+						details: undefined,
+						isError: true,
+					};
+				}
+			}
 			const { path, edits } = validateEditInput(input);
 			const absolutePath = resolveToCwd(path, cwd);
 			if (signal?.aborted) throw new Error("Operation aborted");

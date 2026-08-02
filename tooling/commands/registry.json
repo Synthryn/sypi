@@ -647,12 +647,6 @@
       "why": "One tool serves the whole subagent domain. op:prune is deliberately absent - worktree cleanup is a person's job from the monitor, and a clean merge already prunes."
     },
     {
-      "name": "apply_patch",
-      "domain": "edit-adapter",
-      "surface": "builtin",
-      "why": "Model-gated core edit adapter for model families that handle a freeform patch envelope more reliably than anchored edits."
-    },
-    {
       "name": "ask_user",
       "domain": "ask",
       "surface": "extensions/sypi-ask",

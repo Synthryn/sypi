@@ -94,7 +94,7 @@ describe("core/prompt", () => {
   it("swaps the model-family rule with the active model, never naming the family", () => {
     expect(presetFor("claude-opus")).toContain("Take more autonomy");
     expect(presetFor("deepseek-chat")).toContain("terser still");
-    expect(presetFor("gpt-5")).toContain("apply_patch");
+		expect(presetFor("gpt-5")).toContain("edit patch mode");
     expect(presetFor("kimi-k2")).toContain("structured steps");
     expect(presetFor("unknown-model")).toBeUndefined();
 

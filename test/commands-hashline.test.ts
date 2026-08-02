@@ -6,8 +6,8 @@ import { discover } from "../tooling/commands/scan.ts";
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
 describe("commands hashline discovery", () => {
-  it("records the core apply_patch definition as builtin", () => {
-    expect(discover(ROOT).tools.get("apply_patch")).toBe("builtin");
+  it("does not expose a second core patch tool", () => {
+    expect(discover(ROOT).tools.has("apply_patch")).toBe(false);
   });
 
   it("records the package edit factory under the extension that registers it", () => {

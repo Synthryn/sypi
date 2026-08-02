@@ -22,7 +22,7 @@ const PRESETS: ReadonlyArray<{ readonly match: RegExp; readonly rule: string }> 
 	},
 	{ match: /deepseek/i, rule: "Be terser still; prefer code over prose; minimal narration." },
 	{ match: /kimi|moonshot/i, rule: "Work in structured steps; verify each before moving on." },
-	{ match: /gpt|codex|o[0-9]/i, rule: "Use apply_patch-style edits; keep diffs tight." },
+	{ match: /gpt|codex|o[0-9]/i, rule: "Use edit patch mode for coordinated changes; keep diffs tight." },
 ];
 
 export interface SessionPromptSwitches extends SessionStyleRules {

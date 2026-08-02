@@ -71,6 +71,7 @@ import {
 	readInputFillerEnabled,
 	readOutputCleanerEnabled,
 	readProfileBlock,
+	readStructuralSummaryThreshold,
 	resolveProfileName,
 	setActiveProfile,
 } from "./profile.ts";
@@ -176,13 +177,9 @@ import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-promp
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import {
 	createAllToolDefinitions,
-	createApplyPatchToolDefinition,
 	createAskUserToolDefinition,
 	createSubagentToolDefinition,
-	isApplyPatchModel,
-	type PatchModel,
 	type AskUserToolAdapter,
-	reconcileModelToolPolicy,
 	type SubagentToolAdapter,
 } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
@@ -426,12 +423,6 @@ interface ToolDefinitionEntry {
   sourceInfo: SourceInfo;
 }
 
-function sameToolSet(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) return false;
-  const names = new Set(left);
-  return right.every((name) => names.has(name));
-}
-
 function estimateMessagesTokens(messages: AgentMessage[]): number {
   let tokens = 0;
   for (const message of messages) {
@@ -528,8 +519,6 @@ export class AgentSession {
   private readonly _effortPreferences: EffortPreferences;
   private _preferredThinkingLevel?: ThinkingLevel;
   private _unsubscribeEffortPreferences?: () => void;
-  private _applyPatchPolicyInitialized = false;
-  private _applyPatchInstalledToolNames?: readonly string[];
   private _toolResultStateStore: ToolResultStateStore;
   private _toolResultLedger: ToolResultSessionLedger = createToolResultSessionLedger();
   private _toolResultReadCache = new ToolResultReadCache();
@@ -1488,7 +1477,6 @@ export class AgentSession {
    * Changes take effect on the next agent turn.
    */
   setActiveToolsByName(toolNames: string[]): void {
-    this._applyPatchInstalledToolNames = undefined;
     this._replaceActiveToolsByName(toolNames);
   }
 
@@ -1507,19 +1495,6 @@ export class AgentSession {
     // Rebuild base system prompt with new tool set
     this._baseSystemPrompt = this._rebuildSystemPrompt(validToolNames);
     this.agent.state.systemPrompt = this._systemPromptOverride ?? this._baseSystemPrompt;
-  }
-
-  private _syncApplyPatchToolPolicy(model: PatchModel | undefined): void {
-    if (!this._toolRegistry.has("apply_patch")) return;
-    const next = reconcileModelToolPolicy({
-      activeTools: this.getActiveToolNames(),
-      installedTools: this._applyPatchInstalledToolNames,
-      model,
-      policy: { toolName: "apply_patch", isAllowed: isApplyPatchModel },
-    });
-    if (next === undefined) return;
-    this._replaceActiveToolsByName(next);
-    this._applyPatchInstalledToolNames = this.getActiveToolNames();
   }
 
   /** Whether compaction or branch summarization is currently running */
@@ -2227,7 +2202,6 @@ export class AgentSession {
     previousModel: Model<any> | undefined,
     source: "set" | "cycle" | "restore",
   ): Promise<void> {
-    this._syncApplyPatchToolPolicy(nextModel);
     if (modelsAreEqual(previousModel, nextModel)) return;
     await this._extensionRunner.emit({
       type: "model_select",
@@ -2235,10 +2209,6 @@ export class AgentSession {
       previousModel,
       source,
     });
-    // Extensions can replace the active set while handling model_select. Recheck
-    // core-owned model gates after they return so they cannot re-enable a tool
-    // the selected model is not allowed to use.
-    this._syncApplyPatchToolPolicy(nextModel);
   }
 
   /**
@@ -3017,7 +2987,6 @@ export class AgentSession {
 		this._runOptionalExtensionLifecycle();
     await this._surfaceAuthNote();
     await this._extensionRunner.emit(this._sessionStartEvent);
-    this._syncApplyPatchToolPolicy(this.model);
     await this._runSessionDigest();
     await this.extendResourcesFromExtensions(
       this._sessionStartEvent.reason === "reload" ? "reload" : "startup",
@@ -3297,6 +3266,7 @@ export class AgentSession {
     const isAllowedTool = (name: string): boolean =>
       (!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
 		const isPackageOwnedTool = (name: string): boolean =>
+			name === "edit" ||
 			(name === "agent" && this._subagentToolAdapter !== undefined) ||
 			(name === "ask_user" && this._askUserToolAdapter !== undefined);
 
@@ -3307,12 +3277,7 @@ export class AgentSession {
         definition,
         sourceInfo: createSyntheticSourceInfo(`<sdk:${definition.name}>`, { source: "sdk" }),
       })),
-		].filter(
-			(tool) =>
-				isAllowedTool(tool.definition.name) &&
-				tool.definition.name !== "apply_patch" &&
-				!isPackageOwnedTool(tool.definition.name),
-		);
+		].filter((tool) => isAllowedTool(tool.definition.name) && !isPackageOwnedTool(tool.definition.name));
     const definitionRegistry = new Map<string, ToolDefinitionEntry>(
       Array.from(this._baseToolDefinitions.entries())
         .filter(([name]) => isAllowedTool(name))
@@ -3397,11 +3362,6 @@ export class AgentSession {
     flagValues?: Map<string, boolean | string>;
     includeAllExtensionTools?: boolean;
   }): void {
-    const activeBeforeBuild = this.getActiveToolNames();
-    const policyOwnedActiveSet =
-      !this._applyPatchPolicyInitialized ||
-      (this._applyPatchInstalledToolNames !== undefined &&
-        sameToolSet(activeBeforeBuild, this._applyPatchInstalledToolNames));
     const autoResizeImages = this.settingsManager.getImageAutoResize();
     const shellCommandPrefix = this.settingsManager.getShellCommandPrefix();
     const shellPath = this.settingsManager.getShellPath();
@@ -3420,6 +3380,7 @@ export class AgentSession {
       : createAllToolDefinitions(this._cwd, {
           read: {
             autoResizeImages,
+            structuralSummaryThreshold: readStructuralSummaryThreshold(profileOptions),
             virtualResolver: createToolResultVirtualReadResolver(profileOptions),
           },
           bash: {
@@ -3431,10 +3392,6 @@ export class AgentSession {
         });
     this._baseToolDefinitions = new Map(
       Object.entries(baseToolDefinitions).map(([name, tool]) => [name, tool as ToolDefinition]),
-    );
-    this._baseToolDefinitions.set(
-      "apply_patch",
-      createApplyPatchToolDefinition(this._cwd, { getModel: () => this.model }) as ToolDefinition,
     );
     if (this._subagentToolAdapter !== undefined) {
       this._baseToolDefinitions.set(
@@ -3491,11 +3448,6 @@ export class AgentSession {
       activeToolNames: baseActiveToolNames,
       includeAllExtensionTools: options.includeAllExtensionTools,
     });
-    this._applyPatchPolicyInitialized = true;
-    this._applyPatchInstalledToolNames = policyOwnedActiveSet
-      ? this.getActiveToolNames()
-      : undefined;
-    this._syncApplyPatchToolPolicy(this.model);
   }
 
   async reload(options?: { beforeSessionStart?: () => void | Promise<void> }): Promise<void> {
@@ -3526,7 +3478,6 @@ export class AgentSession {
       await options?.beforeSessionStart?.();
 			this._runOptionalExtensionLifecycle();
       await this._extensionRunner.emit({ type: "session_start", reason: "reload" });
-      this._syncApplyPatchToolPolicy(this.model);
       await this._runSessionDigest();
       await this.extendResourcesFromExtensions("reload");
     }

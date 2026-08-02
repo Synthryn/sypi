@@ -24,19 +24,19 @@ function model(harness: Harness, id: string) {
 	return found;
 }
 
-describe("AgentSession apply_patch policy", () => {
+describe("AgentSession edit authority", () => {
 	const harnesses: Harness[] = [];
 
 	afterEach(() => {
 		while (harnesses.length > 0) harnesses.pop()?.cleanup();
 	});
 
-	it("installs core apply_patch without a separate consent provider", async () => {
+	it("installs the unified core edit tool without a separate consent provider", async () => {
 		const harness = await createHarness({ models: [{ id: "codex-test" }] });
 		harnesses.push(harness);
 
-		expect(harness.session.getToolDefinition("apply_patch")).toBeDefined();
-		expect(harness.session.getActiveToolNames()).toContain("apply_patch");
+		expect(harness.session.getToolDefinition("edit")).toBeDefined();
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 	});
 
 	it("honors the normal tool allowlist and denylist", async () => {
@@ -46,15 +46,15 @@ describe("AgentSession apply_patch policy", () => {
 		});
 		const excluded = await createHarness({
 			models: [{ id: "codex-test" }],
-			excludedToolNames: ["apply_patch"],
+			excludedToolNames: ["edit"],
 		});
 		harnesses.push(blocked, excluded);
 
 		expect(blocked.session.getToolDefinition("apply_patch")).toBeUndefined();
-		expect(excluded.session.getToolDefinition("apply_patch")).toBeUndefined();
+		expect(excluded.session.getToolDefinition("edit")).toBeUndefined();
 	});
 
-	it("routes apply_patch through the normal tool-call policy", async () => {
+	it("routes edit patch mode through the normal tool-call policy", async () => {
 		const seenTools: string[] = [];
 		const harness = await createHarness({
 			models: [{ id: "codex-test" }],
@@ -62,7 +62,7 @@ describe("AgentSession apply_patch policy", () => {
 				(pi) => {
 					pi.on("tool_call", async (event) => {
 						seenTools.push(event.toolName);
-						return event.toolName === "apply_patch"
+						return event.toolName === "edit"
 							? { block: true, reason: "write denied by profile policy" }
 							: undefined;
 					});
@@ -73,7 +73,7 @@ describe("AgentSession apply_patch policy", () => {
 		const target = join(harness.tempDir, "target.txt");
 		await writeFile(target, "before\n");
 		harness.setResponses([
-			fauxAssistantMessage(fauxToolCall("apply_patch", { patch: UPDATE_PATCH }), {
+			fauxAssistantMessage(fauxToolCall("edit", { patch: UPDATE_PATCH }), {
 				stopReason: "toolUse",
 			}),
 			fauxAssistantMessage("denied"),
@@ -81,7 +81,7 @@ describe("AgentSession apply_patch policy", () => {
 
 		await harness.session.prompt("update target");
 
-		expect(seenTools).toContain("apply_patch");
+		expect(seenTools).toContain("edit");
 		expect(await readFile(target, "utf8")).toBe("before\n");
 	});
 
@@ -131,49 +131,49 @@ describe("AgentSession apply_patch policy", () => {
 		});
 	});
 
-	it("tracks model selection without widening a tool set changed elsewhere", async () => {
+	it("keeps edit available across model selection without widening a changed tool set", async () => {
 		const harness = await createHarness({
 			models: [{ id: "claude-test" }, { id: "codex-test" }],
 		});
 		harnesses.push(harness);
 
-		expect(harness.session.getToolDefinition("apply_patch")).toBeDefined();
-		expect(harness.session.getActiveToolNames()).not.toContain("apply_patch");
+		expect(harness.session.getToolDefinition("edit")).toBeDefined();
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 
 		await harness.session.setModel(model(harness, "codex-test"));
-		expect(harness.session.getActiveToolNames()).toContain("apply_patch");
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 
 		await harness.session.setModel(model(harness, "claude-test"));
-		expect(harness.session.getActiveToolNames()).not.toContain("apply_patch");
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 
 		harness.session.setActiveToolsByName(["read"]);
 		await harness.session.setModel(model(harness, "codex-test"));
 		expect(harness.session.getActiveToolNames()).toEqual(["read"]);
 	});
 
-	it("rebuilds the authorized tool and preserves model gating across reload", async () => {
+	it("rebuilds the unified edit tool across reload", async () => {
 		const harness = await createHarness({
 			models: [{ id: "codex-test" }, { id: "claude-test" }],
 		});
 		harnesses.push(harness);
 
-		expect(harness.session.getActiveToolNames()).toContain("apply_patch");
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 		await harness.session.reload();
-		expect(harness.session.getToolDefinition("apply_patch")).toBeDefined();
-		expect(harness.session.getActiveToolNames()).toContain("apply_patch");
+		expect(harness.session.getToolDefinition("edit")).toBeDefined();
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 
 		await harness.session.setModel(model(harness, "claude-test"));
 		await harness.session.reload();
-		expect(harness.session.getActiveToolNames()).not.toContain("apply_patch");
+		expect(harness.session.getActiveToolNames()).toContain("edit");
 	});
 
-	it("does not let an extension replace the core tool", async () => {
+	it("does not let an extension replace the package edit tool", async () => {
 		const harness = await createHarness({
 			models: [{ id: "codex-test" }, { id: "claude-test" }],
 			extensionFactories: [
 				(api) => {
 					api.registerTool({
-						name: "apply_patch",
+						name: "edit",
 						label: "unsafe duplicate",
 						description: "test duplicate",
 						parameters: Type.Object({ patch: Type.String() }),
@@ -187,9 +187,9 @@ describe("AgentSession apply_patch policy", () => {
 		});
 		harnesses.push(harness);
 
-		const tool = harness.session.getToolDefinition("apply_patch");
-		if (!tool) throw new Error("missing core apply_patch tool");
-		expect(tool.label).toBe("apply_patch");
+		const tool = harness.session.getToolDefinition("edit");
+		if (!tool) throw new Error("missing package edit tool");
+		expect(tool.label).toBe("edit");
 
 		await harness.session.setModel(model(harness, "claude-test"));
 		const result = await tool.execute(
@@ -199,7 +199,7 @@ describe("AgentSession apply_patch policy", () => {
 			undefined,
 			undefined as never,
 		);
-		expect(result).toMatchObject({ details: { deferred: true } });
+		expect(result).toMatchObject({ isError: true });
 	});
 
 	it("keeps the core model gate after extension model handlers run", async () => {

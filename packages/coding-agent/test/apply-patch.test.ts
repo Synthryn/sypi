@@ -5,10 +5,10 @@ import { visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	ApplyPatchError,
-	createApplyPatchToolDefinition,
 	isApplyPatchModel,
 	parseApplyPatch,
 } from "../src/core/tools/apply-patch.ts";
+import { createEditToolDefinition } from "../src/core/tools/edit.ts";
 import type { PatchTransactionFs } from "../src/core/tools/patch-transaction.ts";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import type { Theme } from "../src/modes/interactive/theme/theme.ts";
@@ -30,14 +30,14 @@ function context(provider: string, id: string): ExtensionContext {
 }
 
 function definition(cwd: string, allow = true, fs?: PatchTransactionFs) {
-	return createApplyPatchToolDefinition(cwd, {
+	return createEditToolDefinition(cwd, {
 		projectWrite: {
 			authority: {
 				resolveTrust: () => ({ projectRoot: cwd, projectTrusted: true }),
 				authorize: () => (allow ? { outcome: "allow" } : { outcome: "reject", reason: "write denied" }),
 			},
 		},
-		...(fs === undefined ? {} : { fs }),
+		...(fs === undefined ? {} : { patchFs: fs }),
 	});
 }
 
@@ -51,7 +51,7 @@ const PATCH = `*** Begin Patch
 *** Delete File: deleted.txt
 *** End Patch`;
 
-describe("core apply_patch", () => {
+describe("edit patch mode", () => {
 	it("parses and applies an atomic authorized multi-file patch", async () => {
 		const cwd = await tempDir();
 		await writeFile(join(cwd, "existing.txt"), "before\n");
@@ -61,7 +61,7 @@ describe("core apply_patch", () => {
 			{ patch: PATCH },
 			undefined,
 			undefined,
-			context("openai", "gpt-5-codex"),
+		context("openai", "gpt-5-codex"),
 		);
 
 		expect(result).not.toMatchObject({ isError: true });
@@ -77,7 +77,7 @@ describe("core apply_patch", () => {
 		await expect(readFile(join(cwd, "deleted.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
-	it("defers before parsing or mutating for an unsupported model", async () => {
+	it("returns invalid patch errors without mutating", async () => {
 		const cwd = await tempDir();
 		await writeFile(join(cwd, "existing.txt"), "before\n");
 		const result = await definition(cwd).execute(
@@ -85,10 +85,10 @@ describe("core apply_patch", () => {
 			{ patch: "invalid" },
 			undefined,
 			undefined,
-			context("anthropic", "claude"),
+		context("anthropic", "claude"),
 		);
 
-		expect(result).toMatchObject({ details: { deferred: true } });
+		expect(result).toMatchObject({ isError: true });
 		expect(await readFile(join(cwd, "existing.txt"), "utf8")).toBe("before\n");
 	});
 
@@ -225,7 +225,7 @@ describe("core apply_patch", () => {
 			bg: (_color: string, text: string) => text,
 			bold: (text: string) => text,
 		} as unknown as Theme;
-		const call = tool.renderCall?.({ patch: PATCH }, theme, {} as never);
+		const call = tool.renderCall?.({ patch: PATCH }, theme, { state: {} } as never);
 		const result = tool.renderResult?.(
 			{
 				content: [{ type: "text", text: "done" }],
@@ -233,7 +233,7 @@ describe("core apply_patch", () => {
 			},
 			{} as never,
 			theme,
-			{ isError: false } as never,
+			{ isError: false, state: {} } as never,
 		);
 
 		for (const component of [call, result]) {
