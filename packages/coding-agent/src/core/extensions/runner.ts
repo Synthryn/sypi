@@ -1735,11 +1735,11 @@ export class ExtensionRunner {
 			for (const handler of ext.handlers.get("input") ?? []) {
 				try {
 					const event: InputEvent = {
-						type: "input",
-						text: currentText,
-						images: currentImages,
-						source,
-						streamingBehavior,
+							type: "input",
+							text: currentText,
+							...(currentImages === undefined ? {} : { images: currentImages }),
+							source,
+							...(streamingBehavior === undefined ? {} : { streamingBehavior }),
 					};
 					const result = (await runWithToolAuthority(this.runtime.toolAuthority, () =>
 						handler(event, ctx),
@@ -1760,7 +1760,11 @@ export class ExtensionRunner {
 			}
 		}
 		return currentText !== text || currentImages !== images
-			? { action: "transform", text: currentText, images: currentImages }
+			? {
+					action: "transform",
+					text: currentText,
+					...(currentImages === undefined ? {} : { images: currentImages }),
+				}
 			: { action: "continue" };
 	}
 }
