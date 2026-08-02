@@ -172,7 +172,9 @@ describe("package subagent monitor", () => {
 			publish: (region: {
 				id: string;
 				handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-			}): void => regions.push(region),
+			}): void => {
+				regions.push(region);
+			},
 			offset: (): never => { throw new Error("unused"); },
 		};
 		component.render(80, context as never);
