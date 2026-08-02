@@ -446,8 +446,10 @@ export class FirstTimeSetupComponent implements Component {
 		const count = this.selectionCount();
 		if (count === 0) return;
 		this.selectionIndex = Math.max(0, Math.min(count - 1, index));
-		if (this.scene === "theme")
-			this.options.onThemePreview(THEME_OPTIONS[this.selectionIndex].value);
+		if (this.scene === "theme") {
+			const selectedTheme = THEME_OPTIONS[this.selectionIndex];
+			if (selectedTheme !== undefined) this.options.onThemePreview(selectedTheme.value);
+		}
 		this.requestRender();
 	}
 
@@ -818,10 +820,13 @@ export class FirstTimeSetupComponent implements Component {
 	}
 
 	private complete(selection: FirstRunProviderModel | undefined): void {
+		const selectedTheme = THEME_OPTIONS[this.themeIndex];
+		const selectedAnalytics = ANALYTICS_OPTIONS[this.analyticsIndex];
+		if (selectedTheme === undefined || selectedAnalytics === undefined) return;
 		this.options.onSubmit({
 			kind: "completed",
-			theme: THEME_OPTIONS[this.themeIndex].value,
-			shareAnalytics: ANALYTICS_OPTIONS[this.analyticsIndex].value,
+			theme: selectedTheme.value,
+			shareAnalytics: selectedAnalytics.value,
 			...(selection === undefined
 				? {}
 				: { modelSelection: { provider: selection.provider, model: selection.model } }),
