@@ -20,7 +20,9 @@ describe("Bun native smoke manifest", () => {
 
   it("rejects an import-only claim", () => {
     const probes = functionalProbes();
-    probes[0] = { ...probes[0], exercised: "imported the module" };
+    const first = probes[0];
+    if (first === undefined) throw new Error("fixture has no probes");
+    probes[0] = { ...first, exercised: "imported the module" };
     expect(() => assertBunNativeSmokeManifest(probes)).toThrow(/must exercise/u);
   });
 

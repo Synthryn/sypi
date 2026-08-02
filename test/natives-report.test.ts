@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { NATIVE_DEPENDENCIES } from "../core/natives.ts";
+import { NATIVE_DEPENDENCIES, type NativeProbe } from "../core/natives.ts";
 import {
+  type NativeReport,
   verifyBunPlatformMatrix,
   verifyForeignNativeEvidence,
   verifyNativeReport,
 } from "../tooling/natives/verify-report.ts";
 
-function report(): unknown {
+function report(): NativeReport {
   return {
     runtime: "bun",
     runtimeVersion: "1.3.14",
@@ -20,13 +21,19 @@ function report(): unknown {
   };
 }
 
+function foreignReceipt(
+  target: string,
+  runtime: NativeReport["runtime"],
+  compiled: boolean,
+): NativeReport {
+  return { ...report(), target, runtime, compiled };
+}
+
 describe("native report verifier", () => {
   it("requires one functional Bun report for Darwin, Linux, and Windows", () => {
-    const darwin = report() as { target: string };
-    darwin.target = "darwin-arm64";
+    const darwin = { ...report(), target: "darwin-arm64" };
     const linux = report();
-    const windows = report() as { target: string };
-    windows.target = "win32-x64";
+    const windows = { ...report(), target: "win32-x64" };
     expect(verifyBunPlatformMatrix([darwin, linux, windows]).map((entry) => entry.target)).toEqual([
       "darwin-arm64",
       "linux-x64",
@@ -45,35 +52,54 @@ describe("native report verifier", () => {
   });
 
   it("rejects a report missing a registered dependency", () => {
-    const incomplete = report() as { probes: unknown[] };
-    incomplete.probes.pop();
+    const base = report();
+    const incomplete = { ...base, probes: base.probes.slice(0, -1) };
     expect(() => verifyNativeReport(incomplete)).toThrow(/missing probes/u);
   });
 
   it("rejects repeated, unexercised, and wrong-target probes", () => {
-    const repeated = report() as { probes: Array<Record<string, unknown>> };
-    repeated.probes[1] = { ...repeated.probes[0] };
+    const base = report();
+    const first = base.probes[0];
+    if (first === undefined) throw new Error("fixture has no probes");
+    const repeated = { ...base, probes: [first, first, ...base.probes.slice(2)] };
     expect(() => verifyNativeReport(repeated)).toThrow(/repeated probe/u);
 
-    const unexercised = report() as { probes: Array<Record<string, unknown>> };
-    unexercised.probes[0] = { ...unexercised.probes[0], exercised: "" };
+    const unexercisedFirst: NativeProbe =
+      first.detail === undefined
+        ? { id: first.id, status: first.status, exercised: "" }
+        : { id: first.id, status: first.status, exercised: "", detail: first.detail };
+    const unexercised = { ...base, probes: [unexercisedFirst, ...base.probes.slice(1)] };
     expect(() => verifyNativeReport(unexercised)).toThrow(/lacks exercised/u);
     expect(() => verifyNativeReport(report(), "win32-x64")).toThrow(/target must be win32-x64/u);
   });
 
   it("requires source and compiled receipts for both foreign native targets", () => {
-    const receipts = ["darwin-arm64", "win32-x64"].flatMap((target) => [
-      { ...(report() as Record<string, unknown>), target, runtime: "node", compiled: false },
-      { ...(report() as Record<string, unknown>), target, runtime: "bun", compiled: false },
-      { ...(report() as Record<string, unknown>), target, runtime: "bun", compiled: true },
+    const receipts: NativeReport[] = ["darwin-arm64", "win32-x64"].flatMap((target) => [
+      foreignReceipt(target, "node", false),
+      foreignReceipt(target, "bun", false),
+      foreignReceipt(target, "bun", true),
     ]);
     expect(verifyForeignNativeEvidence(receipts).map((entry) => entry.target)).toHaveLength(6);
     expect(() => verifyForeignNativeEvidence(receipts.slice(1))).toThrow(
       "darwin-arm64 requires exactly one node source receipt",
     );
-    const failed = structuredClone(receipts);
-    const first = failed[0] as { probes: Array<Record<string, unknown>> };
-    first.probes[0] = { ...first.probes[0], status: "failed" };
+    const first = receipts[0];
+    if (first === undefined) throw new Error("fixture has no receipts");
+    const firstProbe = first.probes[0];
+    if (firstProbe === undefined) throw new Error("fixture has no probes");
+    const failedProbe: NativeProbe =
+      firstProbe.detail === undefined
+        ? { id: firstProbe.id, status: "failed", exercised: firstProbe.exercised }
+        : {
+            id: firstProbe.id,
+            status: "failed",
+            exercised: firstProbe.exercised,
+            detail: firstProbe.detail,
+          };
+    const failed: NativeReport[] = [
+      { ...first, probes: [failedProbe, ...first.probes.slice(1)] },
+      ...receipts.slice(1),
+    ];
     expect(() => verifyForeignNativeEvidence(failed)).toThrow(/has failed keyring/u);
   });
 });
