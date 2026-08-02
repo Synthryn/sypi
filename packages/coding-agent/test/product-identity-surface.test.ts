@@ -24,6 +24,14 @@ const PROJECT_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const PROSE_ROOTS = ["core", "extensions", "packages", "site", "scripts"] as const;
 const PROSE_SUFFIXES = [".ts", ".tsx", ".js", ".mjs", ".md"] as const;
 const ROOT_TEST_CONFIGS = ["vitest.config.ts", "vitest.natives.config.ts"] as const;
+const CONTAINERIZATION_GUIDE = "packages/coding-agent/docs/containerization.md";
+const CONFIG_GUIDES = [
+	"packages/coding-agent/docs/development.md",
+	"packages/coding-agent/docs/models.md",
+	"packages/coding-agent/docs/packages.md",
+	"packages/coding-agent/docs/rpc.md",
+	"packages/coding-agent/docs/settings.md",
+] as const;
 
 function proseFiles(directory: string): string[] {
 	const files: string[] = [];
@@ -97,6 +105,28 @@ describe("product identity surfaces", () => {
 			const source = readFileSync(join(PROJECT_ROOT, path), "utf8");
 			expect(source, path).toContain("SYPI_OFFLINE");
 			expect(source, path).not.toMatch(/\bPI_OFFLINE\b/u);
+		}
+	});
+
+	test("keeps container example names SyPi-only", () => {
+		const source = readFileSync(join(PROJECT_ROOT, CONTAINERIZATION_GUIDE), "utf8");
+		expect(source).toContain("Dockerfile.sypi");
+		expect(source).toContain("sypi-sandbox");
+		expect(source).toContain("sypi-agent-home");
+		expect(source).not.toMatch(/Dockerfile\.pi|\bpi-(?:sandbox|agent-home)\b/u);
+	});
+
+	test("keeps documentation configuration examples SyPi-only", () => {
+		const sources = CONFIG_GUIDES.map((path) => ({ path, source: readFileSync(join(PROJECT_ROOT, path), "utf8") }));
+		expect(sources[0]?.source).toContain("/path/to/repository/test.sh");
+		expect(sources[1]?.source).toContain("SyPi-controlled thinking values");
+		expect(sources[2]?.source).toContain("#creating-a-sypi-package");
+		expect(sources[3]?.source).toContain("/tmp/sypi-bash-abc123.log");
+		expect(sources[4]?.source).toContain('"sypi-skills"');
+		for (const { path, source } of sources) {
+			expect(source, path).not.toMatch(
+				/\bpi-test\.sh|\bpi-debug\.log|creating-a-pi-package|"pi-skills"|\/tmp\/pi-bash|\bpi-controlled\b/u,
+			);
 		}
 	});
 });
