@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { NATIVE_DEPENDENCIES } from "../core/natives.ts";
-import { verifyBunPlatformMatrix, verifyNativeReport } from "../tooling/natives/verify-report.ts";
+import {
+  verifyBunPlatformMatrix,
+  verifyForeignNativeEvidence,
+  verifyNativeReport,
+} from "../tooling/natives/verify-report.ts";
 
 function report(): unknown {
   return {
@@ -55,5 +59,21 @@ describe("native report verifier", () => {
     unexercised.probes[0] = { ...unexercised.probes[0], exercised: "" };
     expect(() => verifyNativeReport(unexercised)).toThrow(/lacks exercised/u);
     expect(() => verifyNativeReport(report(), "win32-x64")).toThrow(/target must be win32-x64/u);
+  });
+
+  it("requires source and compiled receipts for both foreign native targets", () => {
+    const receipts = ["darwin-arm64", "win32-x64"].flatMap((target) => [
+      { ...(report() as Record<string, unknown>), target, runtime: "node", compiled: false },
+      { ...(report() as Record<string, unknown>), target, runtime: "bun", compiled: false },
+      { ...(report() as Record<string, unknown>), target, runtime: "bun", compiled: true },
+    ]);
+    expect(verifyForeignNativeEvidence(receipts).map((entry) => entry.target)).toHaveLength(6);
+    expect(() => verifyForeignNativeEvidence(receipts.slice(1))).toThrow(
+      "darwin-arm64 requires exactly one node source receipt",
+    );
+    const failed = structuredClone(receipts);
+    const first = failed[0] as { probes: Array<Record<string, unknown>> };
+    first.probes[0] = { ...first.probes[0], status: "failed" };
+    expect(() => verifyForeignNativeEvidence(failed)).toThrow(/has failed keyring/u);
   });
 });

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { NATIVE_DEPENDENCIES, type NativeProbe, type ProbeStatus } from "../../core/natives.ts";
 
-interface NativeReport {
+export interface NativeReport {
   readonly runtime: "bun" | "node";
   readonly runtimeVersion: string;
   readonly compiled: boolean;
@@ -11,6 +11,7 @@ interface NativeReport {
 
 export const BUN_PLATFORM_FAMILIES = ["darwin", "linux", "win32"] as const;
 export type BunPlatformFamily = (typeof BUN_PLATFORM_FAMILIES)[number];
+export const FOREIGN_NATIVE_TARGETS = ["darwin-arm64", "win32-x64"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -77,6 +78,37 @@ export function verifyBunPlatformMatrix(values: readonly unknown[]): NativeRepor
   }
   const missing = BUN_PLATFORM_FAMILIES.filter((family) => !seen.has(family));
   if (missing.length > 0) invalid(`missing bun platform evidence: ${missing.join(", ")}`);
+  return reports;
+}
+
+/**
+ * Verify the complete saved evidence required from each foreign platform host.
+ * Source and compiled receipts remain distinct: neither may stand in for the
+ * other, and a recorded failure is never evidence of a successful native build.
+ */
+export function verifyForeignNativeEvidence(values: readonly unknown[]): NativeReport[] {
+  const reports = values.map((value) => verifyNativeReport(value));
+  for (const target of FOREIGN_NATIVE_TARGETS) {
+    const targetReports = reports.filter((report) => report.target === target);
+    const required = [
+      { runtime: "node", compiled: false },
+      { runtime: "bun", compiled: false },
+      { runtime: "bun", compiled: true },
+    ] as const;
+    for (const receipt of required) {
+      const matches = targetReports.filter(
+        (report) => report.runtime === receipt.runtime && report.compiled === receipt.compiled,
+      );
+      if (matches.length !== 1) {
+        invalid(
+          `${target} requires exactly one ${receipt.runtime} ${receipt.compiled ? "compiled" : "source"} receipt`,
+        );
+      }
+      const failed = matches[0]?.probes.find((probe) => probe.status === "failed");
+      if (failed !== undefined)
+        invalid(`${target} ${receipt.runtime} receipt has failed ${failed.id}`);
+    }
+  }
   return reports;
 }
 
