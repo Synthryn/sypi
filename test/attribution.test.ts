@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { PUBLISHED_PACKAGES } from "../tooling/release/published-packages.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -39,6 +40,19 @@ const INHERITED_NOTICE = [
 
 const INHERITED_PRODUCT_IDENTITY =
   /\bpi\b|\.pi\b|pi\.dev|pi-mono|badlogic|earendil-works|mariozechner/iu;
+
+const INHERITED_PACKAGE_NAMES = new Set([
+  "@synthryn/sypi-agent-core",
+  "@synthryn/sypi-ai",
+  "@synthryn/sypi-coding-agent",
+  "@synthryn/sypi-server",
+  "@synthryn/sypi-storage-sqlite-node",
+  "@synthryn/sypi-tui",
+]);
+
+const inheritedPackagePaths = PUBLISHED_PACKAGES.flatMap((entry) =>
+  INHERITED_PACKAGE_NAMES.has(entry.name) ? [entry.path] : [],
+);
 
 function read(file: string): string {
   return readFileSync(join(ROOT, file), "utf8");
@@ -94,14 +108,6 @@ function packedFiles(packagePath: string, cache: string): readonly string[] {
 
 describe("attribution files", () => {
   const packCache = mkdtempSync(join(tmpdir(), "sypi-attribution-pack-"));
-  const publishedPackages = [
-    "packages/agent",
-    "packages/ai",
-    "packages/coding-agent",
-    "packages/server",
-    "packages/storage/sqlite-node",
-    "packages/tui",
-  ];
 
   afterAll(() => {
     rmSync(packCache, { recursive: true, force: true });
@@ -116,7 +122,7 @@ describe("attribution files", () => {
   });
 
   it("keeps every published package's attribution copies byte-identical", () => {
-    for (const packagePath of publishedPackages) {
+    for (const packagePath of inheritedPackagePaths) {
       // npm's `files` list cannot reach above the package root, so each package
       // carries its own copies; identical bytes keep the notices from drifting.
       expect(read(`${packagePath}/LICENSE`)).toBe(read("LICENSE"));
@@ -134,13 +140,13 @@ describe("attribution files", () => {
 
   it("lists the third-party notice file for publication in every manifest", () => {
     expect(publishedFiles("package.json")).toContain("THIRD-PARTY-NOTICES");
-    for (const packagePath of publishedPackages) {
+    for (const packagePath of inheritedPackagePaths) {
       expect(publishedFiles(`${packagePath}/package.json`)).toContain("THIRD-PARTY-NOTICES");
     }
   });
 
   it("includes both attribution files in every offline tarball preview", () => {
-    for (const packagePath of publishedPackages) {
+    for (const packagePath of inheritedPackagePaths) {
       const files = packedFiles(packagePath, packCache);
       expect(files).toContain("LICENSE");
       expect(files).toContain("THIRD-PARTY-NOTICES");
@@ -148,7 +154,7 @@ describe("attribution files", () => {
   });
 
   it("uses the SyPi identity in published package metadata", () => {
-    for (const packagePath of publishedPackages) {
+    for (const packagePath of inheritedPackagePaths) {
       const manifestPath = `${packagePath}/package.json`;
       expect(author(manifestPath)).toBe("Synthryn");
       expect(repositoryUrl(manifestPath)).toBe("git+https://github.com/jardo5/sypi.git");
