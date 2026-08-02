@@ -27,6 +27,30 @@ export interface StyledSpan {
 	readonly content: readonly StyledText[];
 }
 
+/** Root TUI's pre-absorption span shape, accepted at the package boundary. */
+export interface LegacyStyledSpan {
+	readonly role?: ThemeColor;
+	readonly bg?: ThemeBg;
+	readonly content: readonly LegacyStyledText[];
+}
+
+export type LegacyStyledText = string | LegacyStyledSpan | readonly LegacyStyledText[];
+
+function isLegacyList(value: LegacyStyledText): value is readonly LegacyStyledText[] {
+	return Array.isArray(value);
+}
+
+/** Translate a root span tree without repainting or flattening its nesting. */
+export function adaptLegacyStyledText(text: LegacyStyledText): StyledText {
+	if (typeof text === "string") return text;
+	if (isLegacyList(text)) return text.map(adaptLegacyStyledText);
+	return {
+		...(text.role === undefined ? {} : { foreground: text.role }),
+		...(text.bg === undefined ? {} : { background: text.bg }),
+		content: text.content.map(adaptLegacyStyledText),
+	};
+}
+
 export function span(foreground: ThemeColor, ...content: StyledText[]): StyledSpan {
 	return { foreground, content };
 }

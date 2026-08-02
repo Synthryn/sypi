@@ -14,6 +14,7 @@ import {
 	activityMessage,
 	ActivityService,
 	activitySubject,
+	adaptLegacyStyledText,
 	backgroundSpan,
 	card,
 	centeredOverlayMaxHeight,
@@ -74,6 +75,18 @@ describe("styled text", () => {
 			"[selectedBg]a[/selectedBg][selectedBg]<accent>界</accent>[/selectedBg][selectedBg]b[/selectedBg]",
 		);
 		expect(styledWidth(text)).toBe(4);
+	});
+
+	it("adapts a nested root span tree without changing theme precedence or width", () => {
+		const legacy = {
+			bg: "selectedBg" as const,
+			content: ["a", { role: "accent" as const, content: ["界"] }, "b"],
+		};
+		const adapted = adaptLegacyStyledText(legacy);
+		expect(renderStyledText(adapted, theme)).toBe(
+			"[selectedBg]a[/selectedBg][selectedBg]<accent>界</accent>[/selectedBg][selectedBg]b[/selectedBg]",
+		);
+		expect(styledWidth(adapted)).toBe(4);
 	});
 });
 
