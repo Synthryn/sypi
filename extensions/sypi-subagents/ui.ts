@@ -22,7 +22,13 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { clampLines, type ExtensionContext, type LineBuilder } from "@synthryn/sypi-coding-agent";
+import {
+  clampLines,
+  DEFAULT_PROFILE,
+  resolveActiveProfileName,
+  type ExtensionContext,
+  type LineBuilder,
+} from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
@@ -30,7 +36,6 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { activeProfile, DEFAULT_PROFILE } from "../../core/profile.ts";
 import { pickValue } from "../../core/tui/board.ts";
 import { runForm } from "../../core/tui/form.ts";
 import {
@@ -497,7 +502,7 @@ export function rosterTableText(profile: string): string {
  * model/effort/custom-model edit; all edits persist per profile.
  */
 export async function editRoster(ctx: ExtensionContext): Promise<void> {
-  const profile = activeProfile(ctx.cwd);
+  const profile = resolveActiveProfileName(ctx.cwd);
   const prefs = readPrefs(profile);
   const preset = prefs.presets[prefs.preset];
   if (preset === undefined) return;

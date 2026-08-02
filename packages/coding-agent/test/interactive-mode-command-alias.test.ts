@@ -16,6 +16,7 @@ type CommandContext = {
 	};
 	flushPendingBashComponents: () => void;
 	handleModelCommand: (searchTerm?: string) => Promise<void>;
+	handleUsageCommand: (providerRef: string) => Promise<void>;
 	showSettingsSelector: (settingsDeepLink?: string) => void;
 	shutdown: () => Promise<void>;
 	onInputCallback?: (text: string) => void;
@@ -40,6 +41,7 @@ function createContext(): CommandContext {
 		},
 		flushPendingBashComponents: vi.fn(),
 		handleModelCommand: vi.fn(async () => {}),
+		handleUsageCommand: vi.fn(async () => {}),
 		showSettingsSelector: vi.fn(),
 		shutdown: vi.fn(async () => {}),
 		pendingUserInputs: [],
@@ -67,6 +69,17 @@ describe("InteractiveMode canonical command aliases", () => {
 
 		expect(context.handleModelCommand).toHaveBeenCalledWith("anthropic/sonnet");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("models");
+	});
+
+	it("routes bare and provider usage through the package command handler", async () => {
+		const context = createContext();
+		interactiveModePrototype.setupEditorSubmitHandler.call(context);
+
+		await context.defaultEditor.onSubmit?.("/usage");
+		await context.defaultEditor.onSubmit?.("/usage anthropic");
+
+		expect(context.handleUsageCommand).toHaveBeenCalledWith("");
+		expect(context.handleUsageCommand).toHaveBeenCalledWith("anthropic");
 	});
 
 	it("routes retired customization commands to Settings", async () => {

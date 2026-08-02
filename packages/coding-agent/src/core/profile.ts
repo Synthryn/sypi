@@ -1,9 +1,10 @@
 import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { CONFIG_DIR_NAME } from "../config.ts";
+import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { updateAtomicStateObject } from "./atomic-state.ts";
 
-const DEFAULT_PROFILE = "personal";
+/** The profile selected when state has no valid active-profile entry. */
+export const DEFAULT_PROFILE = "personal";
 const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const PROFILE_PIN_FILE = "profile";
 const PROJECT_PROFILE_FILE = "profile.json";
@@ -198,6 +199,11 @@ export function resolveProfileName(options: EffectiveProfileOptions): string {
 	);
 }
 
+/** Resolve the active profile through the package's state and trust policy. */
+export function resolveActiveProfileName(cwd: string, projectTrusted = false): string {
+	return resolveProfileName({ cwd, agentDir: getAgentDir(), projectTrusted });
+}
+
 /** Subscribe to effective profile changes using the caller's fixed project-trust context. */
 export function onProfileChange(
 	options: EffectiveProfileOptions,
@@ -250,6 +256,11 @@ export function listProfileNames(agentDir: string): string[] {
 	} catch {
 		return [];
 	}
+}
+
+/** List stored profile names without exposing a private state-path implementation. */
+export function listStoredProfileNames(): string[] {
+	return listProfileNames(getAgentDir());
 }
 
 /** Read a profile's stored body for the Settings workspace. */

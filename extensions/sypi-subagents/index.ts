@@ -22,20 +22,18 @@ import {
   createInteractiveToolRegistration,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
+  DEFAULT_PROFILE,
   genericToolCard,
   getSelectListTheme,
+  listStoredProfileNames,
+  resolveActiveProfileName,
   type LineBuilder,
   rule,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { describeCatalogMiss, resolveModel } from "../../core/catalog.ts";
-import {
-  activeProfile,
-  DEFAULT_PROFILE,
-  listProfiles,
-  resolveProfile,
-} from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import {
   type AgentDef,
   type AgentDefDiagnostic,
@@ -278,7 +276,7 @@ function settingsInputFor(
   ctx: ExtensionContext,
   def: AgentDef,
 ): AgentSettingsInput {
-  const tools = allowedToolsFor(def, activeProfile(ctx.cwd));
+  const tools = allowedToolsFor(def, resolveActiveProfileName(ctx.cwd));
   const known = knownToolSet(pi);
   return {
     source: agentSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
@@ -404,7 +402,7 @@ const realWiring: SubagentWiring = {
           report,
           onTail,
           onControl,
-          activeProfile(cwd, projectTrusted),
+          resolveActiveProfileName(cwd, projectTrusted),
           loadAllDefs(cwd, projectTrusted),
           resolveProfile(cwd, projectTrusted),
         );
@@ -519,7 +517,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   const runtime =
     wiring.runtime?.create({ create: genericToolCard, renderers: toolCardRenderers }, { rule }) ??
     createSubagentAdapterRegistration({
-      resolveProfile: (cwd, projectTrusted) => ({ name: activeProfile(cwd, projectTrusted) }),
+      resolveProfile: (cwd, projectTrusted) => ({
+        name: resolveActiveProfileName(cwd, projectTrusted),
+      }),
       resolveRoster: (cwd, projectTrusted) => wiring.loadDefs(cwd, projectTrusted),
       projectPath: projectStateDir,
       board: mountBoard,
@@ -836,7 +836,11 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         );
       }
       const knownTools = knownToolSet(pi);
-      const knownProfiles = new Set<string>([DEFAULT_PROFILE, currentProfile, ...listProfiles()]);
+      const knownProfiles = new Set<string>([
+        DEFAULT_PROFILE,
+        currentProfile,
+        ...listStoredProfileNames(),
+      ]);
       const issues: string[] = [];
       for (const [name, def] of wiring.loadDefs(current.cwd, current.isProjectTrusted())) {
         issues.push(...lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, currentProfile));

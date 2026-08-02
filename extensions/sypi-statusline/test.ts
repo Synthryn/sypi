@@ -1449,37 +1449,10 @@ describe("sypi-statusline extension wiring", () => {
     expect(world.renders()).toBeGreaterThan(before);
   });
 
-  it("registers /usage: bare opens a board, an argument takes the one-line fast path", async () => {
+  it("leaves /usage registration to the package interactive lifecycle", () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
-
-    const usage = world.commands.get("usage");
-    expect(usage).toBeDefined();
-    expect(usage?.description).toContain("/usage");
-
-    await usage?.handler("", world.ctx);
-    expect(world.boards).toHaveLength(1);
-    expect(world.boards[0]?.render(70).join("\n")).toContain("42%");
-
-    await usage?.handler("anthropic", world.ctx);
-    const fast = world.notifications.at(-1);
-    expect(fast?.level).toBe("info");
-    expect(fast?.message).toContain("Claude 5h 42%");
-    expect(world.usageReads).toEqual([{ refresh: true }, { refresh: true }]);
-    // the fast path does not mount a second board
-    expect(world.boards).toHaveLength(1);
-  });
-
-  it("/usage names the providers it knows when handed one it does not", async () => {
-    const world = makeWorld();
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.commands.get("usage")?.handler("nope", world.ctx);
-    const notice = world.notifications.at(-1);
-    expect(notice?.level).toBe("error");
-    expect(notice?.message).toBe(
-      'usage: unknown provider "nope" - try one of anthropic, openai, xai',
-    );
-    expect(world.boards).toHaveLength(0);
+    expect(world.commands.has("usage")).toBe(false);
   });
 
   it("the footer carries package snapshot reading", async () => {

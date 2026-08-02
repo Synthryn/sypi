@@ -8,6 +8,7 @@ import {
 	usageSurfaceFromSnapshot,
 	usageThresholdColor,
 	usageBoardRowBudget,
+	usageProviderSummary,
 	usageWindowLabel,
 } from "../src/core/usage-surface.ts";
 
@@ -55,5 +56,29 @@ describe("usage surface", () => {
 		expect(visibleWidth(clampUsageLines(["five hours"], 5)[0] ?? "")).toBe(5);
 		expect(usageBoardRowBudget(1)).toBe(3);
 		expect(usageBoardRowBudget(undefined)).toBe(12);
+	});
+
+	it("formats one provider without exposing ledger details", () => {
+		const snapshot = {
+			providers: [{
+				id: "anthropic",
+				label: "Anthropic",
+				observedAt: 10,
+				items: [{
+					kind: "window" as const,
+					name: "fiveHour",
+					utilization: 42,
+					peakUtilization: 42,
+					rollovers: 0,
+					stale: false,
+					expired: false,
+				}],
+			}],
+			warnAt: 75,
+			criticalAt: 90,
+			freshnessMs: 600_000,
+		};
+		expect(usageProviderSummary(snapshot, "anthropic")).toBe("Anthropic 5h 42%");
+		expect(usageProviderSummary(snapshot, "unknown")).toBeUndefined();
 	});
 });

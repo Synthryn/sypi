@@ -95,7 +95,8 @@ import type { SourceInfo } from "../../core/source-info.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core/trust-manager.ts";
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
-import { createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
+import { CORE_USAGE_PROVIDER_IDS, createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
+import { usageProviderSummary } from "../../core/usage-surface.ts";
 import {
 	mountFramedOverlay,
 	runBoard,
@@ -2949,6 +2950,12 @@ export class InteractiveMode {
 				this.editor.setText("");
 				return;
 			}
+			if (text === "/usage" || text.startsWith("/usage ")) {
+				const providerRef = text.slice(6).trim();
+				this.editor.setText("");
+				await this.handleUsageCommand(providerRef);
+				return;
+			}
 			if (text === "/presentation") {
 				this.showPresentationProfileSelector();
 				this.editor.setText("");
@@ -4675,6 +4682,29 @@ export class InteractiveMode {
 		void controller.result.catch((error: unknown) => {
 			this.showError(error instanceof Error ? error.message : String(error));
 		});
+	}
+
+	private async handleUsageCommand(providerRef: string): Promise<void> {
+		if (providerRef === "") {
+			this.showSettingsSelector("usage");
+			return;
+		}
+		const providerId = providerRef.toLowerCase();
+		if (!CORE_USAGE_PROVIDER_IDS.includes(providerId as (typeof CORE_USAGE_PROVIDER_IDS)[number])) {
+			this.showWarning(`usage: unknown provider "${providerRef}" - try one of ${CORE_USAGE_PROVIDER_IDS.join(", ")}`);
+			return;
+		}
+		try {
+			const usageReader = createRuntimeUsageSnapshotReader({
+				agentDir: this.runtimeHost.services.agentDir,
+				modelRuntime: this.runtimeHost.services.modelRuntime,
+			});
+			const snapshot = await usageReader({ refresh: true });
+			const summary = usageProviderSummary(snapshot, providerId);
+			this.showExtensionNotify(summary ?? `usage: no usage recorded for "${providerId}"`);
+		} catch (error) {
+			this.showWarning(`usage: could not read the ledger - ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 
 	private showPresentationProfileSelector(): void {

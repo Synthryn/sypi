@@ -46,6 +46,18 @@ export function usageWindowLabel(name: string): string {
 	return name === "fiveHour" ? "5h" : name === "sevenDay" ? "7d" : name;
 }
 
+/** One-line provider reading used by command fast paths and non-interactive hosts. */
+export function usageProviderSummary(snapshot: UsageSnapshot, providerId: string): string | undefined {
+	const provider = snapshot.providers.find((candidate) => candidate.id === providerId);
+	if (provider === undefined) return undefined;
+	const readings = provider.items.map((item) => {
+		if (item.kind === "window") return `${usageWindowLabel(item.name)} ${Math.round(item.utilization)}%`;
+		if (item.remaining !== undefined) return item.limit === undefined ? `${item.name} ${item.remaining} left` : `${item.name} ${item.remaining}/${item.limit} left`;
+		return item.status === undefined ? item.name : `${item.name} ${item.status}`;
+	});
+	return readings.length === 0 ? `${provider.label}: no usage recorded` : `${provider.label} ${readings.join(" · ")}`;
+}
+
 /** Remaining live duration, absent once a reset or back-off has passed. */
 export function remainingUsageMs(until: number | undefined, now: number): number | undefined {
 	if (until === undefined) return undefined;

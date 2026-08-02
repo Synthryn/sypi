@@ -14,6 +14,9 @@ import {
 const FRESHNESS_MS = 600_000;
 const USAGE_PATH = "usage-ledger.json";
 
+/** Provider identities understood by the core subscription usage surface. */
+export const CORE_USAGE_PROVIDER_IDS = ["anthropic", "openai", "xai"] as const;
+
 interface StoredWindow {
 	readonly utilization: number;
 	readonly observedAt: number;

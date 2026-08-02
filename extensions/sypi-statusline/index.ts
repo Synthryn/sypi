@@ -36,7 +36,6 @@ import {
 } from "./statusline-state.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
-import { registerUsageCommand } from "./usage-command.ts";
 
 export * from "./hud-render.ts";
 export * from "./startup-header.ts";
@@ -507,6 +506,4 @@ export default function (pi: ExtensionAPI): void {
     state = next;
     requestRender?.();
   });
-
-  registerUsageCommand(pi, () => settings);
 }
