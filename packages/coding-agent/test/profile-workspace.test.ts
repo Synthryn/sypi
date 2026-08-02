@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
 import { readProfileDocument, readProfileState, writeProfileDocument } from "../src/core/profile.ts";
+import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
 
 let agentDir: string;
 
@@ -114,6 +115,60 @@ describe("ProfileWorkspaceComponent", () => {
 		use?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		await Promise.resolve();
 		expect(onUse).toHaveBeenCalledWith("personal");
+	});
+
+	it("shows and applies bundled launch profiles through Settings by keyboard and pointer", async () => {
+		const projectDir = join(agentDir, "project");
+		mkdirSync(projectDir);
+		bootstrapStartupSettings(projectDir, agentDir);
+		expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
+			"economy.json",
+			"frontier.json",
+			"personal.json",
+			"work.json",
+		]);
+
+		const applied: string[] = [];
+		const onUse = async (): Promise<void> => {
+			applied.push(bootstrapStartupSettings(projectDir, agentDir).profileName);
+		};
+		const keyboard = new ProfileWorkspaceComponent({
+			agentDir,
+			activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
+			onUse,
+			onNotice: () => {},
+			onClose: () => {},
+		});
+		expect(keyboard.render(120).join("\n")).toContain("small or cheap model");
+		keyboard.handleInput("\u001b[A");
+		keyboard.handleInput("\u001b[A");
+		keyboard.handleInput("\r");
+		keyboard.handleInput("\r");
+		await Promise.resolve();
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "economy" });
+		expect(applied).toEqual(["economy"]);
+
+		const pointer = new ProfileWorkspaceComponent({
+			agentDir,
+			activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
+			onUse,
+			onNotice: () => {},
+			onClose: () => {},
+		});
+		const pickerRegions: RenderedRegion[] = [];
+		pointer.render(120, renderContext(pickerRegions));
+		const frontier = pickerRegions.find((region) => region.id === "select-item-1");
+		expect(frontier).toBeDefined();
+		frontier?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+		const editorRegions: RenderedRegion[] = [];
+		pointer.render(120, renderContext(editorRegions));
+		const use = editorRegions.find((region) => region.id === "select-item-0");
+		expect(use).toBeDefined();
+		use?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		await Promise.resolve();
+		expect(readProfileState(agentDir)).toEqual({ activeProfile: "frontier" });
+		expect(applied).toEqual(["economy", "frontier"]);
 	});
 
 	it("edits arbitrary profile settings through the same keyboard and pointer route", () => {

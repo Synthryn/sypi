@@ -400,6 +400,8 @@ export class ProfileWorkspaceComponent implements Component {
 
 function profileDescription(body: Readonly<Record<string, unknown>> | undefined): string {
 	if (body === undefined) return "unreadable";
+	const description = body["description"];
+	if (typeof description === "string" && description !== "") return description;
 	const model = body["model"];
 	return typeof model === "string" && model !== "" ? model : "profile settings";
 }
