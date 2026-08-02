@@ -266,7 +266,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 	private themes: Theme[];
 	private themeDiagnostics: ResourceDiagnostic[];
 	private agentsFiles: Array<{ path: string; content: string }>;
-	private systemPrompt?: string;
+	private systemPrompt: string | undefined;
 	private appendSystemPrompt: string[];
 	private lastSkillPaths: string[];
 	private extensionSkillSourceInfos: Map<string, SourceInfo>;
@@ -307,15 +307,17 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.noPromptTemplates = options.noPromptTemplates ?? false;
 		this.noThemes = options.noThemes ?? false;
 		this.noContextFiles = options.noContextFiles ?? false;
-		this.systemPromptSource = options.systemPrompt;
-		this.appendSystemPromptSource = options.appendSystemPrompt;
-		this.extensionsOverride = options.extensionsOverride;
-		this.skillsOverride = options.skillsOverride;
-		this.promptsOverride = options.promptsOverride;
-		this.themesOverride = options.themesOverride;
-		this.agentsFilesOverride = options.agentsFilesOverride;
-		this.systemPromptOverride = options.systemPromptOverride;
-		this.appendSystemPromptOverride = options.appendSystemPromptOverride;
+		if (options.systemPrompt !== undefined) this.systemPromptSource = options.systemPrompt;
+		if (options.appendSystemPrompt !== undefined) this.appendSystemPromptSource = options.appendSystemPrompt;
+		if (options.extensionsOverride !== undefined) this.extensionsOverride = options.extensionsOverride;
+		if (options.skillsOverride !== undefined) this.skillsOverride = options.skillsOverride;
+		if (options.promptsOverride !== undefined) this.promptsOverride = options.promptsOverride;
+		if (options.themesOverride !== undefined) this.themesOverride = options.themesOverride;
+		if (options.agentsFilesOverride !== undefined) this.agentsFilesOverride = options.agentsFilesOverride;
+		if (options.systemPromptOverride !== undefined) this.systemPromptOverride = options.systemPromptOverride;
+		if (options.appendSystemPromptOverride !== undefined) {
+			this.appendSystemPromptOverride = options.appendSystemPromptOverride;
+		}
 
 		this.extensionsResult = { extensions: [], errors: [], runtime: this.createHostExtensionRuntime() };
 		this.disabledExtensionPaths = [];
@@ -1008,7 +1010,9 @@ export class DefaultResourceLoader implements ResourceLoader {
 			const extensionPath = `<inline:${isNamed ? input.name : index + 1}>`;
 			try {
 				const extension = await loadExtensionFromFactory(factory, this.cwd, this.eventBus, runtime, extensionPath);
-				extension.hidden = isNamed && input.hidden;
+					if (isNamed && input.hidden !== undefined) {
+						extension.hidden = input.hidden;
+					}
 				extensions.push(extension);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "failed to load extension";
@@ -1053,10 +1057,10 @@ export class DefaultResourceLoader implements ResourceLoader {
 			const name = t.name ?? "unnamed";
 			const existing = seen.get(name);
 			if (existing) {
-				diagnostics.push({
-					type: "collision",
-					message: `name "${name}" collision`,
-					path: t.sourcePath,
+					diagnostics.push({
+						type: "collision",
+						message: `name "${name}" collision`,
+						...(t.sourcePath === undefined ? {} : { path: t.sourcePath }),
 					collision: {
 						resourceType: "theme",
 						name,
