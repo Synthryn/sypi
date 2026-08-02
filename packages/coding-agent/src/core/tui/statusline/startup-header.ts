@@ -6,7 +6,7 @@ import {
   VERSION,
   visibleWidth,
   type Theme,
-} from "@synthryn/sypi-coding-agent/extension-api";
+} from "../../../extension-api.ts";
 
 // ── startup header (SyPi wordmark) ───────────────────────────────────────
 

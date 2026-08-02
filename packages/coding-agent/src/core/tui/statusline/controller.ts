@@ -6,8 +6,8 @@ import {
   toolActivity,
   usageSurfaceFromSnapshot,
   type ExtensionContext,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { createTpsTracker } from "@synthryn/sypi-coding-agent/session-usage";
+} from "../../../extension-api.ts";
+import { createTpsTracker } from "../../session-usage.ts";
 import type { StatuslineLiveHooks } from "../../statusline-live-hooks.ts";
 import {
   ICONS,

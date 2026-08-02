@@ -3,7 +3,7 @@ import {
   extensionStateDir,
   readAtomicStateObject,
   updateAtomicStateObject,
-} from "@synthryn/sypi-coding-agent/extension-api";
+} from "../../../extension-api.ts";
 
 function tempoCachePath(): string {
   return join(extensionStateDir("statusline"), "tempo-cache.json");

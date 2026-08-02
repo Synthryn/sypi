@@ -8,8 +8,8 @@ import {
   type ExtensionContext,
   type ThemeColor,
   type UsageSurface,
-} from "@synthryn/sypi-coding-agent/extension-api";
-import { cacheHitPercent, createSessionFold } from "@synthryn/sypi-coding-agent/session-usage";
+} from "../../../extension-api.ts";
+import { cacheHitPercent, createSessionFold } from "../../session-usage.ts";
 import {
   DEFAULT_CONTEXT_THRESHOLDS,
   ICONS,

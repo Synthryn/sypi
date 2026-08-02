@@ -7,7 +7,7 @@ import {
   type ExtensionUIContext,
   type Theme,
   type ThemeColor,
-} from "@synthryn/sypi-coding-agent/extension-api";
+} from "../../../extension-api.ts";
 import { TPS_NONE } from "./tempo.ts";
 import {
   blockedFor,
