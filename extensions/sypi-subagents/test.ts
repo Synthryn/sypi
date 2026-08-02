@@ -2968,6 +2968,7 @@ describe("subagents child invocation", () => {
     writeProfile({ name: "personal" });
     const prompt = buildChildPrompt(def, "personal", undefined, {
       name: "personal",
+      body: {},
       style: { terseOutput: false, minimalSolution: false },
     });
     expect(prompt).not.toContain(TERSE_OUTPUT_RULE);
