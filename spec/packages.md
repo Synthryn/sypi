@@ -48,6 +48,7 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-plan`                | `.`                                                              | -             |
 | `@synthryn/sypi-redact`              | `.`                                                              | -             |
 | `@synthryn/sypi-scratch`             | `.`                                                              | -             |
+| `@synthryn/sypi-scope`               | `.`                                                              | -             |
 | `@synthryn/sypi-slashguard`          | `.`                                                              | -             |
 | `@synthryn/sypi-slop`                | `.`                                                              | -             |
 | `@synthryn/sypi-stdin`               | `.`                                                              | -             |

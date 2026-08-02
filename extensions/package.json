@@ -29,7 +29,6 @@
       "sypi-rtk/index.ts",
       "sypi-sandbox/index.ts",
       "sypi-scheduler/index.ts",
-      "sypi-scope/index.ts",
       "sypi-sessions/index.ts",
       "sypi-statusline/index.ts",
       "sypi-subagents/index.ts",
