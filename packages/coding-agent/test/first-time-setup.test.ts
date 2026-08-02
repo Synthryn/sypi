@@ -443,6 +443,34 @@ describe("first-run startup bootstrap", () => {
 		});
 	});
 
+	it("selects a bundled profile before startup settings resolve", () => {
+		const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "economy" });
+
+		expect(bootstrap.profileName).toBe("economy");
+		expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({
+			activeProfile: "economy",
+		});
+	});
+
+	it("selects a saved profile without replacing its custom settings", () => {
+		const profileDirectory = join(agentDir, "profiles");
+		mkdirSync(profileDirectory, { recursive: true });
+		const path = join(profileDirectory, "focused.json");
+		writeFileSync(path, JSON.stringify({ settings: { theme: "light" } }), "utf8");
+
+		const bootstrap = bootstrapStartupSettings(projectDir, agentDir, { profileName: "focused" });
+
+		expect(bootstrap.profileName).toBe("focused");
+		expect(resolveStartupTheme(bootstrap.settingsManager, "dark")).toBe("light");
+		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ settings: { theme: "light" } });
+	});
+
+	it("rejects a launch profile that does not exist", () => {
+		expect(() => bootstrapStartupSettings(projectDir, agentDir, { profileName: "missing" })).toThrow(
+			/profile "missing" does not exist/u,
+		);
+	});
+
 	it("seeds distinct launch profiles and honors the selected one", () => {
 		bootstrapStartupSettings(projectDir, agentDir);
 		const profileDirectory = join(agentDir, "profiles");

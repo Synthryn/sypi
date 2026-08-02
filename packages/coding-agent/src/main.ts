@@ -748,7 +748,9 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	const { migratedAuthProviders: migratedProviders, deprecationWarnings } = runMigrations(cwd);
 	time("runMigrations");
 
-	const startupBootstrap = bootstrapStartupSettings(cwd, agentDir);
+	const startupBootstrap = bootstrapStartupSettings(cwd, agentDir, {
+		...(parsed.profile === undefined ? {} : { profileName: parsed.profile }),
+	});
 	const startupSettingsManager = startupBootstrap.settingsManager;
 	if (startupBootstrap.profileStateWarning !== undefined) {
 		process.stderr.write(`${startupBootstrap.profileStateWarning.message}\n`);

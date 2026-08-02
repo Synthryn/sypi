@@ -109,6 +109,11 @@ describe("parseArgs", () => {
 			expect(result.model).toBe("gpt-4o");
 		});
 
+		test("parses --profile", () => {
+			const result = parseArgs(["--profile", "economy"]);
+			expect(result.profile).toBe("economy");
+		});
+
 		test("parses --api-key", () => {
 			const result = parseArgs(["--api-key", "sk-test-key"]);
 			expect(result.apiKey).toBe("sk-test-key");
@@ -441,6 +446,7 @@ describe("parseArgs", () => {
 		test.each([
 			"--provider",
 			"--model",
+			"--profile",
 			"--api-key",
 			"--system-prompt",
 			"--append-system-prompt",

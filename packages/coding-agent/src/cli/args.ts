@@ -13,6 +13,7 @@ export type Mode = "text" | "json" | "rpc";
 export interface Args {
 	provider?: string;
 	model?: string;
+	profile?: string;
 	apiKey?: string;
 	systemPrompt?: string;
 	appendSystemPrompt?: string[];
@@ -62,6 +63,7 @@ const VALID_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh
 const REQUIRED_VALUE_OPTIONS = [
 	"--provider",
 	"--model",
+	"--profile",
 	"--api-key",
 	"--system-prompt",
 	"--append-system-prompt",
@@ -197,6 +199,9 @@ function applyRequiredValue(result: Args, option: RequiredValueOption, value: st
 			break;
 		case "--model":
 			result.model = value;
+			break;
+		case "--profile":
+			result.profile = value;
 			break;
 		case "--api-key":
 			result.apiKey = value;
@@ -469,6 +474,7 @@ ${formatRootCommandHelp()}
 ${chalk.bold("Options:")}
   --provider <name>              Provider name (default: google)
   --model <pattern>              Model pattern or ID (supports "provider/id" and optional ":<thinking>")
+  --profile <name>               Select a bundled or saved profile before startup
   --api-key <key>                API key (defaults to env vars)
   --system-prompt <text>         System prompt (default: coding assistant prompt)
   --append-system-prompt <text>  Append text or file contents to the system prompt (can be used multiple times)

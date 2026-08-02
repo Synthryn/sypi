@@ -4,6 +4,7 @@ import { updateAtomicStateObject } from "./atomic-state.ts";
 import {
 	createScopedSettingsReader,
 	readProfileStateWithWarning,
+	setActiveProfile,
 	type ProfileStateWarning,
 } from "./profile.ts";
 import { SettingsManager } from "./settings-manager.ts";
@@ -24,6 +25,10 @@ export interface StartupBootstrap {
 	readonly profileName: string;
 	readonly settingsManager: SettingsManager;
 	readonly profileStateWarning?: ProfileStateWarning;
+}
+
+export interface StartupBootstrapOptions {
+	readonly profileName?: string;
 }
 
 function isAlreadyPresent(error: unknown): boolean {
@@ -71,14 +76,19 @@ function seedBundledProfiles(agentDir: string): void {
  * Establish profile-scoped settings and its selected theme before any startup
  * TUI starts. Existing profile files and selected pointers are never replaced.
  */
-export function bootstrapStartupSettings(cwd: string, agentDir: string): StartupBootstrap {
+export function bootstrapStartupSettings(
+	cwd: string,
+	agentDir: string,
+	options: StartupBootstrapOptions = {},
+): StartupBootstrap {
 	const profileState = readProfileStateWithWarning(agentDir);
-	const profileName = profileState.state.activeProfile ?? DEFAULT_PROFILE;
 	// The catalog is a core startup invariant, not conditional on which saved
 	// profile happened to be selected before a bundled profile was introduced.
 	seedBundledProfiles(agentDir);
+	if (options.profileName !== undefined) setActiveProfile(agentDir, options.profileName);
+	const profileName = options.profileName ?? profileState.state.activeProfile ?? DEFAULT_PROFILE;
 	if (profileName === DEFAULT_PROFILE) {
-		seedDefaultProfile(agentDir, profileState.warning === undefined);
+		seedDefaultProfile(agentDir, options.profileName === undefined && profileState.warning === undefined);
 	}
 	const scopedSettingsReader = createScopedSettingsReader({ cwd, agentDir, projectTrusted: false });
 	return {
