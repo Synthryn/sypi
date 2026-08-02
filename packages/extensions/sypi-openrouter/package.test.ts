@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,7 @@ function catalogOpenRouter(): CatalogEntry {
 
 describe("sypi-openrouter package", () => {
   it("ships only its owned runtime and matches its immutable catalog record", () => {
+    expect(existsSync(join(ROOT, "extensions/sypi-openrouter"))).toBe(false);
     const archive = packed();
     const catalog = catalogOpenRouter();
 
