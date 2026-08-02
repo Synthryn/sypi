@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	createSubagentAdapterBinding,
+	createSubagentAdapterRegistration,
 	createSubagentAdapterHost,
 } from "../src/core/subagent-runtime.ts";
 
@@ -74,5 +75,33 @@ describe("SubagentAdapterHost", () => {
 			toolCard: { create: "card" },
 			render: { rule: "rule" },
 		});
+	});
+
+	it("keeps default registration, cancellation, reload, and its pointer scoped to one host", async () => {
+		const cancelled: string[] = [];
+		const registration = createSubagentAdapterRegistration({
+			resolveProfile: (cwd) => ({ name: cwd }),
+			resolveRoster: () => new Map(),
+			projectPath: (domain, cwd) => `/state/${domain}/${cwd}`,
+			board: { mount: "board" },
+			form: { run: "form" },
+			toolCard: { create: "card" },
+			render: { rule: "rule" },
+		});
+
+		expect(registration.pointer()).toBeUndefined();
+		const first = registration.register();
+		expect(registration.register()).toBe(first);
+		expect(registration.pointer()).toBe(first);
+		const live = await first.start("live");
+		live.track("child", { cancel: () => cancelled.push("child") });
+		const reload = await first.start("reload");
+
+		expect(live.signal.aborted).toBe(true);
+		expect(reload.generation).toBe(2);
+		expect(cancelled).toEqual(["child"]);
+		await registration.unregister();
+		expect(registration.pointer()).toBeUndefined();
+		expect(registration.register()).not.toBe(first);
 	});
 });

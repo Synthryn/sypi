@@ -87,6 +87,23 @@ export interface SubagentAdapterBindingOptions<
   readonly abort?: AbortRootOptions;
 }
 
+/**
+ * A registration is an application-owned pointer to one subagent runtime.
+ * It is deliberately instance scoped: embedding two applications must never
+ * make their children, reloads, or UI capabilities visible to one another.
+ */
+export interface SubagentAdapterRegistrationOptions<
+  TProfile extends SubagentRuntimeProfile,
+  TRoster extends SubagentAdapterRoster,
+  TBoard,
+  TForm,
+  TToolCard,
+  TRender,
+> extends SubagentAdapterBindingOptions<TProfile, TRoster, TBoard, TForm> {
+  readonly toolCard: TToolCard;
+  readonly render: TRender;
+}
+
 /** One named session generation. A generation owns every registered child. */
 export interface SubagentRuntimeSession {
   readonly generation: number;
@@ -204,6 +221,50 @@ export class SubagentAdapterBinding<
   }
 }
 
+/**
+ * Core-owned registration lifecycle for the default subagent runtime. The
+ * extension adapter may call this at registration time, but does not own a
+ * process-global host or a second cancellation coordinator.
+ */
+export class SubagentAdapterRegistration<
+  TProfile extends SubagentRuntimeProfile,
+  TRoster extends SubagentAdapterRoster,
+  TBoard,
+  TForm,
+  TToolCard,
+  TRender,
+> {
+  private readonly binding: SubagentAdapterBinding<TProfile, TRoster, TBoard, TForm>;
+  private readonly toolCard: TToolCard;
+  private readonly render: TRender;
+  private host: SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> | undefined;
+
+  constructor(options: SubagentAdapterRegistrationOptions<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>) {
+    const { toolCard, render, ...binding } = options;
+    this.binding = createSubagentAdapterBinding(binding);
+    this.toolCard = toolCard;
+    this.render = render;
+  }
+
+  /** Register once and return the same runtime pointer on subsequent calls. */
+  register(): SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> {
+    this.host ??= this.binding.create(this.toolCard, this.render);
+    return this.host;
+  }
+
+  /** The current runtime pointer, undefined until this application registers it. */
+  pointer(): SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> | undefined {
+    return this.host;
+  }
+
+  /** Stop this application's runtime; later registration creates a fresh host. */
+  async unregister(): Promise<AbortReceipt | undefined> {
+    const host = this.host;
+    this.host = undefined;
+    return host?.shutdown();
+  }
+}
+
 /** Historical name for hosts that have no roster read seam. */
 export type SubagentRuntime<TProfile extends SubagentRuntimeProfile, TBoard, TForm, TToolCard, TRender> =
   SubagentAdapterHost<TProfile, SubagentAdapterRoster, TBoard, TForm, TToolCard, TRender>;
@@ -232,6 +293,20 @@ export function createSubagentAdapterBinding<
   options: SubagentAdapterBindingOptions<TProfile, TRoster, TBoard, TForm>,
 ): SubagentAdapterBinding<TProfile, TRoster, TBoard, TForm> {
   return new SubagentAdapterBinding(options);
+}
+
+/** Create a scoped default-runtime registration without an extension global. */
+export function createSubagentAdapterRegistration<
+  TProfile extends SubagentRuntimeProfile,
+  TRoster extends SubagentAdapterRoster,
+  TBoard,
+  TForm,
+  TToolCard,
+  TRender,
+>(
+  options: SubagentAdapterRegistrationOptions<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>,
+): SubagentAdapterRegistration<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> {
+  return new SubagentAdapterRegistration(options);
 }
 
 /** Create the public subagent adapter boundary. */

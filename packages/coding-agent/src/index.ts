@@ -177,11 +177,14 @@ export {
 } from "./core/subagent-activity-strip.ts";
 export {
 	createSubagentAdapterBinding,
+	createSubagentAdapterRegistration,
 	createSubagentAdapterHost,
 	SubagentAdapterBinding,
+	SubagentAdapterRegistration,
 	createSubagentRuntime,
 	SubagentAdapterHost,
 	type SubagentAdapterBindingOptions,
+	type SubagentAdapterRegistrationOptions,
 	type SubagentAdapterHostOptions,
 	type SubagentAdapterRoster,
 	type SubagentRuntimeChild,

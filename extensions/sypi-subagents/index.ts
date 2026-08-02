@@ -17,7 +17,7 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import {
   bindTheme,
   clampLines,
-  createSubagentAdapterBinding,
+  createSubagentAdapterRegistration,
   createSubagentActivitySnapshot,
   createSubagentActivityStrip,
   genericToolCard,
@@ -379,13 +379,6 @@ const cooldowns = createCooldownRegistry();
 
 const realWiring: SubagentWiring = {
   loadDefs: loadAllDefs,
-  runtime: createSubagentAdapterBinding({
-    resolveProfile: (cwd, projectTrusted) => ({ name: activeProfile(cwd, projectTrusted) }),
-    resolveRoster: loadAllDefs,
-    projectPath: projectDir,
-    board: mountBoard,
-    form: runForm,
-  }),
   diagnostics: (cwd, projectTrusted) => {
     const projectAgents = projectAgentsDir(cwd, projectTrusted);
     const dirs = projectAgents === undefined ? [rosterDir()] : [rosterDir(), projectAgents];
@@ -522,16 +515,17 @@ function managerKey(ctx: ExtensionContext): string {
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
   const managerStops = new Map<string, () => void>();
-  const runtime = (
-    wiring.runtime ??
-    createSubagentAdapterBinding({
+  const runtime =
+    wiring.runtime?.create({ create: genericToolCard, renderers: toolCardRenderers }, { rule }) ??
+    createSubagentAdapterRegistration({
       resolveProfile: (cwd, projectTrusted) => ({ name: activeProfile(cwd, projectTrusted) }),
       resolveRoster: (cwd, projectTrusted) => wiring.loadDefs(cwd, projectTrusted),
       projectPath: projectDir,
       board: mountBoard,
       form: runForm,
-    })
-  ).create({ create: genericToolCard, renderers: toolCardRenderers }, { rule });
+      toolCard: { create: genericToolCard, renderers: toolCardRenderers },
+      render: { rule },
+    }).register();
   let lifecycle: SubagentRuntimeSession | undefined;
   // the child-side ask channel — injected in tests, else auto-detected
   // from the channel env markers. Present ⇒ this process is a subagent that
