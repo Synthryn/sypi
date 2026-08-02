@@ -3580,9 +3580,10 @@ export class AgentSession {
     });
 	this.sessionManager.appendRetry(message.provider, message.model, this._retryAttempt, "scheduled");
 
-    // Remove error message from agent state (keep in session for history)
-    const messages = this.agent.state.messages;
-    if (messages.length > 0 && messages[messages.length - 1].role === "assistant") {
+	// Remove error message from agent state (keep in session for history)
+	const messages = this.agent.state.messages;
+	const lastMessage = messages[messages.length - 1];
+	if (lastMessage?.role === "assistant") {
       this.agent.state.messages = messages.slice(0, -1);
     }
 
