@@ -6,6 +6,7 @@ import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { ImageContent, Model, Provider, ProviderHeaders } from "@synthryn/sypi-ai";
 import type { KeyId } from "@synthryn/sypi-tui";
 import { getAgentDir } from "../../config.ts";
+import { defaultSafeHttpIO, safeHttpGet } from "../safe-http.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
 import type { ContextRuntimeSnapshot } from "../context-runtime-snapshot.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
@@ -1199,6 +1200,10 @@ export class ExtensionRunner {
 				const projectedRequest = projectCheapQueryRequest(request);
 				if (projectedRequest === undefined) return { status: "unavailable", reason: "failed" };
 				return projectCheapQueryResult(await runner.cheapQueryHost(projectedRequest));
+			},
+			safeHttpGet: async (request) => {
+				runner.assertActive();
+				return await safeHttpGet(request, defaultSafeHttpIO());
 			},
 		};
 	}

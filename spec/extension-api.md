@@ -175,6 +175,17 @@ system prompt, its build options, and the provider-bound messages after extensio
 transforms and tool-pair sanitization. The host clones these values before
 exposure, so an extension cannot mutate the active request or later readers.
 
+`ExtensionContext.safeHttpGet(request)` is the only public network primitive
+for optional packages that need user-directed HTTP. It accepts only a GET URL,
+headers, a non-negative byte cap, and an optional abort signal. The host owns
+the transport and DNS resolver; its policy is tested with injected boundaries.
+The host refuses non-HTTP(S), loopback, private,
+link-local, multicast, malformed, and DNS-resolved non-public targets before
+transport. It rechecks the URL and DNS answers on each of at most five
+redirects, and returns bounded bytes rather than a response stream. A package
+cannot use this capability to bypass the URL, redirect, DNS, or body-size
+policy.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were

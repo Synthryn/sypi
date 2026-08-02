@@ -3,10 +3,11 @@
  * immutable run retains raw provider data beside separated token classes so a
  * reported figure can be recalculated without contacting a provider again.
  */
-import { existsSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
+import type { SessionLedgerEntry } from "@synthryn/sypi-coding-agent";
 import { benchmarkRunsDir } from "./paths.ts";
 
 const RUN_VERSION = 1;
@@ -42,6 +43,23 @@ export interface BenchmarkRunInput {
   readonly raw: unknown;
 }
 
+/** Content-free durable evidence projected from the session ledger. */
+export interface BenchmarkLedgerRaw {
+  readonly source: "session-ledger-v4";
+  readonly entries: readonly SessionLedgerEntry[];
+}
+
+/**
+ * Preserve content-free session records as raw benchmark evidence.
+ * This is an artifact projection, not a second ledger or a writer to sessions.
+ */
+export function benchmarkLedgerRaw(entries: readonly SessionLedgerEntry[]): BenchmarkLedgerRaw {
+  return Object.freeze({
+    source: "session-ledger-v4" as const,
+    entries: Object.freeze(entries.map((entry) => ({ ...entry }))),
+  });
+}
+
 /** Full path for one run, after rejecting names that could escape state. */
 export function benchmarkRunPath(runId: string): string {
   if (!SAFE_RUN_ID.test(runId)) throw new Error(`invalid benchmark run id "${runId}"`);
@@ -67,7 +85,8 @@ export function archiveBenchmarkRun(input: BenchmarkRunInput): string {
   const run = makeRun(input);
   const path = benchmarkRunPath(run.runId);
   if (existsSync(path)) throw new Error(`benchmark run already exists "${run.runId}"`);
-  const temp = `${path}.${process.pid}.tmp`;
+  const tempDir = mkdtempSync(join(benchmarkRunsDir(), ".run-"));
+  const temp = join(tempDir, "evidence.json");
   writeFileSync(temp, `${JSON.stringify(run, null, 2)}\n`, { mode: 0o600 });
   try {
     linkSync(temp, path);
@@ -77,7 +96,7 @@ export function archiveBenchmarkRun(input: BenchmarkRunInput): string {
     }
     throw error;
   } finally {
-    rmSync(temp, { force: true });
+    rmSync(tempDir, { recursive: true, force: true });
   }
   return path;
 }

@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   accountedTokens,
   archiveBenchmarkRun,
+  benchmarkLedgerRaw,
   benchmarkRunPath,
   readBenchmarkRun,
   type BenchmarkRunInput,
 } from "../../../core/benchmark-runs.ts";
+import type { SessionLedgerEntry } from "../src/core/session-manager.ts";
 
 const RUN: BenchmarkRunInput = {
   runId: "mock-001",
@@ -34,6 +36,40 @@ afterEach(() => {
 });
 
 describe("core/benchmark-runs", () => {
+  it("projects only the durable session ledger into raw benchmark evidence", () => {
+    const entries: readonly SessionLedgerEntry[] = [
+      {
+        type: "token_usage",
+        id: "usage-1",
+        parentId: null,
+        timestamp: "2026-08-02T12:00:00.000Z",
+        provider: "mock",
+        modelId: "mock-1",
+        input: 10,
+        output: 2,
+        cacheRead: 4,
+        cacheWrite: 0,
+      },
+      {
+        type: "retry",
+        id: "retry-1",
+        parentId: "usage-1",
+        timestamp: "2026-08-02T12:00:01.000Z",
+        provider: "mock",
+        modelId: "mock-1",
+        attempt: 2,
+        outcome: "succeeded",
+      },
+    ];
+
+    const raw = benchmarkLedgerRaw(entries);
+
+    expect(raw).toEqual({ source: "session-ledger-v4", entries });
+    expect(Object.isFrozen(raw)).toBe(true);
+    expect(Object.isFrozen(raw.entries)).toBe(true);
+    expect(JSON.stringify(raw)).not.toContain("prompt");
+  });
+
   it("archives raw runs under temporary product state with separate token classes", () => {
     const path = archiveBenchmarkRun(RUN);
 

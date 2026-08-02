@@ -609,6 +609,7 @@ describe("ExtensionRunner", () => {
 			writeRunnerProfile(agentDir, { notify: { enabled: true } });
 
 			expect(context.readScopedSettings("notify")).toEqual({ enabled: true });
+			expect(context.safeHttpGet).toBeTypeOf("function");
 		});
 
 		it("exposes the host-resolved active profile name", async () => {

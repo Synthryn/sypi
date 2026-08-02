@@ -15,6 +15,7 @@ import type {
 	ThinkingLevel,
 	ToolExecutionMode,
 } from "@synthryn/sypi-agent-core";
+import type { SafeHttpRequest, SafeHttpResponse } from "../safe-http.ts";
 import type {
 	Api,
 	AssistantMessageEvent,
@@ -423,6 +424,8 @@ export interface ExtensionContext {
 	readonly providerAuth: ProviderAuthHost;
 	/** Run one bounded query through host-selected live model, credential, budget, cancellation, and redaction policy. */
 	readonly cheapQuery: CheapQueryHost;
+	/** Fetch bounded public HTTP through the host's fail-closed URL and DNS policy. */
+	safeHttpGet(request: SafeHttpRequest): Promise<SafeHttpResponse>;
 }
 
 /**

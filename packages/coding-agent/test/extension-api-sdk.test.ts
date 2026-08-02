@@ -39,6 +39,7 @@ import {
 	type ProviderAuthHost,
 	type SypiExtensionManifest,
 	type SessionStyleRules,
+	type SafeHttpRequest,
 	type ThemeColor,
 	type UsageSnapshotReader,
 } from "../src/extension-api.ts";
@@ -166,6 +167,11 @@ const sdkCheapQuery: CheapQueryHost = async (request) => ({
 	receipt: sdkCacheReceipt,
 });
 const sdkThemeColor: ThemeColor = "accent";
+const sdkSafeHttpRequest: SafeHttpRequest = {
+	url: "https://public.example/resource",
+	headers: {},
+	maxBytes: 1024,
+};
 
 describe("extension api sdk", () => {
 	const roots: string[] = [];
@@ -253,6 +259,10 @@ describe("extension api sdk", () => {
 			text: "classify",
 			receipt: sdkCacheReceipt,
 		});
+	});
+
+	it("exports the bounded safe HTTP request contract without a deep import", () => {
+		expect(sdkSafeHttpRequest.maxBytes).toBe(1024);
 	});
 
 	it("exports the complete context-fill contract", () => {
