@@ -28,10 +28,15 @@ import {
 import { gateWarning, registerExt, requirementDisclosure, transpileCacheMb } from "./index.ts";
 
 /** Run `/ext` with a scripted command ctx: `reload` stubbed and counted. */
-async function runExt(h: Harness, args: string, overlay?: string): Promise<{ reloads: number }> {
+async function runExt(
+  h: Harness,
+  args: string,
+  overlay?: string,
+): Promise<{ materializations: RequirementDisclosure[]; reloads: number }> {
   const command = h.commands.get("ext");
   if (command === undefined) throw new Error("ext command not registered");
   let reloads = 0;
+  const materializations: RequirementDisclosure[] = [];
   const base = h.ctx as unknown as Record<string, unknown>;
   const ctx = {
     ...base,
@@ -40,6 +45,7 @@ async function runExt(h: Harness, args: string, overlay?: string): Promise<{ rel
       return Promise.resolve();
     },
     materializeOptionalPackage: async (receipt: RequirementDisclosure): Promise<void> => {
+      materializations.push(receipt);
       editInstallList(receipt.request.source, true);
     },
     ui: {
@@ -48,7 +54,7 @@ async function runExt(h: Harness, args: string, overlay?: string): Promise<{ rel
     },
   } as unknown as ExtensionContext;
   await command.handler(args, ctx);
-  return { reloads };
+  return { materializations, reloads };
 }
 
 function installedSources(): string[] {
@@ -649,8 +655,19 @@ describe("sypi-ext command", () => {
     writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "install extra");
+    const { materializations, reloads } = await runExt(h, "install extra");
     expect(reloads).toBe(1);
+    expect(materializations).toEqual([
+      {
+        request: { source: "npm:sypi-extra@0.2.0", reason: "missing" },
+        requirements: [],
+        acceptance: {
+          type: "accepted",
+          request: { source: "npm:sypi-extra@0.2.0", reason: "missing" },
+          requirements: [],
+        },
+      },
+    ]);
     expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
     const settings = JSON.parse(readFileSync(settingsPath(), "utf8")) as Record<string, unknown>;
     expect(settings["packages"]).toEqual(["npm:sypi-extra@0.2.0"]);
@@ -663,8 +680,9 @@ describe("sypi-ext command", () => {
     writeFileSync(settingsPath(), JSON.stringify({}));
     h.queueConfirm(false);
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "install extra");
+    const { materializations, reloads } = await runExt(h, "install extra");
     expect(reloads).toBe(0);
+    expect(materializations).toEqual([]);
     expect(installedSources()).toEqual([]);
     expect(h.notifications.at(-1)?.message).toBe("ext optional install cancelled");
   });
@@ -807,10 +825,10 @@ describe("sypi-ext command", () => {
 
     expect(h.confirmations).toContainEqual({
       title: "install optional extension",
-      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.2.0"),
+      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.3.0"),
     });
     expect(h.confirmations.at(-1)?.message).toContain("notify-send on Linux");
-    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.2.0"]);
+    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.3.0"]);
 
     await runExt(h, "remove notify");
 
