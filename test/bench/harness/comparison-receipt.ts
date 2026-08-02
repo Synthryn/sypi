@@ -1,6 +1,9 @@
 /** Deterministic, content-free validation for an owner-local product/Pi comparison. */
 import { createHash } from "node:crypto";
-import { accountedTokens, type BenchmarkTokenClasses } from "../../../core/benchmark-runs.ts";
+import {
+  accountedTokens,
+  type BenchmarkTokenClasses,
+} from "../../../tooling/bench/benchmark-runs.ts";
 import { PARITY_REVISION, missingParityTools } from "../parity.ts";
 
 export const COMPARISON_MODEL = "openrouter/deepseek/deepseek-v4-flash";

@@ -23,7 +23,7 @@ import {
   type BenchmarkResult,
   type OwnerRunInputs,
 } from "./isolated.ts";
-import { readBenchmarkRun } from "../../../core/benchmark-runs.ts";
+import { readBenchmarkRun } from "../../../tooling/bench/benchmark-runs.ts";
 
 const roots: string[] = [];
 const ROOT = join(fileURLToPath(new URL("../../..", import.meta.url)));

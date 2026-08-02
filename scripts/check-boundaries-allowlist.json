@@ -3,7 +3,6 @@
   "_extensionCoreImportsDoc": "Frozen direct extension-to-core import debt. Keys are <repo-relative extension path>::<core specifier>; values are live import counts. Remove or lower entries only after replacing them with @synthryn/sypi-coding-agent/extension-api public SDK. Ceiling must equal total so each shrink is explicit.",
   "_rootRuntimeFilesDoc": "Frozen root runtime ownership. Every non-test TypeScript module under core/ and extensions/ is named here. Move behavior into an owning package, then remove its old entry; new root modules fail.",
   "rootRuntimeFiles": [
-    "core/benchmark-runs.ts",
     "core/card.ts",
     "core/catalog.ts",
     "core/credentials.ts",

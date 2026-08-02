@@ -9,7 +9,7 @@ import {
   archiveBenchmarkRun,
   type BenchmarkRunInput,
   type BenchmarkTokenClasses,
-} from "../../../core/benchmark-runs.ts";
+} from "../../../tooling/bench/benchmark-runs.ts";
 
 const USAGE_SCHEMA = Type.Object({
   inputTokens: Type.Integer({ minimum: 0 }),

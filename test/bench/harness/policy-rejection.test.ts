@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountedTokens, readBenchmarkRun } from "../../../core/benchmark-runs.ts";
+import { accountedTokens, readBenchmarkRun } from "../../../tooling/bench/benchmark-runs.ts";
 import {
   archivePolicyRejectionBenchmark,
   classifyPolicyRejectionTokens,
@@ -48,7 +48,7 @@ describe("policy rejection benchmark runner", () => {
     expect(accountedTokens(tokens)).toBe(355);
   });
 
-  it("archives raw trace through core benchmark-runs without executing a provider", () => {
+  it("archives raw trace through benchmark tooling without executing a provider", () => {
     const path = archivePolicyRejectionBenchmark(INPUT);
 
     expect(path).toBe(join(state, "benchmarks", "run-policy-rejection-001.json"));

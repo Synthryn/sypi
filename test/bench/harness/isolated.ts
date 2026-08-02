@@ -16,7 +16,10 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
-import { archiveBenchmarkRun, type BenchmarkTokenClasses } from "../../../core/benchmark-runs.ts";
+import {
+  archiveBenchmarkRun,
+  type BenchmarkTokenClasses,
+} from "../../../tooling/bench/benchmark-runs.ts";
 
 export const BENCHMARK_TARGETS = ["jardopi", "pi", "sypi"] as const;
 export const REQUIRED_CHEAP_MODEL = "openrouter/deepseek/deepseek-v4-flash";

@@ -1,5 +1,5 @@
 /**
- * sypi-core/benchmark-runs — durable owner-local benchmark evidence. Each
+ * SyPi benchmark tooling's durable owner-local evidence. Each
  * immutable run retains raw provider data beside separated token classes so a
  * reported figure can be recalculated without contacting a provider again.
  */
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import type { SessionLedgerEntry } from "@synthryn/sypi-coding-agent";
-import { benchmarkRunsDir } from "./paths.ts";
+import { benchmarkRunsDir } from "../../core/paths.ts";
 
 const RUN_VERSION = 1;
 const SAFE_RUN_ID = /^[a-z0-9][a-z0-9._-]*$/u;

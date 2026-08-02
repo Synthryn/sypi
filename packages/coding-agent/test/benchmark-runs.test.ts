@@ -11,7 +11,7 @@ import {
   editCallFailureReceipt,
   readBenchmarkRun,
   type BenchmarkRunInput,
-} from "../../../core/benchmark-runs.ts";
+} from "../../../tooling/bench/benchmark-runs.ts";
 import type { SessionLedgerEntry } from "../src/core/session-manager.ts";
 
 const RUN: BenchmarkRunInput = {
@@ -37,7 +37,7 @@ afterEach(() => {
   else process.env["SYPI_CODING_AGENT_DIR"] = previousHome;
 });
 
-describe("core/benchmark-runs", () => {
+describe("benchmark run tooling", () => {
 	it("records bounded, classified evidence for a rejected edit call", () => {
 		const receipt = editCallFailureReceipt({
 			tool: "edit",
