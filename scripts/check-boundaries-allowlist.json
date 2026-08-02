@@ -39,7 +39,6 @@
     "core/subagents/channel.ts",
     "core/subagents/child.ts",
     "core/subagents/index.ts",
-    "core/subagents/manager.ts",
     "core/subagents/question.ts",
     "core/subagents/report.ts",
     "core/subagents/roster.ts",

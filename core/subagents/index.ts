@@ -9,7 +9,17 @@ export * from "./agentdefs.ts";
 export * from "./auth.ts";
 export * from "./channel.ts";
 export * from "./child.ts";
-export * from "./manager.ts";
+export {
+  AgentManager,
+  isActiveAgent,
+  renderPill,
+  type AgentActivitySnapshot,
+  type AgentHandle,
+  type AgentRecord,
+  type AgentStatus,
+  type ManagerDeps,
+  type MergeResult,
+} from "@synthryn/sypi-coding-agent";
 export * from "./question.ts";
 export * from "./report.ts";
 export * from "./roster.ts";

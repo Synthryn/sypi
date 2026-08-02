@@ -15,6 +15,8 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import {
+  type AgentHandle,
+  type AgentRecord,
   AUTHORITY_CEILING_ENV,
   childCeiling,
   HANDOFF_INSTRUCTION,
@@ -30,7 +32,6 @@ import {
 } from "../profile.ts";
 import { type AgentDef, resolveTools } from "./agentdefs.ts";
 import { type ChildControl, parseChildControl } from "./channel.ts";
-import type { AgentHandle, AgentRecord } from "./manager.ts";
 import { extractAssistantText, extractTailLines } from "./stream.ts";
 import { type ChildAccount, parseUsageLine, type UsageReporter } from "./usage.ts";
 

@@ -13,8 +13,7 @@ import { projectAgentsDir } from "./agentdefs.ts";
 import type { CooldownRegistry } from "./auth.ts";
 import { isExhaustionSignal } from "./auth.ts";
 import type { ChildOutcome } from "./child.ts";
-import { renderHandoff } from "@synthryn/sypi-coding-agent";
-import type { AgentRecord } from "./manager.ts";
+import { type AgentRecord, renderHandoff } from "@synthryn/sypi-coding-agent";
 import { isRoleId } from "./roster.ts";
 
 /** Where a roster agent's def was loaded from — the "prompt source". */

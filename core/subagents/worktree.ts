@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "../paths.ts";
-import type { AgentRecord, MergeResult } from "./manager.ts";
+import type { AgentRecord, MergeResult } from "@synthryn/sypi-coding-agent";
 
 /** Run git in `cwd`, rejecting on a non-zero exit. */
 export function gitRunner(args: readonly string[], cwd: string): Promise<void> {
