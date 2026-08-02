@@ -24,7 +24,6 @@
       "sypi-permissions/index.ts",
       "sypi-playbook/index.ts",
       "sypi-plumber/index.ts",
-      "sypi-profile/index.ts",
       "sypi-report/index.ts",
       "sypi-rtk/index.ts",
       "sypi-sandbox/index.ts",

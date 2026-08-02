@@ -428,7 +428,6 @@ export interface ExtensionGate {
 }
 
 const OPEN_GATE: ExtensionGate = { allows: () => true };
-const UNGATEABLE = "sypi-profile";
 
 function stringArray(value: unknown): readonly string[] | undefined {
 	return Array.isArray(value) && value.every((entry) => typeof entry === "string") ? value : undefined;
@@ -520,7 +519,6 @@ export function readExtensionGate(options: EffectiveProfileOptions): ExtensionGa
 	return {
 		allows(path: string): boolean {
 			const name = extensionGateName(path);
-			if (name === UNGATEABLE) return true;
 			if (enabled !== undefined) return enabled.has(name);
 			if (disabled !== undefined) return !disabled.has(name);
 			return true;

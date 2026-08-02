@@ -403,10 +403,9 @@ describe("readExtensionGate", () => {
 		expect(readExtensionGate(options()).allows(extPath("sypi-web"))).toBe(true);
 	});
 
-	it("never gates the profile editor itself", () => {
+	it("applies an explicit allowlist to every extension", () => {
 		writeProfile("personal", { extensions: { enabled: [] } });
 		const gate = readExtensionGate(options());
-		expect(gate.allows(extPath("sypi-profile"))).toBe(true);
 		expect(gate.allows(extPath("sypi-web"))).toBe(false);
 	});
 

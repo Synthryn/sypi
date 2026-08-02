@@ -408,7 +408,7 @@ describe("core/profile silent-reset resilience", () => {
     writeProfile({ name: "work" });
     setActiveProfile("work");
 
-    // Reproduce the sypi-profile seed guard against a corrupt state.json:
+    // Reproduce the retired profile seed guard against a corrupt state.json:
     // `if (readState().activeProfile === undefined) writeState({ activeProfile })`.
     writeFileSync(statePath(), "not json");
     if (readState().activeProfile === undefined) {

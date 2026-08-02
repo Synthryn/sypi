@@ -897,9 +897,9 @@ describe("sypi-ext gate bookkeeping", () => {
 
   it("adds an installed extension to a whitelist that predates it", () => {
     const h = createHarness();
-    withGate({ enabled: ["sypi-profile"] });
+    withGate({ enabled: ["sypi-authnote"] });
     expect(recordChoice("sypi-swagger", true, h.cwd)).toBe("enabled");
-    expect(gateNow()?.enabled).toEqual(["sypi-profile", "sypi-swagger"]);
+    expect(gateNow()?.enabled).toEqual(["sypi-authnote", "sypi-swagger"]);
   });
 
   it("clears a stale blacklist entry on install", () => {
@@ -925,9 +925,9 @@ describe("sypi-ext gate bookkeeping", () => {
 
   it("forgets the name on removal rather than disabling it", () => {
     const h = createHarness();
-    withGate({ enabled: ["sypi-profile", "sypi-swagger"] });
+    withGate({ enabled: ["sypi-authnote", "sypi-swagger"] });
     expect(recordChoice("sypi-swagger", false, h.cwd)).toBe("forgotten");
-    expect(gateNow()?.enabled).toEqual(["sypi-profile"]);
+    expect(gateNow()?.enabled).toEqual(["sypi-authnote"]);
   });
 
   it("leaves no blacklist residue that would bite on reinstall", () => {
@@ -942,7 +942,7 @@ describe("sypi-ext gate bookkeeping", () => {
     const h = createHarness();
     writeRemoteIndex();
     writeFileSync(settingsPath(), JSON.stringify({}));
-    withGate({ enabled: ["sypi-profile"] });
+    withGate({ enabled: ["sypi-authnote"] });
     await h.load(registerExt);
     await runExt(h, "install extra");
     expect(h.notifications.at(-1)?.message).toContain("enabled sypi-extra in this profile");
@@ -968,7 +968,7 @@ describe("sypi-ext startup warning", () => {
     const h = createHarness();
     const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
     writeFileSync(settingsPath(), JSON.stringify({ packages: [localSwagger] }));
-    withGate({ enabled: ["sypi-profile"] });
+    withGate({ enabled: ["sypi-authnote"] });
     expect(gatedOffInstalls(h.cwd).names).toEqual(["sypi-swagger"]);
     const warning = gateWarning(h.cwd);
     expect(warning).toContain("sypi-swagger");
@@ -995,7 +995,7 @@ describe("sypi-ext startup warning", () => {
     const h = createHarness();
     const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
     writeFileSync(settingsPath(), JSON.stringify({ packages: [localSwagger] }));
-    withGate({ enabled: ["sypi-profile"] });
+    withGate({ enabled: ["sypi-authnote"] });
     await h.load(registerExt);
     await h.emit("session_start", {});
     expect(h.notifications.at(-1)?.level).toBe("warning");

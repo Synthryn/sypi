@@ -428,14 +428,14 @@
     {
       "name": "profile",
       "kind": "command",
-      "surface": "extensions/sypi-profile",
+      "surface": "packages/coding-agent",
       "bar": {
         "b1": true,
         "b2": true,
         "b3": true,
         "b4": true
       },
-      "why": "Profiles are the centerpiece: the one surface that decides everything else about the harness."
+      "why": "Profiles are managed in Settings; this direct route remains a compatibility shortcut for switching the active profile."
     },
     {
       "name": "provider",

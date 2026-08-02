@@ -60,7 +60,6 @@ the extension is dependency-free.
 | sypi-plan            | board, plan, toolcard, tui/form                        | -                                   | Editable plan preview that becomes the task list.                                                            |
 | sypi-playbook        | paths, profile                                         | -                                   | Playbook injection: small static task-specific snippets injected only on a deterministic trigger.            |
 | sypi-plumber         | paths, state                                           | -                                   | Query a large JSON/CSV blob or a captured tool response as SQL, returning only the rows you need.            |
-| sypi-profile         | board, paths, profile                                  | -                                   | Active-context switcher: which profile is active and what it turns on (extensions, skills, MCP).             |
 | sypi-report          | board, paths, width                                    | -                                   | On-the-fly bug reports: `/report <text>` files a report; board with copy-all and archive.                    |
 | sypi-rtk             | profile, rtk                                           | -                                   | Forces every bash command through the `rtk` token-killer proxy.                                              |
 | sypi-sandbox         | sandbox                                                | -                                   | Opt-in macOS filesystem sandbox (seatbelt) for the agent's bash tool.                                        |
@@ -188,6 +187,6 @@ installer step. Every seeded resource is a plain, **user-editable** file loaded 
 the extension's global directory under `~/.sypi/` at runtime, not a
 bundled constant, so adding, editing, or removing one needs no code change. Seeding is
 idempotent and **write-if-absent**, and a retired default is **migrated, never
-overwritten**. Extensions that seed this way include sypi-profile (profiles),
-sypi-permissions (rulesets), sypi-subagents (definitions), sypi-skills
+overwritten**. Extensions that seed this way include sypi-permissions (rulesets),
+sypi-subagents (definitions), sypi-skills
 (skills), sypi-theme (the theme library), and sypi-slop (slop rules).
