@@ -3,8 +3,8 @@ import type { UiArtifactFixture, UiViewport } from "../ui-harness.ts";
 
 export const UI_VIEWPORTS: readonly UiViewport[] = [
   { columns: 20, rows: 8 },
-  { columns: 40, rows: 12 },
   { columns: 80, rows: 24 },
+  { columns: 160, rows: 48 },
 ];
 
 export const UI_MOTION_LEVELS: readonly MotionLevel[] = ["full", "reduced", "none"];
