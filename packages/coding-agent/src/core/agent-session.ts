@@ -2051,12 +2051,12 @@ export class AgentSession {
   ): Promise<void> {
     const appMessage = {
       role: "custom" as const,
-      customType: message.customType,
-      // Untyped extensions can pass null/missing content; normalize at ingestion.
-      content: message.content ?? [],
-      display: message.display,
-      details: message.details,
-      timestamp: Date.now(),
+		customType: message.customType,
+		// Untyped extensions can pass null/missing content; normalize at ingestion.
+		content: message.content ?? [],
+		display: message.display,
+		...(message.details === undefined ? {} : { details: message.details }),
+		timestamp: Date.now(),
     } satisfies CustomMessage<T>;
     if (options?.deliverAs === "nextTurn") {
       this._pendingNextTurnMessages.push(appMessage);
