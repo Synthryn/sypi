@@ -319,8 +319,8 @@
     },
     {
       "formerRoot": "sypi-stdin",
-      "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/modes/interactive/interactive-mode.ts"]
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-stdin"]
     },
     {
       "formerRoot": "sypi-subagents",

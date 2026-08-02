@@ -91,8 +91,8 @@ describe("root runtime absorption ledger", () => {
     };
     for (const entry of entries) counts[entry.outcome] += 1;
     expect(counts).toEqual({
-      "target-core-seam": 27,
-      "optional-package": 34,
+      "target-core-seam": 26,
+      "optional-package": 35,
       "merge-survivor": 11,
       deletion: 1,
     });
