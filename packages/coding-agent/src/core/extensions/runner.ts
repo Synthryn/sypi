@@ -660,7 +660,7 @@ export class ExtensionRunner {
 		this.getSignalFn = contextActions.getSignal;
 		this.abortFn = contextActions.abort;
 		this.hasPendingMessagesFn = contextActions.hasPendingMessages;
-		this.rewindConversationHandler = contextActions.rewindConversation;
+		this.rewindConversationHandler = contextActions.rewindConversation ?? (async () => ({ cancelled: true }));
 		this.shutdownHandler = contextActions.shutdown;
 		this.getContextUsageFn = contextActions.getContextUsage;
 		this.compactFn = contextActions.compact;

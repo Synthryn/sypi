@@ -198,6 +198,9 @@ async function restoreConversation(ctx: ExtensionContext, commit: string): Promi
   if (mapped.entryId === undefined) {
     return `conversation: not rewound — checkpoint ${commit.slice(0, 7)} has no entry id`;
   }
+  if (ctx.rewindConversation === undefined) {
+    return `conversation: not rewound — conversation restore is unavailable in this runtime`;
+  }
   const result = await ctx.rewindConversation(mapped.entryId);
   return result.cancelled
     ? `conversation: not rewound — restore of ${commit.slice(0, 7)} was cancelled`

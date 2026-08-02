@@ -408,7 +408,7 @@ export interface ExtensionContext {
 	/** Whether there are queued messages waiting */
 	hasPendingMessages(): boolean;
 	/** Rewind the active conversation after the current tool turn has settled. */
-	rewindConversation(targetId: string): Promise<{ cancelled: boolean }>;
+	rewindConversation?(targetId: string): Promise<{ cancelled: boolean }>;
 	/** Gracefully shutdown pi and exit. Available in all contexts. */
 	shutdown(): void;
 	/** Get current context usage for the active model. */
@@ -1741,7 +1741,7 @@ export interface ExtensionContextActions {
 	getSignal: () => AbortSignal | undefined;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
-	rewindConversation: (targetId: string) => Promise<{ cancelled: boolean }>;
+	rewindConversation?: (targetId: string) => Promise<{ cancelled: boolean }>;
 	shutdown: () => void;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (options?: CompactOptions) => void;

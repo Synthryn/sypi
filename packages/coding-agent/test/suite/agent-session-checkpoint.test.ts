@@ -7,7 +7,7 @@ import type {
 	CheckpointSnapshotFailureDiagnostic,
 	CheckpointStorePort,
 } from "../../src/core/checkpoint-lifecycle.ts";
-import { CHECKPOINT_SESSION_ENTRY_TYPE } from "../../src/core/checkpoint-session.ts";
+import { CHECKPOINT_SESSION_ENTRY_TYPE, isCheckpointSessionEntry } from "../../src/core/checkpoint-session.ts";
 import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
 function checkpointStore(triggers: string[]): CheckpointStorePort {
@@ -94,9 +94,7 @@ describe("AgentSession checkpoint lifecycle", () => {
 			(context) => {
 				const texts = context.messages
 					.filter((message) => message.role === "user")
-					.flatMap((message) => message.content)
-					.filter((part) => part.type === "text")
-					.map((part) => part.text);
+					.map((message) => getMessageText(message));
 				expect(texts).not.toContain("discard this turn");
 				return fauxAssistantMessage("restored continuation");
 			},
@@ -143,7 +141,7 @@ describe("AgentSession checkpoint lifecycle", () => {
 		expect(
 			harness.sessionManager
 				.getEntries()
-				.filter((entry) => entry.type === "custom" && entry.customType === CHECKPOINT_SESSION_ENTRY_TYPE)
+				.filter(isCheckpointSessionEntry)
 				.map((entry) => entry.data),
 		).toEqual([
 			{ commit: "commit-1", trigger: "turn start" },
