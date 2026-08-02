@@ -25,6 +25,15 @@ function createContext(
 		getSystemPrompt: () => "",
 		getContextRuntimeSnapshot: () => undefined,
 		providerAuth: async () => ({ op: "catalog", providers: [] }),
+		oauth: {
+			credentials: {
+				get: async () => undefined,
+				set: async () => {},
+				delete: async () => false,
+			},
+			authorizeCode: async () => ({ access: "test" }),
+			refreshCode: async () => ({ access: "test" }),
+		},
 		readScopedSettings: () => undefined,
 		updateScopedSettings: (_name, update) => update(undefined),
 		safeHttpGet: async () => {

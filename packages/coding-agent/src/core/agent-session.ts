@@ -142,6 +142,7 @@ import {
 } from "./extensions/index.ts";
 import { emitSessionShutdownEvent } from "./extensions/runner.ts";
 import type { CheapQueryHost, ProviderAuthHost } from "./extensions/types.ts";
+import { createExtensionOAuthHost } from "./extension-oauth-host.ts";
 import type { ContextAppendAdmission } from "./context-append.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import { ToolResultRedactor } from "./tool-result-redaction.ts";
@@ -3254,6 +3255,7 @@ export class AgentSession {
 		getContextRuntimeSnapshot: () => this.getContextRuntimeSnapshot(),
         getSystemPromptOptions: () => this._baseSystemPromptOptions,
         providerAuth,
+		oauth: createExtensionOAuthHost(),
         cheapQuery: this._cheapQueryHost,
       },
       {

@@ -357,14 +357,21 @@ export interface ExtensionOAuthHost {
 		readonly authUrl: string;
 		readonly tokenUrl: string;
 		readonly clientId: string;
+		readonly clientSecret?: string;
 		readonly redirectUri: string;
 		readonly scopes?: readonly string[];
+		readonly authParams?: Readonly<Record<string, string>>;
+		readonly tokenParams?: Readonly<Record<string, string>>;
+		readonly tokenHeaders?: Readonly<Record<string, string>>;
 		onAuthUrl(url: string): void;
 	}): Promise<ExtensionOAuthTokens>;
 	refreshCode(request: {
 		readonly tokenUrl: string;
 		readonly clientId: string;
+		readonly clientSecret?: string;
 		readonly refreshToken: string;
+		readonly tokenParams?: Readonly<Record<string, string>>;
+		readonly tokenHeaders?: Readonly<Record<string, string>>;
 	}): Promise<ExtensionOAuthTokens>;
 }
 
@@ -461,6 +468,8 @@ export interface ExtensionContext {
 	getContextRuntimeSnapshot(): ContextRuntimeSnapshot | undefined;
 	/** Host-executed provider authentication; credentials never cross this boundary. */
 	readonly providerAuth: ProviderAuthHost;
+	/** Host-executed authorization-code flow and scoped credential operations. */
+	readonly oauth: ExtensionOAuthHost;
 	/** Run one bounded query through host-selected live model, credential, budget, cancellation, and redaction policy. */
 	readonly cheapQuery: CheapQueryHost;
 	/** Fetch bounded public HTTP through the host's fail-closed URL and DNS policy. */
@@ -1795,6 +1804,8 @@ export interface ExtensionContextActions {
 	getSystemPromptOptions?: () => BuildSystemPromptOptions;
 	/** Host-owned injection seam for provider authentication. */
 	providerAuth?: ProviderAuthHost;
+	/** Host-owned injection seam for extension authorization-code operations. */
+	oauth?: ExtensionOAuthHost;
 	/** Host-owned injection seam for bounded background queries. */
 	cheapQuery?: CheapQueryHost;
 }

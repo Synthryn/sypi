@@ -58,6 +58,8 @@ import type {
 	ExtensionEvent,
 	ExtensionFlag,
 	ExtensionMode,
+	ExtensionOAuthHost,
+	ExtensionOAuthTokens,
 	ExtensionRuntime,
 	SettingsRouteRegistration,
 	ExtensionShortcut,
@@ -315,6 +317,16 @@ const noOpUIContext: ExtensionUIContext = {
 const unavailableProviderAuthHost: ProviderAuthHost = () =>
 	Promise.reject(new Error("provider-auth: unavailable in this runtime"));
 
+const unavailableOAuthHost: ExtensionOAuthHost = {
+	credentials: {
+		get: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
+		set: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
+		delete: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
+	},
+	authorizeCode: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
+	refreshCode: () => Promise.reject(new Error("extension-oauth: unavailable in this runtime")),
+};
+
 const unavailableCheapQueryHost: CheapQueryHost = async () => ({
 	status: "unavailable",
 	reason: "disabled",
@@ -374,6 +386,106 @@ const requireProviderAuthString = (value: unknown, field: string): string => {
 	if (typeof value !== "string") throw new Error(`provider-auth: invalid ${field}`);
 	return value;
 };
+
+const requireOAuthString = (value: unknown, field: string): string => {
+	if (typeof value !== "string" || value === "") throw new Error(`extension-oauth: invalid ${field}`);
+	return value;
+};
+
+function projectOAuthRecord(value: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
+	if (value === undefined) return undefined;
+	const projected: Record<string, string> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		projected[requireOAuthString(key, "parameter name")] = requireOAuthString(entry, "parameter value");
+	}
+	return Object.freeze(projected);
+}
+
+function projectOAuthTokens(tokens: ExtensionOAuthTokens): ExtensionOAuthTokens {
+	const access = requireOAuthString(tokens.access, "access token");
+	const refresh = tokens.refresh;
+	const expires = tokens.expires;
+	if (refresh !== undefined && typeof refresh !== "string") {
+		throw new Error("extension-oauth: invalid refresh token");
+	}
+	if (expires !== undefined && !Number.isFinite(expires)) {
+		throw new Error("extension-oauth: invalid expiry");
+	}
+	return Object.freeze({
+		access,
+		...(refresh === undefined ? {} : { refresh }),
+		...(expires === undefined ? {} : { expires }),
+	});
+}
+
+function projectOAuthHost(host: ExtensionOAuthHost): ExtensionOAuthHost {
+	return Object.freeze({
+		credentials: Object.freeze({
+			get: async (service: string, account: string) =>
+				await host.credentials.get(
+					requireOAuthString(service, "credential service"),
+					requireOAuthString(account, "credential account"),
+				),
+			set: async (service: string, account: string, secret: string) => {
+				await host.credentials.set(
+					requireOAuthString(service, "credential service"),
+					requireOAuthString(account, "credential account"),
+					requireOAuthString(secret, "credential secret"),
+				);
+			},
+			delete: async (service: string, account: string) =>
+				await host.credentials.delete(
+					requireOAuthString(service, "credential service"),
+					requireOAuthString(account, "credential account"),
+				),
+		}),
+		authorizeCode: async (request: Parameters<ExtensionOAuthHost["authorizeCode"]>[0]) => {
+			if (typeof request.onAuthUrl !== "function") {
+				throw new Error("extension-oauth: invalid authorization callback");
+			}
+			const tokens = await host.authorizeCode(
+				Object.freeze({
+					authUrl: requireOAuthString(request.authUrl, "authorization endpoint"),
+					tokenUrl: requireOAuthString(request.tokenUrl, "token endpoint"),
+					clientId: requireOAuthString(request.clientId, "client id"),
+					...(request.clientSecret === undefined
+						? {}
+						: { clientSecret: requireOAuthString(request.clientSecret, "client secret") }),
+					redirectUri: requireOAuthString(request.redirectUri, "redirect uri"),
+					...(request.scopes === undefined
+						? {}
+						: { scopes: Object.freeze(request.scopes.map((scope: string) => requireOAuthString(scope, "scope"))) }),
+					...(request.authParams === undefined ? {} : { authParams: projectOAuthRecord(request.authParams) }),
+					...(request.tokenParams === undefined ? {} : { tokenParams: projectOAuthRecord(request.tokenParams) }),
+					...(request.tokenHeaders === undefined
+						? {}
+						: { tokenHeaders: projectOAuthRecord(request.tokenHeaders) }),
+					onAuthUrl: request.onAuthUrl,
+				}),
+			);
+			return projectOAuthTokens(tokens);
+		},
+		refreshCode: async (request: Parameters<ExtensionOAuthHost["refreshCode"]>[0]) =>
+			projectOAuthTokens(
+				await host.refreshCode(
+					Object.freeze({
+						tokenUrl: requireOAuthString(request.tokenUrl, "token endpoint"),
+						clientId: requireOAuthString(request.clientId, "client id"),
+						...(request.clientSecret === undefined
+							? {}
+							: { clientSecret: requireOAuthString(request.clientSecret, "client secret") }),
+						refreshToken: requireOAuthString(request.refreshToken, "refresh token"),
+						...(request.tokenParams === undefined
+							? {}
+							: { tokenParams: projectOAuthRecord(request.tokenParams) }),
+						...(request.tokenHeaders === undefined
+							? {}
+							: { tokenHeaders: projectOAuthRecord(request.tokenHeaders) }),
+					}),
+				),
+			),
+	});
+}
 
 /** Project a request to only declared fields so nothing extra reaches the host. */
 const projectProviderAuthRequest = (request: ProviderAuthRequest): ProviderAuthRequest => {
@@ -503,6 +615,7 @@ export class ExtensionRunner {
 	private getContextRuntimeSnapshotFn: () => ContextRuntimeSnapshot | undefined = () => undefined;
 	private getSystemPromptOptionsFn: () => BuildSystemPromptOptions = () => ({ cwd: this.cwd });
 	private providerAuthHost: ProviderAuthHost = unavailableProviderAuthHost;
+	private oauthHost: ExtensionOAuthHost = unavailableOAuthHost;
 	private cheapQueryHost: CheapQueryHost = unavailableCheapQueryHost;
 	private contextAppendCoordinator = new ContextAppendCoordinator();
 	private telemetryRecorder: TelemetryRecorder | undefined;
@@ -677,6 +790,7 @@ export class ExtensionRunner {
 		this.getContextRuntimeSnapshotFn = contextActions.getContextRuntimeSnapshot ?? (() => undefined);
 		this.getSystemPromptOptionsFn = contextActions.getSystemPromptOptions ?? (() => ({ cwd: this.cwd }));
 		this.providerAuthHost = contextActions.providerAuth ?? unavailableProviderAuthHost;
+		this.oauthHost = contextActions.oauth ?? unavailableOAuthHost;
 		this.cheapQueryHost = contextActions.cheapQuery ?? unavailableCheapQueryHost;
 
 		// Flush provider registrations queued during extension loading
@@ -1211,6 +1325,10 @@ export class ExtensionRunner {
 				const projectedRequest = projectProviderAuthRequest(request);
 				const hostResult = await runner.providerAuthHost(projectedRequest);
 				return projectProviderAuthResult(hostResult);
+			},
+			get oauth() {
+				runner.assertActive();
+				return projectOAuthHost(runner.oauthHost);
 			},
 			cheapQuery: async (request) => {
 				runner.assertActive();
