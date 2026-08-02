@@ -14,8 +14,12 @@ import { randomUUID } from "node:crypto";
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  genericToolCard,
+  strArg,
+  toolCardRenderers,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { pickValue } from "../../core/tui/board.ts";
 import { nextFire, ScheduleParseError, validateSchedule } from "./cron.ts";
 import {

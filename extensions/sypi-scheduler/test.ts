@@ -28,6 +28,12 @@ import {
   schedulesPath,
 } from "./store.ts";
 
+it("uses the public package tool-card helpers", () => {
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
+  expect(source).not.toContain("core/toolcard.ts");
+});
+
 /** A liveness probe that reports every pid alive (the common lock-test case). */
 const alive = (): boolean => true;
 /** A liveness probe where pid 111 has died. */
