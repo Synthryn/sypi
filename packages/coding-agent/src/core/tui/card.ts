@@ -3,6 +3,7 @@ import type { LineBuilder } from "./component.ts";
 import {
 	renderStyledText,
 	type BoundTheme,
+	type Foreground,
 	type StyledText,
 	styledWidth,
 } from "./span.ts";
@@ -23,6 +24,45 @@ export interface CardOptions {
 	readonly hint?: string;
 	readonly theme: Pick<BoundTheme, "fg" | "bg">;
 	readonly panelBackground?: (line: string) => string;
+}
+
+/** Build a rounded card from pre-rendered text at an exact terminal width. */
+export function frameCard(
+	header: string,
+	body: readonly string[],
+	hint: string | undefined,
+	width: number,
+	foreground: Foreground,
+): string[] {
+	const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
+	const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
+	const lines = [
+		`${foreground("dim", `${BORDER.topLeft}${BORDER.horizontal} `)}${shownHeader} ${foreground("dim", `${BORDER.horizontal.repeat(topFill)}${BORDER.topRight}`)}`,
+	];
+	const inner = Math.max(1, width - 4);
+	for (const raw of body) {
+		const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
+		const padding = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
+		lines.push(
+			`${foreground("dim", `${BORDER.vertical} `)}${shown}${padding}${foreground("dim", ` ${BORDER.vertical}`)}`,
+		);
+	}
+	if (hint !== undefined && visibleWidth(hint) <= width - 6) {
+		lines.push(
+			foreground(
+				"dim",
+				`${BORDER.bottomLeft}${BORDER.horizontal} ${hint} ${BORDER.horizontal.repeat(width - 5 - visibleWidth(hint))}${BORDER.bottomRight}`,
+			),
+		);
+	} else {
+		lines.push(
+			foreground(
+				"dim",
+				`${BORDER.bottomLeft}${BORDER.horizontal.repeat(Math.max(0, width - 2))}${BORDER.bottomRight}`,
+			),
+		);
+	}
+	return lines;
 }
 
 function titleOnly(options: CardOptions, width: number): string {

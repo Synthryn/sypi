@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EXPAND_HINT, type Fg, frameCard, linesComponent } from "../../../core/card.ts";
-import { visibleWidth } from "../../../core/width.ts";
+import { visibleWidth } from "@synthryn/sypi-tui";
+import { EXPAND_HINT, type Fg, frameCard, linesComponent } from "../src/core/card.ts";
 
 /** Identity colouring — geometry is what these tests assert. */
 const fg: Fg = (_color, text) => text;
