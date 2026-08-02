@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -84,6 +84,7 @@ describe("sypi-minimax-provider package", () => {
       kind: "external-account",
       name: "MiniMax account",
     });
+    expect(existsSync(join(ROOT, "extensions", "sypi-minimax-provider"))).toBe(false);
   });
 
   it("keeps injected credential data behind host operations after packing", async () => {
