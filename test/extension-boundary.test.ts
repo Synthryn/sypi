@@ -507,6 +507,13 @@ describe("absorbed core ownership", () => {
     );
   });
 
+  it("keeps list-surface input routing only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/shell/router.ts"))).toBe(false);
+    expect(
+      existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-router.ts")),
+    ).toBe(true);
+  });
+
   it("keeps rtk command policy only in package core", () => {
     expect(existsSync(join(ROOT, "core/rtk.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/rtk.ts"))).toBe(true);

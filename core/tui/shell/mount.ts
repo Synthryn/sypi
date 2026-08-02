@@ -18,9 +18,12 @@ import type { Component } from "@synthryn/sypi-tui";
 import type { AbortReceipt } from "../../../packages/coding-agent/src/core/abort.ts";
 import type { Fg } from "../../card.ts";
 import type { PointerPolicy } from "../../../packages/coding-agent/src/core/tui/list-surface-focus.ts";
+import {
+  InputRouter,
+  type RouterOutcome,
+} from "../../../packages/coding-agent/src/core/tui/list-surface-router.ts";
 import { parseSgrMouse, type MouseTerminal, type TerminalInputRegistrar } from "../mouse.ts";
 import { ShellHost } from "./overlay.ts";
-import { InputRouter, type RouterOutcome } from "./router.ts";
 import { ListSurface } from "./surface.ts";
 
 /** A mounted component carrying the optional dispose hook the host honours. */
@@ -124,6 +127,7 @@ export function mountSurface(surface: ListSurface, options: ShellMountOptions = 
   const router = new InputRouter({
     stack: host.stack,
     surface: () => host.owner,
+    decodeMouse: parseSgrMouse,
     rowOffset: () => rowOffset,
     // A board owns no cancellable work, so the ladder falls straight through to
     // the surface's dismiss. Global abort is still the process host's.
