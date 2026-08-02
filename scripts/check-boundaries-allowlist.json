@@ -226,7 +226,7 @@
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
   "boxDrawing": {},
   "widthMath": {},
-  "extensionCoreImportCeiling": 198,
+  "extensionCoreImportCeiling": 195,
   "extensionCoreImports": {
     "extensions/sypi-ask/index.ts::../../core/tui/span.ts": 1,
     "extensions/sypi-ask/index.ts::../../core/width.ts": 1,
