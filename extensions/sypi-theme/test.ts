@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { Theme } from "@synthryn/sypi-coding-agent";
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { writeProfile } from "../../core/profile.ts";
 import { auditTheme, describeFindings, type ThemeSpec } from "./audit.ts";
 import {
   ansiIndexToRgb,
@@ -486,43 +485,19 @@ describe("extension wiring", () => {
     expect(names).toEqual(["maple", "synthryn", "user-dawn"]);
   });
 
-  it("installs the library and applies a theme the terminal can render", async () => {
+  it("leaves session startup to coding-agent core", async () => {
     const harness = createHarness();
     await harness.load(theme);
     await harness.emit("session_start", { type: "session_start", reason: "startup" });
 
-    expect(existsSync(join(harness.home, "themes", "synthryn.json"))).toBe(true);
-    expect(existsSync(join(harness.home, "themes", "synthryn.json"))).toBe(true);
-    expect(harness.themesSet).toHaveLength(1);
-    expect(harness.themesSet[0]).toMatch(/^synthryn/u);
+    expect(existsSync(join(harness.home, "themes", "synthryn.json"))).toBe(false);
+    expect(harness.themesSet).toEqual([]);
     expect(harness.notifications).toEqual([]);
-  });
-
-  it("ignores legacy profile theme pins because appearance is global", async () => {
-    const harness = createHarness();
-    writeProfile({ name: "personal", theme: "slate" });
-    await harness.load(theme);
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
-
-    expect(harness.themesSet).not.toContain("slate");
-  });
-
-  it("warns instead of falling back when the chosen theme will not load", async () => {
-    const harness = createHarness();
-    harness.setThemeSuccess = false;
-    await harness.load(theme);
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
-    expect(harness.notifications).toHaveLength(1);
-    expect(harness.notifications[0]?.level).toBe("warning");
-    expect(harness.notifications[0]?.message).toContain("/theme");
   });
 
   it("/theme <name> applies directly and says so", async () => {
     const harness = createHarness();
     await harness.load(theme);
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
-    harness.notifications.length = 0;
-    harness.themesSet.length = 0;
     await harness.commands.get("theme")?.handler("slate", harness.ctx);
     expect(harness.themesSet).toEqual(["slate"]);
     expect(harness.notifications[0]?.message).toBe("theme: applied slate");
@@ -532,7 +507,6 @@ describe("extension wiring", () => {
   it("routes bare /theme to the canonical Settings Appearance surface", async () => {
     const harness = createHarness();
     await harness.load(theme);
-    await harness.emit("session_start", { type: "session_start", reason: "startup" });
     await harness.commands.get("theme")?.handler("", harness.ctx);
     expect(harness.notifications.at(-1)).toMatchObject({
       level: "info",

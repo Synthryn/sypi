@@ -6,18 +6,12 @@
  * swapped for a default, because the failure mode a silent fallback hides is a
  * destructive-action prompt rendering as ordinary text.
  */
-import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { agentDir } from "../../core/paths.ts";
 import {
   builtinThemeIdentities,
-  detectDepth,
-  detectFamily,
   libraryThemes,
   loadCollection,
-  mirrorThemes,
   seedThemes,
-  selectTheme,
 } from "./library.ts";
 
 /** Built-ins select by visual identity; user-authored files remain separate rows. */
@@ -28,14 +22,9 @@ export function themePickerNames(available: readonly string[]): readonly string[
   return [...identities, ...custom].toSorted();
 }
 
-/** Where the host's own loader and picker read themes from. */
-function hostThemesDir(): string {
-  return join(agentDir(), "themes");
-}
-
 /**
- * Put the library on disk and report anything that will not load. Seeding is
- * write-if-absent and mirroring is idempotent, so this is safe every session.
+ * Put the library on disk for direct optional-command use. Interactive startup
+ * owns the built-in collection and selected theme in coding-agent core.
  */
 function installLibrary(ctx: ExtensionContext): string[] {
   const seeded = seedThemes();
@@ -45,22 +34,11 @@ function installLibrary(ctx: ExtensionContext): string[] {
       "warning",
     );
   }
-  mirrorThemes(hostThemesDir());
   const { loaded, broken } = loadCollection();
   for (const failure of broken) {
     ctx.ui.notify(`theme: "${failure.name}" did not load - ${failure.reason}`, "warning");
   }
   return loaded.map((doc) => doc.name);
-}
-
-/** Keep the host's global choice; choose by terminal only when it is unavailable. */
-function desiredTheme(current: string | undefined, available: readonly string[]): string {
-  if (current !== undefined && available.includes(current)) return current;
-  return selectTheme({
-    depth: detectDepth(process.env),
-    family: detectFamily(process.env),
-    available,
-  });
 }
 
 /** Apply a theme, saying what happened either way. Never falls back quietly. */
@@ -80,11 +58,6 @@ function applyTheme(ctx: ExtensionContext, name: string, announce: boolean): boo
 
 export default function (pi: ExtensionAPI): void {
   let available: string[] = [];
-
-  pi.on("session_start", async (_event, ctx) => {
-    available = installLibrary(ctx);
-    applyTheme(ctx, desiredTheme(ctx.ui.theme.name, available), false);
-  });
 
   pi.registerCommand("theme", {
     description: "Open Settings Appearance, or apply one identity by name: /theme [<name>]",
