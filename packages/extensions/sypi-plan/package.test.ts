@@ -1,4 +1,12 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -134,6 +142,7 @@ describe("sypi-plan package", () => {
       spec: "npm:@synthryn/sypi-plan@0.3.0",
     });
     expect(record?.["official"]).toBe(true);
+    expect(existsSync(join(ROOT, "extensions", "sypi-plan"))).toBe(false);
     expect(readFileSync(join(copy, "index.ts"), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
     const loaded = await import(`${pathToFileURL(join(copy, "index.ts")).href}?copy=${Date.now()}`);
     process.env["SYPI_CODING_AGENT_DIR"] = root;
