@@ -54,6 +54,8 @@ export interface DriverOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly cols?: number;
   readonly rows?: number;
+  /** Terminal identity exported by node-pty; defaults to xterm-256color. */
+  readonly terminalName?: string;
   /** How long to wait for the child to emit its first byte before failing. */
   readonly spawnTimeoutMs?: number;
 }
@@ -162,7 +164,7 @@ export class TerminalSession {
     }
     ensurePtyHelperExecutable();
     const proc = ptySpawn(options.command, [...options.args], {
-      name: "xterm-256color",
+      name: options.terminalName ?? "xterm-256color",
       cols,
       rows,
       cwd: options.cwd,

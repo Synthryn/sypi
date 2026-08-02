@@ -22,8 +22,9 @@ import {
 
 const MAX_BRANCH_ROWS = 8;
 const MAX_OVERVIEW_ROWS = 5;
-const NARROW_COLUMNS = 80;
-const WIDE_COLUMNS = 160;
+const FULLSCREEN_FRAME_COLUMNS = 6;
+const NARROW_COLUMNS = 80 - FULLSCREEN_FRAME_COLUMNS;
+const WIDE_COLUMNS = 160 - FULLSCREEN_FRAME_COLUMNS;
 
 export interface ReviewWorkspaceTheme {
 	readonly accent: (text: string) => string;
@@ -102,9 +103,7 @@ export class ReviewWorkspaceComponent implements Component {
 			this.options.ticketCapability,
 		);
 		const heading = this.options.theme.accent("review · select destination and source");
-		const summary = projection.comparison === undefined
-			? this.options.theme.warning(validationMessage(projection.validation.kind))
-			: this.options.theme.accent(`comparison  ${projection.comparison}`);
+		const summary = this.comparisonSummary(available, projection.comparison, projection.validation.kind);
 		const destination: SelectorRows = {
 			focus: "destination",
 			label: "destination",
@@ -136,7 +135,22 @@ export class ReviewWorkspaceComponent implements Component {
 				? "tab focus  type filter  arrows move  enter choose/review  esc cancel"
 				: "tab focus  type filter  enter choose  esc cancel",
 		);
-		return [heading, summary, "", ...body, "", ...overview, "", footer];
+		return [heading, ...summary, "", ...body, "", ...overview, "", footer];
+	}
+
+	private comparisonSummary(width: number, comparison: string | undefined, validation: string): string[] {
+		if (comparison === undefined) return [this.options.theme.warning(validationMessage(validation))];
+		if (width >= NARROW_COLUMNS) return [this.options.theme.accent(`comparison  ${comparison}`)];
+		const separator = comparison.indexOf("...");
+		if (separator < 0) return [this.options.theme.accent(truncateToWidth(comparison, width, ""))];
+		const destination = comparison.slice(0, separator);
+		const source = comparison.slice(separator + 3);
+		return [
+			this.options.theme.muted("destination"),
+			this.options.theme.accent(truncateToWidth(`${destination}...`, width, "")),
+			this.options.theme.muted("source"),
+			this.options.theme.accent(truncateToWidth(source, width, "")),
+		];
 	}
 
 	handleInput(data: string): void {
@@ -324,13 +338,17 @@ export class ReviewWorkspaceComponent implements Component {
 			.slice(0, Math.min(MAX_OVERVIEW_ROWS, width < NARROW_COLUMNS ? 2 : MAX_OVERVIEW_ROWS))
 			.map((file) => this.fileOverviewLine(file, width));
 		const hiddenFiles = projection.overview.files.length - filePreview.length;
+		const totals = width < NARROW_COLUMNS
+			? [
+				`${projection.overview.filesChanged} files`,
+				`+${projection.overview.additions} -${projection.overview.deletions}`,
+			]
+			: [
+				`${projection.overview.filesChanged} files  ${projection.overview.additions} additions  ${projection.overview.deletions} deletions`,
+			];
 		return [
 			this.options.theme.accent("diff overview"),
-			truncateToWidth(
-				`${projection.overview.filesChanged} files  ${projection.overview.additions} additions  ${projection.overview.deletions} deletions`,
-				width,
-				"",
-			),
+			...totals.map((line) => truncateToWidth(line, width, "")),
 			...filePreview,
 			...(hiddenFiles > 0 ? [this.options.theme.muted(`and ${hiddenFiles} more changed files`)] : []),
 			this.options.theme.muted(truncateToWidth(ticket, width, "")),

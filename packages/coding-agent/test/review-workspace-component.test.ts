@@ -96,10 +96,14 @@ describe("review workspace component", () => {
 		await Promise.resolve();
 		expect(requested).toEqual(["main...release/next"]);
 		expect(renders).toBeGreaterThanOrEqual(2);
-		for (const width of [20, 80, 160]) {
-			const view = component.render(width).join("\n");
-			expect(view).toContain("main...release/next");
-			expect(view).toContain("7 additions");
+		const narrow = component.render(20).join("\n");
+		expect(narrow).toContain("a:main...");
+		expect(narrow).toContain("a:release/next");
+		expect(narrow).toContain("+7 -3");
+		for (const width of [80, 160]) {
+			const wide = component.render(width).join("\n");
+			expect(wide).toContain("main...release/next");
+			expect(wide).toContain("7 additions");
 		}
 	});
 
@@ -118,6 +122,8 @@ describe("review workspace component", () => {
 			onDone: () => {},
 		});
 		const narrow = component.render(20).join("\n");
+		expect(narrow).toContain("destination\na:main...\nm:source\na:feature/review");
+		expect(narrow).toContain("3 files\n+15 -8");
 		expect(narrow).toContain("+12");
 		expect(narrow).toContain("-3");
 		expect(narrow).toContain("src/secon");
