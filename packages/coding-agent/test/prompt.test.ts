@@ -5,32 +5,23 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  composeSystemPrompt,
-  DEFAULT_SWITCHES,
-  presetFor,
-  promptSwitchesFor,
-} from "../../../core/prompt.ts";
+  composeSessionPrompt as composeSystemPrompt,
+  DEFAULT_SESSION_PROMPT_SWITCHES as DEFAULT_SWITCHES,
+  sessionPromptPreset as presetFor,
+} from "../src/core/session-prompt.ts";
 import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../src/core/session-style.ts";
 
-describe("core/prompt", () => {
-  it("defaults every block on and switches each off independently", () => {
-    expect(promptSwitchesFor(undefined)).toEqual(DEFAULT_SWITCHES);
-    expect(promptSwitchesFor({ name: "p" })).toEqual(DEFAULT_SWITCHES);
-    expect(promptSwitchesFor({ name: "p", promptGuidelines: false }).guidelines).toBe(false);
-    expect(promptSwitchesFor({ name: "p", promptGuidelines: true }).guidelines).toBe(true);
-    expect(promptSwitchesFor({ name: "p", style: { terseOutput: false } })).toEqual({
+describe("session prompt", () => {
+  it("defaults every core block on and documentation off", () => {
+    expect(DEFAULT_SWITCHES).toEqual({
       guidelines: true,
-      terseOutput: false,
+      terseOutput: true,
       minimalSolution: true,
       docs: false,
     });
   });
 
-  it("keeps the documentation pointer out of the prompt until a profile asks for it", () => {
-    expect(promptSwitchesFor({ name: "p" }).docs).toBe(false);
-    expect(promptSwitchesFor({ name: "p", promptDocs: true }).docs).toBe(true);
-    expect(promptSwitchesFor({ name: "p", promptDocs: false }).docs).toBe(false);
-
+  it("keeps the documentation pointer out until its switch is enabled", () => {
     const paths = { readme: "/pkg/README.md", docs: "/pkg/docs", examples: "/pkg/examples" };
     const off = composeSystemPrompt("HOST BASE", "claude-opus", DEFAULT_SWITCHES, paths);
     expect(off).not.toContain("/pkg/docs");

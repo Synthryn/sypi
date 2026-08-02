@@ -22,7 +22,6 @@
     "core/profile-schema.ts",
     "core/profile-store.ts",
     "core/profile.ts",
-    "core/prompt.ts",
     "core/provider-auth.ts",
     "core/provider-discovery.ts",
     "core/rtk.ts",
