@@ -28,6 +28,18 @@ export {
 	type CommandRunner as ReviewCommandRunner,
 	type ReviewRefusal,
 } from "./core/checkpoint-review.ts";
+export {
+	ReviewWorkspaceComponent,
+	type ReviewWorkspaceOptions,
+	type ReviewWorkspaceResult,
+	type ReviewWorkspaceTheme,
+} from "./core/tui/review-workspace.ts";
+export {
+	type ReviewBranch,
+	type ReviewDiffOverview,
+	type ReviewFileStat,
+	type ReviewTicketCapability,
+} from "./core/review-workspace.ts";
 export { genericToolCard, toolCardRenderers } from "./core/tui/tool-card.ts";
 export {
 	readAtomicStateObject,

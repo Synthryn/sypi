@@ -15,7 +15,7 @@ import {
   extractTicket,
   findCheckpointSessionEntry,
   isCheckpointSessionEntry,
-  getSelectListTheme,
+  ReviewWorkspaceComponent,
   lastSessionEntryId,
   parseReviewArgs,
   prepareReview,
@@ -28,11 +28,14 @@ import {
   type SnapshotOutcome,
   type ReviewCommandRunner,
   type ReviewRefusal,
+  type ReviewBranch,
+  type ReviewDiffOverview,
+  type ReviewFileStat,
+  type ReviewWorkspaceResult,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
-import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 import {
   DEFAULT_CHECKPOINT_CONFIG,
   readCheckpointConfig,
@@ -79,7 +82,8 @@ async function isGitRepo(run: ReviewCommandRunner, cwd: string): Promise<boolean
 async function listBranches(
   run: ReviewCommandRunner,
   cwd: string,
-): Promise<{ readonly branches: string[]; readonly current: string | undefined }> {
+  defaultRef: string | undefined,
+): Promise<{ readonly branches: ReviewBranch[]; readonly current: string | undefined }> {
   const head = await run("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"]);
   const current = head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
   const listed = await run("git", [
@@ -96,22 +100,67 @@ async function listBranches(
     .filter((line) => line !== "" && !line.startsWith("("));
   return {
     current,
-    branches:
-      current !== undefined && names.includes(current)
-        ? [current, ...names.filter((name) => name !== current)]
-        : names,
+    branches: names.map((ref) => ({ ref, current: ref === current, default: ref === defaultRef })),
   };
 }
 
-async function mountBoard<T>(
+function parseNumstat(output: string): readonly ReviewFileStat[] {
+  const files: ReviewFileStat[] = [];
+  for (const line of output.split("\n")) {
+    const [additions, deletions, path] = line.split("\t");
+    if (path === undefined || additions === undefined || deletions === undefined) continue;
+    files.push({
+      path,
+      additions: /^\d+$/.test(additions) ? Number(additions) : 0,
+      deletions: /^\d+$/.test(deletions) ? Number(deletions) : 0,
+    });
+  }
+  return files;
+}
+
+async function reviewOverview(
+  run: ReviewCommandRunner,
+  cwd: string,
+  destination: string,
+  source: string,
+): Promise<ReviewDiffOverview> {
+  const result = await run("git", ["-C", cwd, "diff", "--numstat", `${destination}...${source}`]);
+  return { files: result.code === 0 ? parseNumstat(result.stdout) : [], capped: result.code !== 0 };
+}
+
+async function mountReviewWorkspace(
   ctx: ExtensionContext,
-  build: (done: (value: T) => void) => Component,
-  title: string,
-): Promise<T | undefined> {
+  branches: readonly ReviewBranch[],
+  overview: ReviewDiffOverview,
+  ticketAvailable: boolean,
+): Promise<ReviewWorkspaceResult | undefined> {
+  const build = (done: (value: ReviewWorkspaceResult | undefined) => void): Component =>
+    new ReviewWorkspaceComponent({
+      branches,
+      overview,
+      ticketCapability: {
+        trustedProject: ctx.isProjectTrusted(),
+        integrationAvailable: ticketAvailable,
+      },
+      theme: {
+        accent: (text) => ctx.ui.theme.fg("accent", text),
+        muted: (text) => ctx.ui.theme.fg("muted", text),
+        selected: (text) => ctx.ui.theme.fg("accent", text),
+        added: (text) => ctx.ui.theme.fg("success", text),
+        removed: (text) => ctx.ui.theme.fg("error", text),
+        warning: (text) => ctx.ui.theme.fg("warning", text),
+      },
+      onDone: done,
+    });
   if (typeof ctx.ui.runBoard === "function") {
     const result = await ctx.ui.runBoard({
       factory: (_tui, _theme, _keybindings, done) => build(done),
-      frame: { title, legend: () => [BRANCH_BOARD_HINT], cancelValue: (): undefined => undefined },
+      frame: {
+        title: "Review branches",
+        size: "fullscreen",
+        legend: () => ["tab focus · type filter · enter review · esc cancel"],
+        cancelValue: (): undefined => undefined,
+      },
       dialog: async (): Promise<undefined> => undefined,
       headless: (): undefined => undefined,
     });
@@ -251,17 +300,22 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       );
       return;
     }
-    // No explicit target → open the branch picker (TUI only). Esc cancels.
+    // No explicit target → choose both ends in the fullscreen workspace. Esc cancels.
     if (reviewRefs.compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
-      const { branches, current } = await listBranches(run, cwd);
+      const defaults = await resolveReviewRefs(run, cwd, reviewRefs);
+      const defaultRef = defaults.kind === "resolved" ? defaults.base : undefined;
+      const { branches } = await listBranches(run, cwd, defaultRef);
       if (branches.length > 0) {
-        const picked = await mountBoard<BranchBoardResult>(
-          ctx,
-          (done) => createBranchBoard(branches, current, getSelectListTheme(), done),
-          "Review a branch",
-        );
+        const destination = defaults.kind === "resolved" ? defaults.base : undefined;
+        const source = defaults.kind === "resolved" ? defaults.compare : undefined;
+        const overview =
+          destination === undefined || source === undefined
+            ? { files: [], capped: false }
+            : await reviewOverview(run, cwd, destination, source);
+        const picked = await mountReviewWorkspace(ctx, branches, overview, atlassianActive(pi));
         if (picked === undefined) return;
-        reviewRefs = { ...reviewRefs, compare: picked };
+        reviewRefs = { base: picked.destination, compare: picked.source };
+        ticket = picked.ticket;
       }
     }
     const resolved = await resolveReviewRefs(run, cwd, reviewRefs);
