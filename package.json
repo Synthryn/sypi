@@ -27,6 +27,7 @@
     "natives": "tsx tooling/natives/probe.ts",
     "tasks:report": "tsx tooling/board-report.ts",
     "acceptance:natives": "vitest run --config vitest.natives.config.ts",
+    "acceptance:clean-start": "vitest run test/coexistence.test.ts && npm --prefix packages/coding-agent test -- test/core-paths.test.ts test/state-paths.test.ts test/extension-api-sdk.test.ts test/setup-lifecycle.test.ts test/migrations.test.ts",
     "build:packages": "npm --prefix packages/tui run build && npm --prefix packages/ai run build:offline && npm --prefix packages/agent run build && npm --prefix packages/storage/sqlite-node run build && npm --prefix packages/coding-agent run build && npm --prefix packages/server run build",
     "start": "npm run build:packages && node packages/coding-agent/dist/cli.js -e ./extensions",
     "lint": "oxlint --type-aware --deny-warnings",

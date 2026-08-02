@@ -5,6 +5,23 @@ import { describe, expect, it } from "vitest";
 const workflow = readFileSync(join(process.cwd(), ".github/workflows/release.yml"), "utf8");
 
 describe("release workflow", () => {
+  it("rechecks the clean-start and migration contract before building artifacts", () => {
+    const manifest = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
+      readonly scripts: Readonly<Record<string, string>>;
+    };
+    const command = manifest.scripts["acceptance:clean-start"];
+    expect(command).toContain("test/coexistence.test.ts");
+    expect(command).toContain("test/core-paths.test.ts");
+    expect(command).toContain("test/state-paths.test.ts");
+    expect(command).toContain("test/setup-lifecycle.test.ts");
+    expect(command).toContain("test/migrations.test.ts");
+
+    const acceptance = workflow.indexOf("npm run acceptance:clean-start");
+    const build = workflow.indexOf("npm run build:binaries");
+    expect(acceptance).toBeGreaterThan(-1);
+    expect(build).toBeGreaterThan(acceptance);
+  });
+
   it("starts only from an explicit dispatch and serializes a release ref", () => {
     expect(workflow).toMatch(/^on:\n  workflow_dispatch:/mu);
     expect(workflow).not.toMatch(/^  push:/mu);
