@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Column, LineBuilder } from "../../../../core/tui/index.ts";
-import { box, hstack, padTo, vstack } from "../../../../core/tui/index.ts";
-import { visibleWidth } from "../../../../core/width.ts";
+import type { Column, LineBuilder } from "../src/core/tui/layout.ts";
+import { box, hstack, padTo, vstack } from "../src/core/tui/layout.ts";
+import { visibleWidth } from "../src/core/tui/width.ts";
 
 const RED = "\x1b[31m";
 const RESET = "\x1b[39m";

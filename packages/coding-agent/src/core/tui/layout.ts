@@ -1,7 +1,21 @@
 import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import type { LineBuilder } from "./component.ts";
 
+export type { LineBuilder } from "./component.ts";
+
 export type Align = "left" | "center" | "right";
+
+export interface Padding {
+	readonly top?: number;
+	readonly bottom?: number;
+	readonly left?: number;
+	readonly right?: number;
+}
+
+export interface BoxOptions {
+	readonly padding?: Padding;
+	readonly align?: Align;
+}
 
 export interface Column {
 	readonly child: LineBuilder;
@@ -14,13 +28,44 @@ export interface HstackOptions {
 	readonly collapseBelow?: number;
 }
 
-function fitLine(line: string, width: number): string {
+/** Fit one line to a visible-column width without splitting ANSI or wide glyphs. */
+export function fitLine(line: string, width: number): string {
 	if (width <= 0) return "";
 	return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
 }
 
+/** Pad one line to at least the requested visible-column width. */
+export function padTo(text: string, width: number): string {
+	const padding = Math.max(0, Math.floor(width) - visibleWidth(text));
+	return padding > 0 ? `${text}${" ".repeat(padding)}` : text;
+}
+
 function alignOffset(align: Align, slack: number): number {
 	return align === "right" ? slack : align === "center" ? Math.floor(slack / 2) : 0;
+}
+
+/** Stack children vertically at the full live width. */
+export function vstack(children: readonly LineBuilder[]): LineBuilder {
+	return (width) => children.flatMap((child) => child(width));
+}
+
+/** Add responsive padding and horizontal alignment around one child. */
+export function box(child: LineBuilder, options: BoxOptions = {}): LineBuilder {
+	const padding = options.padding ?? {};
+	const top = Math.max(0, padding.top ?? 0);
+	const bottom = Math.max(0, padding.bottom ?? 0);
+	const left = Math.max(0, padding.left ?? 0);
+	const right = Math.max(0, padding.right ?? 0);
+	const align = options.align ?? "left";
+	return (width) => {
+		const inner = Math.max(1, width - left - right);
+		const body = child(inner).map((line) => {
+			const fitted = fitLine(line, inner);
+			const offset = alignOffset(align, inner - visibleWidth(fitted));
+			return `${" ".repeat(left + offset)}${fitted}`;
+		});
+		return [...Array<string>(top).fill(""), ...body, ...Array<string>(bottom).fill("")];
+	};
 }
 
 function columnWidths(columns: readonly Column[], gap: number, width: number): number[] {
