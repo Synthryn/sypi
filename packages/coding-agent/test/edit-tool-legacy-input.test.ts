@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Value } from "typebox/value";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import { createEditToolDefinition, type EditToolInput } from "../src/core/tools/edit.ts";
@@ -40,7 +41,14 @@ describe("edit tool prepareArguments", () => {
 			["kind", "path", "edits"],
 			["kind", "patch"],
 		]);
-		expect(members.every((member) => member.additionalProperties === false)).toBe(true);
+		expect(
+			Value.Check(definition.parameters, {
+				kind: "replace",
+				path: "file.txt",
+				edits: [{ oldText: "before", newText: "after" }],
+				extra: true,
+			}),
+		).toBe(false);
 	});
 
 	it("folds top-level oldText/newText into edits", () => {
