@@ -28,8 +28,7 @@
     "model-provider": [
       "sypi-google-oauth/index.ts",
       "sypi-kimi-oauth/index.ts",
-      "sypi-minimax-oauth/index.ts",
-      "sypi-openrouter/index.ts"
+      "sypi-minimax-oauth/index.ts"
     ],
     "optional-account": [],
     "product-owned": []
@@ -63,7 +62,7 @@
       "stdin",
       "view"
     ],
-    "model-provider": ["minimax-provider"],
+    "model-provider": ["minimax-provider", "openrouter"],
     "optional-account": ["tracker"],
     "product-owned": []
   },

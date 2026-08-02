@@ -409,6 +409,9 @@ export class Harness {
       getSessionName: (): undefined => undefined,
       setLabel: (): void => {},
       getCommands: (): unknown[] => [...this.commands.keys()].map((name) => ({ name })),
+      readRegistrationScopedSettings: (
+        name: string,
+      ): Readonly<Record<string, unknown>> | undefined => this.scopedSettings.get(name),
     };
   }
 
@@ -422,6 +425,16 @@ export class Harness {
       isProjectTrusted: (): boolean => this.projectTrusted,
       readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
         this.scopedSettings.get(name),
+      updateScopedSettings: (
+        name: string,
+        update: (
+          current: Readonly<Record<string, unknown>> | undefined,
+        ) => Readonly<Record<string, unknown>>,
+      ): Readonly<Record<string, unknown>> => {
+        const next = structuredClone(update(this.scopedSettings.get(name)));
+        this.scopedSettings.set(name, next);
+        return next;
+      },
       isIdle: (): boolean => true,
       hasPendingMessages: (): boolean => false,
       rewindConversation: async (targetId: string): Promise<{ cancelled: boolean }> => {

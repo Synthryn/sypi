@@ -1,0 +1,24 @@
+{
+  "name": "@synthryn/sypi-openrouter",
+  "version": "0.3.0",
+  "description": "Optional per-model OpenRouter provider routing for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "index.ts",
+    "settings.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

@@ -19,7 +19,6 @@
       "sypi-kimi-oauth/index.ts",
       "sypi-minimax-oauth/index.ts",
       "sypi-netpeek/index.ts",
-      "sypi-openrouter/index.ts",
       "sypi-permissions/index.ts",
       "sypi-playbook/index.ts",
       "sypi-plumber/index.ts",

@@ -21,6 +21,7 @@ import type { RequirementDisclosure } from "../package-manager.ts";
 import {
 	applyCommandRules,
 	createScopedSettingsReader,
+	createScopedSettingsUpdater,
 	readCommandRules,
 	resolveProfileName,
 } from "../profile.ts";
@@ -1152,6 +1153,14 @@ export class ExtensionRunner {
 					agentDir: runner.agentDir,
 					projectTrusted: runner.isProjectTrustedFn(),
 				})(name);
+			},
+			updateScopedSettings: (name, update) => {
+				runner.assertActive();
+				return createScopedSettingsUpdater({
+					cwd: runner.cwd,
+					agentDir: runner.agentDir,
+					projectTrusted: runner.isProjectTrustedFn(),
+				})(name, update);
 			},
 			get signal() {
 				runner.assertActive();

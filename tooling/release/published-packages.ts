@@ -24,6 +24,7 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-loopguard", name: "@synthryn/sypi-loopguard" },
   { path: "packages/extensions/sypi-minimax-provider", name: "@synthryn/sypi-minimax-provider" },
   { path: "packages/extensions/sypi-notify", name: "@synthryn/sypi-notify" },
+  { path: "packages/extensions/sypi-openrouter", name: "@synthryn/sypi-openrouter" },
   { path: "packages/extensions/sypi-osc", name: "@synthryn/sypi-osc" },
   { path: "packages/extensions/sypi-playbook", name: "@synthryn/sypi-playbook" },
   { path: "packages/extensions/sypi-tasks", name: "@synthryn/sypi-tasks" },

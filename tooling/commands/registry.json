@@ -443,7 +443,8 @@
     {
       "name": "provider",
       "kind": "command",
-      "surface": "extensions/sypi-openrouter",
+      "optional": true,
+      "surface": "packages/extensions/sypi-openrouter",
       "bar": {
         "b1": true,
         "b2": true,

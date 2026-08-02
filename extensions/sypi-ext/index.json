@@ -558,6 +558,28 @@
       "official": true
     },
     {
+      "name": "openrouter",
+      "extension": "@synthryn/sypi-openrouter",
+      "summary": "per-model upstream routing controls for OpenRouter",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-openrouter@0.3.0",
+        "integrity": "sha512-8QETykF8iqLMSltT0magLhj9nlTFA00+lyPuyuQySOTnNdxv0zhjQ3+VQKOwbprLNiRJ/UPKMG3XBrFr6VQZ3Q=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        },
+        {
+          "kind": "external-account",
+          "name": "OpenRouter account for authenticated routing"
+        }
+      ],
+      "official": true
+    },
+    {
       "name": "view",
       "extension": "@synthryn/sypi-view",
       "summary": "render project markdown as a display-only transcript entry",

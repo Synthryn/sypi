@@ -371,6 +371,13 @@ export function readProfileBlock(
 
 export type ScopedSettingsReader = (key: string) => Readonly<Record<string, unknown>> | undefined;
 
+export type ScopedSettingsUpdater = (
+	key: string,
+	update: (
+		current: Readonly<Record<string, unknown>> | undefined,
+	) => Readonly<Record<string, unknown>>,
+) => Readonly<Record<string, unknown>>;
+
 function freezeScopedSettings<T>(value: T, seen = new WeakSet<object>()): T {
 	if (typeof value !== "object" || value === null || seen.has(value)) return value;
 	seen.add(value);
@@ -384,6 +391,30 @@ export function createScopedSettingsReader(options: EffectiveProfileOptions): Sc
 	return (key: string): Readonly<Record<string, unknown>> | undefined => {
 		const block = readProfileBlock(options, key);
 		return block === undefined ? undefined : freezeScopedSettings(structuredClone(block));
+	};
+}
+
+/** Update one block in the active global profile without exposing sibling settings. */
+export function createScopedSettingsUpdater(options: EffectiveProfileOptions): ScopedSettingsUpdater {
+	return (key, update): Readonly<Record<string, unknown>> => {
+		if (!/^[a-z][a-zA-Z0-9_-]{0,63}$/u.test(key)) {
+			throw new Error(`invalid settings scope ${JSON.stringify(key)}`);
+		}
+		const name = resolveProfileName(options);
+		const path = join(options.agentDir, "profiles", `${name}.json`);
+		let result: Readonly<Record<string, unknown>> | undefined;
+		updateAtomicStateObject(path, (raw) => {
+			const body = raw ?? {};
+			const current = isObject(body[key])
+				? freezeScopedSettings(structuredClone(body[key]))
+				: undefined;
+			const next = update(current);
+			if (!isObject(next)) throw new Error(`settings scope ${JSON.stringify(key)} must be an object`);
+			result = freezeScopedSettings(structuredClone(next));
+			return { ...body, [key]: structuredClone(next) };
+		});
+		if (result === undefined) throw new Error(`settings scope ${JSON.stringify(key)} was not updated`);
+		return result;
 	};
 }
 

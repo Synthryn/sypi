@@ -402,6 +402,13 @@ export interface ExtensionContext {
 	readonly activeProfileName?: string;
 	/** Read one block from the active global profile and its trusted project layer. */
 	readScopedSettings(name: string): Readonly<Record<string, unknown>> | undefined;
+	/** Update one block in the active global profile while preserving sibling settings. */
+	updateScopedSettings(
+		name: string,
+		update: (
+			current: Readonly<Record<string, unknown>> | undefined,
+		) => Readonly<Record<string, unknown>>,
+	): Readonly<Record<string, unknown>>;
 	/** The current abort signal, or undefined when the agent is not streaming. */
 	signal: AbortSignal | undefined;
 	/** Abort the current agent operation */

@@ -1,16 +1,18 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type {
+  RenderContext,
+  RenderedRegion,
+  SelectItem,
+  SelectListTheme,
+} from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  profilePath,
-  readProfile,
-  resetExtConfigWarnings,
-  resetProfileWatch,
-} from "../../core/profile.ts";
-import { createHarness } from "../../test/harness.ts";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import extension, {
   applyRouting,
   FilterableList,
@@ -18,6 +20,7 @@ import extension, {
   openrouterModels,
   parseProviders,
   refreshProviders,
+  resetPinWarnings,
   setPin,
 } from "./index.ts";
 import {
@@ -26,32 +29,107 @@ import {
 } from "./settings.ts";
 
 let home = "";
+const initialStateRoot = process.env["SYPI_CODING_AGENT_DIR"];
+
+interface TestCommand {
+  readonly handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> | void;
+}
+
+interface TestRoute {
+  readonly category: string;
+  currentValue(): string;
+}
+
+class TestHost {
+  readonly blocks = new Map<string, Readonly<Record<string, unknown>>>();
+  readonly commands = new Map<string, TestCommand>();
+  readonly handlers = new Map<
+    string,
+    Array<(event: unknown, ctx: ExtensionCommandContext) => unknown>
+  >();
+  readonly notifications: string[] = [];
+  readonly routes = new Map<string, TestRoute>();
+
+  readonly ctx = {
+    cwd: home,
+    signal: undefined,
+    modelRegistry: {
+      getAvailable: () => [
+        { id: "deepseek/v3", provider: "openrouter" },
+        { id: "claude-opus", provider: "anthropic" },
+      ],
+    },
+    isProjectTrusted: (): boolean => false,
+    readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
+      this.blocks.get(name),
+    updateScopedSettings: (
+      name: string,
+      update: (
+        current: Readonly<Record<string, unknown>> | undefined,
+      ) => Readonly<Record<string, unknown>>,
+    ): Readonly<Record<string, unknown>> => {
+      const next = structuredClone(update(this.blocks.get(name)));
+      this.blocks.set(name, next);
+      return next;
+    },
+    ui: {
+      notify: (message: string): void => {
+        this.notifications.push(message);
+      },
+      theme: { fg: (_color: string, text: string): string => text },
+    },
+  } as unknown as ExtensionCommandContext;
+
+  readonly api = {
+    readRegistrationScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
+      this.blocks.get(name),
+    on: (
+      event: string,
+      handler: (payload: unknown, ctx: ExtensionCommandContext) => unknown,
+    ): void => {
+      const handlers = this.handlers.get(event) ?? [];
+      handlers.push(handler);
+      this.handlers.set(event, handlers);
+    },
+    registerCommand: (name: string, command: TestCommand): void => {
+      this.commands.set(name, command);
+    },
+    registerSettingsRoute: (route: TestRoute & { readonly id: string }): void => {
+      this.routes.set(route.id, route);
+    },
+  } as unknown as ExtensionAPI;
+
+  load(): void {
+    extension(this.api);
+  }
+
+  async emit(event: string, payload: unknown): Promise<unknown[]> {
+    const results: unknown[] = [];
+    for (const handler of this.handlers.get(event) ?? [])
+      results.push(await handler(payload, this.ctx));
+    return results;
+  }
+
+  async runCommand(name: string, args = ""): Promise<void> {
+    const command = this.commands.get(name);
+    if (command === undefined) throw new Error(`missing command ${name}`);
+    await command.handler(args, this.ctx);
+  }
+}
 
 beforeEach(() => {
   // Every test gets an isolated product state directory.
   home = mkdtempSync(join(tmpdir(), "sypi-openrouter-"));
   process.env["SYPI_CODING_AGENT_DIR"] = home;
-  resetExtConfigWarnings();
-  resetProfileWatch();
+  resetPinWarnings();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  rmSync(home, { recursive: true, force: true });
+  if (initialStateRoot === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+  else process.env["SYPI_CODING_AGENT_DIR"] = initialStateRoot;
 });
-
-/** Write a profile fixture (the active "personal" profile) with an arbitrary body. */
-function writeProfileFile(name: string, body: Record<string, unknown>): void {
-  writeFileSync(profilePath(name), `${JSON.stringify({ name, ...body }, null, 2)}\n`);
-}
-
-/** Read `openrouter.pins` off a profile without leaning on the (undeclared) core type. */
-function pinsOf(profile: unknown): Record<string, string> | undefined {
-  if (typeof profile !== "object" || profile === null) return undefined;
-  const block = (profile as { openrouter?: unknown }).openrouter;
-  if (typeof block !== "object" || block === null) return undefined;
-  const pins = (block as { pins?: unknown }).pins;
-  return typeof pins === "object" && pins !== null ? (pins as Record<string, string>) : undefined;
-}
 
 describe("applyRouting (payload injection)", () => {
   it("injects provider.only for a pinned model", () => {
@@ -99,55 +177,55 @@ describe("applyRouting (payload injection)", () => {
 
 describe("pins store (profile-first)", () => {
   it("honors pins set in the active profile's openrouter block", () => {
-    writeProfileFile("personal", { openrouter: { pins: { "deepseek/v3": "deepinfra" } } });
-    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(loadPins({ pins: { "deepseek/v3": "deepinfra" } })).toEqual({
+      "deepseek/v3": "deepinfra",
+    });
   });
 
   it("setPin writes the profile block, preserving other profile settings", () => {
-    writeProfileFile("personal", {
-      model: "anthropic/claude",
-      openrouter: { pins: { "a/b": "x" } },
+    const host = new TestHost();
+    host.blocks.set("openrouter", { pins: { "a/b": "x" }, retained: true });
+    setPin(host.ctx, "deepseek/v3", "deepinfra");
+    expect(host.blocks.get("openrouter")).toEqual({
+      pins: { "a/b": "x", "deepseek/v3": "deepinfra" },
+      retained: true,
     });
-    setPin(home, "deepseek/v3", "deepinfra");
-    const profile = readProfile("personal");
-    expect(pinsOf(profile)).toEqual({ "a/b": "x", "deepseek/v3": "deepinfra" });
-    expect(profile?.model).toBe("anthropic/claude"); // sibling setting untouched
   });
 
   it("keeps a present-but-empty profile block empty", () => {
-    writeProfileFile("personal", { openrouter: { pins: { "deepseek/v3": "deepinfra" } } });
-    setPin(home, "deepseek/v3", undefined); // clear the last pin
-    expect(loadPins(home)).toEqual({});
-    expect(pinsOf(readProfile("personal"))).toEqual({}); // pins key present, empty
+    const host = new TestHost();
+    host.blocks.set("openrouter", { pins: { "deepseek/v3": "deepinfra" } });
+    setPin(host.ctx, "deepseek/v3", undefined);
+    expect(host.blocks.get("openrouter")).toEqual({ pins: {} });
   });
 
   it("warns once and falls back to no pins on a malformed pins value", () => {
-    writeProfileFile("personal", { openrouter: { pins: "not-an-object" } });
     const warned: string[] = [];
     const warn = (message: string): void => {
       warned.push(message);
     };
-    expect(loadPins(home, warn)).toEqual({});
-    expect(loadPins(home, warn)).toEqual({}); // still the default on a second read
+    expect(loadPins({ pins: "not-an-object" }, warn)).toEqual({});
+    expect(loadPins({ pins: "not-an-object" }, warn)).toEqual({});
     expect(warned).toHaveLength(1); // one notice per session
     expect(warned[0]).toContain("openrouter.pins");
   });
 
   it("creates the active profile on first write", () => {
-    setPin(home, "deepseek/v3", "deepinfra");
-    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
-    setPin(home, "deepseek/v3", undefined);
-    expect(loadPins(home)).toEqual({});
+    const host = new TestHost();
+    setPin(host.ctx, "deepseek/v3", "deepinfra");
+    expect(loadPins(host.blocks.get("openrouter"))).toEqual({ "deepseek/v3": "deepinfra" });
+    setPin(host.ctx, "deepseek/v3", undefined);
+    expect(loadPins(host.blocks.get("openrouter"))).toEqual({});
   });
 });
 
 describe("secret handling", () => {
   it("never surfaces an api key placed in the profile — only pins are read", () => {
     // A secret must NEVER be read from the profile; the config reader only knows `pins`.
-    writeProfileFile("personal", {
-      openrouter: { pins: { "deepseek/v3": "deepinfra" }, apiKey: "sk-should-be-ignored" },
+    const cfg = loadPins({
+      pins: { "deepseek/v3": "deepinfra" },
+      apiKey: "sk-should-be-ignored",
     });
-    const cfg = loadPins(home);
     expect(cfg).toEqual({ "deepseek/v3": "deepinfra" });
     expect(JSON.stringify(cfg)).not.toContain("sk-should-be-ignored");
   });
@@ -163,10 +241,11 @@ describe("retired state is ignored", () => {
     mkdirSync(join(home, "openrouter"));
     writeFileSync(sideFile, sideBytes);
 
-    expect(loadPins(home)).toEqual({});
-    setPin(home, "deepseek/v5", "together");
+    const host = new TestHost();
+    expect(loadPins(undefined)).toEqual({});
+    setPin(host.ctx, "deepseek/v5", "together");
 
-    expect(loadPins(home)).toEqual({ "deepseek/v5": "together" });
+    expect(loadPins(host.blocks.get("openrouter"))).toEqual({ "deepseek/v5": "together" });
     expect(readFileSync(rootFile, "utf8")).toBe(rootBytes);
     expect(readFileSync(sideFile, "utf8")).toBe(sideBytes);
   });
@@ -237,18 +316,16 @@ describe("Settings provider-routing facts", () => {
 });
 
 describe("extension wiring", () => {
-  it("registers one private Models route while keeping the bare command as migration help", async () => {
-    const h = createHarness();
-    await h.load(extension);
+  it("registers one public Models route while keeping the bare command as migration help", async () => {
+    const h = new TestHost();
+    h.load();
 
-    const route = h.settingsRoutes.get("extension-provider-routing") as
-      | { readonly category: string; readonly currentValue: () => string }
-      | undefined;
+    const route = h.routes.get("extension-provider-routing");
     expect(route?.category).toBe("models");
     expect(route?.currentValue()).toBe("automatic · profile");
 
     await h.runCommand("provider");
-    expect(h.notifications.at(-1)?.message).toContain("/settings models");
+    expect(h.notifications.at(-1)).toContain("/settings models");
   });
 
   it("refreshes explicitly and retains cached choices on a failed catalog request", async () => {
@@ -262,9 +339,9 @@ describe("extension wiring", () => {
   });
 
   it("before_provider_request injects only when a pin matches", async () => {
-    const h = createHarness();
-    await h.load(extension);
-    setPin(h.cwd, "deepseek/v3", "deepinfra");
+    const h = new TestHost();
+    h.load();
+    setPin(h.ctx, "deepseek/v3", "deepinfra");
 
     const [pinned] = await h.emit("before_provider_request", {
       type: "before_provider_request",
@@ -281,8 +358,8 @@ describe("extension wiring", () => {
   });
 
   it("is a no-op with no pins configured", async () => {
-    const h = createHarness();
-    await h.load(extension);
+    const h = new TestHost();
+    h.load();
     const [result] = await h.emit("before_provider_request", {
       type: "before_provider_request",
       payload: { model: "deepseek/v3" },
@@ -290,42 +367,35 @@ describe("extension wiring", () => {
     expect(result).toBeUndefined();
   });
 
-  it("uses project pins only after project trust", async () => {
-    const h = createHarness();
-    await h.load(extension);
-    setPin(h.cwd, "deepseek/v3", "deepinfra");
-    mkdirSync(join(h.cwd, ".sypi"));
-    writeFileSync(
-      join(h.cwd, ".sypi", "profile.json"),
-      JSON.stringify({ openrouter: { pins: { "deepseek/v3": "together" } } }),
-    );
-
-    h.projectTrusted = false;
-    const [untrusted] = await h.emit("before_provider_request", {
+  it("uses only the host-resolved scoped settings projection", async () => {
+    const h = new TestHost();
+    h.load();
+    h.blocks.set("openrouter", { pins: { "deepseek/v3": "global" } });
+    const [global] = await h.emit("before_provider_request", {
       type: "before_provider_request",
       payload: { model: "deepseek/v3" },
     });
-    expect(untrusted).toMatchObject({ provider: { only: ["deepinfra"] } });
+    expect(global).toMatchObject({ provider: { only: ["global"] } });
 
-    h.projectTrusted = true;
-    const [trusted] = await h.emit("before_provider_request", {
+    h.blocks.set("openrouter", { pins: { "deepseek/v3": "trusted-project" } });
+    const [trustedProject] = await h.emit("before_provider_request", {
       type: "before_provider_request",
       payload: { model: "deepseek/v3" },
     });
-    expect(trusted).toMatchObject({ provider: { only: ["together"] } });
+    expect(trustedProject).toMatchObject({ provider: { only: ["trusted-project"] } });
   });
 
   it("/provider fast-path sets and clears a pin", async () => {
-    const h = createHarness();
-    await h.load(extension);
+    const h = new TestHost();
+    h.load();
 
     await h.runCommand("provider", "deepseek/v3 deepinfra");
-    expect(loadPins(h.cwd)).toEqual({ "deepseek/v3": "deepinfra" });
-    expect(h.notifications.at(-1)?.message).toContain("deepseek/v3 → deepinfra");
+    expect(loadPins(h.blocks.get("openrouter"))).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(h.notifications.at(-1)).toContain("deepseek/v3 → deepinfra");
 
     await h.runCommand("provider", "deepseek/v3");
-    expect(loadPins(h.cwd)).toEqual({});
-    expect(h.notifications.at(-1)?.message).toContain("(auto)");
+    expect(loadPins(h.blocks.get("openrouter"))).toEqual({});
+    expect(h.notifications.at(-1)).toContain("(auto)");
   });
 });
 
@@ -423,6 +493,32 @@ describe("FilterableList type-to-filter", () => {
     };
     filter.handleInput("t"); // narrow to "together"
     filter.handleInput("\r"); // enter → fall through to the list
+    expect(chosen).toBe("together");
+  });
+
+  it("publishes pointer rows and activates the same filtered choice", () => {
+    const { list, filter } = make();
+    let chosen: string | undefined;
+    const regions: RenderedRegion[] = [];
+    const context: RenderContext = {
+      publish: (region): void => {
+        regions.push(region);
+      },
+      offset: (rows, columns = 0): RenderContext => ({
+        publish: (region): void => {
+          regions.push({ ...region, row: region.row + rows, column: region.column + columns });
+        },
+        offset: context.offset,
+      }),
+    };
+    list.onSelect = (item): void => {
+      chosen = item.value;
+    };
+    filter.handleInput("t");
+    filter.render(80, context);
+    expect(regions).toHaveLength(1);
+    expect(regions[0]?.row).toBe(1);
+    regions[0]?.handlePointer({ kind: "activate", column: 1, row: 1 });
     expect(chosen).toBe("together");
   });
 });

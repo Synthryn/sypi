@@ -661,6 +661,26 @@ describe("ExtensionRunner", () => {
 			expect(notify).not.toHaveProperty("sibling");
 			expect(context.readScopedSettings("__proto__")).toBeUndefined();
 		});
+
+		it("updates only one active global profile block", async () => {
+			const { agentDir, context } = await contextWithSettings(false);
+			writeRunnerProfile(agentDir, {
+				openrouter: { pins: { "a/model": "old" }, retained: true },
+				sibling: { secret: true },
+			});
+
+			const updated = context.updateScopedSettings("openrouter", (current) => ({
+				...current,
+				pins: { "b/model": "new" },
+			}));
+
+			expect(updated).toEqual({ pins: { "b/model": "new" }, retained: true });
+			expect(context.readScopedSettings("openrouter")).toEqual(updated);
+			const persisted: unknown = JSON.parse(
+				fs.readFileSync(path.join(agentDir, "profiles", "personal.json"), "utf8"),
+			);
+			expect(persisted).toMatchObject({ sibling: { secret: true } });
+		});
 	});
 
 	describe("registration scoped settings", () => {

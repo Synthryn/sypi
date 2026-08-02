@@ -26,10 +26,15 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import {
+  extensionStateDir,
+  getSelectListTheme,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type {
   Component,
+  RenderContext,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
@@ -37,29 +42,6 @@ import type {
 import { decodeKittyPrintable, getKeybindings, SelectList } from "@synthryn/sypi-tui";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import {
-  activeProfile,
-  type ConfigCoercers,
-  readExtConfig,
-  readProfile,
-  resolveProfile,
-  writeProfile,
-} from "../../core/profile.ts";
-import { stateDir } from "../../core/paths.ts";
-import { mountBoard } from "../../core/tui/board.ts";
-
-interface PrivateSettingsRoute {
-  readonly id: `extension-${string}`;
-  readonly category: "models";
-  readonly label: string;
-  readonly description: string;
-  currentValue(): string;
-  open(ctx: ExtensionCommandContext): Promise<void>;
-}
-
-interface PrivateSettingsRouteAPI {
-  registerSettingsRoute(route: PrivateSettingsRoute): void;
-}
 
 // ── pins store (model id → OpenRouter provider slug) ────────────────────────
 //
@@ -77,73 +59,42 @@ export type BadKeyWarner = (message: string, key: string) => void;
 /** A `{ model: providerSlug }` map — every value a provider-slug string. */
 const PinsSchema = Type.Record(Type.String(), Type.String());
 
-const PINS_COERCERS: ConfigCoercers<OpenRouterConfig> = {
-  pins: (raw: unknown): Record<string, string> | undefined =>
-    Check(PinsSchema, raw) ? raw : undefined,
-};
+const warnedBadPins = new Set<string>();
 
-/** Read the active profile's `openrouter` block through trusted project resolution. */
-function openrouterBlock(cwd: string | undefined, projectTrusted = false): unknown {
-  const profile = resolveProfile(cwd, projectTrusted);
-  if (profile === undefined) return undefined;
-  return (profile as unknown as { openrouter?: unknown }).openrouter;
-}
-
-/** Whether the block declares a `pins` key at all (present even when empty). */
-function blockHasPins(block: unknown): boolean {
-  return typeof block === "object" && block !== null && "pins" in block;
-}
-
-/**
- * A malformed value warns once via `onBadKey`; an absent block has no pins.
- */
+/** Decode the host-projected `openrouter.pins` block without reading profile files. */
 export function loadPins(
-  cwd: string | undefined,
+  block: Readonly<Record<string, unknown>> | undefined,
   onBadKey?: BadKeyWarner,
-  projectTrusted = false,
 ): Record<string, string> {
-  const block = openrouterBlock(cwd, projectTrusted);
-  if (blockHasPins(block)) {
-    return readExtConfig<OpenRouterConfig>(
-      block,
-      PINS_COERCERS,
-      { pins: {} },
-      {
-        ...(onBadKey !== undefined ? { onBadKey } : {}),
-        scope: "openrouter",
-      },
-    ).pins;
+  const raw = block?.["pins"];
+  if (raw === undefined) return {};
+  if (Check(PinsSchema, raw)) return { ...raw };
+  if (!warnedBadPins.has("pins")) {
+    warnedBadPins.add("pins");
+    onBadKey?.("openrouter: invalid openrouter.pins; using no pins", "pins");
   }
   return {};
 }
 
-/**
- * Persist pins in the active profile, creating that profile when first needed.
- */
-export function writePins(cwd: string | undefined, pins: Record<string, string>): void {
-  const profile = readProfile(activeProfile(cwd));
-  const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
-    ?.openrouter;
-  writeProfile({
-    ...(profile ?? { name: activeProfile(cwd) }),
-    openrouter: { ...existing, pins },
-  });
+/** Reset process-scoped malformed-value warnings for deterministic tests. */
+export function resetPinWarnings(): void {
+  warnedBadPins.clear();
 }
 
-/** Set (or, with a blank slug, clear) the pin for one model id, then persist. */
+/** Set (or, with a blank slug, clear) one pin through the host-owned profile updater. */
 export function setPin(
-  cwd: string | undefined,
+  ctx: Pick<ExtensionCommandContext, "readScopedSettings" | "updateScopedSettings">,
   modelId: string,
   providerSlug: string | undefined,
   onBadKey?: BadKeyWarner,
 ): void {
-  const pins = { ...loadPins(cwd, onBadKey) };
+  const pins = { ...loadPins(ctx.readScopedSettings("openrouter"), onBadKey) };
   if (providerSlug === undefined || providerSlug === "") {
     delete pins[modelId];
   } else {
     pins[modelId] = providerSlug;
   }
-  writePins(cwd, pins);
+  ctx.updateScopedSettings("openrouter", (current) => ({ ...current, pins }));
 }
 
 // ── payload injection ───────────────────────────────────────────────────────
@@ -171,7 +122,7 @@ const PROVIDERS_URL = "https://openrouter.ai/api/v1/providers";
 
 /** Cached providers file under product state. */
 function providersCachePath(): string {
-  return join(stateDir("openrouter"), "providers.json");
+  return join(extensionStateDir("openrouter"), "providers.json");
 }
 
 const ProvidersCacheSchema = Type.Object({ providers: Type.Array(Type.String()) });
@@ -272,20 +223,23 @@ function isPrintable(text: string): boolean {
  */
 export class FilterableList implements Component {
   private filter = "";
+  private readonly list: SelectList;
+  private readonly requestRender: () => void;
+  private readonly styleFilter: (text: string) => string;
 
-  constructor(
-    private readonly list: SelectList,
-    private readonly requestRender: () => void,
-    private readonly styleFilter: (text: string) => string,
-  ) {}
+  constructor(list: SelectList, requestRender: () => void, styleFilter: (text: string) => string) {
+    this.list = list;
+    this.requestRender = requestRender;
+    this.styleFilter = styleFilter;
+  }
 
   /** Current filter text — a test seam (SelectList keeps its filtered set private). */
   getFilter(): string {
     return this.filter;
   }
 
-  render(width: number): string[] {
-    const lines = this.list.render(width);
+  render(width: number, context?: RenderContext): string[] {
+    const lines = this.list.render(width, this.filter === "" ? context : context?.offset(1));
     if (this.filter === "") return lines;
     return [this.styleFilter(`  filter: ${this.filter}`), ...lines];
   }
@@ -359,25 +313,31 @@ async function pick(
   activeIndex: number,
   title: string,
 ): Promise<string | undefined> {
-  // Centered-overlay board: a titled frame floating over the
-  // transcript. Type-to-filter is wired via FilterableList; the host TUI
-  // already repaints after every `handleInput` dispatch, so the
-  // `requestRender` callback is a no-op here (nothing to force). The dim
-  // `filter: …` line reads `ctx.ui.theme` directly — the live theme at
-  // command-handler scope (the same seam `/agents` uses).
-  return mountBoard<string | undefined>(
-    ctx,
-    (done) =>
+  const result = await ctx.ui.runBoard<string | undefined>({
+    factory: (tui, _theme, _keybindings, done) =>
       createPicker(
         items,
         activeIndex,
         getSelectListTheme(),
-        () => {},
+        () => tui.requestRender(),
         (text) => ctx.ui.theme.fg("dim", text),
         done,
       ),
-    { height: "centered", title, legend: () => [PICKER_HINT] },
-  );
+    frame: {
+      title,
+      legend: () => [PICKER_HINT],
+      cancelValue: (): undefined => undefined,
+    },
+    dialog: async (): Promise<string | undefined> => {
+      const label = await ctx.ui.select(
+        title,
+        items.map((item) => item.label),
+      );
+      return items.find((item) => item.label === label)?.value;
+    },
+    headless: (): undefined => undefined,
+  });
+  return result.value;
 }
 
 async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
@@ -389,7 +349,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
     ctx.ui.notify("no OpenRouter models available — configure OpenRouter auth first", "warning");
     return;
   }
-  const pins = loadPins(ctx.cwd, warn, ctx.isProjectTrusted());
+  const pins = loadPins(ctx.readScopedSettings("openrouter"), warn);
   const modelItems: SelectItem[] = models.map((id) => {
     const pinned = pins[id];
     return {
@@ -432,7 +392,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
       continue;
     }
     const slug = chosen === CLEAR_PIN ? undefined : chosen;
-    setPin(ctx.cwd, modelId, slug, warn);
+    setPin(ctx, modelId, slug, warn);
     ctx.ui.notify(
       slug !== undefined
         ? `openrouter: ${modelId} → ${slug}`
@@ -445,25 +405,21 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 
 export default function (pi: ExtensionAPI): void {
   pi.on("before_provider_request", (event, ctx) => {
-    const pins = loadPins(
-      ctx.cwd,
-      (message) => {
-        ctx.ui.notify(message, "warning");
-      },
-      ctx.isProjectTrusted(),
-    );
+    const pins = loadPins(ctx.readScopedSettings("openrouter"), (message) => {
+      ctx.ui.notify(message, "warning");
+    });
     if (Object.keys(pins).length === 0) return undefined;
     const next = applyRouting(event.payload, pins);
     return next === event.payload ? undefined : next;
   });
 
-  (pi as unknown as PrivateSettingsRouteAPI).registerSettingsRoute({
+  pi.registerSettingsRoute({
     id: "extension-provider-routing",
     category: "models",
     label: "Provider routing",
     description: "Optional upstream pins for OpenRouter models",
     currentValue: () => {
-      const count = Object.keys(loadPins(undefined)).length;
+      const count = Object.keys(loadPins(pi.readRegistrationScopedSettings("openrouter"))).length;
       return count === 0 ? "automatic · profile" : `${count} pinned · profile`;
     },
     open: runPicker,
@@ -483,7 +439,7 @@ export default function (pi: ExtensionAPI): void {
       const modelId = parts[0];
       if (modelId === undefined) return;
       const slug = parts[1];
-      setPin(ctx.cwd, modelId, slug, (message) => {
+      setPin(ctx, modelId, slug, (message) => {
         ctx.ui.notify(message, "warning");
       });
       ctx.ui.notify(
