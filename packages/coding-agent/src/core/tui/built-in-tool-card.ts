@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import type { TSchema } from "typebox";
 import type { ToolDefinition } from "../extensions/types.ts";
 import { describeReadToolCardTarget } from "../tools/read.ts";
+import { DEFAULT_MAX_BYTES, formatSize } from "../tools/truncate.ts";
 import type { ActivityDeclaration } from "./activity.ts";
 import {
 	genericToolCard,
@@ -147,7 +148,10 @@ function bashReceipt(view: ToolCardResultView, theme: BoundTheme): string[] {
 		if (truncation["truncatedBy"] === "lines" && typeof outputLines === "number" && typeof totalLines === "number") {
 			warnings.push(`Truncated: showing ${outputLines} of ${totalLines} lines`);
 		} else if (typeof outputLines === "number") {
-			warnings.push(`Truncated: ${outputLines} lines shown`);
+			const maxBytes = truncation["maxBytes"];
+			warnings.push(
+				`Truncated: ${counted(outputLines, "line")} shown (${formatSize(typeof maxBytes === "number" ? maxBytes : DEFAULT_MAX_BYTES)} limit)`,
+			);
 		}
 	}
 	return warnings.length === 0 ? [] : [theme.fg("warning", `[${warnings.join(". ")}]`)];

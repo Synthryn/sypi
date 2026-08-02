@@ -41,4 +41,25 @@ describe("package-owned built-in cards", () => {
 		expect(render(component)).toContain("Full output: /tmp/sypi-bash-output.log");
 		expect(render(component)).toContain("Truncated: showing 2000 of 4000 lines");
 	});
+
+	it("keeps the byte limit in a settled bash truncation receipt", () => {
+		const cwd = process.cwd();
+		const component = new ToolExecutionComponent(
+			"bash",
+			"card-bash-bytes",
+			{ command: "generate output" },
+			{},
+			createAllToolDefinitions(cwd).bash,
+			fakeTui(),
+			cwd,
+		);
+		component.updateResult({
+			content: [{ type: "text", text: "partial line" }],
+			details: {
+				truncation: { truncated: true, truncatedBy: "bytes", outputLines: 1, maxBytes: 50 * 1024 },
+			},
+			isError: false,
+		});
+		expect(render(component)).toContain("Truncated: 1 line shown (50.0KB limit)");
+	});
 });
