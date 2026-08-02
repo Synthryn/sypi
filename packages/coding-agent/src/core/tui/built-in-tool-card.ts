@@ -62,8 +62,8 @@ function nonEmptyLineCount(text: string): number {
 	return text.trim() === "" ? 0 : text.trim().split("\n").filter((line) => line.trim() !== "").length;
 }
 
-function counted(count: number, singular: string): string {
-	return `${count} ${count === 1 ? singular : `${singular}s`}`;
+function counted(count: number, singular: string, plural = `${singular}s`): string {
+	return `${count} ${count === 1 ? singular : plural}`;
 }
 
 function grepCounts(text: string): { readonly files: number; readonly matches: number } {
@@ -104,7 +104,7 @@ function summarize(name: CardedBuiltIn, view: ToolCardResultView, theme: BoundTh
 		return theme.fg("success", `${counted(count.matches, "match")} · ${counted(count.files, "file")}`);
 	}
 	if (name === "find") return theme.fg("success", counted(nonEmptyLineCount(view.text), "file"));
-	if (name === "ls") return theme.fg("success", counted(nonEmptyLineCount(view.text), "entry"));
+	if (name === "ls") return theme.fg("success", counted(nonEmptyLineCount(view.text), "entry", "entries"));
 	return theme.fg("success", "done");
 }
 

@@ -1,0 +1,62 @@
+import type { TUI } from "@synthryn/sypi-tui";
+import { beforeAll, expect, it } from "vitest";
+import type { ToolDefinition } from "../src/core/extensions/types.ts";
+import { ToolExecutionComponent } from "../src/modes/interactive/components/tool-execution.ts";
+import { initTheme } from "../src/modes/interactive/theme/theme.ts";
+import { stripAnsi } from "../src/utils/ansi.ts";
+import { createHarness } from "./suite/harness.ts";
+
+function fakeTui(): TUI {
+	return { requestRender: () => {} } as unknown as TUI;
+}
+
+function settledCard(
+	definition: ToolDefinition,
+	cwd: string,
+	args: unknown,
+	text: string,
+): string {
+	const component = new ToolExecutionComponent(
+		definition.name,
+		`card-${definition.name}`,
+		args,
+		{},
+		definition,
+		fakeTui(),
+		cwd,
+	);
+	component.markExecutionStarted();
+	component.updateResult({ content: [{ type: "text", text }], isError: false });
+	return stripAnsi(component.render(160).join("\n"));
+}
+
+beforeAll(() => initTheme("dark"));
+
+it("keeps package cards active in a zero-extension session across reload", async () => {
+	const harness = await createHarness({ extensionFactories: [] });
+	const cases = [
+		{ name: "read", verb: "reading", args: { path: "notes.ts" }, text: "one\ntwo", receipt: "2 lines" },
+		{ name: "write", verb: "writing", args: { path: "notes.ts", content: "one" }, text: "Wrote 12 bytes", receipt: "12 b" },
+		{ name: "bash", verb: "running", args: { command: "npm test" }, text: "done", receipt: "done" },
+		{ name: "grep", verb: "searching", args: { pattern: "needle", path: "src" }, text: "src/a.ts:1:needle", receipt: "1 match · 1 file" },
+		{ name: "find", verb: "finding", args: { pattern: "*.ts", path: "src" }, text: "src/a.ts", receipt: "1 file" },
+		{ name: "ls", verb: "listing", args: { path: "src" }, text: "a.ts\nb.ts", receipt: "2 entries" },
+	] as const;
+
+	try {
+		for (const pass of ["initial", "reload"] as const) {
+			if (pass === "reload") await harness.session.reload();
+			for (const fixture of cases) {
+				const definition = harness.session.getToolDefinition(fixture.name);
+				if (definition === undefined) throw new Error(`missing built-in ${fixture.name}`);
+				expect(definition.renderShell).toBe("self");
+				expect(definition.activity?.verb).toBe(fixture.verb);
+				const rendered = settledCard(definition, harness.tempDir, fixture.args, fixture.text);
+				expect(rendered).toContain(fixture.name);
+				expect(rendered).toContain(fixture.receipt);
+			}
+		}
+	} finally {
+		harness.cleanup();
+	}
+});
