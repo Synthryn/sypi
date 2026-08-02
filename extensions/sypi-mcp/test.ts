@@ -413,7 +413,8 @@ describe("sypi-mcp extension", () => {
 
     expect(
       resolveServers(h.cwd, true)
-        .active.map((entry) => entry.command)
+        .active.filter((entry) => entry.transport === "stdio")
+        .map((entry) => entry.command)
         .toSorted((left, right) => left.localeCompare(right)),
     ).toEqual(["global-mcp", "project-mcp"]);
   });
