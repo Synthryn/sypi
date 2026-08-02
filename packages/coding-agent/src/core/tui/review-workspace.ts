@@ -41,6 +41,10 @@ export interface ReviewWorkspaceResult {
 export interface ReviewWorkspaceOptions {
 	readonly branches: readonly ReviewBranch[];
 	readonly overview: ReviewDiffOverview;
+	/** Load the exact three-dot summary for a newly selected comparison. */
+	readonly loadOverview?: (destination: string, source: string) => Promise<ReviewDiffOverview>;
+	/** Ask the owning shared board to paint an asynchronous overview update. */
+	readonly requestRender?: () => void;
 	readonly ticketCapability?: ReviewTicketCapability;
 	readonly theme: ReviewWorkspaceTheme;
 	readonly onDone: (result: ReviewWorkspaceResult | undefined) => void;
@@ -73,10 +77,16 @@ export class ReviewWorkspaceComponent implements Component {
 	private destinationCursor = 0;
 	private sourceCursor = 0;
 	private showHelp = false;
+	private overview: ReviewDiffOverview;
+	private overviewComparison: string | undefined;
+	private overviewLoading = false;
+	private overviewError: string | undefined;
 
 	constructor(options: ReviewWorkspaceOptions) {
 		this.options = options;
 		this.state = createReviewWorkspaceState(options.branches);
+		this.overview = options.overview;
+		this.overviewComparison = this.comparison();
 	}
 
 	invalidate(): void {}
@@ -86,7 +96,7 @@ export class ReviewWorkspaceComponent implements Component {
 		const projection = projectReviewWorkspace(
 			this.options.branches,
 			this.state,
-			this.options.overview,
+			this.activeOverview(),
 			this.options.ticketCapability,
 		);
 		const heading = this.options.theme.accent("review · select destination and source");
@@ -164,7 +174,7 @@ export class ReviewWorkspaceComponent implements Component {
 		const projection = projectReviewWorkspace(
 			this.options.branches,
 			this.state,
-			this.options.overview,
+			this.activeOverview(),
 			this.options.ticketCapability,
 		);
 		return {
@@ -260,11 +270,12 @@ export class ReviewWorkspaceComponent implements Component {
 		const branch = rows[index];
 		if (branch === undefined) return;
 		this.state = updateReviewSelector(this.state, focus, { selected: branch.ref });
+		void this.refreshOverview();
 		this.focusNext(1);
 	}
 
 	private focusNext(direction: -1 | 1): void {
-		const projection = projectReviewWorkspace(this.options.branches, this.state, this.options.overview, this.options.ticketCapability);
+		const projection = projectReviewWorkspace(this.options.branches, this.state, this.activeOverview(), this.options.ticketCapability);
 		const focus: readonly ReviewFocus[] = projection.ticket.available
 			? ["destination", "source", "ticket", "overview"]
 			: ["destination", "source", "overview"];
@@ -288,10 +299,25 @@ export class ReviewWorkspaceComponent implements Component {
 	}
 
 	private overviewLines(width: number, ticketAvailable: boolean, ticketMessage: string): string[] {
-		const projection = projectReviewWorkspace(this.options.branches, this.state, this.options.overview, this.options.ticketCapability);
+		const projection = projectReviewWorkspace(this.options.branches, this.state, this.activeOverview(), this.options.ticketCapability);
 		const ticket = ticketAvailable
 			? `ticket: ${this.state.ticket ?? ""}`
 			: ticketMessage;
+		if (this.overviewLoading) {
+			return [
+				this.options.theme.accent("diff overview"),
+				this.options.theme.muted("updating selected comparison..."),
+				this.options.theme.muted(truncateToWidth(ticket, width, "")),
+			];
+		}
+		if (this.overviewError !== undefined) {
+			return [
+				this.options.theme.accent("diff overview"),
+				this.options.theme.warning(truncateToWidth(this.overviewError, width, "")),
+				this.options.theme.muted("change a branch or retry selection to refresh"),
+				this.options.theme.muted(truncateToWidth(ticket, width, "")),
+			];
+		}
 		return [
 			this.options.theme.accent("diff overview"),
 			truncateToWidth(
@@ -305,7 +331,7 @@ export class ReviewWorkspaceComponent implements Component {
 	}
 
 	private submit(): void {
-		const projection = projectReviewWorkspace(this.options.branches, this.state, this.options.overview, this.options.ticketCapability);
+		const projection = projectReviewWorkspace(this.options.branches, this.state, this.activeOverview(), this.options.ticketCapability);
 		if (projection.validation.kind !== "ready") return;
 		const ticket = this.state.ticket?.trim();
 		this.options.onDone({
@@ -313,6 +339,46 @@ export class ReviewWorkspaceComponent implements Component {
 			source: projection.validation.source,
 			...(ticket === undefined || ticket === "" ? {} : { ticket }),
 		});
+	}
+
+	private comparison(): string | undefined {
+		return projectReviewWorkspace(
+			this.options.branches,
+			this.state,
+			this.overview,
+			this.options.ticketCapability,
+		).comparison;
+	}
+
+	private activeOverview(): ReviewDiffOverview {
+		return this.overviewLoading || this.overviewError !== undefined
+			? { files: [], capped: false }
+			: this.overview;
+	}
+
+	private async refreshOverview(): Promise<void> {
+		const comparison = this.comparison();
+		const loadOverview = this.options.loadOverview;
+		if (comparison === undefined || loadOverview === undefined || comparison === this.overviewComparison) return;
+		const [destination, source] = comparison.split("...");
+		if (destination === undefined || source === undefined) return;
+		this.overviewLoading = true;
+		this.overviewError = undefined;
+		this.options.requestRender?.();
+		try {
+			const overview = await loadOverview(destination, source);
+			if (this.comparison() !== comparison) return;
+			this.overview = overview;
+			this.overviewComparison = comparison;
+		} catch (error: unknown) {
+			if (this.comparison() !== comparison) return;
+			this.overviewError = error instanceof Error ? `could not refresh diff overview: ${error.message}` : "could not refresh diff overview";
+		} finally {
+			if (this.comparison() === comparison) {
+				this.overviewLoading = false;
+				this.options.requestRender?.();
+			}
+		}
 	}
 }
 

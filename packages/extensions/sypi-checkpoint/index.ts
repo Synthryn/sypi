@@ -130,14 +130,21 @@ async function reviewOverview(
 
 async function mountReviewWorkspace(
   ctx: ExtensionContext,
+  run: ReviewCommandRunner,
+  cwd: string,
   branches: readonly ReviewBranch[],
   overview: ReviewDiffOverview,
   ticketAvailable: boolean,
 ): Promise<ReviewWorkspaceResult | undefined> {
-  const build = (done: (value: ReviewWorkspaceResult | undefined) => void): Component =>
+  const build = (
+    done: (value: ReviewWorkspaceResult | undefined) => void,
+    requestRender: () => void,
+  ): Component =>
     new ReviewWorkspaceComponent({
       branches,
       overview,
+      loadOverview: (destination, source) => reviewOverview(run, cwd, destination, source),
+      requestRender,
       ticketCapability: {
         trustedProject: ctx.isProjectTrusted(),
         integrationAvailable: ticketAvailable,
@@ -154,7 +161,7 @@ async function mountReviewWorkspace(
     });
   if (typeof ctx.ui.runBoard === "function") {
     const result = await ctx.ui.runBoard({
-      factory: (_tui, _theme, _keybindings, done) => build(done),
+      factory: (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
       frame: {
         title: "Review branches",
         size: "fullscreen",
@@ -166,7 +173,10 @@ async function mountReviewWorkspace(
     });
     return result.value;
   }
-  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
+  return ctx.ui.custom(
+    (tui, _theme, _keybindings, done) => build(done, () => tui.requestRender()),
+    { overlay: true },
+  );
 }
 
 /** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
@@ -312,7 +322,14 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
           destination === undefined || source === undefined
             ? { files: [], capped: false }
             : await reviewOverview(run, cwd, destination, source);
-        const picked = await mountReviewWorkspace(ctx, branches, overview, atlassianActive(pi));
+        const picked = await mountReviewWorkspace(
+          ctx,
+          run,
+          cwd,
+          branches,
+          overview,
+          atlassianActive(pi),
+        );
         if (picked === undefined) return;
         reviewRefs = { base: picked.destination, compare: picked.source };
         ticket = picked.ticket;

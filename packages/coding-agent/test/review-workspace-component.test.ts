@@ -70,4 +70,36 @@ describe("review workspace component", () => {
 		component.handleInput("\u001b");
 		expect(result).toBeUndefined();
 	});
+
+	it("refreshes the overview for each chosen comparison and preserves it across responsive renders", async () => {
+		const requested: string[] = [];
+		let renders = 0;
+		const component = new ReviewWorkspaceComponent({
+			branches,
+			overview: { files: [], capped: false },
+			loadOverview: async (destination, source) => {
+				requested.push(`${destination}...${source}`);
+				return { files: [{ path: `${source}.ts`, additions: 7, deletions: 3 }], capped: false };
+			},
+			requestRender: () => {
+				renders += 1;
+			},
+			theme,
+			onDone: () => {},
+		});
+		component.handleInput("\t");
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		component.handleInput("\r");
+		expect(component.render(20).join("\n")).toContain("updating selected comparison");
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(requested).toEqual(["main...release/next"]);
+		expect(renders).toBeGreaterThanOrEqual(2);
+		for (const width of [20, 80, 160]) {
+			const view = component.render(width).join("\n");
+			expect(view).toContain("main...release/next");
+			expect(view).toContain("7 additions");
+		}
+	});
 });
