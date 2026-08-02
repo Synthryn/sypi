@@ -9,6 +9,7 @@ import {
   bundledSessionDocsPaths,
   composeSessionPrompt,
   DEFAULT_SESSION_PROMPT_SWITCHES,
+  SESSION_PROMPT_PREFIX_TOKEN_BUDGET,
   sessionDocsBlock,
   sessionPromptPreset,
   type SessionDocsPaths,
@@ -32,7 +33,7 @@ export const DEFAULT_SWITCHES: PromptSwitches = DEFAULT_SESSION_PROMPT_SWITCHES;
  * the opt-in documentation block enabled. Host prompt, tools, and project
  * instructions are measured separately by the prefix budget.
  */
-export const PROMPT_PREFIX_TOKEN_BUDGET = 1_000;
+export const PROMPT_PREFIX_TOKEN_BUDGET = SESSION_PROMPT_PREFIX_TOKEN_BUDGET;
 
 /** Which prompt blocks a profile leaves on; every block is on unless set false. */
 export function promptSwitchesFor(profile: Profile | undefined): PromptSwitches {

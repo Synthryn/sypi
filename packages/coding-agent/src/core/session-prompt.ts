@@ -3,27 +3,26 @@ import { type EffectiveProfileOptions, resolveEffectiveProfile } from "./profile
 import { sessionStyleBlocks, type SessionStyleRules } from "./session-style.ts";
 
 const STANDING_RULES = [
-	"Intent: state assumptions when uncertain; surface tradeoffs instead of silently picking.",
-	"Explore: locate before editing; prefer project search/edit tools over ad-hoc shell; read the slice the task needs, not whole files.",
-	"Batch: independent reads and searches go in one call; dependent calls wait on input.",
-	"Verify: define done as a check you can run; loop until it passes; report failures verbatim.",
-	"Policy: never write agent state into the user's repo; confirm irreversible or outward-facing actions.",
+	"State uncertainty and tradeoffs.",
+	"Locate before editing; use project tools and read only the needed slice.",
+	"Batch independent work; sequence dependencies.",
+	"Verify with a relevant check; report failures verbatim.",
+	"Keep agent state out of user repos; confirm irreversible or external actions.",
 ];
 
 const GUIDELINE_RULES = [
-	"surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat",
-	"after an edit, trust the edit receipt: re-read only what the receipt says changed",
-	"cosmetic-only issues (blank lines, spacing): fix once or leave, never loop",
+	"Survey multiple directories or repos in one batched sweep.",
+	"Trust edit receipts; do not loop on cosmetic-only changes.",
 ];
 
 const PRESETS: ReadonlyArray<{ readonly match: RegExp; readonly rule: string }> = [
 	{
 		match: /opus|sonnet|claude/i,
-		rule: "Take more autonomy: plan briefly, then execute end-to-end before checking in.",
+		rule: "Plan briefly, then execute end-to-end.",
 	},
-	{ match: /deepseek/i, rule: "Be terser still; prefer code over prose; minimal narration." },
-	{ match: /kimi|moonshot/i, rule: "Work in structured steps; verify each before moving on." },
-	{ match: /gpt|codex|o[0-9]/i, rule: "Use edit patch mode for coordinated changes; keep diffs tight." },
+	{ match: /deepseek/i, rule: "Prefer code over prose; keep narration minimal." },
+	{ match: /kimi|moonshot/i, rule: "Use structured steps and verify each." },
+	{ match: /gpt|codex|o[0-9]/i, rule: "Use coordinated patch edits; keep diffs tight." },
 ];
 
 export interface SessionPromptSwitches extends SessionStyleRules {
@@ -37,6 +36,9 @@ export const DEFAULT_SESSION_PROMPT_SWITCHES: SessionPromptSwitches = {
 	minimalSolution: true,
 	docs: false,
 };
+
+/** Worst-case sealed-prefix allocation for package-owned prompt policy. */
+export const SESSION_PROMPT_PREFIX_TOKEN_BUDGET = 900;
 
 export interface SessionDocsPaths {
 	readonly readme: string;

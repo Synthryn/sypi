@@ -53,14 +53,14 @@ describe("core/prompt", () => {
     expect(prompt.startsWith("HOST BASE\n\nsypi:\n")).toBe(true);
     expect(prompt).toContain(TERSE_OUTPUT_RULE);
     expect(prompt).toContain(MINIMAL_SOLUTION_RULE);
-    expect(prompt).toContain("Take more autonomy");
+    expect(prompt).toContain("Plan briefly, then execute end-to-end.");
   });
 
   it("renders the guidelines as further bullets of the one block, gated by its switch", () => {
     const on = composeSystemPrompt("", "claude-opus");
     const bulletBlock = on.slice(0, on.indexOf(TERSE_OUTPUT_RULE));
-    expect(bulletBlock.split("\n- ")).toHaveLength(10); // 5 standing + 3 guidelines + 1 model
-    expect(bulletBlock).toContain("trust the edit receipt");
+    expect(bulletBlock.split("\n- ")).toHaveLength(9); // 5 standing + 2 guidelines + 1 model
+    expect(bulletBlock).toContain("Trust edit receipts");
     // Exactly one heading: the guidelines never buy a second one.
     expect(on.split("sypi:")).toHaveLength(2);
 
@@ -68,7 +68,7 @@ describe("core/prompt", () => {
       ...DEFAULT_SWITCHES,
       guidelines: false,
     });
-    expect(off).not.toContain("trust the edit receipt");
+    expect(off).not.toContain("Trust edit receipts");
     expect(off.slice(0, off.indexOf(TERSE_OUTPUT_RULE)).split("\n- ")).toHaveLength(7);
   });
 
@@ -92,15 +92,15 @@ describe("core/prompt", () => {
   });
 
   it("swaps the model-family rule with the active model, never naming the family", () => {
-    expect(presetFor("claude-opus")).toContain("Take more autonomy");
-    expect(presetFor("deepseek-chat")).toContain("terser still");
-		expect(presetFor("gpt-5")).toContain("edit patch mode");
+    expect(presetFor("claude-opus")).toContain("Plan briefly");
+    expect(presetFor("deepseek-chat")).toContain("Prefer code over prose");
+    expect(presetFor("gpt-5")).toContain("coordinated patch edits");
     expect(presetFor("kimi-k2")).toContain("structured steps");
     expect(presetFor("unknown-model")).toBeUndefined();
 
     const deepseek = composeSystemPrompt("BASE", "deepseek-chat");
-    expect(deepseek).toContain("terser still");
-    expect(deepseek).not.toContain("Take more autonomy");
+    expect(deepseek).toContain("Prefer code over prose");
+    expect(deepseek).not.toContain("Plan briefly");
     // The rule is derived from the model id, so it never advertises a family
     // name or a selectable "preset".
     for (const name of ["Preset", "Claude", "DeepSeek", "GPT", "Kimi"]) {

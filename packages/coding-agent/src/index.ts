@@ -1018,6 +1018,7 @@ export {
 	bundledSessionDocsPaths,
 	composeSessionPrompt,
 	DEFAULT_SESSION_PROMPT_SWITCHES,
+	SESSION_PROMPT_PREFIX_TOKEN_BUDGET,
 	sessionDocsBlock,
 	sessionPromptPreset,
 	type SessionDocsPaths,
