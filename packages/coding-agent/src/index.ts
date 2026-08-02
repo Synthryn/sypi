@@ -217,6 +217,7 @@ export {
 	type SubagentAgentRecord,
 	type SubagentAgentSource,
 	type SubagentAuthMap,
+	type SubagentEffortLevel,
 	type SubagentChildMessage,
 	type SubagentChildOutcome,
 	type SubagentFallbackStep,
@@ -252,11 +253,125 @@ export {
 	type ToolsSpec,
 } from "./core/subagent-roster-policy.ts";
 export {
+	gateSubagentOfferedModels,
+	readSubagentAuthMap,
+	subagentProviderAuthed,
+} from "./core/subagent-auth-policy.ts";
+export {
+	SUBAGENT_ROLE_IDS,
+	confirmSubagentModel,
+	isSubagentModelConfirmed,
+	parseSubagentRosterPrefs,
+	readResolvedSubagentRosterPrefs,
+	readSubagentRosterPrefs,
+	resolveSubagentRoleOverrides,
+	seedSubagentRosterPrefs,
+	setSubagentRoleOverride,
+	updateSubagentRosterPrefs,
+	type SubagentOverrideResolveOptions,
+	type SubagentRoleOverride,
+	type SubagentRoleOverrideRaw,
+	type SubagentRosterPrefs,
+	type SubagentRosterPreset,
+	type SubagentRoutingPolicy,
+} from "./core/subagent-roster-preferences.ts";
+export {
+	parseSubagentRosterTools,
+	readSubagentRosterFile,
+	rewriteSubagentRosterFile,
+	rewriteSubagentRosterTools,
+} from "./core/subagent-roster-files.ts";
+export {
+	createAgentPicker,
+	createToolsToggle,
+	describeSubagentStep,
+	offeredSubagentModelKeys,
+	parseSubagentModelKey,
+	PICKER_HINT,
+	SubagentRosterEditor,
+	toolsToggleChrome,
+	type AgentAction,
+	type SubagentRosterPreferences,
+	type SubagentRosterUiHost,
+	type ToolsEditor,
+	type ToolsPickResult,
+	type ToolsPickScope,
+} from "./core/subagent-roster-ui.ts";
+export {
 	mergeSubagentWorktree,
 	pruneSubagentWorktree,
 	runSubagentGit,
 	subagentWorktreeToken,
 } from "./core/subagent-worktree.ts";
+export {
+	CHILD_MESSAGE,
+	CHILD_MESSAGE_REPLY,
+	NOTE_FILE_PREFIX,
+	PARENT_NOTE,
+	PERM_REPLY,
+	PERM_REQUEST,
+	describeQuery,
+	messageReply,
+	parentNote,
+	parseChildControl,
+	parseMessageReply,
+	parseParentNote,
+	permReply,
+	type ChildControl,
+	type ChildMessage,
+	type ChildMessageKind,
+	type MessageReply,
+	type ParentNote,
+	type PermDecision,
+	type PermQuery,
+	type PermReply,
+	type PermRequest,
+} from "./core/subagent-channel.ts";
+export {
+	ASK_TIMEOUT_MS,
+	autoQuestionChannel,
+	createQuestionChannel,
+	type AskResult,
+	type QuestionChannel,
+	type QuestionChannelDeps,
+} from "./core/subagent-question.ts";
+export {
+	AgentManager,
+	isActiveAgent,
+	renderPill,
+	type AgentActivitySnapshot,
+	type AgentHandle,
+	type AgentRecord,
+	type AgentStatus,
+	type ManagerDeps,
+	type MergeResult,
+} from "./core/subagent-manager.ts";
+export {
+	DEFAULT_CHILD_TOOLS,
+	allowedToolsFor,
+	buildChildPrompt,
+	catalogLine,
+	childArgs,
+	childEnv,
+	childFailureReason,
+	launchChild,
+	type ChildHandle,
+	type ChildOutcome,
+} from "./core/subagent-child.ts";
+export {
+	HANDOFF_INSTRUCTION,
+	HandoffV1Schema,
+	parseHandoff,
+	type HandoffArtifact,
+	type HandoffV1,
+} from "./core/subagent-handoff.ts";
+export { TAIL_BULLET, extractAssistantText, extractTailLines } from "./core/subagent-stream.ts";
+export {
+	parseUsageLine,
+	type ChildAccount,
+	type ChildUsage,
+	type UsageReporter,
+} from "./core/subagent-stream-usage.ts";
 export {
 	SUBAGENT_COMPLETION_ENTRY,
 	SUBAGENT_USAGE_ENTRY,

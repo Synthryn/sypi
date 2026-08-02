@@ -55,37 +55,37 @@ import {
   toolCardRenderers,
   subagentWorktreeToken,
   SubagentUsageAccountant,
+  AgentManager,
+  autoQuestionChannel,
+  allowedToolsFor,
+  catalogLine,
+  DEFAULT_CHILD_TOOLS,
+  describeQuery,
+  launchChild,
+  renderPill,
+  readSubagentAuthMap,
+  rewriteSubagentRosterFile,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import {
-  AgentManager,
   agentSource,
   activeRouting,
-  allowedToolsFor,
   ASK_NO_PARENT,
   ASK_TIMED_OUT,
-  autoQuestionChannel,
-  catalogLine,
   closeTicket,
   collisionReport,
   confirmModel,
   createCooldownRegistry,
   createQuirkRegistry,
-  DEFAULT_CHILD_TOOLS,
-  describeQuery,
   isModelConfirmed,
   isRoleId,
-  launchChild,
   loadAgentDefsFromDirs,
   loadAllDefs,
-  rewriteRosterFileEdited,
   noteExhaustion,
   parentNotesText,
   personaBlock,
   projectAgentsDir,
-  readAuthMap,
   renderCollisionReport,
-  renderPill,
   renderRecord,
   requiresCostConfirmation,
   resolveRoleOverrides,
@@ -258,7 +258,7 @@ function effectiveModelFor(ctx: ExtensionContext, def: SubagentAgentDef): string
   let resolved: SubagentAgentDef | string;
   try {
     resolved = resolveSpawnDef(def, {
-      auth: readAuthMap(),
+      auth: readSubagentAuthMap(),
       routing: activeRouting(ctx.cwd),
       sessionProvider: ctx.model?.provider ?? "",
       quirks,
@@ -325,7 +325,7 @@ export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): Tools
   const known = knownToolSet(pi);
   return {
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
-    writeEdited: rewriteRosterFileEdited,
+    writeEdited: rewriteSubagentRosterFile,
     pickTools: (options, checked, scope) =>
       mountBoard<ToolsPickResult>(
         ctx,
@@ -390,7 +390,7 @@ const realWiring: SubagentWiring = {
   },
   resolveDef: (def, ctx) =>
     resolveSpawnDef(def, {
-      auth: readAuthMap(),
+      auth: readSubagentAuthMap(),
       routing: activeRouting(ctx.cwd),
       sessionProvider: ctx.model?.provider ?? "",
       quirks,
@@ -822,7 +822,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // A dead role key or unavailable model warns and falls back to the
       // role's `.md` default (never crashes the roster).
       resolveRoleOverrides(currentProfile, {
-        auth: readAuthMap(),
+        auth: readSubagentAuthMap(),
         now: Date.now(),
         onBadKey: (message) => current.ui.notify(message, "warning"),
       });

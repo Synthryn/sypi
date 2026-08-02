@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-import {
-  type AgentDef,
-  AgentManager,
-  extractTailLines,
-  type ManagerDeps,
-} from "../../../core/subagents/index.ts";
+import type { SubagentAgentDef } from "../src/core/subagent-facade.ts";
+import { AgentManager, type ManagerDeps } from "../src/core/subagent-manager.ts";
+import { extractTailLines } from "../src/core/subagent-stream.ts";
 
-const DEF: AgentDef = { name: "coder", description: "d", prompt: "p" };
+const DEF: SubagentAgentDef = { name: "coder", description: "d", prompt: "p" };
 
 /** nf-fa chevron-right the tail prefixes tool actions with. */
 const BULLET = String.fromCodePoint(0xf054);
