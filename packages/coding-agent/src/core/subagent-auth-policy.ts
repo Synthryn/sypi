@@ -7,9 +7,9 @@ import type { SubagentAuthMap } from "./subagent-facade.ts";
 function credentialValid(value: unknown, now: number): boolean {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const record = value as Readonly<Record<string, unknown>>;
-  if (record.type === "api_key") return typeof record.key === "string" && record.key !== "";
-  if (record.type !== "oauth" || typeof record.access !== "string" || record.access === "") return false;
-  return typeof record.expires !== "number" || record.expires > now || (typeof record.refresh === "string" && record.refresh !== "");
+  if (record["type"] === "api_key") return typeof record["key"] === "string" && record["key"] !== "";
+  if (record["type"] !== "oauth" || typeof record["access"] !== "string" || record["access"] === "") return false;
+  return typeof record["expires"] !== "number" || record["expires"] > now || (typeof record["refresh"] === "string" && record["refresh"] !== "");
 }
 
 /** Read the product credential map without exposing a host core import. */
