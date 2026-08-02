@@ -81,10 +81,14 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 				},
 				navigateTree: async (targetId, navigateOptions) => {
 					const result = await session.navigateTree(targetId, {
-						summarize: navigateOptions?.summarize,
-						customInstructions: navigateOptions?.customInstructions,
-						replaceInstructions: navigateOptions?.replaceInstructions,
-						label: navigateOptions?.label,
+						...(navigateOptions?.summarize === undefined ? {} : { summarize: navigateOptions.summarize }),
+						...(navigateOptions?.customInstructions === undefined
+							? {}
+							: { customInstructions: navigateOptions.customInstructions }),
+						...(navigateOptions?.replaceInstructions === undefined
+							? {}
+							: { replaceInstructions: navigateOptions.replaceInstructions }),
+						...(navigateOptions?.label === undefined ? {} : { label: navigateOptions.label }),
 					});
 					return { cancelled: result.cancelled };
 				},
@@ -122,7 +126,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 		await rebindSession();
 
 		if (initialMessage) {
-			await session.prompt(initialMessage, { images: initialImages });
+			await session.prompt(initialMessage, initialImages === undefined ? {} : { images: initialImages });
 		}
 
 		for (const message of messages) {
