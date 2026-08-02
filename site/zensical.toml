@@ -50,6 +50,8 @@ nav = [
 
 [project.theme]
 language = "en"
+logo = "assets/synthryn-mark.svg"
+favicon = "assets/synthryn-mark.svg"
 features = [
   "content.code.annotate",
   "content.code.copy",

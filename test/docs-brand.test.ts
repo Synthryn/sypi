@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const CONFIG = readFileSync(new URL("../site/zensical.toml", import.meta.url), "utf8");
@@ -6,6 +6,7 @@ const STYLESHEET = readFileSync(
   new URL("../site/docs/stylesheets/sypi.css", import.meta.url),
   "utf8",
 );
+const MARK = new URL("../site/docs/assets/synthryn-mark.svg", import.meta.url);
 
 function paletteBlock(scheme: string): string | undefined {
   const start = STYLESHEET.indexOf(`[data-md-color-scheme="${scheme}"] {`);
@@ -17,6 +18,17 @@ function paletteBlock(scheme: string): string | undefined {
 describe("documentation brand", () => {
   it("loads the shipped Synthryn stylesheet through Zensical", () => {
     expect(CONFIG).toContain('extra_css = ["stylesheets/sypi.css"]');
+  });
+
+  it("uses the shipped Synthryn mark for the site logo and favicon", () => {
+    expect(CONFIG).toContain('logo = "assets/synthryn-mark.svg"');
+    expect(CONFIG).toContain('favicon = "assets/synthryn-mark.svg"');
+    expect(existsSync(MARK)).toBe(true);
+
+    const mark = readFileSync(MARK, "utf8");
+    expect(mark).toContain('viewBox="0 0 200 200"');
+    expect(mark.match(/<polygon /gu)).toHaveLength(6);
+    for (const color of ["#4A4499", "#E8623D", "#1B1840", "#F7F5F0"]) expect(mark).toContain(color);
   });
 
   it("defines coherent light and dark Material palettes from the brand tokens", () => {
