@@ -20,6 +20,12 @@ export type PointerIntent =
 			readonly column: number;
 			readonly row: number;
 			readonly delta: -1 | 1;
+	  }
+	| {
+			readonly kind: "drag";
+			readonly phase: "move" | "end";
+			readonly column: number;
+			readonly row: number;
 		};
 
 /** A hit-testable rectangle relative to its component's rendered output. */

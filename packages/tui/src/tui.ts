@@ -132,6 +132,11 @@ interface PublishedPointerRegion {
 	readonly handlePointer: (intent: PointerIntent) => void;
 }
 
+interface PointerDragCapture {
+	readonly owner: Component;
+	readonly region: PublishedPointerRegion;
+}
+
 interface PointerCoverage {
 	readonly owner: Component;
 	readonly column: number;
@@ -464,6 +469,7 @@ export class TUI extends Container {
 	private cancelKeyMatcher: ((data: string) => boolean) | undefined;
 	private pointerRegions: readonly PublishedPointerRegion[] = [];
 	private pointerCoverage: readonly PointerCoverage[] = [];
+	private pointerDragCapture: PointerDragCapture | undefined;
 	private pointerRegionsWidth = 0;
 	private pointerRegionsHeight = 0;
 	private pointerTrackingPolicy: PointerPolicy = "none";
@@ -937,6 +943,7 @@ export class TUI extends Container {
 	private clearPointerRegions(): void {
 		this.pointerRegions = [];
 		this.pointerCoverage = [];
+		this.pointerDragCapture = undefined;
 		this.pointerRegionsWidth = 0;
 		this.pointerRegionsHeight = 0;
 	}
@@ -1041,6 +1048,14 @@ export class TUI extends Container {
 		const owner = this.inputAuthority.owner;
 		if (owner === null) return "unhandled";
 		if (!acceptsPointer(this.getPointerPolicy(owner), event)) return "filtered";
+		const dragCapture = this.pointerDragCapture;
+		if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
+			const intent = this.toDragIntent(event, dragCapture.region);
+			if (event.action === "release") this.pointerDragCapture = undefined;
+			if (intent === undefined) return "filtered";
+			dragCapture.region.handlePointer(intent);
+			return "delivered";
+		}
 		if (this.pointerRegionsWidth !== this.terminal.columns || this.pointerRegionsHeight !== this.terminal.rows) {
 			if (owner.inputLayer?.directPointer === true) {
 				return this.inputAuthority.dispatchPointer(event, this.getPointerPolicy(owner));
@@ -1069,7 +1084,24 @@ export class TUI extends Container {
 			return "delivered";
 		}
 		region.handlePointer(intent);
+		if (intent.kind === "activate" && event.action === "press" && event.button === 0) {
+			this.pointerDragCapture = { owner, region };
+		}
 		return "delivered";
+	}
+
+	private isDragEvent(event: TuiPointerInputEvent): boolean {
+		return event.action === "release" ? event.button === 0 : event.action === "move" && event.button === 0;
+	}
+
+	private toDragIntent(event: TuiPointerInputEvent, region: PublishedPointerRegion): PointerIntent | undefined {
+		if (!this.isDragEvent(event)) return undefined;
+		return {
+			kind: "drag",
+			phase: event.action === "release" ? "end" : "move",
+			column: event.column - region.column,
+			row: event.row - region.row,
+		};
 	}
 
 	private findPointerRegion(column: number, row: number): PublishedPointerRegion | undefined {

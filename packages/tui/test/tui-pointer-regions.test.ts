@@ -4,7 +4,7 @@ import type { AutocompleteProvider } from "../src/autocomplete.ts";
 import { Editor } from "../src/components/editor.ts";
 import { SelectList, type SelectItem } from "../src/components/select-list.ts";
 import { Text } from "../src/components/text.ts";
-import type { RenderContext } from "../src/pointer-regions.ts";
+import type { PointerIntent, RenderContext } from "../src/pointer-regions.ts";
 import type { Terminal } from "../src/terminal.ts";
 import { Container, type Component, TUI } from "../src/tui.ts";
 import { defaultEditorTheme, defaultSelectListTheme } from "./test-themes.ts";
@@ -291,6 +291,31 @@ describe("TUI rendered pointer regions", () => {
 		handle.hide();
 		await settleFrame();
 		assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+		tui.stop();
+	});
+
+	it("captures a drag for a fullscreen overlay at 20 columns", async () => {
+		const terminal = new RecordingTerminal(20, 8);
+		const tui = new TUI(terminal);
+		const editor = new Editor(tui, defaultEditorTheme);
+		const overlay = new PassiveInteractiveOverlay();
+		tui.addChild(editor);
+		tui.setFocus(editor);
+		tui.start();
+		await settleFrame();
+
+		const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
+		await settleFrame();
+		terminal.sendInput("\x1b[<0;1;1M");
+		terminal.sendInput("\x1b[<32;20;8M");
+		terminal.sendInput("\x1b[<0;20;8m");
+
+		assert.deepStrictEqual(overlay.intents, [
+			{ kind: "activate", column: 0, row: 0 },
+			{ kind: "drag", phase: "move", column: 19, row: 7 },
+			{ kind: "drag", phase: "end", column: 19, row: 7 },
+		]);
+		handle.hide();
 		tui.stop();
 	});
 
