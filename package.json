@@ -42,10 +42,11 @@
     "boundaries": "tsx scripts/check-boundaries.ts",
     "commands": "tsx tooling/commands/scan.ts",
     "spec:check": "tsx scripts/check-spec.ts",
+    "profile:readers": "tsx tooling/check-profile-readers.ts",
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "smoke": "vitest run extensions",
-    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run commands && npm run spec:check && npm run test && npm run test:optional-packages && npm run test:packages"
+    "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run commands && npm run spec:check && npm run profile:readers && npm run test && npm run test:optional-packages && npm run test:packages"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
@@ -72,6 +73,7 @@
     "tsx": "^4",
     "typebox": "^1",
     "typescript": "^7.0.2",
+    "typescript-compiler": "npm:typescript@5.9.3",
     "vitest": "^4.1.10"
   },
   "peerDependencies": {
