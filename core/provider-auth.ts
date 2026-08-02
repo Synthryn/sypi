@@ -458,6 +458,28 @@ export interface ProviderInstall {
   readonly transport?: ProviderAuthTransport;
 }
 
+/** One data entry in a provider-auth registration catalog. */
+export interface ProviderAuthRegistration {
+  readonly spec: ProviderAuthSpec;
+  readonly install?: ProviderInstall;
+}
+
+/**
+ * Validate a catalog before it can mutate either the host or the inventory.
+ * A duplicate provider id is ambiguous: catalog authors must replace the
+ * declaration instead of depending on registration order.
+ */
+function validateProviderAuthCatalog(entries: readonly ProviderAuthRegistration[]): void {
+  const providers = new Set<string>();
+  for (const entry of entries) {
+    validateProviderAuthSpec(entry.spec);
+    if (providers.has(entry.spec.provider)) {
+      throw new Error(`provider auth: duplicate catalog provider ${entry.spec.provider}`);
+    }
+    providers.add(entry.spec.provider);
+  }
+}
+
 /**
  * Register a declared provider with the host and record it in the inventory.
  * The one cast in this subsystem lives here: `refresh` and `expires` are
@@ -482,4 +504,15 @@ export function installProviderAuth(
     oauth: buildProviderOAuth(spec, install.transport),
   } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
   pi.registerProvider(spec.provider, config);
+}
+
+/** Install a declarative catalog after validating every entry as one unit. */
+export function installProviderAuthCatalog(
+  pi: Pick<ExtensionAPI, "registerProvider">,
+  entries: readonly ProviderAuthRegistration[],
+): void {
+  validateProviderAuthCatalog(entries);
+  for (const entry of entries) {
+    installProviderAuth(pi, entry.spec, entry.install);
+  }
 }

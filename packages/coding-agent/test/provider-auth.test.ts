@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   buildProviderOAuth,
   installProviderAuth,
+  installProviderAuthCatalog,
   providerAuthSpec,
   providerAuthSpecs,
   registerProviderAuth,
@@ -484,5 +486,28 @@ describe("core/provider-auth", () => {
     expect(entry?.config["headers"]).toEqual(IDENTITY);
     expect(entry?.config["oauth"]).toMatchObject({ name: "Example (subscription)" });
     expect(providerAuthSpec("example")).toBe(DEVICE_SPEC);
+  });
+
+  it("installs a validated declarative catalog without partial duplicate registration", () => {
+    const registered: string[] = [];
+    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+      registerProvider: (id, _config): void => {
+        registered.push(id);
+      },
+    };
+    const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
+
+    installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }]);
+
+    expect(registered).toEqual(["example", "another"]);
+    expect(providerAuthSpecs().map((spec) => spec.provider)).toEqual(["another", "example"]);
+
+    resetProviderAuthRegistry();
+    registered.length = 0;
+    expect(() => installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }])).toThrow(
+      "provider auth: duplicate catalog provider example",
+    );
+    expect(registered).toEqual([]);
+    expect(providerAuthSpecs()).toEqual([]);
   });
 });
