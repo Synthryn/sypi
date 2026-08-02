@@ -150,6 +150,26 @@ describe("AgentSessionRuntime characterization", () => {
 		expect(observed.calls).toBe(1);
 	});
 
+	it("provides the runtime-derived auth catalog when no custom host is supplied", async () => {
+		let catalog: readonly { readonly provider: string; readonly risk: string }[] | undefined;
+		const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
+			pi.registerCommand("default-auth", {
+				handler: async (_args, context) => {
+					const result = await context.providerAuth({ op: "catalog" });
+					if (result.op !== "catalog") throw new Error("provider auth catalog unavailable");
+					catalog = result.providers;
+				},
+			});
+		});
+
+		await runtime.session.prompt("/default-auth");
+		expect(catalog).toBeDefined();
+		for (const entry of catalog ?? []) {
+			expect(entry.provider).not.toBe("");
+			expect(entry.risk).toContain("credential");
+		}
+	});
+
 	it("persists message_end assistant replacements to the session manager", async () => {
 		const { runtime } = await createRuntimeForTest((pi: ExtensionAPI) => {
 			pi.on("message_end", (event) => {

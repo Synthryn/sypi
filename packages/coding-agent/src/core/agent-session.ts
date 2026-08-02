@@ -148,7 +148,7 @@ import { ToolResultRedactor } from "./tool-result-redaction.ts";
 import { createToolResultVirtualReadResolver } from "./tool-results.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import { ModelRegistry } from "./model-registry.ts";
-import type { ModelRuntime } from "./model-runtime.ts";
+import { createInteractiveModelProviderAuthHost, type ModelRuntime } from "./model-runtime.ts";
 import type { RequirementDisclosure } from "./package-manager.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
@@ -3125,6 +3125,15 @@ export class AgentSession {
   }
 
   private _bindExtensionCore(runner: ExtensionRunner): void {
+		const providerAuth =
+			this._providerAuth ??
+			createInteractiveModelProviderAuthHost(this._modelRuntime, {
+				select: (title, options, dialogOptions) =>
+					runner.getUIContext().select(title, options, dialogOptions),
+				input: (title, placeholder, dialogOptions) =>
+					runner.getUIContext().input(title, placeholder, dialogOptions),
+				notify: (message, type) => runner.getUIContext().notify(message, type),
+			});
     const getCommands = (): SlashCommandInfo[] => {
       const extensionCommands: SlashCommandInfo[] = runner
         .getRegisteredCommands()
@@ -3240,7 +3249,7 @@ export class AgentSession {
         getSystemPrompt: () => this.systemPrompt,
 		getContextRuntimeSnapshot: () => this.getContextRuntimeSnapshot(),
         getSystemPromptOptions: () => this._baseSystemPromptOptions,
-        providerAuth: this._providerAuth,
+        providerAuth,
         cheapQuery: this._cheapQueryHost,
       },
       {
