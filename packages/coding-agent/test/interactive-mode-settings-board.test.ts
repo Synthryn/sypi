@@ -16,7 +16,7 @@ const settingsBoardMethod = InteractiveMode.prototype as unknown as {
 };
 
 describe("InteractiveMode /settings board", () => {
-	it("mounts settings in normal centered shared board chrome", () => {
+	it("mounts settings in a fullscreen shared workspace", () => {
 		let options: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
 		const mode: SettingsBoardMode = {
 			showExtensionCustom: <T>(
@@ -37,6 +37,7 @@ describe("InteractiveMode /settings board", () => {
 		expect(typeof overlayOptions).toBe("function");
 		expect(typeof overlayOptions === "function" ? overlayOptions() : undefined).toMatchObject({
 			anchor: "center",
+			fullscreen: true,
 			width: expect.anything(),
 			maxHeight: expect.anything(),
 		});

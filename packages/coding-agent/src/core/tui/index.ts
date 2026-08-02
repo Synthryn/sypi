@@ -37,6 +37,13 @@ export {
 	runBoard,
 	type RunBoardOptions,
 } from "./overlay.ts";
+export {
+	openSettingsWorkspace,
+	openSettingsWorkspaceCount,
+	type OpenSettingsWorkspaceOptions,
+	type SettingsWorkspace,
+	type SettingsWorkspacePhase,
+} from "./settings-workspace.ts";
 export { type Align, type Column, type HstackOptions, hstack } from "./layout.ts";
 export {
 	type LineBuilder,

@@ -27,6 +27,8 @@ import {
 	modalOverlayMaxHeight,
 	modalOverlayOptions,
 	modalOverlayWidth,
+	openSettingsWorkspace,
+	openSettingsWorkspaceCount,
 	renderStyledText,
 	runBoard,
 	rowBudget,
@@ -301,6 +303,55 @@ describe("mountOverlay", () => {
 });
 
 describe("mountFramedOverlay", () => {
+	it("opens Settings in one fullscreen workspace and settles its lifecycle", async () => {
+		let complete: (() => void) | undefined;
+		let hostOptions: (OverlayHostOptions & { overlay?: boolean }) | undefined;
+		let closed = 0;
+		const workspace = openSettingsWorkspace({
+			host: {
+				custom: <T>(
+					factory: OverlayFactory<T>,
+					options?: OverlayHostOptions & { overlay?: boolean },
+				): Promise<T> => {
+					hostOptions = options;
+					return new Promise<T>((resolve) => {
+						void factory({} as TUI, {} as Theme, {} as KeybindingsManager, resolve);
+					});
+				},
+			},
+			factory: (_tui, _theme, _keybindings, finish) => {
+				complete = () => finish(undefined);
+				return { render: () => [], invalidate: () => {} };
+			},
+			frame: {
+				title: "Settings",
+				cancelValue: () => "cancelled",
+				viewport: () => ({ columns: 80, rows: 24 }),
+			},
+			onClose: () => {
+				closed += 1;
+			},
+		});
+
+		expect(openSettingsWorkspaceCount()).toBe(1);
+		expect(workspace.phase()).toBe("open");
+		expect(hostOptions?.overlay).toBe(true);
+		const overlayOptions = hostOptions?.overlayOptions;
+		expect(typeof overlayOptions).toBe("function");
+		expect(typeof overlayOptions === "function" ? overlayOptions() : undefined).toMatchObject({
+			anchor: "center",
+			fullscreen: true,
+			width: 80,
+			maxHeight: "100%",
+		});
+
+		complete?.();
+		expect(await workspace.result).toBeUndefined();
+		expect(workspace.phase()).toBe("closed");
+		expect(openSettingsWorkspaceCount()).toBe(0);
+		expect(closed).toBe(1);
+	});
+
 	it("owns responsive row budgets and horizontal composition", () => {
 		expect(rowBudget(undefined)).toBe(12);
 		expect(rowBudget(6)).toBe(3);

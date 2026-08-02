@@ -103,6 +103,7 @@ import {
 	type OverlayHost,
 	type OverlayHostOptions,
 } from "../../core/tui/overlay.ts";
+import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
@@ -4411,18 +4412,18 @@ export class InteractiveMode {
 	}
 
 	private showSettingsSelector(): void {
-		const controller = mountFramedOverlay<void>(
-			{
+		const controller = openSettingsWorkspace<void>({
+			host: {
 				custom: <T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }) =>
 					this.showExtensionCustom<T>(factory, options),
 				notify: (message) => this.showWarning(message),
 			},
-			(_tui, _theme, _keybindings, done) => {
-			const usageReader = createRuntimeUsageSnapshotReader({
-				agentDir: this.runtimeHost.services.agentDir,
-				modelRuntime: this.runtimeHost.services.modelRuntime,
-			});
-			const selector = new SettingsSelectorComponent(
+			factory: (_tui, _theme, _keybindings, done) => {
+				const usageReader = createRuntimeUsageSnapshotReader({
+					agentDir: this.runtimeHost.services.agentDir,
+					modelRuntime: this.runtimeHost.services.modelRuntime,
+				});
+				const selector = new SettingsSelectorComponent(
 				{
 					presentation: {
 						currentValue: this.presentationSettingSummary(),
@@ -4656,19 +4657,18 @@ export class InteractiveMode {
 					},
 				},
 			);
-			return selector;
+				return selector;
 			},
-			{
+			frame: {
 				title: "Settings",
-				size: "fullscreen",
 				legend: () => ["up/down navigate  enter change  esc close"],
 				cancelValue: () => undefined,
 				viewport: () => ({ columns: process.stdout.columns, rows: process.stdout.rows }),
 			},
-		);
+		});
 		void controller.result.catch((error: unknown) => {
-				this.showError(error instanceof Error ? error.message : String(error));
-			});
+			this.showError(error instanceof Error ? error.message : String(error));
+		});
 	}
 
 	private showPresentationProfileSelector(): void {
