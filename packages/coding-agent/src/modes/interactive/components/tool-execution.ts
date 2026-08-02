@@ -29,8 +29,8 @@ export class ToolExecutionComponent extends Container {
 	private contentBox: Box;
 	private contentText: Text;
 	private selfRenderContainer: Container;
-	private callRendererComponent?: Component;
-	private resultRendererComponent?: Component;
+	private callRendererComponent: Component | undefined;
+	private resultRendererComponent: Component | undefined;
 	private rendererState: any = {};
 	private imageComponents: Image[] = [];
 	private imageSpacers: Spacer[] = [];
@@ -42,8 +42,8 @@ export class ToolExecutionComponent extends Container {
 	private imageWidthCells: number;
 	private imageMemoryBudgetBytes: number;
 	private isPartial = true;
-	private toolDefinition?: ToolDefinition<any, any>;
-	private builtInToolDefinition?: ToolDefinition<any, any>;
+	private toolDefinition: ToolDefinition<any, any> | undefined;
+	private builtInToolDefinition: ToolDefinition<any, any> | undefined;
 	private ui: TUI;
 	private cwd: string;
 	private executionStarted = false;
@@ -217,6 +217,7 @@ export class ToolExecutionComponent extends Container {
 		const inlineImages = this.inlineImageIndexes(imageBlocks);
 		for (let i = 0; i < imageBlocks.length; i++) {
 			const img = imageBlocks[i];
+			if (img === undefined) continue;
 			if (!inlineImages.has(i)) continue;
 			if (!img.data || !img.mimeType) continue;
 			if (img.mimeType === "image/png") continue;
@@ -368,6 +369,7 @@ export class ToolExecutionComponent extends Container {
 			const inlineImages = this.inlineImageIndexes(imageBlocks);
 			for (let i = 0; i < imageBlocks.length; i++) {
 				const img = imageBlocks[i];
+				if (img === undefined) continue;
 				if (this.showImages && img.data && img.mimeType) {
 					const converted = this.convertedImages.get(i);
 					const imageData = converted?.data ?? img.data;
