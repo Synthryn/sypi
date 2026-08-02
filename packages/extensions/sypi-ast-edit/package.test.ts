@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,5 +79,6 @@ describe("sypi-ast-edit package", () => {
       kind: "system-tool",
       name: "pinned ast-grep optional binary (explicit consent; PATH remains supported)",
     });
+    expect(existsSync(join(ROOT, "extensions", "sypi-ast-edit"))).toBe(false);
   });
 });
