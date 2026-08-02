@@ -69,6 +69,16 @@ function optionalCatalog(): readonly OptionalCatalogEntry[] {
   return entries as OptionalCatalogEntry[];
 }
 
+function sourceFiles(directory: string): readonly string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...sourceFiles(path));
+    else if (entry.isFile() && entry.name.endsWith(".ts")) files.push(path);
+  }
+  return files;
+}
+
 describe("official optional package workspace", () => {
   it("is an npm workspace kept in lock metadata and aggregate typechecking", () => {
     const manifest = readObject("package.json");
@@ -96,6 +106,22 @@ describe("official optional package workspace", () => {
       expect(manifest.version, entry.extension).toBe("0.3.0");
       expect(manifest.sypi.extensionApi, entry.extension).toBe(entry.extensionApi);
       expect(manifest.sypi.extensions.length, entry.extension).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps the product package runnable with no optional package installed", () => {
+    const product = readObject("packages/coding-agent/package.json");
+    const dependencies = {
+      ...objectField(product, "dependencies"),
+      ...objectField(product, "optionalDependencies"),
+    };
+    const officialNames = optionalCatalog()
+      .filter((entry) => entry.official)
+      .map((entry) => entry.extension);
+
+    for (const name of officialNames) expect(dependencies[name], name).toBeUndefined();
+    for (const source of sourceFiles(join(ROOT, "packages/coding-agent/src"))) {
+      expect(readFileSync(source, "utf8"), source).not.toContain("packages/extensions/");
     }
   });
 });
