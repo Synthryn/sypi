@@ -24,8 +24,8 @@ export class BashExecutionComponent extends Container {
 	private status: "running" | "complete" | "cancelled" | "error" = "running";
 	private exitCode: number | undefined = undefined;
 	private loader: Loader;
-	private truncationResult?: TruncationResult;
-	private fullOutputPath?: string;
+	private truncationResult: TruncationResult | undefined;
+	private fullOutputPath: string | undefined;
 	private expanded = false;
 	private contentContainer: Container;
 
@@ -84,9 +84,12 @@ export class BashExecutionComponent extends Container {
 
 		// Append to output lines
 		const newLines = clean.split("\n");
-		if (this.outputLines.length > 0 && newLines.length > 0) {
+		const lastLineIndex = this.outputLines.length - 1;
+		const lastLine = this.outputLines[lastLineIndex];
+		const firstNewLine = newLines[0];
+		if (lastLine !== undefined && firstNewLine !== undefined) {
 			// Append first chunk to last line (incomplete line continuation)
-			this.outputLines[this.outputLines.length - 1] += newLines[0];
+			this.outputLines[lastLineIndex] = lastLine + firstNewLine;
 			this.outputLines.push(...newLines.slice(1));
 		} else {
 			this.outputLines.push(...newLines);
