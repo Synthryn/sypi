@@ -253,8 +253,8 @@
     },
     {
       "formerRoot": "sypi-redact",
-      "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/core/tool-result-redaction.ts"]
+      "outcome": "optional-package",
+      "survivors": ["packages/extensions/sypi-redact"]
     },
     {
       "formerRoot": "sypi-report",
