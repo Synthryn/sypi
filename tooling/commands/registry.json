@@ -504,18 +504,6 @@
       "why": "Leaving is a person's decision and exit is the canonical action named by the application keybinding."
     },
     {
-      "name": "usage",
-      "kind": "command",
-      "surface": "packages/coding-agent",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Where the subscription windows stand decides whether a person keeps working; the statusline shows a pill, this shows the ledger."
-    },
-    {
       "name": "tasks",
       "kind": "command",
       "surface": "packages/extensions/sypi-tasks",
