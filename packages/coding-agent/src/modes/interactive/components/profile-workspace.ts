@@ -2,10 +2,10 @@ import {
 	type Component,
 	type RenderContext,
 	SelectList,
-	type SelectItem,
 	type TuiInputEvent,
 	type TuiInputLayer,
 	truncateToWidth,
+	visibleWidth,
 } from "@synthryn/sypi-tui";
 import {
 	isProfileName,
@@ -21,6 +21,8 @@ const NEW_PROFILE = "__new_profile__";
 const DELETE_PROFILE = "__delete_profile__";
 const CANCEL = "__cancel__";
 const PROFILE_LIST_ROWS = 10;
+const INSPECTOR_COLUMNS = 80;
+const SIDEBAR_COLUMNS = 28;
 
 type ProfileScene = "picker" | "editor" | "create" | "edit" | "delete";
 
@@ -85,8 +87,9 @@ export class ProfileWorkspaceComponent implements Component {
 				theme.fg("text", truncateToWidth(`> ${this.scene === "create" ? this.nameInput : this.profileInput}`, width, "")),
 			];
 		}
-		const listLines = this.list.render(width, context?.offset(header.length));
-		return [...header, ...listLines];
+		const listLines = this.list.render(width, context?.offset(0, header.length));
+		if (width < INSPECTOR_COLUMNS || this.scene === "delete") return [...header, ...listLines];
+		return this.renderWithInspector(width, header, listLines);
 	}
 
 	handleInput(data: string): void {
@@ -126,6 +129,53 @@ export class ProfileWorkspaceComponent implements Component {
 			case "edit":
 				return [];
 		}
+	}
+
+	/** Keep profile selection stable at left while its source and policy remain visible. */
+	private renderWithInspector(width: number, header: string[], listLines: string[]): string[] {
+		const sidebarWidth = Math.min(SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.32)));
+		const inspectorWidth = Math.max(20, width - sidebarWidth - 3);
+		const selected = this.scene === "picker" ? this.selectedProfileName() : this.selected;
+		const inspector = this.inspectorLines(selected, inspectorWidth);
+		const rows = Math.max(listLines.length, inspector.length);
+		const body: string[] = [];
+		for (let index = 0; index < rows; index += 1) {
+			const sidebar = listLines[index] ?? "";
+			const detail = inspector[index] ?? "";
+			body.push(`${padVisible(sidebar, sidebarWidth)} │ ${detail}`);
+		}
+		return [...header, ...body];
+	}
+
+	private selectedProfileName(): string | undefined {
+		const item = this.list.getSelectedItem();
+		return item?.value === NEW_PROFILE ? undefined : item?.value;
+	}
+
+	private inspectorLines(name: string | undefined, width: number): string[] {
+		if (name === undefined) {
+			return [
+				theme.bold(theme.fg("accent", "new profile")),
+				theme.fg("muted", "creates a global profile document"),
+			];
+		}
+		const body = readProfileDocument(this.options.agentDir, name);
+		if (body === undefined) {
+			return [theme.bold(theme.fg("warning", name)), theme.fg("warning", "profile document is unreadable")];
+		}
+		const entries = Object.entries(body);
+		const active = name === this.options.activeProfile();
+		const provenance = active ? "effective profile (global or trusted project pin)" : "stored global profile";
+		const rows = [
+			theme.bold(theme.fg("accent", truncateToWidth(name, width, ""))),
+			theme.fg("muted", truncateToWidth(provenance, width, "")),
+			theme.fg("muted", active ? "active in this session" : "select use to apply to this session"),
+			"",
+			...profileFields(entries, width),
+			"",
+			theme.fg("muted", "arrows choose · enter/click opens actions"),
+		];
+		return rows;
 	}
 
 	private makePicker(): SelectList {
@@ -340,6 +390,25 @@ function profileDescription(body: Readonly<Record<string, unknown>> | undefined)
 	if (body === undefined) return "unreadable";
 	const model = body["model"];
 	return typeof model === "string" && model !== "" ? model : "profile settings";
+}
+
+function profileFields(entries: readonly [string, unknown][], width: number): string[] {
+	if (entries.length === 0) return [theme.fg("muted", "inherits all code defaults")];
+	return entries.map(([key, value]) => {
+		const detail = profileFieldValue(value);
+		return truncateToWidth(`${key}  ${detail}`, width, "");
+	});
+}
+
+function profileFieldValue(value: unknown): string {
+	if (value === null) return "null";
+	if (Array.isArray(value)) return value.length === 0 ? "empty list" : `${value.length} values`;
+	if (typeof value === "object") return "configured";
+	return String(value);
+}
+
+function padVisible(value: string, width: number): string {
+	return `${value}${" ".repeat(Math.max(0, width - visibleWidth(value)))}`;
 }
 
 function nextProfileName(base: string, names: readonly string[]): string {

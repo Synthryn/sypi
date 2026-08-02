@@ -48,6 +48,31 @@ describe("ProfileWorkspaceComponent", () => {
 		expect(component.render(width).join("\n")).toContain("profile · work");
 	});
 
+	it("keeps a profile sidebar beside a provenance inspector on wide terminals", () => {
+		writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
+		const component = workspace();
+		const output = component.render(160).join("\n");
+
+		expect(output).toContain("personal");
+		expect(output).toContain("effective profile (global or trusted project pin)");
+		expect(output).toContain("model  provider/personal");
+
+		component.handleInput("\u001b[B");
+		component.handleInput("\u001b[B");
+		expect(component.render(160).join("\n")).toContain("new profile");
+	});
+
+	it("shows only the selected profile's stored facts in the inspector", () => {
+		writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
+		const component = workspace();
+		component.handleInput("\u001b[B");
+		const output = component.render(160).join("\n");
+
+		expect(output).toContain("stored global profile");
+		expect(output).toContain("model  provider/work");
+		expect(output).toContain("permissions  work");
+	});
+
 	it("creates, duplicates, and retires profiles through one focused route", () => {
 		const component = workspace();
 		component.handleInput("\u001b[B");
