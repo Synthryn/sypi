@@ -336,6 +336,38 @@ export type ProviderAuthResult =
 /** Host-executed provider authentication; credentials never cross this boundary. */
 export type ProviderAuthHost = (request: ProviderAuthRequest) => Promise<ProviderAuthResult>;
 
+/** Capability-safe OAuth token material returned to an extension. */
+export interface ExtensionOAuthTokens {
+	readonly access: string;
+	readonly refresh?: string;
+	readonly expires?: number;
+}
+
+/** OS credential operations available to an extension-owned integration. */
+export interface ExtensionCredentialHost {
+	get(service: string, account: string): Promise<string | undefined>;
+	set(service: string, account: string, secret: string): Promise<void>;
+	delete(service: string, account: string): Promise<boolean>;
+}
+
+/** Host-owned authorization-code and credential capability for extensions. */
+export interface ExtensionOAuthHost {
+	readonly credentials: ExtensionCredentialHost;
+	authorizeCode(request: {
+		readonly authUrl: string;
+		readonly tokenUrl: string;
+		readonly clientId: string;
+		readonly redirectUri: string;
+		readonly scopes?: readonly string[];
+		onAuthUrl(url: string): void;
+	}): Promise<ExtensionOAuthTokens>;
+	refreshCode(request: {
+		readonly tokenUrl: string;
+		readonly clientId: string;
+		readonly refreshToken: string;
+	}): Promise<ExtensionOAuthTokens>;
+}
+
 export interface CheapQueryRequest {
 	/** User content for one bounded, tool-free background query. */
 	readonly prompt: string;
@@ -806,7 +838,7 @@ export interface BeforeAgentStartEvent {
 	images?: ImageContent[];
 	/** The fully assembled system prompt string. */
 	systemPrompt: string;
-	/** Structured options used to build the system prompt. Extensions can inspect this to understand what Pi loaded without re-discovering resources. */
+	/** Structured options used to build the system prompt. Extensions can inspect this to understand what SyPi loaded without re-discovering resources. */
 	systemPromptOptions: BuildSystemPromptOptions;
 }
 
@@ -1271,7 +1303,7 @@ export interface RegisteredCommand {
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
 }
 
-/** Internal-only Settings route registration. Never part of the extension SDK. */
+/** Extension-owned Settings route registration. */
 export interface SettingsRouteRegistration {
 	readonly id: `extension-${string}`;
 	readonly category: SettingsContributionCategory;
@@ -1364,6 +1396,9 @@ export interface ExtensionAPI {
 
 	/** Register a custom command. */
 	registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void;
+
+	/** Register an extension-owned route in the host Settings workspace. */
+	registerSettingsRoute(route: SettingsRouteRegistration): void;
 
 	/** Register a keyboard shortcut. */
 	registerShortcut(

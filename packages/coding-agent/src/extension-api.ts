@@ -50,6 +50,7 @@ export {
 	type ReviewTicketCapability,
 } from "./core/review-workspace.ts";
 export { genericToolCard, strArg, toolCardRenderers } from "./core/tui/tool-card.ts";
+export { maskContent } from "./core/secrets.ts";
 export { hstack, type Column, type HstackOptions } from "./core/tui/layout.ts";
 export {
 	mountBoard,
@@ -317,7 +318,11 @@ export type {
 	ExtensionContext,
 	ExtensionFactory,
 	ExtensionHandler,
+	ExtensionCredentialHost,
+	ExtensionOAuthHost,
+	ExtensionOAuthTokens,
 	ExtensionUIContext,
+	SettingsRouteRegistration,
 	ProviderAuthCatalogEntry,
 	ProviderAuthHost,
 	ProviderAuthMethod,
