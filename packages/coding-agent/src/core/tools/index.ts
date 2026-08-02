@@ -64,6 +64,7 @@ export {
 	type EditToolInput,
 	type EditToolOptions,
 } from "./edit.ts";
+export { registerStrictEditRuntime } from "./edit-runtime.ts";
 export {
 	canonicalizeMutationPath,
 	withFileMutationQueue,

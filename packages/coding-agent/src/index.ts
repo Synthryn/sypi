@@ -1081,6 +1081,7 @@ export {
 	createBashToolRenderer,
 	canonicalizeMutationPath,
 	createEditToolDefinition,
+	registerStrictEditRuntime,
 	createEditToolRenderer,
 	createFindToolDefinition,
 	createFindToolRenderer,
