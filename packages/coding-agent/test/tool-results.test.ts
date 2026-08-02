@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	boundToolResultText,
@@ -34,6 +35,7 @@ import {
 	TOOL_RESULT_SPILL_TTL_MS,
 } from "../src/core/tool-results.ts";
 
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const roots: string[] = [];
 
 afterEach(() => {
@@ -176,6 +178,11 @@ describe("tool-result profile limits", () => {
 });
 
 describe("tool-result bounds", () => {
+	it("owns result bounding without a root duplicate", () => {
+		expect(existsSync(join(ROOT, "core/bounder.ts"))).toBe(false);
+		expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tool-results.ts"))).toBe(true);
+	});
+
 	it("normalizes terminal output and preserves its final rendered line", () => {
 		const escape = String.fromCharCode(0x1b);
 		expect(normalizeToolResultText(`${escape}[31mred${escape}[0m`, false)).toBe("red");

@@ -11,7 +11,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/audit.test.ts": "packages/coding-agent/test/audit.test.ts",
   "test/core/benchmark-runs.test.ts": "packages/coding-agent/test/benchmark-runs.test.ts",
   "test/core/board.test.ts": "packages/coding-agent/test/board.test.ts",
-  "test/core/bounder.test.ts": "packages/coding-agent/test/bounder.test.ts",
+  "test/core/bounder.test.ts": "packages/coding-agent/test/tool-results.test.ts",
   "test/core/card.test.ts": "packages/coding-agent/test/card.test.ts",
   "test/core/catalog.test.ts": "packages/coding-agent/test/catalog.test.ts",
   "test/core/checkpoint.test.ts": "packages/coding-agent/test/checkpoint.test.ts",
