@@ -1,5 +1,5 @@
 import { visibleWidth } from "@synthryn/sypi-tui";
-import type { Theme, ThemeBg, ThemeColor } from "../../modes/interactive/theme/theme.ts";
+import type { ThemeBg, ThemeColor } from "../../modes/interactive/theme/theme.ts";
 
 export type Foreground = (color: ThemeColor, text: string) => string;
 export type Background = (color: ThemeBg, text: string) => string;
@@ -10,8 +10,15 @@ export interface BoundTheme {
 	readonly bold: (text: string) => string;
 }
 
+/** Structural theme contract accepted across source, package, and extension boundaries. */
+export interface ThemeBinding {
+	readonly fg: Foreground;
+	readonly bg: Background;
+	readonly bold: (text: string) => string;
+}
+
 /** Bind theme methods before passing them into render callbacks. */
-export function bindTheme(theme: Theme): BoundTheme {
+export function bindTheme(theme: ThemeBinding): BoundTheme {
 	return {
 		fg: (color, text) => theme.fg(color, text),
 		bg: (color, text) => theme.bg(color, text),
@@ -35,6 +42,22 @@ export interface LegacyStyledSpan {
 }
 
 export type LegacyStyledText = string | LegacyStyledSpan | readonly LegacyStyledText[];
+
+/** Build a root-compatible foreground span during package migration. */
+export function legacySpan(
+	role: ThemeColor,
+	...content: LegacyStyledText[]
+): LegacyStyledSpan {
+	return { role, content };
+}
+
+/** Build a root-compatible background span during package migration. */
+export function legacyBackgroundSpan(
+	bg: ThemeBg,
+	...content: LegacyStyledText[]
+): LegacyStyledSpan {
+	return { bg, content };
+}
 
 function isLegacyList(value: LegacyStyledText): value is readonly LegacyStyledText[] {
 	return Array.isArray(value);
@@ -111,4 +134,21 @@ export function styledWidth(text: StyledText): number {
 	const runs: PaintRun[] = [];
 	flatten(text, undefined, undefined, runs);
 	return runs.reduce((total, run) => total + visibleWidth(run.text), 0);
+}
+
+/** Render a root-compatible styled tree through the package-native span owner. */
+export function renderLegacyStyledText(
+	text: LegacyStyledText,
+	fg: Foreground,
+	bg?: Background,
+): string {
+	return renderStyledText(adaptLegacyStyledText(text), {
+		fg,
+		bg: bg ?? ((_color, content): string => content),
+	});
+}
+
+/** Measure a root-compatible styled tree through the package-native span owner. */
+export function legacyStyledWidth(text: LegacyStyledText): number {
+	return styledWidth(adaptLegacyStyledText(text));
 }
