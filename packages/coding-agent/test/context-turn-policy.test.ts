@@ -7,23 +7,25 @@ import {
 
 function messages(): AgentMessage[] {
 	return [
-		{ role: "user", content: [{ type: "text", text: "old request" }] },
+		{ role: "user", content: [{ type: "text", text: "old request" }], timestamp: 1 },
 		{
 			role: "toolResult",
 			toolCallId: "old-tool",
 			toolName: "bash",
 			content: [{ type: "text", text: "x".repeat(30_000) }],
 			isError: false,
+			timestamp: 2,
 		},
-		{ role: "user", content: [{ type: "text", text: "recent request" }] },
+		{ role: "user", content: [{ type: "text", text: "recent request" }], timestamp: 3 },
 		{
 			role: "toolResult",
 			toolCallId: "recent-tool",
 			toolName: "read",
 			content: [{ type: "text", text: "y".repeat(15_000) }],
 			isError: false,
+			timestamp: 4,
 		},
-		{ role: "user", content: [{ type: "text", text: "current request" }] },
+		{ role: "user", content: [{ type: "text", text: "current request" }], timestamp: 5 },
 	];
 }
 
