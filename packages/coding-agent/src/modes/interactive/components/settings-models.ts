@@ -44,7 +44,7 @@ export class SettingsModelsComponent extends Container {
 	readonly #select: (model: SettingsModelFact) => Promise<void>;
 	readonly #close: () => void;
 	#models: readonly SettingsModelFact[];
-	#active?: { readonly provider: string; readonly id: string };
+	#active: { readonly provider: string; readonly id: string } | undefined;
 	#list: SettingsList | undefined;
 	#refreshAbort: AbortController | undefined;
 	#closed = false;
