@@ -473,6 +473,22 @@ export function providerAuthSpecs(): readonly ProviderAuthSpec[] {
   );
 }
 
+/** Credential-free provider facts suitable for a picker or status surface. */
+export interface ProviderAuthDiscovery {
+  readonly provider: string;
+  readonly name: string;
+  readonly grant: ProviderGrant["kind"];
+}
+
+/** Installed declarative providers without wire identity or credential details. */
+export function providerAuthDiscovery(): readonly ProviderAuthDiscovery[] {
+  return Object.freeze(
+    providerAuthSpecs().map((spec) =>
+      Object.freeze({ provider: spec.provider, name: spec.name, grant: spec.grant.kind }),
+    ),
+  );
+}
+
 export function providerAuthSpec(provider: string): ProviderAuthSpec | undefined {
   return registry().specs.get(provider);
 }

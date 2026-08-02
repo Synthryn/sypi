@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   providerAuthSpec,
+  providerAuthDiscovery,
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
@@ -62,5 +63,25 @@ describe("provider auth inventory", () => {
     expect(Object.isFrozen(stored.grant.extraAuthParams)).toBe(true);
     expect(Object.isFrozen(stored.grant.extraTokenParams)).toBe(true);
     expect(Object.isFrozen(providerAuthSpecs())).toBe(true);
+  });
+
+  it("publishes only credential-free facts for generic provider discovery", () => {
+    registerProviderAuth({
+      provider: "example",
+      name: "Example",
+      clientId: "example-client",
+      tokenUrl: "https://auth.example.test/token",
+      identity: { "User-Agent": "example-cli/1.0" },
+      grant: { kind: "device-code", deviceAuthUrl: "https://auth.example.test/device" },
+    });
+
+    const discovered = providerAuthDiscovery();
+    expect(discovered).toEqual([
+      { provider: "example", name: "Example", grant: "device-code" },
+    ]);
+    expect(Object.isFrozen(discovered)).toBe(true);
+    expect(Object.isFrozen(discovered[0])).toBe(true);
+    expect("clientId" in (discovered[0] ?? {})).toBe(false);
+    expect("identity" in (discovered[0] ?? {})).toBe(false);
   });
 });
