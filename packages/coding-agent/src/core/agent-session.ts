@@ -225,10 +225,12 @@ export function parseSkillBlock(text: string): ParsedSkillBlock | null {
     /^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/,
   );
   if (!match) return null;
+	const [name, location, content] = [match[1], match[2], match[3]];
+	if (name === undefined || location === undefined || content === undefined) return null;
   return {
-    name: match[1],
-    location: match[2],
-    content: match[3],
+		name,
+		location,
+		content,
     userMessage: match[4]?.trim() || undefined,
   };
 }
