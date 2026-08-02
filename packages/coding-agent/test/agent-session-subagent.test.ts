@@ -50,4 +50,42 @@ describe("AgentSession package subagent registration", () => {
 		expect(harness.session.getActiveToolNames()).toContain("agent");
 		expect(harness.session.getToolDefinition("agent")?.name).toBe("agent");
 	});
+
+	it("registers and executes the package ask tool without an extension", async () => {
+		const calls: string[] = [];
+		harness = await createHarness({
+			askUserToolAdapter: {
+				async runOverlay(_ctx, questions, signal) {
+					calls.push(`${questions.length}:${signal.aborted}`);
+					return { cancelled: false, answers: { [questions[0]?.question ?? ""]: "yes" }, notes: {} };
+				},
+			},
+		});
+
+		const definition = harness.session.getToolDefinition("ask_user");
+		expect(harness.session.getActiveToolNames()).toContain("ask_user");
+		const result = await definition?.execute(
+			"call",
+			{
+				questions: [{ question: "Proceed?", header: "Proceed", options: [{ label: "yes", description: "continue" }, { label: "no", description: "stop" }] }],
+			},
+			undefined,
+			() => {},
+			{ hasUI: true, mode: "tui" } as never,
+		);
+
+		expect(result?.details?.answers).toEqual({ "Proceed?": "yes" });
+		expect(calls).toEqual(["1:false"]);
+	});
+
+	it("keeps the package ask tool after an extension-free reload", async () => {
+		harness = await createHarness({
+			askUserToolAdapter: { async runOverlay() { return { cancelled: true }; } },
+		});
+
+		await harness.session.reload();
+
+		expect(harness.session.getActiveToolNames()).toContain("ask_user");
+		expect(harness.session.getToolDefinition("ask_user")?.name).toBe("ask_user");
+	});
 });

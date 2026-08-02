@@ -1,5 +1,6 @@
 import { Type, type Static } from "typebox";
 import type { ExtensionContext, ExtensionUIContext, ToolDefinition } from "../extensions/types.ts";
+import type { InteractiveToolRegistration } from "../interactive-tool-host.ts";
 
 const optionSchema = Type.Object({
 	label: Type.String({ description: "Option label, 1-5 words. Set recommended: true to recommend it." }),
@@ -66,6 +67,26 @@ type DialogUi = Pick<ExtensionUIContext, "select" | "input">;
 
 export interface AskUserToolOptions {
 	runOverlay: (ctx: ExtensionContext, questions: readonly AskQuestion[], signal: AbortSignal) => Promise<AskOutcome>;
+}
+
+/** The host supplies the concrete overlay while core retains the tool contract. */
+export interface AskUserToolAdapter extends AskUserToolOptions {}
+
+export interface AskUserToolAdapterOptions {
+	readonly transactions: Pick<InteractiveToolRegistration, "run">;
+	runOverlay(ctx: ExtensionContext, questions: readonly AskQuestion[], signal: AbortSignal): Promise<AskOutcome>;
+}
+
+/** Bind a host overlay to the package transaction boundary for one ask operation. */
+export function createAskUserToolAdapter(options: AskUserToolAdapterOptions): AskUserToolAdapter {
+	return {
+		runOverlay: (ctx, questions, signal) =>
+			options.transactions.run(
+				"ask_user",
+				(transactionSignal) => options.runOverlay(ctx, questions, transactionSignal),
+				signal,
+			),
+	};
 }
 
 const recommendedSuffix = /\(recommended\)\s*$/i;

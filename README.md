@@ -4,9 +4,10 @@ sypi is a standalone terminal coding agent. Its core includes profiles and
 permissions, and keeps credentials, sessions, and optional-package selections
 in product state rather than in your repository.
 
-Release artifacts contain the standalone core only. Optional packages are
-installed separately through the extension management surface; they are not
-bundled into the binary, npm package, Homebrew formula, or installers.
+Until a tagged release proves its complete artifact composition, install sypi
+from a source checkout. There is no documented npm, Homebrew, or installer
+path yet. Optional packages remain separate from the core and are managed
+through the extension surface.
 
 ## Build from source
 

@@ -10,10 +10,13 @@ export {
 } from "./subagent.ts";
 export {
 	askUserParameters,
+	createAskUserToolAdapter,
 	createAskUserToolDefinition,
 	normalizeAskQuestion,
 	validateAsk,
 	type AskDetails,
+	type AskUserToolAdapter,
+	type AskUserToolAdapterOptions,
 	type AskOption,
 	type AskOutcome,
 	type AskQuestion,

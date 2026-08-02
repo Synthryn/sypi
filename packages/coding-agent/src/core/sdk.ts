@@ -45,6 +45,7 @@ import {
 	createReadTool,
 	createWriteTool,
 	type SubagentToolAdapter,
+	type AskUserToolAdapter,
 	withFileMutationQueue,
 } from "./tools/index.ts";
 
@@ -108,6 +109,8 @@ export interface CreateAgentSessionOptions {
 	customTools?: ToolDefinition[];
 	/** Package-owned executor for `agent`, usable without the subagent extension. */
 	subagentToolAdapter?: SubagentToolAdapter;
+	/** Package-owned overlay adapter for `ask_user`, usable without the ask extension. */
+	askUserToolAdapter?: AskUserToolAdapter;
 
 	/** Resource loader. When omitted, DefaultResourceLoader is used. */
 	resourceLoader?: ResourceLoader;
@@ -295,6 +298,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 
 	const defaultActiveToolNames: string[] = ["read", "bash", "edit", "write"];
 	if (options.subagentToolAdapter !== undefined) defaultActiveToolNames.push("agent");
+	if (options.askUserToolAdapter !== undefined) defaultActiveToolNames.push("ask_user");
 	const allowedToolNames = options.tools ?? (options.noTools === "all" ? [] : undefined);
 	const excludedToolNames = options.excludeTools;
 	const excludedToolNameSet = excludedToolNames ? new Set(excludedToolNames) : undefined;
@@ -468,6 +472,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		resourceLoader,
 		customTools: options.customTools,
 		subagentToolAdapter: options.subagentToolAdapter,
+		askUserToolAdapter: options.askUserToolAdapter,
 		modelRuntime,
 		providerAuth: options.providerAuth,
 		contextAppendAdmission: options.contextAppendAdmission,

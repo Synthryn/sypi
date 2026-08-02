@@ -175,9 +175,11 @@ import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts"
 import {
 	createAllToolDefinitions,
 	createApplyPatchToolDefinition,
+	createAskUserToolDefinition,
 	createSubagentToolDefinition,
 	isApplyPatchModel,
 	type PatchModel,
+	type AskUserToolAdapter,
 	reconcileModelToolPolicy,
 	type SubagentToolAdapter,
 } from "./tools/index.ts";
@@ -323,6 +325,8 @@ export interface AgentSessionConfig {
   customTools?: ToolDefinition[];
   /** Package-owned executor for the built-in `agent` tool. No extension loader is required. */
   subagentToolAdapter?: SubagentToolAdapter;
+  /** Package-owned overlay adapter for `ask_user`. No extension loader is required. */
+  askUserToolAdapter?: AskUserToolAdapter;
   /** Canonical model/auth runtime used by coding-agent internals. */
   modelRuntime: ModelRuntime;
   /** Initial active built-in tool names. Default: [read, bash, edit, write] */
@@ -495,6 +499,7 @@ export class AgentSession {
   private _resourceLoader: ResourceLoader;
   private _customTools: ToolDefinition[];
   private readonly _subagentToolAdapter: SubagentToolAdapter | undefined;
+  private readonly _askUserToolAdapter: AskUserToolAdapter | undefined;
   private _baseToolDefinitions: Map<string, ToolDefinition> = new Map();
   private _cwd: string;
   private _extensionRunnerRef?: { current?: ExtensionRunner };
@@ -599,6 +604,7 @@ export class AgentSession {
     });
     this._extensionRunnerRef = config.extensionRunnerRef;
     this._subagentToolAdapter = config.subagentToolAdapter;
+    this._askUserToolAdapter = config.askUserToolAdapter;
     this._providerAuth = config.providerAuth;
     this._contextAppendAdmission = config.contextAppendAdmission;
     this._permissionApprovalHost = config.permissionApprovalHost;
@@ -3231,7 +3237,8 @@ export class AgentSession {
     const isAllowedTool = (name: string): boolean =>
       (!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
 		const isPackageOwnedTool = (name: string): boolean =>
-			name === "agent" && this._subagentToolAdapter !== undefined;
+			(name === "agent" && this._subagentToolAdapter !== undefined) ||
+			(name === "ask_user" && this._askUserToolAdapter !== undefined);
 
     const registeredTools = this._extensionRunner.getAllRegisteredTools();
     const allCustomTools = [
@@ -3375,6 +3382,12 @@ export class AgentSession {
         createSubagentToolDefinition(this._subagentToolAdapter) as ToolDefinition,
       );
     }
+    if (this._askUserToolAdapter !== undefined) {
+      this._baseToolDefinitions.set(
+        "ask_user",
+        createAskUserToolDefinition(this._askUserToolAdapter) as ToolDefinition,
+      );
+    }
 
     const extensionsResult = this._resourceLoader.getExtensions();
     if (options.flagValues) {
@@ -3412,6 +3425,7 @@ export class AgentSession {
       ? Object.keys(this._baseToolsOverride)
       : ["read", "bash", "edit", "write"];
     if (this._subagentToolAdapter !== undefined) defaultActiveToolNames.push("agent");
+    if (this._askUserToolAdapter !== undefined) defaultActiveToolNames.push("ask_user");
     const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
     this._refreshToolRegistry({
       activeToolNames: baseActiveToolNames,

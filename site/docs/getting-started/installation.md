@@ -4,16 +4,13 @@ sypi currently runs from a source checkout. You need a current Node.js release,
 git, and npm. Optional integrations may name additional requirements when you
 choose to install them; they are not required for core use.
 
-## Release contents
+## Current installation contract
 
-A published release is standalone sypi core. It includes core behavior,
-profiles, and permissions. Optional packages are installed separately through
-the extension management surface and are not bundled into the binary, npm
-package, Homebrew formula, or installers. See [Extensions](../reference/extensions.md)
+Install sypi from a source checkout until a tagged release proves its complete
+artifact composition. There is no documented npm, Homebrew, or installer path
+yet. The core includes profiles and permissions; optional packages are managed
+separately through the extension surface. See [Extensions](../reference/extensions.md)
 before installing an optional package.
-
-This page documents source-checkout installation until a tagged release
-provides its canonical artifact and package URLs.
 
 ## Build from source
 
