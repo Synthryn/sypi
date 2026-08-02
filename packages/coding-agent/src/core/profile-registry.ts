@@ -459,6 +459,7 @@ export const PROFILE_FIELDS = {
         prefixTokens: optNum("worst-case tokens the sealed prefix may spend at session start"),
         conversationTokens: optNum("worst-case tokens the live conversation window may hold"),
         reserveOutputTokens: optNum("tokens held back from the window for the model's reply"),
+        appendTokens: optNum("resident tokens available to optional context additions"),
         announce: optBool("surface a receipt when a prefix-invalidation event fires"),
         announceCache: optStr(
           'which cache states are surfaced as they happen: "changes" (default), "always", or "never"',

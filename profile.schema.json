@@ -1105,6 +1105,10 @@
           "type": "number",
           "description": "tokens held back from the window for the model's reply"
         },
+        "appendTokens": {
+          "type": "number",
+          "description": "resident tokens available to optional context additions"
+        },
         "announce": {
           "type": "boolean",
           "description": "surface a receipt when a prefix-invalidation event fires"

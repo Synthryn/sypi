@@ -14,7 +14,7 @@ import { PermissionAuthorityService } from "./permission-authority-service.ts";
 import type { CheckpointLifecycleHost } from "./checkpoint-lifecycle.ts";
 import { PromptCacheAuditService } from "./prompt-cache-audit.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
-import type { ContextAppendAdmission } from "./context-append.ts";
+import { createProfileContextAppendAdmission, type ContextAppendAdmission } from "./context-append.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import type { ExtensionRunner, LoadExtensionsResult, SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
 import type { ProviderAuthHost } from "./extensions/types.ts";
@@ -470,6 +470,13 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		remember: async (operation) => { mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 }); permissionRulesetStore.append(operation.ruleset, operation.rule); return true; },
 	});
 	const permissionAuthorityService = new PermissionAuthorityService({ approvalHost: permissionApprovalHost, rulesets: permissionRulesetStore, guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }), agentDir });
+	const contextAppendAdmission =
+		options.contextAppendAdmission ??
+		createProfileContextAppendAdmission({
+			cwd,
+			agentDir,
+			projectTrusted: settingsManager.isProjectTrusted(),
+		});
 	session = new AgentSession({
 		agent,
 		sessionManager,
@@ -485,16 +492,14 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		...(options.askUserToolAdapter === undefined ? {} : { askUserToolAdapter: options.askUserToolAdapter }),
 		modelRuntime,
 		...(options.providerAuth === undefined ? {} : { providerAuth: options.providerAuth }),
-		...(options.contextAppendAdmission === undefined
-			? {}
-			: { contextAppendAdmission: options.contextAppendAdmission }),
+		contextAppendAdmission,
 		initialActiveToolNames,
 		...(allowedToolNames === undefined ? {} : { allowedToolNames }),
 		...(excludedToolNames === undefined ? {} : { excludedToolNames }),
 		extensionRunnerRef,
 		...(options.sessionStartEvent === undefined ? {} : { sessionStartEvent: options.sessionStartEvent }),
 	});
-	session.extensionRunner.bindContextAppendAdmission(options.contextAppendAdmission);
+	session.extensionRunner.bindContextAppendAdmission(contextAppendAdmission);
 	if (options.telemetry) {
 		session.extensionRunner.bindTelemetryRecorder(
 			createTelemetryRecorder({

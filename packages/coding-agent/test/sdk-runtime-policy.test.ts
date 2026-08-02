@@ -112,6 +112,74 @@ describe("SDK runtime policy", () => {
 		}
 	});
 
+	it("resolves the append budget from the trusted effective profile", async () => {
+		mkdirSync(join(agentDir, "profiles"), { recursive: true });
+		writeFileSync(
+			join(agentDir, "profiles", "personal.json"),
+			JSON.stringify({ budget: { appendTokens: 5 } }),
+		);
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ budget: { appendTokens: 4 } }));
+		const extensionsResult = await createTestExtensionsResult(
+			[
+				(pi) => {
+					pi.on("context", () => ({
+						contextAppends: [
+							{
+								id: "memory:profile-budget",
+								source: "memory",
+								kind: "memory",
+								content: { role: "user", content: "profile", timestamp: 1 },
+								required: false,
+								value: 1,
+								worstCaseTokens: 5,
+							},
+						],
+					}));
+				},
+			],
+			cwd,
+		);
+		const modelRuntime = getModelRuntime(await createInMemoryModelRegistry(AuthStorage.inMemory()));
+
+		const trusted = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime,
+			settingsManager: SettingsManager.inMemory({}, { projectTrusted: true }),
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult }),
+		});
+		const untrusted = await createAgentSession({
+			cwd,
+			agentDir,
+			modelRuntime,
+			settingsManager: SettingsManager.inMemory({}, { projectTrusted: false }),
+			sessionManager: SessionManager.inMemory(cwd),
+			resourceLoader: createTestResourceLoader({ extensionsResult }),
+	});
+
+	try {
+		const trustedTransform = trusted.session.agent.transformContext;
+		const untrustedTransform = untrusted.session.agent.transformContext;
+		if (trustedTransform === undefined || untrustedTransform === undefined) {
+			throw new Error("context transform was not configured");
+		}
+		await expect(
+			trustedTransform([{ role: "user", content: "original", timestamp: 2 }]),
+		).resolves.toEqual([{ role: "user", content: "original", timestamp: 2 }]);
+		await expect(
+			untrustedTransform([{ role: "user", content: "original", timestamp: 2 }]),
+		).resolves.toMatchObject([
+			{ role: "user", content: "profile" },
+			{ role: "user", content: "original" },
+		]);
+		} finally {
+			trusted.session.dispose();
+			untrusted.session.dispose();
+		}
+	});
+
 	it("keeps mandatory permission policy active with no installed extensions", async () => {
 		const extensionsResult = await createTestExtensionsResult([], cwd);
 		const modelRegistry = await createInMemoryModelRegistry(AuthStorage.inMemory());

@@ -1,4 +1,8 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
+import { readProfileBlock, type EffectiveProfileOptions } from "./profile.ts";
+
+/** Default bounded space for optional context additions, independent of the provider message ledger. */
+export const DEFAULT_CONTEXT_APPEND_TOKENS = 4_096;
 
 export type ContextAppendKind = "memory" | "message" | "tool-result" | "other";
 
@@ -41,6 +45,22 @@ export interface ContextAppendBudgetOptions {
 	readonly limitTokens: number;
 	/** Tokens held back for provider output before additions may be admitted. */
 	readonly reserveOutputTokens: number;
+}
+
+/**
+ * Resolve the optional-append allocation from the trusted effective profile.
+ * This budget covers only metadata-bearing additions; provider-message
+ * accounting remains with the request budget policy.
+ */
+export function createProfileContextAppendAdmission(
+	options: EffectiveProfileOptions,
+): ContextAppendAdmission {
+	const configured = readProfileBlock(options, "budget")?.["appendTokens"];
+	const limitTokens =
+		typeof configured === "number" && Number.isSafeInteger(configured) && configured >= 0
+			? configured
+			: DEFAULT_CONTEXT_APPEND_TOKENS;
+	return new ContextAppendBudget({ limitTokens, reserveOutputTokens: 0 });
 }
 
 interface ReservedAppend {
