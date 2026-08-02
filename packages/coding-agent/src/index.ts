@@ -257,6 +257,14 @@ export {
 	runSubagentGit,
 	subagentWorktreeToken,
 } from "./core/subagent-worktree.ts";
+export {
+	SUBAGENT_COMPLETION_ENTRY,
+	SUBAGENT_USAGE_ENTRY,
+	SubagentUsageAccountant,
+	type SubagentCompletionEntry,
+	type SubagentUsageAccountantOptions,
+	type SubagentUsageHeartbeat,
+} from "./core/subagent-usage.ts";
 export { readStoredCredential, writeStoredCredentialIfAbsent } from "./core/auth-storage.ts";
 export {
 	applyCommandRules,

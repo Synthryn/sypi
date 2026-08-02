@@ -54,6 +54,7 @@ import {
   strArg,
   toolCardRenderers,
   subagentWorktreeToken,
+  SubagentUsageAccountant,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import {
@@ -94,7 +95,6 @@ import {
   settledNoticesBlock,
   settledNoticeText,
   statusText,
-  UsageAccountant,
   waitForSettle,
   WAIT_TIMEOUT_MS,
 } from "../../core/subagents/index.ts";
@@ -504,7 +504,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   const askChannel = wiring.askChannel ?? autoQuestionChannel();
   // Shared across every cwd's manager, so token usage aggregates across
   // concurrent agents and flows back to the parent session via appendEntry.
-  const accountant: SubagentUsageReporter = new UsageAccountant({
+  const accountant: SubagentUsageReporter = new SubagentUsageAccountant({
     appendEntry: (type, data) => pi.appendEntry(type, data),
     now: () => Date.now(),
   });
