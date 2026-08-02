@@ -107,7 +107,12 @@ function install(
       base,
     ],
     {
-      env: { ...process.env, PROCESSOR_ARCHITECTURE: architecture },
+      env: {
+        ...process.env,
+        PROCESSOR_ARCHITECTURE: architecture,
+        TEMP: installDir,
+        TMP: installDir,
+      },
     },
   );
   let stdout = "";

@@ -108,6 +108,7 @@ function install(base: string, installDir: string, version = VERSION): Promise<R
       SYPI_VERSION: version,
       SYPI_INSTALL_DIR: installDir,
       SYPI_RELEASE_BASE: base,
+      TMPDIR: installDir,
     },
   });
   let stdout = "";
@@ -129,6 +130,7 @@ function installWithoutVersion(base: string, installDir: string): Promise<Run> {
       SYPI_VERSION: "",
       SYPI_INSTALL_DIR: installDir,
       SYPI_RELEASE_BASE: base,
+      TMPDIR: installDir,
     },
   });
   let stdout = "";

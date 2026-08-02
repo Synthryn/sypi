@@ -1,11 +1,9 @@
 name: Release
 
-# Owner-triggered only. A tag push is a deliberate act; the two steps that put
-# bytes somewhere a stranger can install from -- npm and the Homebrew tap --
-# are additionally opt-in, so a tag alone never publishes to either.
+# Owner-dispatched only. Creating a tag does not spend the release matrix; the
+# owner supplies protected-CI evidence when deliberately starting the build.
+# npm and the Homebrew tap remain separately opt-in.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       publish_npm:
@@ -23,6 +21,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -236,6 +238,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:packages
+      - name: require npm publisher credential
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "release: NPM_TOKEN is required when publish_npm is enabled" >&2
+            exit 1
+          fi
       # Release inventory owns exact dependency order and is checked against
       # workspace manifests and spec/packages.md by npm run spec:check.
       - env:
@@ -258,6 +268,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "release: TAP_TOKEN is required when update_tap is enabled" >&2
+            exit 1
+          fi
           git clone "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-sypi.git" tap
           mkdir -p tap/Formula
           cp artifacts/sypi.rb tap/Formula/sypi.rb
@@ -265,5 +279,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add Formula/sypi.rb
+          if git diff --cached --quiet; then
+            echo "release: Homebrew formula already matches ${{ needs.build.outputs.version }}"
+            exit 0
+          fi
           git commit -m "sypi ${{ needs.build.outputs.version }}"
           git push

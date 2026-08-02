@@ -81,6 +81,7 @@ main() {
 	need uname
 	need cp
 	need mkdir
+	need mktemp
 	need mv
 
 	asset="sypi-$(target)"
@@ -91,7 +92,7 @@ main() {
 	[ -n "$version" ] || die "no published release was found - set SYPI_VERSION to install a specific tag"
 
 	base="${RELEASE_BASE}/${version}"
-	work=$(mktemp -d)
+	work=$(mktemp -d "${TMPDIR:-/tmp}/sypi-install.XXXXXX")
 	stage=""
 	cleanup() {
 		rm -rf "$work"
