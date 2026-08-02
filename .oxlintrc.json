@@ -49,15 +49,9 @@
   "ignorePatterns": [
     "node_modules",
     "dist",
-    // Vendored upstream tree under a different linter/formatter, adopted one
-    // package at a time as each is deliberately absorbed. An entry leaves this
-    // list only in the pass that makes its package clean, never silently.
-    // Adoption order, cheapest first by measured findings (2026-07-29 audit,
-    // oxlint errors / oxfmt-different files): server 29/14, agent 173/65,
-    // tui 248/64, ai 590/338, coding-agent 1667/538. tui is unmodified since
-    // vendoring and ai carries generated model-data shards, so both may defer
-    // behind already-forked packages when their turn comes. storage (3/14,
-    // already forked) is adopted.
+    // The five inherited roots retained for upstream byte comparison are the
+    // permanent exclusions recorded in packages/UPSTREAM.md. Every other
+    // package, including all product-owned optionals, is gate-covered.
     "packages/agent",
     "packages/ai",
     "packages/coding-agent",

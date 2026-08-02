@@ -1,10 +1,9 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "ignorePatterns": [
-    // Vendored upstream tree keeps upstream formatting, adopted one package
-    // at a time as each is deliberately absorbed — same adoption order as
-    // .oxlintrc.json. An entry leaves this list only in the pass that
-    // reformats its package, never silently. storage is adopted.
+    // Keep this exact permanent upstream-comparison set in sync with
+    // .oxlintrc.json and packages/UPSTREAM.md. All other packages are
+    // formatter-covered, including product-owned optionals.
     "packages/agent",
     "packages/ai",
     "packages/coding-agent",
