@@ -164,7 +164,17 @@ export function createModelProviderAuthHost(
 					throw new Error(`provider auth: ${request.provider} does not declare ${method}`);
 				}
 				const interaction = await options.interaction(request.provider, method);
-				await runtime.login(request.provider, method === "oauth" ? "oauth" : "api_key", interaction);
+				try {
+					await runtime.login(request.provider, method === "oauth" ? "oauth" : "api_key", interaction);
+				} catch (error) {
+					const alternatives = declaredAuthMethods(entry).filter((candidate) => candidate !== method);
+					const fallback = alternatives.length === 0 ? "no declared fallback" : `try ${alternatives.join(" or ")}`;
+					const detail = error instanceof Error ? error.message : String(error);
+					throw new Error(
+						`provider auth: ${request.provider} authentication failed; existing credentials remain unchanged; ${fallback}: ${detail}`,
+						{ cause: error },
+					);
+				}
 				return {
 					op: "authenticate",
 					status: { provider: request.provider, configured: true, method },

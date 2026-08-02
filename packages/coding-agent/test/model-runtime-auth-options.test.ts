@@ -141,6 +141,34 @@ describe("ModelRuntime auth options", () => {
 		expect(Object.isFrozen(entry)).toBe(true);
 	});
 
+	it("keeps existing credentials and names declared fallbacks when authentication fails", async () => {
+		const login = vi.fn<() => Promise<void>>(async () => Promise.reject(new Error("account disabled")));
+		const logout = vi.fn<() => Promise<void>>(async () => undefined);
+		const runtime = {
+			checkAuth: async () => undefined,
+			login,
+			logout,
+		} as unknown as ModelRuntime;
+		const host = createModelProviderAuthHost(runtime, {
+			catalog: [
+				{
+					provider: "reviewed-provider",
+					name: "Reviewed Provider",
+					preferredMethod: "oauth",
+					fallbackMethods: ["api-key", "enterprise"],
+					risk: "provider credential grants model access",
+				},
+			],
+			interaction: () => ({ prompt: async () => "unused", notify: () => {} }),
+		});
+
+		await expect(host({ op: "authenticate", provider: "reviewed-provider" })).rejects.toThrow(
+			"provider auth: reviewed-provider authentication failed; existing credentials remain unchanged; try api-key or enterprise: account disabled",
+		);
+		expect(login).toHaveBeenCalledOnce();
+		expect(logout).not.toHaveBeenCalled();
+	});
+
 	it("scopes provider availability reads and records refresh failures", async () => {
 		const base = new InMemoryCredentialStore();
 		const reads: string[] = [];
