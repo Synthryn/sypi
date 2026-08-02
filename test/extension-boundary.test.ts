@@ -476,6 +476,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/density.ts"))).toBe(true);
   });
 
+  it("keeps scroll-window policy only in package core", () => {
+    expect(existsSync(join(ROOT, "core/tui/scroll.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/scroll.ts"))).toBe(true);
+  });
+
   it("keeps the key-value pane only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);

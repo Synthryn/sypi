@@ -33,7 +33,6 @@ import { box, hstack, vstack } from "../../../../core/tui/layout.ts";
 import { legendLine, legendText } from "../../../../core/tui/legend.ts";
 import { fillMeter } from "../../../../core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
-import { scrollRegion } from "../../../../core/tui/scroll.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../../core/tui/shell/surface.ts";
 import { span } from "../../../../core/tui/span.ts";
@@ -149,10 +148,6 @@ const SURFACES: readonly Surface[] = [
   ["vstack", vstack([card({ title: LONG, fg }), rule()])],
   ["box", box(() => [LONG], { padding: { left: 2, right: 2 }, align: "center" })],
   ["diffBody", (width) => diffBody(DIFF, "x.ts", width, fg)],
-  [
-    "scrollRegion",
-    scrollRegion(() => Array.from({ length: 30 }, () => LONG), { budget: 5, scrollbar: true }),
-  ],
   ["segmentBar", segmentBar()],
   ["tabs", (width) => tabs().render(width)],
   ["listSurface", (width) => listSurface(false).render(width)],
