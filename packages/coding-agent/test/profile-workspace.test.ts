@@ -90,6 +90,39 @@ describe("ProfileWorkspaceComponent", () => {
 		expect(readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("work-2.json.bak-"))).toBe(true);
 	});
 
+	it("duplicates and retires profiles through pointer actions", async () => {
+		const component = workspace();
+		const pickerRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(pickerRegions));
+		pickerRegions.find((region) => region.id === "select-item-0")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+
+		const editorRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(editorRegions));
+		const duplicate = editorRegions.find((region) => region.id === "select-item-1");
+		expect(duplicate).toBeDefined();
+		duplicate?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-2.json");
+
+		const duplicateEditorRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(duplicateEditorRegions));
+		const remove = duplicateEditorRegions.find((region) => region.id === "select-item-2");
+		expect(remove).toBeDefined();
+		remove?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+		const confirmationRegions: RenderedRegion[] = [];
+		component.render(80, renderContext(confirmationRegions));
+		const confirm = confirmationRegions.find((region) => region.id === "select-item-0");
+		expect(confirm).toBeDefined();
+		confirm?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		await Promise.resolve();
+		expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal-2.json");
+		expect(readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("personal-2.json.bak-"))).toBe(true);
+	});
+
 	it("uses the same selected profile action for keyboard confirmation", async () => {
 		const onUse = vi.fn<(name: string) => void>();
 		const component = workspace(onUse);
