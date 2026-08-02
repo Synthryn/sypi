@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { visibleWidth } from "@synthryn/sypi-tui";
@@ -9,6 +9,7 @@ import {
 	isApplyPatchModel,
 	parseApplyPatch,
 } from "../src/core/tools/apply-patch.ts";
+import type { PatchTransactionFs } from "../src/core/tools/patch-transaction.ts";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import type { Theme } from "../src/modes/interactive/theme/theme.ts";
 
@@ -28,7 +29,7 @@ function context(provider: string, id: string): ExtensionContext {
 	return { model: { provider, id } } as unknown as ExtensionContext;
 }
 
-function definition(cwd: string, allow = true) {
+function definition(cwd: string, allow = true, fs?: PatchTransactionFs) {
 	return createApplyPatchToolDefinition(cwd, {
 		projectWrite: {
 			authority: {
@@ -36,6 +37,7 @@ function definition(cwd: string, allow = true) {
 				authorize: () => (allow ? { outcome: "allow" } : { outcome: "reject", reason: "write denied" }),
 			},
 		},
+		...(fs === undefined ? {} : { fs }),
 	});
 }
 
@@ -128,6 +130,61 @@ describe("core apply_patch", () => {
 
 		expect(result).toMatchObject({ isError: true });
 		await expect(readFile(join(cwd, "made.ts"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("restores every target after a partial write failure", async () => {
+		const cwd = await tempDir();
+		const canonicalCwd = await realpath(cwd);
+		const firstPath = join(canonicalCwd, "first.ts");
+		const secondPath = join(canonicalCwd, "second.ts");
+		const files = new Map<string, string>([
+			[firstPath, "first-before\n"],
+			[secondPath, "second-before\n"],
+		]);
+		let failOnce = true;
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (path) => files.has(path),
+			read: async (path) => files.get(path) ?? "",
+			write: async (path, content) => {
+				writes.push(path);
+				files.set(path, content);
+				if (path === secondPath && failOnce) {
+					failOnce = false;
+					throw new Error("disk full");
+				}
+			},
+			remove: async (path) => {
+				files.delete(path);
+			},
+		};
+		const result = await definition(cwd, true, fs).execute(
+			"patch-atomic-write",
+			{
+				patch: `*** Begin Patch
+*** Update File: first.ts
+@@
+-first-before
++first-after
+*** Update File: second.ts
+@@
+-second-before
++second-after
+*** End Patch`,
+			},
+			undefined,
+			undefined,
+			context("openai", "gpt-5-codex"),
+		);
+
+		expect(result).toMatchObject({ isError: true });
+		expect(writes).toEqual([firstPath, secondPath, secondPath, firstPath]);
+		expect(files).toEqual(
+			new Map([
+				[firstPath, "first-before\n"],
+				[secondPath, "second-before\n"],
+			]),
+		);
 	});
 
 	it("does not commit any section when cancellation is already requested", async () => {
