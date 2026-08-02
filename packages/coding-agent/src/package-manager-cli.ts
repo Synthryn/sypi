@@ -22,15 +22,15 @@ type UpdateTarget = { type: "extensions"; source?: string } | { type: "models" }
 
 interface PackageCommandOptions {
 	command: PackageCommand;
-	source?: string;
-	updateTarget?: UpdateTarget;
+	source: string | undefined;
+	updateTarget: UpdateTarget | undefined;
 	local: boolean;
-	projectTrustOverride?: boolean;
+	projectTrustOverride: boolean | undefined;
 	help: boolean;
-	invalidOption?: string;
-	invalidArgument?: string;
-	missingOptionValue?: string;
-	conflictingOptions?: string;
+	invalidOption: string | undefined;
+	invalidArgument: string | undefined;
+	missingOptionValue: string | undefined;
+	conflictingOptions: string | undefined;
 	selfUpdateRequested: boolean;
 	acceptRequirements: boolean;
 }
@@ -182,6 +182,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 
 	for (let index = 0; index < rest.length; index++) {
 		const arg = rest[index];
+		if (arg === undefined) continue;
 		if (arg === "-h" || arg === "--help") {
 			help = true;
 			continue;
@@ -422,7 +423,9 @@ async function createCommandSettingsManager(options: {
 					cwd: options.cwd,
 					agentDir: options.agentDir,
 					settingsManager,
-					extensionFactories: options.extensionFactories,
+					...(options.extensionFactories === undefined
+						? {}
+						: { extensionFactories: options.extensionFactories }),
 				}).loadProjectTrustExtensions()
 			: undefined;
 	for (const error of extensionsResult?.errors ?? []) {
@@ -432,9 +435,11 @@ async function createCommandSettingsManager(options: {
 	const projectTrusted = await resolveProjectTrusted({
 		cwd: options.cwd,
 		trustStore,
-		trustOverride: options.projectTrustOverride,
+		...(options.projectTrustOverride === undefined
+			? {}
+			: { trustOverride: options.projectTrustOverride }),
 		defaultProjectTrust: settingsManager.getDefaultProjectTrust(),
-		extensionsResult,
+		...(extensionsResult === undefined ? {} : { extensionsResult }),
 		projectTrustContext: createProjectTrustContext({
 			cwd: options.cwd,
 			mode: appMode,
@@ -488,8 +493,10 @@ export async function handleConfigCommand(
 	const { settingsManager, projectTrustWarnings } = await createCommandSettingsManager({
 		cwd,
 		agentDir,
-		projectTrustOverride,
-		extensionFactories: runtimeOptions.extensionFactories,
+		...(projectTrustOverride === undefined ? {} : { projectTrustOverride }),
+		...(runtimeOptions.extensionFactories === undefined
+			? {}
+			: { extensionFactories: runtimeOptions.extensionFactories }),
 	});
 	reportProjectTrustWarnings(projectTrustWarnings);
 	if (local && !settingsManager.isProjectTrusted()) {
@@ -542,7 +549,9 @@ export async function handlePresentationCommand(
 	const { settingsManager, projectTrustWarnings } = await createCommandSettingsManager({
 		cwd,
 		agentDir,
-		extensionFactories: runtimeOptions.extensionFactories,
+		...(runtimeOptions.extensionFactories === undefined
+			? {}
+			: { extensionFactories: runtimeOptions.extensionFactories }),
 	});
 	reportProjectTrustWarnings(projectTrustWarnings);
 	reportSettingsErrors(settingsManager, "presentation command");
@@ -643,9 +652,13 @@ export async function handlePackageCommand(
 	const { settingsManager, projectTrustWarnings } = await createCommandSettingsManager({
 		cwd,
 		agentDir,
-		projectTrustOverride: options.projectTrustOverride,
+		...(options.projectTrustOverride === undefined
+			? {}
+			: { projectTrustOverride: options.projectTrustOverride }),
 		useSavedProjectTrustOnly: options.command === "update",
-		extensionFactories: runtimeOptions.extensionFactories,
+		...(runtimeOptions.extensionFactories === undefined
+			? {}
+			: { extensionFactories: runtimeOptions.extensionFactories }),
 	});
 	reportProjectTrustWarnings(projectTrustWarnings);
 	if (!settingsManager.isProjectTrusted() && writesProjectPackageConfig) {
