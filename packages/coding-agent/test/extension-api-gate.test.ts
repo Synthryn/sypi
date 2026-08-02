@@ -74,7 +74,7 @@ describe("extension api gate", () => {
 		const entry = join(root, "index.ts");
 
 		expect(extensionApiRefusal(entry, "example")).toContain("needs extension api >=1.0");
-		writeManifest(root, { sypi: { extensionApi: "0.1", extensions: ["index.ts"] } });
+		writeManifest(root, { sypi: { extensionApi: "0.2", extensions: ["index.ts"] } });
 		expect(extensionApiRefusal(entry, "example")).toContain("needs extension api >=1.0");
 
 		clearExtensionApiCache();
@@ -83,7 +83,7 @@ describe("extension api gate", () => {
 
 	it("does not inherit a contract through a nearer unrelated package", () => {
 		writeManifest(root, {
-			sypi: { extensionApi: "0.1", extensions: ["nested/index.ts"] },
+			sypi: { extensionApi: "0.2", extensions: ["nested/index.ts"] },
 		});
 		const nested = join(root, "nested");
 		mkdirSync(nested);

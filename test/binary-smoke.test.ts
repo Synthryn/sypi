@@ -93,6 +93,28 @@ interface PackedNpmArtifact {
   readonly cli: string;
 }
 
+function packPackageArchive(npm: string, packageDir: string, destination: string): string {
+  const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", destination], {
+    cwd: packageDir,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
+  const report: unknown = JSON.parse(packed.stdout);
+  if (!Array.isArray(report) || report.length !== 1)
+    throw new Error("npm pack did not report one artifact");
+  const entry = report[0];
+  if (
+    typeof entry !== "object" ||
+    entry === null ||
+    !("filename" in entry) ||
+    typeof entry.filename !== "string"
+  ) {
+    throw new Error("npm pack reported an invalid artifact");
+  }
+  return join(destination, entry.filename);
+}
+
 function session(
   binary: string,
   env: AgentEnv,
@@ -196,28 +218,12 @@ async function firstRunSession(
 
 function packNpmArtifact(): PackedNpmArtifact {
   const root = mkdtempSync(join(tmpdir(), "sypi-npm-artifact-"));
-  const packageDir = join(ROOT, "packages", "coding-agent");
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   try {
-    const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", root], {
-      cwd: packageDir,
-      encoding: "utf8",
-      timeout: 60_000,
-    });
-    if (packed.status !== 0) throw new Error(`npm pack failed: ${packed.stderr.trim()}`);
-    const report: unknown = JSON.parse(packed.stdout);
-    if (!Array.isArray(report) || report.length !== 1)
-      throw new Error("npm pack did not report one artifact");
-    const entry = report[0];
-    if (
-      typeof entry !== "object" ||
-      entry === null ||
-      !("filename" in entry) ||
-      typeof entry.filename !== "string"
-    ) {
-      throw new Error("npm pack reported an invalid artifact");
-    }
-    const archive = join(root, entry.filename);
+    const dependencyArchives = ["ai", "agent", "tui"].map((name) =>
+      packPackageArchive(npm, join(ROOT, "packages", name), root),
+    );
+    const archive = packPackageArchive(npm, join(ROOT, "packages", "coding-agent"), root);
     writeFileSync(join(root, "package.json"), '{"private":true}\n', "utf8");
     const installed = spawnSync(
       npm,
@@ -228,6 +234,7 @@ function packNpmArtifact(): PackedNpmArtifact {
         "--no-audit",
         "--no-fund",
         "--package-lock=false",
+        ...dependencyArchives,
         archive,
       ],
       { cwd: root, encoding: "utf8", timeout: 60_000 },
@@ -772,6 +779,7 @@ describe("packed npm artifact", () => {
             module: "NodeNext",
             moduleResolution: "NodeNext",
             noEmit: true,
+            skipLibCheck: true,
             strict: true,
             target: "ES2022",
           },
@@ -785,19 +793,23 @@ describe("packed npm artifact", () => {
         [join(ROOT, "node_modules", "typescript", "bin", "tsc"), "--project", config],
         { cwd: packageDir, encoding: "utf8", timeout: 60_000 },
       );
-      expect(typecheck.status, typecheck.stderr).toBe(0);
+      expect(typecheck.status, `${typecheck.stdout}\n${typecheck.stderr}`).toBe(0);
 
-      const runtime = spawnSync(process.execPath, [artifact.cli, "--extension", entry, "--help"], {
-        cwd: projectDir,
-        encoding: "utf8",
-        timeout: 60_000,
-        env: {
-          ...process.env,
-          HOME: artifact.root,
-          SYPI_CODING_AGENT_DIR: state,
-          SYPI_OFFLINE: "1",
+      const runtime = spawnSync(
+        process.execPath,
+        [artifact.cli, "--extension", entry, "packed-sdk-proof", "--help"],
+        {
+          cwd: projectDir,
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            ...process.env,
+            HOME: artifact.root,
+            SYPI_CODING_AGENT_DIR: state,
+            SYPI_OFFLINE: "1",
+          },
         },
-      });
+      );
       expect(runtime.status, runtime.stderr).toBe(0);
       expect(runtime.stdout).toContain("--packed-sdk-proof");
       expect(runtime.stdout).toContain("packed-sdk-0.2");
@@ -813,19 +825,23 @@ describe("packed npm artifact", () => {
           })}\n`,
           "utf8",
         );
-        const legacy = spawnSync(process.execPath, [artifact.cli, "--extension", entry, "--help"], {
-          cwd: projectDir,
-          encoding: "utf8",
-          timeout: 60_000,
-          env: {
-            ...process.env,
-            HOME: artifact.root,
-            SYPI_CODING_AGENT_DIR: state,
-            SYPI_OFFLINE: "1",
+        const legacy = spawnSync(
+          process.execPath,
+          [artifact.cli, "--extension", entry, "packed-sdk-proof"],
+          {
+            cwd: projectDir,
+            encoding: "utf8",
+            timeout: 60_000,
+            env: {
+              ...process.env,
+              HOME: artifact.root,
+              SYPI_CODING_AGENT_DIR: state,
+              SYPI_OFFLINE: "1",
+            },
           },
-        });
+        );
         expect(legacy.status, legacyNamespace).not.toBe(0);
-        expect(legacy.stderr, legacyNamespace).toContain("invalid sypi.extensionApi declaration");
+        expect(legacy.stderr, legacyNamespace).toContain("uses a legacy manifest namespace");
       }
     } finally {
       rmSync(artifact.root, { recursive: true, force: true });

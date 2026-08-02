@@ -18,7 +18,7 @@ describe("extensions discovery", () => {
 		fs.writeFileSync(
 			path.join(tempDir, "package.json"),
 			JSON.stringify({
-				sypi: { extensionApi: "0.1", extensions: ["**/*.ts", "**/*.js"] },
+				sypi: { extensionApi: "0.2", extensions: ["**/*.ts", "**/*.js"] },
 			}),
 		);
 	});
@@ -176,7 +176,7 @@ export default function(pi) {
 			JSON.stringify({
 				name: "my-package",
 				sypi: {
-					extensionApi: "0.1",
+					extensionApi: "0.2",
 					extensions: ["./src/main.ts"],
 				},
 			}),
@@ -202,7 +202,7 @@ export default function(pi) {
 			JSON.stringify({
 				name: "tilde-package",
 				sypi: {
-					extensionApi: "0.1",
+					extensionApi: "0.2",
 					extensions: ["~entry.ts", "~/entry.ts"],
 				},
 			}),
@@ -226,7 +226,7 @@ export default function(pi) {
 			JSON.stringify({
 				name: "my-package",
 				sypi: {
-					extensionApi: "0.1",
+					extensionApi: "0.2",
 					extensions: ["./ext1.ts", "./ext2.ts"],
 				},
 			}),
@@ -248,7 +248,7 @@ export default function(pi) {
 			JSON.stringify({
 				name: "my-package",
 				sypi: {
-					extensionApi: "0.1",
+					extensionApi: "0.2",
 					extensions: ["./custom.ts"],
 				},
 			}),
@@ -374,7 +374,7 @@ export default function() {}`,
 		fs.writeFileSync(path.join(subdir2, "entry.ts"), extensionCode);
 		fs.writeFileSync(
 			path.join(subdir2, "package.json"),
-			JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["./entry.ts"] } }),
+			JSON.stringify({ sypi: { extensionApi: "0.2", extensions: ["./entry.ts"] } }),
 		);
 
 		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
@@ -391,7 +391,7 @@ export default function() {}`,
 			path.join(subdir, "package.json"),
 			JSON.stringify({
 				sypi: {
-					extensionApi: "0.1",
+					extensionApi: "0.2",
 					extensions: ["./exists.ts", "./missing.ts"],
 				},
 			}),
