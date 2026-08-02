@@ -43,8 +43,10 @@ export function parseCredentialPrintCommand(args: string[]): CredentialPrintComm
 	const commandArgs: string[] = [];
 	let minExpiryMs: number | undefined;
 	for (let index = 2; index < args.length; index++) {
-		if (args[index] !== "--min-expiry") {
-			commandArgs.push(args[index]);
+		const argument = args[index];
+		if (argument === undefined) continue;
+		if (argument !== "--min-expiry") {
+			commandArgs.push(argument);
 			continue;
 		}
 		if (kind !== "bearer_token") {
@@ -88,13 +90,17 @@ export async function resolveCredentialForPrint(
 	minExpiryMs?: number,
 ): Promise<string> {
 	validateCredentialPrintArgs(args);
+	const model = args.model;
+	if (model === undefined) {
+		throw new CredentialPrintError("Credential printing requires --model <model>");
+	}
 
 	const credentialTypes = new Map<string, CredentialInfo["type"]>(
 		(await modelRuntime.listCredentials()).map((credential) => [credential.providerId, credential.type]),
 	);
 	const models: Model<Api>[] = [];
 	if (args.provider) {
-		const resolved = resolveCliModel({ cliProvider: args.provider, cliModel: args.model, modelRuntime });
+		const resolved = resolveCliModel({ cliProvider: args.provider, cliModel: model, modelRuntime });
 		if (resolved.error || !resolved.model) {
 			throw new CredentialPrintError(resolved.error ?? "Unable to resolve the requested provider/model");
 		}
@@ -102,13 +108,13 @@ export async function resolveCredentialForPrint(
 	} else {
 		for (const provider of modelRuntime.getProviders()) {
 			if (!credentialTypes.has(provider.id)) continue;
-			const resolved = resolveCliModel({ cliProvider: provider.id, cliModel: args.model, modelRuntime });
+			const resolved = resolveCliModel({ cliProvider: provider.id, cliModel: model, modelRuntime });
 			if (resolved.model && !resolved.error && !resolved.warning?.includes("Using custom model id")) {
 				models.push(resolved.model);
 			}
 		}
 		if (models.length === 0) {
-			throw new CredentialPrintError(`Model "${args.model}" not found. Use --list-models to see available models.`);
+			throw new CredentialPrintError(`Model "${model}" not found. Use --list-models to see available models.`);
 		}
 	}
 
@@ -132,7 +138,10 @@ export async function resolveCredentialForPrint(
 		if (value) credentials.push({ providerId: model.provider, value });
 	}
 
-	if (credentials.length === 1) return credentials[0].value;
+	if (credentials.length === 1) {
+		const credential = credentials[0];
+		if (credential) return credential.value;
+	}
 	if (credentials.length === 0) {
 		const providerId = models[0]?.provider;
 		const type = providerId ? credentialTypes.get(providerId) : undefined;
@@ -147,6 +156,6 @@ export async function resolveCredentialForPrint(
 		);
 	}
 	throw new CredentialPrintError(
-		`Model "${args.model}" has multiple configured providers (${credentials.map(({ providerId }) => providerId).join(", ")}). Specify --provider.`,
+		`Model "${model}" has multiple configured providers (${credentials.map(({ providerId }) => providerId).join(", ")}). Specify --provider.`,
 	);
 }
