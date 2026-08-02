@@ -65,7 +65,7 @@ function withRosterTools(editor: ToolsEditor): ToolsEditor {
     readRole: (fileName) => {
       return readSubagentRosterFile(fileName);
     },
-    parseTools: (text, roleId) => {
+    parseTools: (text, _roleId) => {
       try {
         return parseSubagentRosterTools(text);
       } catch {

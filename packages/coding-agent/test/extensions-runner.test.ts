@@ -122,6 +122,33 @@ describe("ExtensionRunner", () => {
 		});
 	});
 
+	it("runs the package HUD lifecycle with no loaded extensions", async () => {
+		const runtime = createExtensionRuntime();
+		const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+		const sessionStart = vi.fn();
+		const hook = vi.fn();
+		runner.setCoreStatuslineLiveHooks({
+			sessionStart,
+			sessionShutdown: hook,
+			agentStart: hook,
+			turnStart: hook,
+			messageStart: hook,
+			messageEnd: hook,
+			messageUpdate: hook,
+			toolExecutionStart: hook,
+			toolExecutionEnd: hook,
+			turnEnd: hook,
+			modelSelect: hook,
+			thinkingLevelSelect: hook,
+		});
+
+		await runner.emit({ type: "session_start", reason: "startup" });
+		expect(sessionStart).toHaveBeenCalledOnce();
+		expect(runner.hasHandlers("session_shutdown")).toBe(true);
+		await runner.emit({ type: "session_shutdown", reason: "exit" });
+		expect(hook).toHaveBeenCalledOnce();
+	});
+
 	it("admits only metadata-bearing context additions and commits accepted content", async () => {
 		const runtime = createExtensionRuntime();
 		const extension = await loadExtensionFromFactory(
