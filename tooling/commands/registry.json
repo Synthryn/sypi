@@ -283,6 +283,18 @@
       "why": "The decided alternative to a file watcher; without it every extension edit costs a restart."
     },
     {
+      "name": "debug",
+      "kind": "command",
+      "surface": "builtin",
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
+      "why": "Writing an interactive diagnostic log is a human-triggered receipt, separate from the model-facing debug adapter."
+    },
+    {
       "name": "quit",
       "kind": "alias",
       "aliasOf": "exit",
