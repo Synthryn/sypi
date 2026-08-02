@@ -17,7 +17,7 @@ import {
   genericToolCard,
   strArg,
   toolCardRenderers,
-} from "@synthryn/sypi-coding-agent";
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { ingest } from "./ingest.ts";
 import type { Format } from "./ingest.ts";
 import { runQuery } from "./engine.ts";

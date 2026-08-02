@@ -39,6 +39,9 @@ describe("sypi-plumber package", () => {
     ]);
     for (const source of ["engine.ts", "index.ts", "ingest.ts", "sql.ts", "store.ts", "types.ts"])
       expect(readFileSync(join(PACKAGE_DIR, source), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
+    expect(readFileSync(join(PACKAGE_DIR, "index.ts"), "utf8")).not.toContain(
+      'from "@synthryn/sypi-coding-agent"',
+    );
     expect(existsSync(join(ROOT, "extensions", "sypi-plumber"))).toBe(false);
   });
 });
