@@ -1464,11 +1464,11 @@ export class AgentSession {
    */
   getAllTools(): ToolInfo[] {
     return Array.from(this._toolDefinitions.values()).map(({ definition, sourceInfo }) => ({
-      name: definition.name,
-      description: definition.description,
-      parameters: definition.parameters,
-      promptGuidelines: definition.promptGuidelines,
-      sourceInfo,
+			name: definition.name,
+			description: definition.description,
+			parameters: definition.parameters,
+			...(definition.promptGuidelines === undefined ? {} : { promptGuidelines: definition.promptGuidelines }),
+			sourceInfo,
     }));
   }
 
