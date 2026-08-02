@@ -3,6 +3,7 @@ import {
   activityMessage,
   clampLines,
   openBoardCount,
+  registerStatuslineLiveHooks,
   toolActivity,
   usageSurfaceFromSnapshot,
   type ExtensionAPI,
@@ -322,7 +323,7 @@ export default function (pi: ExtensionAPI): void {
     }
   };
 
-  pi.on("session_start", async (_event, ctx) => {
+  const sessionStart = async (_event: unknown, ctx: ExtensionContext): Promise<void> => {
     if (ctx.mode !== "tui") {
       resetWorking();
       sessionGeneration += 1;
@@ -385,41 +386,44 @@ export default function (pi: ExtensionAPI): void {
         "warning",
       );
     });
-  });
+  };
 
-  pi.on("session_shutdown", (_event, _ctx) => {
+  const sessionShutdown = (_event: unknown, _ctx: ExtensionContext): void => {
     stopTimer();
     resetWorking(_ctx);
     sessionGeneration += 1;
     liveCtx = undefined;
-  });
+  };
 
-  pi.on("agent_start", (_event, ctx) => {
+  const agentStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     workStartedAt = Date.now();
     updateWorking(Date.now());
-  });
+  };
 
   // tempo state machine: turn_start clears the ledger, message_start
   // resets the stall clock, message_end folds the message's tokens in. Latency
   // also anchors here (independent of the opt-in tempo ledger).
-  pi.on("turn_start", (_event, ctx) => {
+  const turnStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     turnStartMs = Date.now(); // latency anchor
     if (tempoEnabled) tempo.turnStart(performance.now());
-  });
+  };
 
-  pi.on("message_start", (_event, ctx) => {
+  const messageStart = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui" || !tempoEnabled) return;
     tempo.messageStart(performance.now());
-  });
+  };
 
-  pi.on("message_end", (_event, ctx) => {
+  const messageEnd = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui" || !tempoEnabled) return;
     tempo.messageEnd(performance.now());
-  });
+  };
 
-  pi.on("tool_execution_start", (event, ctx) => {
+  const toolExecutionStart = (
+    event: { toolName: string; args: unknown },
+    ctx: ExtensionContext,
+  ): void => {
     if (ctx.mode !== "tui") return;
     if (tempoEnabled) tempo.markToolCall(); // clamp this turn's rate, never learn from it
     currentTool = toolLabel(event.toolName, event.args);
@@ -440,15 +444,15 @@ export default function (pi: ExtensionAPI): void {
     updateWorking(Date.now());
     // follow/egress are render-time overlays — nudge a re-render so they appear now.
     requestRender?.();
-  });
+  };
 
-  pi.on("tool_execution_end", (_event, ctx) => {
+  const toolExecutionEnd = (_event: unknown, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     currentTool = undefined;
     updateWorking(Date.now());
-  });
+  };
 
-  pi.on("turn_end", async (_event, ctx) => {
+  const turnEnd = async (_event: unknown, ctx: ExtensionContext): Promise<void> => {
     if (ctx.mode !== "tui") return;
     // fold this turn's wall-clock latency (turn_start→now); refresh (below)
     // rebuilds state so the latency segment picks it up.
@@ -470,22 +474,22 @@ export default function (pi: ExtensionAPI): void {
     // what guarantees the live set empties.
     resetWorking(ctx);
     await refresh(ctx);
-  });
+  };
 
-  pi.on("model_select", async (_event, ctx) => {
+  const modelSelect = async (_event: unknown, ctx: ExtensionContext): Promise<void> => {
     if (ctx.mode === "tui") await refresh(ctx);
-  });
+  };
 
-  pi.on("thinking_level_select", (event, ctx) => {
+  const thinkingLevelSelect = (event: { level: string }, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     effort = event.level;
     if (state !== undefined) {
       state = { ...state, effort: event.level };
       requestRender?.();
     }
-  });
+  };
 
-  pi.on("message_update", (event, ctx) => {
+  const messageUpdate = (event: { message: unknown }, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui" || state === undefined) return;
     const now = Date.now();
     tpsTracker.sample(event.message, now); // sample every update; renders stay throttled
@@ -505,5 +509,20 @@ export default function (pi: ExtensionAPI): void {
     applyTps(next, now);
     state = next;
     requestRender?.();
+  };
+
+  registerStatuslineLiveHooks(pi, {
+    sessionStart,
+    sessionShutdown,
+    agentStart,
+    turnStart,
+    messageStart,
+    messageEnd,
+    messageUpdate,
+    toolExecutionStart,
+    toolExecutionEnd,
+    turnEnd,
+    modelSelect,
+    thinkingLevelSelect,
   });
 }

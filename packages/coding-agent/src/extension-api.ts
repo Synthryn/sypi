@@ -2,6 +2,10 @@ import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from
 export { getBundledRosterDir, inspectAgentRoster, type RosterInspection, type RosterInspectionOptions } from "./core/roster-inspection.ts";
 export { getAgentDir, VERSION } from "./config.ts";
 export {
+	registerStatuslineLiveHooks,
+	type StatuslineLiveHooks,
+} from "./core/statusline-live-hooks.ts";
+export {
 	CheckpointLifecycle,
 } from "./core/checkpoint-lifecycle.ts";
 export {
