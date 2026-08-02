@@ -122,41 +122,30 @@ describe("shouldRunFirstTimeSetup", () => {
 });
 
 describe("analytics settings", () => {
-	it("defaults to disabled with no tracking identifier", () => {
+	it("defaults to disabled", () => {
 		const manager = SettingsManager.inMemory();
 
 		expect(manager.getEnableAnalytics()).toBe(false);
-		expect(manager.getTrackingId()).toBeUndefined();
 	});
 
-	it("generates a tracking identifier on opt-in", () => {
+	it("persists opt-in without creating an install identifier", () => {
 		const manager = SettingsManager.inMemory();
 
 		manager.setEnableAnalytics(true);
 
 		expect(manager.getEnableAnalytics()).toBe(true);
-		expect(manager.getTrackingId()).toMatch(/^[0-9a-f-]{36}$/);
+		expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
 	});
 
-	it("does not generate a tracking identifier on opt-out", () => {
-		const manager = SettingsManager.inMemory();
+	it("drops a legacy tracking identifier when settings are loaded", () => {
+		const manager = SettingsManager.inMemory({
+			enableAnalytics: true,
+			trackingId: "6b296080-a497-4cf6-9442-e9e7b929bf03",
+		});
 
-		manager.setEnableAnalytics(false);
-
-		expect(manager.getEnableAnalytics()).toBe(false);
-		expect(manager.getTrackingId()).toBeUndefined();
-	});
-
-	it("keeps the tracking identifier when toggling analytics", () => {
-		const manager = SettingsManager.inMemory();
-
-		manager.setEnableAnalytics(true);
-		const trackingId = manager.getTrackingId();
-		manager.setEnableAnalytics(false);
-		manager.setEnableAnalytics(true);
-
-		expect(manager.getTrackingId()).toBe(trackingId);
-	});
+		expect(manager.getEnableAnalytics()).toBe(true);
+		expect(manager.getGlobalSettings()).not.toHaveProperty("trackingId");
+ 	});
 });
 
 describe("first-run motion setting", () => {

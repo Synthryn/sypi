@@ -1,6 +1,5 @@
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Transport } from "@synthryn/sypi-ai";
-import { randomUUID } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 import lockfile from "proper-lockfile";
@@ -224,7 +223,6 @@ export interface Settings {
 	collapseChangelog?: boolean; // Show condensed changelog after update (use /changelog for full)
 	enableInstallTelemetry?: boolean; // default: false - provider attribution headers on OpenRouter, Cloudflare, and NVIDIA NIM requests
 	enableAnalytics?: boolean; // default: false - opt-in analytics data sharing
-	trackingId?: string; // analytics tracking identifier, generated when analytics is enabled
 	firstRun?: FirstRunCompletion;
 	packages?: PackageSource[]; // Array of npm/git package sources (string or object with filtering)
 	skills?: string[]; // Array of local skill file paths or directories
@@ -534,6 +532,7 @@ export class SettingsManager {
 	/** Migrate old settings format to new format */
 	private static migrateSettings(settings: Record<string, unknown>): Settings {
 		delete settings["enabledModels"];
+		delete settings["trackingId"];
 
 		if (Object.hasOwn(settings, "extensions")) {
 			const legacyExtensions = settings["extensions"];
@@ -1248,18 +1247,10 @@ export class SettingsManager {
 		);
 	}
 
-	getTrackingId(): string | undefined {
-		return this.settings.trackingId;
-	}
-
-	/** Set the analytics opt-in preference; generates a tracking identifier on first opt-in */
+	/** Set the analytics opt-in preference without creating an install identifier. */
 	setEnableAnalytics(enabled: boolean): void {
 		this.globalSettings.enableAnalytics = enabled;
 		this.markModified("enableAnalytics");
-		if (enabled && !this.globalSettings.trackingId) {
-			this.globalSettings.trackingId = randomUUID();
-			this.markModified("trackingId");
-		}
 		this.save();
 	}
 
@@ -1288,10 +1279,6 @@ export class SettingsManager {
 		this.markModified("theme");
 		this.globalSettings.enableAnalytics = shareAnalytics;
 		this.markModified("enableAnalytics");
-		if (shareAnalytics && !this.globalSettings.trackingId) {
-			this.globalSettings.trackingId = randomUUID();
-			this.markModified("trackingId");
-		}
 		if (modelSelection !== undefined) {
 			this.globalSettings.defaultProvider = modelSelection.provider;
 			this.globalSettings.defaultModel = modelSelection.model;
@@ -1351,9 +1338,6 @@ export class SettingsManager {
 			repaired = structuredClone(currentSettings ?? recoveredSettings);
 			repaired.theme = theme;
 			repaired.enableAnalytics = shareAnalytics;
-			if (shareAnalytics && !repaired.trackingId) {
-				repaired.trackingId = randomUUID();
-			}
 			repaired.firstRun = createCompletedFirstRunReceipt(
 				completedAt,
 				createFirstRunAnswers(

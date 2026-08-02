@@ -9,11 +9,10 @@ describe("telemetry defaults", () => {
     try {
       const settings = SettingsManager.inMemory();
 
-      expect(settings.getEnableInstallTelemetry()).toBe(false);
-      expect(isInstallTelemetryEnabled(settings, "")).toBe(false);
-      expect(settings.getEnableAnalytics()).toBe(false);
-      expect(settings.getTrackingId()).toBeUndefined();
-      expect(fetchSpy).not.toHaveBeenCalled();
+		expect(settings.getEnableInstallTelemetry()).toBe(false);
+		expect(isInstallTelemetryEnabled(settings, "")).toBe(false);
+		expect(settings.getEnableAnalytics()).toBe(false);
+		expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
     }

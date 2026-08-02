@@ -57,8 +57,7 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 | `defaultProjectTrust` | string | `"ask"` | Fallback project trust behavior: `"ask"`, `"always"`, or `"never"`. Global setting only |
 | `collapseChangelog` | boolean | `false` | Show condensed changelog after updates |
 | `enableInstallTelemetry` | boolean | `true` | Add provider attribution headers identifying this coding agent to OpenRouter, Cloudflare, and direct NVIDIA NIM requests. No install or update ping is sent. This does not control update checks |
-| `enableAnalytics` | boolean | `false` | Opt-in analytics data sharing. Currently only asked for during the experimental first-time setup (`SYPI_EXPERIMENTAL=1`) |
-| `trackingId` | string | - | Analytics tracking identifier, generated when `enableAnalytics` is turned on |
+| `enableAnalytics` | boolean | `false` | Opt-in anonymous product telemetry. It has no install or tracking identifier, and accepts only allowlisted feature/tool/command names with counts, or approved error codes with shipped-relative stack frames. Prompts, context, file/project identifiers, detailed content, and credentials are rejected. No product transport or telemetry retention store is currently configured; any future transport must publish its retention contract before activation. |
 | `doubleEscapeAction` | string | `"tree"` | Action for double-escape: `"tree"`, `"fork"`, or `"none"` |
 | `treeFilterMode` | string | `"default"` | Default filter for `/tree`: `"default"`, `"no-tools"`, `"user-only"`, `"labeled-only"`, `"all"` |
 | `editorPaddingX` | number | `0` | Horizontal padding for input editor (0-3) |
