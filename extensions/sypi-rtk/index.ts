@@ -1,7 +1,7 @@
 /**
  * sypi-rtk — forced token-killer proxy.
  *
- * Every bash command is rewritten through `rtk` via `core/rtk.wrapBash`.
+ * Every bash command is rewritten through the package-owned rtk policy.
  * The explicit `NORTK ` prefix is the escape hatch: the command runs raw and
  * the bypass is appended to `sypi/logs/rtk-bypass.log`. Covers both agent
  * bash tool calls (`tool_call`, mutated in place) and manual `!`/`!!`
@@ -22,9 +22,15 @@ import type {
   ExtensionContext,
   UserBashEventResult,
 } from "@synthryn/sypi-coding-agent";
-import { createLocalBashOperations } from "@synthryn/sypi-coding-agent";
+import {
+  BYPASS_PREFIX,
+  createLocalBashOperations,
+  isBypass,
+  logBypass,
+  stripBypass,
+  wrapBash,
+} from "@synthryn/sypi-coding-agent";
 import { resolveProfile } from "../../core/profile.ts";
-import { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "../../core/rtk.ts";
 
 /** Just the notify surface the fallback notice needs (a full ctx satisfies it). */
 type Notifier = Pick<ExtensionContext, "ui">;

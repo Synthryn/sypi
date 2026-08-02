@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isBypass, logBypass, stripBypass, wrapBash } from "../../../core/rtk.ts";
+import { isBypass, logBypass, stripBypass, wrapBash } from "../src/core/rtk.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 describe("core/rtk", () => {

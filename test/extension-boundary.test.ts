@@ -507,6 +507,11 @@ describe("absorbed core ownership", () => {
     );
   });
 
+  it("keeps rtk command policy only in package core", () => {
+    expect(existsSync(join(ROOT, "core/rtk.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/rtk.ts"))).toBe(true);
+  });
+
   it("keeps the key-value pane only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/keyvalue.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/key-value.ts"))).toBe(true);

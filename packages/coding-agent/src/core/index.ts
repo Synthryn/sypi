@@ -49,6 +49,7 @@ export { type BashExecutorOptions, type BashResult, executeBashWithOperations } 
 export type { CompactionResult } from "./compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./event-bus.ts";
 export { areExperimentalFeaturesEnabled } from "./experimental.ts";
+export { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "./rtk.ts";
 export {
 	mapModelsDevIndex,
 	MODELS_DEV_ENDPOINT,

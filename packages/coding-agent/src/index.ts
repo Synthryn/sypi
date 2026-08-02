@@ -46,6 +46,7 @@ export {
 	updateAtomicStateObject,
 	type JsonObject,
 } from "./core/atomic-state.ts";
+export { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "./core/rtk.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
 	SETUP_SURFACE_PRESENTATION_MATRIX,
