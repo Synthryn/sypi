@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { PointerIntent, RenderContext, SelectListTheme } from "@synthryn/sypi-tui";
 import { sypiHome, projectSlug } from "../../core/paths.ts";
 import type { AuthMap, CheapProvider } from "../../core/llm-child.ts";
 import type { GateDescriptor } from "@synthryn/sypi-coding-agent/extension-api";
@@ -17,7 +18,8 @@ import {
   readStateHealth,
   realSeams,
 } from "./collect.ts";
-import { diagnosticsItems } from "./settings-board.ts";
+import { createDiagnosticsBoard, diagnosticsItems } from "./settings-board.ts";
+import { registerDoctor } from "./index.ts";
 import { diagnosticsWorkspace, recheckDiagnostics } from "./settings.ts";
 import {
   authRows,
@@ -695,6 +697,12 @@ describe("collect seams (impure, read-only)", () => {
 });
 
 describe("Settings Diagnostics facts", () => {
+  it("keeps its runtime owner on the public package board API", () => {
+    const source = readFileSync(new URL("./settings-board.ts", import.meta.url), "utf8");
+    expect(source).toContain("ctx.ui.runBoard");
+    expect(source).not.toMatch(/\.\.\/\.\.\/core\/tui\//u);
+  });
+
   it("uses text and glyph severity, collapsing only healthy groups", () => {
     const workspace = diagnosticsWorkspace({
       generatedAt: NOW,
@@ -745,10 +753,76 @@ describe("Settings Diagnostics facts", () => {
         ],
       }),
     );
-    expect(items.map((item) => item.hint)).toEqual(["enter/click inspect", "enter/click inspect"]);
-    expect(items[0]?.summary).toEqual(expect.arrayContaining([expect.any(Object)]));
-    expect(items[1]?.detail?.(80)).toEqual(
-      expect.arrayContaining(["  next: sign in to one provider"]),
+    expect(items[0]?.description).toBe("ok - 1 checks");
+    expect(items[1]?.description).toContain("warning: partial");
+    expect(items[1]?.detail).toEqual(expect.arrayContaining(["  next: sign in to one provider"]));
+  });
+
+  it("routes /doctor through the package-owned centered board host", async () => {
+    const h = createHarness();
+    await h.load((pi) => registerDoctor(pi, () => makeSeams()));
+    await h.runCommand("doctor");
+    expect(h.boardFrames).toEqual([{ size: undefined }]);
+  });
+
+  it("keeps centered board inspection and recheck reachable by keyboard and pointer", () => {
+    const theme: SelectListTheme = {
+      selectedPrefix: (text) => text,
+      selectedText: (text) => text,
+      description: (text) => text,
+      scrollInfo: (text) => text,
+      noMatch: (text) => text,
+    };
+    const items = [
+      {
+        value: "runtime",
+        label: "Runtime - warn",
+        description: "warning: partial",
+        detail: ["warning: runtime", "  partial"],
+      },
+    ];
+    let rechecks = 0;
+    let closed = 0;
+    const board = createDiagnosticsBoard(
+      items,
+      () => {
+        rechecks += 1;
+        return items;
+      },
+      theme,
+      () => {
+        closed += 1;
+      },
     );
+
+    board.handleInput("\x1b[B");
+    board.handleInput("\r");
+    expect(board.render(80)).toContain("  partial");
+    expect(board.currentHint()).toContain("back");
+    board.handleInput("\r");
+
+    const regions: Array<{ handlePointer(intent: PointerIntent): void }> = [];
+    const context: RenderContext = {
+      publish: (region) => {
+        regions.push(region);
+      },
+      offset: () => context,
+    };
+    board.render(80, context);
+    regions[1]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(board.render(80)).toContain("  partial");
+    board.cancelClaim.settle({ kind: "keyboard", data: "\x1b" });
+
+    regions.length = 0;
+    board.render(80, context);
+    regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(rechecks).toBe(1);
+    regions.length = 0;
+    board.render(80, context);
+    regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+    board.handleInput("\r");
+    expect(board.render(80)).toContain("  partial");
+    board.cancelClaim.settle({ kind: "keyboard", data: "\x1b" });
+    expect(closed).toBe(0);
   });
 });

@@ -4,7 +4,10 @@
  * reachability, rtk, MCP, profile/config, gate, scratch, codegraph).
  * Deterministic and read-only: never mutates, never calls an LLM.
  */
-import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { realSeams } from "./collect.ts";
 import type { DoctorSeams } from "./probes.ts";
 import { openDiagnosticsWorkspace } from "./settings-board.ts";
@@ -34,9 +37,8 @@ export function registerDoctor(
   pi.registerCommand("doctor", {
     description:
       "Open Settings Diagnostics: read-only health facts for auth, runtime, workspace, and optional features",
-    handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
-      return openDiagnosticsWorkspace(ctx, seamsFor, liveToolNames(pi));
-    },
+    handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> =>
+      openDiagnosticsWorkspace(ctx, seamsFor, liveToolNames(pi)),
   });
 }
 
