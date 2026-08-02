@@ -243,6 +243,7 @@ export function createTestResourceLoader(options: CreateTestResourceLoaderOption
 		getSystemPrompt: () => undefined,
 		getAppendSystemPrompt: () => [],
 		extendResources: () => {},
+		materializeOptionalPackage: async () => {},
 		reload: async () => {},
 	};
 }
