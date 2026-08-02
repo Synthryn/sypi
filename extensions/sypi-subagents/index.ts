@@ -37,10 +37,12 @@ import {
   type SubagentAgentRecord,
   type SubagentChildMessage,
   type SubagentChildOutcome,
+  type SubagentAdapterBinding,
   type SubagentMergeResult,
   type SubagentPermDecision,
   type SubagentPermQuery,
   type SubagentQuestionChannel,
+  type SubagentRuntimeSession,
   type SubagentToolDetails,
   type SubagentUsageReporter,
   describeSubagentCatalogMiss,
@@ -94,7 +96,6 @@ import {
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { closeTicket, collisionReport, renderCollisionReport } from "@synthryn/sypi-coding-agent";
-import { type SubagentAdapterBinding, type SubagentRuntimeSession } from "./adapter-host.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
   createAgentPicker,
