@@ -4151,8 +4151,8 @@ export class AgentSession {
     });
 
     return await exportSessionToHtml(this.sessionManager, this.state, {
-      outputPath,
-      themeName,
+      ...(outputPath === undefined ? {} : { outputPath }),
+      ...(themeName === undefined ? {} : { themeName }),
       toolRenderer,
     });
   }
