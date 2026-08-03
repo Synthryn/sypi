@@ -33,6 +33,11 @@ import {
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
 const EXIT_STDIO_GRACE_MS = 100;
+// After a timeout fires, wait for the output pipe to go quiet (the process is
+// idle or blocked) before signaling it, so it can flush buffered output.
+const TIMEOUT_DRAIN_QUIET_MS = 100;
+// Hard backstop for processes that keep producing output or ignore SIGTERM.
+const TIMEOUT_DRAIN_DEADLINE_MS = 1_000;
 
 function resolveTimeoutMs(timeout: number | undefined): Result<number | undefined, ExecutionError> {
 	if (timeout === undefined) return ok(undefined);
@@ -247,7 +252,7 @@ function getShellEnv(
 	};
 }
 
-function killProcessTree(pid: number): void {
+function killProcessTree(pid: number, signal: NodeJS.Signals = "SIGKILL"): void {
 	if (process.platform === "win32") {
 		try {
 			spawn("taskkill", ["/F", "/T", "/PID", String(pid)], {
@@ -262,10 +267,10 @@ function killProcessTree(pid: number): void {
 	}
 
 	try {
-		process.kill(-pid, "SIGKILL");
+		process.kill(-pid, signal);
 	} catch {
 		try {
-			process.kill(pid, "SIGKILL");
+			process.kill(pid, signal);
 		} catch {
 			// Process already dead.
 		}
@@ -394,6 +399,8 @@ export class NodeExecutionEnv implements ExecutionEnv {
 			let callbackError: ExecutionError | undefined;
 			let child: ReturnType<typeof spawn> | undefined;
 			let timeoutId: ReturnType<typeof setTimeout> | undefined;
+			let drainQuietTimer: ReturnType<typeof setTimeout> | undefined;
+			let drainDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
 
 			const onAbort = () => {
 				if (child?.pid) {
@@ -401,8 +408,21 @@ export class NodeExecutionEnv implements ExecutionEnv {
 				}
 			};
 
+			const armDrainQuietTimer = (): void => {
+				if (!timedOut) return;
+				clearTimeout(drainQuietTimer);
+				// SIGTERM lets the process flush buffered output before dying.
+				drainQuietTimer = setTimeout(() => {
+					if (child?.pid) {
+						killProcessTree(child.pid, "SIGTERM");
+					}
+				}, TIMEOUT_DRAIN_QUIET_MS);
+			};
+
 			const settle = (result: Result<{ stdout: string; stderr: string; exitCode: number }, ExecutionError>) => {
 				if (timeoutId) clearTimeout(timeoutId);
+				if (drainQuietTimer) clearTimeout(drainQuietTimer);
+				if (drainDeadlineTimer) clearTimeout(drainDeadlineTimer);
 				if (options?.abortSignal) options.abortSignal.removeEventListener("abort", onAbort);
 				if (child?.pid) this.activeChildPids.delete(child.pid);
 				if (settled) return;
@@ -438,9 +458,13 @@ export class NodeExecutionEnv implements ExecutionEnv {
 				timeoutMs !== undefined
 					? setTimeout(() => {
 							timedOut = true;
-							if (child?.pid) {
-								killProcessTree(child.pid);
-							}
+							armDrainQuietTimer();
+							// Backstop for processes that never go quiet or ignore SIGTERM.
+							drainDeadlineTimer = setTimeout(() => {
+								if (child?.pid) {
+									killProcessTree(child.pid);
+								}
+							}, TIMEOUT_DRAIN_DEADLINE_MS);
 						}, timeoutMs)
 					: undefined;
 
@@ -456,6 +480,7 @@ export class NodeExecutionEnv implements ExecutionEnv {
 			child.stderr?.setEncoding("utf8");
 			child.stdout?.on("data", (chunk: string) => {
 				stdout += chunk;
+				armDrainQuietTimer();
 				try {
 					options?.onStdout?.(chunk);
 				} catch (error) {
@@ -466,6 +491,7 @@ export class NodeExecutionEnv implements ExecutionEnv {
 			});
 			child.stderr?.on("data", (chunk: string) => {
 				stderr += chunk;
+				armDrainQuietTimer();
 				try {
 					options?.onStderr?.(chunk);
 				} catch (error) {
