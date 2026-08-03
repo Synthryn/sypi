@@ -8,12 +8,12 @@ import { xaiOAuth } from "./auth/oauth/xai.ts";
 
 /** Register OAuth flows statically embedded in the standalone Bun binary. */
 export function registerBunOAuthFlows(): void {
-	registerBundledOAuthFlowLoaders({
-		openaiCodex: () => openaiCodexOAuth,
-		githubCopilot: () => githubCopilotOAuth,
-		openrouter: () => openRouterOAuth,
-		kimiCoding: () => kimiCodingOAuth,
-		xai: () => xaiOAuth,
-		radius: createRadiusOAuth,
-	});
+  registerBundledOAuthFlowLoaders({
+    openaiCodex: () => openaiCodexOAuth,
+    githubCopilot: () => githubCopilotOAuth,
+    openrouter: () => openRouterOAuth,
+    kimiCoding: () => kimiCodingOAuth,
+    xai: () => xaiOAuth,
+    radius: createRadiusOAuth,
+  });
 }
