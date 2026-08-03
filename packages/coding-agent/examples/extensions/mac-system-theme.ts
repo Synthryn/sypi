@@ -1,5 +1,5 @@
 /**
- * Syncs pi theme with macOS system appearance (dark/light mode).
+ * Syncs sypi theme with macOS system appearance (dark/light mode).
  *
  * Usage:
  *   sypi -e examples/extensions/mac-system-theme.ts

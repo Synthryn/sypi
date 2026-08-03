@@ -2,7 +2,7 @@
  * Custom Header Extension
  *
  * Demonstrates ctx.ui.setHeader() for replacing the built-in header
- * (logo + keybinding hints) with a custom component showing the pi mascot.
+ * (logo + keybinding hints) with a custom component showing the sypi mascot.
  */
 
 import type { ExtensionAPI, Theme } from "@synthryn/sypi-coding-agent";
