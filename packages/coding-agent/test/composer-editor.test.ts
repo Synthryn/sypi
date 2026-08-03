@@ -114,6 +114,23 @@ describe("package composer", () => {
 		expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
 	});
 
+	it("advertises shift+tab plan and swaps the legend while plan mode is on", () => {
+		initTheme("dark");
+		const composer = new ComposerEditor(
+			new TUI(new VirtualTerminal(80, 8)),
+			getEditorTheme(),
+			KeybindingsManager.create(),
+		);
+		composer.focused = true;
+
+		expect(composer.render(80).some((line) => line.includes("shift+tab plan"))).toBe(true);
+		composer.setPlanMode(true);
+		const planLines = composer.render(80);
+		expect(planLines.some((line) => line.includes("plan: read-only"))).toBe(true);
+		expect(planLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
+		expect(composer.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+	});
+
 	it("restores only the newest queued item without replacing the current draft", () => {
 		const statuses: string[] = [];
 		const editor = new TestEditor();
