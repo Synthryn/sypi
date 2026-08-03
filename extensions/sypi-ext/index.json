@@ -9,7 +9,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-swagger@0.3.0",
-        "integrity": "sha512-IGCTlpCnn3Lk/HkFc3yPGGCpgUuFVnSyAgsrnrdhXPYljzt46S6m+nvyjOwzadazTjswOoIp8qqkoewrRMFzwg=="
+        "integrity": "sha512-63gXdZC//UaLIKBqktPWzbDYTDJhH0dIuKfGqmI+8vDrQ3ezlkv19XB2Cw7a4sNWgF65c6LyvnmGdXdAQ/95xg=="
       },
       "requirements": [
         {
