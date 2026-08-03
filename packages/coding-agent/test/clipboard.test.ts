@@ -1,7 +1,6 @@
 import { execSync, spawn } from "child_process";
 import { platform } from "os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { copyToClipboard, readClipboardText } from "../src/utils/clipboard.ts";
 
 const mocks = vi.hoisted(() => {
 	return {
@@ -16,7 +15,7 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("../src/utils/clipboard-native.js", () => {
+vi.mock("../src/utils/clipboard-native.ts", () => {
 	return {
 		clipboard: mocks.clipboard,
 	};
@@ -35,7 +34,7 @@ vi.mock("os", () => {
 	};
 });
 
-vi.mock("../src/utils/clipboard-image.js", () => {
+vi.mock("../src/utils/clipboard-image.ts", () => {
 	return {
 		isWaylandSession: mocks.isWaylandSession,
 	};
@@ -55,6 +54,7 @@ function osc52Writes(): string[] {
 
 beforeEach(() => {
 	vi.unstubAllEnvs();
+	vi.resetModules();
 	vi.stubEnv("SSH_CONNECTION", "");
 	vi.stubEnv("SSH_CLIENT", "");
 	vi.stubEnv("MOSH_CONNECTION", "");
@@ -91,12 +91,14 @@ afterEach(() => {
 
 describe("readClipboardText", () => {
 	test("returns native clipboard text", async () => {
+		const { readClipboardText } = await import("../src/utils/clipboard.ts");
 		mocks.clipboard.getText.mockResolvedValue("clipboard text");
 
 		await expect(readClipboardText()).resolves.toBe("clipboard text");
 	});
 
 	test("returns null for empty or unavailable clipboard text", async () => {
+		const { readClipboardText } = await import("../src/utils/clipboard.ts");
 		await expect(readClipboardText()).resolves.toBeNull();
 
 		mocks.clipboard.getText.mockRejectedValue(new Error("clipboard unavailable"));
@@ -106,6 +108,7 @@ describe("readClipboardText", () => {
 
 describe("copyToClipboard", () => {
 	test("local native success skips OSC 52 and shell fallbacks", async () => {
+		const { copyToClipboard } = await import("../src/utils/clipboard.ts");
 		await copyToClipboard("hello");
 
 		expect(mocks.clipboard.setText).toHaveBeenCalledWith("hello");
@@ -115,6 +118,7 @@ describe("copyToClipboard", () => {
 	});
 
 	test("remote native success emits OSC 52 after native write", async () => {
+		const { copyToClipboard } = await import("../src/utils/clipboard.ts");
 		vi.stubEnv("SSH_CONNECTION", "client server");
 		mocks.clipboard.setText.mockImplementation(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 1));
@@ -130,6 +134,7 @@ describe("copyToClipboard", () => {
 	});
 
 	test("local shell fallback success skips OSC 52", async () => {
+		const { copyToClipboard } = await import("../src/utils/clipboard.ts");
 		mocks.clipboard.setText.mockRejectedValue(new Error("native failed"));
 		mockedExecSync.mockReturnValue(Buffer.alloc(0));
 
@@ -144,6 +149,7 @@ describe("copyToClipboard", () => {
 	});
 
 	test("uses OSC 52 fallback when native and shell tools fail", async () => {
+		const { copyToClipboard } = await import("../src/utils/clipboard.ts");
 		mocks.clipboard.setText.mockRejectedValue(new Error("native failed"));
 		mockedExecSync.mockImplementation(() => {
 			throw new Error("pbcopy failed");
@@ -155,6 +161,7 @@ describe("copyToClipboard", () => {
 	});
 
 	test("does not emit oversized OSC 52 payloads", async () => {
+		const { copyToClipboard } = await import("../src/utils/clipboard.ts");
 		mocks.clipboard.setText.mockRejectedValue(new Error("native failed"));
 		mockedExecSync.mockImplementation(() => {
 			throw new Error("pbcopy failed");

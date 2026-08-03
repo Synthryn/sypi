@@ -1,3 +1,4 @@
+import type * as ToolsManagerModule from "../src/utils/tools-manager.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -7,13 +8,13 @@ const state = vi.hoisted(() => ({
 	extractionError: undefined as Error | undefined,
 }));
 
-vi.mock("node:child_process", () => ({
+vi.mock("child_process", () => ({
 	spawnSync: (command: string) => ({
 		error: command === "fd" ? (state.fdOnPath ? undefined : new Error("missing")) : state.rgOnPath ? undefined : new Error("missing"),
 	}),
 }));
 
-vi.mock("node:fs", async () => {
+vi.mock("fs", async () => {
 	const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
 	return { ...actual, existsSync: () => false };
 });
@@ -26,18 +27,27 @@ vi.mock("../src/utils/embedded-tools.ts", () => ({
 	},
 }));
 
-const { ensureTool, resetToolResolutions, toolResolutionReports } = await import("../src/utils/tools-manager.ts");
-
-afterEach(() => {
-	state.fdOnPath = false;
-	state.rgOnPath = false;
-	state.extractedRg = undefined;
-	state.extractionError = undefined;
-	resetToolResolutions();
-});
+let manager: typeof ToolsManagerModule | undefined;
+async function loadToolsManager(): Promise<typeof ToolsManagerModule> {
+	manager = await import("../src/utils/tools-manager.ts");
+	return manager;
+}
 
 describe("tool resolution reports", () => {
+	beforeEach(() => {
+		vi.resetModules();
+	});
+
+	afterEach(() => {
+		state.fdOnPath = false;
+		state.rgOnPath = false;
+		state.extractedRg = undefined;
+		state.extractionError = undefined;
+		manager?.resetToolResolutions();
+	});
+
 	it("records actual system, embedded, and pure-js fallback layers without another probe", async () => {
+		const { ensureTool, resetToolResolutions, toolResolutionReports } = await loadToolsManager();
 		state.fdOnPath = true;
 		state.extractedRg = "/managed-bin/rg";
 
@@ -56,6 +66,7 @@ describe("tool resolution reports", () => {
 	});
 
 	it("announces each pure-JS search fallback through the shared format", async () => {
+		const { ensureTool, resetToolResolutions } = await loadToolsManager();
 		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
 		await expect(ensureTool("fd")).resolves.toBeUndefined();

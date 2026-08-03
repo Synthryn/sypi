@@ -19,9 +19,6 @@ vi.mock("../src/utils/tools-manager.ts", () => ({
 	getVendoredBinDir: (): string => "",
 }));
 
-const { createFindTool } = await import("../src/core/tools/find.ts");
-const { createGrepTool } = await import("../src/core/tools/grep.ts");
-
 let root: string;
 
 function text(result: { content: Array<{ type: string; text?: string }> }): string {
@@ -42,6 +39,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+	vi.resetModules();
 	ensureToolMock.mockClear();
 });
 
@@ -51,6 +49,7 @@ afterAll(() => {
 
 describe("search with no binary available", () => {
 	it("find returns matching paths instead of failing", async () => {
+		const { createFindTool } = await import("../src/core/tools/find.ts");
 		const tool = createFindTool(root);
 		const result = await tool.execute("call", { pattern: "*.ts" });
 		const output = text(result);
@@ -61,11 +60,13 @@ describe("search with no binary available", () => {
 	});
 
 	it("find reports an unknown path rather than a missing tool", async () => {
+		const { createFindTool } = await import("../src/core/tools/find.ts");
 		const tool = createFindTool(root);
 		await expect(tool.execute("call", { pattern: "*.ts", path: "nowhere" })).rejects.toThrow(/Path not found/u);
 	});
 
 	it("grep returns matching lines instead of failing", async () => {
+		const { createGrepTool } = await import("../src/core/tools/grep.ts");
 		const tool = createGrepTool(root);
 		const output = text(await tool.execute("call", { pattern: "needle" }));
 		expect(output).toContain("src/alpha.ts:1:");
@@ -74,11 +75,13 @@ describe("search with no binary available", () => {
 	});
 
 	it("grep reports no matches rather than a missing tool", async () => {
+		const { createGrepTool } = await import("../src/core/tools/grep.ts");
 		const tool = createGrepTool(root);
 		expect(text(await tool.execute("call", { pattern: "haystack" }))).toBe("No matches found");
 	});
 
 	it("grep honours the match limit", async () => {
+		const { createGrepTool } = await import("../src/core/tools/grep.ts");
 		const tool = createGrepTool(root);
 		const output = text(await tool.execute("call", { pattern: "export", limit: 1 }));
 		expect(output).toContain("1 matches limit reached");

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let resolvedBranch = "main";
 
-vi.mock("child_process", () => ({
+const childProcessMocks = vi.hoisted(() => ({
 	execFile: vi.fn(
 		(
 			_command: string,
@@ -36,6 +36,8 @@ vi.mock("child_process", () => ({
 		return { status: 1, stdout: "", stderr: "" };
 	}),
 }));
+
+vi.mock("child_process", () => childProcessMocks);
 
 // fs.watch delivery is scheduler-dependent: a notification for one logical
 // update that lands after the debounce window has already expired produces a
@@ -99,7 +101,14 @@ vi.mock("../src/utils/fs-watch.ts", async (importOriginal) => {
 	return { ...actual, watchWithErrorHandler: fsWatchMock.watchWithErrorHandler };
 });
 
-import { FooterDataProvider } from "../src/core/footer-data-provider.ts";
+import type { FooterDataProvider as FooterDataProviderType } from "../src/core/footer-data-provider.ts";
+import type * as FooterDataProviderModule from "../src/core/footer-data-provider.ts";
+
+let footerModule: typeof FooterDataProviderModule | undefined;
+async function loadFooterProvider(): Promise<typeof FooterDataProviderModule> {
+	footerModule = await import("../src/core/footer-data-provider.ts");
+	return footerModule;
+}
 
 type WorktreeFixture = {
 	worktreeDir: string;
@@ -138,6 +147,12 @@ function createReftableWorktree(tempDir: string): WorktreeFixture {
 
 	return { worktreeDir, reftableDir };
 }
+
+let FooterDataProvider: typeof FooterDataProviderType;
+beforeEach(async () => {
+	vi.resetModules();
+	({ FooterDataProvider } = await loadFooterProvider());
+});
 
 /** Longer than any timer the provider schedules, so a settle is never partial. */
 const SETTLE_MS = 5000;

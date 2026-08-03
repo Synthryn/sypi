@@ -3,14 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../src/utils/image-resize.js", () => ({
+const imageResizeMocks = vi.hoisted(() => ({
 	resizeImage: vi.fn(),
 	formatDimensionNote: vi.fn(() => undefined),
 }));
 
-import { processFileArguments } from "../src/cli/file-processor.ts";
-import { createReadTool } from "../src/core/tools/read.ts";
-import { resizeImage } from "../src/utils/image-resize.ts";
+vi.mock("../src/utils/image-resize.ts", () => imageResizeMocks);
 
 const TINY_PNG_BASE64 =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -19,10 +17,11 @@ describe("image resize callers", () => {
 	let testDir: string;
 
 	beforeEach(() => {
+		vi.resetModules();
 		testDir = join(tmpdir(), `image-resize-callers-${Date.now()}`);
 		mkdirSync(testDir, { recursive: true });
-		vi.mocked(resizeImage).mockReset();
-		vi.mocked(resizeImage).mockResolvedValue(null);
+		imageResizeMocks.resizeImage.mockReset();
+		imageResizeMocks.resizeImage.mockResolvedValue(null);
 	});
 
 	afterEach(() => {
@@ -30,6 +29,7 @@ describe("image resize callers", () => {
 	});
 
 	it("read tool returns text-only output when auto-resize cannot produce a safe image", async () => {
+		const { createReadTool } = await import("../src/core/tools/read.ts");
 		const imagePath = join(testDir, "test.png");
 		writeFileSync(imagePath, Buffer.from(TINY_PNG_BASE64, "base64"));
 
@@ -42,6 +42,7 @@ describe("image resize callers", () => {
 	});
 
 	it("file processor omits image attachments when auto-resize cannot produce a safe image", async () => {
+		const { processFileArguments } = await import("../src/cli/file-processor.ts");
 		const imagePath = join(testDir, "test.png");
 		writeFileSync(imagePath, Buffer.from(TINY_PNG_BASE64, "base64"));
 

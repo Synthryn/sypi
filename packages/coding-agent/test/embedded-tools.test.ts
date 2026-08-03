@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type * as EmbeddedToolsModule from "../src/utils/embedded-tools.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 interface FakeBlob {
@@ -41,7 +42,9 @@ vi.mock("node:fs", async () => {
 	};
 });
 
-const { embeddedAssetName, extractEmbeddedTool } = await import("../src/utils/embedded-tools.ts");
+async function loadEmbeddedTools(): Promise<typeof EmbeddedToolsModule> {
+	return import("../src/utils/embedded-tools.ts");
+}
 
 function toArrayBuffer(text: string): ArrayBuffer {
 	const bytes = new TextEncoder().encode(text);
@@ -67,7 +70,12 @@ function freshDestinationDir(): string {
 	return dir;
 }
 
+beforeEach(() => {
+	vi.resetModules();
+});
+
 afterEach(() => {
+	vi.resetModules();
 	if (originalVersions) Object.defineProperty(process, "versions", originalVersions);
 	delete (globalThis as { Bun?: FakeBun }).Bun;
 	hoisted.platformOverride = undefined;
@@ -77,13 +85,15 @@ afterEach(() => {
 });
 
 describe("embeddedAssetName", () => {
-	it("names the asset after the binary plus the current platform and arch", () => {
+	it("names the asset after the binary plus the current platform and arch", async () => {
+		const { embeddedAssetName } = await loadEmbeddedTools();
 		expect(embeddedAssetName("fd")).toBe(`fd-${process.platform}-${process.arch}`);
 	});
 });
 
 describe("extractEmbeddedTool", () => {
 	it("returns undefined off Bun even when a global happens to be present", async () => {
+		const { extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion(undefined);
 		setBunGlobal({ embeddedFiles: [{ name: "fd-x-y-z", arrayBuffer: () => Promise.resolve(toArrayBuffer("x")) }] });
 
@@ -91,6 +101,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("returns undefined when Bun exposes no embeddedFiles array", async () => {
+		const { extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		setBunGlobal({} as unknown as FakeBun);
 
@@ -98,6 +109,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("returns undefined when no embedded blob matches the binary's prefix", async () => {
+		const { extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		setBunGlobal({ embeddedFiles: [{ name: "unrelated-thing-abc123", arrayBuffer: () => Promise.resolve(toArrayBuffer("x")) }] });
 
@@ -105,6 +117,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("extracts the matching blob, marks it executable, and returns its path", async () => {
+		const { embeddedAssetName, extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		const binaryName = "embedded-tools-test-tool";
 		setBunGlobal({
@@ -125,6 +138,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("appends .exe and skips chmod when extracting for win32", async () => {
+		const { embeddedAssetName, extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		hoisted.platformOverride = "win32";
 		const binaryName = "embedded-tools-test-tool-win";
@@ -142,6 +156,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("reuses an existing destination without re-extracting", async () => {
+		const { embeddedAssetName, extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		const binaryName = "embedded-tools-test-cached";
 		const dir = freshDestinationDir();
@@ -161,6 +176,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("resolves to the concurrent winner's file when its own rename loses the race", async () => {
+		const { embeddedAssetName, extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		const binaryName = "embedded-tools-test-race";
 		const dir = freshDestinationDir();
@@ -183,6 +199,7 @@ describe("extractEmbeddedTool", () => {
 	});
 
 	it("propagates the failure when no concurrent writer resolved the race", async () => {
+		const { embeddedAssetName, extractEmbeddedTool } = await loadEmbeddedTools();
 		setBunVersion("1.2.0");
 		const binaryName = "embedded-tools-test-failure";
 		const dir = freshDestinationDir();

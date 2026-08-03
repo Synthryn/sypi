@@ -99,7 +99,12 @@ describe("atomic state", () => {
 
 		expect(JSON.parse(readFileSync(join(agentDir, "state.json"), "utf8"))).toEqual({ activeProfile: "personal" });
 		expect(JSON.parse(readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"))).toEqual({
+			description: "your own machine - loose permissions, memory learns as you go",
+			memory: { autoCapture: true, reSearch: true },
+			osc: { hyperlinks: true, marks: true },
+			permissions: "personal",
 			settings: { theme: "dark" },
+			statusline: { contextMeter: true, usageLimit: true },
 		});
 		expect(readdirSync(agentDir).filter((name) => name.endsWith(".lock") || name.endsWith(".tmp"))).toEqual([]);
 		expect(existsSync(gate)).toBe(true);

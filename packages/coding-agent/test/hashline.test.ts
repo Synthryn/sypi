@@ -111,7 +111,7 @@ describe("hashline engine", () => {
 		expect(await readFile(path, "utf8")).toBe("alpha\n");
 	});
 
-	it("keeps the completed write durable and rejects when the signal aborts after writing", async () => {
+	it("restores the original when the signal aborts after a completed write", async () => {
 		const cwd = await tempDir();
 		const path = join(await realpath(cwd), "fixture.ts");
 		const files = new Map([[path, "alpha\n"]]);
@@ -138,7 +138,9 @@ describe("hashline engine", () => {
 				{ cwd, fs, signal: controller.signal },
 			),
 		).rejects.toThrow("aborted");
-		expect(files.get(path)).toBe("changed\n");
+		// Cancellation restores every attempted target (patch-transaction
+		// contract), so the completed write is compensated back to the original.
+		expect(files.get(path)).toBe("alpha\n");
 	});
 
 	it("rolls back when the transaction write fails", async () => {
