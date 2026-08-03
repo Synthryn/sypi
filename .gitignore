@@ -42,6 +42,9 @@ __pycache__/
 docs/reference-material.md
 
 AGENTS.md
+.codegraph/
+.mcp.json
+opencode.jsonc
 
 # Benchmarks and performance measurement are internal-only: they name competing
 # harnesses in order to run them, and their results are not a shipped artifact.

@@ -87,6 +87,17 @@
     "@synthryn/sypi-tui": "*",
     "typebox": "*"
   },
+  "overrides": {
+    "brace-expansion": "^5.0.9",
+    "fastembed": {
+      "tar": "^6.2.1",
+      "onnxruntime-node": {
+        "tar": "^7.5.22"
+      }
+    },
+    "postcss": "^8.5.25",
+    "tar": "^7.5.22"
+  },
   "sypi": {
     "stateDir": ".sypi"
   }

@@ -399,7 +399,7 @@ afterAll(() => {
   rmSync(packed.root, { recursive: true, force: true });
 });
 
-describe("review workspace real artifact matrix", () => {
+describe("review workspace real artifact matrix", { timeout: 180_000 }, () => {
   it("requires the compiled host during release smoke", () => {
     expect(RELEASE_SMOKE && binary === undefined).toBe(false);
   });

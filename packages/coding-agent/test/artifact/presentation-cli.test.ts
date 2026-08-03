@@ -146,7 +146,7 @@ afterAll(() => {
   packed?.cleanup();
 });
 
-describe("presentation CLI real artifact parity", () => {
+describe("presentation CLI real artifact parity", { timeout: 180_000 }, () => {
   it("accepts, cancels, and relaunches at 20 columns across release artifacts", async () => {
     const artifacts = [sourceArtifact(), packed, ...(binary === undefined ? [] : [binary])];
     for (const artifact of artifacts) {

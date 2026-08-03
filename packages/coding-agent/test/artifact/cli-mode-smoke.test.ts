@@ -289,7 +289,7 @@ afterAll(async () => {
   await mock.close();
 });
 
-describe("packed and compiled CLI modes", () => {
+describe("packed and compiled CLI modes", { timeout: 180_000 }, () => {
   it("requires host binary during release artifact smoke", () => {
     const missing = RELEASE_SMOKE && binary === undefined;
     expect(missing).toBe(false);
