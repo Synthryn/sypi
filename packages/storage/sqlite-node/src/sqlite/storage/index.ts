@@ -316,7 +316,6 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
     const previousMaterializedState: SessionMaterializedState = {
       ...this.materializedState,
       labelsById: new Map(this.materializedState.labelsById),
-      modelThinkingConfigs: [...this.materializedState.modelThinkingConfigs],
       currentModel: this.materializedState.currentModel
         ? { ...this.materializedState.currentModel }
         : null,
