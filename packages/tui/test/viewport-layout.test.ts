@@ -75,6 +75,35 @@ class TallAction implements Component {
 	invalidate(): void {}
 }
 
+class ScrollableTranscript implements Component {
+	offset = 0;
+
+	render(width: number, context?: RenderContext): string[] {
+		const lines = ["one", "two", "three", "four", "five", "six", "seven"];
+		context?.publish({
+			id: "scroll-zone",
+			column: 0,
+			row: 0,
+			width: Math.max(1, width),
+			height: lines.length,
+			handlePointer: (intent) => {
+				if (intent.kind === "scroll") this.offset = Math.max(0, this.offset + intent.delta);
+			},
+		});
+		return lines;
+	}
+
+	get scrollOffset(): number {
+		return this.offset;
+	}
+
+	setScrollOffset(offset: number): void {
+		this.offset = Math.max(0, Math.floor(offset));
+	}
+
+	invalidate(): void {}
+}
+
 class RecordingTerminal extends VirtualTerminal {
 	readonly writes: string[] = [];
 	supportsAlternate = true;
@@ -132,6 +161,32 @@ describe("ViewportLayout", () => {
 		terminal.resize(20, 7);
 		await terminal.waitForRender();
 		assert.deepStrictEqual(terminal.getViewport(), ["context", "three", "four", "five", "six", "compose", "footer"]);
+		tui.stop();
+	});
+
+	it("windows a scrollable elastic above the live tail and reconciles the offset", async () => {
+		const terminal = new VirtualTerminal(20, 5);
+		const transcript = new ScrollableTranscript();
+		const tui = new TUI(terminal);
+		tui.setApplicationViewport(true);
+		tui.addChild(new ViewportLayout(new Lines(["context"]), transcript, new Lines(["compose", "footer"])));
+		tui.start();
+		await terminal.waitForRender();
+		// Tail-anchored at offset 0: 5 rows = 1 leading + 2 elastic + 2 trailing.
+		assert.deepStrictEqual(terminal.getViewport(), ["context", "six", "seven", "compose", "footer"]);
+
+		transcript.offset = 3;
+		await tui.requestRender(true);
+		await terminal.waitForRender();
+		// 7 lines, budget 2, offset 3 → window [2, 4): older lines above the tail.
+		assert.deepStrictEqual(terminal.getViewport(), ["context", "three", "four", "compose", "footer"]);
+
+		transcript.offset = 100;
+		await tui.requestRender(true);
+		await terminal.waitForRender();
+		// Out-of-window offsets clamp to the top and write back.
+		assert.deepStrictEqual(terminal.getViewport(), ["context", "one", "two", "compose", "footer"]);
+		assert.strictEqual(transcript.offset, 5);
 		tui.stop();
 	});
 

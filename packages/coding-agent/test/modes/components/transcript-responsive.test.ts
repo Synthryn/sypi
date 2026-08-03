@@ -152,4 +152,31 @@ describe("responsive transcript", () => {
 		regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		expect(opened).toEqual([3, 0]);
 	});
+
+	it("scrolls the transcript from published row regions without reopening rows", () => {
+		const opened: number[] = [];
+		const regions: Array<{ readonly id: string; readonly handlePointer: (intent: PointerIntent) => void }> = [];
+		const context: RenderContext = {
+			publish: (region) => regions.push(region),
+			offset: () => context,
+		};
+		const transcript = new TranscriptComponent({ onOpen: ({ index }) => opened.push(index) });
+		transcript.appendSettled(new MessageRow("first message"));
+		transcript.appendSettled(new MessageRow("second message"));
+
+		transcript.render(20, context);
+		expect(transcript.scrollOffset).toBe(0);
+		regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+		regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+		expect(transcript.scrollOffset).toBe(2);
+		// Scrolling never opens a row, and the live tail is the floor.
+		regions[0]?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: -1 });
+		expect(transcript.scrollOffset).toBe(1);
+		expect(opened).toEqual([]);
+		// The viewport reconciles an out-of-window offset back into range.
+		transcript.setScrollOffset(100);
+		expect(transcript.scrollOffset).toBe(100);
+		transcript.setScrollOffset(-4);
+		expect(transcript.scrollOffset).toBe(0);
+	});
 });

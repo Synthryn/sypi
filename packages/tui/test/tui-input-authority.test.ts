@@ -164,13 +164,15 @@ describe("InputAuthority", () => {
 		authority.setOwner(clickOnly);
 		assert.strictEqual(authority.dispatch("\x1b[<0;1;1M"), "delivered");
 		assert.strictEqual(authority.dispatch("\x1b[<35;1;1M"), "filtered");
-		assert.strictEqual(authority.dispatch("\x1b[<64;1;1M"), "filtered");
+		// Wheel scrolls the focused viewport under click-only tracking; only
+		// plain motion still needs a "full" lease.
+		assert.strictEqual(authority.dispatch("\x1b[<64;1;1M"), "delivered");
 		authority.setOwner(full);
 		assert.strictEqual(authority.dispatch("\x1b[<35;1;1M"), "delivered");
 		assert.strictEqual(authority.dispatch("\x1b[<64;1;1M"), "delivered");
 
 		assert.strictEqual(none.events.length, 0);
-		assert.strictEqual(clickOnly.events.length, 1);
+		assert.strictEqual(clickOnly.events.length, 2);
 		assert.strictEqual(full.events.length, 2);
 	});
 

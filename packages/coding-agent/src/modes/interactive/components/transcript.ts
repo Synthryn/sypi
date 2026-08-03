@@ -79,6 +79,8 @@ function padForScrollbar(line: string, width: number): string {
 export class TranscriptComponent extends Container {
 	private rows: TranscriptRow[] = [];
 	private readonly onOpen: ((request: TranscriptOpenRequest) => void) | undefined;
+	/** Rows scrolled up from the live tail; 0 follows the newest content. */
+	private scroll = 0;
 
 	constructor(options: { onOpen?: (request: TranscriptOpenRequest) => void } = {}) {
 		super();
@@ -94,6 +96,22 @@ export class TranscriptComponent extends Container {
 	 *  terminals without stealing the home surface when idle. */
 	hasContent(): boolean {
 		return this.rows.length > 0;
+	}
+
+	/** Rows scrolled up from the live tail; the viewport layout windows by this. */
+	get scrollOffset(): number {
+		return this.scroll;
+	}
+
+	/** Reconcile the scroll offset after the viewport clamps it to its window. */
+	setScrollOffset(offset: number): void {
+		this.scroll = Math.max(0, Math.floor(offset));
+	}
+
+	/** One wheel notch: positive reveals older lines, negative returns to the tail. */
+	scrollBy(delta: -1 | 1): void {
+		const next = Math.max(0, this.scroll + delta);
+		if (next !== this.scroll) this.scroll = next;
 	}
 
 	snapshot(): readonly TranscriptRow[] {
@@ -231,6 +249,7 @@ export class TranscriptComponent extends Container {
 					height: rendered.length,
 					handlePointer: (intent) => {
 						if (intent.kind === "activate") this.openRow(index);
+						else if (intent.kind === "scroll") this.scrollBy(intent.delta);
 					},
 				});
 			}
