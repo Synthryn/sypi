@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const readFileSync = vi.fn();
+const readFileSync = vi.fn<typeof import("node:fs").readFileSync>();
 const realFs = vi.hoisted(() => ({
 	readFileSync: undefined as typeof import("node:fs").readFileSync | undefined,
 }));
@@ -24,7 +24,10 @@ describe("restoreSandboxEnv", () => {
 		// Default to the real reader so unrelated readers under the partial
 		// node:fs mock (e.g. the afterEach harness barrel reading package.json)
 		// keep working; tests override with mockReturnValueOnce.
-		readFileSync.mockImplementation((...args) => realFs.readFileSync?.(...args));
+		readFileSync.mockImplementation((...args) => {
+			if (!realFs.readFileSync) throw new Error("node:fs readFileSync mock not wired");
+			return realFs.readFileSync(...args);
+		});
 	});
 
 	it("does nothing when not running under bun", async () => {
