@@ -92,17 +92,22 @@ export async function resolveApiKey(provider: string): Promise<string | undefine
 
 	if (entry.type === "oauth") {
 		const oauth = builtinProviders().find((candidate) => candidate.id === provider)?.auth.oauth;
-		if (!oauth) return undefined;
+		// OAuth flows are extension-owned, so a provider may have no builtin flow
+		// (e.g. anthropic is api-key-only in the builtins). The stored access
+		// token is still the api key; only a refresh needs a registered flow.
+		if (oauth === undefined && Date.now() >= entry.expires) return undefined;
 		let credential = entry;
-		try {
-			if (Date.now() >= credential.expires) credential = await oauth.refresh(credential);
-		} catch (error) {
-			console.log(JSON.stringify(error));
-			return undefined;
+		if (oauth !== undefined) {
+			try {
+				if (Date.now() >= credential.expires) credential = await oauth.refresh(credential);
+			} catch (error) {
+				console.log(JSON.stringify(error));
+				return undefined;
+			}
 		}
 		storage[provider] = credential;
 		saveAuthStorage(storage);
-		return (await oauth.toAuth(credential)).apiKey;
+		return oauth !== undefined ? (await oauth.toAuth(credential)).apiKey : credential.access;
 	}
 
 	return undefined;

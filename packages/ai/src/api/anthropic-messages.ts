@@ -74,6 +74,41 @@ function getCacheControl(
 }
 
 /**
+ * Anthropic subscription (OAuth) tokens address tools by their canonical
+ * casing. Known tool names are normalized to that casing so deferred markers,
+ * dedup, and prior tool usage all compare one form, and so the emitted names
+ * match what the API echoes back on tool calls. Names outside the set pass
+ * through unchanged.
+ */
+const canonicalToolNames = [
+	"Read",
+	"Write",
+	"Edit",
+	"Bash",
+	"Grep",
+	"Glob",
+	"AskUserQuestion",
+	"EnterPlanMode",
+	"ExitPlanMode",
+	"KillShell",
+	"NotebookEdit",
+	"Skill",
+	"Task",
+	"TaskOutput",
+	"TodoWrite",
+	"WebFetch",
+	"WebSearch",
+];
+
+const canonicalToolNameLookup = new Map(canonicalToolNames.map((name) => [name.toLowerCase(), name]));
+
+const toCanonicalToolName = (name: string): string => canonicalToolNameLookup.get(name.toLowerCase()) ?? name;
+
+/** Anthropic subscription OAuth tokens use the `sk-ant-oat` prefix. */
+const isSubscriptionOAuthToken = (apiKey: string | undefined): boolean =>
+	typeof apiKey === "string" && apiKey.includes("sk-ant-oat");
+
+/**
  * Convert content blocks to Anthropic API format
  */
 function convertContentBlocks(content: (TextContent | ImageContent)[]):
@@ -873,7 +908,7 @@ function buildParams(
 	const { cacheControl } = getCacheControl(model, options?.cacheRetention, options?.env);
 	const compat = getAnthropicCompat(model);
 	const transformedMessages = transformMessages(context.messages, model, normalizeToolCallId);
-	const normalizeToolName = (name: string): string => name;
+	const normalizeToolName = isSubscriptionOAuthToken(options?.apiKey) ? toCanonicalToolName : (name: string) => name;
 	const toolPlacement = splitDeferredTools(
 		{ ...context, messages: transformedMessages },
 		compat.supportsToolReferences,
@@ -918,12 +953,14 @@ function buildParams(
 		params.tools = [
 			...convertTools(
 				immediateTools,
+				normalizeToolName,
 				compat.supportsEagerToolInputStreaming,
 				compat.supportsStrictTools,
 				compat.supportsCacheControlOnTools ? cacheControl : undefined,
 			),
 			...convertTools(
 				deferredTools,
+				normalizeToolName,
 				compat.supportsEagerToolInputStreaming,
 				compat.supportsStrictTools,
 				undefined,
@@ -999,7 +1036,7 @@ function convertToolResult(
 		loadedToolNames.add(normalizedName);
 		references.push({
 			type: "tool_reference",
-			tool_name: name,
+			tool_name: normalizeToolName(name),
 		});
 	}
 	const convertedContent = convertContentBlocks(msg.content);
@@ -1120,7 +1157,7 @@ function convertMessages(
 					blocks.push({
 						type: "tool_use",
 						id: block.id,
-						name: block.name,
+						name: normalizeToolName(block.name),
 						input: block.arguments ?? {},
 					});
 				}
@@ -1191,6 +1228,7 @@ function shouldUseFineGrainedToolStreamingBeta(model: Model<"anthropic-messages"
 
 function convertTools(
 	tools: Tool[],
+	normalizeName: (name: string) => string,
 	supportsEagerToolInputStreaming: boolean,
 	supportsStrictTools: boolean,
 	cacheControl?: CacheControlEphemeral,
@@ -1215,7 +1253,7 @@ function convertTools(
 				: legacyInputSchema;
 
 		return {
-			name: tool.name,
+			name: normalizeName(tool.name),
 			description: tool.description,
 			...(supportsEagerToolInputStreaming ? { eager_input_streaming: true } : {}),
 			...(strict === true ? { strict: true } : {}),
