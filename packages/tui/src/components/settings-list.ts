@@ -6,297 +6,316 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "../utils.ts";
 import { Input } from "./input.ts";
 
 export interface SettingItem {
-	/** Unique identifier for this setting */
-	id: string;
-	/** Display label (left side) */
-	label: string;
-	/** Optional description shown when selected */
-	description?: string;
-	/** Current value to display (right side) */
-	currentValue: string;
-	/** If provided, Enter/Space cycles through these values */
-	values?: string[];
-	/** If provided, Enter opens this submenu. Receives current value and done callback. */
-	submenu?: (currentValue: string, done: (selectedValue?: string) => void) => Component;
-	/** Optional stable visual group rendered before this setting. */
-	group?: string;
-	/** Extra terms that participate in search without cluttering the row. */
-	searchTerms?: string;
+  /** Unique identifier for this setting */
+  id: string;
+  /** Display label (left side) */
+  label: string;
+  /** Optional description shown when selected */
+  description?: string;
+  /** Current value to display (right side) */
+  currentValue: string;
+  /** If provided, Enter/Space cycles through these values */
+  values?: string[];
+  /** If provided, Enter opens this submenu. Receives current value and done callback. */
+  submenu?: (currentValue: string, done: (selectedValue?: string) => void) => Component;
+  /** Optional stable visual group rendered before this setting. */
+  group?: string;
+  /** Extra terms that participate in search without cluttering the row. */
+  searchTerms?: string;
 }
 
 export interface SettingsListTheme {
-	label: (text: string, selected: boolean) => string;
-	value: (text: string, selected: boolean) => string;
-	description: (text: string) => string;
-	cursor: string;
-	hint: (text: string) => string;
+  label: (text: string, selected: boolean) => string;
+  value: (text: string, selected: boolean) => string;
+  description: (text: string) => string;
+  cursor: string;
+  hint: (text: string) => string;
 }
 
 export interface SettingsListOptions {
-	enableSearch?: boolean;
-	initialItemId?: string;
+  enableSearch?: boolean;
+  initialItemId?: string;
 }
 
 export class SettingsList implements Component {
-	private items: SettingItem[];
-	private filteredItems: SettingItem[];
-	private theme: SettingsListTheme;
-	private selectedIndex = 0;
-	private maxVisible: number;
-	private onChange: (id: string, newValue: string) => void;
-	private onCancel: () => void;
-	private searchInput?: Input;
-	private searchEnabled: boolean;
+  private items: SettingItem[];
+  private filteredItems: SettingItem[];
+  private theme: SettingsListTheme;
+  private selectedIndex = 0;
+  private maxVisible: number;
+  private onChange: (id: string, newValue: string) => void;
+  private onCancel: () => void;
+  private searchInput?: Input;
+  private searchEnabled: boolean;
 
-	// Submenu state
-	private submenuComponent: Component | null = null;
-	private submenuItemIndex: number | null = null;
+  // Submenu state
+  private submenuComponent: Component | null = null;
+  private submenuItemIndex: number | null = null;
 
-	constructor(
-		items: SettingItem[],
-		maxVisible: number,
-		theme: SettingsListTheme,
-		onChange: (id: string, newValue: string) => void,
-		onCancel: () => void,
-		options: SettingsListOptions = {},
-	) {
-		this.items = items;
-		this.filteredItems = items;
-		this.maxVisible = maxVisible;
-		this.theme = theme;
-		this.onChange = onChange;
-		this.onCancel = onCancel;
-		this.searchEnabled = options.enableSearch ?? false;
-		if (this.searchEnabled) {
-			this.searchInput = new Input();
-		}
-		const initialIndex = options.initialItemId === undefined
-			? -1
-			: this.items.findIndex((item) => item.id === options.initialItemId);
-		if (initialIndex >= 0) this.selectedIndex = initialIndex;
-	}
+  constructor(
+    items: SettingItem[],
+    maxVisible: number,
+    theme: SettingsListTheme,
+    onChange: (id: string, newValue: string) => void,
+    onCancel: () => void,
+    options: SettingsListOptions = {},
+  ) {
+    this.items = items;
+    this.filteredItems = items;
+    this.maxVisible = maxVisible;
+    this.theme = theme;
+    this.onChange = onChange;
+    this.onCancel = onCancel;
+    this.searchEnabled = options.enableSearch ?? false;
+    if (this.searchEnabled) {
+      this.searchInput = new Input();
+    }
+    const initialIndex =
+      options.initialItemId === undefined
+        ? -1
+        : this.items.findIndex((item) => item.id === options.initialItemId);
+    if (initialIndex >= 0) this.selectedIndex = initialIndex;
+  }
 
-	/** Update an item's currentValue */
-	updateValue(id: string, newValue: string): void {
-		const item = this.items.find((i) => i.id === id);
-		if (item) {
-			item.currentValue = newValue;
-		}
-	}
+  /** Update an item's currentValue */
+  updateValue(id: string, newValue: string): void {
+    const item = this.items.find((i) => i.id === id);
+    if (item) {
+      item.currentValue = newValue;
+    }
+  }
 
-	invalidate(): void {
-		this.submenuComponent?.invalidate?.();
-	}
+  invalidate(): void {
+    this.submenuComponent?.invalidate?.();
+  }
 
-	render(width: number, context?: RenderContext): string[] {
-		// If submenu is active, render it instead
-		if (this.submenuComponent) {
-			return this.submenuComponent.render(width, context);
-		}
+  render(width: number, context?: RenderContext): string[] {
+    // If submenu is active, render it instead
+    if (this.submenuComponent) {
+      return this.submenuComponent.render(width, context);
+    }
 
-		return this.renderMainList(width, context);
-	}
+    return this.renderMainList(width, context);
+  }
 
-	private renderMainList(width: number, context?: RenderContext): string[] {
-		const lines: string[] = [];
+  private renderMainList(width: number, context?: RenderContext): string[] {
+    const lines: string[] = [];
 
-		if (this.searchEnabled && this.searchInput) {
-			lines.push(...this.searchInput.render(width));
-			lines.push("");
-		}
+    if (this.searchEnabled && this.searchInput) {
+      lines.push(...this.searchInput.render(width));
+      lines.push("");
+    }
 
-		if (this.items.length === 0) {
-			lines.push(this.theme.hint("  No settings available"));
-			if (this.searchEnabled) {
-				this.addHintLine(lines, width);
-			}
-			return lines;
-		}
+    if (this.items.length === 0) {
+      lines.push(this.theme.hint("  No settings available"));
+      if (this.searchEnabled) {
+        this.addHintLine(lines, width);
+      }
+      return lines;
+    }
 
-		const displayItems = this.searchEnabled ? this.filteredItems : this.items;
-		if (displayItems.length === 0) {
-			lines.push(truncateToWidth(this.theme.hint("  No matching settings"), width));
-			this.addHintLine(lines, width);
-			return lines;
-		}
+    const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+    if (displayItems.length === 0) {
+      lines.push(truncateToWidth(this.theme.hint("  No matching settings"), width));
+      this.addHintLine(lines, width);
+      return lines;
+    }
 
-		// Calculate visible range with scrolling
-		const startIndex = Math.max(
-			0,
-			Math.min(this.selectedIndex - Math.floor(this.maxVisible / 2), displayItems.length - this.maxVisible),
-		);
-		const endIndex = Math.min(startIndex + this.maxVisible, displayItems.length);
+    // Calculate visible range with scrolling
+    const startIndex = Math.max(
+      0,
+      Math.min(
+        this.selectedIndex - Math.floor(this.maxVisible / 2),
+        displayItems.length - this.maxVisible,
+      ),
+    );
+    const endIndex = Math.min(startIndex + this.maxVisible, displayItems.length);
 
-		// Calculate max label width for alignment
-		const maxLabelWidth = Math.min(30, Math.max(...this.items.map((item) => visibleWidth(item.label))));
+    // Calculate max label width for alignment
+    const maxLabelWidth = Math.min(
+      30,
+      Math.max(...this.items.map((item) => visibleWidth(item.label))),
+    );
 
-		// Render visible items
-		for (let i = startIndex; i < endIndex; i++) {
-			const item = displayItems[i];
-			if (!item) continue;
-			const previous = displayItems[i - 1];
-			if (item.group !== undefined && (i === startIndex || item.group !== previous?.group)) {
-				lines.push(truncateToWidth(this.theme.hint(`  ${item.group}`), width));
-			}
+    // Render visible items
+    for (let i = startIndex; i < endIndex; i++) {
+      const item = displayItems[i];
+      if (!item) continue;
+      const previous = displayItems[i - 1];
+      if (item.group !== undefined && (i === startIndex || item.group !== previous?.group)) {
+        lines.push(truncateToWidth(this.theme.hint(`  ${item.group}`), width));
+      }
 
-			const isSelected = i === this.selectedIndex;
-			const prefix = isSelected ? this.theme.cursor : "  ";
-			const prefixWidth = visibleWidth(prefix);
+      const isSelected = i === this.selectedIndex;
+      const prefix = isSelected ? this.theme.cursor : "  ";
+      const prefixWidth = visibleWidth(prefix);
 
-			// Pad label to align values
-			const labelPadded = item.label + " ".repeat(Math.max(0, maxLabelWidth - visibleWidth(item.label)));
-			const labelText = this.theme.label(labelPadded, isSelected);
+      // Pad label to align values
+      const labelPadded =
+        item.label + " ".repeat(Math.max(0, maxLabelWidth - visibleWidth(item.label)));
+      const labelText = this.theme.label(labelPadded, isSelected);
 
-			// Calculate space for value
-			const separator = "  ";
-			const usedWidth = prefixWidth + maxLabelWidth + visibleWidth(separator);
-			const valueMaxWidth = width - usedWidth - 2;
+      // Calculate space for value
+      const separator = "  ";
+      const usedWidth = prefixWidth + maxLabelWidth + visibleWidth(separator);
+      const valueMaxWidth = width - usedWidth - 2;
 
-			const valueText = this.theme.value(truncateToWidth(item.currentValue, valueMaxWidth, ""), isSelected);
+      const valueText = this.theme.value(
+        truncateToWidth(item.currentValue, valueMaxWidth, ""),
+        isSelected,
+      );
 
-			lines.push(truncateToWidth(prefix + labelText + separator + valueText, width));
-			context?.publish({
-				id: `settings-item-${item.id}`,
-				column: 0,
-				row: lines.length - 1,
-				width: Math.max(1, width),
-				height: 1,
-				handlePointer: (intent) => this.handlePointerIntent(i, intent),
-			});
-		}
+      lines.push(truncateToWidth(prefix + labelText + separator + valueText, width));
+      context?.publish({
+        id: `settings-item-${item.id}`,
+        column: 0,
+        row: lines.length - 1,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (intent) => this.handlePointerIntent(i, intent),
+      });
+    }
 
-		// Add scroll indicator if needed
-		if (startIndex > 0 || endIndex < displayItems.length) {
-			const scrollText = `  (${this.selectedIndex + 1}/${displayItems.length})`;
-			lines.push(this.theme.hint(truncateToWidth(scrollText, width - 2, "")));
-		}
+    // Add scroll indicator if needed
+    if (startIndex > 0 || endIndex < displayItems.length) {
+      const scrollText = `  (${this.selectedIndex + 1}/${displayItems.length})`;
+      lines.push(this.theme.hint(truncateToWidth(scrollText, width - 2, "")));
+    }
 
-		// Add description for selected item
-		const selectedItem = displayItems[this.selectedIndex];
-		if (selectedItem?.description) {
-			lines.push("");
-			const wrappedDesc = wrapTextWithAnsi(selectedItem.description, width - 4);
-			for (const line of wrappedDesc) {
-				lines.push(this.theme.description(`  ${line}`));
-			}
-		}
+    // Add description for selected item
+    const selectedItem = displayItems[this.selectedIndex];
+    if (selectedItem?.description) {
+      lines.push("");
+      const wrappedDesc = wrapTextWithAnsi(selectedItem.description, width - 4);
+      for (const line of wrappedDesc) {
+        lines.push(this.theme.description(`  ${line}`));
+      }
+    }
 
-		// Add hint
-		this.addHintLine(lines, width);
+    // Add hint
+    this.addHintLine(lines, width);
 
-		return lines;
-	}
+    return lines;
+  }
 
-	private handlePointerIntent(index: number, intent: PointerIntent): void {
-		switch (intent.kind) {
-			case "hover":
-				this.selectIndex(index);
-				return;
-			case "activate":
-				this.selectIndex(index);
-				this.activateItem();
-				return;
-			case "dismiss":
-				this.onCancel();
-				return;
-			case "scroll":
-				this.moveSelection(intent.delta);
-			}
-	}
+  private handlePointerIntent(index: number, intent: PointerIntent): void {
+    switch (intent.kind) {
+      case "hover":
+        this.selectIndex(index);
+        return;
+      case "activate":
+        this.selectIndex(index);
+        this.activateItem();
+        return;
+      case "dismiss":
+        this.onCancel();
+        return;
+      case "scroll":
+        this.moveSelection(intent.delta);
+    }
+  }
 
-	private selectIndex(index: number): void {
-		const displayItems = this.searchEnabled ? this.filteredItems : this.items;
-		this.selectedIndex = Math.max(0, Math.min(index, displayItems.length - 1));
-	}
+  private selectIndex(index: number): void {
+    const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+    this.selectedIndex = Math.max(0, Math.min(index, displayItems.length - 1));
+  }
 
-	private moveSelection(delta: -1 | 1): void {
-		const displayItems = this.searchEnabled ? this.filteredItems : this.items;
-		if (displayItems.length === 0) return;
-		const lastIndex = displayItems.length - 1;
-		const next = this.selectedIndex + delta;
-		this.selectedIndex = next < 0 ? lastIndex : next > lastIndex ? 0 : next;
-	}
+  private moveSelection(delta: -1 | 1): void {
+    const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+    if (displayItems.length === 0) return;
+    const lastIndex = displayItems.length - 1;
+    const next = this.selectedIndex + delta;
+    this.selectedIndex = next < 0 ? lastIndex : next > lastIndex ? 0 : next;
+  }
 
-	handleInput(data: string): void {
-		// If submenu is active, delegate all input to it
-		// The submenu's onCancel (triggered by escape) will call done() which closes it
-		if (this.submenuComponent) {
-			this.submenuComponent.handleInput?.(data);
-			return;
-		}
+  handleInput(data: string): void {
+    // If submenu is active, delegate all input to it
+    // The submenu's onCancel (triggered by escape) will call done() which closes it
+    if (this.submenuComponent) {
+      this.submenuComponent.handleInput?.(data);
+      return;
+    }
 
-		// Main list input handling
-		const kb = getKeybindings();
-		const displayItems = this.searchEnabled ? this.filteredItems : this.items;
-		if (kb.matches(data, "tui.select.up")) {
-			if (displayItems.length === 0) return;
-			this.selectedIndex = this.selectedIndex === 0 ? displayItems.length - 1 : this.selectedIndex - 1;
-		} else if (kb.matches(data, "tui.select.down")) {
-			if (displayItems.length === 0) return;
-			this.selectedIndex = this.selectedIndex === displayItems.length - 1 ? 0 : this.selectedIndex + 1;
-		} else if (kb.matches(data, "tui.select.confirm") || data === " ") {
-			this.activateItem();
-		} else if (kb.matches(data, "tui.select.cancel")) {
-			this.onCancel();
-		} else if (this.searchEnabled && this.searchInput) {
-			const sanitized = data.replace(/ /g, "");
-			if (!sanitized) {
-				return;
-			}
-			this.searchInput.handleInput(sanitized);
-			this.applyFilter(this.searchInput.getValue());
-		}
-	}
+    // Main list input handling
+    const kb = getKeybindings();
+    const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+    if (kb.matches(data, "tui.select.up")) {
+      if (displayItems.length === 0) return;
+      this.selectedIndex =
+        this.selectedIndex === 0 ? displayItems.length - 1 : this.selectedIndex - 1;
+    } else if (kb.matches(data, "tui.select.down")) {
+      if (displayItems.length === 0) return;
+      this.selectedIndex =
+        this.selectedIndex === displayItems.length - 1 ? 0 : this.selectedIndex + 1;
+    } else if (kb.matches(data, "tui.select.confirm") || data === " ") {
+      this.activateItem();
+    } else if (kb.matches(data, "tui.select.cancel")) {
+      this.onCancel();
+    } else if (this.searchEnabled && this.searchInput) {
+      const sanitized = data.replace(/ /g, "");
+      if (!sanitized) {
+        return;
+      }
+      this.searchInput.handleInput(sanitized);
+      this.applyFilter(this.searchInput.getValue());
+    }
+  }
 
-	private activateItem(): void {
-		const item = this.searchEnabled ? this.filteredItems[this.selectedIndex] : this.items[this.selectedIndex];
-		if (!item) return;
+  private activateItem(): void {
+    const item = this.searchEnabled
+      ? this.filteredItems[this.selectedIndex]
+      : this.items[this.selectedIndex];
+    if (!item) return;
 
-		if (item.submenu) {
-			// Open submenu, passing current value so it can pre-select correctly
-			this.submenuItemIndex = this.selectedIndex;
-			this.submenuComponent = item.submenu(item.currentValue, (selectedValue?: string) => {
-				if (selectedValue !== undefined) {
-					item.currentValue = selectedValue;
-					this.onChange(item.id, selectedValue);
-				}
-				this.closeSubmenu();
-			});
-		} else if (item.values && item.values.length > 0) {
-			// Cycle through values
-			const currentIndex = item.values.indexOf(item.currentValue);
-			const nextIndex = (currentIndex + 1) % item.values.length;
-			const newValue = item.values[nextIndex];
-			item.currentValue = newValue;
-			this.onChange(item.id, newValue);
-		}
-	}
+    if (item.submenu) {
+      // Open submenu, passing current value so it can pre-select correctly
+      this.submenuItemIndex = this.selectedIndex;
+      this.submenuComponent = item.submenu(item.currentValue, (selectedValue?: string) => {
+        if (selectedValue !== undefined) {
+          item.currentValue = selectedValue;
+          this.onChange(item.id, selectedValue);
+        }
+        this.closeSubmenu();
+      });
+    } else if (item.values && item.values.length > 0) {
+      // Cycle through values
+      const currentIndex = item.values.indexOf(item.currentValue);
+      const nextIndex = (currentIndex + 1) % item.values.length;
+      const newValue = item.values[nextIndex];
+      item.currentValue = newValue;
+      this.onChange(item.id, newValue);
+    }
+  }
 
-	private closeSubmenu(): void {
-		this.submenuComponent = null;
-		// Restore selection to the item that opened the submenu
-		if (this.submenuItemIndex !== null) {
-			this.selectedIndex = this.submenuItemIndex;
-			this.submenuItemIndex = null;
-		}
-	}
+  private closeSubmenu(): void {
+    this.submenuComponent = null;
+    // Restore selection to the item that opened the submenu
+    if (this.submenuItemIndex !== null) {
+      this.selectedIndex = this.submenuItemIndex;
+      this.submenuItemIndex = null;
+    }
+  }
 
-	private applyFilter(query: string): void {
-		this.filteredItems = fuzzyFilter(this.items, query, (item) => `${item.label} ${item.searchTerms ?? ""}`);
-		this.selectedIndex = 0;
-	}
+  private applyFilter(query: string): void {
+    this.filteredItems = fuzzyFilter(
+      this.items,
+      query,
+      (item) => `${item.label} ${item.searchTerms ?? ""}`,
+    );
+    this.selectedIndex = 0;
+  }
 
-	private addHintLine(lines: string[], width: number): void {
-		lines.push("");
-		lines.push(
-			truncateToWidth(
-				this.theme.hint(
-					this.searchEnabled
-						? "  Type to search · Enter/Space to change · Esc to cancel"
-						: "  Enter/Space to change · Esc to cancel",
-				),
-				width,
-			),
-		);
-	}
+  private addHintLine(lines: string[], width: number): void {
+    lines.push("");
+    lines.push(
+      truncateToWidth(
+        this.theme.hint(
+          this.searchEnabled
+            ? "  Type to search · Enter/Space to change · Esc to cancel"
+            : "  Enter/Space to change · Esc to cancel",
+        ),
+        width,
+      ),
+    );
+  }
 }

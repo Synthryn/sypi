@@ -1,19 +1,28 @@
 import type { RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
 
-function clippedContext(context: RenderContext, start: number, end: number, relativeRow = 0): RenderContext {
-	return {
-		publish: (region) => {
-			const regionStart = relativeRow + region.row;
-			const regionEnd = regionStart + region.height;
-			const clippedStart = Math.max(start, regionStart);
-			const clippedEnd = Math.min(end, regionEnd);
-			if (clippedEnd <= clippedStart) return;
-			context.publish({ ...region, row: region.row + clippedStart - regionStart, height: clippedEnd - clippedStart });
-		},
-		offset: (rows, columns = 0) =>
-			clippedContext(context.offset(rows, columns), start, end, relativeRow + rows),
-	};
+function clippedContext(
+  context: RenderContext,
+  start: number,
+  end: number,
+  relativeRow = 0,
+): RenderContext {
+  return {
+    publish: (region) => {
+      const regionStart = relativeRow + region.row;
+      const regionEnd = regionStart + region.height;
+      const clippedStart = Math.max(start, regionStart);
+      const clippedEnd = Math.min(end, regionEnd);
+      if (clippedEnd <= clippedStart) return;
+      context.publish({
+        ...region,
+        row: region.row + clippedStart - regionStart,
+        height: clippedEnd - clippedStart,
+      });
+    },
+    offset: (rows, columns = 0) =>
+      clippedContext(context.offset(rows, columns), start, end, relativeRow + rows),
+  };
 }
 
 /**
@@ -22,83 +31,83 @@ function clippedContext(context: RenderContext, start: number, end: number, rela
  * transcript growth.
  */
 export class ViewportLayout implements Component {
-	/** Rows reserved for the elastic region before the leading surface gets
-	 *  its share, so a streamed transcript stays visible on short viewports
-	 *  (20x8) where home + composer + footer would otherwise consume the frame. */
-	private static readonly ELASTIC_MIN_ROWS = 2;
+  /** Rows reserved for the elastic region before the leading surface gets
+   *  its share, so a streamed transcript stays visible on short viewports
+   *  (20x8) where home + composer + footer would otherwise consume the frame. */
+  private static readonly ELASTIC_MIN_ROWS = 2;
 
-	private readonly leading: Component;
-	private readonly elastic: Component;
-	private readonly trailing: Component;
+  private readonly leading: Component;
+  private readonly elastic: Component;
+  private readonly trailing: Component;
 
-	constructor(
-		leading: Component,
-		elastic: Component,
-		trailing: Component,
-	) {
-		this.leading = leading;
-		this.elastic = elastic;
-		this.trailing = trailing;
-	}
+  constructor(leading: Component, elastic: Component, trailing: Component) {
+    this.leading = leading;
+    this.elastic = elastic;
+    this.trailing = trailing;
+  }
 
-	invalidate(): void {
-		this.leading.invalidate();
-		this.elastic.invalidate();
-		this.trailing.invalidate();
-	}
+  invalidate(): void {
+    this.leading.invalidate();
+    this.elastic.invalidate();
+    this.trailing.invalidate();
+  }
 
-	render(width: number, context?: RenderContext): string[] {
-		return this.renderViewport(width, Number.MAX_SAFE_INTEGER, context);
-	}
+  render(width: number, context?: RenderContext): string[] {
+    return this.renderViewport(width, Number.MAX_SAFE_INTEGER, context);
+  }
 
-	/** Render against current terminal height supplied by the TUI frame owner. */
-	renderViewport(width: number, rows: number, context?: RenderContext): string[] {
-		const height = Math.max(1, Math.floor(rows));
-		const trailingLines = this.trailing.render(width);
-		const trailingStart = Math.max(0, trailingLines.length - height);
-		const visibleTrailing = trailingLines.slice(trailingStart);
-		const elasticLines = this.elastic.render(width);
-		// Reserve rows for real elastic content before the leading surface:
-		// the leading (home) header is informational and may clip, but a
-		// streamed message must stay on screen even on an 8-row viewport.
-		const reserve = this.hasElasticContent
-			? Math.max(0, Math.min(ViewportLayout.ELASTIC_MIN_ROWS, height - visibleTrailing.length))
-			: 0;
-		const leadingBudget = Math.max(0, height - visibleTrailing.length - reserve);
-		const leadingLines = this.leading.render(width);
-		const visibleLeading = leadingLines.slice(0, leadingBudget);
-		const elasticBudget = Math.max(0, height - visibleLeading.length - visibleTrailing.length);
-		const elasticStart = Math.max(0, elasticLines.length - elasticBudget);
-		const visibleElastic = elasticLines.slice(elasticStart);
+  /** Render against current terminal height supplied by the TUI frame owner. */
+  renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    const height = Math.max(1, Math.floor(rows));
+    const trailingLines = this.trailing.render(width);
+    const trailingStart = Math.max(0, trailingLines.length - height);
+    const visibleTrailing = trailingLines.slice(trailingStart);
+    const elasticLines = this.elastic.render(width);
+    // Reserve rows for real elastic content before the leading surface:
+    // the leading (home) header is informational and may clip, but a
+    // streamed message must stay on screen even on an 8-row viewport.
+    const reserve = this.hasElasticContent
+      ? Math.max(0, Math.min(ViewportLayout.ELASTIC_MIN_ROWS, height - visibleTrailing.length))
+      : 0;
+    const leadingBudget = Math.max(0, height - visibleTrailing.length - reserve);
+    const leadingLines = this.leading.render(width);
+    const visibleLeading = leadingLines.slice(0, leadingBudget);
+    const elasticBudget = Math.max(0, height - visibleLeading.length - visibleTrailing.length);
+    const elasticStart = Math.max(0, elasticLines.length - elasticBudget);
+    const visibleElastic = elasticLines.slice(elasticStart);
 
-		if (context !== undefined) {
-			// Render with structural origins after clipping.  This publishes hit regions
-			// at their actual viewport rows rather than their unbounded transcript rows.
-			this.leading.render(width, clippedContext(context, 0, visibleLeading.length));
-			this.elastic.render(
-				width,
-				clippedContext(context.offset(visibleLeading.length - elasticStart), elasticStart, elasticStart + visibleElastic.length),
-			);
-			this.trailing.render(
-				width,
-				clippedContext(
-					context.offset(visibleLeading.length + visibleElastic.length - trailingStart),
-					trailingStart,
-					trailingStart + visibleTrailing.length,
-				),
-			);
-		}
+    if (context !== undefined) {
+      // Render with structural origins after clipping.  This publishes hit regions
+      // at their actual viewport rows rather than their unbounded transcript rows.
+      this.leading.render(width, clippedContext(context, 0, visibleLeading.length));
+      this.elastic.render(
+        width,
+        clippedContext(
+          context.offset(visibleLeading.length - elasticStart),
+          elasticStart,
+          elasticStart + visibleElastic.length,
+        ),
+      );
+      this.trailing.render(
+        width,
+        clippedContext(
+          context.offset(visibleLeading.length + visibleElastic.length - trailingStart),
+          trailingStart,
+          trailingStart + visibleTrailing.length,
+        ),
+      );
+    }
 
-		return [...visibleLeading, ...visibleElastic, ...visibleTrailing];
-	}
+    return [...visibleLeading, ...visibleElastic, ...visibleTrailing];
+  }
 
-	/**
-	 * Optional capability: the elastic may report whether it holds real content
-	 * (vs. an empty placeholder) so the layout reserves rows for it. Absent or
-	 * false, the leading surface keeps today's full share.
-	 */
-	private get hasElasticContent(): boolean {
-		const elastic = this.elastic as { hasContent?: () => boolean };
-		return typeof elastic.hasContent === "function" && elastic.hasContent();
-	}
+  /**
+   * Optional capability: the elastic may report whether it holds real content
+   * (vs. an empty placeholder) so the layout reserves rows for it. Absent or
+   * false, the leading surface keeps today's full share.
+   */
+  private get hasElasticContent(): boolean {
+    const elastic = this.elastic as { hasContent?: () => boolean };
+    return typeof elastic.hasContent === "function" && elastic.hasContent();
+  }
 }
