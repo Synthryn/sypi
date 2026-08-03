@@ -21,6 +21,11 @@ export interface ResizedImage {
 // 4.5MB of base64 payload. Provides headroom below Anthropic's 5MB limit.
 const DEFAULT_MAX_BYTES = 4.5 * 1024 * 1024;
 
+// Cap on raw input bytes accepted before decode. A small compressed file can
+// expand into a huge RGBA buffer in wasm memory (decode bomb), so reject
+// oversized inputs before any decoding runs.
+export const MAX_INPUT_BYTES = 50 * 1024 * 1024;
+
 const DEFAULT_OPTIONS: Required<ImageResizeOptions> = {
 	maxWidth: 2000,
 	maxHeight: 2000,
@@ -62,6 +67,11 @@ export async function resizeImageInProcess(
 	options?: ImageResizeOptions,
 ): Promise<ResizedImage | null> {
 	const opts = { ...DEFAULT_OPTIONS, ...options };
+	// Reject oversized inputs before wasm decode: compressed bytes can expand
+	// into a huge RGBA buffer (decode bomb).
+	if (inputBytes.byteLength > MAX_INPUT_BYTES) {
+		return null;
+	}
 	const inputBase64Size = Math.ceil(inputBytes.byteLength / 3) * 4;
 
 	const photon = await loadPhoton();

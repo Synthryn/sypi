@@ -9,6 +9,7 @@ import { getReadmePath } from "../../config.ts";
 import { keyHint, keyText } from "../../modes/interactive/components/keybinding-hints.ts";
 import { getLanguageFromPath, highlightCode, type Theme } from "../../modes/interactive/theme/theme.ts";
 import { processImage } from "../../utils/image-process.ts";
+import { MAX_INPUT_BYTES } from "../../utils/image-resize-core.ts";
 import { detectSupportedImageMimeTypeFromFile } from "../../utils/mime.ts";
 import { formatPathRelativeToCwdOrAbsolute } from "../../utils/paths.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
@@ -444,19 +445,27 @@ export function createReadToolDefinition(
 							if (mimeType) {
 								// Read image as binary.
 								const buffer = await ops.readFile(absolutePath);
-								const processed = await processImage(buffer, mimeType, { autoResizeImages });
-								if (!processed.ok) {
-									let textNote = `Read image file [${mimeType}]\n${processed.message}`;
+								if (buffer.length > MAX_INPUT_BYTES) {
+									// Reject before decode: a small compressed file can expand into a
+									// huge RGBA buffer in wasm memory (decode bomb).
+									let textNote = `Read image file [${mimeType}]\n[Image omitted: file is ${formatSize(buffer.length)}, exceeds ${formatSize(MAX_INPUT_BYTES)} limit.]`;
 									if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
 									content = [{ type: "text", text: textNote }];
 								} else {
-									let textNote = `Read image file [${processed.mimeType}]`;
-									if (processed.hints.length > 0) textNote += `\n${processed.hints.join("\n")}`;
-									if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
-									content = [
-										{ type: "text", text: textNote },
-										{ type: "image", data: processed.data, mimeType: processed.mimeType },
-									];
+									const processed = await processImage(buffer, mimeType, { autoResizeImages });
+									if (!processed.ok) {
+										let textNote = `Read image file [${mimeType}]\n${processed.message}`;
+										if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
+										content = [{ type: "text", text: textNote }];
+									} else {
+										let textNote = `Read image file [${processed.mimeType}]`;
+										if (processed.hints.length > 0) textNote += `\n${processed.hints.join("\n")}`;
+										if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
+										content = [
+											{ type: "text", text: textNote },
+											{ type: "image", data: processed.data, mimeType: processed.mimeType },
+										];
+									}
 								}
 							} else {
 								// Read text content.
