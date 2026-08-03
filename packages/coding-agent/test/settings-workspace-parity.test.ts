@@ -157,9 +157,9 @@ describe("Settings workspace parity", () => {
 	});
 
 	it("groups settings and makes category search and deep links keyboard/pointer equivalent", () => {
-		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "diagnostics" }, callbacks([]));
+		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "permissions" }, callbacks([]));
 		const keyboardText = keyboard.render(80).join("\n");
-		expect(keyboardText).toContain("Diagnostics");
+		expect(keyboardText).toContain("Permissions");
 		expect(keyboardText).toContain("Default project trust");
 
 		const pointer = new SettingsSelectorComponent(config(), callbacks([]));
@@ -168,7 +168,7 @@ describe("Settings workspace parity", () => {
 		regions.find((region) => region.id === "select-item-6")?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		const settingsRegions: RenderedRegion[] = [];
 		const rendered = pointer.render(80, context(settingsRegions));
-		expect(rendered.join("\n")).toContain("Diagnostics");
+		expect(rendered.join("\n")).toContain("Permissions");
 		const warning = settingsRegions.find((region) => region.id === "settings-item-default-project-trust");
 		expect(warning).toBeDefined();
 		warning?.handlePointer({ kind: "hover", column: 0, row: 0 });
@@ -279,7 +279,7 @@ describe("Settings workspace parity", () => {
 		);
 		const regions: RenderedRegion[] = [];
 		pointer.render(width, context(regions));
-		regions.find((region) => region.id === "select-item-6")?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		regions.find((region) => region.id === "select-item-7")?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		const settingsRegions: RenderedRegion[] = [];
 		const lines = pointer.render(width, context(settingsRegions));
 		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);

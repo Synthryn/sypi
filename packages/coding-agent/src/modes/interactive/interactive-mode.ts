@@ -88,6 +88,7 @@ import {
 import type { ResourceDiagnostic } from "../../core/resource-loader.ts";
 import { formatMissingSessionCwdPrompt, MissingSessionCwdError } from "../../core/session-cwd.ts";
 import { type SessionEntry, SessionManager, sessionEntryToContextMessages } from "../../core/session-manager.ts";
+import { PermissionRulesetStore } from "../../core/permission-ruleset-store.ts";
 import {
 	BUILTIN_SLASH_COMMAND_ALIASES,
 	BUILTIN_SLASH_COMMANDS,
@@ -139,7 +140,7 @@ import {
 } from "./components/oauth-selector.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
-import { SettingsSelectorComponent } from "./components/settings-selector.ts";
+import { SettingsSelectorComponent, type SettingsConfig } from "./components/settings-selector.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
@@ -402,6 +403,28 @@ function getLoginProviderSearchText(provider: LoginProviderCompletionOption): st
 function formatLoginProviderCompletionDescription(provider: LoginProviderCompletionOption): string {
 	const authTypes = provider.authTypes.map(formatAuthSelectorProviderType).join("/");
 	return provider.name === provider.id ? authTypes : `${provider.name} · ${authTypes}`;
+}
+
+/**
+ * Settings seam over the permission ruleset store. Rulesets live next to the
+ * SDK's approval machinery under `agentDir/permissions`; the directory is
+ * created on first write, mirroring the SDK's remember path.
+ */
+function createSettingsPermissionsSeam(
+	agentDir: string,
+	onNotice: (message: string, level: "info" | "warning" | "error") => void,
+): NonNullable<SettingsConfig["permissions"]> {
+	const store = new PermissionRulesetStore({ directory: () => path.join(agentDir, "permissions") });
+	return {
+		listRulesets: () => store.list(),
+		rules: (name) => store.load(name),
+		addRule: (name, rule) => {
+			fs.mkdirSync(path.join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
+			store.append(name, rule);
+		},
+		writeRules: (name, rules) => store.write(name, rules),
+		onNotice,
+	};
 }
 
 /**
@@ -4008,6 +4031,9 @@ export class InteractiveMode {
 						},
 						onNotice: (message, level) => this.showExtensionNotify(message, level),
 					},
+					permissions: createSettingsPermissionsSeam(this.runtimeHost.services.agentDir, (message, level) =>
+						this.showExtensionNotify(message, level),
+					),
 					contributions: this.session.extensionRunner.getSettingsContributions(),
 				},
 				{
