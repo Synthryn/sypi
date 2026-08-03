@@ -385,9 +385,9 @@ describe("core/provider-auth", () => {
   });
 
   it("allows first-party identity only for Anthropic", () => {
-    expect(() => validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": " " } })).toThrow(
-      "provider auth: identity headers must be non-empty",
-    );
+    expect(() =>
+      validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": " " } }),
+    ).toThrow("provider auth: identity headers must be non-empty");
     expect(() =>
       validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": "example-cli/1.2.3" } }),
     ).toThrow("provider auth: example declares a non-sypi User-Agent");
@@ -532,12 +532,12 @@ describe("core/provider-auth", () => {
     ]);
   });
 
-	it("installs a validated declarative catalog without partial duplicate registration", () => {
+  it("installs a validated declarative catalog without partial duplicate registration", () => {
     const registered: string[] = [];
     const pi: Pick<ExtensionAPI, "registerProvider"> = {
-		registerProvider: (...args: unknown[]): void => {
-			const [id] = args;
-			if (typeof id === "string") registered.push(id);
+      registerProvider: (...args: unknown[]): void => {
+        const [id] = args;
+        if (typeof id === "string") registered.push(id);
       },
     };
     const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
@@ -549,29 +549,29 @@ describe("core/provider-auth", () => {
 
     resetProviderAuthRegistry();
     registered.length = 0;
-    expect(() => installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }])).toThrow(
-      "provider auth: duplicate catalog provider example",
-    );
+    expect(() =>
+      installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: DEVICE_SPEC }]),
+    ).toThrow("provider auth: duplicate catalog provider example");
     expect(registered).toEqual([]);
-		expect(providerAuthSpecs()).toEqual([]);
-	});
+    expect(providerAuthSpecs()).toEqual([]);
+  });
 
-	it("publishes no catalog discovery entries when host configuration fails", () => {
-		const registered: string[] = [];
-		const pi: Pick<ExtensionAPI, "registerProvider"> = {
-			registerProvider: (...args: unknown[]): void => {
-				const [id] = args;
-				if (typeof id !== "string") return;
-				registered.push(id);
-				if (id === "another") throw new Error("host rejected provider");
-			},
-		};
-		const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
+  it("publishes no catalog discovery entries when host configuration fails", () => {
+    const registered: string[] = [];
+    const pi: Pick<ExtensionAPI, "registerProvider"> = {
+      registerProvider: (...args: unknown[]): void => {
+        const [id] = args;
+        if (typeof id !== "string") return;
+        registered.push(id);
+        if (id === "another") throw new Error("host rejected provider");
+      },
+    };
+    const another = { ...DEVICE_SPEC, provider: "another", name: "Another" };
 
-		expect(() => installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }])).toThrow(
-			"host rejected provider",
-		);
-		expect(registered).toEqual(["example", "another"]);
-		expect(providerAuthSpecs()).toEqual([]);
-	});
+    expect(() =>
+      installProviderAuthCatalog(pi, [{ spec: DEVICE_SPEC }, { spec: another }]),
+    ).toThrow("host rejected provider");
+    expect(registered).toEqual(["example", "another"]);
+    expect(providerAuthSpecs()).toEqual([]);
+  });
 });

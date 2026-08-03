@@ -77,7 +77,9 @@ afterEach(() => {
 describe("resolving refs", () => {
   it("uses package git queries without a root helper", () => {
     expect(existsSync(join(ROOT, "core/git.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/checkpoint-review.ts"))).toBe(true);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/checkpoint-review.ts"))).toBe(
+      true,
+    );
   });
 
   it("defaults compare to the current branch and base to the default branch", async () => {

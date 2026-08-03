@@ -14,5 +14,5 @@ const runnerStateDir = mkdtempSync(join(tmpdir(), "sypi-vitest-agent-"));
 process.env[ENV_AGENT_DIR] = runnerStateDir;
 
 afterAll(() => {
-	rmSync(runnerStateDir, { recursive: true, force: true });
+  rmSync(runnerStateDir, { recursive: true, force: true });
 });
