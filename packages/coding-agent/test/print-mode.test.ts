@@ -216,14 +216,14 @@ describe("runPrintMode", () => {
 			createAssistantMessage({ stopReason: "error", errorMessage: "provider failure" }),
 		);
 		const { session } = runtimeHost;
-		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
 		const exitCode = await runPrintMode(runtimeHost as unknown as Parameters<typeof runPrintMode>[0], {
 			mode: "text",
 		});
 
 		expect(exitCode).toBe(1);
-		expect(errorSpy).toHaveBeenCalledWith("provider failure");
+		expect(errorSpy).toHaveBeenCalledWith("provider failure\n");
 		expect(session.extensionRunner.emit).toHaveBeenCalledTimes(1);
 		expect(session.extensionRunner.emit).toHaveBeenCalledWith({ type: "session_shutdown", reason: "quit" });
 	});
@@ -344,7 +344,7 @@ describe("runPrintMode", () => {
 		const runtimeHost = createRuntimeHost(createAssistantMessage({ text: "done" }));
 		const { session } = runtimeHost;
 		session.prompt.mockRejectedValue(new Error("boom"));
-		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
 		const exitCode = await runPrintMode(runtimeHost as unknown as Parameters<typeof runPrintMode>[0], {
 			mode: "json",
@@ -352,7 +352,7 @@ describe("runPrintMode", () => {
 		});
 
 		expect(exitCode).toBe(1);
-		expect(errorSpy).toHaveBeenCalledWith("boom");
+		expect(errorSpy).toHaveBeenCalledWith("boom\n");
 		const envelope = JSON.parse(lastLine()) as {
 			type: string;
 			subtype: string;
