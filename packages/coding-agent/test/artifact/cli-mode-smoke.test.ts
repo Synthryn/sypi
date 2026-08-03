@@ -146,6 +146,21 @@ function sessionFileExists(sessionDir: string, id: string): boolean {
 	return false;
 }
 
+/**
+ * Headless CLI sessions cannot answer an interactive approval prompt, so
+ * mutation tools fail closed. Grant the exact commands the tool smoke uses so
+ * the built-in actually executes through the packed artifact.
+ */
+function seedApprovalRules(agentDir: string, rules: readonly { action: "allow"; tool: string; command?: string; path?: string }[]): void {
+	const permissionsDir = join(agentDir, "permissions");
+	mkdirSync(permissionsDir, { recursive: true });
+	writeFileSync(
+		join(permissionsDir, "personal.jsonl"),
+		`${rules.map((rule) => JSON.stringify(rule)).join("\n")}\n`,
+		"utf8",
+	);
+}
+
 async function interactiveResume(artifact: Artifact, env: AgentEnv, sessionDir: string): Promise<void> {
 	const terminal = await TerminalSession.start({
 		command: artifact.command,
@@ -171,6 +186,46 @@ let binary: Artifact | undefined;
 beforeAll(async () => {
 	mock = await startMockModel((body) => {
 		const wire = JSON.stringify(body);
+		if (wire.includes("cli bash proof")) {
+			if (!wire.includes("call-bash")) {
+				return {
+					stopReason: "tool_use",
+					toolCalls: [{ id: "call-bash", name: "bash", input: { command: "printf packed-bash-ok" } }],
+				};
+			}
+			// The approval-denial message embeds the full command, so match on
+			// the denial marker instead of the output text.
+			return {
+				text: wire.includes("was not approved") ? "bash-smoke-missing" : "bash-smoke-ok",
+				stopReason: "end_turn",
+			};
+		}
+		if (wire.includes("cli write proof")) {
+			if (!wire.includes("call-write")) {
+				return {
+					stopReason: "tool_use",
+					toolCalls: [
+						{ id: "call-write", name: "write", input: { path: "cli-write.marker", content: "packed-write-ok\n" } },
+					],
+				};
+			}
+			return {
+				text: wire.includes("Successfully wrote") ? "write-smoke-ok" : "write-smoke-missing",
+				stopReason: "end_turn",
+			};
+		}
+		if (wire.includes("cli find proof")) {
+			if (!wire.includes("call-find")) {
+				return {
+					stopReason: "tool_use",
+					toolCalls: [{ id: "call-find", name: "find", input: { pattern: "cli-tool.marker" } }],
+				};
+			}
+			return {
+				text: wire.includes("cli-tool.marker") ? "find-smoke-ok" : "find-smoke-missing",
+				stopReason: "end_turn",
+			};
+		}
 		if (!wire.includes("cli read proof")) return { text: "artifact-mode-ok", stopReason: "end_turn" };
 		if (!wire.includes("call-read")) {
 			return {
@@ -214,6 +269,73 @@ describe("packed and compiled CLI modes", () => {
 			expect(tool.code, `packed npm tool stderr: ${tool.stderr}`).toBe(0);
 			expect(tool.stdout).toContain("tool-smoke-ok");
 			expect(tool.stdout).not.toContain("tool-smoke-missing");
+		} finally {
+			env.cleanup();
+		}
+	});
+
+	it("executes a built-in bash through the packed credentialless CLI", async () => {
+		const env = seedAgentDir({
+			extensions: [],
+			models: mockModels(mock.url),
+			profile: { name: "personal", model: "mock/mock-model" },
+		});
+		try {
+			seedApprovalRules(env.agentDir, [{ action: "allow", tool: "bash", command: "printf packed-bash-ok" }]);
+			const tool = await run(
+				packed,
+				["--print", "--no-session", "--model", "mock/mock-model", "cli bash proof"],
+				env.projectDir,
+				env.agentDir,
+			);
+			expect(tool.code, `packed npm bash stderr: ${tool.stderr}`).toBe(0);
+			expect(tool.stdout).toContain("bash-smoke-ok");
+			expect(tool.stdout).not.toContain("bash-smoke-missing");
+		} finally {
+			env.cleanup();
+		}
+	});
+
+	it("executes a transactional built-in write through the packed credentialless CLI", async () => {
+		const env = seedAgentDir({
+			extensions: [],
+			models: mockModels(mock.url),
+			profile: { name: "personal", model: "mock/mock-model" },
+		});
+		try {
+			seedApprovalRules(env.agentDir, [{ action: "allow", tool: "write", path: "cli-write.marker" }]);
+			const tool = await run(
+				packed,
+				["--print", "--no-session", "--model", "mock/mock-model", "cli write proof"],
+				env.projectDir,
+				env.agentDir,
+			);
+			expect(tool.code, `packed npm write stderr: ${tool.stderr}`).toBe(0);
+			expect(tool.stdout).toContain("write-smoke-ok");
+			expect(tool.stdout).not.toContain("write-smoke-missing");
+			expect(readFileSync(join(env.projectDir, "cli-write.marker"), "utf8")).toBe("packed-write-ok\n");
+		} finally {
+			env.cleanup();
+		}
+	});
+
+	it("executes a built-in find through the packed credentialless CLI", async () => {
+		const env = seedAgentDir({
+			extensions: [],
+			models: mockModels(mock.url),
+			profile: { name: "personal", model: "mock/mock-model" },
+		});
+		try {
+			writeFileSync(join(env.projectDir, "cli-tool.marker"), "packed-find-ok\n", "utf8");
+			const tool = await run(
+				packed,
+				["--print", "--no-session", "--model", "mock/mock-model", "cli find proof"],
+				env.projectDir,
+				env.agentDir,
+			);
+			expect(tool.code, `packed npm find stderr: ${tool.stderr}`).toBe(0);
+			expect(tool.stdout).toContain("find-smoke-ok");
+			expect(tool.stdout).not.toContain("find-smoke-missing");
 		} finally {
 			env.cleanup();
 		}
