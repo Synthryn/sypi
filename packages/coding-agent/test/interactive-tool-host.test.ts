@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ExtensionUIDialogOptions } from "../src/core/extensions/types.ts";
 import { createSubagentToolDefinition } from "../src/core/tools/subagent.ts";
 import { createAskUserToolAdapter, createAskUserToolDefinition } from "../src/core/tools/ask-user.ts";
 import { createInteractiveToolRegistration } from "../src/core/interactive-tool-host.ts";
@@ -156,7 +157,7 @@ describe("InteractiveToolRegistration", () => {
 				hasUI: true,
 				mode: "rpc",
 				ui: {
-					select: async (_title, _options, options) => {
+					select: async (_title: string, _options: string[], options?: ExtensionUIDialogOptions) => {
 						receivedSignal = options?.signal;
 						return await new Promise<string | undefined>((resolve) => {
 							options?.signal?.addEventListener("abort", () => resolve(undefined), { once: true });

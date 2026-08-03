@@ -67,8 +67,8 @@ it("keeps package cards active in a zero-extension session across reload", async
 it("counts find and ls data instead of empty-state and limit notices", async () => {
 	const harness = await createHarness({ extensionFactories: [] });
 	const cases = [
-		{ name: "find", args: { pattern: "*.ts" }, text: "No files found matching pattern", receipt: "0 files" },
-		{ name: "ls", args: { path: "src" }, text: "(empty directory)", receipt: "0 entries" },
+		{ name: "find", args: { pattern: "*.ts" }, text: "No files found matching pattern", details: undefined, receipt: "0 files" },
+		{ name: "ls", args: { path: "src" }, text: "(empty directory)", details: undefined, receipt: "0 entries" },
 		{ name: "find", args: { pattern: "*.ts", limit: 1 }, text: "index.ts\n\n[1 results limit reached]", details: { resultLimitReached: 1 }, receipt: "1 file" },
 		{ name: "ls", args: { path: "src", limit: 1 }, text: "index.ts\n\n[1 entries limit reached]", details: { entryLimitReached: 1 }, receipt: "1 entry" },
 	] as const;
@@ -88,7 +88,7 @@ it("counts find and ls data instead of empty-state and limit notices", async () 
 it("counts read data instead of continuation notices and summaries", async () => {
 	const harness = await createHarness({ extensionFactories: [] });
 	const cases = [
-		{ text: "one\ntwo\n\n[3 more lines in file. Use offset=3 to continue.]", receipt: "2 lines" },
+		{ text: "one\ntwo\n\n[3 more lines in file. Use offset=3 to continue.]", details: undefined, receipt: "2 lines" },
 		{ text: "one\ntwo\n\n[Showing lines 1-2 of 5. Use offset=3 to continue.]", details: { truncation: { outputLines: 2 } }, receipt: "2 lines" },
 		{ text: "[Structural summary: src/a.ts (200 lines)]\nL1: export function one()", details: { structuralSummary: { totalLines: 200 } }, receipt: "200 lines" },
 	] as const;

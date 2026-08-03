@@ -144,8 +144,11 @@ class PassiveInteractiveOverlay implements Component {
 
 class FocusTransferAction implements Component {
 	readonly intents: PointerIntent[] = [];
+	private readonly transferFocus: () => void;
 
-	constructor(private readonly transferFocus: () => void) {}
+	constructor(transferFocus: () => void) {
+		this.transferFocus = transferFocus;
+	}
 
 	render(width: number, context?: RenderContext): string[] {
 		context?.publish({

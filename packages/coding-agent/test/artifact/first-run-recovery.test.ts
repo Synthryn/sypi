@@ -264,6 +264,7 @@ const RUNTIME_VIEWPORTS = [
 	{ columns: 80, rows: 24 },
 	{ columns: 160, rows: 48 },
 ] as const;
+type RuntimeViewport = (typeof RUNTIME_VIEWPORTS)[number];
 
 interface RuntimeArtifact {
 	readonly kind: RuntimeArtifactKind;
@@ -387,7 +388,7 @@ async function launchRuntime(
 	artifact: RuntimeArtifact,
 	scenario: RuntimeRecoveryScenario,
 	model: MockModel,
-	viewport = RUNTIME_VIEWPORTS[0],
+	viewport: RuntimeViewport = RUNTIME_VIEWPORTS[0],
 ): Promise<RuntimeSession> {
 	const workspace = createRuntimeWorkspace(scenario, model);
 	try {
