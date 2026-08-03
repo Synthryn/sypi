@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { visibleWidth } from "@synthryn/sypi-tui";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TerminalSession } from "../../../../test/bench/harness/driver.ts";
 import { mockModels, seedAgentDir, type AgentEnv } from "../../../../test/bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "../../../../test/bench/harness/mock-model.ts";
@@ -375,12 +375,24 @@ describe("responsive TUI real artifact parity", () => {
 				await openSettingsPalette(terminal, `${artifact.kind} picker palette`);
 				const settings = selectedCommandCell(terminal, "settings");
 				click(terminal, settings);
-				await waitForText(terminal, "auto-compact", `${artifact.kind} picker open`);
+				await waitForText(terminal, "profiles", `${artifact.kind} picker open`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} picker cancel`);
 
 				terminal.run("abort proof");
 				await waitForText(terminal, "working", `${artifact.kind} live operation`);
+				// agent_start (which renders the working footer) precedes the first
+				// transport POST, so an abort right after "working" can cancel a
+				// request that never left the process and prove nothing. Settle on
+				// the mock having recorded the request: the mock holds its first
+				// text delta for 650ms, so the stream is still live here and the
+				// escape below aborts a real in-flight request.
+				await vi.waitFor(
+					() => {
+						expect(mock.requests.length).toBeGreaterThan(requestCount);
+					},
+					{ timeout: 25_000, interval: 50 },
+				);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} live abort`);
 
