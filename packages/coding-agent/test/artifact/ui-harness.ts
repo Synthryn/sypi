@@ -265,7 +265,9 @@ export class UiArtifactHarness {
       this.assertFixture(proof, fixture, observation);
       return proof;
     } catch (error: unknown) {
-      throw new Error(this.failure(artifact, fixture, viewport, motion, session, trace, error));
+      throw new Error(this.failure(artifact, fixture, viewport, motion, session, trace, error), {
+        cause: error,
+      });
     } finally {
       if (session !== undefined && fixture.requiresTeardown !== true) await session.dispose();
       await workspace.cleanup();

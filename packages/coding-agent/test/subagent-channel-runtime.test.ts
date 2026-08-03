@@ -26,12 +26,18 @@ function managerDeps(onControl: NonNullable<ManagerDeps["launch"]>): ManagerDeps
 
 describe("package subagent channel", () => {
   it("accepts only typed child control envelopes", () => {
-    expect(parseChildControl(JSON.stringify({ type: PERM_REQUEST, id: "p1", query: { tool: "bash" } }))).toEqual({
+    expect(
+      parseChildControl(JSON.stringify({ type: PERM_REQUEST, id: "p1", query: { tool: "bash" } })),
+    ).toEqual({
       type: PERM_REQUEST,
       id: "p1",
       query: { tool: "bash" },
     });
-    expect(parseChildControl(JSON.stringify({ type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "reading" }))).toBeDefined();
+    expect(
+      parseChildControl(
+        JSON.stringify({ type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "reading" }),
+      ),
+    ).toBeDefined();
     expect(parseChildControl('{"type":"sypi.msg","id":1}')).toBeUndefined();
   });
 
@@ -47,7 +53,8 @@ describe("package subagent channel", () => {
         line = next;
       },
       timeoutMs: 100,
-      readReply: (): string => JSON.stringify({ type: "sypi.msg.reply", id: "ask-1", answer: "yes" }),
+      readReply: (): string =>
+        JSON.stringify({ type: "sypi.msg.reply", id: "ask-1", answer: "yes" }),
       scheduleDeadline: (): (() => void) => (): void => {},
       schedulePoll: (check): (() => void) => {
         check();
@@ -55,11 +62,22 @@ describe("package subagent channel", () => {
       },
     });
     await expect(channel.ask("continue?")).resolves.toEqual({ resolved: true, answer: "yes" });
-    expect(JSON.parse(line)).toMatchObject({ type: CHILD_MESSAGE, kind: "question", text: "continue?" });
+    expect(JSON.parse(line)).toMatchObject({
+      type: CHILD_MESSAGE,
+      kind: "question",
+      text: "continue?",
+    });
   });
 
   it("routes a child control through the package manager", async () => {
-    let receive: ((message: { readonly type: "sypi.msg"; readonly id: string; readonly kind: "progress"; readonly text: string }) => void) | undefined;
+    let receive:
+      | ((message: {
+          readonly type: "sypi.msg";
+          readonly id: string;
+          readonly kind: "progress";
+          readonly text: string;
+        }) => void)
+      | undefined;
     const manager = new AgentManager(
       managerDeps((_record, _def, _tail, onControl) => {
         receive = onControl as typeof receive;

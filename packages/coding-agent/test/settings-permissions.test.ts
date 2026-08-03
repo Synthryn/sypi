@@ -2,215 +2,225 @@ import { type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PermissionRule } from "../src/core/permission-rules.ts";
 import {
-	SettingsSelectorComponent,
-	type SettingsCallbacks,
-	type SettingsConfig,
+  SettingsSelectorComponent,
+  type SettingsCallbacks,
+  type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const noop = (): void => {};
 
 function context(regions: RenderedRegion[]): RenderContext {
-	const current: RenderContext = {
-		publish: (region) => regions.push(region),
-		offset: () => current,
-	};
-	return current;
+  const current: RenderContext = {
+    publish: (region) => regions.push(region),
+    offset: () => current,
+  };
+  return current;
 }
 
 function config(): SettingsConfig {
-	return {
-		autoCompact: false,
-		showImages: false,
-		imageWidthCells: 60,
-		autoResizeImages: true,
-		blockImages: false,
-		enableSkillCommands: true,
-		steeringMode: "all",
-		followUpMode: "all",
-		transport: "auto",
-		httpIdleTimeoutMs: 30_000,
-		thinkingLevel: "off",
-		availableThinkingLevels: ["off"],
-		currentTheme: "dark",
-		appearance: "system",
-		terminalTheme: "dark",
-		availableThemes: ["dark", "light"],
-		hideThinkingBlock: false,
-		showCacheMissNotices: true,
-		collapseChangelog: false,
-		enableInstallTelemetry: false,
-		treeFilterMode: "default",
-		showHardwareCursor: false,
-		editorPaddingX: 0,
-		outputPad: 0,
-		autocompleteMaxVisible: 5,
-		quietStartup: false,
-		defaultProjectTrust: "ask",
-		clearOnShrink: false,
-		showTerminalProgress: true,
-		warnings: {},
-	};
+  return {
+    autoCompact: false,
+    showImages: false,
+    imageWidthCells: 60,
+    autoResizeImages: true,
+    blockImages: false,
+    enableSkillCommands: true,
+    steeringMode: "all",
+    followUpMode: "all",
+    transport: "auto",
+    httpIdleTimeoutMs: 30_000,
+    thinkingLevel: "off",
+    availableThinkingLevels: ["off"],
+    currentTheme: "dark",
+    appearance: "system",
+    terminalTheme: "dark",
+    availableThemes: ["dark", "light"],
+    hideThinkingBlock: false,
+    showCacheMissNotices: true,
+    collapseChangelog: false,
+    enableInstallTelemetry: false,
+    treeFilterMode: "default",
+    showHardwareCursor: false,
+    editorPaddingX: 0,
+    outputPad: 0,
+    autocompleteMaxVisible: 5,
+    quietStartup: false,
+    defaultProjectTrust: "ask",
+    clearOnShrink: false,
+    showTerminalProgress: true,
+    warnings: {},
+  };
 }
 
 function callbacks(): SettingsCallbacks {
-	return {
-		onProfilesOpen: noop,
-		onResetOnboarding: noop,
-		onAutoCompactChange: noop,
-		onShowImagesChange: noop,
-		onImageWidthCellsChange: noop,
-		onAutoResizeImagesChange: noop,
-		onBlockImagesChange: noop,
-		onEnableSkillCommandsChange: noop,
-		onSteeringModeChange: noop,
-		onFollowUpModeChange: noop,
-		onTransportChange: noop,
-		onHttpIdleTimeoutMsChange: noop,
-		onThinkingLevelChange: noop,
-		onThemeChange: noop,
-		onAppearanceChange: noop,
-		onHideThinkingBlockChange: noop,
-		onShowCacheMissNoticesChange: noop,
-		onCollapseChangelogChange: noop,
-		onEnableInstallTelemetryChange: noop,
-		onTreeFilterModeChange: noop,
-		onShowHardwareCursorChange: noop,
-		onEditorPaddingXChange: noop,
-		onOutputPadChange: noop,
-		onAutocompleteMaxVisibleChange: noop,
-		onQuietStartupChange: noop,
-		onDefaultProjectTrustChange: noop,
-		onClearOnShrinkChange: noop,
-		onShowTerminalProgressChange: noop,
-		onWarningsChange: noop,
-		onCancel: noop,
-	};
+  return {
+    onProfilesOpen: noop,
+    onResetOnboarding: noop,
+    onAutoCompactChange: noop,
+    onShowImagesChange: noop,
+    onImageWidthCellsChange: noop,
+    onAutoResizeImagesChange: noop,
+    onBlockImagesChange: noop,
+    onEnableSkillCommandsChange: noop,
+    onSteeringModeChange: noop,
+    onFollowUpModeChange: noop,
+    onTransportChange: noop,
+    onHttpIdleTimeoutMsChange: noop,
+    onThinkingLevelChange: noop,
+    onThemeChange: noop,
+    onAppearanceChange: noop,
+    onHideThinkingBlockChange: noop,
+    onShowCacheMissNoticesChange: noop,
+    onCollapseChangelogChange: noop,
+    onEnableInstallTelemetryChange: noop,
+    onTreeFilterModeChange: noop,
+    onShowHardwareCursorChange: noop,
+    onEditorPaddingXChange: noop,
+    onOutputPadChange: noop,
+    onAutocompleteMaxVisibleChange: noop,
+    onQuietStartupChange: noop,
+    onDefaultProjectTrustChange: noop,
+    onClearOnShrinkChange: noop,
+    onShowTerminalProgressChange: noop,
+    onWarningsChange: noop,
+    onCancel: noop,
+  };
 }
 
 function fakePermissions(initial: Record<string, PermissionRule[]> = {}) {
-	const rulesets = new Map<string, PermissionRule[]>(
-		Object.entries(initial).map(([name, rules]) => [name, [...rules]]),
-	);
-	const notices: string[] = [];
-	const seam: NonNullable<SettingsConfig["permissions"]> = {
-		listRulesets: () => [...rulesets.keys()],
-		rules: (name) => rulesets.get(name) ?? [],
-		addRule: (name, rule) => rulesets.set(name, [...(rulesets.get(name) ?? []), rule]),
-		writeRules: (name, rules) => rulesets.set(name, [...rules]),
-		onNotice: (message) => notices.push(message),
-	};
-	return { seam, rulesets, notices };
+  const rulesets = new Map<string, PermissionRule[]>(
+    Object.entries(initial).map(([name, rules]) => [name, [...rules]]),
+  );
+  const notices: string[] = [];
+  const seam: NonNullable<SettingsConfig["permissions"]> = {
+    listRulesets: () => [...rulesets.keys()],
+    rules: (name) => rulesets.get(name) ?? [],
+    addRule: (name, rule) => rulesets.set(name, [...(rulesets.get(name) ?? []), rule]),
+    writeRules: (name, rules) => rulesets.set(name, [...rules]),
+    onNotice: (message) => notices.push(message),
+  };
+  return { seam, rulesets, notices };
 }
 
-function activate(selector: SettingsSelectorComponent, regions: RenderedRegion[], id: string): void {
-	regions.find((region) => region.id === id)?.handlePointer({ kind: "activate", column: 0, row: 0 });
+function activate(
+  selector: SettingsSelectorComponent,
+  regions: RenderedRegion[],
+  id: string,
+): void {
+  regions
+    .find((region) => region.id === id)
+    ?.handlePointer({ kind: "activate", column: 0, row: 0 });
 }
 
 describe("Settings permissions surface", () => {
-	beforeEach(() => initTheme("dark"));
+  beforeEach(() => initTheme("dark"));
 
-	it("lists rulesets and their rule counts in the permissions category", () => {
-		const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/build/**" }] });
-		const selector = new SettingsSelectorComponent(
-			{ ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
-			callbacks(),
-		);
-		const text = selector.render(80).join("\n");
-		expect(text).toContain("Permissions");
-		expect(text).toContain("Default project trust");
-		expect(text).toContain("Ruleset personal");
-		expect(text).toContain("1 rule");
-	});
+  it("lists rulesets and their rule counts in the permissions category", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/build/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const text = selector.render(80).join("\n");
+    expect(text).toContain("Permissions");
+    expect(text).toContain("Default project trust");
+    expect(text).toContain("Ruleset personal");
+    expect(text).toContain("1 rule");
+  });
 
-	it("cycles a rule action through the ruleset submenu and rewrites the policy", () => {
-		const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
-		const selector = new SettingsSelectorComponent(
-			{ ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
-			callbacks(),
-		);
-		const regions: RenderedRegion[] = [];
-		selector.render(80, context(regions));
-		activate(selector, regions, "settings-item-permission-ruleset-personal");
-		const submenuRegions: RenderedRegion[] = [];
-		selector.render(80, context(submenuRegions));
-		activate(selector, submenuRegions, "settings-item-rule-0");
-		expect(permissions.rulesets.get("personal")?.[0]?.action).toBe("deny");
-		expect(permissions.notices.some((message) => message.includes("rule now deny"))).toBe(true);
-	});
+  it("cycles a rule action through the ruleset submenu and rewrites the policy", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-rule-0");
+    expect(permissions.rulesets.get("personal")?.[0]?.action).toBe("deny");
+    expect(permissions.notices.some((message) => message.includes("rule now deny"))).toBe(true);
+  });
 
-	it("removes a rule after cycling through the actions", () => {
-		const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
-		const selector = new SettingsSelectorComponent(
-			{ ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
-			callbacks(),
-		);
-		const regions: RenderedRegion[] = [];
-		selector.render(80, context(regions));
-		activate(selector, regions, "settings-item-permission-ruleset-personal");
-		for (let step = 0; step < 3; step += 1) {
-			const submenuRegions: RenderedRegion[] = [];
-			selector.render(80, context(submenuRegions));
-			activate(selector, submenuRegions, "settings-item-rule-0");
-		}
-		expect(permissions.rulesets.get("personal")).toEqual([]);
-	});
+  it("removes a rule after cycling through the actions", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    for (let step = 0; step < 3; step += 1) {
+      const submenuRegions: RenderedRegion[] = [];
+      selector.render(80, context(submenuRegions));
+      activate(selector, submenuRegions, "settings-item-rule-0");
+    }
+    expect(permissions.rulesets.get("personal")).toEqual([]);
+  });
 
-	it("adds a path rule inside an existing ruleset", () => {
-		const permissions = fakePermissions({ personal: [] });
-		const selector = new SettingsSelectorComponent(
-			{ ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
-			callbacks(),
-		);
-		const regions: RenderedRegion[] = [];
-		selector.render(80, context(regions));
-		activate(selector, regions, "settings-item-permission-ruleset-personal");
-		const submenuRegions: RenderedRegion[] = [];
-		selector.render(80, context(submenuRegions));
-		activate(selector, submenuRegions, "settings-item-add-rule");
-		selector.handleInput("\u001b[B");
-		selector.handleInput("\u001b[B");
-		selector.handleInput("\r");
-		for (const character of "**/secrets/**") selector.handleInput(character);
-		selector.handleInput("\r");
-		expect(permissions.rulesets.get("personal")).toEqual([{ action: "deny", path: "**/secrets/**" }]);
-		expect(permissions.notices.some((message) => message.includes("added deny **/secrets/**"))).toBe(true);
-	});
+  it("adds a path rule inside an existing ruleset", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    for (const character of "**/secrets/**") selector.handleInput(character);
+    selector.handleInput("\r");
+    expect(permissions.rulesets.get("personal")).toEqual([
+      { action: "deny", path: "**/secrets/**" },
+    ]);
+    expect(
+      permissions.notices.some((message) => message.includes("added deny **/secrets/**")),
+    ).toBe(true);
+  });
 
-	it("creates a ruleset and adds a rule when no ruleset exists yet", () => {
-		const permissions = fakePermissions();
-		const selector = new SettingsSelectorComponent(
-			{ ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
-			callbacks(),
-		);
-		const regions: RenderedRegion[] = [];
-		selector.render(80, context(regions));
-		activate(selector, regions, "settings-item-permission-add-rule");
-		for (const character of "work") selector.handleInput(character);
-		selector.handleInput("\r");
-		selector.handleInput("\u001b[B");
-		selector.handleInput("\u001b[B");
-		selector.handleInput("\r");
-		for (const character of "**/tmp/**") selector.handleInput(character);
-		selector.handleInput("\r");
-		expect(permissions.rulesets.get("work")).toEqual([{ action: "deny", path: "**/tmp/**" }]);
-	});
+  it("creates a ruleset and adds a rule when no ruleset exists yet", () => {
+    const permissions = fakePermissions();
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-add-rule");
+    for (const character of "work") selector.handleInput(character);
+    selector.handleInput("\r");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
+    for (const character of "**/tmp/**") selector.handleInput(character);
+    selector.handleInput("\r");
+    expect(permissions.rulesets.get("work")).toEqual([{ action: "deny", path: "**/tmp/**" }]);
+  });
 
-	it("rejects a blank path glob with a notice and stays in the input", () => {
-		const permissions = fakePermissions({ personal: [] });
-		const selector = new SettingsSelectorComponent(
-			{ ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
-			callbacks(),
-		);
-		const regions: RenderedRegion[] = [];
-		selector.render(80, context(regions));
-		activate(selector, regions, "settings-item-permission-ruleset-personal");
-		const submenuRegions: RenderedRegion[] = [];
-		selector.render(80, context(submenuRegions));
-		activate(selector, submenuRegions, "settings-item-add-rule");
-		selector.handleInput("\r");
-		selector.handleInput("\r");
-		expect(permissions.rulesets.get("personal")).toEqual([]);
-		expect(permissions.notices.some((message) => message.includes("type a path glob"))).toBe(true);
-	});
+  it("rejects a blank path glob with a notice and stays in the input", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\r");
+    selector.handleInput("\r");
+    expect(permissions.rulesets.get("personal")).toEqual([]);
+    expect(permissions.notices.some((message) => message.includes("type a path glob"))).toBe(true);
+  });
 });

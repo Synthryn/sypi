@@ -1,253 +1,279 @@
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
-	createSubagentMonitor,
-	renderSubagentMonitorDetail,
-	type SubagentMonitorDeps,
-	type SubagentMonitorRecord,
+  createSubagentMonitor,
+  renderSubagentMonitorDetail,
+  type SubagentMonitorDeps,
+  type SubagentMonitorRecord,
 } from "../src/index.ts";
 
 const fg = (_color: string, text: string): string => text;
 const theme: SelectListTheme = {
-	selectedPrefix: (text) => text,
-	selectedText: (text) => text,
-	description: (text) => text,
-	scrollInfo: (text) => text,
-	noMatch: (text) => text,
+  selectedPrefix: (text) => text,
+  selectedText: (text) => text,
+  description: (text) => text,
+  scrollInfo: (text) => text,
+  noMatch: (text) => text,
 };
 
 function record(over: Partial<SubagentMonitorRecord> = {}): SubagentMonitorRecord {
-	return {
-		id: "agent-1",
-		name: "reviewer",
-		task: "check monitor parity",
-		status: "running",
-		startedAt: 0,
-		...over,
-	};
+  return {
+    id: "agent-1",
+    name: "reviewer",
+    task: "check monitor parity",
+    status: "running",
+    startedAt: 0,
+    ...over,
+  };
 }
 
 function monitor(records: readonly SubagentMonitorRecord[]) {
-	const state = new Map(records.map((item) => [item.id, item]));
-	const cancelled: string[] = [];
-	const deps: SubagentMonitorDeps = {
-		records,
-		status: (id) => state.get(id),
-		now: () => 2_000,
-		cancel: (id) => cancelled.push(id),
-		fg,
-		listTheme: theme,
-		requestRender: () => {},
-		done: () => {},
-	};
-	return { component: createSubagentMonitor(deps), cancelled };
+  const state = new Map(records.map((item) => [item.id, item]));
+  const cancelled: string[] = [];
+  const deps: SubagentMonitorDeps = {
+    records,
+    status: (id) => state.get(id),
+    now: () => 2_000,
+    cancel: (id) => cancelled.push(id),
+    fg,
+    listTheme: theme,
+    requestRender: () => {},
+    done: () => {},
+  };
+  return { component: createSubagentMonitor(deps), cancelled };
 }
 
 describe("package subagent monitor", () => {
-	it("renders active context with an actionable empty state", () => {
-		const active = monitor([record()]);
-		expect(active.component.render(80).join("\n")).toContain("check monitor parity");
-		active.component.dispose();
-		const empty = monitor([]);
-		expect(empty.component.render(80).join("\n")).toContain("start background work from /agents");
-		empty.component.dispose();
-	});
+  it("renders active context with an actionable empty state", () => {
+    const active = monitor([record()]);
+    expect(active.component.render(80).join("\n")).toContain("check monitor parity");
+    active.component.dispose();
+    const empty = monitor([]);
+    expect(empty.component.render(80).join("\n")).toContain("start background work from /agents");
+    empty.component.dispose();
+  });
 
-	it("uses equal keyboard and pointer drill-in paths", () => {
-		const records = [record({ id: "a", name: "alpha", result: "alpha output" }), record({ id: "b", name: "bravo", result: "bravo output" })];
-		const keyboard = monitor(records);
-		keyboard.component.handleInput?.("\u001b[B");
-		keyboard.component.handleInput?.("\r");
-		expect(keyboard.component.render(80).join("\n")).toContain("bravo output");
-		keyboard.component.dispose();
+  it("uses equal keyboard and pointer drill-in paths", () => {
+    const records = [
+      record({ id: "a", name: "alpha", result: "alpha output" }),
+      record({ id: "b", name: "bravo", result: "bravo output" }),
+    ];
+    const keyboard = monitor(records);
+    keyboard.component.handleInput?.("\u001b[B");
+    keyboard.component.handleInput?.("\r");
+    expect(keyboard.component.render(80).join("\n")).toContain("bravo output");
+    keyboard.component.dispose();
 
-		const pointer = monitor(records);
-		pointer.component.mouseTarget.activate(1);
-		expect(pointer.component.render(80).join("\n")).toContain("bravo output");
-		pointer.component.dispose();
-	});
+    const pointer = monitor(records);
+    pointer.component.mouseTarget.activate(1);
+    expect(pointer.component.render(80).join("\n")).toContain("bravo output");
+    pointer.component.dispose();
+  });
 
-	it("uses equal keyboard and pointer selection before drill-in", () => {
-		const records = [record({ id: "a", name: "alpha" }), record({ id: "b", name: "bravo" })];
-		const keyboard = monitor(records);
-		keyboard.component.handleInput?.("\u001b[B");
-		expect(keyboard.component.render(80).join("\n")).toContain("bravo");
-		keyboard.component.dispose();
+  it("uses equal keyboard and pointer selection before drill-in", () => {
+    const records = [record({ id: "a", name: "alpha" }), record({ id: "b", name: "bravo" })];
+    const keyboard = monitor(records);
+    keyboard.component.handleInput?.("\u001b[B");
+    expect(keyboard.component.render(80).join("\n")).toContain("bravo");
+    keyboard.component.dispose();
 
-		const pointer = monitor(records);
-		pointer.component.mouseTarget.hover(1);
-		expect(pointer.component.render(80).join("\n")).toContain("bravo");
-		pointer.component.dispose();
-	});
+    const pointer = monitor(records);
+    pointer.component.mouseTarget.hover(1);
+    expect(pointer.component.render(80).join("\n")).toContain("bravo");
+    pointer.component.dispose();
+  });
 
-	it("uses equal keyboard and pointer actions for workspace reorder and rename", async () => {
-		const records = [record({ id: "a", name: "alpha" }), record({ id: "b", name: "bravo" })];
-		const state = new Map(records.map((item) => [item.id, item]));
-		const moves: Array<[string, -1 | 1]> = [];
-		const renamed: string[] = [];
-		const component = createSubagentMonitor({
-			records,
-			status: (id) => state.get(id),
-			now: () => 2_000,
-			cancel: () => {},
-			reorder: (id, direction) => {
-				moves.push([id, direction]);
-				return { ok: true };
-			},
-			rename: async (id) => {
-				renamed.push(id);
-				const current = state.get(id);
-				if (current !== undefined) state.set(id, { ...current, name: "renamed" });
-				return { ok: true };
-			},
-			fg,
-			listTheme: theme,
-			requestRender: () => {},
-			done: () => {},
-		});
-		component.handleInput?.("\u001b[1;2B");
-		component.handleInput?.("r");
-		await Promise.resolve();
-		expect(moves).toEqual([["a", 1]]);
-		expect(renamed).toEqual(["a"]);
-		expect(component.render(80).join("\n")).toContain("renamed");
-		const upRow = component.render(80).findIndex((line) => line.includes("move up"));
-		const renameRow = component.render(80).findIndex((line) => line.includes("r rename"));
-		component.mouseTarget.activate(component.mouseTarget.hitTest(upRow) ?? 0);
-		component.mouseTarget.activate(component.mouseTarget.hitTest(renameRow) ?? 0);
-		await Promise.resolve();
-		expect(moves).toEqual([["a", 1], ["a", -1]]);
-		expect(renamed).toEqual(["a", "a"]);
-		component.dispose();
-	});
+  it("uses equal keyboard and pointer actions for workspace reorder and rename", async () => {
+    const records = [record({ id: "a", name: "alpha" }), record({ id: "b", name: "bravo" })];
+    const state = new Map(records.map((item) => [item.id, item]));
+    const moves: Array<[string, -1 | 1]> = [];
+    const renamed: string[] = [];
+    const component = createSubagentMonitor({
+      records,
+      status: (id) => state.get(id),
+      now: () => 2_000,
+      cancel: () => {},
+      reorder: (id, direction) => {
+        moves.push([id, direction]);
+        return { ok: true };
+      },
+      rename: async (id) => {
+        renamed.push(id);
+        const current = state.get(id);
+        if (current !== undefined) state.set(id, { ...current, name: "renamed" });
+        return { ok: true };
+      },
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+    component.handleInput?.("\u001b[1;2B");
+    component.handleInput?.("r");
+    await Promise.resolve();
+    expect(moves).toEqual([["a", 1]]);
+    expect(renamed).toEqual(["a"]);
+    expect(component.render(80).join("\n")).toContain("renamed");
+    const upRow = component.render(80).findIndex((line) => line.includes("move up"));
+    const renameRow = component.render(80).findIndex((line) => line.includes("r rename"));
+    component.mouseTarget.activate(component.mouseTarget.hitTest(upRow) ?? 0);
+    component.mouseTarget.activate(component.mouseTarget.hitTest(renameRow) ?? 0);
+    await Promise.resolve();
+    expect(moves).toEqual([
+      ["a", 1],
+      ["a", -1],
+    ]);
+    expect(renamed).toEqual(["a", "a"]);
+    component.dispose();
+  });
 
-	it("cancels only live work", () => {
-		const running = monitor([record({ id: "live" })]);
-		running.component.handleInput?.("x");
-		expect(running.cancelled).toEqual(["live"]);
-		running.component.dispose();
-		const done = monitor([record({ id: "done", status: "done" })]);
-		done.component.handleInput?.("x");
-		expect(done.cancelled).toEqual([]);
-		done.component.dispose();
-	});
+  it("cancels only live work", () => {
+    const running = monitor([record({ id: "live" })]);
+    running.component.handleInput?.("x");
+    expect(running.cancelled).toEqual(["live"]);
+    running.component.dispose();
+    const done = monitor([record({ id: "done", status: "done" })]);
+    done.component.handleInput?.("x");
+    expect(done.cancelled).toEqual([]);
+    done.component.dispose();
+  });
 
-	it("exposes every rendered monitor action to pointer and keyboard alike", async () => {
-		const stopped: string[] = [];
-		const records = [record({ id: "live" }), record({ id: "done", status: "done" })];
-		const state = new Map(records.map((item) => [item.id, item]));
-		const merged: string[] = [];
-		const pruned: string[] = [];
-		const component = createSubagentMonitor({
-			records,
-			status: (id) => state.get(id),
-			now: () => 2_000,
-			cancel: (id) => stopped.push(id),
-			merge: async (id) => { merged.push(id); return { ok: true }; },
-			prune: async (id) => { pruned.push(id); return { ok: true }; },
-			fg,
-			listTheme: theme,
-			requestRender: () => {},
-			done: () => {},
-		});
-		const stopRow = component.render(80).findIndex((line) => line.includes("x stop"));
-		expect(component.mouseTarget.hitTest(stopRow)).toBeLessThan(0);
-		component.mouseTarget.activate(component.mouseTarget.hitTest(stopRow) ?? 0);
-		expect(stopped).toEqual(["live"]);
+  it("exposes every rendered monitor action to pointer and keyboard alike", async () => {
+    const stopped: string[] = [];
+    const records = [record({ id: "live" }), record({ id: "done", status: "done" })];
+    const state = new Map(records.map((item) => [item.id, item]));
+    const merged: string[] = [];
+    const pruned: string[] = [];
+    const component = createSubagentMonitor({
+      records,
+      status: (id) => state.get(id),
+      now: () => 2_000,
+      cancel: (id) => stopped.push(id),
+      merge: async (id) => {
+        merged.push(id);
+        return { ok: true };
+      },
+      prune: async (id) => {
+        pruned.push(id);
+        return { ok: true };
+      },
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+    const stopRow = component.render(80).findIndex((line) => line.includes("x stop"));
+    expect(component.mouseTarget.hitTest(stopRow)).toBeLessThan(0);
+    component.mouseTarget.activate(component.mouseTarget.hitTest(stopRow) ?? 0);
+    expect(stopped).toEqual(["live"]);
 
-		component.handleInput?.("\u001b[B");
-		const rendered = component.render(80);
-		const mergeRow = rendered.findIndex((line) => line.includes("m merge"));
-		const pruneRow = rendered.findIndex((line) => line.includes("p prune"));
-		component.mouseTarget.activate(component.mouseTarget.hitTest(mergeRow) ?? 0);
-		component.mouseTarget.activate(component.mouseTarget.hitTest(pruneRow) ?? 0);
-		await Promise.resolve();
-		expect(merged).toEqual(["done"]);
-		expect(pruned).toEqual(["done"]);
-		component.dispose();
+    component.handleInput?.("\u001b[B");
+    const rendered = component.render(80);
+    const mergeRow = rendered.findIndex((line) => line.includes("m merge"));
+    const pruneRow = rendered.findIndex((line) => line.includes("p prune"));
+    component.mouseTarget.activate(component.mouseTarget.hitTest(mergeRow) ?? 0);
+    component.mouseTarget.activate(component.mouseTarget.hitTest(pruneRow) ?? 0);
+    await Promise.resolve();
+    expect(merged).toEqual(["done"]);
+    expect(pruned).toEqual(["done"]);
+    component.dispose();
 
-		const keyboardStopped: string[] = [];
-		const keyboardMerged: string[] = [];
-		const keyboardPruned: string[] = [];
-		const keyboard = createSubagentMonitor({
-			records,
-			status: (id) => state.get(id),
-			now: () => 2_000,
-			cancel: (id) => keyboardStopped.push(id),
-			merge: async (id) => { keyboardMerged.push(id); return { ok: true }; },
-			prune: async (id) => { keyboardPruned.push(id); return { ok: true }; },
-			fg,
-			listTheme: theme,
-			requestRender: () => {},
-			done: () => {},
-		});
-		keyboard.handleInput?.("x");
-		keyboard.handleInput?.("\u001b[B");
-		keyboard.handleInput?.("m");
-		keyboard.handleInput?.("p");
-		await Promise.resolve();
-		expect(keyboardStopped).toEqual(["live"]);
-		expect(keyboardMerged).toEqual(["done"]);
-		expect(keyboardPruned).toEqual(["done"]);
-		keyboard.dispose();
-	});
+    const keyboardStopped: string[] = [];
+    const keyboardMerged: string[] = [];
+    const keyboardPruned: string[] = [];
+    const keyboard = createSubagentMonitor({
+      records,
+      status: (id) => state.get(id),
+      now: () => 2_000,
+      cancel: (id) => keyboardStopped.push(id),
+      merge: async (id) => {
+        keyboardMerged.push(id);
+        return { ok: true };
+      },
+      prune: async (id) => {
+        keyboardPruned.push(id);
+        return { ok: true };
+      },
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+    keyboard.handleInput?.("x");
+    keyboard.handleInput?.("\u001b[B");
+    keyboard.handleInput?.("m");
+    keyboard.handleInput?.("p");
+    await Promise.resolve();
+    expect(keyboardStopped).toEqual(["live"]);
+    expect(keyboardMerged).toEqual(["done"]);
+    expect(keyboardPruned).toEqual(["done"]);
+    keyboard.dispose();
+  });
 
-	it("publishes native pointer regions for list actions and output", async () => {
-		const merged: string[] = [];
-		const component = createSubagentMonitor({
-			records: [record({ id: "done", status: "done", result: "first\nsecond" })],
-			status: () => record({ id: "done", status: "done", result: "first\nsecond" }),
-			now: () => 2_000,
-			cancel: () => {},
-			merge: async (id) => { merged.push(id); return { ok: true }; },
-			fg,
-			listTheme: theme,
-			requestRender: () => {},
-			done: () => {},
-		});
-		const regions: Array<{
-			id: string;
-			handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-		}> = [];
-		const context = {
-			publish: (region: {
-				id: string;
-				handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
-			}): void => {
-				regions.push(region);
-			},
-			offset: (): never => { throw new Error("unused"); },
-		};
-		component.render(80, context as never);
-		regions.find((region) => region.id === "subagent-monitor--2")?.handlePointer({ kind: "activate" });
-		await Promise.resolve();
-		expect(merged).toEqual(["done"]);
+  it("publishes native pointer regions for list actions and output", async () => {
+    const merged: string[] = [];
+    const component = createSubagentMonitor({
+      records: [record({ id: "done", status: "done", result: "first\nsecond" })],
+      status: () => record({ id: "done", status: "done", result: "first\nsecond" }),
+      now: () => 2_000,
+      cancel: () => {},
+      merge: async (id) => {
+        merged.push(id);
+        return { ok: true };
+      },
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+    const regions: Array<{
+      id: string;
+      handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
+    }> = [];
+    const context = {
+      publish: (region: {
+        id: string;
+        handlePointer: (intent: { kind: string; delta?: -1 | 1 }) => void;
+      }): void => {
+        regions.push(region);
+      },
+      offset: (): never => {
+        throw new Error("unused");
+      },
+    };
+    component.render(80, context as never);
+    regions
+      .find((region) => region.id === "subagent-monitor--2")
+      ?.handlePointer({ kind: "activate" });
+    await Promise.resolve();
+    expect(merged).toEqual(["done"]);
 
-		component.handleInput?.("\r");
-		regions.length = 0;
-		component.render(80, context as never);
-		expect(regions.map((region) => region.id)).toEqual(expect.arrayContaining([
-			"subagent-monitor-output",
-			"subagent-monitor-back",
-		]));
-		regions.find((region) => region.id === "subagent-monitor-back")?.handlePointer({ kind: "activate" });
-		expect(component.render(80).join("\n")).toContain("check monitor parity");
-		component.dispose();
-	});
+    component.handleInput?.("\r");
+    regions.length = 0;
+    component.render(80, context as never);
+    expect(regions.map((region) => region.id)).toEqual(
+      expect.arrayContaining(["subagent-monitor-output", "subagent-monitor-back"]),
+    );
+    regions
+      .find((region) => region.id === "subagent-monitor-back")
+      ?.handlePointer({ kind: "activate" });
+    expect(component.render(80).join("\n")).toContain("check monitor parity");
+    component.dispose();
+  });
 
-	it("lets a pointer leave output through the same back action as escape", () => {
-		const component = monitor([record({ result: "output" })]).component;
-		component.handleInput?.("\r");
-		const backRow = component.render(80).findIndex((line) => line.includes("esc back"));
-		component.mouseTarget.activate(component.mouseTarget.hitTest(backRow) ?? 0);
-		expect(component.render(80).join("\n")).toContain("check monitor parity");
-		component.dispose();
-	});
+  it("lets a pointer leave output through the same back action as escape", () => {
+    const component = monitor([record({ result: "output" })]).component;
+    component.handleInput?.("\r");
+    const backRow = component.render(80).findIndex((line) => line.includes("esc back"));
+    component.mouseTarget.activate(component.mouseTarget.hitTest(backRow) ?? 0);
+    expect(component.render(80).join("\n")).toContain("check monitor parity");
+    component.dispose();
+  });
 
-	it("keeps details bounded to latest activity", () => {
-		const tail = Array.from({ length: 12 }, (_, index) => `step ${index}`);
-		const output = renderSubagentMonitorDetail(record({ tail }), 0, fg).join("\n");
-		expect(output).toContain("step 11");
-		expect(output).not.toContain("step 0");
-	});
+  it("keeps details bounded to latest activity", () => {
+    const tail = Array.from({ length: 12 }, (_, index) => `step ${index}`);
+    const output = renderSubagentMonitorDetail(record({ tail }), 0, fg).join("\n");
+    expect(output).toContain("step 11");
+    expect(output).not.toContain("step 0");
+  });
 });
