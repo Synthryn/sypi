@@ -91,8 +91,16 @@ function callbacks(changes: boolean[]): SettingsCallbacks {
 }
 
 describe("Settings workspace parity", () => {
-	beforeEach(() => initTheme("dark"));
-	afterEach(() => vi.unstubAllEnvs());
+	beforeEach(() => {
+		initTheme("dark");
+		// The component sizes its body from process.stdout.rows; pin it so the
+		// viewport-filling layout renders identically on TTY and piped runs.
+		Object.defineProperty(process.stdout, "rows", { value: 40, configurable: true });
+	});
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		delete (process.stdout as { rows?: number }).rows;
+	});
 
 	it("mounts the settings workspace fullscreen, sized from the terminal viewport", () => {
 		let captured: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
@@ -143,7 +151,9 @@ describe("Settings workspace parity", () => {
 	it.each(widths)("publishes board pointer regions at their visual rows at %i columns", (width) => {
 		const selector = new SettingsSelectorComponent(config(), callbacks([]));
 		const regions: RenderedRegion[] = [];
-		selector.render(width, context(regions));
+		const lines = selector.render(width, context(regions));
+		// The surface fills the pinned viewport: 2-row header, body, pinned legend.
+		expect(lines.length).toBe(40);
 		const category = regions.find((region) => region.id === "select-item-0");
 		expect(category).toBeDefined();
 		expect(category?.row).toBe(2);
