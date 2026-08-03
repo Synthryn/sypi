@@ -56,6 +56,9 @@ describe("regression #3686: session name changes emit an event", () => {
 		api?.setSessionName("first");
 		harness.session.setSessionName("second");
 
+		// Extension event dispatch runs on microtasks after the synchronous emit.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
 		expect(events).toEqual([{ name: "first" }, { name: "second" }]);
 	});
 });

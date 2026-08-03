@@ -28,8 +28,10 @@ vi.mock("child_process", () => {
 	};
 });
 
-vi.mock("os", () => {
+vi.mock("os", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:os")>();
 	return {
+		...actual,
 		platform: mocks.platform,
 	};
 });
