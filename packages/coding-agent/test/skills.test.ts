@@ -1,6 +1,7 @@
-import { homedir } from "os";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
 import { join, resolve } from "path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ResourceDiagnostic } from "../src/core/diagnostics.ts";
 import { formatSkillsForPrompt, loadSkills, loadSkillsFromDir, type Skill } from "../src/core/skills.ts";
 import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
@@ -348,6 +349,19 @@ describe("skills", () => {
 	describe("loadSkills with options", () => {
 		const emptyAgentDir = resolve(__dirname, "fixtures/empty-agent");
 		const emptyCwd = resolve(__dirname, "fixtures/empty-cwd");
+		let skillsHomeDir: string;
+		let homeSkillsDir: string;
+
+		beforeAll(() => {
+			skillsHomeDir = mkdtempSync(join(tmpdir(), "sypi-skills-"));
+			homeSkillsDir = join(skillsHomeDir, ".sypi/agent/skills");
+			mkdirSync(homeSkillsDir, { recursive: true });
+			cpSync(join(fixturesDir, "valid-skill", "SKILL.md"), join(homeSkillsDir, "SKILL.md"));
+		});
+
+		afterAll(() => {
+			rmSync(skillsHomeDir, { recursive: true, force: true });
+		});
 
 		it("should load from explicit skillPaths", () => {
 			const { skills, diagnostics } = loadSkills({
@@ -373,20 +387,27 @@ describe("skills", () => {
 		});
 
 		it("should expand ~ in skillPaths", () => {
-			const homeSkillsDir = join(homedir(), ".pi/agent/skills");
-			const { skills: withTilde } = loadSkills({
-				agentDir: emptyAgentDir,
-				cwd: emptyCwd,
-				skillPaths: ["~/.pi/agent/skills"],
-				includeDefaults: true,
-			});
-			const { skills: withoutTilde } = loadSkills({
-				agentDir: emptyAgentDir,
-				cwd: emptyCwd,
-				skillPaths: [homeSkillsDir],
-				includeDefaults: true,
-			});
-			expect(withTilde.length).toBe(withoutTilde.length);
+			const originalHome = process.env.HOME;
+			process.env.HOME = skillsHomeDir;
+			try {
+				const { skills: withTilde } = loadSkills({
+					agentDir: emptyAgentDir,
+					cwd: emptyCwd,
+					skillPaths: ["~/.sypi/agent/skills"],
+					includeDefaults: true,
+				});
+				const { skills: withoutTilde } = loadSkills({
+					agentDir: emptyAgentDir,
+					cwd: emptyCwd,
+					skillPaths: [homeSkillsDir],
+					includeDefaults: true,
+				});
+				expect(withTilde.length).toBe(withoutTilde.length);
+				expect(withTilde.length).toBeGreaterThan(0);
+			} finally {
+				if (originalHome === undefined) delete process.env.HOME;
+				else process.env.HOME = originalHome;
+			}
 		});
 	});
 

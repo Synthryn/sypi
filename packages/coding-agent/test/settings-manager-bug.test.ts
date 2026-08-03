@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SettingsManager } from "../src/core/settings-manager.ts";
@@ -16,7 +17,7 @@ import { SettingsManager } from "../src/core/settings-manager.ts";
  * those fields override file values during save().
  */
 describe("SettingsManager - External Edit Preservation", () => {
-	const testDir = join(process.cwd(), "test-settings-bug-tmp");
+	const testDir = mkdtempSync(join(tmpdir(), "sypi-settings-bug-"));
 	const agentDir = join(testDir, "agent");
 	const projectDir = join(testDir, "project");
 
