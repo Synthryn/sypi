@@ -2491,6 +2491,46 @@ describe("Editor component", () => {
 			assert.strictEqual(editor.getText(), "/");
 		});
 
+		it("clears the slash draft when the palette is canceled", async () => {
+			const editor = new Editor(createTestTUI(), defaultEditorTheme);
+			editor.setAutocompleteProvider({
+				getSuggestions: async () => ({
+					items: [{ value: "settings", label: "settings" }],
+					prefix: "/settings",
+				}),
+				applyCompletion,
+			});
+			editor.handleInput("/settings");
+			await flushAutocomplete();
+			assert.strictEqual(editor.isShowingAutocomplete(), true);
+			assert.strictEqual(editor.getText(), "/settings");
+
+			// Escape cancels the palette and drops the canceled slash draft, so
+			// a retyped command starts from a clean composer instead of
+			// appending to the stale text (/settings + /settings).
+			editor.handleInput("\x1b");
+			assert.strictEqual(editor.isShowingAutocomplete(), false);
+			assert.strictEqual(editor.getText(), "");
+		});
+
+		it("keeps the draft when non-slash autocomplete is canceled", async () => {
+			const editor = new Editor(createTestTUI(), defaultEditorTheme);
+			editor.setAutocompleteProvider({
+				getSuggestions: async () => ({ items: [{ value: "docs", label: "docs/" }], prefix: "@do" }),
+				applyCompletion,
+			});
+			editor.handleInput("read @do");
+			await new Promise((resolve) => setTimeout(resolve, 30));
+			await flushAutocomplete();
+			assert.strictEqual(editor.isShowingAutocomplete(), true);
+			assert.strictEqual(editor.getText(), "read @do");
+
+			editor.handleInput("\x1b");
+			assert.strictEqual(editor.isShowingAutocomplete(), false);
+			// Attachment drafts are ordinary text, not a canceled command.
+			assert.strictEqual(editor.getText(), "read @do");
+		});
+
 		it("aborts active @ autocomplete when typing continues", async () => {
 			const editor = new Editor(createTestTUI(), defaultEditorTheme);
 			let aborts = 0;

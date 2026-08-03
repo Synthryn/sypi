@@ -224,6 +224,33 @@ describe("StdinBuffer", () => {
 			assert.deepStrictEqual(emittedSequences, ["\x1b", "\x1b"]);
 		});
 
+		it("flushes a pending Escape before a following retype (Escape then /settings)", () => {
+			// A standalone Escape held by an earlier data event must stay a distinct
+			// gesture: folding it into a meta-key would eat the leading "/" of the
+			// next "/settings" retype and double the draft (T-860).
+			processInput("\x1b");
+			assert.deepStrictEqual(emittedSequences, []);
+
+			processInput("/settings");
+			assert.deepStrictEqual(emittedSequences, ["\x1b", "/", "s", "e", "t", "t", "i", "n", "g", "s"]);
+		});
+
+		it("flushes a pending Escape before following printable text but keeps meta keys in one chunk", () => {
+			processInput("\x1b");
+			processInput("a");
+			assert.deepStrictEqual(emittedSequences, ["\x1b", "a"]);
+
+			// A meta-key sent as a single write still passes through intact.
+			processInput("\x1bb");
+			assert.deepStrictEqual(emittedSequences, ["\x1b", "a", "\x1bb"]);
+		});
+
+		it("still combines a pending Escape with a split CSI report", () => {
+			processInput("\x1b");
+			processInput("[A");
+			assert.deepStrictEqual(emittedSequences, ["\x1b[A"]);
+		});
+
 		it("should handle plain characters mixed with Kitty sequences", () => {
 			// Plain 'a' followed by Kitty release
 			processInput("a\x1b[97;1:3u");

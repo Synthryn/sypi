@@ -23,6 +23,12 @@ const ESC = "\x1b";
 const BRACKETED_PASTE_START = "\x1b[200~";
 const BRACKETED_PASTE_END = "\x1b[201~";
 
+/** First byte of a CSI/OSC/SS3/DCS/APC sequence: ESC plus one of these continues a split report. */
+function isEscapeSequenceStarter(data: string): boolean {
+	const first = data[0];
+	return first === "[" || first === "]" || first === "O" || first === "P" || first === "_";
+}
+
 /**
  * Check if a string is a complete escape sequence or needs more data
  */
@@ -309,6 +315,18 @@ export class StdinBuffer extends EventEmitter<StdinBufferEventMap> {
 			this.emitDataSequence(ESC);
 			this.emitDataSequence(ESC);
 			return;
+		}
+
+		// A standalone Escape held by a previous data event is a distinct gesture,
+		// not a meta-key prefix: real terminals emit a meta-key (Alt+<char>) as one
+		// write, so an ESC left pending by an earlier event is an Escape press.
+		// Flush it before printable text arrives, or Escape then a fast `/settings`
+		// retype folds the slash into Alt+/ and the command loses its `/`
+		// (`/settings` + `settings` = `/settingssettings`). Escape-sequence starters
+		// still combine so split CSI/OSC/SS3/DCS/APC reports keep their structure.
+		if (bufferedStandaloneEscape && str.length > 0 && !str.includes(ESC) && !isEscapeSequenceStarter(str)) {
+			this.buffer = "";
+			this.emitDataSequence(ESC);
 		}
 
 		if (str.length === 0 && this.buffer.length === 0) {
