@@ -1,6 +1,9 @@
 import {
 	SelectList,
 	clampLines,
+	getKeybindings,
+	truncateToWidth,
+	visibleWidth,
 	type CancelClaim,
 	type Component,
 	type RenderContext,
@@ -17,10 +20,12 @@ import {
 import { getSelectListTheme } from "../theme/theme.ts";
 
 const BOARD_LEGEND = "up/down or wheel move  enter/click inspect  esc close";
-const DETAIL_LEGEND = "enter or esc back";
+const DETAIL_LEGEND = "up/down, pgup/pgdn or wheel scroll  enter or esc back";
 const RECHECK_ID = "recheck";
 const EMPTY_ITEM_ID = "empty";
 const MAX_VISIBLE = 8;
+/** Detail rows visible inside the board; matches the list footprint so it never exceeds the frame. */
+const DETAIL_MAX_VISIBLE = 8;
 
 export interface DiagnosticsItem extends SelectItem {
 	readonly severity: DoctorDiagnosticHealth;
@@ -92,6 +97,7 @@ export function createDiagnosticsBoard(
 	let items = [...initialItems];
 	let selectedIndex = 0;
 	let detail: DiagnosticsItem | undefined;
+	let detailScroll = 0;
 	let list: SelectList;
 
 	const rows = (): SelectItem[] => {
@@ -136,11 +142,55 @@ export function createDiagnosticsBoard(
 				list = buildList();
 			} else if (item.value !== EMPTY_ITEM_ID) {
 				detail = items.find((candidate) => candidate.value === item.value);
+				detailScroll = 0;
 			}
 			requestRender();
 		};
 		built.onCancel = done;
 		return built;
+	};
+
+	const detailContent = (item: DiagnosticsItem): string[] => [
+		paintHealth(item.severity, `${healthLabel(item.severity)} - ${item.label}`),
+		"",
+		...item.detail,
+	];
+	const maxDetailScroll = (item: DiagnosticsItem): number =>
+		Math.max(0, detailContent(item).length - DETAIL_MAX_VISIBLE);
+	const scrollDetail = (delta: number): void => {
+		if (detail === undefined) return;
+		const next = Math.max(0, Math.min(detailScroll + delta, maxDetailScroll(detail)));
+		if (next !== detailScroll) {
+			detailScroll = next;
+			requestRender();
+		}
+	};
+	const renderDetail = (item: DiagnosticsItem, width: number, context?: RenderContext): string[] => {
+		const content = detailContent(item);
+		const offset = Math.min(detailScroll, maxDetailScroll(item));
+		const visible = content.slice(offset, offset + DETAIL_MAX_VISIBLE);
+		const lines = visible.map((line) => {
+			return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
+		});
+		if (content.length > DETAIL_MAX_VISIBLE) {
+			lines.push(
+				listTheme.scrollInfo(
+					truncateToWidth(`(${offset + 1}-${offset + visible.length}/${content.length})`, width, ""),
+				),
+			);
+		}
+		context?.publish({
+			id: "doctor-detail-scroll",
+			column: 0,
+			row: 0,
+			width: Math.max(1, width),
+			height: visible.length,
+			handlePointer: (intent): void => {
+				if (intent.kind === "scroll") scrollDetail(intent.delta);
+				else if (intent.kind === "dismiss") backOrClose();
+			},
+		});
+		return lines;
 	};
 
 	const backOrClose = (): void => {
@@ -155,7 +205,26 @@ export function createDiagnosticsBoard(
 			list.handleInput(data);
 			return;
 		}
-		if (data === "\r" || data === "\n" || data === "q" || data === "\x1b") backOrClose();
+		if (data === "\r" || data === "\n" || data === "q" || data === "\x1b") {
+			backOrClose();
+			return;
+		}
+		const kb = getKeybindings();
+		if (kb.matches(data, "tui.select.up")) {
+			scrollDetail(-1);
+			return;
+		}
+		if (kb.matches(data, "tui.select.down")) {
+			scrollDetail(1);
+			return;
+		}
+		if (kb.matches(data, "tui.select.pageUp")) {
+			scrollDetail(-DETAIL_MAX_VISIBLE);
+			return;
+		}
+		if (kb.matches(data, "tui.select.pageDown")) {
+			scrollDetail(DETAIL_MAX_VISIBLE);
+		}
 	};
 	const inputLayer: TuiInputLayer = {
 		pointerPolicy: "full",
@@ -175,12 +244,7 @@ export function createDiagnosticsBoard(
 		cancelClaim,
 		currentHint: (): string => (detail === undefined ? BOARD_LEGEND : DETAIL_LEGEND),
 		render(width: number, context?: RenderContext): string[] {
-			if (detail !== undefined) {
-				return clampLines(
-					[paintHealth(detail.severity, `${healthLabel(detail.severity)} - ${detail.label}`), "", ...detail.detail],
-					width,
-				);
-			}
+			if (detail !== undefined) return renderDetail(detail, width, context);
 			return clampLines(list.render(width, context), width);
 		},
 		handleInput,

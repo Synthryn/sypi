@@ -7,9 +7,16 @@ import {
 	diagnosticsWorkspace,
 	type DiagnosticsItem,
 } from "../src/extension-api.ts";
-import type { SelectListTheme } from "@synthryn/sypi-tui";
+import type { RenderedRegion, RenderContext, SelectListTheme } from "@synthryn/sypi-tui";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+
+function pointerContext(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
+	return {
+		publish: (region) => regions.push({ ...region, row: region.row + row, column: region.column + column }),
+		offset: (rows, columns = 0) => pointerContext(regions, row + rows, column + columns),
+	};
+}
 
 describe("package-owned doctor diagnostics", () => {
 	const listTheme: SelectListTheme = {
@@ -78,5 +85,60 @@ describe("package-owned doctor diagnostics", () => {
 		const narrow = empty.render(24).join("\n");
 		expect(narrow).toContain("No checks reported");
 		expect(narrow).toContain("Recheck diagnostics");
+	});
+
+	const longDetail: readonly DiagnosticsItem[] = [
+		{
+			value: "runtime",
+			label: "Runtime",
+			severity: "warn",
+			detail: Array.from({ length: 20 }, (_, index) => `detail line ${index + 1}`),
+		},
+	];
+
+	const openFirstDetail = (): ReturnType<typeof createDiagnosticsBoard> => {
+		const board = createDiagnosticsBoard(longDetail, () => [], listTheme, () => {});
+		board.handleInput("\x1b[B");
+		board.handleInput("\r");
+		return board;
+	};
+
+	it("caps detail overflow to the board viewport with a scroll indicator", () => {
+		const board = openFirstDetail();
+		const rendered = board.render(80).join("\n");
+		expect(rendered).toContain("warning - Runtime");
+		expect(rendered).toContain("detail line 1");
+		expect(rendered).toContain("detail line 6");
+		expect(rendered).not.toContain("detail line 7");
+		expect(rendered).toContain("(1-8/22)");
+	});
+
+	it("scrolls detail with arrow keys and pages", () => {
+		const board = openFirstDetail();
+		board.handleInput("\x1b[B");
+		expect(board.render(80).join("\n")).toContain("detail line 7");
+		board.handleInput("\x1b[6~");
+		const paged = board.render(80).join("\n");
+		expect(paged).toContain("detail line 8");
+		expect(paged).toContain("detail line 15");
+		expect(paged).not.toContain("detail line 16");
+		board.handleInput("\x1b[5~");
+		expect(board.render(80).join("\n")).toContain("detail line 7");
+	});
+
+	it("routes wheel scroll and right-click dismiss through the published detail region", () => {
+		const board = openFirstDetail();
+		const regions: RenderedRegion[] = [];
+		board.render(80, pointerContext(regions));
+		const region = regions[0];
+		expect(region).toBeDefined();
+		expect(region?.id).toBe("doctor-detail-scroll");
+		expect(region?.height).toBe(8);
+
+		region?.handlePointer({ kind: "scroll", column: 0, row: 0, delta: 1 });
+		expect(board.render(80).join("\n")).toContain("detail line 7");
+
+		region?.handlePointer({ kind: "dismiss", column: 0, row: 0 });
+		expect(board.render(80).join("\n")).toContain("Recheck diagnostics");
 	});
 });
