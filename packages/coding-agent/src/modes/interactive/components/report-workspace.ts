@@ -204,10 +204,7 @@ export class ReportWorkspaceComponent implements Component {
     ];
   }
 
-  private renderCompact(
-    width: number,
-    context: RenderContext | undefined,
-  ): string[] {
+  private renderCompact(width: number, context: RenderContext | undefined): string[] {
     const formWidth = Math.max(20, Math.floor((width - 3) * 0.58));
     const body = hstack(
       [
@@ -231,7 +228,9 @@ export class ReportWorkspaceComponent implements Component {
       ...body,
       ...controls,
       narrow(
-        this.options.theme.muted(this.message ?? "tab fields · ctrl-p preview · enter submit · esc cancel"),
+        this.options.theme.muted(
+          this.message ?? "tab fields · ctrl-p preview · enter submit · esc cancel",
+        ),
         width,
       ),
     ];
@@ -247,8 +246,7 @@ export class ReportWorkspaceComponent implements Component {
           size: railWidth,
         },
         {
-          child: (columnWidth) =>
-            this.formLines(columnWidth, context?.offset(1, railWidth + 3)),
+          child: (columnWidth) => this.formLines(columnWidth, context?.offset(1, railWidth + 3)),
           size: formWidth,
         },
         {

@@ -14,26 +14,26 @@ import { join } from "node:path";
 
 /** The slice of Bun's global this module needs, so no runtime type is imported. */
 interface EmbeddedBlob {
-	readonly name: string;
-	arrayBuffer(): Promise<ArrayBuffer>;
+  readonly name: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 interface BunGlobal {
-	readonly embeddedFiles: readonly EmbeddedBlob[];
+  readonly embeddedFiles: readonly EmbeddedBlob[];
 }
 
 function bunGlobal(): BunGlobal | undefined {
-	if (typeof process.versions["bun"] !== "string") return undefined;
-	const candidate = (globalThis as { Bun?: unknown }).Bun;
-	if (candidate === null || typeof candidate !== "object") return undefined;
-	const files = (candidate as { embeddedFiles?: unknown }).embeddedFiles;
-	if (!Array.isArray(files)) return undefined;
-	return { embeddedFiles: files as readonly EmbeddedBlob[] };
+  if (typeof process.versions["bun"] !== "string") return undefined;
+  const candidate = (globalThis as { Bun?: unknown }).Bun;
+  if (candidate === null || typeof candidate !== "object") return undefined;
+  const files = (candidate as { embeddedFiles?: unknown }).embeddedFiles;
+  if (!Array.isArray(files)) return undefined;
+  return { embeddedFiles: files as readonly EmbeddedBlob[] };
 }
 
 /** The embedded asset name a target's binary carries, before Bun's hash suffix. */
 export function embeddedAssetName(binaryName: string): string {
-	return `${binaryName}-${platform()}-${arch()}`;
+  return `${binaryName}-${platform()}-${arch()}`;
 }
 
 /**
@@ -42,32 +42,32 @@ export function embeddedAssetName(binaryName: string): string {
  * target whose binaries were not vendored at compile time).
  */
 export async function extractEmbeddedTool(
-	binaryName: string,
-	destinationDir: string,
+  binaryName: string,
+  destinationDir: string,
 ): Promise<string | undefined> {
-	const bun = bunGlobal();
-	if (bun === undefined) return undefined;
+  const bun = bunGlobal();
+  if (bun === undefined) return undefined;
 
-	const prefix = `${embeddedAssetName(binaryName)}-`;
-	const blob = bun.embeddedFiles.find((file) => file.name.startsWith(prefix));
-	if (blob === undefined) return undefined;
+  const prefix = `${embeddedAssetName(binaryName)}-`;
+  const blob = bun.embeddedFiles.find((file) => file.name.startsWith(prefix));
+  if (blob === undefined) return undefined;
 
-	const extension = platform() === "win32" ? ".exe" : "";
-	const destination = join(destinationDir, binaryName + extension);
-	if (existsSync(destination)) return destination;
+  const extension = platform() === "win32" ? ".exe" : "";
+  const destination = join(destinationDir, binaryName + extension);
+  if (existsSync(destination)) return destination;
 
-	mkdirSync(destinationDir, { recursive: true });
-	const temporary = `${destination}.${process.pid}.${Date.now()}.tmp`;
-	try {
-		writeFileSync(temporary, Buffer.from(await blob.arrayBuffer()));
-		if (platform() !== "win32") chmodSync(temporary, 0o755);
-		renameSync(temporary, destination);
-	} catch (e) {
-		rmSync(temporary, { force: true });
-		// A concurrent start may have completed the same rename first, which is
-		// a success for this caller even though its own write failed.
-		if (existsSync(destination)) return destination;
-		throw e;
-	}
-	return destination;
+  mkdirSync(destinationDir, { recursive: true });
+  const temporary = `${destination}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(temporary, Buffer.from(await blob.arrayBuffer()));
+    if (platform() !== "win32") chmodSync(temporary, 0o755);
+    renameSync(temporary, destination);
+  } catch (e) {
+    rmSync(temporary, { force: true });
+    // A concurrent start may have completed the same rename first, which is
+    // a success for this caller even though its own write failed.
+    if (existsSync(destination)) return destination;
+    throw e;
+  }
+  return destination;
 }
