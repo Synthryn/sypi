@@ -489,7 +489,7 @@ describe("AgentSession concurrent prompt guard", () => {
 
     const snapshots: string[][] = [];
     const sessionWithRunner = session as unknown as {
-      _extensionRunner?: {
+      extensionRunnerValue?: {
         hasHandlers: (eventType: string) => boolean;
         emit: (event: { type: string; message?: { role?: string } }) => Promise<void>;
         emitMessageEnd: (event: {
@@ -512,7 +512,7 @@ describe("AgentSession concurrent prompt guard", () => {
         invalidate: (message?: string) => void;
       };
     };
-    sessionWithRunner["_extensionRunner"] = {
+    sessionWithRunner["extensionRunnerValue"] = {
       hasHandlers: (eventType) => eventType === "tool_call",
       emit: async () => {},
       emitMessageEnd: async () => undefined,
@@ -641,7 +641,7 @@ describe("AgentSession concurrent prompt guard", () => {
     });
 
     const sessionWithRunner = session as unknown as {
-      _extensionRunner?: {
+      extensionRunnerValue?: {
         hasHandlers: (eventType: string) => boolean;
         emit: (event: { type: string; message?: { role?: string } }) => Promise<void>;
         emitMessageEnd: (event: {
@@ -663,7 +663,7 @@ describe("AgentSession concurrent prompt guard", () => {
         invalidate: (message?: string) => void;
       };
     };
-    sessionWithRunner["_extensionRunner"] = {
+    sessionWithRunner["extensionRunnerValue"] = {
       hasHandlers: () => false,
       emit: async () => {},
       emitMessageEnd: async (event) => {
