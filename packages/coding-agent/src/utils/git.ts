@@ -18,7 +18,7 @@ export type GitSource = {
 	pinned: boolean;
 };
 
-function splitRef(url: string): { repo: string; ref?: string } {
+function splitRef(url: string): { repo: string; ref?: string } | null {
 	const scpLikeMatch = url.match(/^git@([^:]+):(.+)$/);
 	if (scpLikeMatch) {
 		const pathWithMaybeRef = scpLikeMatch[2] ?? "";
@@ -27,6 +27,7 @@ function splitRef(url: string): { repo: string; ref?: string } {
 		const repoPath = pathWithMaybeRef.slice(0, refSeparator);
 		const ref = pathWithMaybeRef.slice(refSeparator + 1);
 		if (!repoPath || !ref) return { repo: url };
+		if (isUnsafeGitRef(ref)) return null;
 		return {
 			repo: `git@${scpLikeMatch[1] ?? ""}:${repoPath}`,
 			ref,
@@ -42,6 +43,7 @@ function splitRef(url: string): { repo: string; ref?: string } {
 			const repoPath = pathWithMaybeRef.slice(0, refSeparator);
 			const ref = pathWithMaybeRef.slice(refSeparator + 1);
 			if (!repoPath || !ref) return { repo: url };
+			if (isUnsafeGitRef(ref)) return null;
 			parsed.pathname = `/${repoPath}`;
 			return {
 				repo: parsed.toString().replace(/\/$/, ""),
@@ -66,6 +68,9 @@ function splitRef(url: string): { repo: string; ref?: string } {
 	const ref = pathWithMaybeRef.slice(refSeparator + 1);
 	if (!repoPath || !ref) {
 		return { repo: url };
+	}
+	if (isUnsafeGitRef(ref)) {
+		return null;
 	}
 	return {
 		repo: `${host}/${repoPath}`,
@@ -101,6 +106,26 @@ function hasUnsafeGitInstallPart(value: string, allowSlash: boolean): boolean {
 	return false;
 }
 
+function isUnsafeGitRef(ref: string): boolean {
+	const decoded = decodeForValidation(ref);
+	if (decoded === null) {
+		return true;
+	}
+	for (const candidate of [ref, decoded]) {
+		// Leading dash is a git option, not a ref; whitespace/control chars and
+		// backslashes can break out of the ref argument in a shell command.
+		const hasControlOrBreakoutChar =
+			[...candidate].some((char) => char.charCodeAt(0) < 0x20) || /[\s\\]/.test(candidate);
+		if (candidate.startsWith("-") || hasControlOrBreakoutChar) {
+			return true;
+		}
+		if (candidate.split("/").includes("..")) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function buildGitSource(args: {
 	repo: string;
 	host: string;
@@ -117,6 +142,9 @@ function buildGitSource(args: {
 	if (hasUnsafeGitInstallPart(args.host, false) || hasUnsafeGitInstallPart(normalizedPath, true)) {
 		return null;
 	}
+	if (args.ref !== undefined && isUnsafeGitRef(args.ref)) {
+		return null;
+	}
 
 	return {
 		type: "git",
@@ -129,7 +157,11 @@ function buildGitSource(args: {
 }
 
 function parseGenericGitUrl(url: string): GitSource | null {
-	const { repo: repoWithoutRef, ref } = splitRef(url);
+	const split = splitRef(url);
+	if (split === null) {
+		return null;
+	}
+	const { repo: repoWithoutRef, ref } = split;
 	let repo = repoWithoutRef;
 	let host = "";
 	let path = "";
@@ -184,6 +216,9 @@ export function parseGitUrl(source: string): GitSource | null {
 	}
 
 	const split = splitRef(url);
+	if (split === null) {
+		return null;
+	}
 
 	const hostedCandidates = [split.ref ? `${split.repo}#${split.ref}` : undefined, url].filter(
 		(value): value is string => Boolean(value),
