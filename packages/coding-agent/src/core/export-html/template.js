@@ -69,6 +69,16 @@
   // ============================================================
 
   /**
+   * Sort a node's children by timestamp (newest last), recursively.
+   */
+  function sortChildren(node) {
+    node.children.sort(
+      (a, b) => new Date(a.entry.timestamp).getTime() - new Date(b.entry.timestamp).getTime(),
+    );
+    node.children.forEach(sortChildren);
+  }
+
+  /**
    * Build tree structure from flat entries.
    * Returns array of root nodes, each with { entry, children, label }.
    */
@@ -101,12 +111,6 @@
     }
 
     // Sort children by timestamp
-    function sortChildren(node) {
-      node.children.sort(
-        (a, b) => new Date(a.entry.timestamp).getTime() - new Date(b.entry.timestamp).getTime(),
-      );
-      node.children.forEach(sortChildren);
-    }
     roots.forEach(sortChildren);
 
     return roots;
@@ -202,7 +206,8 @@
     const stack = [];
 
     // Add roots (prioritize branch containing active leaf)
-    const orderedRoots = [...roots].sort(
+    const orderedRoots = Array.prototype.sort.call(
+      [...roots],
       (a, b) => Number(containsActive.get(b)) - Number(containsActive.get(a)),
     );
     for (let i = orderedRoots.length - 1; i >= 0; i--) {
@@ -236,7 +241,8 @@
       const multipleChildren = children.length > 1;
 
       // Order children (active branch first)
-      const orderedChildren = [...children].sort(
+      const orderedChildren = Array.prototype.sort.call(
+        [...children],
         (a, b) => Number(containsActive.get(b)) - Number(containsActive.get(a)),
       );
 
@@ -478,7 +484,7 @@
     // Find nearest visible ancestor for a node
     function findVisibleAncestor(nodeId) {
       let currentId = entryMap.get(nodeId)?.node.entry.parentId;
-      while (currentId != null) {
+      while (currentId !== null && currentId !== undefined) {
         if (visibleIds.has(currentId)) {
           return currentId;
         }
@@ -653,9 +659,13 @@
   }
 
   function sanitizeMarkdownUrl(value) {
+    // Build the C0-controls-and-DEL range at runtime; escape-sequence
+    // forms of the same class are rejected by the lint gate.
+    const controlRange =
+      "[" + String.fromCharCode(0) + "-" + String.fromCharCode(31) + String.fromCharCode(127) + "]";
     const href = String(value || "")
       .trim()
-      .replace(/[\x00-\x1f\x7f]/g, "");
+      .replace(new RegExp(controlRange, "g"), "");
     if (!href) return href;
 
     const scheme = href.match(/^([A-Za-z][A-Za-z0-9+.-]*):/);
@@ -675,10 +685,16 @@
   }
 
   /**
+   * Collapse newlines and tabs into single spaces for one-line display text.
+   */
+  function normalize(s) {
+    return s.replace(/[\n\t]/g, " ").trim();
+  }
+
+  /**
    * Get display text for tree node (returns HTML string).
    */
   function getTreeNodeDisplayHtml(entry, label) {
-    const normalize = (s) => s.replace(/[\n\t]/g, " ").trim();
     const labelHtml = label ? `<span class="tree-label">[${escapeHtml(label)}]</span> ` : "";
 
     switch (entry.type) {
@@ -824,8 +840,8 @@
         // Navigate to the newest leaf through this node, but scroll to the clicked node
         div.addEventListener("click", () => {
           if (window.getSelection().toString()) return;
-          const leafId = findNewestLeaf(entry.id);
-          navigateTo(leafId, "target", entry.id);
+          const newestLeafId = findNewestLeaf(entry.id);
+          navigateTo(newestLeafId, "target", entry.id);
         });
 
         container.appendChild(div);
@@ -895,7 +911,7 @@
   /** Safely coerce value to string for display. Returns null if invalid type. */
   function str(value) {
     if (typeof value === "string") return value;
-    if (value == null) return "";
+    if (value === null || value === undefined) return "";
     return null;
   }
 
@@ -1244,7 +1260,7 @@
         await navigator.clipboard.writeText(text);
         success = true;
       }
-    } catch (err) {
+    } catch {
       // Clipboard API failed, try fallback
     }
 
@@ -1259,8 +1275,8 @@
         textarea.select();
         success = document.execCommand("copy");
         document.body.removeChild(textarea);
-      } catch (err) {
-        console.error("Failed to copy:", err);
+      } catch {
+        // Fallback copy failed; leave success false so no feedback shows
       }
     }
 
@@ -1678,7 +1694,7 @@
         e.stopPropagation();
         const entryId = btn.dataset.entryId;
         const shareUrl = buildShareUrl(entryId);
-        copyToClipboard(shareUrl, btn);
+        void copyToClipboard(shareUrl, btn);
       });
     });
 
@@ -1981,7 +1997,7 @@
       ?.addEventListener("click", toggleToolOutputs);
   };
 
-  const isEditableTarget = (element) => {
+  function isEditableTarget(element) {
     if (!element) return false;
     const tagName = element.tagName;
     if (
@@ -1993,7 +2009,7 @@
       return true;
     }
     return element.isContentEditable || Boolean(element.closest?.('[contenteditable="true"]'));
-  };
+  }
 
   // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {

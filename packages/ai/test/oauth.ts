@@ -100,8 +100,7 @@ export async function resolveApiKey(provider: string): Promise<string | undefine
     if (oauth !== undefined) {
       try {
         if (Date.now() >= credential.expires) credential = await oauth.refresh(credential);
-      } catch (error) {
-        console.log(JSON.stringify(error));
+      } catch {
         return undefined;
       }
     }
