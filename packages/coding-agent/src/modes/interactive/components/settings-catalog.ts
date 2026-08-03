@@ -15,7 +15,7 @@ export interface SettingsDeepLink {
 	readonly settingId?: string;
 }
 
-const CATEGORY_ORDER: readonly SettingsCategory[] = [
+export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
 	"profiles",
 	"appearance",
 	"interaction",
@@ -90,6 +90,11 @@ export function settingsCategoryLabel(category: SettingsCategory): string {
 	return CATEGORY_LABELS[category];
 }
 
+/** Categories remain visible even when a runtime contribution has no items. */
+export function settingsCategories(): readonly SettingsCategory[] {
+	return SETTINGS_CATEGORY_ORDER;
+}
+
 export function categorizeSetting(id: string): SettingsCategory {
 	return CATEGORY_BY_SETTING[id] ?? "advanced";
 }
@@ -111,7 +116,7 @@ export function orderSettingsWithCategories(
 	}));
 	const ordered = entries.reduce<typeof entries>((result, entry) => {
 		const insertAt = result.findIndex((candidate) => {
-			const categoryOrder = CATEGORY_ORDER.indexOf(entry.category) - CATEGORY_ORDER.indexOf(candidate.category);
+		const categoryOrder = SETTINGS_CATEGORY_ORDER.indexOf(entry.category) - SETTINGS_CATEGORY_ORDER.indexOf(candidate.category);
 			return categoryOrder < 0 || (categoryOrder === 0 && entry.index < candidate.index);
 		});
 		return insertAt === -1

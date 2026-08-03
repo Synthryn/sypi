@@ -317,6 +317,21 @@ describe("createAgentSession provider attribution headers", () => {
 		expect(headers?.["X-OpenRouter-Categories"]).toBeUndefined();
 	});
 
+	it("leaves ordinary API-key provider identity absent", async () => {
+		const providers = [
+			createModel("openai", "https://api.openai.com/v1"),
+			createModel("xai", "https://api.x.ai/v1"),
+			createModel("github-copilot", "https://api.individual.githubcopilot.com"),
+			createModel("google", "https://generativelanguage.googleapis.com/v1beta"),
+			createModel("kimi-coding", "https://api.kimi.com/coding"),
+		];
+
+		for (const model of providers) {
+			const headers = await captureHeaders(model);
+			expect(headers, model.provider).toEqual({});
+		}
+	});
+
 	// Boundary-aware so the fork source's short name cannot hide inside this project's.
 	const FORK_SOURCE_ATTRIBUTION = /(^|[^a-z0-9])(pi|pi-mono|badlogic|earendil-works|mario zechner)([^a-z0-9]|$)/i;
 

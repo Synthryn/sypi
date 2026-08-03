@@ -27,6 +27,7 @@ import {
 	validateGeneratedModelData,
 	validateModelDataDirectory,
 } from "./model-data.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../src/provider-identity.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -154,14 +155,11 @@ interface AiGatewayModel {
 }
 
 const COPILOT_STATIC_HEADERS = {
-	"User-Agent": "GitHubCopilotChat/0.35.0",
-	"Editor-Version": "vscode/1.107.0",
-	"Editor-Plugin-Version": "copilot-chat/0.35.0",
-	"Copilot-Integration-Id": "vscode-chat",
+	"User-Agent": SYPI_PROVIDER_USER_AGENT,
 } as const;
 
 const KIMI_STATIC_HEADERS = {
-	"User-Agent": "KimiCLI/1.5",
+	"User-Agent": SYPI_PROVIDER_USER_AGENT,
 } as const;
 
 const TOGETHER_BASE_URL = "https://api.together.ai/v1";
@@ -841,7 +839,7 @@ function applyThinkingLevelMetadata(model: Model<any>): void {
 		// Mercury 2 in instant mode (reasoning_effort: "none") disables tool calling.
 		// Mark "off" unsupported so the openai-completions provider omits the reasoning param
 		// instead of defaulting to {reasoning:{effort:"none"}} (see openai-completions.ts:575).
-		// Pi's low/medium/high pass through verbatim; OpenRouter normalizes to Mercury's vocabulary.
+		// SyPi's low/medium/high pass through verbatim; OpenRouter normalizes to Mercury's vocabulary.
 		mergeThinkingLevelMap(model, { off: null });
 	}
 	if (model.provider === "openrouter" && model.id === "z-ai/glm-5.2") {

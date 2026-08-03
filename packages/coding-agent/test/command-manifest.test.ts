@@ -348,7 +348,6 @@ describe("command manifest", () => {
 			"name",
 			"session",
 			"fork",
-			"clone",
 			"tree",
 			"trust",
 			"login",
@@ -372,6 +371,7 @@ describe("command manifest", () => {
 		const aliases = getBuiltinSlashCommandAliases();
 		expect(aliases).toEqual([
 			{ name: "models", canonicalName: "model" },
+			{ name: "clone", canonicalName: "fork" },
 			{ name: "config", canonicalName: "settings", bare: true },
 			{ name: "profile", canonicalName: "settings", bare: true, route: "profiles" },
 			{ name: "theme", canonicalName: "settings", bare: true, route: "appearance/theme" },

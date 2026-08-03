@@ -13,8 +13,14 @@ import type {
   SizeValue,
 } from "@synthryn/sypi-tui";
 import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
+import type { LineBuilder } from "../../packages/coding-agent/src/core/tui/layout.ts";
+import {
+  bindTheme as boundTheme,
+  legacySpan as span,
+  type LegacyStyledText as StyledText,
+} from "../../packages/coding-agent/src/core/tui/span.ts";
+import type { ThemeBg } from "../../packages/coding-agent/src/modes/interactive/theme/theme.ts";
 import { card } from "./card.ts";
-import type { LineBuilder } from "./layout.ts";
 import {
   installBoardMouse,
   type MouseRegionTarget,
@@ -23,9 +29,8 @@ import {
 } from "./mouse.ts";
 import { mountSurface, surfaceComponent, surfaceOf } from "./shell/mount.ts";
 import { ListSurface, type SurfaceItem } from "./shell/surface.ts";
-import { boundTheme, span, type StyledText, type ThemeBg } from "./span.ts";
 
-/** A mounted Convention-A board — a component with Pi's optional dispose hook. */
+/** A mounted Convention-A board — a component with SyPi's optional dispose hook. */
 export type Board = Component & { dispose?: () => void };
 
 /** A board's inner component that opts into mouse routing (only honored on `height: "full"`). */
@@ -133,7 +138,7 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
 /**
  * The host seam a board's `build` receives alongside `done`. `requestRender`
  * asks the host TUI to repaint after async work resolves outside a keypress.
- * Feature-detected: a no-op on a host that doesn't expose it (Pi drift).
+ * Feature-detected: a no-op on a host that doesn't expose it (SyPi drift).
  */
 export interface BoardHost {
   readonly requestRender: () => void;

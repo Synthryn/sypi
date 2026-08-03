@@ -7,6 +7,7 @@
  */
 
 import { getProviderEnvValue } from "../../utils/provider-env.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
@@ -73,6 +74,7 @@ async function startDeviceAuthorization(oauthHost: string, signal?: AbortSignal)
 		headers: {
 			"Content-Type": "application/x-www-form-urlencoded",
 			Accept: "application/json",
+			"User-Agent": SYPI_PROVIDER_USER_AGENT,
 		},
 		body: formUrlEncode({ client_id: CLIENT_ID }),
 		signal: requestSignal(signal),
@@ -155,6 +157,7 @@ async function pollForToken(
 				headers: {
 					"Content-Type": "application/x-www-form-urlencoded",
 					Accept: "application/json",
+					"User-Agent": SYPI_PROVIDER_USER_AGENT,
 				},
 				body: formUrlEncode({
 					client_id: CLIENT_ID,
@@ -231,9 +234,10 @@ async function refreshToken(
 		try {
 			response = await fetch(`${oauthHost}/api/oauth/token`, {
 				method: "POST",
-				headers: {
-					"Content-Type": "application/x-www-form-urlencoded",
-					Accept: "application/json",
+		headers: {
+			"Content-Type": "application/x-www-form-urlencoded",
+			Accept: "application/json",
+			"User-Agent": SYPI_PROVIDER_USER_AGENT,
 				},
 				body: formUrlEncode({
 					client_id: CLIENT_ID,

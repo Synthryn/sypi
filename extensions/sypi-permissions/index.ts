@@ -102,7 +102,7 @@ function isReadOnlyTool(tool: string): boolean {
 }
 
 /**
- * `undefined` in a normal session, plain headless `pi -p`, or a subagent with
+ * `undefined` in a normal session, plain headless `sypi -p`, or a subagent with
  * no reply dir: with no channel and no UI, an ask fails closed (deny).
  */
 function autoChannel(): ReplyChannel | undefined {

@@ -2467,7 +2467,7 @@ describe("sypi-permissions project trust (against the host resolver)", () => {
       cwd: project,
       trustStore: new ProjectTrustStore(h.home),
       projectTrustContext: trustContext(hasUI, answer),
-			extensionsResult: trustExtensionsResult(),
+      extensionsResult: trustExtensionsResult(),
     });
   }
 

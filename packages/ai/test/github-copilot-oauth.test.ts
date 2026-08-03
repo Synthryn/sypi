@@ -73,7 +73,9 @@ describe("GitHub Copilot OAuth device flow", () => {
 			if (url === "https://api.individual.githubcopilot.com/models") {
 				expect(init?.headers).toMatchObject({
 					Authorization: "Bearer tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
+					"User-Agent": "sypi",
 				});
+				expect(init?.headers).not.toHaveProperty("Editor-Version");
 				return jsonResponse({
 					data: [
 						{
@@ -316,6 +318,7 @@ describe("GitHub Copilot OAuth device flow", () => {
 				expect(init?.headers).toMatchObject({
 					Accept: "application/json",
 					"Content-Type": "application/x-www-form-urlencoded",
+					"User-Agent": "sypi",
 				});
 				expect(String(init?.body)).toContain("client_id=");
 				expect(String(init?.body)).toContain("scope=read%3Auser");
@@ -334,6 +337,7 @@ describe("GitHub Copilot OAuth device flow", () => {
 				expect(init?.headers).toMatchObject({
 					Accept: "application/json",
 					"Content-Type": "application/x-www-form-urlencoded",
+					"User-Agent": "sypi",
 				});
 				expect(String(init?.body)).toContain("client_id=");
 				expect(String(init?.body)).toContain("device_code=device-code");

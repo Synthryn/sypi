@@ -16,8 +16,8 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
+import { span } from "@synthryn/sypi-coding-agent/extension-ui";
 import { clampLines } from "../../core/width.ts";
-import { renderSpans, span } from "../../core/tui/span.ts";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -115,7 +115,7 @@ export function renderRowDetail(row: McpRow, fg: Fg, width: number): string[] {
     rows.push({ label: span("dim", "transport"), value: row.transport });
   }
   rows.push({ label: span("dim", "detail"), value: span("dim", row.detail) });
-  const head = renderSpans(span(color, `${statusGlyph(row.status)} ${row.name}`), fg);
+  const head = fg(color, `${statusGlyph(row.status)} ${row.name}`);
   return [head, ...keyValue(rows, fg, { gap: 2 })(width)];
 }
 

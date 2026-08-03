@@ -8,7 +8,6 @@
     "extensionApi": ">=0.2 <0.3",
     "extensions": [
       "sypi-ask/index.ts",
-      "sypi-budget/index.ts",
       "sypi-debug/index.ts",
       "sypi-doctor/index.ts",
       "sypi-editor/index.ts",
@@ -16,13 +15,11 @@
       "sypi-ext/index.ts",
       "sypi-minimax-oauth/index.ts",
       "sypi-permissions/index.ts",
-      "sypi-plumber/index.ts",
       "sypi-report/index.ts",
       "sypi-rtk/index.ts",
       "sypi-sandbox/index.ts",
       "sypi-sessions/index.ts",
       "sypi-subagents/index.ts",
-      "sypi-survey/index.ts",
       "sypi-theme/index.ts"
     ]
   }

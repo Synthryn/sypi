@@ -15,7 +15,7 @@ Schedule a prompt to be injected into the session later — on a recurring cron/
 - **interval** — `<n><unit>` with unit `s|m|h|d`, e.g. `30m`, `2h`, `45s`, `1d`.
 - **once** — an ISO-8601 timestamp, e.g. `2026-08-01T09:00:00Z`.
 
-**Firing only injects the prompt** via `pi.sendUserMessage` (a fresh turn from a command context — `pi`, not `ctx`, is the injection seam). It never auto-executes anything beyond that, so the agent's own permission gate still governs whatever the scheduled (user-authored) prompt asks for. A schedule that came due during downtime fires **once** and reschedules from now — never a catch-up storm; a `once` schedule disables itself after firing.
+**Firing only injects the prompt** via the extension API’s `sendUserMessage` method (a fresh turn from a command context). It never auto-executes anything beyond that, so the agent's own permission gate still governs whatever the scheduled (user-authored) prompt asks for. A schedule that came due during downtime fires **once** and reschedules from now — never a catch-up storm; a `once` schedule disables itself after firing.
 
 **Single-runner lock.** Only one pi instance fires schedules at a time: the runner lock (`runner.lock`) carries the holder's pid and a heartbeat, and a candidate takes over when the record is empty, its own, held by a dead pid, or stale past a TTL (90s). So a crashed runner **self-heals** — the next live session's tick reclaims the lock. Other sessions can still add/list/remove; the holder picks up their edits on its next tick (30s).
 

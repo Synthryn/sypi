@@ -1,10 +1,20 @@
-import { setKeybindings } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, setKeybindings } from "@synthryn/sypi-tui";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { OAuthSelectorComponent } from "../src/modes/interactive/components/oauth-selector.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
+
+function pointerContext(regions: RenderedRegion[]): RenderContext {
+	return {
+		publish: (region) => regions.push(region),
+		offset: (rows, columns = 0) => ({
+			publish: (region) => regions.push({ ...region, row: region.row + rows, column: region.column + columns }),
+			offset: (nextRows, nextColumns = 0) => pointerContext(regions).offset(rows + nextRows, columns + nextColumns),
+		}),
+	};
+}
 
 describe("OAuthSelectorComponent", () => {
 	beforeAll(() => {
@@ -143,5 +153,38 @@ describe("OAuthSelectorComponent", () => {
 		);
 
 		expect(stripAnsi(selector.render(120).join("\n"))).toContain("✓ command in models.json");
+	});
+
+	it.each([20, 80, 160])("keeps provider selection equivalent by keyboard and pointer at %i columns", (width) => {
+		const providers = [
+			{ id: "alpha", name: "Alpha", authType: "oauth" as const },
+			{ id: "beta", name: "Beta", authType: "api_key" as const },
+		];
+		const keyboardSelections: Array<[string, "oauth" | "api_key"]> = [];
+		const keyboard = new OAuthSelectorComponent(
+			"login",
+			providers,
+			(id, authType) => keyboardSelections.push([id, authType]),
+			() => {},
+		);
+		keyboard.handleInput("\u001b[B");
+		keyboard.handleInput("\r");
+
+		const pointerSelections: Array<[string, "oauth" | "api_key"]> = [];
+		const pointer = new OAuthSelectorComponent(
+			"login",
+			providers,
+			(id, authType) => pointerSelections.push([id, authType]),
+			() => {},
+		);
+		const regions: RenderedRegion[] = [];
+		const lines = pointer.render(width, pointerContext(regions));
+		const beta = regions.find((region) => region.id === "oauth-provider:beta:api_key");
+		expect(beta).toBeDefined();
+		expect(stripAnsi(lines[beta?.row ?? -1] ?? "")).toContain("Beta");
+		beta?.handlePointer({ kind: "hover", column: 0, row: 0 });
+		beta?.handlePointer({ kind: "activate", column: 0, row: 0 });
+
+		expect(pointerSelections).toEqual(keyboardSelections);
 	});
 });

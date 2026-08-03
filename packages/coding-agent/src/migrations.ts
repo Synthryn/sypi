@@ -85,8 +85,6 @@ export function migrateAuthToAuthJson(): string[] {
  * Sessions stored directly under the current state root (instead of
  * sessions/<encoded-cwd>/) are moved to the correct location based on
  * the cwd in their session header.
- *
- * See: https://github.com/earendil-works/pi-mono/issues/320
  */
 export function migrateSessionsFromAgentRoot(): void {
 	const agentDir = getAgentDir();

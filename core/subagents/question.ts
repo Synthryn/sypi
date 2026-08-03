@@ -4,7 +4,7 @@
  * parent instead of guessing. Up (child→parent) is a question line on the
  * child's stdout; down (parent→child) is the answer dropped as a
  * `<id>.json` file into the per-child reply dir — NOT stdin, since
- * `pi --mode json -p` only builds the child's prompt after stdin EOF, so a
+ * `sypi --mode json -p` only builds the child's prompt after stdin EOF, so a
  * reply pipe would hang the child at startup.
  *
  * Fails closed: an unanswered or empty/cancelled question resolves

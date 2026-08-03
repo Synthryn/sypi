@@ -23,6 +23,7 @@ import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const AUTH_BASE_URL = "https://auth.openai.com";
@@ -289,7 +290,7 @@ async function pollOpenAICodexDeviceAuth(device: DeviceAuthInfo, signal?: AbortS
 }
 
 async function createAuthorizationFlow(
-	originator: string = "pi",
+	originator: string = SYPI_PROVIDER_USER_AGENT,
 ): Promise<{ verifier: string; state: string; url: string }> {
 	const { verifier, challenge } = await generatePKCE();
 	const state = createState();

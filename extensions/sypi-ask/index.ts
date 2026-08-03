@@ -1,8 +1,10 @@
 /** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
 import {
   createAskUserToolDefinition,
+  createAskUserToolAdapter,
   FRAME_GLYPHS,
   genericToolCard,
+  padTo,
   createInteractiveToolRegistration,
   mountFramedOverlay,
   type ReviewRow,
@@ -16,11 +18,10 @@ import {
   rule,
 } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
+import { bindTheme as boundTheme } from "@synthryn/sypi-coding-agent/extension-api";
 import { sliceByColumn } from "@synthryn/sypi-tui";
-import { boundTheme } from "../../core/tui/span.ts";
 import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
 import { frameCard } from "../../core/tui/card.ts";
-import { padTo } from "../../core/tui/layout.ts";
 
 const SQ = FRAME_GLYPHS.square;
 
@@ -90,7 +91,7 @@ export function keyOf(data: string): AskKey | undefined {
       if (!ctrlOrAlt && code > 32) return { kind: "text", text: String.fromCodePoint(code) };
       return undefined;
     }
-    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. Pi runs the Kitty
+    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. SyPi runs the Kitty
     // keyboard protocol with "report event types" on, so an unmodified press
     // arrives as `1;1A` or `1;1:1A`; the `:<event>` field the plain form omits.
     // Modifiers/events are ignored here (release events are filtered upstream);
@@ -339,7 +340,7 @@ export function answersFrom(questions: readonly AskQuestion[], state: AskState):
 
 // ── rendering (pure, themed via a fake-able Theme slice) ────────────────────
 
-/** The slice of Pi's Theme the renderer needs (fake-able in tests). */
+/** The slice of SyPi's Theme the renderer needs (fake-able in tests). */
 export type AskStyle = Pick<Theme, "fg" | "bg" | "bold">;
 
 /** Split a line into pieces of at most `size` visible columns (ANSI/wide-aware). */
@@ -627,14 +628,12 @@ export default function sypiAsk(pi: ExtensionAPI): void {
   });
   transactions.register("ask_user", () =>
     pi.registerTool({
-      ...createAskUserToolDefinition({
-        runOverlay: (ctx, questions, signal) =>
-          transactions.run(
-            "ask_user",
-            (transactionSignal) => runBoard(ctx, questions, transactionSignal),
-            signal,
-          ),
-      }),
+      ...createAskUserToolDefinition(
+        createAskUserToolAdapter({
+          transactions,
+          runOverlay: runBoard,
+        }),
+      ),
       ...toolCardRenderers("ask_user", genericToolCard()),
     }),
   );

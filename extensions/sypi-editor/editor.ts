@@ -2,18 +2,18 @@
  * sypi-editor/editor — the boxed prompt editor and its pure renderer.
  *
  * {@link makeBoxedEditorClass} takes the host's `CustomEditor` as a *parameter*,
- * never a top-level `extends`, so a Pi build lacking the class can no-op
+ * never a top-level `extends`, so a SyPi build lacking the class can no-op
  * instead of throwing at module load.
  */
 import {
   FRAME_GLYPHS,
+  padTo,
   type CustomEditor,
   type KeybindingsManager,
   type Theme,
 } from "@synthryn/sypi-coding-agent";
 import type { EditorTheme, TUI } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
-import { padTo } from "../../core/tui/layout.ts";
 
 /** SGR reset — the base editor emits it, so the interior bg must be re-armed after each one. */
 const RESET = "\x1b[0m";
@@ -51,7 +51,7 @@ export type BoxedEditorCtor = new (
   options: BoxOptions,
 ) => CustomEditor;
 
-/** Accent/background are probed defensively — a color key can differ across Pi versions. */
+/** Accent/background are probed defensively; a color key can differ across SyPi versions. */
 export function resolvePalette(
   theme: Theme | undefined,
   borderColor: (s: string) => string,
@@ -121,7 +121,7 @@ function splitEditorLines(superLines: readonly string[]): {
   };
 }
 
-/** Lines are clamped to `width` so an over-wide row truncates instead of crashing Pi's renderer. */
+/** Lines are clamped to `width` so an over-wide row truncates instead of crashing SyPi. */
 export function renderBox(
   superLines: readonly string[],
   width: number,

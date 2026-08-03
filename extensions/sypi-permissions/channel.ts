@@ -6,7 +6,7 @@
  * line to stdout, and the owner's decision comes back as a `<id>.json` file
  * dropped into a per-child REPLY DIR. The gate polls that dir and resolves.
  *
- * Reply is a FILE, not stdin: `pi --mode json -p` builds the child's prompt
+ * Reply is a FILE, not stdin: `sypi --mode json -p` builds the child's prompt
  * only after stdin reaches EOF, so a reply over stdin would hang the child
  * at startup.
  *

@@ -12,7 +12,7 @@ import type { ExtensionAPI, ExtensionContext, ThinkingLevel } from "@synthryn/sy
 /** Session-entry type the statusline reads to render the indicator. */
 export const ULTRACODE_ENTRY = "sypi.ultracode";
 
-/** Thinking level ultracode bumps to while ON (Pi clamps to model capability). */
+/** Thinking level ultracode bumps to while ON (SyPi clamps to model capability). */
 const ULTRACODE_LEVEL: ThinkingLevel = "xhigh";
 
 /** The orchestration directive appended to the system prompt while on. Kept

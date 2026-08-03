@@ -18,6 +18,11 @@ const POINTER_STOP = -1;
 const POINTER_MERGE = -2;
 const POINTER_PRUNE = -3;
 const POINTER_BACK = -4;
+const POINTER_REORDER_UP = -5;
+const POINTER_REORDER_DOWN = -6;
+const POINTER_RENAME = -7;
+const KEY_SHIFT_UP = "\u001b[1;2A";
+const KEY_SHIFT_DOWN = "\u001b[1;2B";
 
 export type SubagentMonitorStatus = "running" | "needs-approval" | "done" | "failed";
 
@@ -54,6 +59,10 @@ export interface SubagentMonitorDeps {
 	readonly cancel: (id: string) => void;
 	readonly merge?: (id: string) => Promise<SubagentMonitorActionResult>;
 	readonly prune?: (id: string) => Promise<SubagentMonitorActionResult>;
+	/** Move a live run by one row in the shared workspace. */
+	readonly reorder?: (id: string, direction: -1 | 1) => SubagentMonitorActionResult;
+	/** Prompt for then apply a live-run label. */
+	readonly rename?: (id: string) => Promise<SubagentMonitorActionResult>;
 	readonly settings?: (name: string) => string | undefined;
 	readonly fg: SubagentMonitorForeground;
 	readonly listTheme: SelectListTheme;
@@ -72,8 +81,8 @@ export interface SubagentMonitorComponent extends Component {
 }
 
 export const SUBAGENT_MONITOR_HINT =
-	"↑↓/mouse · enter/click open · q/esc close";
-export const SUBAGENT_MONITOR_READ_HINT = "↑↓ scroll · q/esc back";
+	"↑↓/hover focus · enter/click expand · r rename · shift+↑↓ reorder · q/esc close";
+export const SUBAGENT_MONITOR_READ_HINT = "↑↓/wheel scroll · esc/click collapse";
 
 function collapse(text: string): string {
 	return text.replaceAll(/\s+/gu, " ").trim();
@@ -138,13 +147,21 @@ interface MonitorActionLine {
 
 function actionLines(
 	record: SubagentMonitorRecord | undefined,
-	deps: Pick<SubagentMonitorDeps, "merge" | "prune">,
+	deps: Pick<SubagentMonitorDeps, "merge" | "prune" | "reorder" | "rename">,
 ): readonly MonitorActionLine[] {
 	if (record === undefined) return [];
-	if (record.status === "running" || record.status === "needs-approval") return [{ text: "actions · x stop", pointer: POINTER_STOP }];
 	const actions: MonitorActionLine[] = [];
-	if (deps.merge !== undefined) actions.push({ text: "actions · m merge", pointer: POINTER_MERGE });
-	if (deps.prune !== undefined) actions.push({ text: "actions · p prune", pointer: POINTER_PRUNE });
+	if (record.status === "running" || record.status === "needs-approval") {
+		actions.push({ text: "actions · x stop", pointer: POINTER_STOP });
+	} else {
+		if (deps.merge !== undefined) actions.push({ text: "actions · m merge", pointer: POINTER_MERGE });
+		if (deps.prune !== undefined) actions.push({ text: "actions · p prune", pointer: POINTER_PRUNE });
+	}
+	if (deps.rename !== undefined) actions.push({ text: "actions · r rename", pointer: POINTER_RENAME });
+	if (deps.reorder !== undefined) {
+		actions.push({ text: "actions · shift+up move up", pointer: POINTER_REORDER_UP });
+		actions.push({ text: "actions · shift+down move down", pointer: POINTER_REORDER_DOWN });
+	}
 	return actions;
 }
 
@@ -188,20 +205,14 @@ export function renderSubagentMonitorDetail(
  * then call same drill-in operation, so neither input path has hidden behavior.
  */
 export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonitorComponent {
-	const items: SelectItem[] = deps.records.map((record) => ({ value: record.id, label: record.name, description: record.task }));
-	const list = new SelectList(items, MAX_VISIBLE, deps.listTheme, LAYOUT);
+	let orderedIds = deps.records.map((record) => record.id);
+	let items: SelectItem[] = [];
+	let list: SelectList;
 	let selected = 0;
 	let readMode = false;
 	let scroll = 0;
 	let notice: string | undefined;
 	let pointerActions = new Map<number, number>();
-	list.onSelectionChange = (item): void => {
-		const index = items.findIndex((candidate) => candidate.value === item.value);
-		if (index >= 0) selected = index;
-	};
-	list.onCancel = (): void => deps.done(undefined);
-	const timer = items.length === 0 ? undefined : setInterval(deps.requestRender, TICK_MS);
-	timer?.unref?.();
 	const selectedRecord = (): SubagentMonitorRecord | undefined => {
 		const id = list.getSelectedItem()?.value;
 		return id === undefined ? undefined : deps.status(id);
@@ -212,7 +223,28 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		scroll = 0;
 		deps.requestRender();
 	};
-	list.onSelect = openSelected;
+	const rebuildList = (focusedId?: string): void => {
+		const known = new Map(deps.records.map((record) => [record.id, record]));
+		orderedIds = orderedIds.filter((id) => known.has(id));
+		for (const record of deps.records) if (!orderedIds.includes(record.id)) orderedIds.push(record.id);
+		items = orderedIds.flatMap((id) => {
+			const record = deps.status(id) ?? known.get(id);
+			return record === undefined ? [] : [{ value: id, label: record.name, description: record.task }];
+		});
+		list = new SelectList(items, MAX_VISIBLE, deps.listTheme, LAYOUT);
+		list.onSelectionChange = (item): void => {
+			const index = items.findIndex((candidate) => candidate.value === item.value);
+			if (index >= 0) selected = index;
+		};
+		list.onCancel = (): void => deps.done(undefined);
+		list.onSelect = openSelected;
+		const target = focusedId === undefined ? selected : items.findIndex((item) => item.value === focusedId);
+		selected = Math.max(0, Math.min(target, Math.max(0, items.length - 1)));
+		list.setSelectedIndex(selected);
+	};
+	rebuildList();
+	const timer = items.length === 0 ? undefined : setInterval(deps.requestRender, TICK_MS);
+	timer?.unref?.();
 	const select = (index: number): void => {
 		selected = Math.max(0, Math.min(index, Math.max(0, items.length - 1)));
 		list.setSelectedIndex(selected);
@@ -234,6 +266,44 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		});
 		deps.requestRender();
 	};
+	const reorderSelected = (direction: -1 | 1): void => {
+		const record = selectedRecord();
+		if (record === undefined || deps.reorder === undefined) return;
+		const from = orderedIds.indexOf(record.id);
+		const to = from + direction;
+		if (from < 0 || to < 0 || to >= orderedIds.length) {
+			notice = "agent already at edge";
+			deps.requestRender();
+			return;
+		}
+		const result = deps.reorder(record.id, direction);
+		if (!result.ok) {
+			notice = `move failed: ${result.reason ?? "unknown"}`;
+			deps.requestRender();
+			return;
+		}
+		const moved = orderedIds.splice(from, 1)[0];
+		if (moved !== undefined) orderedIds.splice(to, 0, moved);
+		rebuildList(record.id);
+		notice = direction < 0 ? "moved up" : "moved down";
+		deps.requestRender();
+	};
+	const renameSelected = (): void => {
+		const record = selectedRecord();
+		if (record === undefined || deps.rename === undefined) return;
+		notice = "rename…";
+		void deps.rename(record.id)
+			.then((result) => {
+				notice = result.ok ? "renamed" : `rename failed: ${result.reason ?? "unknown"}`;
+				rebuildList(record.id);
+				deps.requestRender();
+			})
+			.catch((error: unknown) => {
+				notice = `rename failed: ${error instanceof Error ? error.message : "unknown"}`;
+				deps.requestRender();
+			});
+		deps.requestRender();
+	};
 	const stopSelected = (): void => {
 		const record = selectedRecord();
 		if (record?.status === "running" || record?.status === "needs-approval") deps.cancel(record.id);
@@ -249,6 +319,9 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 			case POINTER_MERGE: return runAction("merge");
 			case POINTER_PRUNE: return runAction("prune");
 			case POINTER_BACK: return leaveOutput();
+			case POINTER_REORDER_UP: return reorderSelected(-1);
+			case POINTER_REORDER_DOWN: return reorderSelected(1);
+			case POINTER_RENAME: return renameSelected();
 		}
 	};
 	return {
@@ -342,6 +415,9 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 			if (data === "x") return stopSelected();
 			if (data === "m") return runAction("merge");
 			if (data === "p") return runAction("prune");
+			if (data === "r") return renameSelected();
+			if (data === KEY_SHIFT_UP) return reorderSelected(-1);
+			if (data === KEY_SHIFT_DOWN) return reorderSelected(1);
 			if (data === "\r" || data === "\n") return openSelected();
 			notice = undefined;
 			list.handleInput(data);

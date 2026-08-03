@@ -180,6 +180,7 @@ describe("tool-result profile limits", () => {
 describe("tool-result bounds", () => {
 	it("owns result bounding without a root duplicate", () => {
 		expect(existsSync(join(ROOT, "core/bounder.ts"))).toBe(false);
+		expect(existsSync(join(ROOT, "extensions/sypi-toolresult"))).toBe(false);
 		expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tool-results.ts"))).toBe(true);
 	});
 

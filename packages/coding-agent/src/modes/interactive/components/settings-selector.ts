@@ -3,6 +3,7 @@ import type { Transport } from "@synthryn/sypi-ai";
 import {
 	Container,
 	getCapabilities,
+	type RenderContext,
 	type SelectItem,
 	SelectList,
 	type SelectListLayoutOptions,
@@ -12,6 +13,8 @@ import {
 	Text,
 	type TuiInputEvent,
 	type TuiInputLayer,
+	truncateToWidth,
+	visibleWidth,
 } from "@synthryn/sypi-tui";
 import type { AppearanceMode } from "../../../core/appearance.ts";
 import {
@@ -30,7 +33,6 @@ import {
 	type TerminalTheme,
 	theme,
 } from "../theme/theme.ts";
-import { DynamicBorder } from "./dynamic-border.ts";
 import {
   SettingsModelsComponent,
   type SettingsModelFact,
@@ -45,6 +47,8 @@ import {
 	categorizeSetting,
 	orderSettingsWithCategories,
 	resolveSettingsDeepLink,
+	settingsCategories,
+	settingsCategoryLabel,
 } from "./settings-catalog.ts";
 import type { SettingsCategory } from "./settings-catalog.ts";
 
@@ -52,6 +56,11 @@ const SETTINGS_SUBMENU_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
 	minPrimaryColumnWidth: 12,
 	maxPrimaryColumnWidth: 32,
 };
+
+const SETTINGS_SIDEBAR_MIN_COLUMNS = 56;
+const SETTINGS_SIDEBAR_COLUMNS = 24;
+
+type SettingsFocus = "categories" | "settings";
 
 const THINKING_DESCRIPTIONS: Record<ThinkingLevel, string> = {
 	off: "No reasoning",
@@ -317,7 +326,12 @@ class ThemeSubmenu extends Container {
  * Main settings selector component.
  */
 export class SettingsSelectorComponent extends Container {
+	private readonly allItems: SettingItem[];
+	private categoryList: SelectList;
 	private settingsList: SettingsList;
+	private activeCategory: SettingsCategory;
+	private focus: SettingsFocus;
+	private readonly changeSetting: (id: string, newValue: string) => void;
 	private profiles: ProfileWorkspaceComponent | undefined;
 	readonly inputLayer: TuiInputLayer = {
 		pointerPolicy: "full",
@@ -629,9 +643,6 @@ export class SettingsSelectorComponent extends Container {
 			values: ["true", "false"],
 		});
 
-		// Add borders
-		this.addChild(new DynamicBorder());
-
 		const contributions = validateSettingsContributions(
 			config.contributions ?? [],
 			new Set(items.map((item) => item.id)),
@@ -648,14 +659,8 @@ export class SettingsSelectorComponent extends Container {
 				values: [contribution.currentValue],
 			});
 		}
-		const catalogItems = orderSettingsWithCategories(items, contributionCategories);
-		const initialItemId = deepLink?.settingId
-			?? catalogItems.find((item) => categorizeSetting(item.id) === deepLink?.category)?.id;
-		this.settingsList = new SettingsList(
-			catalogItems,
-			10,
-			getSettingsListTheme(),
-			(id, newValue) => {
+		this.allItems = orderSettingsWithCategories(items, contributionCategories);
+		this.changeSetting = (id, newValue) => {
 				switch (id) {
 					case "profiles":
 						this.showProfiles(config.profiles, callbacks);
@@ -746,21 +751,44 @@ export class SettingsSelectorComponent extends Container {
 						contributions.get(id)?.open();
 						break;
 				}
-			},
-			callbacks.onCancel,
-			{ enableSearch: true, ...(initialItemId === undefined ? {} : { initialItemId }) },
-		);
-
-		this.addChild(this.settingsList);
-		this.addChild(new DynamicBorder());
+		};
+		this.activeCategory = deepLink?.category ?? "profiles";
+		this.focus = deepLink === undefined ? "categories" : "settings";
+		this.categoryList = this.createCategoryList(callbacks);
+		const initialItemId = deepLink?.settingId
+			?? this.itemsForCategory(this.activeCategory)[0]?.id;
+		this.settingsList = this.createSettingsList(initialItemId);
 	}
 
 	getSettingsList(): SettingsList {
 		return this.settingsList;
 	}
 
+	override render(width: number, context?: RenderContext): string[] {
+		if (this.profiles !== undefined) return this.profiles.render(width, context);
+		return width < SETTINGS_SIDEBAR_MIN_COLUMNS
+			? this.renderNarrow(width, context)
+			: this.renderWide(width, context);
+	}
+
 	handleInput(data: string): void {
-		(this.profiles ?? this.settingsList).handleInput(data);
+		if (this.profiles !== undefined) {
+			this.profiles.handleInput(data);
+			return;
+		}
+		if (data === "\t" || data === "\u001b[Z") {
+			this.focus = this.focus === "categories" ? "settings" : "categories";
+			return;
+		}
+		if (data === "\u001b[D") {
+			this.focus = "categories";
+			return;
+		}
+		if (data === "\u001b[C") {
+			this.focus = "settings";
+			return;
+		}
+		(this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
 	}
 
 	private handleTuiInput(event: TuiInputEvent): void {
@@ -779,14 +807,90 @@ export class SettingsSelectorComponent extends Container {
 			...profiles,
 			onClose: () => this.hideProfiles(),
 		});
-		this.clear();
-		this.addChild(this.profiles);
 	}
 
 	private hideProfiles(): void {
 		this.profiles = undefined;
-		this.clear();
-		this.addChild(new DynamicBorder());
-		this.addChild(this.settingsList);
+		this.focus = "settings";
 	}
+
+	private createCategoryList(callbacks: SettingsCallbacks): SelectList {
+		const list = new SelectList(
+			settingsCategories().map((category) => ({
+				value: category,
+				label: settingsCategoryLabel(category),
+				description: `${this.itemsForCategory(category).length} settings`,
+			})),
+			settingsCategories().length,
+			getSelectListTheme(),
+			SETTINGS_SUBMENU_SELECT_LIST_LAYOUT,
+		);
+		list.setSelectedIndex(settingsCategories().indexOf(this.activeCategory));
+		list.onSelectionChange = (item) => this.selectCategory(item.value as SettingsCategory, false);
+		list.onSelect = (item) => this.selectCategory(item.value as SettingsCategory, true);
+		list.onCancel = callbacks.onCancel;
+		return list;
+	}
+
+	private createSettingsList(initialItemId: string | undefined): SettingsList {
+		return new SettingsList(
+			this.itemsForCategory(this.activeCategory),
+			10,
+			getSettingsListTheme(),
+			this.changeSetting,
+			() => {
+				this.focus = "categories";
+			},
+			{ enableSearch: true, ...(initialItemId === undefined ? {} : { initialItemId }) },
+		);
+	}
+
+	private selectCategory(category: SettingsCategory, open: boolean): void {
+		if (category !== this.activeCategory) {
+			this.activeCategory = category;
+			this.settingsList = this.createSettingsList(undefined);
+		}
+		if (open) this.focus = "settings";
+	}
+
+	private itemsForCategory(category: SettingsCategory): SettingItem[] {
+		return this.allItems.filter((item) => categorizeSetting(item.id) === category || item.group === settingsCategoryLabel(category));
+	}
+
+	private renderWide(width: number, context?: RenderContext): string[] {
+		const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.28)));
+		const contentWidth = Math.max(20, width - sidebarWidth - 3);
+		const header = [
+			theme.bold(theme.fg("accent", truncateToWidth(`settings · ${settingsCategoryLabel(this.activeCategory)}`, width, ""))),
+			theme.fg("muted", truncateToWidth("tab or left/right switch panes · enter/click opens · esc backs out", width, "")),
+		];
+		const categories = this.categoryList.render(sidebarWidth, context?.offset(0, header.length));
+		const settings = this.settingsList.render(contentWidth, context?.offset(sidebarWidth + 3, header.length));
+		const rows = Math.max(categories.length, settings.length);
+		const body: string[] = [];
+		for (let index = 0; index < rows; index += 1) {
+			const left = categories[index] ?? "";
+			const right = settings[index] ?? "";
+			body.push(`${padVisible(left, sidebarWidth)} │ ${right}`);
+		}
+		return [...header, ...body];
+	}
+
+	private renderNarrow(width: number, context?: RenderContext): string[] {
+		const inCategories = this.focus === "categories";
+		const title = inCategories ? "settings · categories" : `settings · ${settingsCategoryLabel(this.activeCategory)}`;
+		const hint = inCategories
+			? "enter/right opens · esc closes"
+			: "tab/left categories · esc back";
+		const content = inCategories ? this.categoryList : this.settingsList;
+		return [
+			theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
+			theme.fg("muted", truncateToWidth(hint, width, "")),
+			...content.render(width, context?.offset(0, 2)),
+		];
+	}
+}
+
+function padVisible(value: string, width: number): string {
+	return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
 }

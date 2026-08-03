@@ -1,7 +1,7 @@
 /**
  * sypi-core/subagents/usage — child token-usage accounting → parent session.
  *
- * Subagent children run under `pi --mode json`, so their stdout is a stream of
+ * Subagent children run under `sypi --mode json`, so their stdout is a stream of
  * session events (one JSON object per line). Each assistant `message_end`
  * carries a per-message pi-ai `Usage` (types.d.ts:248). We parse those, keep a
  * rolling ~10s window of output-token deltas aggregated across ALL live

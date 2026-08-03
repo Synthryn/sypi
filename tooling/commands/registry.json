@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 31,
+    "max": 29,
     "maxUnused": 2,
     "raises": [
       {
@@ -32,10 +32,20 @@
         "date": "2026-08-02",
         "max": 31,
         "reason": "Lowered the ceiling to the measured palette after approved consolidation retired standalone commands and kept compatibility routes as aliases."
+      },
+      {
+        "date": "2026-08-02",
+        "max": 30,
+        "reason": "Moved Budget out of the default command palette after its optional-package cutover."
+      },
+      {
+        "date": "2026-08-02",
+        "max": 29,
+        "reason": "Folded Clone into Fork as a compatibility alias so session branching has one canonical picker."
       }
     ],
     "tools": {
-      "max": 18,
+      "max": 17,
       "maxBytes": 5330,
       "raises": [
         {
@@ -43,6 +53,12 @@
           "max": 18,
           "maxBytes": 5330,
           "reason": "Opening balance: seven package-core definitions plus eleven required registered domains. Renderer-only overrides add no schema; optional tools are reported separately. The byte ceiling is the canonical UTF-8 JSON for the seven actual core definitions."
+        },
+        {
+          "date": "2026-08-02",
+          "max": 17,
+          "maxBytes": 5330,
+          "reason": "Moved Plumber out of the default tool set after its optional-package cutover."
         }
       ]
     }
@@ -186,17 +202,10 @@
     },
     {
       "name": "clone",
-      "kind": "scheduled",
+      "kind": "alias",
+      "aliasOf": "fork",
       "surface": "builtin",
-      "bar": {
-        "b1": true,
-        "b2": false,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Duplicating at the current position is forking from the last message; two words for one operation on the session tree.",
-      "instead": "/fork with no argument",
-      "expires": "core absorption of session lifecycle - the inherited tree is not edited for taxonomy alone"
+      "why": "Existing muscle memory opens the canonical fork picker without a second session-branching surface."
     },
     {
       "name": "tree",
@@ -328,6 +337,7 @@
     {
       "name": "budget",
       "kind": "command",
+      "optional": true,
       "surface": "packages/extensions/sypi-budget",
       "bar": {
         "b1": true,
@@ -811,7 +821,8 @@
     {
       "name": "plumber",
       "domain": "plumber",
-      "surface": "extensions/sypi-plumber",
+      "optional": true,
+      "surface": "packages/extensions/sypi-plumber",
       "why": "Queries a large blob as SQL so only the rows land in context; the whole point is that a person never sees it."
     },
     {

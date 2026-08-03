@@ -1,5 +1,5 @@
 /**
- * Key-free web access for Pi (fetch + search), SSRF-safe. ONE `web` tool:
+ * Key-free web access for SyPi (fetch + search), SSRF-safe. ONE `web` tool:
  * op:fetch turns a URL into readability-cleaned, length-capped markdown
  * (HTML + PDF); op:search runs an ordered chain of backends, provider-native
  * first where the provider has one and keyless scraped endpoints behind it.
@@ -427,7 +427,7 @@ async function runResearch(
 }
 
 /**
- * Wire the `web` tool onto Pi with an injected network surface plus the
+ * Wire the `web` tool onto SyPi with an injected network surface plus the
  * optional Crawl4AI tier: a lazily-spawned crawler that asks before it
  * provisions inline on first use, reaped by a `session_shutdown` hook.
  */

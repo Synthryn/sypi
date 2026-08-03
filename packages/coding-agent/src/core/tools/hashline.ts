@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Type, type Static } from "typebox";
-import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
+import type { ExtensionContext, ToolDefinition, ToolRenderer } from "../extensions/types.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import { bindTheme, card, span, tuiComponent } from "../tui/index.ts";
 import type { PatchTransactionFs, PatchTransactionOptions } from "./patch-transaction.ts";
@@ -520,6 +520,30 @@ function hashlineCard(
 	});
 }
 
+/** Reusable hashline presentation, independent of filesystem execution. */
+export function createHashlineToolRenderer(): ToolRenderer<
+	typeof hashlineSchema,
+	HashlineEditDetails | undefined
+> {
+	return {
+		renderShell: "self",
+		renderCall(args, theme) {
+			return hashlineCard("pending", [args.path], theme);
+		},
+		renderResult(result, _options, theme, context) {
+			const text = resultText(result);
+			const lines = text === "" ? [context.isError ? "edit failed" : "done"] : text.split("\n");
+			const body = context.expanded ? lines : lines.slice(0, 1);
+			return hashlineCard(
+				context.isError ? "error" : "done",
+				body,
+				theme,
+				!context.expanded && lines.length > body.length ? "ctrl+o expand" : undefined,
+			);
+		},
+	};
+}
+
 export function createHashlineToolDefinition(
 	options: HashlineToolOptions = {},
 ): ToolDefinition<typeof hashlineSchema, HashlineEditDetails | undefined> {
@@ -532,7 +556,7 @@ export function createHashlineToolDefinition(
 			"op:replace/insert/delete apply edits addressed by anchor hash or exact line text. " +
 			"Edits return fresh anchors for the touched region — no re-read needed.",
 		parameters: hashlineSchema,
-		renderShell: "self",
+		...createHashlineToolRenderer(),
 		async execute(_toolCallId, input, signal, _onUpdate, context) {
 			const path = hashlinePath(input.path, context);
 			if (input.op === "anchors") {
@@ -563,20 +587,6 @@ export function createHashlineToolDefinition(
 			} catch (error) {
 				return hashlineFailure(error instanceof Error ? error.message : String(error));
 			}
-		},
-		renderCall(args, theme) {
-			return hashlineCard("pending", [args.path], theme);
-		},
-		renderResult(result, _options, theme, context) {
-			const text = resultText(result);
-			const lines = text === "" ? [context.isError ? "edit failed" : "done"] : text.split("\n");
-			const body = context.expanded ? lines : lines.slice(0, 1);
-			return hashlineCard(
-				context.isError ? "error" : "done",
-				body,
-				theme,
-				!context.expanded && lines.length > body.length ? "ctrl+o expand" : undefined,
-			);
 		},
 	};
 }

@@ -688,7 +688,7 @@ export function registerDebug(
     return created;
   };
 
-  // Never leak a spawned adapter child past the Pi session (8GB ceiling + the
+  // Never leak a spawned adapter child past the SyPi session (8GB ceiling + the
   // "adapter exits after the session" contract).
   pi.on("session_shutdown", () => {
     for (const session of sessions.values()) session.dispose();

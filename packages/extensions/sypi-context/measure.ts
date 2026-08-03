@@ -1,20 +1,20 @@
 /**
  * sypi-context/measure — pure system-prompt carving.
  * Splits the prompt into semantic items by keying off structural markers
- * Pi's `buildSystemPrompt()` emits (verified against host 0.80.x) — this
- * breaks if Pi changes its prompt format. Tokens are chars/4, never rescaled.
+ * SyPi's `buildSystemPrompt()` emits (verified against host 0.80.x) — this
+ * breaks if SyPi changes its prompt format. Tokens are chars/4, never rescaled.
  */
 
 const CHARS_PER_TOKEN = 4;
 
-/** One model-visible skill before Pi adds its XML transport framing. */
+/** One model-visible skill before SyPi adds its XML transport framing. */
 export interface SkillSlice {
   name: string;
   description: string;
   filePath: string;
 }
 
-/** The slice of Pi's BuildSystemPromptOptions that carving needs (owned copy). */
+/** The slice of SyPi's BuildSystemPromptOptions that carving needs (owned copy). */
 export interface PromptOptionsSlice {
   cwd: string;
   /** Home directory used to abbreviate context-file labels; omitted disables it. */
@@ -32,11 +32,11 @@ export interface ToolSlice {
   description: string;
   /** JSON-serialised parameter schema; also sent with every request. */
   parametersJson: string;
-  /** One-line snippet Pi renders into the prompt's Available-tools list. */
+  /** One-line snippet SyPi renders into the prompt's Available-tools list. */
   snippet?: string | undefined;
-  /** Guideline bullets Pi renders into the prompt's Guidelines section. */
+  /** Guideline bullets SyPi renders into the prompt's Guidelines section. */
   guidelines: readonly string[];
-  /** Provenance: "builtin" for Pi's own tools, else the contributing package. */
+  /** Provenance: "builtin" for SyPi's own tools, else the contributing package. */
   source: string;
 }
 
@@ -78,7 +78,7 @@ export function textTokens(text: string): number {
   return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
 
-/** Carve the system prompt into semantic items; text after Pi's footer is attributed as extension additions. */
+/** Carve the system prompt into semantic items; text after SyPi's footer is attributed as extension additions. */
 export function carvePrompt(
   systemPrompt: string,
   options: PromptOptionsSlice,
@@ -171,7 +171,7 @@ function carveTools(
   }
 }
 
-/** Context-file contents, without Pi's XML transport scaffolding. */
+/** Context-file contents, without SyPi's XML transport scaffolding. */
 function carveContextFiles(
   base: string,
   options: PromptOptionsSlice,
@@ -234,7 +234,7 @@ function carveAppendPrompt(
 ): void {
   const append = options.appendSystemPrompt;
   if (append === undefined || append.length === 0) return;
-  // Pi inserts the append section before the generated context/skills sections,
+  // SyPi inserts the append section before the generated context/skills sections,
   // so prefer a match that ends before either of them starts.
   const generatedStarts = [
     findDelimited(base, "<project_context>", "</project_context>")?.start,
@@ -294,7 +294,7 @@ function removeSpans(text: string, spans: Span[]): string {
 }
 
 /**
- * Pi's dynamic footer: the last `Current working directory: <cwd>` line, plus
+ * SyPi's dynamic footer: the last `Current working directory: <cwd>` line, plus
  * the `Current date: …` line when the host version emits one before it.
  */
 function findFooter(systemPrompt: string, cwd: string): Span | undefined {

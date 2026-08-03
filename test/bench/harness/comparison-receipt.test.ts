@@ -8,7 +8,11 @@ import {
 
 function capture(): ComparisonCapture {
   const tasks = ["edit", "read", "create", "replace", "remove"] as const;
-  const target = (name: "pi" | "sypi", version: string, token: number) => ({
+  const target = (
+    name: "pi" | "sypi",
+    version: string,
+    token: number,
+  ): ComparisonCapture["targets"][number] => ({
     target: name,
     version,
     registeredTools: name === "sypi" ? PARITY_DEFAULT_TOOLS : [],
@@ -81,7 +85,7 @@ describe("comparison benchmark receipt", () => {
                 rawOutput: "incorrect",
                 tokens: { prefix: 10, history: 1, retries: 0, cacheRead: 0 },
               },
-            ],
+            ] as const,
           }
         : task,
     );

@@ -5,7 +5,7 @@
  */
 import type { Component } from "@synthryn/sypi-tui";
 import { clampLines } from "../width.ts";
-import type { LineBuilder } from "./layout.ts";
+import type { LineBuilder } from "../../packages/coding-agent/src/core/tui/layout.ts";
 
 export interface TuiComponentSpec {
   /** Build the lines for `width` — mounted output is width-clamped after. */
@@ -18,7 +18,7 @@ export interface TuiComponentSpec {
   readonly dispose?: () => void;
 }
 
-/** A mounted component with the optional dispose hook Pi's host honours. */
+/** A mounted component with the optional dispose hook SyPi's host honours. */
 export type TuiComponent = Component & { dispose?: () => void };
 
 /** Wrap a builder in the standard width-clamped, (width, state)-memoized component. */

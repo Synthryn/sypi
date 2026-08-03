@@ -68,6 +68,9 @@ export interface AgentRecord {
   /** The parsed structured handoff, set on finish when the child's final
    *  text carried a valid `HandoffV1` block; absent ⇒ freeform fallback. */
   handoff?: HandoffV1;
+  /** User-controlled live-board position. This is session-local display state,
+   *  never an instruction sent to the child or a persisted roster change. */
+  displayOrder?: number;
 }
 
 /** One read of manager-owned activity. `current` is every record still on the
@@ -208,6 +211,7 @@ export class AgentManager {
       startedAt,
       lastBeatAt: startedAt,
       tail: [],
+      displayOrder: this.ordinal,
       ...(opts?.ticket !== undefined && opts.ticket !== "" ? { ticket: opts.ticket } : {}),
     };
     this.records.set(id, record);
@@ -414,7 +418,41 @@ export class AgentManager {
   }
 
   list(): AgentRecord[] {
-    return [...this.records.values()].sort((a, b) => a.startedAt - b.startedAt);
+    return [...this.records.values()].sort(
+      (a, b) =>
+        (a.displayOrder ?? a.startedAt) - (b.displayOrder ?? b.startedAt) ||
+        a.startedAt - b.startedAt ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  /** Rename one live run for the shared workspace. The roster role and child
+   *  prompt remain unchanged, so this only changes the operator-facing label. */
+  rename(id: string, name: string): MergeResult {
+    const record = this.records.get(id);
+    if (record === undefined) return { ok: false, reason: "no such agent" };
+    const next = name.replace(/\s+/g, " ").trim();
+    if (next === "") return { ok: false, reason: "name is required" };
+    record.name = next.slice(0, 48);
+    this.emit();
+    return { ok: true };
+  }
+
+  /** Move one live run by a single slot in the shared workspace order. */
+  reorder(id: string, direction: -1 | 1): MergeResult {
+    const records = this.list();
+    const from = records.findIndex((record) => record.id === id);
+    if (from === -1) return { ok: false, reason: "no such agent" };
+    const to = from + direction;
+    if (to < 0 || to >= records.length) return { ok: false, reason: "already at edge" };
+    const source = records[from];
+    const target = records[to];
+    if (source === undefined || target === undefined) return { ok: false, reason: "no such agent" };
+    const sourceOrder = source.displayOrder ?? source.startedAt;
+    source.displayOrder = target.displayOrder ?? target.startedAt;
+    target.displayOrder = sourceOrder;
+    this.emit();
+    return { ok: true };
   }
 
   status(id: string): AgentRecord | undefined {
@@ -438,13 +476,11 @@ export class AgentManager {
    * history snapshots, and ordering is stable by start time. */
   activity(): AgentActivitySnapshot {
     const current = this.list();
-    const byId = new Map<string, AgentRecord>();
-    for (const record of this.historyLog) byId.set(record.id, record);
-    for (const record of current) byId.set(record.id, record);
+    const currentIds = new Set(current.map((record) => record.id));
     return {
       current,
       active: current.filter(isActiveAgent),
-      timeline: [...byId.values()].sort((a, b) => a.startedAt - b.startedAt),
+      timeline: [...current, ...this.historyLog.filter((record) => !currentIds.has(record.id))],
     };
   }
 

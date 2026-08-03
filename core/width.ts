@@ -1,5 +1,5 @@
 /**
- * sypi-core/width — width-safety for custom TUI components. Pi's renderer
+ * sypi-core/width — width-safety for custom TUI components. SyPi's renderer
  * crashes the whole session on any over-wide line, so every component funnels
  * its final lines through `clampLines`, ANSI/wide-char aware.
  */

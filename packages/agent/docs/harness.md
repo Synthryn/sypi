@@ -470,7 +470,7 @@ a ── b ── c ── d                        main → d
       └── e ── f                        slack:1719432.0021 → f
 ```
 
-- Every session has the default ref **`main`**. `AgentHarness` implements the ref surface directly (section 7): `harness.prompt(...)` *is* main's prompt. Interactive pi never creates a second ref — one active branch, resume-where-you-left-off, `/tree` — nothing about that model changes.
+- Every session has the default ref **`main`**. `AgentHarness` implements the ref surface directly (section 7): `harness.prompt(...)` *is* main's prompt. Interactive sypi never creates a second ref — one active branch, resume-where-you-left-off, `/tree` — nothing about that model changes.
 - Embedders create refs keyed by external identities: Slack channel = session + `main`, each thread = a ref anchored at the pinged entry; each email thread = a ref. The platform's UI is the ref picker; no client browses refs abstractly, and end users never see the word.
 - Each ref owns: its leaf; one active operation; its steer/followUp/nextRun queues; its pending deferred writes; and its persisted config view — model, thinking level, and active tools are point queries on the path behind its leaf, so two refs run different models without knowing of each other. Harness-global stay: tool implementations, resources, stream options, retry policy — registries and runtime capabilities are shared, activation is per-ref and branch-anchored.
 - Refs are pointers, not containers. Deleting one removes the name, never entries. Two refs at the same entry diverge on their next append. `navigateTree` moves one ref.
@@ -485,7 +485,7 @@ a ── b ── c ── d                        main → d
 const { harness, suspended } = await AgentHarness.create({ session, models, model, ... });
 
 for (const s of suspended) {
-  await harness.ref(s.ref)!.resume();   // or .abort(); interactive pi: 0 or 1, always "main"
+  await harness.ref(s.ref)!.resume();   // or .abort(); interactive sypi: 0 or 1, always "main"
 }
 await harness.prompt("...");
 ```
@@ -2058,7 +2058,7 @@ Any backend append failure faults the harness (section 4): the instance stops, i
 
 ## 15. Telemetry
 
-The third channel, next to events (observe from outside) and hooks (control): in-process diagnostics for logging and tracing. Vendor-neutral — pi emits stable, structured span events; external subscribers convert them to OTel spans, Sentry spans, logs, or metrics. Core packages never import OTel, Sentry, or Node-only APIs. (Origin: `packages/agent/docs/observability.md`; this section supersedes its event names with the new vocabulary.)
+The third channel, next to events (observe from outside) and hooks (control): in-process diagnostics for logging and tracing. Vendor-neutral — sypi emits stable, structured span events; external subscribers convert them to OTel spans, Sentry spans, logs, or metrics. Core packages never import OTel, Sentry, or Node-only APIs. (Origin: `packages/agent/docs/observability.md`; this section supersedes its event names with the new vocabulary.)
 
 ### Mechanism
 
@@ -2067,7 +2067,7 @@ A trace is one causal tree of work (one run). A span is one timed operation in i
 ```ts
 interface PiObservabilityEvent {
   type: "start" | "end" | "error" | "event";
-  name: string;                          // e.g. "pi.harness.generation"
+  name: string;                          // e.g. "sypi.harness.generation"
   traceId: string;
   spanId?: string;
   parentSpanId?: string;
@@ -2110,24 +2110,24 @@ Every span emitted inside a chain carries that chain's `context` — an OTel ada
 Aligned to the execution model; each span emits `start` + `end`/`error`:
 
 ```text
-pi.harness.run            runId, sessionId, recovery
-├─ pi.harness.step         stepId
-│  ├─ pi.harness.generation   purpose, attempt, provider, model
-│  │  └─ pi.ai.provider.request  physical request — emitted by packages/ai
+sypi.harness.run            runId, sessionId, recovery
+├─ sypi.harness.step         stepId
+│  ├─ sypi.harness.generation   purpose, attempt, provider, model
+│  │  └─ sypi.ai.provider.request  physical request — emitted by packages/ai
 │  │                            (several per generation for split-turn compaction)
-│  └─ pi.harness.tool         toolName, toolCallId, replay
-├─ pi.harness.checkpoint    deferred writes / queue consumption / compaction decision
-└─ pi.harness.hook          hook type — the awaited control points
+│  └─ sypi.harness.tool         toolName, toolCallId, replay
+├─ sypi.harness.checkpoint    deferred writes / queue consumption / compaction decision
+└─ sypi.harness.hook          hook type — the awaited control points
 
-pi.harness.compaction     manual operation (auto-compaction nests under its run)
-pi.harness.navigation
-pi.harness.resume         wraps recovery work; child spans as above
-pi.session.append         entry type, seq — storage-level timing
+sypi.harness.compaction     manual operation (auto-compaction nests under its run)
+sypi.harness.navigation
+sypi.harness.resume         wraps recovery work; child spans as above
+sypi.session.append         entry type, seq — storage-level timing
 ```
 
 Instrumentation points: the operation methods (`prompt`/`skill`/`promptFromTemplate`/`compact`/`navigateTree`/`resume`), the driver loop's step/generation/tool boundaries, hook dispatch, `Session` appends, and `streamSimple()`/`completeSimple()` in `packages/ai`. End payloads for provider requests carry safe metadata: stop reason, status code, retry count, token counts, cost, aborted/timeout flags.
 
-Correlation attributes are the same ids the public events carry (`ref`, `runId`, `stepId`, `toolCallId`), so a trace, the event stream, and the log line up without translation. Concurrent refs produce concurrent `pi.harness.run` traces, distinguished by `ref`. `handler_error` and `fault` are mirrored here, as specced in sections 9/10.
+Correlation attributes are the same ids the public events carry (`ref`, `runId`, `stepId`, `toolCallId`), so a trace, the event stream, and the log line up without translation. Concurrent refs produce concurrent `sypi.harness.run` traces, distinguished by `ref`. `handler_error` and `fault` are mirrored here, as specced in sections 9/10.
 
 ### Safety and redaction
 
@@ -2146,7 +2146,7 @@ Content capture (the "down to provider internals" of section 1) is opt-in via ex
 ### Subscriber contract
 
 - Passive, always: subscriber errors are swallowed/isolated and can never affect execution — unlike hooks, which are control-plane by design.
-- Exporting, sampling, and scrubbing are the subscriber's job. Pi emits facts; it does not talk to APM vendors.
+- Exporting, sampling, and scrubbing are the subscriber's job. SyPi emits facts; it does not talk to APM vendors.
 - Package layout: a minimal runtime-agnostic `packages/observability` (context + traceOperation + subscribe); `packages/ai` and `packages/agent` emit; optional adapters (`observability-node` with ALS/diagnostics_channel, an OTel bridge) live outside core.
 
 ### Integration examples
@@ -2156,21 +2156,21 @@ Harness — spans wrap the section 12 procedures; ALS context propagation makes 
 ```ts
 // prompt() and resume() both land here
 async function executeRun(op: RunOperation): Promise<RunResult> {
-  return traceOperation("pi.harness.run",
+  return traceOperation("sypi.harness.run",
     { runId: op.id, sessionId, recovery: op.persisted },
     () => runProcedure());
 }
 
 // driverLoop(): one span per step, per generation, per tool
-await traceOperation("pi.harness.step", { runId: op.id, stepId }, async () => {
-  const assistant = await traceOperation("pi.harness.generation",
+await traceOperation("sypi.harness.step", { runId: op.id, stepId }, async () => {
+  const assistant = await traceOperation("sypi.harness.generation",
     { purpose: "step", attempt, provider: model.provider, model: model.id },
-    () => requestAssistant());              // pi.ai.provider.request nests underneath
+    () => requestAssistant());              // sypi.ai.provider.request nests underneath
   if (hasToolCalls(assistant)) await executeToolBatch(assistant);
 });
 
 // executeToolBatch(), per call
-await traceOperation("pi.harness.tool",
+await traceOperation("sypi.harness.tool",
   { runId: op.id, toolName: call.name, toolCallId: call.id, replay },
   () => executeTool(call));
 
@@ -2189,7 +2189,7 @@ streamSimple(model, context, options): AssistantMessageEventStream {
   // one more awaiter. Provider errors are in-band in pi-ai (stopReason
   // "error"/"aborted" messages, not rejections), so span status derives from
   // the final message; nothing propagates to the caller.
-  void traceOperation("pi.ai.provider.request", {
+  void traceOperation("sypi.ai.provider.request", {
     api: model.api, provider: model.provider, model: model.id,
     sessionId: options?.sessionId, reasoning: options?.reasoning,
   }, async () => {
@@ -2230,7 +2230,7 @@ subscribePiObservability((e) => {
 ## 16. API examples
 
 ```ts
-// Interactive pi: single ref, nothing changes. AgentHarness implements
+// Interactive sypi: single ref, nothing changes. AgentHarness implements
 // AgentRef for main; suspended has 0 or 1 entries, always "main".
 const { harness, suspended } = await AgentHarness.create({ session, models, model });
 for (const s of suspended) await harness.ref(s.ref)!.resume();   // or offer resume/abort in UI

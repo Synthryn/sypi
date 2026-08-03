@@ -71,7 +71,7 @@ export interface LoadedRules {
 
 /** Bundled seed dir — `<ext>/rules/`, resolved relative to this file so it
  * points at the shipped rules whether sypi runs from the repo or is
- * installed as a Pi package. */
+ * installed as a SyPi package. */
 export function bundledRulesDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "rules");
 }

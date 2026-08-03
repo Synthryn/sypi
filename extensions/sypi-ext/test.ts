@@ -95,6 +95,8 @@ const OFFICIAL_NAMES = [
   "swagger",
   "ember",
   "verify",
+  "survey",
+  "plumber",
   "notify",
   "google-oauth",
   "minimax-provider",
@@ -103,6 +105,7 @@ const OFFICIAL_NAMES = [
   "hashline",
   "code-intel",
   "context",
+  "budget",
   "compaction",
   "codegraph",
   "goal",
@@ -122,6 +125,7 @@ const OFFICIAL_NAMES = [
   "stdin",
   "tracker",
   "openrouter",
+  "netpeek",
   "view",
 ];
 

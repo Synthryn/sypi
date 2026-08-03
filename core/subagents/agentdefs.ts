@@ -25,7 +25,7 @@ export {
 import { agentDir, projectOverrideDir, stateDir } from "../paths.ts";
 import { DEFAULT_PROFILE } from "../profile.ts";
 
-/** Pi's thinking-level union — derived from `getThinkingLevel`'s return type
+/** SyPi's thinking-level union — derived from `getThinkingLevel`'s return type
  *  so it stays compile-checked against the host, no parallel enum. */
 export type EffortLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
 
@@ -51,7 +51,7 @@ export function isEffortLevel(value: string): value is EffortLevel {
  */
 export interface FallbackStep {
   model: string;
-  /** Pi provider id (anthropic | openai-codex | xai | openrouter | …). */
+  /** SyPi provider id (anthropic | openai-codex | xai | openrouter | …). */
   provider?: string;
   effort?: EffortLevel;
 }
@@ -282,7 +282,7 @@ export function rewriteToolsFrontmatter(
 }
 
 /** Built-in `agents/` dir (the roster roles, source of truth). Resolved
- *  relative to this file, so it never collides with Pi's user agents dir. */
+ *  relative to this file, so it never collides with SyPi's user agents dir. */
 export function repoAgentsDir(): string {
   return getBundledRosterDir();
 }

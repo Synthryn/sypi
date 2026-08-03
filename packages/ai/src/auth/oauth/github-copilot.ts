@@ -6,15 +6,13 @@ import { GITHUB_COPILOT_MODELS } from "../../providers/github-copilot.models.ts"
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 
 const decode = (s: string) => atob(s);
 const CLIENT_ID = decode("SXYxLmI1MDdhMDhjODdlY2ZlOTg=");
 
 const COPILOT_HEADERS = {
-	"User-Agent": "GitHubCopilotChat/0.35.0",
-	"Editor-Version": "vscode/1.107.0",
-	"Editor-Plugin-Version": "copilot-chat/0.35.0",
-	"Copilot-Integration-Id": "vscode-chat",
+	"User-Agent": SYPI_PROVIDER_USER_AGENT,
 } as const;
 const COPILOT_API_VERSION = "2026-06-01";
 
@@ -144,7 +142,7 @@ async function startDeviceFlow(domain: string): Promise<DeviceCodeResponse> {
 		headers: {
 			Accept: "application/json",
 			"Content-Type": "application/x-www-form-urlencoded",
-			"User-Agent": "GitHubCopilotChat/0.35.0",
+			"User-Agent": SYPI_PROVIDER_USER_AGENT,
 		},
 		body: new URLSearchParams({
 			client_id: CLIENT_ID,
@@ -210,7 +208,7 @@ async function pollForGitHubAccessToken(
 				headers: {
 					Accept: "application/json",
 					"Content-Type": "application/x-www-form-urlencoded",
-					"User-Agent": "GitHubCopilotChat/0.35.0",
+					"User-Agent": SYPI_PROVIDER_USER_AGENT,
 				},
 				body: new URLSearchParams({
 					client_id: CLIENT_ID,

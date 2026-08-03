@@ -61,7 +61,7 @@ function completion(data: Record<string, unknown>): {
   return { type: "custom", customType: "sypi.subagents.complete", data };
 }
 
-// ── a fake system prompt built with Pi's exact structural markers ────────────
+// ── a fake system prompt built with SyPi's exact structural markers ────────────
 
 const CWD = "/tmp/proj";
 const CLAUDE_MD = "# rules\nalways test things";

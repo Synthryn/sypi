@@ -1,9 +1,10 @@
 /**
  * sypi-core/provider-auth — one declarative spec per provider describing how
- * its subscription login runs and what first-party identity it presents,
- * compiled into the host's OAuth provider contract. Declared identity headers
- * are a wire contract: they are sent verbatim and this module adds none of its
- * own. Every transport is injectable so provider suites run offline.
+ * its subscription login runs and what honest identity it presents, compiled
+ * into the host's OAuth provider contract. Anthropic is the sole provider
+ * allowed to present a first-party client identity. Declared identity headers
+ * are sent verbatim and this module adds none of its own. Every transport is
+ * injectable so provider suites run offline.
  */
 import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
 import { randomBytes } from "node:crypto";
@@ -41,26 +42,59 @@ export interface ProviderLoginCallbacks {
 }
 
 /**
- * The headers a provider's official client presents. A factory form lets a
- * spec compute per-machine values at call time rather than at load.
+ * The headers SyPi presents to a provider. A factory form lets a spec compute
+ * per-machine values at call time rather than at load.
  */
 export type ProviderIdentity = Readonly<Record<string, string>> | (() => Record<string, string>);
 
-function validateIdentityHeaders(identity: Record<string, string>): void {
+/** Owner-approved exception for provider-required first-party identity emulation. */
+export const FIRST_PARTY_IDENTITY_PROVIDER = "anthropic";
+
+const FIRST_PARTY_PRESENTATION_HEADERS = new Set([
+  "client-metadata",
+  "copilot-integration-id",
+  "editor-plugin-version",
+  "editor-version",
+  "x-app",
+]);
+
+function validateIdentityHeaders(provider: string, identity: Record<string, string>): void {
   for (const [name, value] of Object.entries(identity)) {
     if (name.trim().length === 0 || value.trim().length === 0) {
       throw new Error("provider auth: identity headers must be non-empty");
     }
-    if (/sypi/iu.test(value)) {
-      throw new Error("provider auth: subscription identity must not claim sypi");
+    if (provider === FIRST_PARTY_IDENTITY_PROVIDER) continue;
+    const normalizedName = name.toLowerCase();
+    if (
+      FIRST_PARTY_PRESENTATION_HEADERS.has(normalizedName) ||
+      normalizedName.startsWith("x-msh-")
+    ) {
+      throw new Error(`provider auth: ${provider} declares first-party identity header ${name}`);
     }
+    if (
+      (normalizedName === "user-agent" ||
+        normalizedName === "originator" ||
+        normalizedName === "referrer") &&
+      !/sypi/iu.test(value)
+    ) {
+      throw new Error(`provider auth: ${provider} declares a non-sypi ${name}`);
+    }
+  }
+  if (
+    provider !== FIRST_PARTY_IDENTITY_PROVIDER &&
+    !Object.values(identity).some((value) => /sypi/iu.test(value))
+  ) {
+    throw new Error("provider auth: non-anthropic identity must claim sypi");
   }
 }
 
 /** Snapshot a declared identity into a plain header map. */
-export function resolveIdentity(identity: ProviderIdentity): Record<string, string> {
+export function resolveIdentity(
+  provider: string,
+  identity: ProviderIdentity,
+): Record<string, string> {
   const resolved = typeof identity === "function" ? identity() : { ...identity };
-  validateIdentityHeaders(resolved);
+  validateIdentityHeaders(provider, resolved);
   return resolved;
 }
 
@@ -70,6 +104,7 @@ export function resolveIdentity(identity: ProviderIdentity): Record<string, stri
  */
 export function withIdentityHeaders(
   fetchImpl: typeof fetch,
+  provider: string,
   identity?: ProviderIdentity,
 ): typeof fetch {
   if (identity === undefined) return fetchImpl;
@@ -77,7 +112,7 @@ export function withIdentityHeaders(
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
-    for (const [name, value] of Object.entries(resolveIdentity(identity))) {
+    for (const [name, value] of Object.entries(resolveIdentity(provider, identity))) {
       if (!headers.has(name)) headers.set(name, value);
     }
     return fetchImpl(input, { ...init, headers });
@@ -195,7 +230,7 @@ export function validateProviderAuthSpec(spec: ProviderAuthSpec): void {
   requireDeclaredText(spec.clientId, "client id");
   requireDeclaredText(spec.tokenUrl, "token url");
   if (typeof spec.identity !== "function" && spec.identity !== undefined) {
-    validateIdentityHeaders({ ...spec.identity });
+    validateIdentityHeaders(spec.provider, { ...spec.identity });
   }
   switch (spec.grant.kind) {
     case "device-code":
@@ -325,7 +360,7 @@ export function buildProviderOAuth(
 ): ProviderOAuth {
   validateProviderAuthSpec(spec);
   const identity = transport.identity ?? spec.identity;
-  const fetchImpl = withIdentityHeaders(transport.fetchImpl ?? fetch, identity);
+  const fetchImpl = withIdentityHeaders(transport.fetchImpl ?? fetch, spec.provider, identity);
   const sleep = transport.sleep ?? defaultSleep;
   const now = transport.now ?? Date.now;
   const random = transport.random ?? randomBytes;
@@ -551,7 +586,7 @@ function configuredProvider(
   validateProviderAuthSpec(spec);
   const identity = install.transport?.identity ?? spec.identity;
   const headers = {
-    ...(identity !== undefined ? resolveIdentity(identity) : {}),
+    ...(identity !== undefined ? resolveIdentity(spec.provider, identity) : {}),
     ...install.config?.headers,
   };
   const config = {

@@ -3,8 +3,9 @@ import type { EffectiveProfileOptions } from "../../../core/profile.ts";
 import { resolveEffectiveProfile } from "../../../core/profile.ts";
 import { ProfileScopedState } from "../../../core/profile-state.ts";
 
-export const PRESENTATION_GLYPH_PROFILES = ["portable", "unicode", "enhanced"] as const;
-export type PresentationGlyphProfile = (typeof PRESENTATION_GLYPH_PROFILES)[number];
+/** The glyph repertoire supplied by the font configured in the terminal. */
+export const PRESENTATION_FONTS = ["portable", "unicode", "enhanced"] as const;
+export type PresentationFont = (typeof PRESENTATION_FONTS)[number];
 
 export const PRESENTATION_COLOR_DEPTHS = ["truecolor", "256color", "16color"] as const;
 export type PresentationColorDepth = (typeof PRESENTATION_COLOR_DEPTHS)[number];
@@ -24,8 +25,8 @@ export const PRESENTATION_ROLES = [
 export type PresentationRole = (typeof PRESENTATION_ROLES)[number];
 
 export interface PresentationSelection {
-	readonly glyphs: PresentationGlyphProfile;
-	readonly colorDepth: PresentationColorDepth;
+	/** This selects SyPi glyphs; the terminal still owns the actual font. */
+	readonly font: PresentationFont;
 	readonly motion: MotionLevel;
 	readonly contrast: "standard" | "high";
 	readonly colorVision: ColorVisionFilter;
@@ -104,14 +105,13 @@ export interface PresentationOpenState {
 }
 
 export const DEFAULT_PRESENTATION_SELECTION: PresentationSelection = {
-	glyphs: "portable",
-	colorDepth: "16color",
+	font: "portable",
 	motion: "full",
 	contrast: "high",
 	colorVision: "none",
 };
 
-const GLYPHS: Readonly<Record<PresentationGlyphProfile, PresentationGlyphSet>> = {
+const GLYPHS: Readonly<Record<PresentationFont, PresentationGlyphSet>> = {
 	portable: {
 		focus: { glyph: ">", fallback: ">" },
 		selection: { glyph: "*", fallback: "*" },
@@ -196,17 +196,17 @@ function isMotionLevel(value: unknown): value is MotionLevel {
 
 function decodeSelection(value: unknown): PresentationSelection | undefined {
 	if (!isObject(value)) return undefined;
-	const { glyphs, colorDepth, motion, contrast, colorVision } = value;
+	const { font, glyphs, motion, contrast, colorVision } = value;
+	const selectedFont = font ?? glyphs;
 	if (
-		!includes(PRESENTATION_GLYPH_PROFILES, glyphs) ||
-		!includes(PRESENTATION_COLOR_DEPTHS, colorDepth) ||
+		!includes(PRESENTATION_FONTS, selectedFont) ||
 		!isMotionLevel(motion) ||
 		(contrast !== "standard" && contrast !== "high") ||
 		!includes(COLOR_VISION_FILTERS, colorVision)
 	) {
 		return undefined;
 	}
-	return { glyphs, colorDepth, motion, contrast, colorVision };
+	return { font: selectedFont, motion, contrast, colorVision };
 }
 
 function colorDistance(first: RgbColor, second: RgbColor): number {
@@ -297,13 +297,13 @@ export function resolvePresentationColor(color: RgbColor, depth: PresentationCol
 }
 
 /** Return width-safe glyph choices. Callers select fallback when terminal cannot render Unicode. */
-export function presentationGlyphs(profile: PresentationGlyphProfile): PresentationGlyphSet {
+export function presentationGlyphs(profile: PresentationFont): PresentationGlyphSet {
 	return GLYPHS[profile];
 }
 
 /** Resolve a selected glyph to its portable fallback when terminal support is absent. */
 export function resolvePresentationGlyph(
-	profile: PresentationGlyphProfile,
+	profile: PresentationFont,
 	role: PresentationRole,
 	capabilities: Pick<TerminalPresentationCapabilities, "unicode" | "enhancedGlyphs">,
 ): string {
@@ -317,7 +317,7 @@ export function resolvePresentationGlyph(
 
 /** Semantic state always exposes a textual and border cue in addition to its color. */
 export function presentationSemanticCues(
-	profile: PresentationGlyphProfile,
+	profile: PresentationFont,
 	capabilities: Pick<TerminalPresentationCapabilities, "unicode" | "enhancedGlyphs"> = {
 		unicode: true,
 		enhancedGlyphs: true,
@@ -342,7 +342,7 @@ export function presentationAccessibilityFacts(
 	selection: PresentationSelection,
 	palette: PresentationPalette,
 ): readonly PresentationAccessibilityFacts[] {
-	const cues = presentationSemanticCues(selection.glyphs);
+	const cues = presentationSemanticCues(selection.font);
 	return PRESENTATION_COLOR_DEPTHS.map((depth) => {
 		const roles = PRESENTATION_ROLES.map((role) => {
 			const pair = palette[role];
@@ -416,21 +416,20 @@ export function validatePresentationSelection(
 export function recommendPresentationProfile(
 	capabilities: TerminalPresentationCapabilities,
 ): PresentationRecommendation {
-	const glyphs = capabilities.enhancedGlyphs
+	const font = capabilities.enhancedGlyphs
 		? "enhanced"
 		: capabilities.unicode
 			? "unicode"
 			: "portable";
 	const selection: PresentationSelection = {
-		glyphs,
-		colorDepth: capabilities.colorDepth,
+		font,
 		motion: capabilities.reducedMotion ? "reduced" : "full",
 		contrast: capabilities.colorDepth === "16color" ? "high" : "standard",
 		colorVision: "none",
 	};
 	const reasons = [
 		`terminal depth ${capabilities.colorDepth}`,
-		glyphs === "portable" ? "portable text fallback" : `${glyphs} glyph support`,
+		font === "portable" ? "portable text fallback" : `${font} glyph support`,
 		capabilities.reducedMotion ? "reduced motion requested" : "motion available",
 	];
 	return { selection, reasons };
@@ -517,8 +516,8 @@ export function renderPresentationProfileSummary(
 	facts: readonly PresentationAccessibilityFacts[],
 	columns: number,
 ): readonly string[] {
-	const current = `current ${state.current.glyphs}`;
-	const recommended = `recommend ${state.recommended.selection.glyphs}`;
+	const current = `font ${state.current.font}`;
+	const recommended = `recommend ${state.recommended.selection.font}`;
 	const accessible = facts.every((fact) => fact.passed) ? "a11y checked" : "a11y needs fix";
 	const lines = ["presentation", current, recommended, accessible, "enter accept", "esc cancel"];
 	return lines.map((line) => (columns >= 20 || line.length <= columns ? line : line.slice(0, columns)));

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	applyHashlineEdit,
 	createHashlineToolDefinition,
+	createHashlineToolRenderer,
 	lineHash,
 	listHashlineAnchors,
 	transformHashlineEdit,
@@ -264,30 +265,42 @@ describe("hashline engine", () => {
 
 	it("renders collapsed and expanded tool cards within narrow widths", () => {
 		const tool = createHashlineToolDefinition();
+		const transferred = {
+			...tool,
+			...createHashlineToolRenderer(),
+		};
+		const args = { op: "anchors" as const, path: "a/very/long/path/to/fixture.ts" };
+		const result = {
+			content: [{ type: "text" as const, text: "replaced L1\n12345678  L1  changed" }],
+			details: { op: "replace" as const, path: "fixture.ts", startLine: 1, endLine: 1 },
+		};
 		const theme = {
 			fg: (_color: string, text: string) => text,
 			bg: (_color: string, text: string) => text,
 			bold: (text: string) => text,
 		} as unknown as Theme;
-		const call = tool.renderCall?.(
-			{ op: "anchors", path: "a/very/long/path/to/fixture.ts" },
-			theme,
-			{} as never,
-		);
+		const call = tool.renderCall?.(args, theme, {} as never);
 		const collapsed = tool.renderResult?.(
-			{
-				content: [{ type: "text", text: "replaced L1\n12345678  L1  changed" }],
-				details: { op: "replace", path: "fixture.ts", startLine: 1, endLine: 1 },
-			},
+			result,
 			{} as never,
 			theme,
 			{ expanded: false, isError: false } as never,
 		);
 		const expanded = tool.renderResult?.(
-			{
-				content: [{ type: "text", text: "replaced L1\n12345678  L1  changed" }],
-				details: { op: "replace", path: "fixture.ts", startLine: 1, endLine: 1 },
-			},
+			result,
+			{} as never,
+			theme,
+			{ expanded: true, isError: false } as never,
+		);
+		const transferredCall = transferred.renderCall?.(args, theme, {} as never);
+		const transferredCollapsed = transferred.renderResult?.(
+			result,
+			{} as never,
+			theme,
+			{ expanded: false, isError: false } as never,
+		);
+		const transferredExpanded = transferred.renderResult?.(
+			result,
 			{} as never,
 			theme,
 			{ expanded: true, isError: false } as never,
@@ -298,5 +311,11 @@ describe("hashline engine", () => {
 		}
 		expect(collapsed?.render(40).join("\n")).not.toContain("12345678");
 		expect(expanded?.render(40).join("\n")).toContain("12345678");
+		expect(transferred.renderShell).toBe(tool.renderShell);
+		for (const width of [12, 40]) {
+			expect(transferredCall?.render(width)).toEqual(call?.render(width));
+			expect(transferredCollapsed?.render(width)).toEqual(collapsed?.render(width));
+			expect(transferredExpanded?.render(width)).toEqual(expanded?.render(width));
+		}
 	});
 });

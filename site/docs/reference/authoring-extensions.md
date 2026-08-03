@@ -80,8 +80,8 @@ from an optional package declaration and cannot contain extension entries:
 }
 ```
 
-Do not use `pi`, `piConfig`, or `sypiConfig`. These inherited manifest fields
-are rejected rather than treated as compatibility aliases.
+Use only the documented `sypi` object. Unknown manifest fields are rejected
+rather than treated as compatibility aliases.
 
 ## Keep package state scoped
 

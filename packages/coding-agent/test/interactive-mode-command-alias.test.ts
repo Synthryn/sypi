@@ -23,6 +23,7 @@ type CommandContext = {
 	handleThemeCommand: (name: string) => Promise<void>;
 	handleUsageCommand: (providerRef: string) => Promise<void>;
 	showSettingsSelector: (settingsDeepLink?: string) => void;
+	showUserMessageSelector: () => void;
 	shutdown: () => Promise<void>;
 	onInputCallback?: (text: string) => void;
 	pendingUserInputs: string[];
@@ -67,6 +68,7 @@ function createContext(): CommandContext {
 		handleThemeCommand: vi.fn(async () => {}),
 		handleUsageCommand: vi.fn(async () => {}),
 		showSettingsSelector: vi.fn(),
+		showUserMessageSelector: vi.fn(),
 		shutdown: vi.fn(async () => {}),
 		pendingUserInputs: [],
 	};
@@ -93,6 +95,17 @@ describe("InteractiveMode canonical command aliases", () => {
 
 		expect(context.handleModelCommand).toHaveBeenCalledWith("anthropic/sonnet");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("models");
+	});
+
+	it("routes hidden /clone through the canonical fork picker", async () => {
+		const context = createContext();
+		interactiveModePrototype.setupEditorSubmitHandler.call(context);
+
+		await context.defaultEditor.onSubmit?.("/clone");
+
+		expect(context.showUserMessageSelector).toHaveBeenCalledOnce();
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).toContain("fork");
+		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("clone");
 	});
 
 	it("routes bare and provider usage through the package command handler", async () => {

@@ -5,7 +5,7 @@
  */
 import { visibleWidth } from "./width.ts";
 
-/** Theme tokens the markdown renderer paints with (a subset of Pi's ThemeColor). */
+/** Theme tokens the markdown renderer paints with (a subset of SyPi's ThemeColor). */
 export type MdColor =
   | "text"
   | "dim"
@@ -22,7 +22,7 @@ export type MdColor =
   | "mdHr"
   | "mdListBullet";
 
-/** The slice of Pi's `Theme` the renderer needs; tests fake it. */
+/** The slice of SyPi's `Theme` the renderer needs; tests fake it. */
 export interface MdStyle {
   fg(color: MdColor, text: string): string;
   bold(text: string): string;

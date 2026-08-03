@@ -786,8 +786,9 @@ describe("Settings Diagnostics facts", () => {
     const items = [
       {
         value: "runtime",
-        label: "Runtime - warn",
+        label: "Runtime",
         description: "warning: partial",
+        severity: "warn" as const,
         detail: ["warning: runtime", "  partial"],
       },
     ];

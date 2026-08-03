@@ -47,6 +47,16 @@ const COLOR_MODES = [
 		environment: { NO_COLOR: "1", TERM: "xterm-256color" },
 		valid: (bytes: string): boolean => !hasAnsiForeground(bytes),
 	},
+	{
+		name: "tmux",
+		environment: { COLORTERM: "", TERM: "screen-256color", TMUX: "/tmp/sypi,1,0" },
+		valid: (bytes: string): boolean => bytes.includes(`${ESC}[38;5;`),
+	},
+	{
+		name: "ssh",
+		environment: { COLORTERM: "", SSH_CONNECTION: "127.0.0.1 1 127.0.0.1 2", TERM: "xterm-256color" },
+		valid: (bytes: string): boolean => bytes.includes(`${ESC}[38;5;`),
+	},
 ] as const;
 
 type ArtifactKind = "source" | "packed-npm" | "compiled-binary";
@@ -258,7 +268,16 @@ async function proveWorkspace(artifact: RuntimeArtifact, color: (typeof COLOR_MO
 		try {
 			terminal = await TerminalSession.start({
 				command: artifact.command,
-				args: [...artifact.args, "--model", "mock/mock-model", "--no-session", "--approve", "--extension", artifact.extension],
+				args: [
+					...artifact.args,
+					"--model",
+					"mock/mock-model",
+					"--no-session",
+					"--approve",
+					"--verbose",
+					"--extension",
+					artifact.extension,
+				],
 				cwd: workspace.projectDir,
 				env: launchEnvironment(workspace, color.environment),
 				cols: initialViewport.columns,
@@ -279,6 +298,16 @@ async function proveWorkspace(artifact: RuntimeArtifact, color: (typeof COLOR_MO
 			const message = error instanceof Error ? error.message : String(error);
 			throw new Error(`${message}\n${terminal.bytes()}`, { cause: error });
 		}
+		await terminal.waitForText("type a request", {
+			timeoutMs: 25_000,
+			message: `${artifact.kind} ${color.name} launch surface`,
+		});
+		const launchLines = terminal.viewport();
+		expect(launchLines.filter((line) => line.trim() === "sypi"), `${artifact.kind} ${color.name}`).toHaveLength(1);
+		expect(terminal.screen()).not.toContain("sypi v");
+		expect(terminal.screen()).toContain("/ commands");
+		expect(terminal.screen()).toContain("/settings");
+		expect(color.valid(terminal.bytes()), `${artifact.kind} ${color.name} launch capability`).toBe(true);
 		const reviewStart = terminal.bytes().length;
 		terminal.run("/review");
 		for (const [index, viewport] of VIEWPORTS.entries()) {
@@ -344,8 +373,22 @@ describe("review workspace real artifact matrix", () => {
 		for (const artifact of [sourceArtifact(), packed.host]) {
 			for (const color of COLOR_MODES) viewportProofs += await proveWorkspace(artifact, color);
 		}
-		expect(viewportProofs).toBe(24);
+		expect(viewportProofs).toBe(36);
 	}, 180_000);
+
+	it("keeps source and packed non-TTY output plain", () => {
+		for (const artifact of [sourceArtifact(), packed.host]) {
+			const result = spawnSync(artifact.command, [...artifact.args, "--help"], {
+				encoding: "utf8",
+				env: { ...process.env, NO_COLOR: "1", TERM: "dumb" },
+				timeout: 30_000,
+			});
+			expect(result.status, `${artifact.kind}: ${result.stderr}`).toBe(0);
+			expect(result.stdout).toContain("sypi");
+			expect(result.stdout).not.toContain(ESC);
+			expect(result.stderr).not.toContain(ESC);
+		}
+	});
 
 	it.skipIf(!RELEASE_SMOKE)(
 		"loads the compiled review workspace across the responsive color matrix",
@@ -353,7 +396,7 @@ describe("review workspace real artifact matrix", () => {
 			if (binary === undefined) throw new Error("release smoke requires the compiled host binary");
 			let viewportProofs = 0;
 			for (const color of COLOR_MODES) viewportProofs += await proveWorkspace(binary, color);
-			expect(viewportProofs).toBe(12);
+			expect(viewportProofs).toBe(18);
 		},
 		180_000,
 	);

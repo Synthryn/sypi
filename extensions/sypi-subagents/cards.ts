@@ -4,7 +4,7 @@
  * When a subagent settles — finishes, blocks on an approval, or is merged —
  * a small bordered card is appended to the transcript. Spawns are
  * intentionally not carded: the live widget already shows them. Cards ride
- * Pi's custom-entry seam, so they render live but never enter the model's
+ * SyPi's custom-entry seam, so they render live but never enter the model's
  * context or trigger a turn — display only.
  */
 import { Type } from "typebox";

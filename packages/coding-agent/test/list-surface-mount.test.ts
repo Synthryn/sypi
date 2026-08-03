@@ -78,8 +78,8 @@ describe("package list-surface mount", () => {
 
     expect(writes).toEqual([LIST_SURFACE_MOUSE_ON_CLICK]);
     expect(writes.join("")).not.toContain("1003h");
-    expect(mount.handle("\x1b[<32;1;2M")).toBe(false);
-    expect(mount.handle("\x1b[<0;1;2M")).toBe(true);
+    expect(mount.handle("\x1b[<32;1;4M")).toBe(false);
+    expect(mount.handle("\x1b[<0;1;4M")).toBe(true);
     expect(clickOnly.cursor.index).toBe(1);
   });
 });

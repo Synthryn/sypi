@@ -1,7 +1,6 @@
 /**
  * sypi-core/llm-child — a headless one-shot LLM query on the cheapest
- * currently-authed provider, spawning a `--mode json` child of the host CLI
- * (its own OAuth extensions inject first-party identity headers automatically).
+ * currently-authed provider, spawning a `--mode json` child of the host CLI.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -12,7 +11,7 @@ import { authPath, hostCommand } from "./paths.ts";
 /** Raw auth.json contents keyed by provider ({} when missing/corrupt). */
 export type AuthMap = Record<string, unknown>;
 
-/** Read Pi's auth.json (never throws; {} on missing/corrupt). */
+/** Read SyPi's auth.json (never throws; {} on missing/corrupt). */
 export function readAuthMap(path: string = authPath()): AuthMap {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -141,7 +140,7 @@ const STDOUT_CAP = 256 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_CHARS = 4_000;
 
-/** Flag `pi` would accept a JSON schema on for constrained decoding — an API param, not identity. */
+/** Flag SyPi accepts a JSON schema on for constrained decoding. */
 const STRUCTURED_OUTPUT_FLAG = "--output-schema";
 /** Total attempts in the no-constraint fallback: one shot plus one retry. */
 const JSON_RETRY_ATTEMPTS = 2;

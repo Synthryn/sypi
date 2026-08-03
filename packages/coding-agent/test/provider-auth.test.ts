@@ -42,7 +42,7 @@ function scriptedFetch(script: ScriptedResponse[], seen: SeenRequest[]): typeof 
   };
 }
 
-const IDENTITY = { "User-Agent": "example-cli/1.2.3", "X-Example-Platform": "example_cli" };
+const IDENTITY = { "User-Agent": "sypi/0.3.0", "X-Example-Platform": "sypi" };
 
 const DEVICE_SPEC: ProviderAuthSpec = {
   provider: "example",
@@ -105,8 +105,8 @@ describe("core/provider-auth", () => {
     expect(seen[0]?.body).toContain("client_id=client-abc");
     expect(seen[0]?.body).toContain("scope=openid+api");
     for (const request of seen) {
-      expect(request.headers.get("user-agent")).toBe("example-cli/1.2.3");
-      expect(request.headers.get("x-example-platform")).toBe("example_cli");
+      expect(request.headers.get("user-agent")).toBe("sypi/0.3.0");
+      expect(request.headers.get("x-example-platform")).toBe("sypi");
     }
   });
 
@@ -151,7 +151,7 @@ describe("core/provider-auth", () => {
     expect(authorizeUrl).toContain("audience=example-api");
     expect(authorizeUrl).toContain("code_challenge_method=S256");
     expect(seen[0]?.body).toContain("resource=https%3A%2F%2Fapi.example.test");
-    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    expect(seen[0]?.headers.get("user-agent")).toBe("sypi/0.3.0");
   });
 
   it("hands the host's prompt to the login so a pasted code can finish it", async () => {
@@ -279,7 +279,7 @@ describe("core/provider-auth", () => {
     const credentials = await oauth.login({ onAuth: () => {} });
     expect(credentials).toEqual({ access: "token-success", refresh: "r" });
     expect(oauth.getApiKey(credentials)).toBe("success");
-    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    expect(seen[0]?.headers.get("user-agent")).toBe("sypi/0.3.0");
     await expect(oauth.refreshToken(credentials)).resolves.toEqual({
       access: "rotated",
       refresh: "r",
@@ -300,7 +300,7 @@ describe("core/provider-auth", () => {
       expires: 1_060_000,
     });
     expect(seen[0]?.body).toContain("refresh_token=keep-me");
-    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    expect(seen[0]?.headers.get("user-agent")).toBe("sypi/0.3.0");
 
     const credentials: ProviderCredentials = { access: "only" };
     await expect(oauth.refreshToken(credentials)).resolves.toEqual(credentials);
@@ -308,30 +308,42 @@ describe("core/provider-auth", () => {
 
   it("never overwrites a header the flow already set", async () => {
     const seen: SeenRequest[] = [];
-    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    const wrapped = withIdentityHeaders(
+      scriptedFetch([{ status: 200, body: {} }], seen),
+      "example",
+      IDENTITY,
+    );
     await wrapped("https://auth.example.test/token", {
       headers: { "User-Agent": "flow-supplied/9" },
     });
     expect(seen[0]?.headers.get("user-agent")).toBe("flow-supplied/9");
-    expect(seen[0]?.headers.get("x-example-platform")).toBe("example_cli");
+    expect(seen[0]?.headers.get("x-example-platform")).toBe("sypi");
   });
 
   it("preserves Request headers while adding declared identity", async () => {
     const seen: SeenRequest[] = [];
-    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    const wrapped = withIdentityHeaders(
+      scriptedFetch([{ status: 200, body: {} }], seen),
+      "example",
+      IDENTITY,
+    );
     await wrapped(
       new Request("https://auth.example.test/token", {
         headers: { Authorization: "Bearer flow-token" },
       }),
     );
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer flow-token");
-    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
-    expect(seen[0]?.headers.get("x-example-platform")).toBe("example_cli");
+    expect(seen[0]?.headers.get("user-agent")).toBe("sypi/0.3.0");
+    expect(seen[0]?.headers.get("x-example-platform")).toBe("sypi");
   });
 
   it("replaces Request headers when init supplies headers", async () => {
     const seen: SeenRequest[] = [];
-    const wrapped = withIdentityHeaders(scriptedFetch([{ status: 200, body: {} }], seen), IDENTITY);
+    const wrapped = withIdentityHeaders(
+      scriptedFetch([{ status: 200, body: {} }], seen),
+      "example",
+      IDENTITY,
+    );
     await wrapped(
       new Request("https://auth.example.test/token", {
         headers: { Authorization: "Bearer flow-token" },
@@ -340,7 +352,7 @@ describe("core/provider-auth", () => {
     );
     expect(seen[0]?.headers.get("authorization")).toBeNull();
     expect(seen[0]?.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
-    expect(seen[0]?.headers.get("user-agent")).toBe("example-cli/1.2.3");
+    expect(seen[0]?.headers.get("user-agent")).toBe("sypi/0.3.0");
   });
 
   it("inventories every registered provider by id", () => {
@@ -373,16 +385,25 @@ describe("core/provider-auth", () => {
     );
   });
 
-  it("rejects blank or product-claimed subscription identity headers", () => {
+  it("allows first-party identity only for Anthropic", () => {
     expect(() => validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": " " } })).toThrow(
       "provider auth: identity headers must be non-empty",
     );
-    expect(() => validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": "sypi/0.3" } })).toThrow(
-      "provider auth: subscription identity must not claim sypi",
+    expect(() =>
+      validateProviderAuthSpec({ ...DEVICE_SPEC, identity: { "User-Agent": "example-cli/1.2.3" } }),
+    ).toThrow("provider auth: example declares a non-sypi User-Agent");
+    expect(() => resolveIdentity("example", () => ({ "User-Agent": "example-cli/1.2.3" }))).toThrow(
+      "provider auth: example declares a non-sypi User-Agent",
     );
-    expect(() => resolveIdentity(() => ({ "User-Agent": "sypi/0.3" }))).toThrow(
-      "provider auth: subscription identity must not claim sypi",
-    );
+    expect(() =>
+      resolveIdentity("example", {
+        "User-Agent": "sypi/0.3",
+        "Editor-Version": "vscode/1.107.0",
+      }),
+    ).toThrow("provider auth: example declares first-party identity header Editor-Version");
+    expect(resolveIdentity("anthropic", { "User-Agent": "claude-cli/1.0" })).toEqual({
+      "User-Agent": "claude-cli/1.0",
+    });
   });
 
   it("folds a provisioning step's result into the credential's extra fields", async () => {

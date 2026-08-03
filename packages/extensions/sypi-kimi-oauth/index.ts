@@ -1,26 +1,14 @@
 /** Kimi subscription OAuth and OpenAI-compatible coding endpoint. */
 import type { ExtensionAPI, ExtensionOAuthHost } from "@synthryn/sypi-coding-agent/extension-api";
-import {
-  kimiConfig,
-  resolveKimiHome,
-  type KimiIdentity,
-  type KimiProviderConfig,
-} from "./identity.ts";
+import { kimiConfig, resolveKimiHome, type KimiProviderConfig } from "./identity.ts";
 import { buildKimiOAuth } from "./oauth.ts";
 import { kimiWireConfig } from "./wire.ts";
 
 export {
-  asciiHeaderValue,
-  computeDeviceModel,
   kimiConfig,
   kimiIdentityHeaders,
-  KIMI_PLATFORM,
-  KIMI_UPSTREAM_VERSION,
   KIMI_USER_AGENT,
-  resolveDeviceId,
   resolveKimiHome,
-  type DeviceModelInput,
-  type KimiIdentity,
   type KimiProviderConfig,
 } from "./identity.ts";
 export {
@@ -52,7 +40,6 @@ export const PROVIDER_ID = "kimi-coding";
 
 export interface KimiRegistrationOptions {
   readonly config?: KimiProviderConfig;
-  readonly identity?: KimiIdentity;
   readonly now?: () => number;
 }
 
@@ -62,12 +49,10 @@ export function registerKimiProvider(
   options: KimiRegistrationOptions = {},
 ): void {
   const config = options.config ?? kimiConfig();
-  const identity = options.identity;
   pi.registerProvider(PROVIDER_ID, {
-    ...kimiWireConfig(identity),
+    ...kimiWireConfig(),
     oauth: buildKimiOAuth(host, {
       home: resolveKimiHome(config),
-      ...(identity === undefined ? {} : { identity }),
       ...(options.now === undefined ? {} : { now: options.now }),
     }),
   });

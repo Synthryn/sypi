@@ -4,10 +4,15 @@
  * structured `StyledText` component. Both floor so a border can never wrap.
  */
 import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
+import type { LineBuilder } from "../../packages/coding-agent/src/core/tui/layout.ts";
+import {
+  legacySpan as span,
+  legacyStyledWidth as styledWidth,
+  renderLegacyStyledText as renderSpans,
+  type LegacyStyledText as StyledText,
+} from "../../packages/coding-agent/src/core/tui/span.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import { FRAME_GLYPHS } from "../../packages/coding-agent/src/core/tui/frame.ts";
-import type { LineBuilder } from "./layout.ts";
-import { renderSpans, span, type StyledText, styledWidth } from "./span.ts";
 
 /** The rounded frame glyphs this card draws with (the one home for the chars). */
 const R = FRAME_GLYPHS.rounded;

@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Theme } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
-import type { Bg } from "../../../../core/tui/index.ts";
-import { boundTheme, bgSpan, renderSpans, span, styledWidth } from "../../../../core/tui/index.ts";
+import {
+  bindTheme as boundTheme,
+  legacyBackgroundSpan as bgSpan,
+  legacySpan as span,
+  legacyStyledWidth as styledWidth,
+  renderLegacyStyledText as renderSpans,
+  type Background as Bg,
+} from "../../../coding-agent/src/core/tui/span.ts";
 import { table } from "../../../coding-agent/src/core/tui/table.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —

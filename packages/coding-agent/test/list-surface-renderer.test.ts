@@ -23,8 +23,8 @@ describe("package list-surface renderer", () => {
     });
     surface.setItems([item]);
 
-    expect(surface.render(40).join("\n")).toContain("<accent>\u{f0d7} network</accent>");
-    expect(surface.render(40).join("\n")).toContain("[selectedBg]capturing[/selectedBg]");
+    expect(surface.render(40).join("\n")).toContain("<accent>\u{f0d7} network");
+    expect(item.summary).toEqual([{ background: "selectedBg", content: ["capturing"] }]);
   });
 
   it("uses the rendered row map for framed pointer hits", () => {

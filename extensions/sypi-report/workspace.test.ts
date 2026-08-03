@@ -54,6 +54,7 @@ describe("report workspace", () => {
     const compact = component.render(80).join("\n");
     const wide = component.render(160).join("\n");
     expect(narrow).toContain("report / steps");
+    expect(narrow).toContain("how can");
     expect(compact).toContain("editor");
     expect(compact).toContain("preview");
     expect(wide).toContain("fields");
@@ -100,6 +101,104 @@ describe("report workspace", () => {
     ]);
   });
 
+  it("offers matching keyboard and pointer preview, submit, and cancel paths", () => {
+    for (const width of [20, 80, 160]) {
+      const keyboardResults: unknown[] = [];
+      const keyboard = new ReportWorkspaceComponent({
+        context: { platform: "darwin" },
+        theme,
+        onDone: (draft) => keyboardResults.push(draft),
+      });
+      ready(keyboard);
+      keyboard.handleInput("\u0010");
+      expect(keyboard.render(width).join("\n")).toContain("preview is ready");
+      keyboard.handleInput("\r");
+
+      const pointerResults: unknown[] = [];
+      const pointer = new ReportWorkspaceComponent({
+        context: { platform: "darwin" },
+        theme,
+        onDone: (draft) => pointerResults.push(draft),
+      });
+      ready(pointer);
+      const regions: RenderedRegion[] = [];
+      pointer.render(width, pointerContext(regions));
+      regions
+        .find((region) => region.id === "report-action:preview")
+        ?.handlePointer({
+          kind: "activate",
+          column: 1,
+          row: 1,
+        });
+      expect(pointer.render(width).join("\n")).toContain("preview is ready");
+      regions
+        .find((region) => region.id === "report-action:submit")
+        ?.handlePointer({
+          kind: "activate",
+          column: 1,
+          row: 1,
+        });
+
+      expect(pointerResults).toEqual(keyboardResults);
+
+      const keyboardCancel: unknown[] = [];
+      const cancelByKeyboard = new ReportWorkspaceComponent({
+        context: {},
+        theme,
+        onDone: (draft) => keyboardCancel.push(draft),
+      });
+      cancelByKeyboard.handleInput("\u001b");
+
+      const pointerCancel: unknown[] = [];
+      const cancelByPointer = new ReportWorkspaceComponent({
+        context: {},
+        theme,
+        onDone: (draft) => pointerCancel.push(draft),
+      });
+      const cancelRegions: RenderedRegion[] = [];
+      cancelByPointer.render(width, pointerContext(cancelRegions));
+      cancelRegions
+        .find((region) => region.id === "report-action:cancel")
+        ?.handlePointer({
+          kind: "activate",
+          column: 1,
+          row: 1,
+        });
+      expect(pointerCancel).toEqual(keyboardCancel);
+    }
+  });
+
+  it("keeps keyboard and pointer selection aligned for issue choices", () => {
+    const keyboard = new ReportWorkspaceComponent({ context: {}, theme, onDone: () => {} });
+    keyboard.handleInput("\u001b[B");
+    keyboard.handleInput("\t");
+    keyboard.handleInput("\t");
+    keyboard.handleInput("\t");
+    keyboard.handleInput("\t");
+    keyboard.handleInput("\t");
+    keyboard.handleInput("\u001b[B");
+
+    const pointer = new ReportWorkspaceComponent({ context: {}, theme, onDone: () => {} });
+    const regions: RenderedRegion[] = [];
+    pointer.render(160, pointerContext(regions));
+    regions
+      .find((region) => region.id === "report-field:kind")
+      ?.handlePointer({
+        kind: "activate",
+        column: 1,
+        row: 1,
+      });
+    regions
+      .find((region) => region.id === "report-field:impact")
+      ?.handlePointer({
+        kind: "activate",
+        column: 1,
+        row: 1,
+      });
+
+    expect(pointer.render(160)).toEqual(keyboard.render(160));
+  });
+
   it("publishes pointer regions at the shared column-layout offsets", () => {
     const component = new ReportWorkspaceComponent({
       context: { platform: "darwin" },
@@ -130,6 +229,8 @@ describe("report workspace", () => {
     component.handleInput("\t");
     component.handleInput("\t");
     for (const character of " api_key=abcdefghijklmnop") component.handleInput(character);
+    component.handleInput("\u0010");
+    expect(component.render(80).join("\n")).toContain("remove likely credential");
     component.handleInput("\r");
     expect(component.render(80).join("\n")).toContain("remove likely credential");
     expect(results).toEqual([]);

@@ -1,3 +1,4 @@
+import { type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { ReviewWorkspaceComponent, type ReviewWorkspaceTheme } from "../src/core/tui/review-workspace.ts";
 
@@ -15,6 +16,13 @@ const branches = [
 	{ ref: "main", default: true },
 	{ ref: "release/next" },
 ] as const;
+
+function pointerContext(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
+	return {
+		publish: (region) => regions.push({ ...region, row: region.row + row, column: region.column + column }),
+		offset: (rows, columns = 0) => pointerContext(regions, row + rows, column + columns),
+	};
+}
 
 describe("review workspace component", () => {
 	it("keeps independent fuzzy selectors visible in a two-column workspace", () => {
@@ -69,6 +77,53 @@ describe("review workspace component", () => {
 		});
 		component.handleInput("\u001b");
 		expect(result).toBeUndefined();
+	});
+
+	it("shows an actionable empty state with a visible cancel path", () => {
+		const component = new ReviewWorkspaceComponent({
+			branches: [],
+			overview: { files: [], capped: false },
+			theme,
+			onDone: () => {},
+		});
+		const view = component.render(20).join("\n");
+		expect(view).toContain("choose a destination branch");
+		expect(view).toContain("no matching branches");
+		expect(view).toContain("esc cancel");
+	});
+
+	it.each([20, 80, 160])("keeps picker mouse regions aligned with keyboard choices at %i columns", (width) => {
+		const keyboard = new ReviewWorkspaceComponent({
+			branches,
+			overview: { files: [], capped: false },
+			theme,
+			onDone: () => {},
+		});
+		keyboard.handleInput("\t");
+		keyboard.handleInput("\u001b[B");
+		keyboard.handleInput("\u001b[B");
+		keyboard.handleInput("\r");
+		const keyboardView = keyboard.render(width).join("\n");
+
+		const pointer = new ReviewWorkspaceComponent({
+			branches,
+			overview: { files: [], capped: false },
+			theme,
+			onDone: () => {},
+		});
+		const regions: RenderedRegion[] = [];
+		const pointerLines = pointer.render(width, pointerContext(regions));
+		const destination = regions.find((region) => region.id === "review-destination-main");
+		expect(destination).toBeDefined();
+		expect(pointerLines[destination?.row ?? -1]).toContain("main");
+		destination?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		const sourceRegions: RenderedRegion[] = [];
+		const sourceLines = pointer.render(width, pointerContext(sourceRegions));
+		const source = sourceRegions.find((region) => region.id === "review-source-release/next");
+		expect(source).toBeDefined();
+		expect(sourceLines[source?.row ?? -1]).toContain("release/next");
+		source?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(pointer.render(width).join("\n")).toBe(keyboardView);
 	});
 
 	it("refreshes the overview for each chosen comparison and preserves it across responsive renders", async () => {

@@ -107,7 +107,7 @@ SyPi also supports the llama.cpp router server. Configure it with `/login llama.
 
 See [docs/providers.md](docs/providers.md) for other provider setup instructions.
 
-**Custom providers & models:** Add providers via `~/.sypi/agent/models.json` if they speak a supported API (OpenAI, Anthropic, Google). For custom APIs or OAuth, use extensions. See [docs/models.md](docs/models.md) and [docs/custom-provider.md](docs/custom-provider.md).
+**Custom providers & models:** Add providers via `~/.sypi/models.json` if they speak a supported API (OpenAI, Anthropic, Google). For custom APIs or OAuth, use extensions. See [docs/models.md](docs/models.md) and [docs/custom-provider.md](docs/custom-provider.md).
 
 ---
 
@@ -165,7 +165,7 @@ Type `/` in the editor to trigger commands. [Extensions](#extensions) can regist
 
 ### Keyboard Shortcuts
 
-Controls show relevant shortcuts inline. Customize them via `~/.sypi/agent/keybindings.json`; see [docs/keybindings.md](docs/keybindings.md).
+Controls show relevant shortcuts inline. Customize them via `~/.sypi/keybindings.json`; see [docs/keybindings.md](docs/keybindings.md).
 
 **Commonly used:**
 
@@ -203,7 +203,7 @@ Sessions are stored as JSONL files with a tree structure. Each entry has an `id`
 
 ### Management
 
-Sessions auto-save to `~/.sypi/agent/sessions/` organized by working directory.
+Sessions auto-save to `~/.sypi/sessions/` organized by working directory.
 
 ```bash
 sypi -c                  # Continue most recent session
@@ -251,24 +251,24 @@ Use `/settings` to modify common options, or edit JSON files directly:
 
 | Location | Scope |
 |----------|-------|
-| `~/.sypi/agent/settings.json` | Global (all projects) |
+| `~/.sypi/settings.json` | Global (all projects) |
 | `.sypi/settings.json` | Project (overrides global) |
 
 See [docs/settings.md](docs/settings.md) for all options.
 
 ### Project Trust
 
-On interactive startup, SyPi asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.sypi/agent/trust.json`. Trusting a project allows SyPi to load `.sypi/settings.json` and `.sypi` resources, install missing project packages, and execute project extensions.
+On interactive startup, SyPi asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.sypi/trust.json`. Trusting a project allows SyPi to load `.sypi/settings.json` and `.sypi` resources, install missing project packages, and execute project extensions.
 
 Before the trust decision, SyPi loads only context files, user/global extensions, and CLI `-e` extensions so they can handle the `project_trust` event. Project-local extensions, project package-managed extensions, and project settings are loaded only after the project is trusted. This split also applies when switching to a session from a different cwd whose trust has not been resolved in the current process.
 
 Non-interactive modes (`-p`, `--mode json`, and `--mode rpc`) do not show a trust prompt. Without an applicable saved trust decision, they use `defaultProjectTrust` from global settings: `ask` (default) and `never` ignore those project resources, while `always` trusts them. Pass `--approve`/`-a` or `--no-approve`/`-na` to override project trust for one run.
 
-If no extension or saved decision applies, `defaultProjectTrust` controls the fallback behavior. Set it to `"ask"`, `"always"`, or `"never"` in `~/.sypi/agent/settings.json`, or change it with `/settings`.
+If no extension or saved decision applies, `defaultProjectTrust` controls the fallback behavior. Set it to `"ask"`, `"always"`, or `"never"` in `~/.sypi/settings.json`, or change it with `/settings`.
 
 `sypi config` and package commands use the same project trust flow, except `sypi update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
 
-Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.sypi/agent/trust.json` only; the current session is not reloaded, so restart SyPi for changes to take effect.
+Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.sypi/trust.json` only; the current session is not reloaded, so restart SyPi for changes to take effect.
 
 ### Provider attribution and offline mode
 
@@ -281,7 +281,7 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
 ## Context Files
 
 SyPi loads `AGENTS.md` (or `CLAUDE.md`) at startup from:
-- `~/.sypi/agent/AGENTS.md` (global)
+- `~/.sypi/AGENTS.md` (global)
 - Parent directories (walking up from cwd)
 - Current directory
 
@@ -291,7 +291,7 @@ Disable context file loading with `--no-context-files` (or `-nc`).
 
 ### System Prompt
 
-Replace the default system prompt with `.sypi/SYSTEM.md` (project) or `~/.sypi/agent/SYSTEM.md` (global). Append without replacing via `APPEND_SYSTEM.md`.
+Replace the default system prompt with `.sypi/SYSTEM.md` (project) or `~/.sypi/SYSTEM.md` (global). Append without replacing via `APPEND_SYSTEM.md`.
 
 ---
 
@@ -302,19 +302,19 @@ Replace the default system prompt with `.sypi/SYSTEM.md` (project) or `~/.sypi/a
 Reusable prompts as Markdown files. Type `/name` to expand.
 
 ```markdown
-<!-- ~/.sypi/agent/prompts/review.md -->
+<!-- ~/.sypi/prompts/review.md -->
 Review this code for bugs, security issues, and performance problems.
 Focus on: {{focus}}
 ```
 
-Place in `~/.sypi/agent/prompts/`, `.sypi/prompts/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/prompt-templates.md](docs/prompt-templates.md).
+Place in `~/.sypi/prompts/`, `.sypi/prompts/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/prompt-templates.md](docs/prompt-templates.md).
 
 ### Skills
 
 On-demand capability packages following the [Agent Skills standard](https://agentskills.io). Invoke via `/skill:name` or let the agent load them automatically.
 
 ```markdown
-<!-- ~/.sypi/agent/skills/my-skill/SKILL.md -->
+<!-- ~/.sypi/skills/my-skill/SKILL.md -->
 # My Skill
 Use this skill when the user asks about X.
 
@@ -323,7 +323,7 @@ Use this skill when the user asks about X.
 2. Then that
 ```
 
-Place in `~/.sypi/agent/skills/`, `~/.agents/skills/`, `.sypi/skills/`, or `.agents/skills/` (from `cwd` up through parent directories) or a [SyPi package](#sypi-packages) to share with others. See [docs/skills.md](docs/skills.md).
+Place in `~/.sypi/skills/`, `~/.agents/skills/`, `.sypi/skills/`, or `.agents/skills/` (from `cwd` up through parent directories) or a [SyPi package](#sypi-packages) to share with others. See [docs/skills.md](docs/skills.md).
 
 ### Extensions
 
@@ -352,13 +352,13 @@ The default export can also be `async`. SyPi waits for async extension factories
 - Customize SyPi appearance and behavior
 - ...anything you can dream up
 
-Place in `~/.sypi/agent/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and [examples/extensions/](examples/extensions/).
+Place in `~/.sypi/extensions/`, `.sypi/extensions/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/extensions.md](docs/extensions.md) and [examples/extensions/](examples/extensions/).
 
 ### Themes
 
 Built-in: `dark`, `light`. Themes hot-reload: modify the active theme file and SyPi immediately applies changes.
 
-Place in `~/.sypi/agent/themes/`, `.sypi/themes/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/themes.md](docs/themes.md).
+Place in `~/.sypi/themes/`, `.sypi/themes/`, or a [SyPi package](#sypi-packages) to share with others. See [docs/themes.md](docs/themes.md).
 
 ### SyPi Packages
 
@@ -390,7 +390,7 @@ sypi update npm:@foo/sypi-tools             # update one package
 sypi config                               # enable/disable extensions, skills, prompts, themes
 ```
 
-Packages install to `~/.sypi/agent/git/` (git) or `~/.sypi/agent/npm/` (npm). Use `-l` for project-local installs (`.sypi/git/`, `.sypi/npm/`). Git `@ref` values are pinned tags or commits; pinned packages are skipped by `sypi update --extensions` and `sypi update --all`, so use `sypi install git:host/user/repo@new-ref` to move an existing package to a new ref. Git packages install dependencies with `npm install --omit=dev` by default, so runtime deps must be listed under `dependencies`; when `npmCommand` is configured, git packages use plain `install` for compatibility with wrappers. If you use a Node version manager and want package installs to reuse a stable npm context, set `npmCommand` in `settings.json`, for example `["mise", "exec", "node@20", "--", "npm"]`.
+Packages install to `~/.sypi/git/` (git) or `~/.sypi/npm/` (npm). Use `-l` for project-local installs (`.sypi/git/`, `.sypi/npm/`). Git `@ref` values are pinned tags or commits; pinned packages are skipped by `sypi update --extensions` and `sypi update --all`, so use `sypi install git:host/user/repo@new-ref` to move an existing package to a new ref. Git packages install dependencies with `npm install --omit=dev` by default, so runtime deps must be listed under `dependencies`; when `npmCommand` is configured, git packages use plain `install` for compatibility with wrappers. If you use a Node version manager and want package installs to reuse a stable npm context, set `npmCommand` in `settings.json`, for example `["mise", "exec", "node@20", "--", "npm"]`.
 
 Create a package by adding a `sypi` key to `package.json`:
 

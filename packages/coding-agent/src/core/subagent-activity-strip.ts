@@ -25,6 +25,8 @@ export interface SubagentActivityRecord {
 	readonly lastActivityAt?: number;
 	/** Completion timestamp for settled history ordering. */
 	readonly finishedAt?: number;
+	/** Operator-controlled position from the live workspace. */
+	readonly displayOrder?: number;
 }
 
 export interface SubagentActivitySnapshot {
@@ -78,6 +80,8 @@ function activityStamp(record: SubagentActivitySourceRecord): number {
 function compareActivityRecords(left: SubagentActivitySourceRecord, right: SubagentActivitySourceRecord): number {
 	const priority = displayPriority(left.status) - displayPriority(right.status);
 	if (priority !== 0) return priority;
+	const order = (left.displayOrder ?? Number.MAX_SAFE_INTEGER) - (right.displayOrder ?? Number.MAX_SAFE_INTEGER);
+	if (order !== 0) return order;
 	const recent = activityStamp(right) - activityStamp(left);
 	if (recent !== 0) return recent;
 	const started = left.startedAt - right.startedAt;
@@ -164,12 +168,11 @@ function activityRow(record: SubagentActivityRecord, now: number, fg: SubagentAc
 	const nameWidth = Math.max(4, Math.min(18, Math.floor(width * 0.32)));
 	const color = statusColor(record.status);
 	const prefix = `${fg(color, statusGlyph(record.status))} ${fg(color, truncateToWidth(record.name, nameWidth, "…"))} · `;
-	const task = collapse(record.task) || "intent unavailable";
-	const meta =
-		width >= META_WIDTH
-			? ` · ${statusLabel(record.status)} · ${formatElapsed(now - record.startedAt)}`
-			: "";
-	return clampLines([`${prefix}${fg("dim", task)}${fg("dim", meta)}`], width)[0] ?? "";
+	const intent = collapse(record.latestActivity ?? record.tool ?? record.task) || "intent unavailable";
+	const elapsed = width >= META_WIDTH ? ` · ${formatElapsed(now - record.startedAt)}` : "";
+	return clampLines([
+		`${prefix}${fg("dim", `${statusLabel(record.status)} · ${intent}${elapsed}`)}`,
+	], width)[0] ?? "";
 }
 
 /** True when raw terminal input invokes the shared subagent-details action. */

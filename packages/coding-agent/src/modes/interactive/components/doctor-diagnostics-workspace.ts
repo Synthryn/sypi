@@ -19,9 +19,11 @@ import { getSelectListTheme } from "../theme/theme.ts";
 const BOARD_LEGEND = "up/down or wheel move  enter/click inspect  esc close";
 const DETAIL_LEGEND = "enter or esc back";
 const RECHECK_ID = "recheck";
+const EMPTY_ITEM_ID = "empty";
 const MAX_VISIBLE = 8;
 
 export interface DiagnosticsItem extends SelectItem {
+	readonly severity: DoctorDiagnosticHealth;
 	readonly detail: readonly string[];
 }
 
@@ -58,14 +60,21 @@ function groupDetail(group: DiagnosticGroup): readonly string[] {
 	]);
 }
 
+function healthLabel(health: DoctorDiagnosticHealth): string {
+	if (health === "fail") return "failed";
+	if (health === "warn") return "warning";
+	return "ok";
+}
+
 /** Build Settings Diagnostics entries from the doctor extension's read-only facts. */
 export function diagnosticsItems(workspace: DiagnosticsWorkspace): DiagnosticsItem[] {
 	return workspace.groups.map((group) => {
 		const severity = groupSeverity(group);
 		return {
 			value: group.id,
-			label: `${group.label} - ${severity}`,
+			label: group.label,
 			description: groupSummary(group),
+			severity,
 			detail: groupDetail(group),
 		};
 	});
@@ -78,20 +87,38 @@ export function createDiagnosticsBoard(
 	listTheme: SelectListTheme,
 	done: () => void,
 	requestRender: () => void = () => {},
+	paintHealth: (health: DoctorDiagnosticHealth, text: string) => string = (_health, text) => text,
 ): DiagnosticsBoard {
 	let items = [...initialItems];
 	let selectedIndex = 0;
 	let detail: DiagnosticsItem | undefined;
 	let list: SelectList;
 
-	const rows = (): SelectItem[] => [
-		{
-			value: RECHECK_ID,
-			label: "Recheck diagnostics",
-			description: "read current runtime facts again; no configuration is changed",
-		},
-		...items,
-	];
+	const rows = (): SelectItem[] => {
+		const entries: SelectItem[] = [
+			{
+				value: RECHECK_ID,
+				label: "Recheck diagnostics",
+				description: "read current runtime facts again; no configuration is changed",
+			},
+		];
+		if (items.length === 0) {
+			entries.push({
+				value: EMPTY_ITEM_ID,
+				label: "No checks reported",
+				description: "recheck to read the current runtime facts",
+				disabled: true,
+			});
+			return entries;
+		}
+		entries.push(
+			...items.map(({ severity, ...item }) => ({
+				...item,
+				label: `${item.label} - ${paintHealth(severity, healthLabel(severity))}`,
+			})),
+		);
+		return entries;
+	};
 	const buildList = (): SelectList => {
 		const built = new SelectList(rows(), MAX_VISIBLE, listTheme, {
 			minPrimaryColumnWidth: 20,
@@ -107,7 +134,7 @@ export function createDiagnosticsBoard(
 				items = [...recheck()];
 				selectedIndex = 0;
 				list = buildList();
-			} else {
+			} else if (item.value !== EMPTY_ITEM_ID) {
 				detail = items.find((candidate) => candidate.value === item.value);
 			}
 			requestRender();
@@ -148,7 +175,12 @@ export function createDiagnosticsBoard(
 		cancelClaim,
 		currentHint: (): string => (detail === undefined ? BOARD_LEGEND : DETAIL_LEGEND),
 		render(width: number, context?: RenderContext): string[] {
-			if (detail !== undefined) return clampLines([detail.label, "", ...detail.detail], width);
+			if (detail !== undefined) {
+				return clampLines(
+					[paintHealth(detail.severity, `${healthLabel(detail.severity)} - ${detail.label}`), "", ...detail.detail],
+					width,
+				);
+			}
 			return clampLines(list.render(width, context), width);
 		},
 		handleInput,
@@ -166,14 +198,21 @@ export async function openDiagnosticsWorkspace(
 	const readItems = (): DiagnosticsItem[] => diagnosticsItems(options.readWorkspace());
 	let board: DiagnosticsBoard | undefined;
 	await ctx.ui.runBoard<void>({
-		factory: (tui, _theme, _keybindings, done) => {
-			board = createDiagnosticsBoard(readItems(), readItems, getSelectListTheme(), done, () =>
-				tui.requestRender(),
+		factory: (tui, theme, _keybindings, done) => {
+			const paintHealth = (health: DoctorDiagnosticHealth, text: string): string =>
+				theme.fg(health === "ok" ? "success" : health === "warn" ? "warning" : "error", text);
+			board = createDiagnosticsBoard(
+				readItems(),
+				readItems,
+				getSelectListTheme(),
+				done,
+				() => tui.requestRender(),
+				paintHealth,
 			);
 			return board;
 		},
 		frame: {
-			title: "Settings Diagnostics",
+			title: "Health check",
 			legend: () => [board?.currentHint() ?? BOARD_LEGEND],
 			cancelValue: () => undefined,
 		},

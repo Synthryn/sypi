@@ -6,7 +6,7 @@ polling, refresh, cancellation, and timeout handling. It receives only the
 projected tokens required by the provider.
 
 The provider uses Kimi's OpenAI-compatible coding endpoint so tool results keep
-their native tool role. It preserves the official Kimi Code identity headers,
+their native tool role. Requests identify SyPi honestly while preserving
 read-only reuse of an existing Kimi Code CLI session, the three subscription
 models, and `KIMI_API_KEY` as the non-subscription fallback.
 

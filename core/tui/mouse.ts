@@ -1,6 +1,6 @@
 /**
  * sypi-core/tui/mouse — SGR-1006 mouse decoding + a board-scoped router.
- * Pi's host doesn't decode mouse reports itself, so a full-height board must
+ * SyPi's host doesn't decode mouse reports itself, so a full-height board must
  * enable tracking, parse the raw bytes, and disable it on dispose.
  */
 

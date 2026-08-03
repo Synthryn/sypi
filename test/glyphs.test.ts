@@ -17,7 +17,7 @@
  * Markdown bans only emoji — it renders on GitHub, where NF private-use
  * codepoints show as tofu, so docs use ASCII (`[x]`, `-`) instead.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
@@ -47,13 +47,19 @@ const INHERITED = "packages/";
  * The policy this file enforces is about glyphs a terminal renders; these are
  * measurement inputs that no surface draws.
  */
-const MEASUREMENT_CORPUS = "extensions/sypi-budget/fixtures.ts";
+const MEASUREMENT_CORPUS = "packages/extensions/sypi-budget/fixtures.ts";
 
 function tracked(extension: string): string[] {
   return execSync("git ls-files", { encoding: "utf8", cwd: process.cwd() })
     .trim()
     .split("\n")
-    .filter((f) => f.endsWith(extension) && !f.startsWith(INHERITED) && f !== MEASUREMENT_CORPUS);
+    .filter(
+      (file) =>
+        file.endsWith(extension) &&
+        !file.startsWith(INHERITED) &&
+        file !== MEASUREMENT_CORPUS &&
+        existsSync(file),
+    );
 }
 
 function offenders(files: string[], banned: RegExp): string[] {

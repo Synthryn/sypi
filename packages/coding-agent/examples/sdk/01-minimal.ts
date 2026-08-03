@@ -2,7 +2,7 @@
  * Minimal SDK Usage
  *
  * Uses all defaults: discovers skills, extensions, tools, context files
- * from cwd and ~/.pi/agent. Model chosen from settings or first available.
+ * from cwd and ~/.sypi. Model chosen from settings or first available.
  */
 
 import { createAgentSession } from "@synthryn/sypi-coding-agent";

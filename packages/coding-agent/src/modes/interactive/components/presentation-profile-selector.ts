@@ -6,8 +6,7 @@ import {
 } from "@synthryn/sypi-tui";
 import {
 	COLOR_VISION_FILTERS,
-	PRESENTATION_COLOR_DEPTHS,
-	PRESENTATION_GLYPH_PROFILES,
+	PRESENTATION_FONTS,
 	PresentationProfileController,
 	type PresentationPalette,
 	type PresentationSelection,
@@ -45,14 +44,13 @@ export class PresentationProfileSelectorComponent extends Container {
 		this.addChild(new DynamicBorder());
 		this.#list = new SettingsList(
 			[
-				{ id: "glyphs", label: "Glyphs", currentValue: this.#selection.glyphs, values: [...PRESENTATION_GLYPH_PROFILES] },
-				{ id: "colorDepth", label: "Color depth", currentValue: this.#selection.colorDepth, values: [...PRESENTATION_COLOR_DEPTHS] },
+				{ id: "font", label: "Font", currentValue: this.#selection.font, values: [...PRESENTATION_FONTS] },
 				{ id: "motion", label: "Motion", currentValue: this.#selection.motion, values: ["full", "reduced", "none"] },
 				{ id: "contrast", label: "Contrast", currentValue: this.#selection.contrast, values: ["standard", "high"] },
 				{ id: "colorVision", label: "Color vision", currentValue: this.#selection.colorVision, values: [...COLOR_VISION_FILTERS] },
 				{ id: "save", label: "Save presentation", currentValue: "apply", values: ["apply"] },
 			],
-			6,
+			5,
 			getSettingsListTheme(),
 			(id, value) => this.change(id, value),
 			() => this.cancel(),
@@ -75,11 +73,8 @@ export class PresentationProfileSelectorComponent extends Container {
 
 	private change(id: string, value: string): void {
 		switch (id) {
-			case "glyphs":
-				this.#selection = { ...this.#selection, glyphs: value as PresentationSelection["glyphs"] };
-				return;
-			case "colorDepth":
-				this.#selection = { ...this.#selection, colorDepth: value as PresentationSelection["colorDepth"] };
+			case "font":
+				this.#selection = { ...this.#selection, font: value as PresentationSelection["font"] };
 				return;
 			case "motion":
 				this.#selection = { ...this.#selection, motion: value as PresentationSelection["motion"] };

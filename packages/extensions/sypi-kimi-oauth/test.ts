@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   buildKimiOAuth,
   buildStreamSimpleKimi,
-  computeDeviceModel,
   K3_THINKING_LEVEL_MAP,
   KIMI_BASE_URL,
   KIMI_CLIENT_ID,
@@ -21,15 +20,7 @@ import {
   readKimiCliSession,
   registerKimiProvider,
   resolveKimiHome,
-  type KimiIdentity,
 } from "./index.ts";
-
-const TEST_IDENTITY: KimiIdentity = {
-  deviceName: "test-host",
-  deviceModel: "macOS 15.2 arm64",
-  osVersion: "24.0.0",
-  deviceId: "aabbccdd",
-};
 
 function emptyKimiHome(): string {
   return mkdtempSync(join(tmpdir(), "sypi-kimi-test-"));
@@ -48,17 +39,16 @@ afterEach(() => {
 });
 
 describe("sypi-kimi-oauth package", () => {
-  it("pins the first-party wire identity without presenting SyPi", () => {
+  it("keeps provider OAuth fields while presenting SyPi honestly", () => {
     expect(KIMI_DEVICE_AUTH_URL).toMatch(/^https:\/\/auth\.kimi\.com\//u);
     expect(KIMI_TOKEN_URL).toMatch(/^https:\/\/auth\.kimi\.com\//u);
     expect(KIMI_BASE_URL).toBe("https://api.kimi.com/coding/v1");
     expect(KIMI_CLIENT_ID).toBe("17e5f671-d194-4dfb-9706-5516cb48c098");
-    const headers = kimiIdentityHeaders(TEST_IDENTITY);
+    const headers = kimiIdentityHeaders();
     expect(headers["User-Agent"]).toBe(KIMI_USER_AGENT);
-    expect(headers["X-Msh-Platform"]).toBe("kimi_code_cli");
-    expect(headers["X-Msh-Device-Id"]).toBe("aabbccdd");
-    expect(JSON.stringify(headers).toLowerCase()).not.toContain("sypi");
-    expect(kimiAuthSpec(TEST_IDENTITY)).toMatchObject({
+    expect(Object.keys(headers)).toEqual(["User-Agent"]);
+    expect(JSON.stringify(headers).toLowerCase()).toContain("sypi");
+    expect(kimiAuthSpec()).toMatchObject({
       provider: "kimi-coding",
       clientId: KIMI_CLIENT_ID,
       deviceAuthUrl: KIMI_DEVICE_AUTH_URL,
@@ -66,18 +56,7 @@ describe("sypi-kimi-oauth package", () => {
     });
   });
 
-  it("formats device models and thinking parameters", () => {
-    expect(
-      computeDeviceModel({
-        platform: "darwin",
-        release: "24.0.0",
-        arch: "arm64",
-        macVersion: "15.2",
-      }),
-    ).toBe("macOS 15.2 arm64");
-    expect(computeDeviceModel({ platform: "win32", release: "10.0.22631", arch: "x64" })).toBe(
-      "Windows 11 x64",
-    );
+  it("formats thinking parameters", () => {
     expect(kimiThinking(undefined, KIMI_THINKING_LEVEL_MAP)).toEqual({ type: "disabled" });
     expect(kimiThinking("medium", KIMI_THINKING_LEVEL_MAP)).toEqual({
       type: "enabled",
@@ -130,7 +109,6 @@ describe("sypi-kimi-oauth package", () => {
     };
     const oauth = buildKimiOAuth(host, {
       home: emptyKimiHome(),
-      identity: TEST_IDENTITY,
       now: () => 100,
     });
     const credentials = await oauth.login({
@@ -149,6 +127,7 @@ describe("sypi-kimi-oauth package", () => {
       deviceAuthUrl: KIMI_DEVICE_AUTH_URL,
       tokenUrl: KIMI_TOKEN_URL,
       clientId: KIMI_CLIENT_ID,
+      headers: { "User-Agent": KIMI_USER_AGENT },
     });
     expect(JSON.stringify(requests)).not.toContain("credentialStore");
   });
@@ -198,7 +177,7 @@ describe("sypi-kimi-oauth package", () => {
       captured.push({ model, options } as { model: { api: string }; options?: unknown });
       return {} as never;
     }) as Parameters<typeof buildStreamSimpleKimi>[0]["delegate"];
-    const stream = buildStreamSimpleKimi({ delegate, identity: TEST_IDENTITY });
+    const stream = buildStreamSimpleKimi({ delegate });
     const model = {
       id: "kimi-for-coding",
       api: "kimi-openai-completions",
@@ -238,7 +217,7 @@ describe("sypi-kimi-oauth package", () => {
         },
       } as unknown as Pi,
       host,
-      { config: { home: emptyKimiHome() }, identity: TEST_IDENTITY },
+      { config: { home: emptyKimiHome() } },
     );
     expect(registered.get("kimi-coding")?.models?.map((model) => model.id)).toEqual(
       KIMI_MODELS.map((model) => model.id),

@@ -74,6 +74,7 @@ export {
 	applyHashlineEdit,
 	createHashlineTool,
 	createHashlineToolDefinition,
+	createHashlineToolRenderer,
 	HashlineEditError,
 	lineHash,
 	listHashlineAnchors,

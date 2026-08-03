@@ -6,7 +6,7 @@
  * layers a small typed control protocol on the same stream: a line whose
  * `type` names a sypi control envelope is a request from the child; any
  * other line falls through untouched. Replies go back via a per-child reply-file
- * dir, NOT stdin: stdin must close for `pi --mode json` to build the prompt.
+ * dir, NOT stdin: stdin must close for `sypi --mode json` to build the prompt.
  *
  * Extensions can't import each other, so the wire format is JSON-by-
  * convention — `sypi-permissions` defines its own matching perm shapes;

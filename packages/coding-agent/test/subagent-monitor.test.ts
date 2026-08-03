@@ -80,6 +80,47 @@ describe("package subagent monitor", () => {
 		pointer.component.dispose();
 	});
 
+	it("uses equal keyboard and pointer actions for workspace reorder and rename", async () => {
+		const records = [record({ id: "a", name: "alpha" }), record({ id: "b", name: "bravo" })];
+		const state = new Map(records.map((item) => [item.id, item]));
+		const moves: Array<[string, -1 | 1]> = [];
+		const renamed: string[] = [];
+		const component = createSubagentMonitor({
+			records,
+			status: (id) => state.get(id),
+			now: () => 2_000,
+			cancel: () => {},
+			reorder: (id, direction) => {
+				moves.push([id, direction]);
+				return { ok: true };
+			},
+			rename: async (id) => {
+				renamed.push(id);
+				const current = state.get(id);
+				if (current !== undefined) state.set(id, { ...current, name: "renamed" });
+				return { ok: true };
+			},
+			fg,
+			listTheme: theme,
+			requestRender: () => {},
+			done: () => {},
+		});
+		component.handleInput?.("\u001b[1;2B");
+		component.handleInput?.("r");
+		await Promise.resolve();
+		expect(moves).toEqual([["a", 1]]);
+		expect(renamed).toEqual(["a"]);
+		expect(component.render(80).join("\n")).toContain("renamed");
+		const upRow = component.render(80).findIndex((line) => line.includes("move up"));
+		const renameRow = component.render(80).findIndex((line) => line.includes("r rename"));
+		component.mouseTarget.activate(component.mouseTarget.hitTest(upRow) ?? 0);
+		component.mouseTarget.activate(component.mouseTarget.hitTest(renameRow) ?? 0);
+		await Promise.resolve();
+		expect(moves).toEqual([["a", 1], ["a", -1]]);
+		expect(renamed).toEqual(["a", "a"]);
+		component.dispose();
+	});
+
 	it("cancels only live work", () => {
 		const running = monitor([record({ id: "live" })]);
 		running.component.handleInput?.("x");

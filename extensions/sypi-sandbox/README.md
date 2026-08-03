@@ -6,7 +6,7 @@ per-command policy — lives in `core/sandbox/` and needs no extension API. This
 extension owns only what an extension can do: a `tool_call` hook that hands each
 bash command to `decideCommand` and renders the answer, mutating
 `event.input.command` in place (the same seam sypi-rtk uses, and the only
-mechanism Pi exposes that can change what bash runs).
+mechanism SyPi exposes that can change what bash runs).
 
 Opt-in and observe-before-enforce: the active profile's two-axis `sandbox` field
 selects between **observing** commands that write outside the workspace boundary

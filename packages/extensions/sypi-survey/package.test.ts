@@ -49,7 +49,10 @@ describe("sypi-survey package", () => {
       spec: "npm:@synthryn/sypi-survey@0.3.0",
       integrity: archive.integrity,
     });
-    expect(record?.requirements).toEqual([{ kind: "system-tool", name: "git on PATH" }]);
+    expect(record?.requirements).toEqual([
+      { kind: "system-tool", name: "npm" },
+      { kind: "system-tool", name: "git on PATH" },
+    ]);
     for (const source of ["index.ts", "render.ts", "store.ts", "survey.ts"]) {
       expect(readFileSync(join(PACKAGE_DIR, source), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
     }

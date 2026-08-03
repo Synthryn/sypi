@@ -124,7 +124,7 @@ export class ReviewWorkspaceComponent implements Component {
 				this.options.theme.muted("esc cancels · ? returns to workspace"),
 			];
 		}
-		const bodyContext = context?.offset(0, 3);
+		const bodyContext = context?.offset(summary.length + 2);
 		const body = available < NARROW_COLUMNS
 			? this.renderNarrow(available, bodyContext, destination, source)
 			: this.renderColumns(available, bodyContext, destination, source);
@@ -230,7 +230,7 @@ export class ReviewWorkspaceComponent implements Component {
 		const hidden = active.focus === "source" ? destination : source;
 		return [
 			this.options.theme.muted(`tab switches to ${hidden.label}`),
-			...this.renderSelector(active, width, 1, context),
+			...this.renderSelector(active, width, 0, context?.offset(1)),
 		];
 	}
 

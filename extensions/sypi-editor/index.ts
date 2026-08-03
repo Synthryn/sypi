@@ -1,7 +1,7 @@
 /**
  * sypi-editor — a boxed prompt input.
  *
- * Subclasses Pi's `CustomEditor` via `ctx.ui.setEditorComponent`. Both are
+ * Subclasses SyPi's `CustomEditor` via `ctx.ui.setEditorComponent`. Both are
  * feature-detected at `session_start` (a named import of a missing export
  * resolves to `undefined` under jiti, silently); absent either, notify once
  * and no-op.

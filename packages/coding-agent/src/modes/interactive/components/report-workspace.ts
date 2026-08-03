@@ -31,6 +31,8 @@ const COMPACT_COLUMNS = 80;
 const WIDE_COLUMNS = 160;
 const FIELDS = ["kind", "title", "observed", "expected", "steps", "impact", "context"] as const;
 type WorkspaceField = (typeof FIELDS)[number];
+const ACTIONS = ["preview", "submit", "cancel"] as const;
+type WorkspaceAction = (typeof ACTIONS)[number];
 
 export interface ReportWorkspaceTheme {
   readonly accent: (text: string) => string;
@@ -77,6 +79,19 @@ function fieldLabel(field: WorkspaceField): string {
   return labels[field];
 }
 
+function fieldQuestion(field: WorkspaceField): string {
+  const questions: Readonly<Record<WorkspaceField, string>> = {
+    kind: "what kind of issue is this?",
+    title: "what is the issue?",
+    observed: "what happened?",
+    expected: "what should happen?",
+    steps: "how can someone reproduce it?",
+    impact: "how severe is the impact?",
+    context: "which safe context should be included?",
+  };
+  return questions[field];
+}
+
 function cycle<T>(items: readonly T[], value: T, direction: -1 | 1): T {
   const index = Math.max(0, items.indexOf(value));
   return items[(index + direction + items.length) % items.length] ?? value;
@@ -114,6 +129,14 @@ export class ReportWorkspaceComponent implements Component {
   handleInput(data: string): void {
     if (data === "\u001b") {
       this.options.onDone(undefined);
+      return;
+    }
+    if (data === "\u0010") {
+      this.preview();
+      return;
+    }
+    if (data === "\u0013") {
+      this.submit();
       return;
     }
     if (data === "\t") {
@@ -169,11 +192,14 @@ export class ReportWorkspaceComponent implements Component {
       height: 1,
       handlePointer: (intent) => this.handleFieldPointer(field, intent),
     });
+    const preview = this.previewLines(width).slice(0, 4);
+    const controls = this.controlLines(width, context?.offset(preview.length + 3), true);
     return [
       narrow(this.options.theme.accent(`report / ${fieldLabel(field)}`), width),
-      narrow(this.options.theme.muted("tab fields · enter save · esc cancel"), width),
+      narrow(this.options.theme.muted(`${fieldQuestion(field)} · ctrl-p preview`), width),
       line,
-      ...this.previewLines(width).slice(0, 4),
+      ...preview,
+      ...controls,
       narrow(this.options.theme.muted(this.message ?? "draft stays local until saved"), width),
     ];
   }
@@ -199,11 +225,13 @@ export class ReportWorkspaceComponent implements Component {
       ],
       { gap: 3 },
     )(width);
+    const controls = this.controlLines(width, context?.offset(body.length + 1), false);
     return [
       narrow(this.options.theme.accent("report draft"), width),
       ...body,
+      ...controls,
       narrow(
-        this.options.theme.muted(this.message ?? "tab fields · enter save · esc cancel"),
+        this.options.theme.muted(this.message ?? "tab fields · ctrl-p preview · enter submit · esc cancel"),
         width,
       ),
     ];
@@ -233,12 +261,14 @@ export class ReportWorkspaceComponent implements Component {
       ],
       { gap: 3 },
     )(width);
+    const controls = this.controlLines(width, context?.offset(body.length + 1), false);
     return [
       narrow(this.options.theme.accent("report draft · local only"), width),
       ...body,
+      ...controls,
       narrow(
         this.options.theme.muted(
-          this.message ?? "tab fields · arrows choose · enter save · esc cancel",
+          this.message ?? "tab fields · arrows choose · ctrl-p preview · enter submit · esc cancel",
         ),
         width,
       ),
@@ -290,6 +320,50 @@ export class ReportWorkspaceComponent implements Component {
     return narrow(`${fieldLabel(field)}: ${this.draft[field] || "-"}`, width);
   }
 
+  private controlLines(
+    width: number,
+    context: RenderContext | undefined,
+    stacked: boolean,
+  ): string[] {
+    if (stacked) {
+      return ACTIONS.map((action, index) => {
+        const label = this.actionLabel(action, true);
+        context?.publish({
+          id: `report-action:${action}`,
+          column: 0,
+          row: index,
+          width: Math.max(1, width),
+          height: 1,
+          handlePointer: (intent) => this.handleActionPointer(action, intent),
+        });
+        return narrow(label, width);
+      });
+    }
+    const labels = ACTIONS.map((action) => this.actionLabel(action, false));
+    const separator = " · ";
+    let column = 0;
+    for (const [index, action] of ACTIONS.entries()) {
+      const label = labels[index] ?? action;
+      context?.publish({
+        id: `report-action:${action}`,
+        column,
+        row: 0,
+        width: Math.max(1, label.length),
+        height: 1,
+        handlePointer: (intent) => this.handleActionPointer(action, intent),
+      });
+      column += label.length + separator.length;
+    }
+    return [narrow(labels.join(separator), width)];
+  }
+
+  private actionLabel(action: WorkspaceAction, stacked: boolean): string {
+    if (!stacked) return action;
+    if (action === "submit") return "submit (enter)";
+    if (action === "cancel") return "cancel (esc)";
+    return "preview";
+  }
+
   private previewLines(width: number): string[] {
     const first = this.draft.title.trim() === "" ? "title appears here" : this.draft.title.trim();
     const context = Object.keys(this.draft.context ?? {}).join(", ") || "no context selected";
@@ -305,11 +379,39 @@ export class ReportWorkspaceComponent implements Component {
 
   private handleFieldPointer(field: WorkspaceField, intent: PointerIntent): void {
     this.focusIndex = FIELDS.indexOf(field);
-    if (intent.kind === "scroll") this.moveFocus(intent.delta);
-    if (intent.kind === "dismiss") this.options.onDone(undefined);
-    if (intent.kind === "activate" && field === "context") {
-      this.toggleContext(SAFE_CONTEXT_KEYS[this.contextCursor] ?? "platform");
+    if (intent.kind === "scroll") {
+      if (field === "kind") this.setKind(intent.delta);
+      else if (field === "impact") this.setImpact(intent.delta);
+      else if (field === "context")
+        this.contextCursor = Math.max(
+          0,
+          Math.min(SAFE_CONTEXT_KEYS.length - 1, this.contextCursor + intent.delta),
+        );
     }
+    if (intent.kind === "dismiss") this.options.onDone(undefined);
+    if (intent.kind === "activate") {
+      if (field === "kind") this.setKind(1);
+      else if (field === "impact") this.setImpact(1);
+      else if (field === "context")
+        this.toggleContext(SAFE_CONTEXT_KEYS[this.contextCursor] ?? "platform");
+    }
+  }
+
+  private handleActionPointer(action: WorkspaceAction, intent: PointerIntent): void {
+    if (intent.kind === "dismiss") {
+      this.options.onDone(undefined);
+      return;
+    }
+    if (intent.kind !== "activate") return;
+    if (action === "preview") {
+      this.preview();
+      return;
+    }
+    if (action === "submit") {
+      this.submit();
+      return;
+    }
+    this.options.onDone(undefined);
   }
 
   private edit(field: DraftField, data: string): void {
@@ -362,6 +464,24 @@ export class ReportWorkspaceComponent implements Component {
       return;
     }
     this.options.onDone(this.draft);
+  }
+
+  private preview(): void {
+    const problems = validateDraft(this.draft);
+    const secrets = screenDraftSecrets(this.draft);
+    if (problems.length > 0) {
+      const problem = problems[0];
+      this.message =
+        problem === undefined
+          ? "complete required fields before preview"
+          : `${fieldLabel(problem.field)}: ${problem.message}`;
+      return;
+    }
+    if (secrets.length > 0) {
+      this.message = `${fieldLabel(secrets[0]?.field === "context" ? "context" : (secrets[0]?.field ?? "title"))}: remove likely credential`;
+      return;
+    }
+    this.message = "preview is ready · enter submit saves locally";
   }
 }
 

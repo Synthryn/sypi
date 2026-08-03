@@ -6,7 +6,7 @@
  * after the first turn of a new, unnamed session, a fire-and-forget
  * completion on the cheapest reachable model derives a short title, at most
  * once per session and never over a user-set name. Past sessions are read
- * directly off Pi's JSONL transcript files (no native list API); unreadable
+ * directly off SyPi's JSONL transcript files (no native list API); unreadable
  * or corrupt files are skipped, never thrown. Nothing is written to disk.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -264,7 +264,7 @@ export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<Sessions
 
 // ---------------------------------------------------------------------------
 // Auto session naming — after the first turn, name a new unnamed session with a
-// cheap out-of-band completion. Replaces Pi's unhideable native /name workflow.
+// cheap out-of-band completion. Replaces SyPi's unhideable native /name workflow.
 // ---------------------------------------------------------------------------
 
 /** System prompt for the namer — terse, so the call stays cheap. */
@@ -275,7 +275,7 @@ const NAME_SYSTEM_PROMPT =
 
 /**
  * Pre-sanitize a model-proposed title: collapse whitespace/newlines, strip
- * wrapping quotes, and cap the length. Pi normalizes names internally too, but
+ * wrapping quotes, and cap the length. SyPi normalizes names internally too, but
  * clean input avoids its truncation warning path.
  */
 export function sanitizeSessionName(raw: string, cwd?: string, projectTrusted = false): string {
@@ -353,7 +353,7 @@ function assistantText(message: AssistantMessage): string {
     .join(" ");
 }
 
-/** The out-of-band completion seam — Pi's real `complete`, faked in tests. */
+/** The out-of-band completion seam — SyPi's real `complete`, faked in tests. */
 export type CompleteFn = (
   model: Model<Api>,
   context: Context,
@@ -408,7 +408,7 @@ export async function autoNameSession(
 
   // Re-check: the user may have named the session while the call was in
   // flight (don't clobber it), or replaced it entirely (pi.getSessionName
-  // then throws Pi's stale guard — bail silently; other failures propagate).
+  // then throws SyPi's stale guard — bail silently; other failures propagate).
   let current: string | undefined;
   try {
     current = pi.getSessionName();
@@ -421,7 +421,7 @@ export async function autoNameSession(
 
 /**
  * Wire auto-naming to `turn_end`. Fires at most once per session (closure flag —
- * one factory call per Pi session) and never blocks the turn: the async naming
+ * one factory call per SyPi session) and never blocks the turn: the async naming
  * work is dispatched fire-and-forget, with any failure swallowed.
  */
 export function registerAutoName(pi: ExtensionAPI, deps: Partial<AutoNameDeps> = {}): void {

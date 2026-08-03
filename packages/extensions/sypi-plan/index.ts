@@ -1,7 +1,7 @@
 /**
  * sypi-plan: the surface half of the core plan subsystem.
  *
- * Pi has no /plan feature. For a multi-step task the agent drafts a numbered
+ * SyPi has no /plan feature. For a multi-step task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline before any
  * file is touched; on approval the steps are materialized into the task
  * store, so an approved plan becomes the todo list. Deterministic — no

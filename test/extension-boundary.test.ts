@@ -96,6 +96,7 @@ const NEXT_EXTENSION_API_REVISION = "0.2";
 
 const PUBLIC_OPTIONAL_COMMANDS = [
   ["atlassian", "atlassian"],
+  ["budget", "budget"],
   ["mcp", "mcp"],
   ["memory", "memory"],
   ["plan", "plan"],
@@ -626,6 +627,17 @@ describe("the compatibility extension manifest", () => {
   const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
   const registry = loadRegistry(ROOT);
 
+  it.each([
+    ["sypi-budget/index.ts", "sypi-budget"],
+    ["sypi-plumber/index.ts", "sypi-plumber"],
+    ["sypi-survey/index.ts", "sypi-survey"],
+  ] as const)("routes %s only through its package owner", (entry, domain) => {
+    if (!isOptionalManifest(compatibilityManifest)) return;
+    expect(compatibilityManifest.extensions).not.toContain(entry);
+    expect(existsSync(join(ROOT, "extensions", domain))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/extensions", domain))).toBe(true);
+  });
+
   it("refuses the retired built-in card override carrier", () => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensions).not.toContain("sypi-tools/index.ts");
@@ -640,7 +652,7 @@ describe("the compatibility extension manifest", () => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
     expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(18);
+    expect(compatibilityManifest.extensions).toHaveLength(14);
     const entries = compatibilityManifest.extensions as string[];
     expect(entries).toEqual(entries.toSorted());
     expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
@@ -660,7 +672,7 @@ describe("the compatibility extension manifest", () => {
     expect(existsSync(join(ROOT, "packages/extensions/sypi-osc/index.js"))).toBe(true);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(18);
+    expect(result.extensions).toHaveLength(14);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);

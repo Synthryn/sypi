@@ -69,6 +69,7 @@ describe("Kimi Code OAuth", () => {
 					expect(init?.headers).toMatchObject({
 						"Content-Type": "application/x-www-form-urlencoded",
 						Accept: "application/json",
+						"User-Agent": "sypi",
 					});
 					expect(new URLSearchParams(String(init?.body)).get("client_id")).toBe(CLIENT_ID);
 					return deviceAuthorizationResponse();

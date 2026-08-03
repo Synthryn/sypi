@@ -1,7 +1,7 @@
 /**
  * sypi-skills/install — the skill importer + GitHub search.
  *
- * Discovers `SKILL.md` skills via Pi's own `loadSkillsFromDir`, then copies
+ * Discovers `SKILL.md` skills via SyPi's own `loadSkillsFromDir`, then copies
  * them into `~/.sypi/skills/`. Imported content is UNTRUSTED:
  * nothing here executes it — `git`/`gh` run only against the source URL, and
  * the copy is regular-files-only, name-sanitized, and bounded (file-count +
@@ -27,7 +27,7 @@ import { loadSkillsFromDir } from "@synthryn/sypi-coding-agent";
 import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent";
 import { sypiHome } from "../../core/paths.ts";
 
-/** The command-runner seam (`pi.exec` in prod, a fake in tests). */
+/** The command-runner seam (`ExtensionAPI.exec` in production, a fake in tests). */
 export type ExecFn = (
   command: string,
   args: string[],
@@ -69,7 +69,7 @@ export function sanitizeSkillName(name: string): string | undefined {
 }
 
 /**
- * Discover every standard skill under a local path via Pi's own loader.
+ * Discover every standard skill under a local path via SyPi's own loader.
  * Only `SKILL.md`-rooted skills are importable (loose `.md` files share a
  * parent dir with no self-contained root to copy), so those are dropped.
  */

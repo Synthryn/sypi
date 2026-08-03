@@ -35,6 +35,7 @@ import type {
 	StreamOptions,
 	Usage,
 } from "../types.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../provider-identity.ts";
 import { combineAbortSignals } from "../utils/abort-signals.ts";
 import { splitDeferredTools } from "../utils/deferred-tools.ts";
 import {
@@ -1645,8 +1646,10 @@ function buildBaseCodexHeaders(
 	}
 	headers.set("Authorization", `Bearer ${token}`);
 	headers.set("chatgpt-account-id", accountId);
-	headers.set("originator", "pi");
-	const userAgent = _os ? `pi (${_os.platform()} ${_os.release()}; ${_os.arch()})` : "pi (browser)";
+	headers.set("originator", SYPI_PROVIDER_USER_AGENT);
+	const userAgent = _os
+		? `${SYPI_PROVIDER_USER_AGENT} (${_os.platform()} ${_os.release()}; ${_os.arch()})`
+		: `${SYPI_PROVIDER_USER_AGENT} (browser)`;
 	headers.set("User-Agent", userAgent);
 	return headers;
 }

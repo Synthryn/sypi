@@ -451,7 +451,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
       "only; retries remain unavailable because session entries do not persist retry events.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
-      // Fail closed: Pi validates against `parameters`, but never trust raw input.
+      // Fail closed: SyPi validates against `parameters`, but never trust raw input.
       if (!Check(parameters, params)) {
         return toolError(
           "context_report: op must be composition|spend|audit|savings|metered|routing|history",

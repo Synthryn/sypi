@@ -28,7 +28,7 @@ function liveToolNames(pi: ExtensionAPI): readonly string[] | undefined {
 }
 
 /**
- * Wire `/doctor` onto `pi`. `seamsFor` is the single injection seam — it
+ * Wire `/doctor` onto SyPi. `seamsFor` is the single injection seam — it
  * defaults to the real filesystem/core readers and is overridden in tests to
  * drive the report deterministically.
  */

@@ -192,7 +192,7 @@ export class RadiusPresence {
 		}
 		const machine = this.machine ?? loadMachine();
 		if (!machine) {
-			throw new Error("No registered machine available for Pi registration");
+			throw new Error("No registered machine available for SyPi registration");
 		}
 		const registered = await post<RegisterPiResponse>("pis/register", {
 			machineId: machine.id,
@@ -365,7 +365,7 @@ export class RadiusPresence {
 			if (!isNotFoundError(error)) {
 				state.transientFailureCount += 1;
 				const delayMs = computeBackoffDelayMs(state.transientFailureCount);
-				logRadiusRetry(`Radius Pi ${instanceId}`, "heartbeat", delayMs, state.transientFailureCount, error);
+				logRadiusRetry(`Radius SyPi ${instanceId}`, "heartbeat", delayMs, state.transientFailureCount, error);
 				this.schedulePiHeartbeat(instanceId, delayMs);
 				return;
 			}
@@ -381,14 +381,14 @@ export class RadiusPresence {
 				const recovered = await this.reRegisterPi(instanceId);
 				if (!recovered) {
 					const delayMs = computeBackoffDelayMs(1);
-					console.error(`Radius Pi ${instanceId} re-registration skipped; retrying in ${delayMs}ms`);
+					console.error(`Radius SyPi ${instanceId} re-registration skipped; retrying in ${delayMs}ms`);
 					this.schedulePiHeartbeat(instanceId, delayMs);
 				}
 			} catch (recoveryError) {
 				state.transientFailureCount += 1;
 				const delayMs = computeBackoffDelayMs(state.transientFailureCount);
 				logRadiusRetry(
-					`Radius Pi ${instanceId}`,
+					`Radius SyPi ${instanceId}`,
 					"re-registration",
 					delayMs,
 					state.transientFailureCount,
@@ -408,7 +408,7 @@ export class RadiusPresence {
 			try {
 				await this.reRegisterPi(instance.id);
 			} catch (error) {
-				console.error(`Radius Pi ${instance.id} re-registration failed: ${formatRadiusError(error)}`);
+				console.error(`Radius SyPi ${instance.id} re-registration failed: ${formatRadiusError(error)}`);
 			}
 		}
 	}

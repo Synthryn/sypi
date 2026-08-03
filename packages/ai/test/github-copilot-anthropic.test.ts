@@ -92,8 +92,8 @@ describe("Copilot Claude via Anthropic Messages", () => {
 		const headers = opts.defaultHeaders as Record<string, string>;
 
 		// Copilot static headers from model.headers
-		expect(headers["User-Agent"]).toContain("GitHubCopilotChat");
-		expect(headers["Copilot-Integration-Id"]).toBe("vscode-chat");
+		expect(headers["User-Agent"]).toBe("sypi");
+		expect(headers["Copilot-Integration-Id"]).toBeUndefined();
 
 		// Dynamic headers
 		expect(headers["X-Initiator"]).toBe("user");

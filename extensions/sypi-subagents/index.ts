@@ -172,7 +172,7 @@ export interface SubagentWiring {
 
 /**
  * The known-tool set for the roster doctor: the live registry unioned with
- * Pi's builtins. Undefined when the live list is unreadable — the caller
+ * SyPi's builtins. Undefined when the live list is unreadable — the caller
  * then skips the tool-existence check rather than false-positive.
  */
 function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
@@ -637,6 +637,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
                 ...(record.toolCalls === undefined ? {} : { toolCalls: record.toolCalls }),
                 ...(record.lastBeatAt === undefined ? {} : { lastActivityAt: record.lastBeatAt }),
                 ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }),
+                ...(record.displayOrder === undefined ? {} : { displayOrder: record.displayOrder }),
               })),
             });
           },
@@ -787,6 +788,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
+    pi.appendEntry(ACTIVE_ENTRY, { name: activeAgent });
     explicitBecome = false;
     if (ctx.mode === "tui") mountWidget(ctx);
     // Deferred a tick past first paint — none of this gates the turn.
@@ -1144,6 +1146,15 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           cancel: (id) => manager.cancel(id),
           merge: (id) => manager.merge(id),
           prune: (id) => manager.prune(id),
+          reorder: (id, direction) => manager.reorder(id, direction),
+          rename: async (id) => {
+            const record = manager.status(id);
+            if (record === undefined) return { ok: false, reason: "no such agent" };
+            const name = await ctx.ui.input("Rename subagent", record.name);
+            return name === undefined
+              ? { ok: false, reason: "rename cancelled" }
+              : manager.rename(id, name);
+          },
           settings: (name) => summaries.get(name),
           fg: bindTheme(ctx.ui.theme).fg,
           listTheme: getSelectListTheme(),

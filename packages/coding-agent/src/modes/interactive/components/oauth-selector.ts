@@ -5,7 +5,11 @@ import {
 	fuzzyFilter,
 	getKeybindings,
 	Input,
+	type PointerIntent,
+	type RenderContext,
 	Spacer,
+	type TuiInputEvent,
+	type TuiInputLayer,
 	TruncatedText,
 } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
@@ -47,6 +51,10 @@ export class OAuthSelectorComponent extends Container implements Focusable {
 	private onSelectCallback: (providerId: string, authType: AuthSelectorProvider["authType"]) => void;
 	private onCancelCallback: () => void;
 	private showAuthTypeLabels: boolean;
+	readonly inputLayer: TuiInputLayer = {
+		pointerPolicy: "full",
+		handleInput: (event) => this.handleTuiInput(event),
+	};
 
 	constructor(
 		mode: "login" | "logout",
@@ -114,12 +122,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
 	private updateList(): void {
 		this.listContainer.clear();
 
-		const maxVisible = 8;
-		const startIndex = Math.max(
-			0,
-			Math.min(this.selectedIndex - Math.floor(maxVisible / 2), this.filteredProviders.length - maxVisible),
-		);
-		const endIndex = Math.min(startIndex + maxVisible, this.filteredProviders.length);
+		const { startIndex, endIndex } = this.visibleProviderRange();
 
 		for (let i = startIndex; i < endIndex; i++) {
 			const provider = this.filteredProviders[i];
@@ -159,6 +162,24 @@ export class OAuthSelectorComponent extends Container implements Focusable {
 					: "No matching providers";
 			this.listContainer.addChild(new TruncatedText(theme.fg("muted", `  ${message}`), 1, 0));
 		}
+	}
+
+	override render(width: number, context?: RenderContext): string[] {
+		const lines = super.render(width, context);
+		const { startIndex, endIndex } = this.visibleProviderRange();
+		for (let index = startIndex; index < endIndex; index += 1) {
+			const provider = this.filteredProviders[index];
+			if (provider === undefined) continue;
+			context?.publish({
+				id: `oauth-provider:${provider.id}:${provider.authType}`,
+				column: 0,
+				row: index - startIndex + 6,
+				width: Math.max(1, width),
+				height: 1,
+				handlePointer: (intent) => this.handleProviderPointer(index, intent),
+			});
+		}
+		return lines;
 	}
 
 	private formatStatusIndicator(provider: AuthSelectorProvider): string {
@@ -210,5 +231,35 @@ export class OAuthSelectorComponent extends Container implements Focusable {
 			this.searchInput.handleInput(keyData);
 			this.filterProviders(this.searchInput.getValue());
 		}
+	}
+
+	private handleTuiInput(event: TuiInputEvent): void {
+		if (event.type === "key") this.handleInput(event.data);
+	}
+
+	private visibleProviderRange(): { readonly startIndex: number; readonly endIndex: number } {
+		const maxVisible = 8;
+		const startIndex = Math.max(
+			0,
+			Math.min(this.selectedIndex - Math.floor(maxVisible / 2), this.filteredProviders.length - maxVisible),
+		);
+		return { startIndex, endIndex: Math.min(startIndex + maxVisible, this.filteredProviders.length) };
+	}
+
+	private handleProviderPointer(index: number, intent: PointerIntent): void {
+		if (intent.kind === "dismiss") {
+			this.onCancelCallback();
+			return;
+		}
+		if (intent.kind === "scroll") {
+			this.selectedIndex = Math.max(0, Math.min(this.filteredProviders.length - 1, this.selectedIndex + intent.delta));
+			this.updateList();
+			return;
+		}
+		this.selectedIndex = index;
+		this.updateList();
+		if (intent.kind !== "activate") return;
+		const provider = this.filteredProviders[this.selectedIndex];
+		if (provider !== undefined) this.onSelectCallback(provider.id, provider.authType);
 	}
 }

@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionOAuthHost } from "@synthryn/sypi-coding-age
 import type { OAuthCredentials } from "@synthryn/sypi-ai/compat";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { kimiIdentityHeaders, resolveKimiHome, type KimiIdentity } from "./identity.ts";
+import { kimiIdentityHeaders, resolveKimiHome } from "./identity.ts";
 
 export const KIMI_DEVICE_AUTH_URL = "https://auth.kimi.com/api/oauth/device_authorization";
 export const KIMI_TOKEN_URL = "https://auth.kimi.com/api/oauth/token";
@@ -17,14 +17,14 @@ export interface KimiAuthSpec {
   readonly identity: () => Record<string, string>;
 }
 
-export function kimiAuthSpec(identity?: KimiIdentity): KimiAuthSpec {
+export function kimiAuthSpec(): KimiAuthSpec {
   return {
     provider: "kimi-coding",
     name: "Kimi Code (subscription)",
     clientId: KIMI_CLIENT_ID,
     deviceAuthUrl: KIMI_DEVICE_AUTH_URL,
     tokenUrl: KIMI_TOKEN_URL,
-    identity: () => kimiIdentityHeaders(identity),
+    identity: kimiIdentityHeaders,
   };
 }
 
@@ -70,7 +70,6 @@ type ProviderOAuth = NonNullable<Parameters<ExtensionAPI["registerProvider"]>[1]
 
 export interface KimiOAuthOptions {
   readonly home?: string;
-  readonly identity?: KimiIdentity;
   readonly now?: () => number;
 }
 
@@ -90,7 +89,7 @@ export function buildKimiOAuth(
   host: ExtensionOAuthHost,
   options: KimiOAuthOptions = {},
 ): ProviderOAuth {
-  const spec = kimiAuthSpec(options.identity);
+  const spec = kimiAuthSpec();
   const home = options.home ?? resolveKimiHome();
   const now = options.now ?? Date.now;
   return {

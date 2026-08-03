@@ -16,7 +16,7 @@ describe("provider auth inventory", () => {
 
   it("retains an immutable snapshot of each validated declaration", () => {
     const scopes = ["openid"];
-    const identity: Record<string, string> = { "User-Agent": "example-cli/1.0" };
+    const identity: Record<string, string> = { "User-Agent": "sypi/0.3.0" };
     const extraAuthParams: Record<string, string> = { audience: "example-api" };
     const extraTokenParams: Record<string, string> = { resource: "example-resource" };
     const mutableSpec = {
@@ -50,8 +50,8 @@ describe("provider auth inventory", () => {
     }
     expect(stored.name).toBe("Example");
     expect(stored.scopes).toEqual(["openid"]);
-    expect(resolveIdentity(stored.identity ?? {})).toEqual({
-      "User-Agent": "example-cli/1.0",
+    expect(resolveIdentity("example", stored.identity ?? {})).toEqual({
+      "User-Agent": "sypi/0.3.0",
     });
     expect(stored.grant.authorizeUrl).toBe("https://auth.example.test/authorize");
     expect(stored.grant.extraAuthParams).toEqual({ audience: "example-api" });
@@ -71,7 +71,7 @@ describe("provider auth inventory", () => {
       name: "Example",
       clientId: "example-client",
       tokenUrl: "https://auth.example.test/token",
-      identity: { "User-Agent": "example-cli/1.0" },
+      identity: { "User-Agent": "sypi/0.3.0" },
       grant: { kind: "device-code", deviceAuthUrl: "https://auth.example.test/device" },
     }, ["api-key", "enterprise", "api-key"]);
 

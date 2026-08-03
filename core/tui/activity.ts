@@ -22,7 +22,7 @@ import {
   motionAllowed,
   spinnerFrame,
 } from "@synthryn/sypi-coding-agent";
-import type { LineBuilder } from "./layout.ts";
+import type { LineBuilder } from "../../packages/coding-agent/src/core/tui/layout.ts";
 
 /** Shown while nothing true is known — never a guess dressed up as one. */
 export const PLAIN_ACTIVITY = "working";

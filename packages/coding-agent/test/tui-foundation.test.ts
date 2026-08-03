@@ -383,27 +383,107 @@ describe("mountFramedOverlay", () => {
 	});
 
 	it("maps semantic modal sizes to responsive centered geometry", () => {
-		expect(modalOverlayWidth("normal", 80)).toBe(56);
-		expect(modalOverlayMaxHeight("normal", 24)).toBe("80%");
-		expect(modalOverlayOptions("large", { columns: 80, rows: 24 })).toEqual({
-			anchor: "center",
-			width: 72,
-			maxHeight: "90%",
-		});
-		for (const columns of [20, 80, 160]) {
-			expect(modalOverlayOptions("fullscreen", { columns, rows: 24 })).toEqual({
-				anchor: "center",
-				width: columns,
-				maxHeight: "100%",
-				fullscreen: true,
-				pointerPolicy: "full",
-			});
+		const expectedWidths = {
+			normal: [20, 56, 90],
+			large: [20, 72, 120],
+			fullscreen: [20, 80, 160],
+		} as const;
+		const columns = [20, 80, 160] as const;
+		for (const size of ["normal", "large", "fullscreen"] as const) {
+			for (const [index, width] of columns.entries()) {
+				expect(modalOverlayWidth(size, width)).toBe(expectedWidths[size][index]);
+				expect(modalOverlayOptions(size, { columns: width, rows: 24 })).toEqual({
+					anchor: "center",
+					width: expectedWidths[size][index],
+					maxHeight: size === "normal" ? "80%" : size === "large" ? "90%" : "100%",
+					...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
+				});
+			}
 		}
+		expect(modalOverlayMaxHeight("normal", 24)).toBe("80%");
 		expect(modalOverlayOptions("large", { columns: 20, rows: 10 })).toEqual({
 			anchor: "center",
 			width: 20,
 			maxHeight: "100%",
 		});
+	});
+
+	it("keeps keyboard and pointer focus through every modal footprint", async () => {
+		for (const [size, columns] of [
+			["normal", 20],
+			["large", 80],
+			["fullscreen", 160],
+		] as const) {
+			let mounted: OverlayComponent | undefined;
+			let options: (OverlayHostOptions & { overlay?: boolean }) | undefined;
+			let hidden = false;
+			const keyboard = vi.fn<(data: string) => void>();
+			const pointer = vi.fn<TuiInputLayer["handleInput"]>();
+			const controller = mountFramedOverlay(
+				{
+					custom: async <T>(
+						factory: OverlayFactory<T>,
+						hostOptions?: OverlayHostOptions & { overlay?: boolean },
+					): Promise<T> => {
+						options = hostOptions;
+						return new Promise<T>((resolve) => {
+							void Promise.resolve(
+								factory({} as TUI, {} as Theme, {} as KeybindingsManager, resolve),
+							).then((component) => {
+								mounted = component;
+								hostOptions?.onHandle?.({
+									hide: () => {
+										hidden = true;
+									},
+									setHidden: () => {},
+									isHidden: () => false,
+									focus: () => {},
+									unfocus: () => {},
+									isFocused: () => true,
+								});
+							});
+						});
+					},
+				},
+				() => ({
+					render: () => ["board"],
+					invalidate: () => {},
+					handleInput: keyboard,
+					inputLayer: { pointerPolicy: "full", handleInput: pointer },
+					pointerPolicy: "full",
+				}),
+				{
+					title: "board",
+					size,
+					cancelValue: () => "cancelled",
+					viewport: () => ({ columns, rows: 24 }),
+				},
+			);
+
+			await vi.waitFor(() => expect(mounted).toBeDefined());
+			expect(options?.overlay).toBe(true);
+			const overlayOptions = options?.overlayOptions;
+			expect(typeof overlayOptions).toBe("function");
+			expect(typeof overlayOptions === "function" ? overlayOptions() : undefined).toEqual(
+				modalOverlayOptions(size, { columns, rows: 24 }),
+			);
+			mounted?.handleInput?.("j");
+			const click = {
+				type: "pointer" as const,
+				action: "press" as const,
+				button: 0,
+				rawButton: 0,
+				column: 0,
+				row: 0,
+				data: "",
+			};
+			mounted?.inputLayer?.handleInput(click);
+			expect(keyboard).toHaveBeenCalledWith("j");
+			expect(pointer).toHaveBeenCalledWith(click);
+			controller.cancel();
+			expect(await controller.result).toBe("cancelled");
+			expect(hidden).toBe(true);
+		}
 	});
 
 	it("derives responsive centered dimensions", () => {

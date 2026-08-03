@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 /**
  * Per-process signature stamped into every generated profile, marking a
  * command as ours (not just "starts with sandbox-exec"). The random suffix is
- * unforgeable by the model — Pi never reflects the wrapped command back to it
+ * unforgeable by the model — SyPi never reflects the wrapped command back to it
  * — so a forged sandbox-exec lacks the signature, is NOT mistaken for already
  * wrapped, and gets nested inside our deny-default outer, which can only
  * further restrict, never widen.

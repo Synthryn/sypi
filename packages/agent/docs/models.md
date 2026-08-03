@@ -857,7 +857,7 @@ Check items off as they land. Keep this list current; it is the working state fo
 
 ### Phase 9 — coding-agent on Models + CredentialStore (in scope)
 
-coding-agent replaces AuthStorage and ModelRegistry's internals with `FileCredentialStore` + a `MutableModels` collection. AgentSession itself stays (AgentHarness adoption is pi 2.0); only its model/auth substrate swaps. Layering is strictly one-directional:
+coding-agent replaces AuthStorage and ModelRegistry's internals with `FileCredentialStore` + a `MutableModels` collection. AgentSession itself stays (AgentHarness adoption is sypi 2.0); only its model/auth substrate swaps. Layering is strictly one-directional:
 
 ```txt
 FileCredentialStore (auth.json, locked, $ENV/!command resolution) + explicit --api-key overlay
@@ -933,7 +933,7 @@ Ordering for new sessions:
     - Update existing tests for sync last-known `ModelRegistry.getAll/find/getAvailable` plus explicit async refresh behavior.
     - Run targeted non-e2e suites plus tmux validation of login flows against real providers (Anthropic OAuth/API key, OpenAI Codex OAuth, GitHub Copilot OAuth, Cloudflare AI Gateway, Bedrock if credentials are available).
 
-### Phase 10 — compat deletion (pi 2.0 era, separate)
+### Phase 10 — compat deletion (sypi 2.0 era, separate)
 
 - [ ] AgentSession -> AgentHarness; the registry facade dies in favor of harness `Models`.
 - [ ] Move ALL internal `/compat` imports to the new API: every package's src, all tests, and the example extensions (examples then demonstrate the new API). Nothing inside the repo may import `/compat` at that point.

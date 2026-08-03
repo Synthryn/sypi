@@ -47,7 +47,7 @@
   description: extensions/sypi-bash-timeout
 - name: cacheaudit
   color: "c5def5"
-  description: extensions/sypi-cacheaudit
+  description: packages/extensions/sypi-cacheaudit
 - name: checkpoint
   color: "c5def5"
   description: extensions/sypi-checkpoint
@@ -182,7 +182,7 @@
   description: extensions/sypi-subagents
 - name: swagger
   color: "c5def5"
-  description: extensions/sypi-swagger
+  description: packages/extensions/sypi-swagger
 - name: tasks
   color: "c5def5"
   description: extensions/sypi-tasks

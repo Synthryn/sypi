@@ -27,10 +27,10 @@ import {
 import { sypiHome } from "../../core/paths.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 
-/** Pi's thinking level union, derived from the extension API (no re-export exists). */
+/** SyPi's thinking level union, derived from the extension API (no re-export exists). */
 export type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
 
-/** Pi's valid thinking levels (mirrors `VALID_THINKING_LEVELS` in dist/cli/args.js). */
+/** SyPi's valid thinking levels (mirrors `VALID_THINKING_LEVELS` in dist/cli/args.js). */
 export const THINKING_LEVELS = [
   "off",
   "minimal",
@@ -160,7 +160,7 @@ export function migrateFromModelsJson(): void {
   writeState({ cache });
 }
 
-/** A model's thinking capabilities — the subset of Pi's `Model` we read to clamp the picker. */
+/** A model's thinking capabilities — the subset of SyPi's `Model` used by the picker. */
 interface ModelCapabilities {
   reasoning?: boolean;
   thinkingLevelMap?: Partial<Record<ThinkingLevel, string | null>>;
@@ -218,7 +218,7 @@ export function createEffortPicker(
   return list;
 }
 
-/** Apply a level (Pi re-clamps to the model), persist it per profile, and notify. */
+/** Apply a level (SyPi re-clamps to the model), persist it per profile, and notify. */
 function applyEffort(
   pi: ExtensionAPI,
   profile: string,
@@ -249,7 +249,7 @@ export default function (pi: ExtensionAPI): void {
   let lastProjectTrusted = false;
 
   // Restore the profile's effort on session start, re-apply after model switches
-  // (Pi clamps to the new model's capabilities), and follow /profile.
+  // (SyPi clamps to the new model's capabilities), and follow /profile.
   pi.on("session_start", (_event, ctx) => {
     lastCwd = ctx.cwd;
     lastProjectTrusted = ctx.isProjectTrusted();

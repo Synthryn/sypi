@@ -13,6 +13,7 @@ import type {
 	ProviderAuth,
 } from "./auth/types.ts";
 import { InMemoryModelsStore, type ModelsStore, type ProviderModelsStore } from "./models-store.ts";
+import { validateProviderIdentity } from "./provider-identity.ts";
 import type {
 	Api,
 	ApiStreamOptions,
@@ -581,6 +582,8 @@ export function defineProviderDeclarations<
  */
 export function createProvider<TApi extends Api = Api>(input: CreateProviderOptions<TApi>): Provider<TApi> {
 	const baselineModels = input.models;
+	validateProviderIdentity(input.id, input.headers);
+	for (const model of baselineModels) validateProviderIdentity(input.id, model.headers);
 	let dynamicModels: readonly Model<TApi>[] = [];
 	let inflightRefresh: Promise<void> | undefined;
 	const fetchModels = input.fetchModels;
@@ -632,6 +635,7 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 							if (!context.allowNetwork || context.signal?.aborted) return;
 							const refreshed = await fetchModels(context);
 							if (context.signal?.aborted) return;
+							for (const model of refreshed) validateProviderIdentity(input.id, model.headers);
 							dynamicModels = refreshed;
 							await context.store.write({ models: refreshed, checkedAt: Date.now() });
 						} finally {

@@ -9,7 +9,7 @@ import type {
   ThinkingLevelMap,
 } from "@synthryn/sypi-ai/compat";
 import { openAICompletionsApi } from "@synthryn/sypi-ai/compat";
-import { kimiIdentityHeaders, type KimiIdentity } from "./identity.ts";
+import { kimiIdentityHeaders } from "./identity.ts";
 
 export const KIMI_BASE_URL = "https://api.kimi.com/coding/v1";
 export const KIMI_API = "kimi-openai-completions";
@@ -59,7 +59,6 @@ export type StreamSimpleFn = (
 
 export interface KimiStreamDeps {
   readonly delegate: StreamSimpleFn;
-  readonly identity?: KimiIdentity;
 }
 
 type ProviderConfig = Parameters<ExtensionAPI["registerProvider"]>[1];
@@ -71,7 +70,7 @@ export function buildStreamSimpleKimi(deps: KimiStreamDeps): StreamSimpleFn {
     return deps.delegate(wireModel, context, {
       ...options,
       headers: {
-        ...kimiIdentityHeaders(deps.identity),
+        ...kimiIdentityHeaders(),
         ...options?.headers,
       } as NonNullable<SimpleStreamOptions["headers"]>,
       onPayload: async (payload, payloadModel) => {
@@ -126,16 +125,13 @@ export const KIMI_MODELS = [
   },
 ];
 
-export function kimiWireConfig(identity?: KimiIdentity): Omit<ProviderConfig, "oauth"> {
+export function kimiWireConfig(): Omit<ProviderConfig, "oauth"> {
   return {
     name: "Kimi For Coding",
     baseUrl: KIMI_BASE_URL,
     apiKey: "$KIMI_API_KEY",
     api: KIMI_API,
-    streamSimple: buildStreamSimpleKimi({
-      delegate: openAICompletionsApi().streamSimple,
-      ...(identity === undefined ? {} : { identity }),
-    }),
+    streamSimple: buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple }),
     models: KIMI_MODELS,
   } as unknown as Omit<ProviderConfig, "oauth">;
 }

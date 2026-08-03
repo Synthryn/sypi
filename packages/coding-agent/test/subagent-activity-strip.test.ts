@@ -81,13 +81,25 @@ describe("subagent activity strip", () => {
 		expect(result.timeline?.map((item) => item.id)).toEqual(["later", "a", "z"]);
 	});
 
-  it("uses stable task intent instead of volatile lifecycle metadata", () => {
-    const lines = renderSubagentActivityStrip(snapshot([record()]), 6_000, fg, 80);
-    const body = lines.join("\n");
-    expect(body).toContain("review authentication boundaries");
-    expect(body).toContain("running · 5s");
+	it("uses stable task intent instead of volatile lifecycle metadata", () => {
+		const lines = renderSubagentActivityStrip(snapshot([record()]), 6_000, fg, 80);
+		const body = lines.join("\n");
+		expect(body).toContain("review authentication boundaries");
+		expect(body).toContain("running · review authentication boundaries · 5s");
     expect(body).toContain("alt+a details");
-  });
+	});
+
+	it("puts current activity and status ahead of the original task intent", () => {
+		const lines = renderSubagentActivityStrip(
+			snapshot([record({ latestActivity: "editing statusline state" })]),
+			6_000,
+			fg,
+			80,
+		);
+		const body = lines.join("\n");
+		expect(body).toContain("running · editing statusline state");
+		expect(body).not.toContain("review authentication boundaries");
+	});
 
   it("puts the foreground persona before active child activity", () => {
     const lines = renderSubagentActivityStrip(

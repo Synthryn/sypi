@@ -55,7 +55,7 @@ export {
 	type SettingsWorkspace,
 	type SettingsWorkspacePhase,
 } from "./settings-workspace.ts";
-export { type Align, type Column, type HstackOptions, hstack } from "./layout.ts";
+export { type Align, type Column, type HstackOptions, hstack, padTo } from "./layout.ts";
 export {
 	mountBoard,
 	pickValue,
@@ -78,9 +78,12 @@ export {
 } from "./component.ts";
 export {
 	backgroundSpan,
+	adaptLegacyStyledText,
 	bindTheme,
 	type BoundTheme,
 	type Foreground,
+	type LegacyStyledSpan,
+	type LegacyStyledText,
 	renderStyledText,
 	span,
 	type StyledSpan,

@@ -392,11 +392,11 @@ export class ThemeGalleryComponent extends Container {
 		const safeWidth = Math.max(1, Math.floor(width));
 		const selected = this.selectedEntry();
 		const selectionCue = presentationSemanticCues(
-			this.presentation.glyphs,
+			this.presentation.font,
 			this.capabilities,
 		).selection;
 		const focusGlyph = resolvePresentationGlyph(
-			this.presentation.glyphs,
+			this.presentation.font,
 			"focus",
 			this.capabilities,
 		);

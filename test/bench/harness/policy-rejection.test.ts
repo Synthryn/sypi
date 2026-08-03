@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountedTokens, readBenchmarkRun } from "../../../tooling/bench/benchmark-runs.ts";
 import {
   archivePolicyRejectionBenchmark,
+  archivePolicyRejectionCaptureFile,
   classifyPolicyRejectionTokens,
   type PolicyRejectionBenchmarkInput,
 } from "./policy-rejection.ts";
@@ -48,8 +49,11 @@ describe("policy rejection benchmark runner", () => {
     expect(accountedTokens(tokens)).toBe(355);
   });
 
-  it("archives raw trace through benchmark tooling without executing a provider", () => {
-    const path = archivePolicyRejectionBenchmark(INPUT);
+  it("archives an owner-supplied capture file with raw provider usage unchanged", () => {
+    const capturePath = join(state, "provider-trace.json");
+    writeFileSync(capturePath, `${JSON.stringify(INPUT)}\n`);
+
+    const path = archivePolicyRejectionCaptureFile(capturePath);
 
     expect(path).toBe(join(state, "benchmarks", "run-policy-rejection-001.json"));
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
@@ -60,18 +64,64 @@ describe("policy rejection benchmark runner", () => {
     expect(readBenchmarkRun(INPUT.runId)?.raw).toEqual(INPUT.raw);
   });
 
-  it("rejects traces that do not prove a rejection followed by advisory retry", () => {
-    const invalid = {
-      ...INPUT,
-      runId: "policy-rejection-invalid",
-      raw: {
-        ...INPUT.raw,
-        retry: { ...INPUT.raw.retry, verdict: "policy-rejection" },
+  it.each([
+    [
+      "wrong retry verdict",
+      {
+        ...INPUT,
+        runId: "policy-rejection-wrong-verdict",
+        raw: {
+          ...INPUT.raw,
+          retry: { ...INPUT.raw.retry, verdict: "policy-rejection" },
+        },
       },
-    };
-
+    ],
+    ["noncanonical time", { ...INPUT, runId: "policy-rejection-bad-time", recordedAt: "now" }],
+    ["blank subject", { ...INPUT, runId: "policy-rejection-blank-subject", subject: " " }],
+    [
+      "unsafe usage",
+      {
+        ...INPUT,
+        runId: "policy-rejection-unsafe-usage",
+        raw: {
+          ...INPUT.raw,
+          rejected: {
+            ...INPUT.raw.rejected,
+            usage: { ...INPUT.raw.rejected.usage, inputTokens: Number.MAX_SAFE_INTEGER + 1 },
+          },
+        },
+      },
+    ],
+    [
+      "unsafe combined usage",
+      {
+        ...INPUT,
+        runId: "policy-rejection-unsafe-total",
+        raw: {
+          rejected: {
+            ...INPUT.raw.rejected,
+            usage: { ...INPUT.raw.rejected.usage, outputTokens: Number.MAX_SAFE_INTEGER },
+          },
+          retry: {
+            ...INPUT.raw.retry,
+            usage: { ...INPUT.raw.retry.usage, outputTokens: 1 },
+          },
+        },
+      },
+    ],
+    ["extra fields", { ...INPUT, runId: "policy-rejection-extra-field", credential: "secret" }],
+  ])("rejects %s in an owner-supplied trace", (_name, invalid) => {
     expect(() => archivePolicyRejectionBenchmark(invalid)).toThrow(
       "invalid policy rejection benchmark input",
+    );
+  });
+
+  it("rejects malformed capture files before creating an archive", () => {
+    const capturePath = join(state, "malformed-provider-trace.json");
+    writeFileSync(capturePath, "not json\n");
+
+    expect(() => archivePolicyRejectionCaptureFile(capturePath)).toThrow(
+      "invalid policy rejection benchmark capture",
     );
   });
 });

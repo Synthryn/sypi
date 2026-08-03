@@ -57,6 +57,7 @@ describe("home surface", () => {
       expectWidthBound(lines, width);
       const output = plain(lines);
       expect(output).toContain("sypi");
+      expect(output.split("\n").filter((line) => line.trim() === "sypi")).toHaveLength(1);
       expect(output).toContain("type a request");
       expect(output).toContain("/ commands");
       expect(output).toContain("/settings");

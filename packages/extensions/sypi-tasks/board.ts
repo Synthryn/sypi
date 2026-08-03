@@ -26,7 +26,7 @@ function clampLines(lines: readonly string[], width: number): string[] {
   return lines.map((line) => (visibleWidth(line) <= max ? line : truncateToWidth(line, max, "…")));
 }
 
-/** The slice of Pi's `Theme` the board paints with (Theme satisfies it structurally). */
+/** The slice of SyPi's `Theme` the board paints with (Theme satisfies it structurally). */
 export interface BoardStyle {
   fg(color: ThemeColor, text: string): string;
   bold(text: string): string;

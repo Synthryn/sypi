@@ -19,10 +19,12 @@ import type {
   Intent,
   PointerHit,
 } from "../../../packages/coding-agent/src/core/tui/list-surface-event.ts";
-import { adaptLegacyStyledText } from "../../../packages/coding-agent/src/core/tui/span.ts";
+import {
+  adaptLegacyStyledText,
+  type LegacyStyledText as StyledText,
+} from "../../../packages/coding-agent/src/core/tui/span.ts";
 import type { Fg } from "../../../packages/coding-agent/src/core/card.ts";
-import type { LineBuilder } from "../layout.ts";
-import type { StyledText } from "../span.ts";
+import type { LineBuilder } from "../../../packages/coding-agent/src/core/tui/layout.ts";
 
 export { DEFAULT_SURFACE_ROWS } from "../../../packages/coding-agent/src/core/tui/list-surface.ts";
 

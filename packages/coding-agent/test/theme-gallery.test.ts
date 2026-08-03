@@ -218,8 +218,7 @@ describe("theme gallery", () => {
 			],
 			catalog,
 			presentation: {
-				glyphs: "portable",
-				colorDepth: "16color",
+				font: "portable",
 				motion: "reduced",
 				contrast: "high",
 				colorVision: "deuteranopia",

@@ -468,7 +468,7 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     // fold the final samples into a learned cap (stall-free non-tool
     // turns only), then the next turn_start clears the ledger for a fresh TTFT.
     learnFromTurn(ctx);
-    // reset: drop the tool label + clock and restore Pi's default
+    // reset: drop the tool label + clock and restore SyPi's default
     // message unconditionally (a still-live subagent count returns on the
     // next tick — the reset is what "turn end" means for the indicator).
     // An aborted call never renders a settled card, so the turn boundary is

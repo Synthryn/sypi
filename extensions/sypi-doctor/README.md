@@ -4,7 +4,7 @@
 
 ## Probes
 
-- `auth` -- per-provider validity and OAuth expiry, read from Pi's `auth.json`.
+- `auth` -- per-provider validity and OAuth expiry, read from SyPi's `auth.json`.
 - `runtime` -- product identity/version, cwd, active profile, and exact state path.
 - `extensions` -- confirms `sypi-doctor` is loaded and counts installed extension packages.
 - `roster` -- counts loaded agent definitions, names unknown roster tools/profiles, and reports live host-tool availability.

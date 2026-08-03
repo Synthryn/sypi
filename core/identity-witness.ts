@@ -5,7 +5,7 @@
  */
 
 export interface IdentityObservation {
-  /** Pi provider id the request targets (e.g. "anthropic"). */
+  /** SyPi provider id the request targets (e.g. "anthropic"). */
   readonly provider: string;
   /** The injector that produced the map (e.g. "anthropic-sdk"). */
   readonly transport: string;

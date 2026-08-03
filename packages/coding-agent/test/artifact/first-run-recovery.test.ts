@@ -259,6 +259,11 @@ const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 type RuntimeArtifactKind = "source" | "packed-npm" | "compiled-binary";
 type RuntimeRecoveryScenario = "cancel" | "replay" | "repair";
+const RUNTIME_VIEWPORTS = [
+	{ columns: 20, rows: 8 },
+	{ columns: 80, rows: 24 },
+	{ columns: 160, rows: 48 },
+] as const;
 
 interface RuntimeArtifact {
 	readonly kind: RuntimeArtifactKind;
@@ -382,6 +387,7 @@ async function launchRuntime(
 	artifact: RuntimeArtifact,
 	scenario: RuntimeRecoveryScenario,
 	model: MockModel,
+	viewport = RUNTIME_VIEWPORTS[0],
 ): Promise<RuntimeSession> {
 	const workspace = createRuntimeWorkspace(scenario, model);
 	try {
@@ -399,8 +405,8 @@ async function launchRuntime(
 				SYPI_OFFLINE: "1",
 				TERM: "xterm-256color",
 			},
-			cols: 20,
-			rows: 8,
+			cols: viewport.columns,
+			rows: viewport.rows,
 			spawnTimeoutMs: 25_000,
 		});
 		return {
@@ -441,6 +447,26 @@ afterAll(async () => {
 });
 
 describe("first-run recovery real artifact parity", () => {
+	it.each(RUNTIME_VIEWPORTS)("keeps keyboard and pointer setup entry parity at $columns columns", async (viewport) => {
+		for (const artifact of artifactMatrix(runtimePacked, runtimeBinary)) {
+			const keyboard = await launchRuntime(artifact, "cancel", runtimeMock, viewport);
+			const pointer = await launchRuntime(artifact, "cancel", runtimeMock, viewport);
+			try {
+				await waitForText(keyboard.terminal, "welcome to", `${artifact.kind} keyboard welcome`);
+				keyboard.terminal.press("enter");
+				await waitForText(keyboard.terminal, "continue", `${artifact.kind} keyboard appearance`);
+
+				await waitForText(pointer.terminal, "welcome to", `${artifact.kind} pointer welcome`);
+				pointer.terminal.mouse(1, 1);
+				pointer.terminal.mouse(1, 1, { release: true });
+				await waitForText(pointer.terminal, "continue", `${artifact.kind} pointer appearance`);
+			} finally {
+				await keyboard.dispose();
+				await pointer.dispose();
+			}
+		}
+	});
+
 	it("keeps cancel pending, replay non-destructive, and repair offline", async () => {
 		for (const scenario of ["cancel", "replay", "repair"] as const) {
 			for (const artifact of artifactMatrix(runtimePacked, runtimeBinary)) {

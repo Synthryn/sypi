@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../../coding-agent/src/core/card.ts";
-import { box, hstack, renderSpans, span, tuiComponent, vstack } from "../../../../core/tui/index.ts";
+import {
+  legacySpan as span,
+  renderLegacyStyledText as renderSpans,
+} from "../../../coding-agent/src/core/tui/span.ts";
+import { box, hstack, vstack } from "../../../coding-agent/src/core/tui/layout.ts";
+import { tuiComponent } from "../../../../core/tui/component.ts";
 import { visibleWidth } from "../../../../core/width.ts";
 
 const RED = "\x1b[31m";

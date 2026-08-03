@@ -6,6 +6,7 @@ describe("findUnknownSlashCommand", () => {
 	it("allows builtins and registered commands", () => {
 		expect(findUnknownSlashCommand("/model", [])).toBeUndefined();
 		expect(findUnknownSlashCommand("/models", [])).toBeUndefined();
+		expect(findUnknownSlashCommand("/clone", [])).toBeUndefined();
 		expect(findUnknownSlashCommand("/quit", [])).toBeUndefined();
 		expect(findUnknownSlashCommand("/debug", [])).toBeUndefined();
 		expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
@@ -13,6 +14,7 @@ describe("findUnknownSlashCommand", () => {
 
 	it("routes bare compatibility aliases to canonical Settings destinations", () => {
 		expect(resolveBuiltinSlashCommandAlias("/models anthropic/sonnet")).toBe("/model anthropic/sonnet");
+		expect(resolveBuiltinSlashCommandAlias("/clone")).toBe("/fork");
 		expect(resolveBuiltinSlashCommandAlias("/quit")).toBe("/exit");
 		expect(resolveBuiltinSlashCommandAlias("/config")).toBe("/settings");
 		expect(resolveBuiltinSlashCommandAlias("/profile")).toBe("/settings profiles");

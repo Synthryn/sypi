@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	COLOR_VISION_FILTERS,
 	PRESENTATION_COLOR_DEPTHS,
-	PRESENTATION_GLYPH_PROFILES,
+	PRESENTATION_FONTS,
 	PRESENTATION_ROLES,
 	PresentationProfileController,
 	PresentationProfileStore,
@@ -26,8 +26,7 @@ let agentDir: string;
 let cwd: string;
 
 const selection: PresentationSelection = {
-	glyphs: "enhanced",
-	colorDepth: "truecolor",
+	font: "enhanced",
 	motion: "none",
 	contrast: "high",
 	colorVision: "deuteranopia",
@@ -70,7 +69,7 @@ function pointerContext(regions: RenderedRegion[]): RenderContext {
 
 describe("presentation glyph profiles", () => {
 	it("provides visible fallback cues for every semantic state", () => {
-		for (const profile of PRESENTATION_GLYPH_PROFILES) {
+		for (const profile of PRESENTATION_FONTS) {
 			const glyphs = presentationGlyphs(profile);
 			const cues = presentationSemanticCues(profile);
 			for (const role of PRESENTATION_ROLES) {
@@ -125,8 +124,7 @@ describe("presentation profile state", () => {
 			reducedMotion: true,
 		});
 		expect(recommendation.selection).toEqual({
-			glyphs: "unicode",
-			colorDepth: "256color",
+			font: "unicode",
 			motion: "reduced",
 			contrast: "standard",
 			colorVision: "none",
@@ -146,6 +144,32 @@ describe("presentation profile state", () => {
 		expect(controller.accept(selection, accessiblePalette).every((fact) => fact.passed)).toBe(true);
 		expect(profileStore.readStored()).toEqual(selection);
 		expect(store().resolve()).toEqual(selection);
+	});
+
+	it("migrates a legacy glyph and color-depth choice to a font preference", () => {
+		const profileStore = store();
+		writeFileSync(
+			profileStore.path,
+			JSON.stringify({
+				version: 1,
+				profiles: {
+					default: {
+						glyphs: "unicode",
+						colorDepth: "256color",
+						motion: "full",
+						contrast: "standard",
+						colorVision: "none",
+					},
+				},
+				migrations: {},
+			}),
+		);
+		expect(profileStore.resolve()).toEqual({
+			font: "unicode",
+			motion: "full",
+			contrast: "standard",
+			colorVision: "none",
+		});
 	});
 
 	it("keeps settings unchanged on cancel, invalid acceptance, load failure, and disposal", () => {
@@ -200,7 +224,7 @@ describe("presentation profile input parity", () => {
 				throw error;
 			},
 		});
-		for (let index = 0; index < 5; index++) keyboard.handleInput("\u001b[B");
+		for (let index = 0; index < 4; index++) keyboard.handleInput("\u001b[B");
 		keyboard.handleInput("\r");
 		const keyboardSaved = keyboardStore.readStored();
 		expect(keyboardDone).toBe(1);
@@ -229,6 +253,25 @@ describe("presentation profile input parity", () => {
 		expect(pointerDone).toBe(1);
 		expect(pointerStore.readStored()).toEqual(keyboardSaved);
 	});
+
+	it("shows a font preference but keeps color depth as a terminal capability", () => {
+		const selector = new PresentationProfileSelectorComponent({
+			controller: new PresentationProfileController(store(), {
+				colorDepth: "16color",
+				unicode: false,
+				enhancedGlyphs: false,
+				reducedMotion: true,
+			}),
+			palette: accessiblePalette,
+			onDone: () => {},
+			onError: (error) => {
+				throw error;
+			},
+		});
+		const rendered = selector.render(80).join("\n");
+		expect(rendered).toContain("Font");
+		expect(rendered).not.toContain("Color depth");
+	});
 });
 
 describe("presentation summary", () => {
@@ -242,7 +285,7 @@ describe("presentation summary", () => {
 		});
 		const state = controller.open();
 		const lines = renderPresentationProfileSummary(state, presentationAccessibilityFacts(selection, accessiblePalette), 20);
-		expect(lines).toEqual(expect.arrayContaining(["current portable", "recommend enhanced", "a11y checked", "enter accept", "esc cancel"]));
+		expect(lines).toEqual(expect.arrayContaining(["font portable", "recommend enhanced", "a11y checked", "enter accept", "esc cancel"]));
 		expect(lines.every((line) => line.length <= 20)).toBe(true);
 	});
 });

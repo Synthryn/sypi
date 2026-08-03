@@ -127,7 +127,7 @@ export class ServerSupervisor {
 				await radiusPresence.disconnectPi(live.record);
 				this.updateRecord(live, { radiusPiId: undefined });
 			} catch (error) {
-				console.error(`Failed to disconnect Radius Pi ${live.record.id}: ${String(error)}`);
+				console.error(`Failed to disconnect Radius SyPi ${live.record.id}: ${String(error)}`);
 			}
 		}
 		this.liveInstances.delete(live.record.id);

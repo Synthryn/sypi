@@ -5,6 +5,7 @@
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
+import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 
 const XAI_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_SCOPE = "openid profile email offline_access grok-cli:access api:access";
@@ -70,6 +71,7 @@ async function postForm(url: string, fields: Record<string, string>, signal?: Ab
 			headers: {
 				Accept: "application/json",
 				"Content-Type": "application/x-www-form-urlencoded",
+				"User-Agent": SYPI_PROVIDER_USER_AGENT,
 			},
 			body: new URLSearchParams(fields),
 			signal,
@@ -145,7 +147,7 @@ async function requestDeviceCode(signal?: AbortSignal): Promise<XaiDeviceCode> {
 		{
 			client_id: XAI_CLIENT_ID,
 			scope: XAI_SCOPE,
-			referrer: "pi",
+			referrer: SYPI_PROVIDER_USER_AGENT,
 		},
 		signal,
 	);

@@ -18,8 +18,8 @@
  * inject a SKILL.md into the prompt. Three hooks close that off: (1) `before_agent_start` rebuilds
  * `<available_skills>` from enabled sypi-root skills only; (2) the `input`
  * hook expands `/skill:<name>` itself from the verified sypi file (before
- * Pi's own lookup, which a same-named repo skill would otherwise shadow) and
- * declines every other `/skill:`; (3) since Pi's `steer()`/`followUp()` expand
+ * SyPi's own lookup, which a same-named repo skill would otherwise shadow) and
+ * declines every other `/skill:`; (3) since SyPi's `steer()`/`followUp()` expand
  * skill commands without emitting `input`, a `context` hook (fires before
  * every LLM call) strips any expanded skill block whose location falls
  * outside the sypi roots.
@@ -270,7 +270,7 @@ export const PICKER_HINT = "enter select · u update · q/esc close";
 
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can
- * never collide with a real skill name (Pi's `validateName` rejects it), so
+ * never collide with a real skill name (SyPi's `validateName` rejects it), so
  * `Enter` can tell an action row from a skill row by value alone.
  */
 const INSTALL_VALUE = "\u0000install";

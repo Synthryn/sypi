@@ -237,12 +237,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 	{
 		id: "session.fork",
 		description: "Start from an earlier message",
-		slash: { name: "fork" },
-	},
-	{
-		id: "session.clone",
-		description: "Copy this session",
-		slash: { name: "clone" },
+		slash: { name: "fork", aliases: ["clone"] },
 	},
 	{
 		id: "session.tree",
@@ -437,7 +432,6 @@ const BUILTIN_SLASH_ORDER = [
 	"name",
 	"session",
 	"fork",
-	"clone",
 	"tree",
 	"trust",
 	"login",
