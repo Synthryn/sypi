@@ -58,19 +58,27 @@ describe("report store", () => {
   it("skips malformed lines and refuses structured drafts containing credentials", () => {
     const { store } = memoryStore(`not json\n${JSON.stringify(legacy)}\n{"id":"partial"}\n`);
     expect(store.readStored()).toEqual([legacy]);
-    expect(() => store.appendStructured({ ...structured, observed: "x-api-key: not-a-real-secret-but-long-enough" }))
-      .toThrow("report draft contains likely credential");
+    expect(() =>
+      store.appendStructured({
+        ...structured,
+        observed: "x-api-key: not-a-real-secret-but-long-enough",
+      }),
+    ).toThrow("report draft contains likely credential");
   });
 
   it("appends exact JSONL bytes and rewrites through a temporary sibling", () => {
     const { store, memory } = memoryStore();
     store.append(legacy);
     store.appendStructured(structured);
-    expect(memory.files.get(store.path())).toBe(`${JSON.stringify(legacy)}\n${JSON.stringify(structured)}\n`);
+    expect(memory.files.get(store.path())).toBe(
+      `${JSON.stringify(legacy)}\n${JSON.stringify(structured)}\n`,
+    );
     const replacement: readonly StoredReportRecord[] = [{ ...legacy, archivedAt: 3 }];
     store.write(replacement);
     expect(memory.files.get(store.path())).toBe(`${JSON.stringify(replacement[0])}\n`);
-    expect(memory.renames).toEqual([["/state/reports/reports.jsonl.tmp", "/state/reports/reports.jsonl"]]);
+    expect(memory.renames).toEqual([
+      ["/state/reports/reports.jsonl.tmp", "/state/reports/reports.jsonl"],
+    ]);
   });
 
   it("keeps open and archived filtering generic and preserves an empty rewrite", () => {

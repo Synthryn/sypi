@@ -12,42 +12,48 @@ import { createReadToolDefinition } from "../src/core/tools/read.ts";
 import { MAX_INPUT_BYTES, resizeImageInProcess } from "../src/utils/image-resize-core.ts";
 
 const TINY_PNG =
-	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 
 describe("image decode bomb gate", () => {
-	it("rejects inputs larger than MAX_INPUT_BYTES", async () => {
-		const oversized = new Uint8Array(MAX_INPUT_BYTES + 1);
+  it("rejects inputs larger than MAX_INPUT_BYTES", async () => {
+    const oversized = new Uint8Array(MAX_INPUT_BYTES + 1);
 
-		const result = await resizeImageInProcess(oversized, "image/png");
+    const result = await resizeImageInProcess(oversized, "image/png");
 
-		expect(result).toBeNull();
-	});
+    expect(result).toBeNull();
+  });
 
-	it("accepts inputs within MAX_INPUT_BYTES", async () => {
-		const result = await resizeImageInProcess(Buffer.from(TINY_PNG, "base64"), "image/png", {
-			maxWidth: 100,
-			maxHeight: 100,
-			maxBytes: 1024 * 1024,
-		});
+  it("accepts inputs within MAX_INPUT_BYTES", async () => {
+    const result = await resizeImageInProcess(Buffer.from(TINY_PNG, "base64"), "image/png", {
+      maxWidth: 100,
+      maxHeight: 100,
+      maxBytes: 1024 * 1024,
+    });
 
-		expect(result).not.toBeNull();
-	});
+    expect(result).not.toBeNull();
+  });
 
-	it("read tool omits oversized image files without processing", async () => {
-		const tool = createReadToolDefinition("/tmp", {
-			operations: {
-				readFile: async () => Buffer.alloc(MAX_INPUT_BYTES + 1),
-				access: async () => undefined,
-				detectImageMimeType: async () => "image/png",
-			},
-		});
+  it("read tool omits oversized image files without processing", async () => {
+    const tool = createReadToolDefinition("/tmp", {
+      operations: {
+        readFile: async () => Buffer.alloc(MAX_INPUT_BYTES + 1),
+        access: async () => undefined,
+        detectImageMimeType: async () => "image/png",
+      },
+    });
 
-		const result = await tool.execute("test-read-image", { path: "oversized.png" }, undefined, undefined, {} as ExtensionContext);
+    const result = await tool.execute(
+      "test-read-image",
+      { path: "oversized.png" },
+      undefined,
+      undefined,
+      {} as ExtensionContext,
+    );
 
-		expect(result.content).toHaveLength(1);
-		expect(result.content[0].type).toBe("text");
-		const text = (result.content[0] as { type: "text"; text: string }).text;
-		expect(text).toContain("Image omitted");
-		expect(text).toContain("50.0MB");
-	});
+    expect(result.content).toHaveLength(1);
+    expect(result.content[0].type).toBe("text");
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+    expect(text).toContain("Image omitted");
+    expect(text).toContain("50.0MB");
+  });
 });

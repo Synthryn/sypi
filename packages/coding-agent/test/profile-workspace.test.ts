@@ -5,329 +5,352 @@ import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
-import { readProfileDocument, readProfileState, writeProfileDocument } from "../src/core/profile.ts";
+import {
+  readProfileDocument,
+  readProfileState,
+  writeProfileDocument,
+} from "../src/core/profile.ts";
 import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
 
 let agentDir: string;
 
 beforeEach(() => {
-	agentDir = mkdtempSync(join(tmpdir(), "sypi-profiles-"));
-	mkdirSync(join(agentDir, "profiles"));
-	writeProfileDocument(agentDir, "personal", { model: "provider/personal" });
-	initTheme("dark", true);
+  agentDir = mkdtempSync(join(tmpdir(), "sypi-profiles-"));
+  mkdirSync(join(agentDir, "profiles"));
+  writeProfileDocument(agentDir, "personal", { model: "provider/personal" });
+  initTheme("dark", true);
 });
 
 afterEach(() => rmSync(agentDir, { recursive: true, force: true }));
 
 function workspace(onUse = vi.fn<(name: string) => void>()): ProfileWorkspaceComponent {
-	return new ProfileWorkspaceComponent({
-		agentDir,
-		activeProfile: () => "personal",
-		onUse,
-		onNotice: () => {},
-		onClose: () => {},
-		now: () => new Date("2026-08-01T00:00:00.000Z"),
-	});
+  return new ProfileWorkspaceComponent({
+    agentDir,
+    activeProfile: () => "personal",
+    onUse,
+    onNotice: () => {},
+    onClose: () => {},
+    now: () => new Date("2026-08-01T00:00:00.000Z"),
+  });
 }
 
 function renderContext(regions: RenderedRegion[]): RenderContext {
-	const current: RenderContext = {
-		publish: (region) => regions.push(region),
-		offset: () => current,
-	};
-	return current;
+  const current: RenderContext = {
+    publish: (region) => regions.push(region),
+    offset: () => current,
+  };
+  return current;
 }
 
 describe("ProfileWorkspaceComponent", () => {
-	it.each([20, 80, 160])("keeps the profile route usable at %i columns", (width) => {
-		const component = workspace();
-		expect(component.render(width).join("\n")).toContain("profiles");
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		for (const character of "work") component.handleInput(character);
-		component.handleInput("\r");
-		expect(component.render(width).join("\n")).toContain("profile · work");
-	});
+  it.each([20, 80, 160])("keeps the profile route usable at %i columns", (width) => {
+    const component = workspace();
+    expect(component.render(width).join("\n")).toContain("profiles");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (const character of "work") component.handleInput(character);
+    component.handleInput("\r");
+    expect(component.render(width).join("\n")).toContain("profile · work");
+  });
 
-	it("keeps a profile sidebar beside a provenance inspector on wide terminals", () => {
-		writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
-		const component = workspace();
-		const output = component.render(160).join("\n");
+  it("keeps a profile sidebar beside a provenance inspector on wide terminals", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
+    const component = workspace();
+    const output = component.render(160).join("\n");
 
-		expect(output).toContain("personal");
-		expect(output).toContain("effective profile (global or trusted project pin)");
-		expect(output).toContain("model  provider/personal");
+    expect(output).toContain("personal");
+    expect(output).toContain("effective profile (global or trusted project pin)");
+    expect(output).toContain("model  provider/personal");
 
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		expect(component.render(160).join("\n")).toContain("new profile");
-	});
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    expect(component.render(160).join("\n")).toContain("new profile");
+  });
 
-	it("shows only the selected profile's stored facts in the inspector", () => {
-		writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
-		const component = workspace();
-		component.handleInput("\u001b[B");
-		const output = component.render(160).join("\n");
+  it("shows only the selected profile's stored facts in the inspector", () => {
+    writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
+    const component = workspace();
+    component.handleInput("\u001b[B");
+    const output = component.render(160).join("\n");
 
-		expect(output).toContain("stored global profile");
-		expect(output).toContain("model  provider/work");
-		expect(output).toContain("permissions  work");
-	});
+    expect(output).toContain("stored global profile");
+    expect(output).toContain("model  provider/work");
+    expect(output).toContain("permissions  work");
+  });
 
-	it("creates, duplicates, and retires profiles through one focused route", () => {
-		const component = workspace();
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		for (const character of "work") component.handleInput(character);
-		component.handleInput("\r");
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		expect(readdirSync(join(agentDir, "profiles"))).toContain("work-2.json");
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		component.handleInput("\r");
-		expect(readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("work-2.json.bak-"))).toBe(true);
-	});
+  it("creates, duplicates, and retires profiles through one focused route", () => {
+    const component = workspace();
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (const character of "work") component.handleInput(character);
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    expect(readdirSync(join(agentDir, "profiles"))).toContain("work-2.json");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    component.handleInput("\r");
+    expect(
+      readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("work-2.json.bak-")),
+    ).toBe(true);
+  });
 
-	it("duplicates and retires profiles through pointer actions", async () => {
-		const component = workspace();
-		const pickerRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(pickerRegions));
-		pickerRegions.find((region) => region.id === "select-item-0")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
+  it("duplicates and retires profiles through pointer actions", async () => {
+    const component = workspace();
+    const pickerRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(pickerRegions));
+    pickerRegions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
 
-		const editorRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(editorRegions));
-		const duplicate = editorRegions.find((region) => region.id === "select-item-1");
-		expect(duplicate).toBeDefined();
-		duplicate?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-2.json");
+    const editorRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(editorRegions));
+    const duplicate = editorRegions.find((region) => region.id === "select-item-1");
+    expect(duplicate).toBeDefined();
+    duplicate?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(readdirSync(join(agentDir, "profiles"))).toContain("personal-2.json");
 
-		const duplicateEditorRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(duplicateEditorRegions));
-		const remove = duplicateEditorRegions.find((region) => region.id === "select-item-2");
-		expect(remove).toBeDefined();
-		remove?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const duplicateEditorRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(duplicateEditorRegions));
+    const remove = duplicateEditorRegions.find((region) => region.id === "select-item-2");
+    expect(remove).toBeDefined();
+    remove?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
-		const confirmationRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(confirmationRegions));
-		const confirm = confirmationRegions.find((region) => region.id === "select-item-0");
-		expect(confirm).toBeDefined();
-		confirm?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		await Promise.resolve();
-		expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal-2.json");
-		expect(readdirSync(join(agentDir, "profiles")).some((entry) => entry.startsWith("personal-2.json.bak-"))).toBe(true);
-	});
+    const confirmationRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(confirmationRegions));
+    const confirm = confirmationRegions.find((region) => region.id === "select-item-0");
+    expect(confirm).toBeDefined();
+    confirm?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    await Promise.resolve();
+    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal-2.json");
+    expect(
+      readdirSync(join(agentDir, "profiles")).some((entry) =>
+        entry.startsWith("personal-2.json.bak-"),
+      ),
+    ).toBe(true);
+  });
 
-	it("uses the same selected profile action for keyboard confirmation", async () => {
-		const onUse = vi.fn<(name: string) => void>();
-		const component = workspace(onUse);
-		component.handleInput("\r");
-		component.handleInput("\r");
-		await Promise.resolve();
-		expect(onUse).toHaveBeenCalledWith("personal");
-	});
+  it("uses the same selected profile action for keyboard confirmation", async () => {
+    const onUse = vi.fn<(name: string) => void>();
+    const component = workspace(onUse);
+    component.handleInput("\r");
+    component.handleInput("\r");
+    await Promise.resolve();
+    expect(onUse).toHaveBeenCalledWith("personal");
+  });
 
-	it("uses selected profile through pointer activation as keyboard does", async () => {
-		const onUse = vi.fn<(name: string) => void>();
-		const component = workspace(onUse);
-		const pickerRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(pickerRegions));
-		const profile = pickerRegions.find((region) => region.id === "select-item-0");
-		expect(profile).toBeDefined();
-		profile?.handlePointer({ kind: "activate", column: 0, row: 0 });
+  it("uses selected profile through pointer activation as keyboard does", async () => {
+    const onUse = vi.fn<(name: string) => void>();
+    const component = workspace(onUse);
+    const pickerRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(pickerRegions));
+    const profile = pickerRegions.find((region) => region.id === "select-item-0");
+    expect(profile).toBeDefined();
+    profile?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
-		const editorRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(editorRegions));
-		const use = editorRegions.find((region) => region.id === "select-item-0");
-		expect(use).toBeDefined();
-		use?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		await Promise.resolve();
-		expect(onUse).toHaveBeenCalledWith("personal");
-	});
+    const editorRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(editorRegions));
+    const use = editorRegions.find((region) => region.id === "select-item-0");
+    expect(use).toBeDefined();
+    use?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    await Promise.resolve();
+    expect(onUse).toHaveBeenCalledWith("personal");
+  });
 
-	it("shows and applies bundled launch profiles through Settings by keyboard and pointer", async () => {
-		const projectDir = join(agentDir, "project");
-		mkdirSync(projectDir);
-		bootstrapStartupSettings(projectDir, agentDir);
-		expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
-			"economy.json",
-			"frontier.json",
-			"personal.json",
-			"work.json",
-		]);
+  it("shows and applies bundled launch profiles through Settings by keyboard and pointer", async () => {
+    const projectDir = join(agentDir, "project");
+    mkdirSync(projectDir);
+    bootstrapStartupSettings(projectDir, agentDir);
+    expect(readdirSync(join(agentDir, "profiles")).toSorted()).toEqual([
+      "economy.json",
+      "frontier.json",
+      "personal.json",
+      "work.json",
+    ]);
 
-		const applied: string[] = [];
-		const onUse = async (): Promise<void> => {
-			applied.push(bootstrapStartupSettings(projectDir, agentDir).profileName);
-		};
-		const keyboard = new ProfileWorkspaceComponent({
-			agentDir,
-			activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
-			onUse,
-			onNotice: () => {},
-			onClose: () => {},
-		});
-		expect(keyboard.render(120).join("\n")).toContain("small or cheap model");
-		keyboard.handleInput("\u001b[A");
-		keyboard.handleInput("\u001b[A");
-		keyboard.handleInput("\r");
-		keyboard.handleInput("\r");
-		await Promise.resolve();
-		expect(readProfileState(agentDir)).toEqual({ activeProfile: "economy" });
-		expect(applied).toEqual(["economy"]);
+    const applied: string[] = [];
+    const onUse = async (): Promise<void> => {
+      applied.push(bootstrapStartupSettings(projectDir, agentDir).profileName);
+    };
+    const keyboard = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
+      onUse,
+      onNotice: () => {},
+      onClose: () => {},
+    });
+    expect(keyboard.render(120).join("\n")).toContain("small or cheap model");
+    keyboard.handleInput("\u001b[A");
+    keyboard.handleInput("\u001b[A");
+    keyboard.handleInput("\r");
+    keyboard.handleInput("\r");
+    await Promise.resolve();
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "economy" });
+    expect(applied).toEqual(["economy"]);
 
-		const pointer = new ProfileWorkspaceComponent({
-			agentDir,
-			activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
-			onUse,
-			onNotice: () => {},
-			onClose: () => {},
-		});
-		const pickerRegions: RenderedRegion[] = [];
-		pointer.render(120, renderContext(pickerRegions));
-		const frontier = pickerRegions.find((region) => region.id === "select-item-1");
-		expect(frontier).toBeDefined();
-		frontier?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    const pointer = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => readProfileState(agentDir).activeProfile ?? "personal",
+      onUse,
+      onNotice: () => {},
+      onClose: () => {},
+    });
+    const pickerRegions: RenderedRegion[] = [];
+    pointer.render(120, renderContext(pickerRegions));
+    const frontier = pickerRegions.find((region) => region.id === "select-item-1");
+    expect(frontier).toBeDefined();
+    frontier?.handlePointer({ kind: "activate", column: 0, row: 0 });
 
-		const editorRegions: RenderedRegion[] = [];
-		pointer.render(120, renderContext(editorRegions));
-		const use = editorRegions.find((region) => region.id === "select-item-0");
-		expect(use).toBeDefined();
-		use?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		await Promise.resolve();
-		expect(readProfileState(agentDir)).toEqual({ activeProfile: "frontier" });
-		expect(applied).toEqual(["economy", "frontier"]);
-	});
+    const editorRegions: RenderedRegion[] = [];
+    pointer.render(120, renderContext(editorRegions));
+    const use = editorRegions.find((region) => region.id === "select-item-0");
+    expect(use).toBeDefined();
+    use?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    await Promise.resolve();
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "frontier" });
+    expect(applied).toEqual(["economy", "frontier"]);
+  });
 
-	it("edits arbitrary profile settings through the same keyboard and pointer route", () => {
-		const component = workspace();
-		component.handleInput("\r");
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
-		for (const character of '{"settings":{"theme":"maple"}}') component.handleInput(character);
-		component.handleInput("\r");
-		expect(readProfileDocument(agentDir, "personal")).toEqual({ settings: { theme: "maple" } });
+  it("edits arbitrary profile settings through the same keyboard and pointer route", () => {
+    const component = workspace();
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
+    for (const character of '{"settings":{"theme":"maple"}}') component.handleInput(character);
+    component.handleInput("\r");
+    expect(readProfileDocument(agentDir, "personal")).toEqual({ settings: { theme: "maple" } });
 
-		const pointerComponent = workspace();
-		const pickerRegions: RenderedRegion[] = [];
-		pointerComponent.render(80, renderContext(pickerRegions));
-		pickerRegions.find((region) => region.id === "select-item-0")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
-		const editorRegions: RenderedRegion[] = [];
-		pointerComponent.render(80, renderContext(editorRegions));
-		const edit = editorRegions.find((region) => region.id === "select-item-3");
-		expect(edit).toBeDefined();
-		edit?.handlePointer({ kind: "activate", column: 0, row: 0 });
-		expect(pointerComponent.render(80).join("\n")).toContain("edit JSON object");
-	});
+    const pointerComponent = workspace();
+    const pickerRegions: RenderedRegion[] = [];
+    pointerComponent.render(80, renderContext(pickerRegions));
+    pickerRegions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    const editorRegions: RenderedRegion[] = [];
+    pointerComponent.render(80, renderContext(editorRegions));
+    const edit = editorRegions.find((region) => region.id === "select-item-3");
+    expect(edit).toBeDefined();
+    edit?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(pointerComponent.render(80).join("\n")).toContain("edit JSON object");
+  });
 
-	it("rejects non-object JSON edits without changing the profile", () => {
-		const onNotice = vi.fn();
-		const component = new ProfileWorkspaceComponent({
-			agentDir,
-			activeProfile: () => "personal",
-			onUse: () => {},
-			onNotice,
-			onClose: () => {},
-		});
-		component.handleInput("\r");
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
-		for (const character of "[]") component.handleInput(character);
-		component.handleInput("\r");
+  it("rejects non-object JSON edits without changing the profile", () => {
+    const onNotice = vi.fn<(message: string) => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    for (let index = 0; index < 64; index += 1) component.handleInput("\u007f");
+    for (const character of "[]") component.handleInput(character);
+    component.handleInput("\r");
 
-		expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
-		expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
-	});
+    expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
+    expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
+  });
 
-	it("moves an active profile to a successor when keyboard confirmation deletes it", async () => {
-		writeProfileDocument(agentDir, "work", {});
-		const onNotice = vi.fn();
-		const onUse = vi.fn<(name: string) => void>();
-		const component = new ProfileWorkspaceComponent({
-			agentDir,
-			activeProfile: () => "personal",
-			onUse,
-			onNotice,
-			onClose: () => {},
-		});
-		component.handleInput("\r");
-		component.handleInput("\u001b[B");
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		component.handleInput("\r");
-		await Promise.resolve();
-		expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
-		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
-		expect(onUse).toHaveBeenCalledWith("work");
-		expect(onNotice).toHaveBeenCalledWith(expect.stringContaining("profile: deleted personal"), "info");
-	});
+  it("moves an active profile to a successor when keyboard confirmation deletes it", async () => {
+    writeProfileDocument(agentDir, "work", {});
+    const onNotice = vi.fn<(message: string) => void>();
+    const onUse = vi.fn<(name: string) => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "personal",
+      onUse,
+      onNotice,
+      onClose: () => {},
+    });
+    component.handleInput("\r");
+    component.handleInput("\u001b[B");
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    component.handleInput("\r");
+    await Promise.resolve();
+    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+    expect(onUse).toHaveBeenCalledWith("work");
+    expect(onNotice).toHaveBeenCalledWith(
+      expect.stringContaining("profile: deleted personal"),
+      "info",
+    );
+  });
 
-	it("uses the same active-profile deletion path through pointer activation", async () => {
-		writeProfileDocument(agentDir, "work", {});
-		const onUse = vi.fn<(name: string) => void>();
-		const component = workspace(onUse);
-		const pickerRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(pickerRegions));
-		pickerRegions.find((region) => region.id === "select-item-0")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
+  it("uses the same active-profile deletion path through pointer activation", async () => {
+    writeProfileDocument(agentDir, "work", {});
+    const onUse = vi.fn<(name: string) => void>();
+    const component = workspace(onUse);
+    const pickerRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(pickerRegions));
+    pickerRegions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
 
-		const editorRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(editorRegions));
-		editorRegions.find((region) => region.id === "select-item-2")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
+    const editorRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(editorRegions));
+    editorRegions
+      .find((region) => region.id === "select-item-2")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
 
-		const confirmationRegions: RenderedRegion[] = [];
-		component.render(80, renderContext(confirmationRegions));
-		confirmationRegions.find((region) => region.id === "select-item-0")?.handlePointer({
-			kind: "activate",
-			column: 0,
-			row: 0,
-		});
-		await Promise.resolve();
+    const confirmationRegions: RenderedRegion[] = [];
+    component.render(80, renderContext(confirmationRegions));
+    confirmationRegions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({
+        kind: "activate",
+        column: 0,
+        row: 0,
+      });
+    await Promise.resolve();
 
-		expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
-		expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
-		expect(onUse).toHaveBeenCalledWith("work");
-	});
+    expect(readdirSync(join(agentDir, "profiles"))).not.toContain("personal.json");
+    expect(readProfileState(agentDir)).toEqual({ activeProfile: "work" });
+    expect(onUse).toHaveBeenCalledWith("work");
+  });
 
-	it("reports a trusted project pin after global profile selection reloads", async () => {
-		writeProfileDocument(agentDir, "work", {});
-		const onNotice = vi.fn();
-		const component = new ProfileWorkspaceComponent({
-			agentDir,
-			activeProfile: () => "pinned",
-			onUse: () => {},
-			onNotice,
-			onClose: () => {},
-		});
-		component.handleInput("\u001b[B");
-		component.handleInput("\r");
-		component.handleInput("\r");
-		await Promise.resolve();
-		expect(onNotice).toHaveBeenCalledWith(
-			"profile: work saved; effective profile remains pinned due to project profile pin",
-			"warning",
-		);
-	});
+  it("reports a trusted project pin after global profile selection reloads", async () => {
+    writeProfileDocument(agentDir, "work", {});
+    const onNotice = vi.fn<(message: string) => void>();
+    const component = new ProfileWorkspaceComponent({
+      agentDir,
+      activeProfile: () => "pinned",
+      onUse: () => {},
+      onNotice,
+      onClose: () => {},
+    });
+    component.handleInput("\u001b[B");
+    component.handleInput("\r");
+    component.handleInput("\r");
+    await Promise.resolve();
+    expect(onNotice).toHaveBeenCalledWith(
+      "profile: work saved; effective profile remains pinned due to project profile pin",
+      "warning",
+    );
+  });
 });
