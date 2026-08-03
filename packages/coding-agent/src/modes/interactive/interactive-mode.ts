@@ -4047,6 +4047,10 @@ export class InteractiveMode {
 				},
 				{
 					onProfilesOpen: () => {},
+					onResetOnboarding: () => {
+						this.settingsManager.resetFirstRun();
+						this.showExtensionNotify("onboarding: first-run setup will run again on the next launch", "info");
+					},
 					onAutoCompactChange: (enabled) => {
 						this.session.setAutoCompactionEnabled(enabled);
 						this.footer.setAutoCompactEnabled(enabled);

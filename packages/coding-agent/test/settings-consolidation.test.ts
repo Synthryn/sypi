@@ -57,6 +57,7 @@ function config(): SettingsConfig {
 function callbacks(): SettingsCallbacks {
 	return {
 		onProfilesOpen: noop,
+		onResetOnboarding: noop,
 		onAutoCompactChange: noop,
 		onShowImagesChange: noop,
 		onImageWidthCellsChange: noop,

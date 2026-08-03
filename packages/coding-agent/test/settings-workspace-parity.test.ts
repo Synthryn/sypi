@@ -56,6 +56,7 @@ function config(): SettingsConfig {
 function callbacks(changes: boolean[]): SettingsCallbacks {
 	return {
 		onProfilesOpen: noop,
+		onResetOnboarding: noop,
 		onAutoCompactChange: (value) => changes.push(value),
 		onShowImagesChange: noop,
 		onImageWidthCellsChange: noop,
@@ -202,6 +203,42 @@ describe("Settings workspace parity", () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
+	});
+
+	it("resets onboarding from the advanced category through a confirm step", () => {
+		let resets = 0;
+		const boardCallbacks = callbacks([]);
+		boardCallbacks.onResetOnboarding = () => {
+			resets += 1;
+		};
+		const selector = new SettingsSelectorComponent(
+			{ ...config(), settingsDeepLink: "advanced" },
+			boardCallbacks,
+		);
+		const regions: RenderedRegion[] = [];
+		selector.render(80, context(regions));
+		const resetRow = regions.find((region) => region.id === "settings-item-reset-onboarding");
+		expect(resetRow).toBeDefined();
+		resetRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(selector.render(80).join("\n")).toContain("Reset onboarding");
+		selector.handleInput("\u001b[A");
+		selector.handleInput("\r");
+		expect(resets).toBe(1);
+
+		// The keep path leaves the first-run state untouched.
+		const keepSelector = new SettingsSelectorComponent(
+			{ ...config(), settingsDeepLink: "advanced" },
+			boardCallbacks,
+		);
+		const keepRegions: RenderedRegion[] = [];
+		keepSelector.render(80, context(keepRegions));
+		keepRegions.find((region) => region.id === "settings-item-reset-onboarding")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+		keepSelector.handleInput("\r");
+		expect(resets).toBe(1);
 	});
 
 	it.each(widths)("keeps the profile tab inside Settings and returns to category navigation at %i columns", (width) => {

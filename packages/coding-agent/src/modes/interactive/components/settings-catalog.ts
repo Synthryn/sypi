@@ -74,6 +74,7 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
 	"collapse-changelog": "advanced",
 	"quiet-startup": "advanced",
 	"clear-on-shrink": "advanced",
+	"reset-onboarding": "advanced",
 };
 
 const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategory>> = {

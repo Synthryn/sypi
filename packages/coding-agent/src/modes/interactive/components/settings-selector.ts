@@ -164,6 +164,7 @@ export interface SettingsConfig {
 
 export interface SettingsCallbacks {
 	onProfilesOpen: () => void;
+	onResetOnboarding: () => void;
 	onAutoCompactChange: (enabled: boolean) => void;
 	onShowImagesChange: (enabled: boolean) => void;
 	onImageWidthCellsChange: (width: number) => void;
@@ -917,6 +918,27 @@ export class SettingsSelectorComponent extends Container {
 				description: "Disable verbose printing at startup",
 				currentValue: config.quietStartup ? "true" : "false",
 				values: ["true", "false"],
+			},
+			{
+				id: "reset-onboarding",
+				label: "Reset onboarding",
+				description: "Clear first-run state so setup runs again on the next launch",
+				currentValue: "open",
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new SelectSubmenu(
+						"Reset onboarding",
+						"first-run setup will run again on the next launch",
+						[
+							{ value: "reset", label: "reset", description: "clear the first-run state" },
+							{ value: "keep", label: "keep", description: "leave the current state alone" },
+						],
+						"keep",
+						(value) => {
+							if (value === "reset") callbacks.onResetOnboarding();
+							done();
+						},
+						() => done(),
+					),
 			},
 			{
 				id: "install-telemetry",
