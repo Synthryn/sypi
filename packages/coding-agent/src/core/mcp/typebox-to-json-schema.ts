@@ -10,73 +10,75 @@
 import type { TSchema } from "typebox";
 
 export interface McpToolInputSchema {
-	readonly type: "object";
-	readonly properties?: Record<string, object>;
-	readonly required?: string[];
-	readonly anyOf?: readonly McpToolInputSchema[];
-	readonly description?: string;
+  readonly type: "object";
+  readonly properties?: Record<string, object>;
+  readonly required?: string[];
+  readonly anyOf?: readonly McpToolInputSchema[];
+  readonly description?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseSchema(schema: TSchema): Record<string, unknown> {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(JSON.stringify(schema));
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`MCP tool parameter schema is not JSON-serializable: ${message}`);
-	}
-	if (!isRecord(parsed)) {
-		throw new Error("MCP tool parameter schema must serialize to an object");
-	}
-	return parsed;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(JSON.stringify(schema));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`MCP tool parameter schema is not JSON-serializable: ${message}`, {
+      cause: error,
+    });
+  }
+  if (!isRecord(parsed)) {
+    throw new Error("MCP tool parameter schema must serialize to an object");
+  }
+  return parsed;
 }
 
 function toObjectSchema(node: Record<string, unknown>): McpToolInputSchema | undefined {
-	if (node["type"] !== "object") return undefined;
-	const properties = node["properties"];
-	const required = node["required"];
-	const propertySchema: Record<string, object> = {};
-	if (isRecord(properties)) {
-		for (const [key, value] of Object.entries(properties)) {
-			if (!isRecord(value)) {
-				throw new Error(`MCP tool parameter property "${key}" must be an object schema`);
-			}
-			propertySchema[key] = value;
-		}
-	}
-	return {
-		type: "object",
-		...(Object.keys(propertySchema).length === 0 ? {} : { properties: propertySchema }),
-		...(Array.isArray(required) && required.every((entry) => typeof entry === "string")
-			? { required: [...required] }
-			: {}),
-	};
+  if (node["type"] !== "object") return undefined;
+  const properties = node["properties"];
+  const required = node["required"];
+  const propertySchema: Record<string, object> = {};
+  if (isRecord(properties)) {
+    for (const [key, value] of Object.entries(properties)) {
+      if (!isRecord(value)) {
+        throw new Error(`MCP tool parameter property "${key}" must be an object schema`);
+      }
+      propertySchema[key] = value;
+    }
+  }
+  return {
+    type: "object",
+    ...(Object.keys(propertySchema).length === 0 ? {} : { properties: propertySchema }),
+    ...(Array.isArray(required) && required.every((entry) => typeof entry === "string")
+      ? { required: [...required] }
+      : {}),
+  };
 }
 
 /** Map one sypi tool parameter schema to the MCP tool input schema contract. */
 export function typeboxSchemaToMcpInputSchema(schema: TSchema): McpToolInputSchema {
-	const parsed = parseSchema(schema);
-	const objectSchema = toObjectSchema(parsed);
-	if (objectSchema !== undefined) return objectSchema;
+  const parsed = parseSchema(schema);
+  const objectSchema = toObjectSchema(parsed);
+  if (objectSchema !== undefined) return objectSchema;
 
-	const anyOf = parsed["anyOf"];
-	if (Array.isArray(anyOf)) {
-		const branches = anyOf
-			.filter((branch): branch is Record<string, unknown> => isRecord(branch))
-			.map(toObjectSchema)
-			.filter((branch): branch is McpToolInputSchema => branch !== undefined);
-		if (branches.length > 0) {
-			const description = parsed["description"];
-			return {
-				type: "object",
-				anyOf: branches,
-				...(typeof description === "string" ? { description } : {}),
-			};
-		}
-	}
-	throw new Error("MCP tool parameters must declare an object schema");
+  const anyOf = parsed["anyOf"];
+  if (Array.isArray(anyOf)) {
+    const branches = anyOf
+      .filter((branch): branch is Record<string, unknown> => isRecord(branch))
+      .map(toObjectSchema)
+      .filter((branch): branch is McpToolInputSchema => branch !== undefined);
+    if (branches.length > 0) {
+      const description = parsed["description"];
+      return {
+        type: "object",
+        anyOf: branches,
+        ...(typeof description === "string" ? { description } : {}),
+      };
+    }
+  }
+  throw new Error("MCP tool parameters must declare an object schema");
 }
