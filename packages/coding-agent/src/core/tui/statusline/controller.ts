@@ -41,6 +41,7 @@ import { loadTempoCache, saveTempoCache } from "./tempo-cache.ts";
 export * from "./hud-render.ts";
 export * from "./startup-header.ts";
 export * from "./statusline-state.ts";
+export * from "./statusline-order.ts";
 export { loadTempoCache } from "./tempo-cache.ts";
 export {
   DEFAULT_USAGE_THRESHOLDS,
@@ -512,6 +513,26 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     requestRender?.();
   };
 
+  /** Re-resolve the profile's statusline block (settings order editor writes)
+   *  and repaint, without a full session reload. Falls back silently when no
+   *  session context is live yet. */
+  const refreshSettings = (): void => {
+    const ctx = liveCtx;
+    if (ctx === undefined) return;
+    const profileStatusline = ctx.readScopedSettings("statusline");
+    settings = readStatuslineSettings(profileStatusline, {
+      onBadKey: (message) => ctx.ui.notify(`sypi-statusline: ${message}`, "warning"),
+    });
+    tempoEnabled = settings.tempo;
+    if (state !== undefined) {
+      state = {
+        ...state,
+        ...(settings.order.length > 0 ? { order: settings.order } : { order: undefined }),
+      };
+    }
+    requestRender?.();
+  };
+
   return {
     sessionStart,
     sessionShutdown,
@@ -525,5 +546,6 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
     turnEnd,
     modelSelect,
     thinkingLevelSelect,
+    refreshSettings,
   };
 }

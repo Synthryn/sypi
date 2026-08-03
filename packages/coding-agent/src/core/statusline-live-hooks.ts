@@ -35,6 +35,8 @@ export interface StatuslineLiveHooks {
 	readonly turnEnd: StatuslineHook<TurnEndEvent>;
 	readonly modelSelect: StatuslineHook<ModelSelectEvent>;
 	readonly thinkingLevelSelect: StatuslineHook<ThinkingLevelSelectEvent>;
+	/** Re-resolve the profile's statusline block and repaint (settings edits). */
+	readonly refreshSettings?: () => void;
 }
 
 /** Register the ordered live session event chain used by the terminal HUD. */

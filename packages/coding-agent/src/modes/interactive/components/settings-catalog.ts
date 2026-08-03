@@ -44,6 +44,7 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
 	profiles: "profiles",
 	theme: "appearance",
 	presentation: "appearance",
+	"statusline-order": "appearance",
 	"show-images": "appearance",
 	"image-width-cells": "appearance",
 	"auto-resize-images": "appearance",
