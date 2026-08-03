@@ -4,10 +4,20 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, test } from "vitest";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const cliPath = join(repoRoot, "src", "cli.ts");
+
+/** Join the text content of a tool result (SDK result typing resolves content as unknown for this call shape). */
+function toolResultText(result: unknown): string {
+	const parsed = CallToolResultSchema.parse(result);
+	return parsed.content
+		.filter((part) => part.type === "text")
+		.map((part) => part.text)
+		.join("");
+}
 
 const clients: Client[] = [];
 const tempDirs: string[] = [];
@@ -69,10 +79,7 @@ describe("mcp-serve over an in-process stdio pair", () => {
 			arguments: { path: "sample.txt" },
 		});
 		expect(result.isError).toBeUndefined();
-		const text = result.content
-			.filter((part) => part.type === "text")
-			.map((part) => part.text)
-			.join("");
+		const text = toolResultText(result);
 		expect(text).toContain("line one");
 		expect(text).toContain("line two");
 	});
@@ -87,7 +94,7 @@ describe("mcp-serve over an in-process stdio pair", () => {
 			arguments: { path: "does-not-exist.txt" },
 		});
 		expect(missing.isError).toBe(true);
-		expect(missing.content.some((part) => part.type === "text")).toBe(true);
+		expect(toolResultText(missing)).not.toBe("");
 
 		// The server must survive the failure and still answer the next call.
 		writeFileSync(join(cwd, "after.txt"), "still alive", "utf-8");
@@ -96,7 +103,7 @@ describe("mcp-serve over an in-process stdio pair", () => {
 			arguments: { path: "after.txt" },
 		});
 		expect(after.isError).toBeUndefined();
-		expect(after.content.some((part) => part.type === "text" && part.text.includes("still alive"))).toBe(true);
+		expect(toolResultText(after)).toContain("still alive");
 	});
 
 	test("unapproved mutating calls are denied by permission policy, not executed", async () => {
@@ -111,10 +118,7 @@ describe("mcp-serve over an in-process stdio pair", () => {
 			arguments: { command: "echo mcp-permission-check" },
 		});
 		expect(result.isError).toBe(true);
-		const text = result.content
-			.filter((part) => part.type === "text")
-			.map((part) => part.text)
-			.join("");
+		const text = toolResultText(result);
 		expect(text).toContain("sypi permission");
 	});
 });
