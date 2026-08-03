@@ -4,7 +4,7 @@ import { readFileSync, unlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
-import { clipboard } from "./clipboard-native.js";
+import { clipboard } from "./clipboard-native.ts";
 import { convertImageBytesToPng } from "./image-convert.ts";
 
 export type ClipboardImage = {
