@@ -1,10 +1,10 @@
 /**
  * Input Transform Example - demonstrates the `input` event for intercepting user input.
  *
- * Start pi with this extension:
+ * Start sypi with this extension:
  *   sypi -e ./examples/extensions/input-transform.ts
  *
- * Then type these inside pi:
+ * Then type these inside sypi:
  *   ?quick What is TypeScript?  → "Respond briefly: What is TypeScript?"
  *   ping                        → "pong" (instant, no LLM)
  *   time                        → current time (instant, no LLM)

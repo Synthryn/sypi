@@ -419,7 +419,7 @@ describe("core/profile silent-reset resilience", () => {
   });
 
   it("still defaults to personal on a genuine first run (fresh home)", () => {
-    createHarness(); // fresh PI_CODING_AGENT_DIR — the last-good cache is dropped
+    createHarness(); // fresh SYPI_CODING_AGENT_DIR — the last-good cache is dropped
     expect(activeProfile()).toBe("personal");
   });
 });

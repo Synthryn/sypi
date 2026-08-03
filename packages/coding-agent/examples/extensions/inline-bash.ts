@@ -1,7 +1,7 @@
 /**
  * Inline Bash Extension - expands inline bash commands in user prompts.
  *
- * Start pi with this extension:
+ * Start sypi with this extension:
  *   sypi -e ./examples/extensions/inline-bash.ts
  *
  * Then type prompts with inline bash:
