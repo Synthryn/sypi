@@ -1047,7 +1047,11 @@ export class TUI extends Container {
 	}
 
 	private restorePointerTracking(failures: unknown[]): void {
-		if (this.pointerTrackingPolicy === "none") return;
+		// Always disarm, even when the TUI's own policy is "none": a board or
+		// shell surface may have armed tracking directly on the terminal while
+		// the TUI never asked for reports, and an exit path that skips this
+		// write leaves SGR mouse garbage on the shell. Writing off is a no-op
+		// when nothing is armed, so it is safe and idempotent on every path.
 		try {
 			this.terminal.write(POINTER_TRACKING_OFF);
 			this.pointerTrackingPolicy = "none";

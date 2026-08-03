@@ -124,6 +124,9 @@ class TimedComponent implements Component {
 	}
 }
 
+const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
+const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
+
 function nextTurn(): Promise<void> {
 	return new Promise((resolve) => process.nextTick(resolve));
 }
@@ -188,6 +191,27 @@ describe("TUI lifecycle", () => {
 		assert.strictEqual(terminal.starts, 2);
 		assert.strictEqual(terminal.stops, 1);
 		tui.dispose();
+	});
+
+	it("disarms mouse tracking on restore even when the TUI never armed it", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = new TUI(terminal);
+		const component = new TrackedComponent();
+		tui.addChild(component);
+		tui.setFocus(component);
+		tui.start();
+		await settleRender();
+
+		// No pointer regions → policy stays "none": tracking is never armed,
+		// yet a board may still have armed the terminal directly. Restore must
+		// always write the full disarm sequence so no SGR reports leak to the
+		// shell, and the write is idempotent across stop/dispose.
+		assert.ok(!terminal.writes.includes(POINTER_TRACKING_CLICK));
+		tui.stop();
+		assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
+		const offWrites = terminal.writes.filter((write) => write === POINTER_TRACKING_OFF);
+		tui.dispose();
+		assert.strictEqual(terminal.writes.filter((write) => write === POINTER_TRACKING_OFF).length, offWrites.length);
 	});
 
 	it("keeps detach reusable and permanently disposes nested children once", (context) => {
