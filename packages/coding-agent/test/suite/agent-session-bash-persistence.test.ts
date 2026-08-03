@@ -227,8 +227,10 @@ describe("AgentSession bash and persistence characterization", () => {
 			"custom_message",
 			"message",
 			"message",
+			"token_usage",
 			"message",
 			"message",
+			"token_usage",
 		]);
 		expect(harness.session.messages.map((message) => message.role)).toEqual([
 			"custom",
@@ -278,12 +280,15 @@ describe("AgentSession bash and persistence characterization", () => {
 		await harness.session.abort();
 		await promptPromise;
 
-		const lastEntry = harness.sessionManager.getEntries()[harness.sessionManager.getEntries().length - 1];
-		expect(lastEntry?.type).toBe("message");
-		if (lastEntry?.type === "message") {
-			expect(lastEntry.message.role).toBe("assistant");
-			if (lastEntry.message.role === "assistant") {
-				expect(lastEntry.message.stopReason).toBe("aborted");
+		// The assistant usage ledger appends a content-free token_usage entry
+		// after the aborted message, so resolve the last message entry.
+		const entries = harness.sessionManager.getEntries();
+		const lastMessageEntry = entries.filter((entry) => entry.type === "message").at(-1);
+		expect(lastMessageEntry?.type).toBe("message");
+		if (lastMessageEntry?.type === "message") {
+			expect(lastMessageEntry.message.role).toBe("assistant");
+			if (lastMessageEntry.message.role === "assistant") {
+				expect(lastMessageEntry.message.stopReason).toBe("aborted");
 			}
 		}
 	});

@@ -266,7 +266,9 @@ describe("InteractiveMode custom surface transactions", () => {
 			await settleFactory();
 			await fixture.terminal.waitForRender();
 			fixture.terminal.sendInput("keyboard");
-			fixture.terminal.sendInput("\x1b[<0;1;1M");
+			// One-line fullscreen boards are vertically centered (row 12 of the
+			// 24-row fixture); the surface's pointer region sits there.
+			fixture.terminal.sendInput("\x1b[<0;1;12M");
 
 			expect(surface.keys).toEqual(["keyboard"]);
 			expect(surface.activations).toBe(1);

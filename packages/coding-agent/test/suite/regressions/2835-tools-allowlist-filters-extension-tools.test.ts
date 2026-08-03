@@ -36,13 +36,13 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
 				(pi) => {
 					pi.on("session_start", () => {
 						pi.registerTool({
-							name: "edit",
-							label: "Extension Edit",
-							description: "Extension-owned edit definition",
-							promptSnippet: "Use extension-owned edit behavior",
+							name: "write",
+							label: "Write Extension",
+							description: "Extension-owned write definition",
+							promptSnippet: "Use extension-owned write behavior",
 							parameters: Type.Object({}),
 							execute: async () => ({
-								content: [{ type: "text", text: "extension edit" }],
+								content: [{ type: "text", text: "extension write" }],
 								details: {},
 							}),
 						});
@@ -104,17 +104,20 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
 	});
 
 	it("selects one extension owner when it replaces a built-in tool", async () => {
-		const session = await createSession(["edit"]);
+		// The package edit tool is write-authority owned and cannot be replaced
+		// (agent-session-project-write-authority.test.ts), so this regression
+		// proves replacement with the regular builtin write tool.
+		const session = await createSession(["write"]);
 
 		expect(session.getAllTools()).toHaveLength(1);
 		expect(session.getAllTools()[0]).toMatchObject({
-			name: "edit",
-			description: "Extension-owned edit definition",
+			name: "write",
+			description: "Extension-owned write definition",
 			sourceInfo: { source: "inline" },
 		});
-		expect(session.getActiveToolNames()).toEqual(["edit"]);
-		expect(session.getToolDefinition("edit")?.label).toBe("Extension Edit");
-		expect(session.systemPrompt).toContain("- edit: Use extension-owned edit behavior");
+		expect(session.getActiveToolNames()).toEqual(["write"]);
+		expect(session.getToolDefinition("write")?.label).toBe("Write Extension");
+		expect(session.systemPrompt).toContain("- write: Use extension-owned write behavior");
 		session.dispose();
 	});
 });

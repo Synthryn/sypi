@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { fauxAssistantMessage, fauxToolCall, registerFauxProvider } from "@synthryn/sypi-ai/compat";
@@ -216,7 +216,7 @@ describe("AgentSessionRuntime characterization", () => {
 		const toolStartedPromise = new Promise<void>((resolve) => {
 			toolStarted = resolve;
 		});
-		const { runtime, faux } = await createRuntimeForTest((pi: ExtensionAPI) => {
+		const { runtime, faux, tempDir } = await createRuntimeForTest((pi: ExtensionAPI) => {
 			pi.registerTool({
 				name: "block",
 				label: "Block",
@@ -231,6 +231,12 @@ describe("AgentSessionRuntime characterization", () => {
 					}),
 			});
 		});
+		// The SDK session path enforces the approval authority (headless
+		// sessions deny unapproved extension tool calls), so approve the block
+		// tool through the default "personal" ruleset to restore the blocking
+		// scenario this regression exercises.
+		mkdirSync(join(tempDir, "permissions"), { recursive: true });
+		writeFileSync(join(tempDir, "permissions", "personal.jsonl"), '{"action":"allow","tool":"block"}\n', "utf8");
 
 		await runtime.session.prompt("hello");
 		const firstSessionFile = runtime.session.sessionFile!;
