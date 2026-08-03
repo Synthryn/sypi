@@ -76,6 +76,10 @@ const INTERACTIVE_IMAGE_ASSETS = [
     name: "interactive-clankolas-png.asset",
     source: ["src", "modes", "interactive", "assets", "clankolas.png"],
   },
+  {
+    name: "startup-synthryn-logo-png.asset",
+    source: ["src", "modes", "interactive", "assets", "synthryn-logo.png"],
+  },
 ] as const;
 
 /** Attribution is an executable surface, so it rides inside every binary. */

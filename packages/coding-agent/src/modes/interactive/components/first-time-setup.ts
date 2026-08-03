@@ -13,6 +13,7 @@ import { APP_NAME } from "../../../config.ts";
 import type { FirstRunModelSelection } from "../../../core/settings-manager.ts";
 import { Intro, type MotionLevel } from "../../../core/tui/index.ts";
 import { type TerminalTheme, theme } from "../theme/theme.ts";
+import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
 export type FirstTimeSetupResult =
 	| {
@@ -134,6 +135,7 @@ export class FirstTimeSetupComponent implements Component {
 	private selectionIndex = 0;
 	private exitIndex = 0;
 	private readonly intro: Intro;
+	private readonly logo = new SynthrynLogoComponent();
 	private stopMotion: (() => void) | undefined;
 	private disposed = false;
 	private catalog: FirstRunProviderCatalog = { providers: [] };
@@ -199,8 +201,12 @@ export class FirstTimeSetupComponent implements Component {
 			}
 		}
 		const lines = [border, ...framed, border];
-		this.publishRegions(context, columns, lines.length);
-		return lines;
+		// The gem mark leads the intro scene on image-capable terminals and is
+		// absent elsewhere, so text-only setups keep their current frame.
+		const leading = this.scene === "intro" ? this.logo.render(columns) : [];
+		const rendered = leading.length > 0 ? [...leading, "", ...lines] : lines;
+		this.publishRegions(context, columns, rendered.length);
+		return rendered;
 	}
 
 	/** Publish hit regions for the rendered frame. Intro accepts any press; choice rows activate their option. */

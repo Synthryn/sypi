@@ -2,9 +2,11 @@ import {
   type PointerIntent,
   type RenderContext,
   type RenderedRegion,
+  resetCapabilitiesCache,
+  setCapabilities,
   visibleWidth,
 } from "@synthryn/sypi-tui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HomeSurfaceComponent } from "../../../src/modes/interactive/components/home-surface.ts";
 import {
   StartupDiagnosticsInboxComponent,
@@ -43,6 +45,10 @@ describe("home surface", () => {
     initTheme("dark");
   });
 
+  afterEach(() => {
+    resetCapabilitiesCache();
+  });
+
   it("keeps an intentional useful idle surface at 20, 80, and 160 columns", () => {
     const home = new HomeSurfaceComponent({
       version: "0.2.0",
@@ -65,6 +71,21 @@ describe("home surface", () => {
       expect(output).not.toContain("[Extensions]");
       expect(output).not.toContain("[Themes]");
     }
+  });
+
+  it("leads the wide surface with the gem mark on image-capable terminals", () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
+    const home = new HomeSurfaceComponent({
+      version: "0.2.0",
+      profile: "personal",
+      model: "choose model",
+      skillCount: 3,
+    });
+
+    const lines = home.render(80);
+    expect(lines[0]).toMatch(/^\s+\x1b_G/);
+    expect(lines[1]).toBe("");
+    expect(plain(lines)).toContain("sypi");
   });
 
   it("routes visible keyboard hints through equivalent pointer regions", () => {
