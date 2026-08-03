@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { AssistantMessage, Usage } from "@synthryn/sypi-ai/compat";
 import { getModel } from "@synthryn/sypi-ai/compat";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -190,6 +190,14 @@ function extractText(messages: AgentMessage[]): string {
 // ============================================================================
 // Unit tests
 // ============================================================================
+
+describe("core compaction root carrier", () => {
+	it("has no root extension carrier", () => {
+		expect(
+			existsSync(new URL("../../../extensions/sypi-compaction", import.meta.url)),
+		).toBe(false);
+	});
+});
 
 describe("Token calculation", () => {
 	it("should calculate total context tokens from usage", () => {
