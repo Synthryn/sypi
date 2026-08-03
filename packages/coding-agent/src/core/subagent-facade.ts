@@ -11,14 +11,7 @@ import type { ToolsSpec } from "./subagent-roster-policy.ts";
 
 export type { ToolsSpec } from "./subagent-roster-policy.ts";
 
-export type SubagentEffortLevel =
-  | "off"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max";
+export type SubagentEffortLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface SubagentFallbackStep {
   model: string;
@@ -111,7 +104,10 @@ export interface SubagentUsageReporter {
 }
 
 export interface SubagentQuestionChannel {
-  ask(text: string, signal?: AbortSignal): Promise<{ readonly resolved: boolean; readonly answer: string }>;
+  ask(
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<{ readonly resolved: boolean; readonly answer: string }>;
   drain?(): string[];
 }
 
@@ -152,7 +148,9 @@ export function toSubagentProfile(profile: {
 
 /** Resolve the profile through the package's trust-aware state policy. */
 export function resolveSubagentProfile(cwd: string, projectTrusted = false): SubagentProfile {
-  return toSubagentProfile(resolveEffectiveProfile({ cwd, agentDir: getAgentDir(), projectTrusted }));
+  return toSubagentProfile(
+    resolveEffectiveProfile({ cwd, agentDir: getAgentDir(), projectTrusted }),
+  );
 }
 
 /** A concise, non-probing message for a model absent from the active runtime catalog. */
