@@ -137,6 +137,7 @@ import {
 	formatAuthSelectorProviderType,
 	OAuthSelectorComponent,
 } from "./components/oauth-selector.ts";
+import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
 import { SettingsSelectorComponent } from "./components/settings-selector.ts";
 import { PresentationProfileSelectorComponent } from "./components/presentation-profile-selector.ts";
@@ -3733,8 +3734,14 @@ export class InteractiveMode {
 			}
 			const dequeueHint = this.getAppKeyDisplay("app.message.dequeue");
 			const discardHint = this.getAppKeyDisplay("app.message.discardQueued");
-			const hintText = theme.fg("dim", `${dequeueHint} edit newest · ${discardHint} remove newest`);
-			this.pendingMessagesContainer.addChild(new TruncatedText(hintText, 1, 0));
+			this.pendingMessagesContainer.addChild(
+				new PendingQueueHintsComponent({
+					editLabel: `${dequeueHint} edit newest`,
+					removeLabel: `${discardHint} remove newest`,
+					onEdit: () => this.handleDequeue(),
+					onRemove: () => this.handleDiscardQueued(),
+				}),
+			);
 		}
 	}
 
