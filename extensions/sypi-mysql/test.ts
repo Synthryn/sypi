@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import type { CredentialStore } from "#sypi/credential-store";
+import type { CredentialStore } from "../../packages/coding-agent/src/core/credentials.ts";
 import type { Fg } from "../../packages/coding-agent/src/core/card.ts";
 import { readProfile, resetExtConfigWarnings } from "../../core/profile.ts";
 import type { Config, Connection } from "./config.ts";

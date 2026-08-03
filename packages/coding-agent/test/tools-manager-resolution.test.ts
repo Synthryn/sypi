@@ -1,5 +1,5 @@
 import type * as ToolsManagerModule from "../src/utils/tools-manager.ts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
 	fdOnPath: false,
@@ -19,7 +19,10 @@ vi.mock("fs", async () => {
 	return { ...actual, existsSync: () => false };
 });
 
-vi.mock("../src/config.ts", () => ({ getBinDir: () => "/managed-bin" }));
+vi.mock("../src/config.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../src/config.ts")>();
+	return { ...actual, getBinDir: () => "/managed-bin" };
+});
 vi.mock("../src/utils/embedded-tools.ts", () => ({
 	extractEmbeddedTool: async (binaryName: string) => {
 		if (state.extractionError !== undefined) throw state.extractionError;

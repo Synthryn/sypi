@@ -16,7 +16,10 @@ import {
 import type { BoundTheme } from "../../coding-agent/src/core/tui/span.ts";
 import type { AuthCodeCallbackWaiter } from "../../../core/oauth-code.ts";
 import { createExtensionOAuthHost } from "../../coding-agent/src/core/extension-oauth-host.ts";
-import { CredentialStoreUnavailableError, type CredentialStore } from "#sypi/credential-store";
+import {
+  CredentialStoreUnavailableError,
+  type CredentialStore,
+} from "../../coding-agent/src/core/credentials.ts";
 import extension, {
   READ_OPS,
   resolveAtlassianMode,

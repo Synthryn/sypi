@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import { createReadToolDefinition } from "../src/core/tools/read.ts";
 import { MAX_INPUT_BYTES, resizeImageInProcess } from "../src/utils/image-resize-core.ts";
 
@@ -41,7 +42,7 @@ describe("image decode bomb gate", () => {
 			},
 		});
 
-		const result = await tool.execute("test-read-image", { path: "oversized.png" });
+		const result = await tool.execute("test-read-image", { path: "oversized.png" }, undefined, undefined, {} as ExtensionContext);
 
 		expect(result.content).toHaveLength(1);
 		expect(result.content[0].type).toBe("text");

@@ -3878,11 +3878,16 @@ describe("subagents buildToolsEditor", () => {
 
 describe("subagents centered board geometry", () => {
   it("opens the centered /agents board fullscreen, sized from the terminal", async () => {
-    let captured: { overlay?: boolean; overlayOptions?: () => unknown } | undefined;
+    let captured:
+      | { overlay?: boolean; overlayOptions?: () => { width?: number | string } }
+      | undefined;
     const ctx = {
       ui: {
         custom: (_factory: unknown, options?: unknown): Promise<unknown> => {
-          captured = options as { overlay?: boolean; overlayOptions?: () => unknown };
+          captured = options as {
+            overlay?: boolean;
+            overlayOptions?: () => { width?: number | string };
+          };
           return new Promise(() => {});
         },
       },
