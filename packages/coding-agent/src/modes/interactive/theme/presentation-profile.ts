@@ -196,7 +196,7 @@ function isMotionLevel(value: unknown): value is MotionLevel {
 
 function decodeSelection(value: unknown): PresentationSelection | undefined {
   if (!isObject(value)) return undefined;
-  const { font, glyphs, motion, contrastSetting, colorVision } = value;
+  const { font, glyphs, motion, contrast: contrastSetting, colorVision } = value;
   const selectedFont = font ?? glyphs;
   if (
     !includes(PRESENTATION_FONTS, selectedFont) ||
