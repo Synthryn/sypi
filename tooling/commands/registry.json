@@ -611,7 +611,7 @@
       "name": "atlassian",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-atlassian",
+      "surface": "packages/extensions/sypi-atlassian",
       "bar": {
         "b1": true,
         "b2": true,
@@ -722,7 +722,7 @@
       "name": "atlassian",
       "domain": "atlassian",
       "optional": true,
-      "surface": "extensions/sypi-atlassian",
+      "surface": "packages/extensions/sypi-atlassian",
       "why": "One tool over the hosted server for an optional integration."
     },
     {
@@ -742,7 +742,7 @@
     {
       "name": "codegraph",
       "domain": "codegraph",
-      "surface": "extensions/sypi-codegraph",
+      "surface": "packages/extensions/sypi-codegraph",
       "why": "Callers, callees and impact are questions the model asks while working, at a rate no person would."
     },
     {
