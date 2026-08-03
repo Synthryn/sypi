@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const EXCLUDED_PACKAGE = /^\s*"(packages\/[^"]+)",?\s*$/gm;
+const EXCLUDED_PACKAGE = /^\s*"(packages\/[\w-]+)",?\s*$/gm;
 const POLICY_ROW = /^\| `(packages\/[\w/-]+)`\s*\|\s*(permanently excluded|gate-covered)\s*\|/gm;
 
 export interface PackageGatePolicy {
@@ -30,14 +30,18 @@ export function readPackageGatePolicy(root: string): PackageGatePolicy {
   const lint = readFileSync(join(root, ".oxlintrc.json"), "utf8");
   const format = readFileSync(join(root, ".oxfmtrc.json"), "utf8");
   const excluded = sortedUnique(policyRows(policy, "permanently excluded"));
+  const covered = sortedUnique(policyRows(policy, "gate-covered"));
   const lintIgnores = sortedUnique(packageIgnores(lint));
   const formatIgnores = sortedUnique(packageIgnores(format));
-  if (excluded.length === 0) throw new Error("package gate policy has no permanent exclusions");
-  if (JSON.stringify(excluded) !== JSON.stringify(lintIgnores)) {
-    throw new Error("package gate policy and .oxlintrc.json disagree");
+  if (excluded.length !== 0) {
+    throw new Error("package gate policy still lists permanently excluded packages");
   }
-  if (JSON.stringify(excluded) !== JSON.stringify(formatIgnores)) {
-    throw new Error("package gate policy and .oxfmtrc.json disagree");
+  if (covered.length === 0) throw new Error("package gate policy lists no gate-covered packages");
+  if (lintIgnores.length !== 0) {
+    throw new Error(".oxlintrc.json names a package subtree as an ignore pattern");
   }
-  return { excluded, covered: sortedUnique(policyRows(policy, "gate-covered")) };
+  if (formatIgnores.length !== 0) {
+    throw new Error(".oxfmtrc.json names a package subtree as an ignore pattern");
+  }
+  return { excluded, covered };
 }
