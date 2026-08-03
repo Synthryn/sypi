@@ -664,6 +664,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	if (await handlePackageCommand(args, { extensionFactories })) {
 		const exitCode = process.exitCode ?? 0;
 		process.exit(exitCode);
+		return;
 	}
 
 	if (await handleConfigCommand(args, { extensionFactories })) {

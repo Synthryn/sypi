@@ -35,7 +35,7 @@ function createCapture(confirm = false): Capture {
 function writeSession(path: string, id: string, cwd: string): void {
 	writeFileSync(
 		path,
-		`${JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-01-02T03:04:05.000Z", cwd })}\n`,
+		`${JSON.stringify({ type: "session", version: 4, id, timestamp: "2026-01-02T03:04:05.000Z", cwd })}\n`,
 	);
 }
 
@@ -86,7 +86,7 @@ describe("session CLI service", () => {
 		expect(JSON.parse(show.stdout)).toMatchObject({
 			schemaVersion: 1,
 			command: "session.show",
-			session: { id: "saved-session", header: { version: 3, cwd: projectDir }, entryCount: 0 },
+			session: { id: "saved-session", header: { version: 4, cwd: projectDir }, entryCount: 0 },
 		});
 	});
 

@@ -194,11 +194,11 @@ describe("DefaultPackageManager", () => {
 				packageJsonPath,
 				JSON.stringify({
 					name: "indexed-extension",
-					sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+					sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
 				}),
 			);
 			await expect(packageManager.resolve()).rejects.toThrow(
-				`indexed-extension declares extension api >=0.2 <0.3 but the persisted index says ${indexedRange}`,
+				`indexed-extension declares extension api >=0.3 <0.4 but the persisted index says ${indexedRange}`,
 			);
 		});
 
@@ -1018,12 +1018,12 @@ Content`,
 	});
 
 	describe("command spawning", () => {
-		it("should preserve argv entries containing spaces", () => {
+		it("should preserve argv entries containing spaces", async () => {
 			const managerWithInternals = packageManager as unknown as {
-				runCommandSync(command: string, args: string[]): string;
+				runCommandCapture(command: string, args: string[]): Promise<string>;
 			};
 			const valueWithSpace = "C:\\Users\\A B\\.sypi\\npm";
-			const output = managerWithInternals.runCommandSync(process.execPath, [
+			const output = await managerWithInternals.runCommandCapture(process.execPath, [
 				"-e",
 				"console.log(process.argv[1])",
 				valueWithSpace,
@@ -1345,10 +1345,10 @@ Content`,
 				settingsManager,
 			});
 
-			const runCommandSyncSpy = vi.spyOn(packageManager as any, "runCommandSync");
+			const runCommandCaptureSpy = vi.spyOn(packageManager as any, "runCommandCapture");
 
 			expect(packageManager.getInstalledPath("npm:@scope/pkg", "user")).toBeUndefined();
-			expect(runCommandSyncSpy).not.toHaveBeenCalled();
+			expect(runCommandCaptureSpy).not.toHaveBeenCalled();
 		});
 
 		it("should install user npm packages into the SyPi-managed npm root", async () => {
@@ -1668,7 +1668,7 @@ Content`,
 			mkdirSync(join(extensionDir, "extensions"), { recursive: true });
 			writeFileSync(
 				join(extensionDir, "package.json"),
-				JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["extensions/index.ts"] } }),
+				JSON.stringify({ sypi: { extensionApi: ">=0.2 <0.3", extensions: ["extensions/index.ts"] } }),
 			);
 			writeFileSync(extensionPath, "export default function() {}");
 
@@ -1722,7 +1722,7 @@ Content`,
 			symlinkSync(outside, join(extensionDir, "index.ts"));
 			writeFileSync(
 				join(extensionDir, "package.json"),
-				JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["index.ts"] } }),
+				JSON.stringify({ sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] } }),
 			);
 			const persisted = vi.spyOn(settingsManager, "setProjectPackages");
 
