@@ -12,9 +12,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { DefaultPackageManager } from "../packages/coding-agent/src/core/package-manager.ts";
-import { SettingsManager } from "../packages/coding-agent/src/core/settings-manager.ts";
-import { loadExtensions } from "../packages/coding-agent/src/core/extensions/loader.ts";
+import {
+  DefaultPackageManager,
+  loadExtensions,
+  SettingsManager,
+} from "@synthryn/sypi-coding-agent";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OPTIONAL_NAME = "@synthryn/sypi-goal";

@@ -87,12 +87,14 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "blocks when the human declines the escalation",
   },
   "scope.read-before-edit": {
-    test: "extensions/sypi-scope/test.ts",
-    title: "blocks an edit to an existing file not read this session",
+    test: "packages/extensions/sypi-scope/test.ts",
+    title:
+      "blocks unread edits, records one exact large-patch override, and rejects a changed retry",
   },
   "scope.blast-radius": {
-    test: "extensions/sypi-scope/test.ts",
-    title: "gates an oversized multi-file batch with a summary, then allows the repeat",
+    test: "packages/extensions/sypi-scope/test.ts",
+    title:
+      "blocks unread edits, records one exact large-patch override, and rejects a changed retry",
   },
   "plan.draft-mutation": {
     test: "packages/extensions/sypi-plan/test.ts",

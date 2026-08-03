@@ -313,6 +313,10 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 		readMode = false;
 		deps.requestRender();
 	};
+	/** Footer chrome is clamped against its text width, never its paint markup,
+	 *  so a hint that fits the columns is not truncated by a color wrapper. */
+	const clampHint = (hint: string, columns: number): string =>
+		deps.fg("dim", clampLines([hint], columns)[0] ?? hint);
 	const pointerAction = (index: number): void => {
 		switch (index) {
 			case POINTER_STOP: return stopSelected();
@@ -333,13 +337,15 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 				scroll = clampOffset(scroll, body.length);
 				const visible = body.slice(scroll, scroll + READ_WINDOW);
 				const last = Math.min(scroll + READ_WINDOW, body.length);
-				const lines = clampLines([
-					`${deps.fg(color(record.status), glyph(record.status))} ${deps.fg(color(record.status), record.name)}  ${deps.fg("dim", "output")}`,
-					deps.fg("dim", `lines ${body.length === 0 ? 0 : scroll + 1}-${last} / ${body.length}`),
-					...visible,
+				const lines = [
+					...clampLines([
+						`${deps.fg(color(record.status), glyph(record.status))} ${deps.fg(color(record.status), record.name)}  ${deps.fg("dim", "output")}`,
+						deps.fg("dim", `lines ${body.length === 0 ? 0 : scroll + 1}-${last} / ${body.length}`),
+						...visible,
+					], width),
 					deps.fg("dim", "actions · esc back"),
-					deps.fg("dim", SUBAGENT_MONITOR_READ_HINT),
-				], width);
+					clampHint(SUBAGENT_MONITOR_READ_HINT, width),
+				];
 				pointerActions.set(lines.length - 2, POINTER_BACK);
 				context?.publish({
 					id: "subagent-monitor-output",
@@ -375,15 +381,17 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
 			const detail = record === undefined ? [deps.fg("dim", "no agent selected")] : renderSubagentMonitorDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
 			const actions = actionLines(record, deps);
 			const currentPersona = personaLine(deps);
-			const lines = clampLines([
-				...(currentPersona === undefined ? [] : [deps.fg("accent", currentPersona)]),
-				...listLines,
-				deps.fg("dim", rule()(Math.min(Math.max(1, width), SEPARATOR_WIDTH))[0] ?? ""),
-				...detail,
-				...actions.map((action) => deps.fg("dim", action.text)),
-				...(notice === undefined ? [] : [deps.fg("dim", notice)]),
-				deps.fg("dim", SUBAGENT_MONITOR_HINT),
-			], width);
+			const lines = [
+				...clampLines([
+					...(currentPersona === undefined ? [] : [deps.fg("accent", currentPersona)]),
+					...listLines,
+					deps.fg("dim", rule()(Math.min(Math.max(1, width), SEPARATOR_WIDTH))[0] ?? ""),
+					...detail,
+					...actions.map((action) => deps.fg("dim", action.text)),
+					...(notice === undefined ? [] : [deps.fg("dim", notice)]),
+				], width),
+				clampHint(SUBAGENT_MONITOR_HINT, width),
+			];
 			const actionRow = (currentPersona === undefined ? 0 : 1) + listLines.length + 1 + detail.length;
 			for (const [offset, action] of actions.entries()) {
 				const row = actionRow + offset;

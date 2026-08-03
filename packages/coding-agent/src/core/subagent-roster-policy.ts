@@ -25,6 +25,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
 	"bash",
 	"edit",
 	"write",
+	"apply_patch",
 ];
 
 /** Optional shipped capabilities valid even when their extension is disabled. */
