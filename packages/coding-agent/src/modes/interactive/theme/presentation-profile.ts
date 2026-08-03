@@ -196,17 +196,17 @@ function isMotionLevel(value: unknown): value is MotionLevel {
 
 function decodeSelection(value: unknown): PresentationSelection | undefined {
   if (!isObject(value)) return undefined;
-  const { font, glyphs, motion, contrast: contrastLevel, colorVision } = value;
+  const { font, glyphs, motion, contrast: contrastSetting, colorVision } = value;
   const selectedFont = font ?? glyphs;
   if (
     !includes(PRESENTATION_FONTS, selectedFont) ||
     !isMotionLevel(motion) ||
-    (contrastLevel !== "standard" && contrastLevel !== "high") ||
+    (contrastSetting !== "standard" && contrastSetting !== "high") ||
     !includes(COLOR_VISION_FILTERS, colorVision)
   ) {
     return undefined;
   }
-  return { font: selectedFont, motion, contrast: contrastLevel, colorVision };
+  return { font: selectedFont, motion, contrast: contrastSetting, colorVision };
 }
 
 function colorDistance(first: RgbColor, second: RgbColor): number {
