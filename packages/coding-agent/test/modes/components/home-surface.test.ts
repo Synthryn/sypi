@@ -14,8 +14,11 @@ import {
 } from "../../../src/modes/interactive/components/startup-diagnostics-inbox.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 
+const ESC = String.fromCharCode(27);
+const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
+
 function plain(lines: readonly string[]): string {
-  return lines.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
+  return lines.join("\n").replace(ANSI_SGR, "");
 }
 
 function expectWidthBound(lines: readonly string[], width: number): void {
@@ -67,9 +70,11 @@ describe("home surface", () => {
       expect(output).toContain("type a request");
       expect(output).toContain("/ commands");
       expect(output).toContain("/settings");
-      if (width >= 40) expect(output).toContain("/resume");
       expect(output).not.toContain("[Extensions]");
       expect(output).not.toContain("[Themes]");
+    }
+    for (const width of [80, 160]) {
+      expect(plain(home.render(width))).toContain("/resume");
     }
   });
 
@@ -83,7 +88,7 @@ describe("home surface", () => {
     });
 
     const lines = home.render(80);
-    expect(lines[0]).toMatch(/^\s+\x1b_G/);
+    expect(lines[0]).toMatch(new RegExp(`^\\s+${ESC}_G`));
     expect(lines[1]).toBe("");
     expect(plain(lines)).toContain("sypi");
   });
@@ -145,7 +150,9 @@ describe("startup diagnostics inbox", () => {
     const inbox = new StartupDiagnosticsInboxComponent(diagnostics);
     inbox.setExpanded(true);
     for (const width of [20, 80, 160]) {
-      expectWidthBound(inbox.render(width), width);
+      const lines = inbox.render(width);
+      expectWidthBound(lines, width);
+      expect(lines.length).toBeGreaterThan(0);
     }
   });
 });
