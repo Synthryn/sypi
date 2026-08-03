@@ -27,7 +27,14 @@ import {
 import { FocusCursor, type FocusLayer, type PointerPolicy } from "./list-surface-focus.ts";
 import type { LineBuilder } from "./component.ts";
 import { legendText } from "./list-surface-legend.ts";
-import { adaptLegacyStyledText, renderStyledText, span, type Foreground, type LegacyStyledText, type StyledText } from "./span.ts";
+import {
+  adaptLegacyStyledText,
+  renderStyledText,
+  span,
+  type Foreground,
+  type LegacyStyledText,
+  type StyledText,
+} from "./span.ts";
 
 // Nerd Font caret glyphs (FontAwesome private use) — geometric triangles are
 // banned by the glyph gate, so the expansion mark is a caret.
@@ -80,7 +87,10 @@ export function adaptLegacySurfaceItem(item: LegacySurfaceItem): SurfaceItem {
     ...(item.summary === undefined ? {} : { summary: item.summary.map(adaptLegacyStyledText) }),
     ...(item.detail === undefined
       ? {}
-      : { detail: (width: number): readonly StyledText[] => item.detail?.(width).map(adaptLegacyStyledText) ?? [] }),
+      : {
+          detail: (width: number): readonly StyledText[] =>
+            item.detail?.(width).map(adaptLegacyStyledText) ?? [],
+        }),
     ...(item.hint === undefined ? {} : { hint: item.hint }),
   };
 }
@@ -261,7 +271,13 @@ export class ListSurface {
 
   /** The empty state, or no row at all when a caller deliberately supplied none. */
   private emptyRows(width: number): string[] {
-    const text = fit(renderStyledText(this.options.emptyState, { fg: this.options.fg, bg: (_role, value) => value }), width);
+    const text = fit(
+      renderStyledText(this.options.emptyState, {
+        fg: this.options.fg,
+        bg: (_role, value) => value,
+      }),
+      width,
+    );
     return text === "" ? [] : [text];
   }
 
@@ -315,10 +331,15 @@ export class ListSurface {
     const { fg } = this.options;
     const inner = Math.max(1, width - inset);
     const lead = " ".repeat(inset);
-    const head = fit(renderStyledText([this.caret(index), item.header], { fg, bg: (_role, value) => value }), width);
+    const head = fit(
+      renderStyledText([this.caret(index), item.header], { fg, bg: (_role, value) => value }),
+      width,
+    );
     return [
       head,
-      ...this.body(item, index, inner).map((row) => fit(lead + renderStyledText(row, { fg, bg: (_role, value) => value }), width)),
+      ...this.body(item, index, inner).map((row) =>
+        fit(lead + renderStyledText(row, { fg, bg: (_role, value) => value }), width),
+      ),
     ];
   }
 }

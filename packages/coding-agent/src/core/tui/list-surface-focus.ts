@@ -215,7 +215,7 @@ export class FocusCursor {
   }
 
   pins(): readonly number[] {
-    return [...this.pinned].sort((a, b) => a - b);
+    return [...this.pinned].toSorted((a, b) => a - b);
   }
 
   private clamp(index: number): number {
