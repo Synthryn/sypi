@@ -100,7 +100,12 @@ export function acceptsPointer(policy: PointerPolicy, event: TuiPointerInputEven
 	// Shift-click belongs to terminal text selection, never application chrome.
 	if ((event.rawButton & 4) !== 0) return false;
 	if (policy === "none") return false;
-	return policy === "full" || event.action === "press" || event.action === "release";
+	// Wheel scrolls the focused viewport under click-only tracking too: a
+	// two-finger/middle-wheel scroll arrives as a button report, and click-only
+	// surfaces (e.g. the transcript) must be able to scroll without arming
+	// any-motion. Plain motion still requires a "full" lease.
+	if (event.action === "move") return policy === "full";
+	return true;
 }
 
 /** Sole input owner and terminal-event dispatch point for one TUI. */

@@ -1,6 +1,17 @@
 import type { RenderContext } from "../pointer-regions.ts";
 import type { Component } from "../tui.ts";
 
+/**
+ * Optional scroll state the elastic region exposes so the layout can window
+ * it above the live tail (e.g. a chat transcript scrolled back with the wheel).
+ */
+export interface ScrollableElastic {
+	/** Rows scrolled up from the live tail; 0 follows the newest content. */
+	readonly scrollOffset: number;
+	/** Reconcile the stored offset after the layout clamps it to its window. */
+	setScrollOffset(offset: number): void;
+}
+
 function clippedContext(context: RenderContext, start: number, end: number, relativeRow = 0): RenderContext {
 	return {
 		publish: (region) => {
@@ -68,8 +79,19 @@ export class ViewportLayout implements Component {
 		const leadingLines = this.leading.render(width);
 		const visibleLeading = leadingLines.slice(0, leadingBudget);
 		const elasticBudget = Math.max(0, height - visibleLeading.length - visibleTrailing.length);
-		const elasticStart = Math.max(0, elasticLines.length - elasticBudget);
-		const visibleElastic = elasticLines.slice(elasticStart);
+		const scrollable = this.elastic as Partial<ScrollableElastic>;
+		const requested = scrollable.scrollOffset;
+		const scrollOffset =
+			requested === undefined
+				? 0
+				: Math.max(0, Math.min(Math.floor(requested), Math.max(0, elasticLines.length - elasticBudget)));
+		// Reconcile the stored offset so the next wheel notch continues from the
+		// clamped position; a no-op when the offset already fits its window.
+		if (scrollOffset !== requested && typeof scrollable.setScrollOffset === "function") {
+			scrollable.setScrollOffset(scrollOffset);
+		}
+		const elasticStart = Math.max(0, elasticLines.length - elasticBudget - scrollOffset);
+		const visibleElastic = elasticLines.slice(elasticStart, elasticStart + elasticBudget);
 
 		if (context !== undefined) {
 			// Render with structural origins after clipping.  This publishes hit regions

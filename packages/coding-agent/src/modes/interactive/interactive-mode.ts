@@ -3505,7 +3505,11 @@ export class InteractiveMode {
 	private registerSignalHandlers(): void {
 		this.unregisterSignalHandlers();
 
-		const signals: NodeJS.Signals[] = ["SIGTERM"];
+		// SIGINT (external `kill -INT`, or a terminal Ctrl+C when raw mode is
+		// not active) must restore the terminal too: without a handler the
+		// process dies instantly with kitty keyboard + mouse tracking still
+		// armed, and the shell decodes keystrokes as CSI-u/SGR garbage.
+		const signals: NodeJS.Signals[] = ["SIGTERM", "SIGINT"];
 		if (process.platform !== "win32") {
 			signals.push("SIGHUP");
 		}

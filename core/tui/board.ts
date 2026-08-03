@@ -396,7 +396,11 @@ function extractOnTerminalInput(
 }
 
 interface AttachMouseOptions {
-  /** Enable click-only tracking (no any-motion) — for a centered/touch board. */
+  /**
+   * `true` (default) arms click-only tracking (no any-motion): wheel still
+   * scrolls while plain pointer motion never reaches the board. Pass `false`
+   * only when the inner surface genuinely needs hover motion.
+   */
   readonly clickOnly?: boolean;
   /** Subtract this many frame rows from a hit-test row (a centered card's chrome). */
   readonly rowOffset?: number;
@@ -477,7 +481,7 @@ function attachBoardMouse(
     terminal: extractTerminal(tui),
     onTerminalInput: extractOnTerminalInput(ctx),
     target,
-    clickOnly: mouseOptions.clickOnly ?? false,
+    clickOnly: mouseOptions.clickOnly ?? true,
   });
 
   const forwardInput = board.handleInput;
