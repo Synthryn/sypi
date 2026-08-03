@@ -99,6 +99,8 @@ const OFFICIAL_NAMES = [
   "plumber",
   "notify",
   "google-oauth",
+  "kimi-oauth",
+  "atlassian",
   "minimax-provider",
   "ast-edit",
   "checkpoint",
@@ -126,6 +128,7 @@ const OFFICIAL_NAMES = [
   "tracker",
   "openrouter",
   "netpeek",
+  "scheduler",
   "view",
 ];
 
@@ -280,6 +283,51 @@ describe("sypi-ext index", () => {
         { kind: "system-tool", name: "npm" },
         { kind: "system-tool", name: "git on PATH" },
       ],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "kimi-oauth")).toMatchObject({
+      name: "kimi-oauth",
+      extension: "@synthryn/sypi-kimi-oauth",
+      extensionApi: ">=0.2 <0.3",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-kimi-oauth@0.3.0",
+        integrity:
+          "sha512-tk3+Qr3oe6mIkw9EYFcMBqhdfMcnnWjE6vydz1UnVDsLBl7k0kQbh5KFBQjL4GdEYJ9NuVn/+xqKI2ZmWXYRug==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "external-account", name: "Kimi account with subscription access" },
+      ],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "atlassian")).toMatchObject({
+      name: "atlassian",
+      extension: "@synthryn/sypi-atlassian",
+      extensionApi: ">=0.2 <0.3",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-atlassian@0.3.0",
+        integrity:
+          "sha512-Zzk38Uj05SJFTn4LBb8GJjyxumalfHbmG0YSOF+0Msqz0sGHagclbTpd3W15SNBLcFfYAZb5zA9voNZR3OFrbg==",
+      },
+      requirements: [
+        { kind: "system-tool", name: "npm" },
+        { kind: "external-account", name: "Atlassian account" },
+      ],
+      official: true,
+    });
+    expect(index.extensions.find((entry) => entry.name === "scheduler")).toMatchObject({
+      name: "scheduler",
+      extension: "@synthryn/sypi-scheduler",
+      extensionApi: ">=0.2 <0.3",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-scheduler@0.3.0",
+        integrity:
+          "sha512-gc6rwyX1CCKjJNBZCSuSoF+VsDgYE27Z351JYP989W+8U7SLtQnj+MDrichmwpg+Sy9Ju7LvOylw+AoVVZnoSg==",
+      },
+      requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
   });
