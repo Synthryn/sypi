@@ -419,7 +419,7 @@ describe("responsive TUI real artifact parity", () => {
         terminal.send(`\x1b[<4;${settingsCell.column};${settingsCell.row}m`);
         await waitForText(terminal, "→ settings", `${artifact.kind} shift-click selection escape`);
 
-        click(terminal, settings);
+        click(terminal, settingsCell);
         await waitForText(terminal, "profiles", `${artifact.kind} pointer fallback settings board`);
         expect(terminal.screen()).toContain("profiles");
         terminal.resize(80, 24);

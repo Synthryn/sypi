@@ -174,13 +174,18 @@ describe.skipIf(!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_OAUTH_T
       // Find assistant's response
       const messageEndEvents = events.filter((e) => e.type === "message_end") as AgentEvent[];
       const assistantMessage = messageEndEvents.find(
-        (e) => e.type === "message_end" && e.message?.role === "assistant",
+        (e): e is Extract<AgentEvent, { type: "message_end" }> =>
+          e.type === "message_end" && e.message?.role === "assistant",
       );
       if (!assistantMessage || assistantMessage.type !== "message_end") {
         throw new Error("expected an assistant message_end event");
       }
+      const message = assistantMessage.message;
+      if (message.role !== "assistant") {
+        throw new Error("expected an assistant message_end event");
+      }
 
-      const textContent = assistantMessage.message.content.find((c) => c.type === "text");
+      const textContent = message.content.find((c) => c.type === "text");
       expect(textContent?.text).toContain(uniqueValue);
     }, 90000);
 

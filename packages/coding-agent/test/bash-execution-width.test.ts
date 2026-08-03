@@ -23,7 +23,7 @@ function createTuiStub(columns: number): { columns: number; stub: TUI } {
     addInterval: (_cb: () => void, _ms: number) => ({ dispose: () => {} }),
     removeInterval: () => {},
     requestRender: () => {},
-  };
+  } as unknown as TUI;
   return { columns: state.columns, stub };
 }
 
