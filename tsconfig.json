@@ -21,7 +21,10 @@
     "allowUnreachableCode": false,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    "paths": {
+      "#sypi/credential-store": ["./packages/coding-agent/dist/core/credentials.d.ts"]
+    }
   },
   "include": ["core", "extensions", "src", "test", "tooling"],
   // Benchmark fixtures are input data, not project source: they are the tree an

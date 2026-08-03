@@ -15,11 +15,8 @@ import { toolCardRenderers } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
-import type { CredentialStore } from "../../packages/coding-agent/src/core/credentials.ts";
-import {
-  CredentialStoreUnavailableError,
-  keyringStore,
-} from "../../packages/coding-agent/src/core/credentials.ts";
+import type { CredentialStore } from "#sypi/credential-store";
+import { CredentialStoreUnavailableError, keyringStore } from "#sypi/credential-store";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {
