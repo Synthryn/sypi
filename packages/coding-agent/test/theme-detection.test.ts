@@ -304,3 +304,26 @@ describe("theme setting helpers", () => {
 		);
 	});
 });
+
+describe("culled theme aliases", () => {
+	it("maps culled identities to their kept twins", () => {
+		expect(themeIdentityName("sypi-aerolith")).toBe("sypi-axis");
+		expect(themeIdentityName("sypi-aerolith-light")).toBe("sypi-axis");
+		expect(themeIdentityName("sypi-tide")).toBe("slate");
+		expect(themeIdentityName("sypi-tide-light")).toBe("slate");
+	});
+
+	it("keeps live identities unchanged", () => {
+		expect(themeIdentityName("sypi-axis")).toBe("sypi-axis");
+		expect(themeIdentityName("sypi-axis-light")).toBe("sypi-axis");
+		expect(themeIdentityName("synthryn")).toBe("synthryn");
+		expect(themeIdentityName("parchment")).toBe("parchment");
+	});
+
+	it("resolves culled slugs to loadable themes", () => {
+		expect(getThemeByName("sypi-aerolith")).toBeDefined();
+		expect(getThemeByName("sypi-aerolith-light")).toBeDefined();
+		expect(getThemeByName("sypi-tide")).toBeDefined();
+		expect(getThemeByName("sypi-morrow")).toBeDefined();
+	});
+});

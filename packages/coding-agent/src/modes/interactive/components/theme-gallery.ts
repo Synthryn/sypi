@@ -26,7 +26,9 @@ import {
 import {
 	getAvailableThemesWithPaths,
 	getSelectListTheme,
+	getThemeByName,
 	themeIdentityName,
+	type Theme,
 	type ThemeInfo,
 	theme,
 } from "../theme/theme.ts";
@@ -276,7 +278,29 @@ export function buildThemeGalleryEntries(
 					: entry.family,
 		});
 	}
-	return [...identities.values()].sort((first, second) => first.label.localeCompare(second.label));
+	return sortThemeGalleryEntries([...identities.values()]);
+}
+
+/** Identity sort groups: paired (dark+light) first, then standalone dark and
+ *  light families, unknowns last. Prevents a canvas-light identity like
+ *  parchment from interleaving alphabetically among dark themes. */
+const FAMILY_GROUP_RANK: Readonly<Record<ThemeGalleryCatalogTheme["family"], number>> = {
+	neutral: 0,
+	dark: 1,
+	light: 2,
+};
+
+function familyGroupRank(family: ThemeGalleryEntry["family"]): number {
+	return family === "unknown" ? 3 : FAMILY_GROUP_RANK[family];
+}
+
+/** Grouped by appearance, then deterministic label order within each group. */
+export function sortThemeGalleryEntries(entries: readonly ThemeGalleryEntry[]): ThemeGalleryEntry[] {
+	return [...entries].sort(
+		(first, second) =>
+			familyGroupRank(first.family) - familyGroupRank(second.family) ||
+			first.label.localeCompare(second.label),
+	);
 }
 
 /** Search names and catalog facts while preserving deterministic relevance ties. */
@@ -350,6 +374,8 @@ export class ThemeGalleryComponent extends Container {
 	private previewedSelection: string | undefined;
 	private settled = false;
 	private selectList: SelectList;
+	/** Resolved preview themes per file name (never re-reads a theme per render). */
+	private readonly previewCache = new Map<string, Theme | undefined>();
 
 	constructor(options: ThemeGalleryOptions) {
 		super();
@@ -424,8 +450,8 @@ export class ThemeGalleryComponent extends Container {
 					]
 				: [theme.fg("warning", "no themes match search")];
 		const footer = theme.fg("dim", "type search  up/down preview  enter apply  esc restore");
-		const lines = [...header, ...listLines, ...facts, footer].map((line) =>
-			displayed(line, safeWidth),
+		const lines = [...header, ...listLines, ...facts, ...this.previewLines(safeWidth), footer].map(
+			(line) => displayed(line, safeWidth),
 		);
 		context?.publish({
 			id: "theme-gallery-surface",
@@ -487,6 +513,83 @@ export class ThemeGalleryComponent extends Container {
 
 	private selectedEntry(): ThemeGalleryEntry | undefined {
 		return this.entries.find((entry) => entry.name === this.selectedTheme);
+	}
+
+	/** Candidate files for the selected identity, preferred appearance first.
+	 *  Works without catalog metadata (family "unknown"): the dark file is
+	 *  tried, then the light file, so a light-only theme like parchment still
+	 *  previews when the pack metadata is not reachable. */
+	private previewFilesFor(entry: ThemeGalleryEntry): string[] {
+		const darkName = entry.name === "dark" ? "dark" : entry.name;
+		const lightName = darkName.endsWith("-contrast")
+			? `${darkName.slice(0, -"-contrast".length)}-light-contrast`
+			: darkName === "dark"
+				? "light"
+				: `${darkName}-light`;
+		switch (entry.family) {
+			case "light":
+				return [lightName, darkName];
+			case "dark":
+				return [darkName, lightName];
+			case "neutral":
+				return this.appearance === "light" ? [lightName, darkName] : [darkName, lightName];
+			default:
+				return [darkName, lightName];
+		}
+	}
+
+	/** Resolve the selected identity to its loadable theme, cached per file. */
+	private previewTheme(): Theme | undefined {
+		const entry = this.selectedEntry();
+		if (entry === undefined) return undefined;
+		for (const file of this.previewFilesFor(entry)) {
+			if (this.previewCache.has(file)) {
+				const cached = this.previewCache.get(file);
+				if (cached !== undefined) return cached;
+				continue;
+			}
+			const resolved = getThemeByName(file);
+			this.previewCache.set(file, resolved);
+			if (resolved !== undefined) return resolved;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Codex-style palette sample rendered in the target theme's own roles: a
+	 * swatch row, a syntax-colored code line, and a status/selection strip. The
+	 * sampled roles mirror the gallery catalog's previewFixture regions, so the
+	 * fixture metadata a theme pack carries finally has a visible rendering.
+	 */
+	private previewLines(width: number): string[] {
+		if (width < 44) return [];
+		const preview = this.previewTheme();
+		if (preview === undefined) return [];
+		const entry = this.selectedEntry();
+		if (entry === undefined) return [];
+		return [
+			`${preview.fg("muted", "preview ")}${preview.fg("success", "██")}${preview.fg(
+				"warning",
+				"██",
+			)}${preview.fg("error", "██")}${preview.fg("muted", "██")}${preview.fg(
+				"dim",
+				"██",
+			)}${preview.fg("accent", "██")}${preview.fg("text", "██")}  ${preview.fg("text", "Aa")}`,
+			`${preview.fg("syntaxKeyword", "const")} ${preview.fg("syntaxVariable", "theme")} ${preview.fg(
+				"syntaxOperator",
+				"=",
+			)} ${preview.fg("syntaxString", `"${entry.name}"`)}${preview.fg(
+				"syntaxPunctuation",
+				";",
+			)}  ${preview.fg("syntaxComment", "// palette")}`,
+			`${preview.fg("mdHeading", "sample")} ${preview.fg("success", "ok")} ${preview.fg(
+				"warning",
+				"warn",
+			)} ${preview.fg("error", "err")} ${preview.fg("toolDiffAdded", "+1")} ${preview.fg(
+				"toolDiffRemoved",
+				"-1",
+			)}  ${preview.bg("selectedBg", ` ${entry.label} `)}`,
+		];
 	}
 
 	private handleTuiInput(event: TuiInputEvent): void {

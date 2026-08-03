@@ -119,9 +119,9 @@ describe("shipped library", () => {
 
   it("ships generated palette appearances as measured dark and light pairs", () => {
     const owned = specs().filter((spec) => spec.name.startsWith("sypi-"));
-    expect(owned).toHaveLength(88);
-    expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(44);
-    expect(owned.filter((spec) => spec.family === "light")).toHaveLength(44);
+    expect(owned).toHaveLength(48);
+    expect(owned.filter((spec) => spec.family === "dark")).toHaveLength(24);
+    expect(owned.filter((spec) => spec.family === "light")).toHaveLength(24);
     for (const spec of owned) {
       expect(spec.depth, spec.name).toBe("truecolor");
       expect(spec.accessibility, spec.name).toBeDefined();

@@ -146,6 +146,8 @@ export interface HudState {
   egress?: EgressReading;
   /** A Convention-A board is open above the footer → render a separator rule. */
   overlayOpen?: boolean;
+  /** Profile-ordered segment ids (whitelist; absent = built-in order). */
+  order?: readonly string[];
 }
 
 // ── pure rendering ──────────────────────────────────────────────────────────
@@ -401,42 +403,99 @@ function usageFreshnessOf(state: HudState): number {
   return state.usageFreshnessMs ?? DEFAULT_USAGE_FRESHNESS_MS;
 }
 
+/** Line-1 cell ids in default survival order (left → right). */
+export const CELL_ORDER_DEFAULT: readonly string[] = [
+  "blocked",
+  "model",
+  "context",
+  "usageLimit",
+  "tps",
+  "follow",
+  "branch",
+  "profile",
+  "agent",
+  "agentsPill",
+];
+
+/** Line-2 soft segment ids in default order (left → right). */
+export const SOFT_ORDER_DEFAULT: readonly string[] = [
+  "cost",
+  "cache",
+  "tokens",
+  "latency",
+  "egress",
+  "usage",
+  "elapsed",
+  "tempo",
+  "goal",
+  "dir",
+];
+
+/** Every configurable segment id, line-1 cells then line-2 soft segments. */
+export const STATUSLINE_SEGMENT_IDS: readonly string[] = [
+  ...CELL_ORDER_DEFAULT,
+  ...SOFT_ORDER_DEFAULT,
+];
+
+/**
+ * Emit a line's segments in `order` (a whitelist: ids from the other line are
+ * skipped, unlisted ids stay hidden). Absent or empty falls back to the
+ * built-in default order, so existing profiles render exactly as before.
+ */
+function orderedSegments(
+  byId: Record<string, readonly Segment[]>,
+  order: readonly string[] | undefined,
+  defaults: readonly string[],
+): Segment[] {
+  const ids = order === undefined || order.length === 0 ? defaults : order;
+  const out: Segment[] = [];
+  for (const id of ids) {
+    const segments = byId[id];
+    if (segments === undefined) continue;
+    out.push(...segments);
+  }
+  return out;
+}
+
 /** Line-1 hard cells, left → right in survival order (agents pill drops first). */
-function buildCells(state: HudState, now: number): Segment[] {
-  const cells: Segment[] = [];
+function buildCells(state: HudState, now: number, order?: readonly string[]): Segment[] {
+  const cells: Record<string, Segment[]> = {};
 
   // A live back-off leads the line: it is the one reading that changes what the
   // user does next, so it must survive every width the others are cut at.
   const blocked = blockedFor(state.usage, now);
   if (blocked !== undefined) {
-    cells.push({
-      spans: [{ color: "error", text: `${ICONS.warning} blocked ${formatElapsed(blocked)}` }],
-      sticky: true,
-    });
+    cells["blocked"] = [
+      {
+        spans: [{ color: "error", text: `${ICONS.warning} blocked ${formatElapsed(blocked)}` }],
+        sticky: true,
+      },
+    ];
   }
 
   const model: Span[] = [];
   if (state.modelIcon !== undefined) model.push({ color: "accent", text: `${state.modelIcon} ` });
   model.push({ color: "accent", text: state.modelName });
   if (state.effort !== undefined) model.push({ color: "muted", text: ` ${state.effort}` });
-  cells.push({ spans: model, sticky: true });
+  cells["model"] = [{ spans: model, sticky: true }];
 
   if (state.contextPercent !== undefined) {
     const pct = Math.round(state.contextPercent);
     const window = state.contextWindow !== undefined ? ` ${formatTokens(state.contextWindow)}` : "";
     if (state.contextMeter === true) {
       const thresholds = state.contextThresholds ?? DEFAULT_CONTEXT_THRESHOLDS;
-      cells.push({
-        spans: [
-          { color: thresholdColor(pct, thresholds), text: `ctx ${bar(pct)} ${pct}%${window}` },
-        ],
-        sticky: true,
-      });
+      cells["context"] = [
+        {
+          spans: [
+            { color: thresholdColor(pct, thresholds), text: `ctx ${bar(pct)} ${pct}%${window}` },
+          ],
+          sticky: true,
+        },
+      ];
     } else {
-      cells.push({
-        spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }],
-        sticky: true,
-      });
+      cells["context"] = [
+        { spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }], sticky: true },
+      ];
     }
   }
 
@@ -445,25 +504,27 @@ function buildCells(state: HudState, now: number): Segment[] {
     // rows can never disagree about which window is the live constraint.
     const peak = usagePeak(state.usage, now, usageFreshnessOf(state));
     if (peak !== undefined) {
-      cells.push({
-        spans: [
-          {
-            color: peak.stale
-              ? "muted"
-              : thresholdColor(peak.utilization, usageThresholdsOf(state)),
-            text: `${ICONS.gauge} ${peak.stale ? "?" : ""}${Math.round(peak.utilization)}%`,
-          },
-        ],
-        sticky: true,
-      });
+      cells["usageLimit"] = [
+        {
+          spans: [
+            {
+              color: peak.stale
+                ? "muted"
+                : thresholdColor(peak.utilization, usageThresholdsOf(state)),
+              text: `${ICONS.gauge} ${peak.stale ? "?" : ""}${Math.round(peak.utilization)}%`,
+            },
+          ],
+          sticky: true,
+        },
+      ];
     }
   }
 
   const tps = tpsText(state.tps, state.subagentTps);
-  if (tps !== undefined) cells.push({ spans: [{ color: "dim", text: tps }] });
+  if (tps !== undefined) cells["tps"] = [{ spans: [{ color: "dim", text: tps }] }];
 
   if (state.follow !== undefined) {
-    cells.push({ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] });
+    cells["follow"] = [{ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] }];
   }
 
   if (state.branch !== undefined) {
@@ -476,53 +537,65 @@ function buildCells(state: HudState, now: number): Segment[] {
       spans.push({ color: "success", text: ` +${state.diff.insertions}` });
       spans.push({ color: "error", text: ` -${state.diff.deletions}` });
     }
-    cells.push({ spans });
+    cells["branch"] = [{ spans }];
   }
 
-  cells.push({ spans: [{ color: "success", text: state.profile }] });
+  cells["profile"] = [{ spans: [{ color: "success", text: state.profile }] }];
   if (state.activeAgent !== undefined) {
-    cells.push({ spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] });
+    cells["agent"] = [{ spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] }];
   }
   if (state.agentsPill !== undefined) {
-    cells.push({ spans: [{ color: "warning", text: state.agentsPill }] });
+    cells["agentsPill"] = [{ spans: [{ color: "warning", text: state.agentsPill }] }];
   }
-  return cells;
+  return orderedSegments(cells, order, CELL_ORDER_DEFAULT);
 }
 
 /** Line-2 soft segments, left → right in survival order (cwd drops first). */
-function buildSoft(state: HudState, now: number, cells: number, compact: boolean): Segment[] {
-  const soft: Segment[] = [];
+function buildSoft(
+  state: HudState,
+  now: number,
+  cells: number,
+  compact: boolean,
+  order?: readonly string[],
+): Segment[] {
+  const soft: Record<string, Segment[]> = {};
   if (state.costUsd !== undefined) {
     const cost = `$${state.costUsd.toFixed(2)}${compact ? "" : " session"}`;
-    soft.push({ spans: [{ color: "text", text: cost }], sticky: true });
+    soft["cost"] = [{ spans: [{ color: "text", text: cost }], sticky: true }];
   }
   if (state.cacheHitPercent !== undefined) {
-    soft.push({
-      spans: [{ color: "muted", text: `cache ${Math.round(state.cacheHitPercent)}%` }],
-      sticky: true,
-    });
+    soft["cache"] = [
+      {
+        spans: [{ color: "muted", text: `cache ${Math.round(state.cacheHitPercent)}%` }],
+        sticky: true,
+      },
+    ];
   }
   if (state.tokensUp !== undefined || state.tokensDown !== undefined) {
-    soft.push({
-      spans: [
-        {
-          color: "muted",
-          text: `↑${formatTokens(state.tokensUp ?? 0)} ↓${formatTokens(state.tokensDown ?? 0)}`,
-        },
-      ],
-    });
+    soft["tokens"] = [
+      {
+        spans: [
+          {
+            color: "muted",
+            text: `↑${formatTokens(state.tokensUp ?? 0)} ↓${formatTokens(state.tokensDown ?? 0)}`,
+          },
+        ],
+      },
+    ];
   }
   if (state.lastTurnMs !== undefined) {
-    soft.push({
-      spans: [{ color: "muted", text: `${ICONS.latency} ${formatLatency(state.lastTurnMs)}` }],
-    });
+    soft["latency"] = [
+      {
+        spans: [{ color: "muted", text: `${ICONS.latency} ${formatLatency(state.lastTurnMs)}` }],
+      },
+    ];
   }
   if (state.egress !== undefined) {
     const spans: Span[] = [{ color: "muted", text: `${ICONS.egress} ${state.egress.count}` }];
     if (state.egress.newHost !== undefined) {
       spans.push({ color: "warning", text: ` !${state.egress.newHost}` });
     }
-    soft.push({ spans });
+    soft["egress"] = [{ spans }];
   }
   const usageOptions: UsageRowOptions = {
     now,
@@ -531,31 +604,35 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
     freshnessMs: usageFreshnessOf(state),
     ...(compact ? { compact } : {}),
   };
+  const usageSegments: Segment[] = [];
   state.usage.forEach((reading, i) => {
-    soft.push({ spans: providerRow(reading, usageOptions), sticky: i === 0 });
+    usageSegments.push({ spans: providerRow(reading, usageOptions), sticky: i === 0 });
   });
+  if (usageSegments.length > 0) soft["usage"] = usageSegments;
   if (state.sessionStartMs !== undefined) {
-    soft.push({
-      spans: [
-        { color: "muted", text: `${ICONS.elapsed} ${formatElapsed(now - state.sessionStartMs)}` },
-      ],
-    });
+    soft["elapsed"] = [
+      {
+        spans: [
+          { color: "muted", text: `${ICONS.elapsed} ${formatElapsed(now - state.sessionStartMs)}` },
+        ],
+      },
+    ];
   }
   if (state.tempo !== undefined) {
-    soft.push({ spans: tempoSpans(state.tempo) });
+    soft["tempo"] = [{ spans: tempoSpans(state.tempo) }];
   }
   if (state.goal !== undefined) {
-    soft.push({ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] });
+    soft["goal"] = [{ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] }];
   }
-  if (state.dir !== undefined) soft.push({ spans: [{ color: "dim", text: state.dir }] });
-  return soft;
+  if (state.dir !== undefined) soft["dir"] = [{ spans: [{ color: "dim", text: state.dir }] }];
+  return orderedSegments(soft, order, SOFT_ORDER_DEFAULT);
 }
 
 /** Pure HUD renderer: state → lines of colored spans (no ANSI, no I/O). */
 export function renderHud(state: HudState, now: number, columns: number): Span[][] {
   const cells = inlineBarCells(columns);
 
-  const l1 = joinCells(fitLine(buildCells(state, now), columns, CELL_SEP.text, 2));
+  const l1 = joinCells(fitLine(buildCells(state, now, state.order), columns, CELL_SEP.text, 2));
 
   // separator rule between an open Convention-A board and the footer, so the
   // board's last row doesn't visually run into the statusline (core `rule`).
@@ -564,10 +641,10 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       ? [[{ color: "dim", text: rule()(columns)[0] ?? "" }]]
       : [];
 
-  let soft = fitLine(buildSoft(state, now, cells, false), columns, SEP.text);
+  let soft = fitLine(buildSoft(state, now, cells, false, state.order), columns, SEP.text);
   if (segmentsWidth(soft, visibleWidth(SEP.text), 0) > columns) {
     // sticky segments alone still overflow → re-render them in compact form
-    soft = fitLine(buildSoft(state, now, cells, true), columns, SEP.text);
+    soft = fitLine(buildSoft(state, now, cells, true, state.order), columns, SEP.text);
   }
   const l2 = joinSoft(soft);
 

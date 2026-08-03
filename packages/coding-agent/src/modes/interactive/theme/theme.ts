@@ -856,11 +856,47 @@ function loadTheme(name: string, mode?: ColorMode): Theme {
 	return createTheme(themeJson, mode);
 }
 
+/**
+ * Owned SyPi slugs culled as palette-identical duplicates (see
+ * extensions/sypi-theme/recipes.ts). A profile pinning one still resolves to
+ * the kept twin's palette instead of falling back to automatic selection.
+ */
+const CULLED_THEME_ALIASES: Readonly<Record<string, string>> = {
+	"sypi-aerolith": "sypi-axis",
+	"sypi-bracken": "sypi-boreal",
+	"sypi-caesura": "sypi-cinder",
+	"sypi-dovetail": "sypi-drift",
+	"sypi-echelon": "sypi-emberline",
+	"sypi-firn": "sypi-fathom",
+	"sypi-gloam": "sypi-grove",
+	"sypi-horizon": "sypi-halcyon",
+	"sypi-isobar": "sypi-ion",
+	"sypi-kestrel": "sypi-juniper",
+	"sypi-lattice": "sypi-keystone",
+	"sypi-morrow": "sypi-lumen",
+	"sypi-nacre": "sypi-meridian",
+	"sypi-orbital": "sypi-northstar",
+	"sypi-palisade": "sypi-ochre",
+	"sypi-quiver": "sypi-prairie",
+	"sypi-radial": "sypi-quartz",
+	"sypi-serein": "sypi-ripple",
+	"sypi-traverse": "sypi-solstice",
+	"sypi-tide": "slate",
+};
+
 export function getThemeByName(name: string): Theme | undefined {
 	try {
 		return loadTheme(name);
 	} catch {
-		return undefined;
+		const alias = CULLED_THEME_ALIASES[baseIdentity(name)];
+		if (alias === undefined) return undefined;
+		try {
+			// The dark twin stands in for the existence check; appearance
+			// resolution maps to the twin's own light file when needed.
+			return loadTheme(alias);
+		} catch {
+			return undefined;
+		}
 	}
 }
 
@@ -870,14 +906,19 @@ function withoutCapabilitySuffix(name: string): string {
 	return name.replace(/-(?:16|256)$/u, "");
 }
 
-/** Collapse family and terminal-depth variants into one user-visible identity. */
-export function themeIdentityName(themeName: string): string {
+/** Family/depth collapse without alias mapping — the key for culled-slug lookup. */
+function baseIdentity(themeName: string): string {
 	const name = withoutCapabilitySuffix(themeName);
 	if (name === "light") return "dark";
 	if (name.endsWith("-light-contrast")) {
 		return `${name.slice(0, -"-light-contrast".length)}-contrast`;
 	}
 	return name.endsWith("-light") ? name.slice(0, -"-light".length) : name;
+}
+
+/** Collapse family and terminal-depth variants into one user-visible identity. */
+export function themeIdentityName(themeName: string): string {
+	return CULLED_THEME_ALIASES[baseIdentity(themeName)] ?? baseIdentity(themeName);
 }
 
 /** User-visible identities. Depth variants remain loadable but never become picker entries. */
