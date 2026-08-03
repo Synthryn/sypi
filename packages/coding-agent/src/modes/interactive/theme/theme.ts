@@ -563,18 +563,14 @@ let BUILTIN_THEMES_ARE_EMBEDDED = false;
 
 function getBuiltinThemes(): Record<string, ThemeJson> {
 	if (!BUILTIN_THEMES) {
-		// Dot-notation access is load-bearing: Bun --compile bakes env values
-		// only for dot-notation reads, so the compiled binary carries the
-		// themes without sibling files. Cast keeps index-signature strictness.
-		const buildEnv = process.env as NodeJS.ProcessEnv & {
-			SYPI_BUILD_THEMES?: string;
-			SYPI_BUILD_DARK_THEME?: string;
-			SYPI_BUILD_LIGHT_THEME?: string;
-		};
+		// Direct process.env dot-notation reads are load-bearing: Bun --compile
+		// bakes env values only for direct reads, so the compiled binary carries
+		// the themes without sibling files. Each read casts inline - a local
+		// alias would hide the access from the bundler.
 		const embeddedThemes = getEmbeddedBuiltinThemes(
-			buildEnv.SYPI_BUILD_THEMES,
-			buildEnv.SYPI_BUILD_DARK_THEME,
-			buildEnv.SYPI_BUILD_LIGHT_THEME,
+			(process.env as NodeJS.ProcessEnv & { SYPI_BUILD_THEMES?: string }).SYPI_BUILD_THEMES,
+			(process.env as NodeJS.ProcessEnv & { SYPI_BUILD_DARK_THEME?: string }).SYPI_BUILD_DARK_THEME,
+			(process.env as NodeJS.ProcessEnv & { SYPI_BUILD_LIGHT_THEME?: string }).SYPI_BUILD_LIGHT_THEME,
 		);
 		if (embeddedThemes) {
 			BUILTIN_THEMES = embeddedThemes;

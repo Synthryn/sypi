@@ -128,6 +128,24 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
 
   writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(options.models, null, 2)}\n`);
 
+  // A seeded agent is a ready one: mark first-run setup complete so the
+  // mandatory onboarding gate defers and the session boots to the model prompt.
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    `${JSON.stringify(
+      {
+        firstRun: {
+          completedAt: 1,
+          sceneRevision: 1,
+          outcome: "completed",
+          answers: { theme: "dark", shareAnalytics: false },
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(
     join(agentDir, "state.json"),
