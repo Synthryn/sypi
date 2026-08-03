@@ -136,8 +136,8 @@ async function settleRender(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 20));
 }
 
-describe("TUI lifecycle", () => {
-  it("rolls back failed input acquisition before a clean restart", () => {
+void describe("TUI lifecycle", () => {
+  void it("rolls back failed input acquisition before a clean restart", () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
     const component = new TrackedComponent();
@@ -159,7 +159,7 @@ describe("TUI lifecycle", () => {
     assert.strictEqual(terminal.inputMode, "cooked");
   });
 
-  it("pauses reversibly without losing tree, focus, or application subscriptions", async () => {
+  void it("pauses reversibly without losing tree, focus, or application subscriptions", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
     const component = new TrackedComponent();
@@ -193,7 +193,7 @@ describe("TUI lifecycle", () => {
     tui.dispose();
   });
 
-  it("disarms mouse tracking on restore even when the TUI never armed it", async () => {
+  void it("disarms mouse tracking on restore even when the TUI never armed it", async () => {
     const terminal = new RecordingTerminal();
     const tui = new TUI(terminal);
     const component = new TrackedComponent();
@@ -217,7 +217,7 @@ describe("TUI lifecycle", () => {
     );
   });
 
-  it("keeps detach reusable and permanently disposes nested children once", (context) => {
+  void it("keeps detach reusable and permanently disposes nested children once", (context) => {
     context.mock.timers.enable({ apis: ["setInterval"] });
     try {
       const firstParent = new Container();
@@ -248,7 +248,7 @@ describe("TUI lifecycle", () => {
     }
   });
 
-  it("tears down all resources after failures and rejects every late callback", async (context) => {
+  void it("tears down all resources after failures and rejects every late callback", async (context) => {
     context.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
     try {
       const terminal = new RecordingTerminal();

@@ -124,8 +124,8 @@ class RecordingTerminal extends VirtualTerminal {
   }
 }
 
-describe("ViewportLayout", () => {
-  it("keeps trailing controls at bottom while transcript grows", async () => {
+void describe("ViewportLayout", () => {
+  void it("keeps trailing controls at bottom while transcript grows", async () => {
     const terminal = new VirtualTerminal(20, 6);
     const layout = new ViewportLayout(
       new Lines(["context"]),
@@ -142,7 +142,7 @@ describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  it("balances application alternate screen lifecycle", async () => {
+  void it("balances application alternate screen lifecycle", async () => {
     const terminal = new RecordingTerminal(20, 4);
     const tui = new TUI(terminal);
     tui.setApplicationViewport(true);
@@ -155,7 +155,7 @@ describe("ViewportLayout", () => {
     assert.strictEqual((writes.match(ALTERNATE_SCREEN_EXIT) ?? []).length, 1);
   });
 
-  it("reallocates transcript rows after a resize without moving composer", async () => {
+  void it("reallocates transcript rows after a resize without moving composer", async () => {
     const terminal = new VirtualTerminal(20, 6);
     const transcript = new DynamicLines(["one", "two", "three", "four", "five", "six"]);
     const tui = new TUI(terminal);
@@ -182,7 +182,7 @@ describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  it("windows a scrollable elastic above the live tail and reconciles the offset", async () => {
+  void it("windows a scrollable elastic above the live tail and reconciles the offset", async () => {
     const terminal = new VirtualTerminal(20, 5);
     const transcript = new ScrollableTranscript();
     const tui = new TUI(terminal);
@@ -222,7 +222,7 @@ describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  it("keeps clipped transcript pointer regions aligned after a resize", async () => {
+  void it("keeps clipped transcript pointer regions aligned after a resize", async () => {
     const terminal = new VirtualTerminal(20, 4);
     const transcript = new TranscriptActions();
     const tui = new TUI(terminal);
@@ -244,7 +244,7 @@ describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  it("maps clipped application pointer regions into the visible viewport", async () => {
+  void it("maps clipped application pointer regions into the visible viewport", async () => {
     const terminal = new VirtualTerminal(20, 2);
     const action = new TallAction();
     const tui = new TUI(terminal);
@@ -259,7 +259,7 @@ describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  it("reuses application alternate buffer for fullscreen destinations", async () => {
+  void it("reuses application alternate buffer for fullscreen destinations", async () => {
     const terminal = new RecordingTerminal(20, 4);
     const tui = new TUI(terminal);
     tui.setApplicationViewport(true);
@@ -274,7 +274,7 @@ describe("ViewportLayout", () => {
     tui.stop();
   });
 
-  it("renders in place when alternate screen is unavailable", async () => {
+  void it("renders in place when alternate screen is unavailable", async () => {
     const terminal = new RecordingTerminal(20, 4);
     terminal.supportsAlternate = false;
     const tui = new TUI(terminal);

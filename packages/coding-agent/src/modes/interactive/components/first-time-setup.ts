@@ -858,7 +858,7 @@ export class FirstTimeSetupComponent implements Component {
 				this.requestRender();
 				return;
 			}
-			if (/^[^\u0000-\u001f\u007f]+$/u.test(keyData)) {
+			if (new RegExp(`^[^${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]+$`, "u").test(keyData)) {
 				this.authInput += keyData;
 				this.requestRender();
 			}

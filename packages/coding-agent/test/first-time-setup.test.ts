@@ -15,6 +15,13 @@ import { ENV_AGENT_DIR } from "../src/config.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { createScopedSettingsReader } from "../src/core/profile.ts";
 import { InMemorySettingsStorage, SettingsManager } from "../src/core/settings-manager.ts";
+
+const ESC = "\u{1b}";
+const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "gu");
+
+function plain(line: string): string {
+	return line.replace(ANSI_SGR, "");
+}
 import { bootstrapStartupSettings } from "../src/core/startup-bootstrap.ts";
 import {
 	FirstTimeSetupComponent,
@@ -706,7 +713,6 @@ describe("first-time setup analytics default", () => {
 			onCancel: () => undefined,
 		});
 
-		const plain = (line: string) => line.replace(/\u001b\[[0-9;]*m/gu, "");
 		const revealed = () => component.render(20).some((line) => plain(line).trim() === "sypi");
 		expect(revealed()).toBe(false);
 		component.handleInput("x");

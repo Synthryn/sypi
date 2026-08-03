@@ -108,8 +108,8 @@ class SelectListAdapter implements Component, Focusable {
   }
 }
 
-describe("pointer decoding", () => {
-  it("decodes complete SGR reports to zero-based typed events", () => {
+void describe("pointer decoding", () => {
+  void it("decodes complete SGR reports to zero-based typed events", () => {
     assert.deepStrictEqual(decodePointerInput("\x1b[<0;4;7M"), {
       type: "pointer",
       action: "press",
@@ -130,15 +130,15 @@ describe("pointer decoding", () => {
     });
   });
 
-  it("rejects malformed and non-positive coordinates", () => {
+  void it("rejects malformed and non-positive coordinates", () => {
     for (const data of ["x", "\x1b[<0;1M", "\x1b[<0;0;1M", "\x1b[<0;1;0M", "\x1b[<x;1;1M"]) {
       assert.strictEqual(decodePointerInput(data), undefined);
     }
   });
 });
 
-describe("InputAuthority", () => {
-  it("keeps one owner and delivers typed input exactly once", () => {
+void describe("InputAuthority", () => {
+  void it("keeps one owner and delivers typed input exactly once", () => {
     const authority = new InputAuthority<EventComponent>();
     const first = new EventComponent("full");
     const second = new EventComponent("full");
@@ -153,7 +153,7 @@ describe("InputAuthority", () => {
     assert.strictEqual(second.events[0]?.type, "pointer");
   });
 
-  it("enforces pointer policy before component delivery", () => {
+  void it("enforces pointer policy before component delivery", () => {
     const authority = new InputAuthority<EventComponent>();
     const none = new EventComponent("none");
     const clickOnly = new EventComponent("click-only");
@@ -176,7 +176,7 @@ describe("InputAuthority", () => {
     assert.strictEqual(full.events.length, 2);
   });
 
-  it("keeps malformed pointer-like bytes available to legacy host input", () => {
+  void it("keeps malformed pointer-like bytes available to legacy host input", () => {
     const authority = new InputAuthority<LegacyComponent>();
     const legacy = new LegacyComponent();
     authority.setOwner(legacy);
@@ -188,8 +188,8 @@ describe("InputAuthority", () => {
   });
 });
 
-describe("TUI input authority", () => {
-  it("passes malformed pointer-like input to the focused host", () => {
+void describe("TUI input authority", () => {
+  void it("passes malformed pointer-like input to the focused host", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const legacy = new LegacyComponent();
@@ -203,7 +203,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("routes keys and pointer reports only to top visible focus owner", () => {
+  void it("routes keys and pointer reports only to top visible focus owner", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const editor = new EventComponent("full");
@@ -234,7 +234,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("keeps a declared overlay descendant's full pointer lease until the overlay closes", () => {
+  void it("keeps a declared overlay descendant's full pointer lease until the overlay closes", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const editor = new EventComponent("none");
@@ -281,7 +281,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("adapts a built-in list to equivalent keyboard and pointer activation", () => {
+  void it("adapts a built-in list to equivalent keyboard and pointer activation", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const list = new SelectListAdapter();
@@ -297,7 +297,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("adapts a list through the package event authority", () => {
+  void it("adapts a list through the package event authority", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const list = new SelectListAdapter();
@@ -313,7 +313,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("keeps Escape, text, pointer, and focus under one package authority", () => {
+  void it("keeps Escape, text, pointer, and focus under one package authority", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
@@ -372,7 +372,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("resolves a global cancel before extension listeners can consume it", () => {
+  void it("resolves a global cancel before extension listeners can consume it", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const editor = new EventComponent("none");
@@ -402,7 +402,7 @@ describe("TUI input authority", () => {
     tui.stop();
   });
 
-  it("delivers a focused overlay cancel before extension listeners", () => {
+  void it("delivers a focused overlay cancel before extension listeners", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const editor = new EventComponent("none");
@@ -426,8 +426,8 @@ describe("TUI input authority", () => {
   });
 });
 
-describe("SettingsList pointer interaction", () => {
-  it("matches keyboard selection, activation, scrolling, and cancellation", () => {
+void describe("SettingsList pointer interaction", () => {
+  void it("matches keyboard selection, activation, scrolling, and cancellation", () => {
     const changes: Array<{ id: string; value: string }> = [];
     let cancels = 0;
     const list = new SettingsList(
@@ -461,7 +461,7 @@ describe("SettingsList pointer interaction", () => {
     assert.strictEqual(cancels, 1);
   });
 
-  it("routes rendered settings rows through TUI mouse input", async () => {
+  void it("routes rendered settings rows through TUI mouse input", async () => {
     const changes: Array<{ id: string; value: string }> = [];
     let cancels = 0;
     const terminal = new VirtualTerminal();
