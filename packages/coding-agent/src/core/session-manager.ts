@@ -370,8 +370,7 @@ function isSessionLedgerEntry(entry: unknown): entry is SessionLedgerEntry {
 	const record = entry as Record<string, unknown>;
 	if (
 		typeof record["id"] !== "string" ||
-		typeof record["parentId"] !== "string" &&
-		record["parentId"] !== null ||
+		(typeof record["parentId"] !== "string" && record["parentId"] !== null) ||
 		typeof record["timestamp"] !== "string" ||
 		typeof record["provider"] !== "string" ||
 		typeof record["modelId"] !== "string"
