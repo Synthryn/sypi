@@ -7,71 +7,79 @@ import { getRadiusServerBaseUrl, isRadiusEnabled, radiusPresence } from "./radiu
 import { supervisor } from "./supervisor.ts";
 
 export async function serve(): Promise<void> {
-	const socketPath = getSocketPath();
-	mkdirSync(dirname(socketPath), { recursive: true });
-	const server = await startIpcServer(
-		Object.assign(handleIpcRequest, {
-			openRpcStream,
-		}),
-	);
+  const socketPath = getSocketPath();
+  mkdirSync(dirname(socketPath), { recursive: true });
+  const server = await startIpcServer(
+    Object.assign(handleIpcRequest, {
+      openRpcStream,
+    }),
+  );
 
-	try {
-		await supervisor.recoverAfterRestart();
-		if (isRadiusEnabled()) {
-			const machine = await radiusPresence.start();
-			console.log(`radius integration enabled: ${socketPath} -> ${getRadiusServerBaseUrl()}`);
-			if (machine) {
-				console.log(`radius machine id: ${machine.id}`);
-			}
-		} else {
-			console.log("radius integration disabled: login radius in ~/.sypi/auth.json or set RADIUS_API_KEY");
-		}
-	} catch (error) {
-		server.close();
-		if (existsSync(socketPath)) {
-			unlinkSync(socketPath);
-		}
-		throw error;
-	}
+  try {
+    await supervisor.recoverAfterRestart();
+    if (isRadiusEnabled()) {
+      const machine = await radiusPresence.start();
+      process.stdout.write(
+        `radius integration enabled: ${socketPath} -> ${getRadiusServerBaseUrl()}\n`,
+      );
+      if (machine) {
+        process.stdout.write(`radius machine id: ${machine.id}\n`);
+      }
+    } else {
+      process.stdout.write(
+        "radius integration disabled: login radius in ~/.sypi/auth.json or set RADIUS_API_KEY\n",
+      );
+    }
+  } catch (error) {
+    server.close();
+    if (existsSync(socketPath)) {
+      unlinkSync(socketPath);
+    }
+    throw error;
+  }
 
-	console.log(`server listening on ${socketPath}`);
+  process.stdout.write(`server listening on ${socketPath}\n`);
 
-	let shutdownPromise: Promise<void> | undefined;
-	const shutdown = async (exitCode: number) => {
-		if (shutdownPromise) {
-			await shutdownPromise;
-			process.exit(exitCode);
-		}
+  let shutdownPromise: Promise<void> | undefined;
+  const shutdown = async (exitCode: number) => {
+    if (shutdownPromise) {
+      await shutdownPromise;
+      process.exit(exitCode);
+    }
 
-		shutdownPromise = (async () => {
-			server.close();
-			await supervisor.shutdown();
-			await radiusPresence.stop();
-			if (existsSync(socketPath)) {
-				unlinkSync(socketPath);
-			}
-		})();
+    shutdownPromise = (async () => {
+      server.close();
+      await supervisor.shutdown();
+      await radiusPresence.stop();
+      if (existsSync(socketPath)) {
+        unlinkSync(socketPath);
+      }
+    })();
 
-		await shutdownPromise;
-		process.exit(exitCode);
-	};
+    await shutdownPromise;
+    process.exit(exitCode);
+  };
 
-	process.on("SIGINT", () => {
-		void shutdown(0);
-	});
-	process.on("SIGTERM", () => {
-		void shutdown(0);
-	});
-	process.on("uncaughtException", (error) => {
-		console.error(error);
-		void shutdown(1);
-	});
-	process.on("unhandledRejection", (reason) => {
-		console.error(reason);
-		void shutdown(1);
-	});
+  process.on("SIGINT", () => {
+    void shutdown(0);
+  });
+  process.on("SIGTERM", () => {
+    void shutdown(0);
+  });
+  process.on("uncaughtException", (error) => {
+    process.stderr.write(
+      `${error instanceof Error && error.stack ? error.stack : String(error)}\n`,
+    );
+    void shutdown(1);
+  });
+  process.on("unhandledRejection", (reason) => {
+    process.stderr.write(
+      `${reason instanceof Error && reason.stack ? reason.stack : String(reason)}\n`,
+    );
+    void shutdown(1);
+  });
 
-	await new Promise<void>(() => {
-		// Keep the process alive until a signal or fatal error triggers shutdown.
-	});
+  await new Promise<void>(() => {
+    // Keep the process alive until a signal or fatal error triggers shutdown.
+  });
 }

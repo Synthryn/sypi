@@ -1,73 +1,71 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const CONFIG_DIR_NAME = ".sypi";
 const ENV_AGENT_DIR = "SYPI_CODING_AGENT_DIR";
 const ENV_SERVER_DIR = "SYPI_SERVER_DIR";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 /**
  * Detect if we're running as a Bun compiled binary.
  * Bun binaries have import.meta.url containing "$bunfs", "~BUN", or "%7EBUN" (Bun's virtual filesystem path)
  */
 export const isBunBinary =
-	import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN") || import.meta.url.includes("%7EBUN");
+  import.meta.url.includes("$bunfs") ||
+  import.meta.url.includes("~BUN") ||
+  import.meta.url.includes("%7EBUN");
 
 interface PackageJson {
-	version?: string;
+  version?: string;
 }
 
 function getPackageJsonPath(): string {
-	let dir = __dirname;
-	while (dir !== dirname(dir)) {
-		const packageJsonPath = join(dir, "package.json");
-		if (existsSync(packageJsonPath)) {
-			return packageJsonPath;
-		}
-		dir = dirname(dir);
-	}
-	return join(__dirname, "package.json");
+  let dir = import.meta.dirname;
+  while (dir !== dirname(dir)) {
+    const packageJsonPath = join(dir, "package.json");
+    if (existsSync(packageJsonPath)) {
+      return packageJsonPath;
+    }
+    dir = dirname(dir);
+  }
+  return join(import.meta.dirname, "package.json");
 }
 
 let pkg: PackageJson = {};
 try {
-	pkg = JSON.parse(readFileSync(getPackageJsonPath(), "utf-8")) as PackageJson;
+  pkg = JSON.parse(readFileSync(getPackageJsonPath(), "utf-8")) as PackageJson;
 } catch (e: unknown) {
-	const err = e as NodeJS.ErrnoException;
-	if (err.code !== "ENOENT") throw e;
+  const err = e as NodeJS.ErrnoException;
+  if (err.code !== "ENOENT") throw e;
 }
 
 export const VERSION: string = pkg.version || "0.0.0";
 
 export function getServerDir(): string {
-	const envDir = process.env[ENV_SERVER_DIR];
-	if (envDir) {
-		mkdirSync(envDir, { recursive: true, mode: 0o700 });
-		return envDir;
-	}
+  const envDir = process.env[ENV_SERVER_DIR];
+  if (envDir) {
+    mkdirSync(envDir, { recursive: true, mode: 0o700 });
+    return envDir;
+  }
 
-	const agentDir = process.env[ENV_AGENT_DIR] || join(homedir(), CONFIG_DIR_NAME);
-	const serverDir = join(agentDir, "server");
-	mkdirSync(serverDir, { recursive: true, mode: 0o700 });
-	return serverDir;
+  const agentDir = process.env[ENV_AGENT_DIR] || join(homedir(), CONFIG_DIR_NAME);
+  const serverDir = join(agentDir, "server");
+  mkdirSync(serverDir, { recursive: true, mode: 0o700 });
+  return serverDir;
 }
 
 export function getAuthPath(): string {
-	return join(getServerDir(), "auth.json");
+  return join(getServerDir(), "auth.json");
 }
 
 export function getMachinePath(): string {
-	return join(getServerDir(), "machine.json");
+  return join(getServerDir(), "machine.json");
 }
 
 export function getInstancesPath(): string {
-	return join(getServerDir(), "instances.json");
+  return join(getServerDir(), "instances.json");
 }
 
 export function getSocketPath(): string {
-	return join(getServerDir(), "server.sock");
+  return join(getServerDir(), "server.sock");
 }

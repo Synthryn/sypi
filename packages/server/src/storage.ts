@@ -3,74 +3,74 @@ import { getInstancesPath, getMachinePath, getServerDir } from "./config.ts";
 import type { InstanceRecord, MachineRecord } from "./types.ts";
 
 function ensureServerDir(): void {
-	const serverDir = getServerDir();
-	if (!existsSync(serverDir)) {
-		mkdirSync(serverDir, { recursive: true });
-	}
+  const serverDir = getServerDir();
+  if (!existsSync(serverDir)) {
+    mkdirSync(serverDir, { recursive: true });
+  }
 }
 
 function writeFileAtomic(path: string, data: string): void {
-	const tmpPath = `${path}.tmp`;
-	writeFileSync(tmpPath, data);
-	renameSync(tmpPath, path);
+  const tmpPath = `${path}.tmp`;
+  writeFileSync(tmpPath, data);
+  renameSync(tmpPath, path);
 }
 
 export function loadMachine(): MachineRecord | undefined {
-	const machinePath = getMachinePath();
-	if (!existsSync(machinePath)) {
-		return undefined;
-	}
+  const machinePath = getMachinePath();
+  if (!existsSync(machinePath)) {
+    return undefined;
+  }
 
-	const data = readFileSync(machinePath, "utf-8");
-	return JSON.parse(data) as MachineRecord;
+  const data = readFileSync(machinePath, "utf-8");
+  return JSON.parse(data) as MachineRecord;
 }
 
 export function saveMachine(machine: MachineRecord): void {
-	ensureServerDir();
-	writeFileAtomic(getMachinePath(), JSON.stringify(machine, null, 2));
+  ensureServerDir();
+  writeFileAtomic(getMachinePath(), JSON.stringify(machine, null, 2));
 }
 
 export function deleteMachine(): void {
-	const machinePath = getMachinePath();
-	if (!existsSync(machinePath)) {
-		return;
-	}
-	rmSync(machinePath);
+  const machinePath = getMachinePath();
+  if (!existsSync(machinePath)) {
+    return;
+  }
+  rmSync(machinePath);
 }
 
 export function loadInstances(): InstanceRecord[] {
-	const instancesPath = getInstancesPath();
-	if (!existsSync(instancesPath)) {
-		return [];
-	}
+  const instancesPath = getInstancesPath();
+  if (!existsSync(instancesPath)) {
+    return [];
+  }
 
-	const data = readFileSync(instancesPath, "utf-8");
-	return JSON.parse(data) as InstanceRecord[];
+  const data = readFileSync(instancesPath, "utf-8");
+  return JSON.parse(data) as InstanceRecord[];
 }
 
 export function saveInstances(instances: InstanceRecord[]): void {
-	ensureServerDir();
-	writeFileAtomic(getInstancesPath(), JSON.stringify(instances, null, 2));
+  ensureServerDir();
+  writeFileAtomic(getInstancesPath(), JSON.stringify(instances, null, 2));
 }
 
 export function getInstance(instanceId: string): InstanceRecord | undefined {
-	return loadInstances().find((instance) => instance.id === instanceId);
+  return loadInstances().find((instance) => instance.id === instanceId);
 }
 
 export function upsertInstance(instance: InstanceRecord): void {
-	const instances = loadInstances();
-	const index = instances.findIndex((existing) => existing.id === instance.id);
-	if (index === -1) {
-		instances.push(instance);
-		saveInstances(instances);
-		return;
-	}
+  const instances = loadInstances();
+  const index = instances.findIndex((existing) => existing.id === instance.id);
+  if (index === -1) {
+    instances.push(instance);
+    saveInstances(instances);
+    return;
+  }
 
-	instances[index] = instance;
-	saveInstances(instances);
+  instances[index] = instance;
+  saveInstances(instances);
 }
 
 export function removeInstance(instanceId: string): void {
-	const instances = loadInstances().filter((instance) => instance.id !== instanceId);
-	saveInstances(instances);
+  const instances = loadInstances().filter((instance) => instance.id !== instanceId);
+  saveInstances(instances);
 }
