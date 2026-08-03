@@ -102,7 +102,7 @@ function makeDrainNotes(replyDir: string): () => string[] {
     const texts: string[] = [];
     const noteFiles = names
       .filter((name) => name.startsWith(NOTE_FILE_PREFIX) && name.endsWith(".json"))
-      .sort((a, b) => noteSeq(a) - noteSeq(b));
+      .toSorted((a, b) => noteSeq(a) - noteSeq(b));
     for (const name of noteFiles) {
       const path = join(replyDir, name);
       let contents: string | undefined;

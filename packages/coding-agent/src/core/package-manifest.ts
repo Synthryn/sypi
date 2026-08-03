@@ -90,7 +90,14 @@ export type SypiManifestResult =
       readonly issue: SypiManifestIssue;
     };
 
-const OPTIONAL_KEYS = ["extensionApi", "extensions", "providerAuth", "skills", "prompts", "themes"] as const;
+const OPTIONAL_KEYS = [
+  "extensionApi",
+  "extensions",
+  "providerAuth",
+  "skills",
+  "prompts",
+  "themes",
+] as const;
 const RESOURCE_KEYS = ["skills", "prompts", "themes"] as const;
 const ENTRY_KEYS = ["extensions", ...RESOURCE_KEYS] as const;
 const LEGACY_NAMESPACE_KEYS = ["pi", "piConfig", "sypiConfig"] as const;

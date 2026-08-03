@@ -89,7 +89,8 @@ export class ReportStore {
   }
 
   appendStructured(record: StructuredReportRecord): void {
-    if (screenDraftSecrets(record).length > 0) throw new Error("report draft contains likely credential");
+    if (screenDraftSecrets(record).length > 0)
+      throw new Error("report draft contains likely credential");
     this.#appendText(this.path(), `${JSON.stringify(record)}\n`);
   }
 
@@ -105,14 +106,24 @@ export class ReportStore {
 
 const defaultStore = new ReportStore();
 
-export function reportsPath(): string { return defaultStore.path(); }
-export function readReports(): ReportRecord[] { return defaultStore.read(); }
-export function readStoredReports(): StoredReportRecord[] { return defaultStore.readStored(); }
-export function appendReport(record: ReportRecord): void { defaultStore.append(record); }
+export function reportsPath(): string {
+  return defaultStore.path();
+}
+export function readReports(): ReportRecord[] {
+  return defaultStore.read();
+}
+export function readStoredReports(): StoredReportRecord[] {
+  return defaultStore.readStored();
+}
+export function appendReport(record: ReportRecord): void {
+  defaultStore.append(record);
+}
 export function appendStructuredReport(record: StructuredReportRecord): void {
   defaultStore.appendStructured(record);
 }
-export function writeReports(records: readonly StoredReportRecord[]): void { defaultStore.write(records); }
+export function writeReports(records: readonly StoredReportRecord[]): void {
+  defaultStore.write(records);
+}
 export function openReports<T extends StoredReportRecord>(records: readonly T[]): T[] {
   return records.filter((record) => record.archivedAt === undefined);
 }

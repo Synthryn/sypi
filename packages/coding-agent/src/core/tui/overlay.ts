@@ -1,11 +1,11 @@
 import type {
-	Component,
-	KeybindingsManager,
-	OverlayHandle,
-	OverlayOptions,
-	RenderContext,
-	SizeValue,
-	TUI,
+  Component,
+  KeybindingsManager,
+  OverlayHandle,
+  OverlayOptions,
+  RenderContext,
+  SizeValue,
+  TUI,
 } from "@synthryn/sypi-tui";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import { card } from "./card.ts";
@@ -15,40 +15,43 @@ import { bindTheme, span } from "./span.ts";
 export type OverlayComponent = Component & { dispose?(): void };
 
 export type OverlayFactory<T> = (
-	tui: TUI,
-	theme: Theme,
-	keybindings: KeybindingsManager,
-	done: (value: T) => void,
+  tui: TUI,
+  theme: Theme,
+  keybindings: KeybindingsManager,
+  done: (value: T) => void,
 ) => OverlayComponent | Promise<OverlayComponent>;
 
 export interface OverlayHostOptions {
-	overlayOptions?: OverlayOptions | (() => OverlayOptions);
-	onHandle?: (handle: OverlayHandle) => void;
+  overlayOptions?: OverlayOptions | (() => OverlayOptions);
+  onHandle?: (handle: OverlayHandle) => void;
 }
 
 export interface OverlayHost {
-	custom<T>(factory: OverlayFactory<T>, options?: OverlayHostOptions & { overlay?: boolean }): Promise<T>;
-	notify?(message: string, level: "warning"): void;
+  custom<T>(
+    factory: OverlayFactory<T>,
+    options?: OverlayHostOptions & { overlay?: boolean },
+  ): Promise<T>;
+  notify?(message: string, level: "warning"): void;
 }
 
 export interface OverlayController<T> {
-	readonly result: Promise<T>;
-	cancel(): void;
+  readonly result: Promise<T>;
+  cancel(): void;
 }
 
 export interface OverlayViewport {
-	readonly columns?: number;
-	readonly rows?: number;
+  readonly columns?: number;
+  readonly rows?: number;
 }
 
 export interface FramedOverlayOptions<T> {
-	readonly title: string;
-	/** Semantic modal footprint. Normal is the default comfortable board. */
-	readonly size?: ModalSize;
-	readonly legend?: LineBuilder;
-	readonly cancelValue: () => T;
-	readonly onHandle?: (handle: OverlayHandle) => void;
-	readonly viewport?: () => OverlayViewport;
+  readonly title: string;
+  /** Semantic modal footprint. Normal is the default comfortable board. */
+  readonly size?: ModalSize;
+  readonly legend?: LineBuilder;
+  readonly cancelValue: () => T;
+  readonly onHandle?: (handle: OverlayHandle) => void;
+  readonly viewport?: () => OverlayViewport;
 }
 
 /** Shared modal footprints. Callers name intent; this module owns terminal geometry. */
@@ -57,22 +60,22 @@ export type ModalSize = "normal" | "large" | "fullscreen";
 export type BoardRoute = "overlay" | "dialog" | "headless";
 
 export interface BoardRuntime {
-	readonly hasUI: boolean;
-	readonly mode: string;
+  readonly hasUI: boolean;
+  readonly mode: string;
 }
 
 export interface RunBoardOptions<T> {
-	readonly runtime: BoardRuntime;
-	readonly host: OverlayHost;
-	readonly factory: OverlayFactory<T>;
-	readonly frame: FramedOverlayOptions<T>;
-	readonly dialog: () => Promise<T>;
-	readonly headless: () => T | Promise<T>;
+  readonly runtime: BoardRuntime;
+  readonly host: OverlayHost;
+  readonly factory: OverlayFactory<T>;
+  readonly frame: FramedOverlayOptions<T>;
+  readonly dialog: () => Promise<T>;
+  readonly headless: () => T | Promise<T>;
 }
 
 export interface BoardRun<T> {
-	readonly route: BoardRoute;
-	readonly value: T;
+  readonly route: BoardRoute;
+  readonly value: T;
 }
 
 const NORMAL_WIDTH_CAP = 90;
@@ -93,242 +96,248 @@ let openBoards = 0;
 
 /** Number of package-routed boards whose focused lifecycle is still open. */
 export function openBoardCount(): number {
-	return openBoards;
+  return openBoards;
 }
 
 /** Visible list rows after centered-board chrome, capped for stable navigation. */
 export function rowBudget(rows: number | undefined = process.stdout.rows): number {
-	if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;
-	const derived = Math.floor(rows) - CENTERED_CHROME_ROWS;
-	return Math.min(ROW_BUDGET_MAX, Math.max(ROW_BUDGET_FLOOR, derived));
+  if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;
+  const derived = Math.floor(rows) - CENTERED_CHROME_ROWS;
+  return Math.min(ROW_BUDGET_MAX, Math.max(ROW_BUDGET_FLOOR, derived));
 }
 
 /** Resolve shared modal width without leaking terminal-capability variants to callers. */
 export function modalOverlayWidth(size: ModalSize, columns: number | undefined): SizeValue {
-	if (size === "fullscreen") {
-		return columns === undefined || !Number.isFinite(columns) || columns <= 0 ? "100%" : Math.floor(columns);
-	}
-	if (columns === undefined || !Number.isFinite(columns) || columns <= 0) {
-		return size === "large" ? "90%" : "70%";
-	}
-	const available = Math.floor(columns);
-	if (available < NARROW_COLUMNS) return available;
-	const [minimum, cap, fraction] =
-		size === "large"
-			? [LARGE_MIN_WIDTH, LARGE_WIDTH_CAP, LARGE_WIDTH_FRACTION]
-			: [NORMAL_MIN_WIDTH, NORMAL_WIDTH_CAP, NORMAL_WIDTH_FRACTION];
-	return Math.min(
-		available,
-		Math.max(minimum, Math.min(cap, Math.floor(available * fraction))),
-	);
+  if (size === "fullscreen") {
+    return columns === undefined || !Number.isFinite(columns) || columns <= 0
+      ? "100%"
+      : Math.floor(columns);
+  }
+  if (columns === undefined || !Number.isFinite(columns) || columns <= 0) {
+    return size === "large" ? "90%" : "70%";
+  }
+  const available = Math.floor(columns);
+  if (available < NARROW_COLUMNS) return available;
+  const [minimum, cap, fraction] =
+    size === "large"
+      ? [LARGE_MIN_WIDTH, LARGE_WIDTH_CAP, LARGE_WIDTH_FRACTION]
+      : [NORMAL_MIN_WIDTH, NORMAL_WIDTH_CAP, NORMAL_WIDTH_FRACTION];
+  return Math.min(available, Math.max(minimum, Math.min(cap, Math.floor(available * fraction))));
 }
 
 /** Resolve shared modal maximum height, expanding only when viewport requires it. */
 export function modalOverlayMaxHeight(size: ModalSize, rows: number | undefined): SizeValue {
-	if (size === "fullscreen") return "100%";
-	if (rows !== undefined && Number.isFinite(rows) && rows > 0 && rows < SHORT_ROWS) return "100%";
-	return size === "large" ? LARGE_MAX_HEIGHT : NORMAL_MAX_HEIGHT;
+  if (size === "fullscreen") return "100%";
+  if (rows !== undefined && Number.isFinite(rows) && rows > 0 && rows < SHORT_ROWS) return "100%";
+  return size === "large" ? LARGE_MAX_HEIGHT : NORMAL_MAX_HEIGHT;
 }
 
 /** Build centered overlay options from semantic modal size and current viewport. */
-export function modalOverlayOptions(size: ModalSize, viewport: OverlayViewport = {}): OverlayOptions {
-	return {
-		anchor: "center",
-		width: modalOverlayWidth(size, viewport.columns),
-		maxHeight: modalOverlayMaxHeight(size, viewport.rows),
-		...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
-	};
+export function modalOverlayOptions(
+  size: ModalSize,
+  viewport: OverlayViewport = {},
+): OverlayOptions {
+  return {
+    anchor: "center",
+    width: modalOverlayWidth(size, viewport.columns),
+    maxHeight: modalOverlayMaxHeight(size, viewport.rows),
+    ...(size === "fullscreen" ? { fullscreen: true, pointerPolicy: "full" } : {}),
+  };
 }
 
 /** @deprecated Use {@link modalOverlayWidth} with a semantic modal size. */
 export function centeredOverlayWidth(columns: number | undefined): SizeValue {
-	return modalOverlayWidth("normal", columns);
+  return modalOverlayWidth("normal", columns);
 }
 
 /** @deprecated Use {@link modalOverlayMaxHeight} with a semantic modal size. */
 export function centeredOverlayMaxHeight(rows: number | undefined): SizeValue {
-	return modalOverlayMaxHeight("normal", rows);
+  return modalOverlayMaxHeight("normal", rows);
 }
 
 /** @deprecated Use {@link modalOverlayOptions} with a semantic modal size. */
 export function centeredOverlayOptions(viewport: OverlayViewport = {}): OverlayOptions {
-	return modalOverlayOptions("normal", viewport);
+  return modalOverlayOptions("normal", viewport);
 }
 
-function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOverlayOptions<unknown>): OverlayComponent {
-	const bound = bindTheme(theme);
-	let disposed = false;
-	const framed: OverlayComponent = {
-			render(width: number, context?: RenderContext): string[] {
-			const frameInner = Math.max(1, width - 4);
-			const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
-			const indentation = " ".repeat(CENTERED_BODY_PADDING);
-			const legend = options.legend?.(frameInner)[0];
-			return card({
-				title: span("accent", options.title),
-				body: [
-					"",
-					...inner
-						.render(contentWidth, context?.offset(2, 2 + CENTERED_BODY_PADDING))
-						.map((line) => indentation + line),
-					"",
-				],
-				theme: bound,
-				...(typeof theme.surface === "function"
-					? { panelBackground: (line: string) => theme.surface("panelBg", line, width) }
-					: {}),
-				...(legend === undefined || legend === "" ? {} : { hint: legend }),
-			})(width);
-		},
-		invalidate(): void {
-			inner.invalidate();
-		},
-		...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-		...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-		...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
-	};
-	if (inner.handleInput !== undefined) {
-		framed.handleInput = (data: string): void => {
-			inner.handleInput?.(data);
-		};
-	}
-	if (inner.wantsKeyRelease !== undefined) framed.wantsKeyRelease = inner.wantsKeyRelease;
-	if (inner.dispose !== undefined) {
-		framed.dispose = (): void => {
-			if (disposed) return;
-			disposed = true;
-			inner.dispose?.();
-		};
-	}
-	return framed;
+function framedOverlay(
+  inner: OverlayComponent,
+  theme: Theme,
+  options: FramedOverlayOptions<unknown>,
+): OverlayComponent {
+  const bound = bindTheme(theme);
+  let disposed = false;
+  const framed: OverlayComponent = {
+    render(width: number, context?: RenderContext): string[] {
+      const frameInner = Math.max(1, width - 4);
+      const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
+      const indentation = " ".repeat(CENTERED_BODY_PADDING);
+      const legend = options.legend?.(frameInner)[0];
+      return card({
+        title: span("accent", options.title),
+        body: [
+          "",
+          ...inner
+            .render(contentWidth, context?.offset(2, 2 + CENTERED_BODY_PADDING))
+            .map((line) => indentation + line),
+          "",
+        ],
+        theme: bound,
+        ...(typeof theme.surface === "function"
+          ? { panelBackground: (line: string) => theme.surface("panelBg", line, width) }
+          : {}),
+        ...(legend === undefined || legend === "" ? {} : { hint: legend }),
+      })(width);
+    },
+    invalidate(): void {
+      inner.invalidate();
+    },
+    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
+    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
+  };
+  if (inner.handleInput !== undefined) {
+    framed.handleInput = (data: string): void => {
+      inner.handleInput?.(data);
+    };
+  }
+  if (inner.wantsKeyRelease !== undefined) framed.wantsKeyRelease = inner.wantsKeyRelease;
+  if (inner.dispose !== undefined) {
+    framed.dispose = (): void => {
+      if (disposed) return;
+      disposed = true;
+      inner.dispose?.();
+    };
+  }
+  return framed;
 }
 
 function mountCustom<T>(
-	host: OverlayHost,
-	factory: OverlayFactory<T>,
-	options: OverlayHostOptions & { cancelValue: () => T },
-	overlay: boolean,
+  host: OverlayHost,
+  factory: OverlayFactory<T>,
+  options: OverlayHostOptions & { cancelValue: () => T },
+  overlay: boolean,
 ): OverlayController<T> {
-	let finish: ((value: T) => void) | undefined;
-	let handle: OverlayHandle | undefined;
-	let cancelRequested = false;
-	let closed = false;
-	const result = host
-		.custom<T>(
-			(tui, theme, keybindings, done) => {
-				finish = done;
-				if (cancelRequested) done(options.cancelValue());
-				return factory(tui, theme, keybindings, done);
-			},
-			{
-				overlay,
-				...(options.overlayOptions === undefined ? {} : { overlayOptions: options.overlayOptions }),
-				onHandle: (next) => {
-					handle = next;
-					options.onHandle?.(next);
-					if (cancelRequested) next.hide();
-				},
-			},
-		)
-		.then((value) => {
-			closed = true;
-			return value;
-		});
-	return {
-		result,
-		cancel: (): void => {
-			if (closed || cancelRequested) return;
-			cancelRequested = true;
-			handle?.hide();
-			finish?.(options.cancelValue());
-		},
-	};
+  let finish: ((value: T) => void) | undefined;
+  let handle: OverlayHandle | undefined;
+  let cancelRequested = false;
+  let closed = false;
+  const result = host
+    .custom<T>(
+      (tui, theme, keybindings, done) => {
+        finish = done;
+        if (cancelRequested) done(options.cancelValue());
+        return factory(tui, theme, keybindings, done);
+      },
+      {
+        overlay,
+        ...(options.overlayOptions === undefined ? {} : { overlayOptions: options.overlayOptions }),
+        onHandle: (next) => {
+          handle = next;
+          options.onHandle?.(next);
+          if (cancelRequested) next.hide();
+        },
+      },
+    )
+    .then((value) => {
+      closed = true;
+      return value;
+    });
+  return {
+    result,
+    cancel: (): void => {
+      if (closed || cancelRequested) return;
+      cancelRequested = true;
+      handle?.hide();
+      finish?.(options.cancelValue());
+    },
+  };
 }
 
 /** Mount a focused overlay with a host-independent cancellation path. */
 export function mountOverlay<T>(
-	host: OverlayHost,
-	factory: OverlayFactory<T>,
-	options: OverlayHostOptions & { cancelValue: () => T },
+  host: OverlayHost,
+  factory: OverlayFactory<T>,
+  options: OverlayHostOptions & { cancelValue: () => T },
 ): OverlayController<T> {
-	return mountCustom(host, factory, options, true);
+  return mountCustom(host, factory, options, true);
 }
 
 /** Mount framed chrome centered, retrying once as anchored on host version drift. */
 export function mountFramedOverlay<T>(
-	host: OverlayHost,
-	factory: OverlayFactory<T>,
-	options: FramedOverlayOptions<T>,
+  host: OverlayHost,
+  factory: OverlayFactory<T>,
+  options: FramedOverlayOptions<T>,
 ): OverlayController<T> {
-	let active: OverlayController<T> | undefined;
-	let cancelRequested = false;
-	let cancelResult: { readonly value: T } | undefined;
-	const cancelValue = (): T => {
-		cancelResult ??= { value: options.cancelValue() };
-		return cancelResult.value;
-	};
-	const framedFactory: OverlayFactory<T> = async (tui, theme, keybindings, done) =>
-		framedOverlay(await factory(tui, theme, keybindings, done), theme, options);
-	const mount = (overlay: boolean): OverlayController<T> =>
-		mountCustom(
-			host,
-			framedFactory,
-			{
-				cancelValue,
-				...(options.onHandle === undefined ? {} : { onHandle: options.onHandle }),
-				...(overlay
-					? {
-							overlayOptions: () =>
-								modalOverlayOptions(
-									options.size ?? "normal",
-									options.viewport?.() ?? {
-										columns: process.stdout.columns,
-										rows: process.stdout.rows,
-									},
-								),
-						}
-					: {}),
-			},
-			overlay,
-		);
-	const result = (async (): Promise<T> => {
-		try {
-			active = mount(true);
-			return await active.result;
-		} catch (error: unknown) {
-			if (cancelRequested) return cancelValue();
-			const reason = error instanceof Error ? error.message : "centered overlay unsupported";
-			host.notify?.(`tui: ${reason}; using anchored layout`, "warning");
-			active = mount(false);
-			if (cancelRequested) active.cancel();
-			return active.result;
-		}
-	})();
-	return {
-		result,
-		cancel: (): void => {
-			if (cancelRequested) return;
-			cancelRequested = true;
-			active?.cancel();
-		},
-	};
+  let active: OverlayController<T> | undefined;
+  let cancelRequested = false;
+  let cancelResult: { readonly value: T } | undefined;
+  const cancelValue = (): T => {
+    cancelResult ??= { value: options.cancelValue() };
+    return cancelResult.value;
+  };
+  const framedFactory: OverlayFactory<T> = async (tui, theme, keybindings, done) =>
+    framedOverlay(await factory(tui, theme, keybindings, done), theme, options);
+  const mount = (overlay: boolean): OverlayController<T> =>
+    mountCustom(
+      host,
+      framedFactory,
+      {
+        cancelValue,
+        ...(options.onHandle === undefined ? {} : { onHandle: options.onHandle }),
+        ...(overlay
+          ? {
+              overlayOptions: () =>
+                modalOverlayOptions(
+                  options.size ?? "normal",
+                  options.viewport?.() ?? {
+                    columns: process.stdout.columns,
+                    rows: process.stdout.rows,
+                  },
+                ),
+            }
+          : {}),
+      },
+      overlay,
+    );
+  const result = (async (): Promise<T> => {
+    try {
+      active = mount(true);
+      return await active.result;
+    } catch (error: unknown) {
+      if (cancelRequested) return cancelValue();
+      const reason = error instanceof Error ? error.message : "centered overlay unsupported";
+      host.notify?.(`tui: ${reason}; using anchored layout`, "warning");
+      active = mount(false);
+      if (cancelRequested) active.cancel();
+      return active.result;
+    }
+  })();
+  return {
+    result,
+    cancel: (): void => {
+      if (cancelRequested) return;
+      cancelRequested = true;
+      active?.cancel();
+    },
+  };
 }
 
 /** Route a board through framed TUI, dialog, or headless presentation. */
 export async function runBoard<T>(options: RunBoardOptions<T>): Promise<BoardRun<T>> {
-	if (!options.runtime.hasUI) {
-		return { route: "headless", value: await options.headless() };
-	}
-	if (options.runtime.mode !== "tui") {
-		return { route: "dialog", value: await options.dialog() };
-	}
-	openBoards += 1;
-	try {
-		return {
-			route: "overlay",
-			value: await mountFramedOverlay(options.host, options.factory, options.frame).result,
-		};
-	} finally {
-		openBoards -= 1;
-	}
+  if (!options.runtime.hasUI) {
+    return { route: "headless", value: await options.headless() };
+  }
+  if (options.runtime.mode !== "tui") {
+    return { route: "dialog", value: await options.dialog() };
+  }
+  openBoards += 1;
+  try {
+    return {
+      route: "overlay",
+      value: await mountFramedOverlay(options.host, options.factory, options.frame).result,
+    };
+  } finally {
+    openBoards -= 1;
+  }
 }

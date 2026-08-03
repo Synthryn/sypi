@@ -167,9 +167,7 @@ function frozenProjection(projection: TelemetryProjection): TelemetryProjection 
   return Object.freeze(projection);
 }
 
-export function createTelemetryProjector(
-  allowlist: unknown,
-): TelemetryProjector {
+export function createTelemetryProjector(allowlist: unknown): TelemetryProjector {
   if (!isTelemetryProjectionAllowlist(allowlist)) {
     throw new TypeError("telemetry projection configuration is invalid");
   }

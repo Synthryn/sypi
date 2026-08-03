@@ -157,7 +157,11 @@ export function clearGitStatusCache(): void {
 }
 
 /** Branch + unpushed count, cached with the same 5s TTL as {@link gitDiffStat}. */
-export async function gitStatus(pi: StatuslineCommandRunner, cwd: string, now: number): Promise<GitStatus> {
+export async function gitStatus(
+  pi: StatuslineCommandRunner,
+  cwd: string,
+  now: number,
+): Promise<GitStatus> {
   const cached = statusCache;
   if (cached !== undefined && cached.cwd === cwd && now - cached.fetchedAt < GIT_STATUS_TTL_MS) {
     return cached.status;

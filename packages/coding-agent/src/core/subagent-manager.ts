@@ -418,7 +418,7 @@ export class AgentManager {
   }
 
   list(): AgentRecord[] {
-    return [...this.records.values()].sort(
+    return [...this.records.values()].toSorted(
       (a, b) =>
         (a.displayOrder ?? a.startedAt) - (b.displayOrder ?? b.startedAt) ||
         a.startedAt - b.startedAt ||

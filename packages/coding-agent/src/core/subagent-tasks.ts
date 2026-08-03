@@ -223,7 +223,7 @@ export function listTasks(dir: string): RawTask[] {
     return [];
   }
   const tasks: RawTask[] = [];
-  for (const name of [...names].sort()) {
+  for (const name of [...names].toSorted()) {
     if (!TASK_FILE.test(name)) continue;
     let text: string;
     try {
@@ -389,7 +389,7 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
   const unknown = scopes
     .filter((s) => s.source === "none" || s.files.length === 0)
     .map((s) => s.id)
-    .sort(compareIds);
+    .toSorted(compareIds);
 
   const adj = new Map<string, Set<string>>();
   for (const scope of known) adj.set(scope.id, new Set());
@@ -426,7 +426,7 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
       }
     }
     if (component.length === 1 && component[0] !== undefined) parallel.push(component[0]);
-    else serialize.push(component.sort(compareIds));
+    else serialize.push(component.toSorted(compareIds));
   }
   parallel.sort(compareIds);
   serialize.sort((x, y) => compareIds(x[0] ?? "", y[0] ?? ""));
