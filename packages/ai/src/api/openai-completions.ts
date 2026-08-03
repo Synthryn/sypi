@@ -21,6 +21,7 @@ import type {
 	Message,
 	Model,
 	OpenAICompletionsCompat,
+	OpenRouterRouting,
 	ProviderEnv,
 	ProviderHeaders,
 	SimpleStreamOptions,
@@ -72,6 +73,17 @@ function getClientApiKey(provider: string, apiKey: string | undefined, headers: 
 	if (apiKey) return apiKey;
 	if (hasHeader(headers, "authorization") || hasHeader(headers, "cf-aig-authorization")) return "unused";
 	throw new Error(`No API key for provider: ${provider}`);
+}
+
+function isOpenAIHostedBaseUrl(baseUrl: string): boolean {
+	// Compare the parsed hostname so a look-alike domain or path-prefixed base
+	// URL cannot masquerade as api.openai.com.
+	try {
+		const url = baseUrl.includes("://") ? new URL(baseUrl) : new URL(`https://${baseUrl}`);
+		return url.hostname === "api.openai.com";
+	} catch {
+		return false;
+	}
 }
 
 function hasToolHistory(messages: Message[]): boolean {
@@ -161,6 +173,35 @@ type ResolvedOpenAICompletionsCompat = Omit<
 };
 
 type ResolvedChatTemplateKwargValue = string | number | boolean | null;
+
+/**
+ * Provider-specific request fields outside the OpenAI Chat Completions schema.
+ * OpenAI-compatible providers extend the request body with their own keys; a
+ * single typed partial keeps those extensions assignable without `as any`.
+ */
+type ChatCompletionProviderExtras = Partial<{
+	stream_options: { include_usage: boolean };
+	max_tokens: number;
+	tool_stream: boolean;
+	enable_thinking: boolean;
+	chat_template_kwargs: Record<string, ResolvedChatTemplateKwargValue>;
+	thinking: { type: "enabled" | "disabled"; clear_thinking?: boolean } | string;
+	reasoning_effort: string;
+	provider: OpenRouterRouting;
+	providerOptions: { gateway: Record<string, string[]> };
+}>;
+
+/** Streaming chunk usage as reported by providers that mirror usage onto the choice. */
+type ChatChunkUsage = {
+	prompt_tokens?: number;
+	completion_tokens?: number;
+	prompt_cache_hit_tokens?: number;
+	prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+	completion_tokens_details?: { reasoning_tokens?: number };
+};
+
+/** Assistant messages carry provider-specific extra fields outside the base schema. */
+type ChatCompletionAssistantMessageExtras = ChatCompletionAssistantMessageParam & Record<string, unknown>;
 
 type ChatCompletionInstructionMessageParam = ChatCompletionDeveloperMessageParam | ChatCompletionSystemMessageParam;
 
@@ -452,8 +493,9 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 
 				// Fallback: some providers (e.g., Moonshot) return usage
 				// in choice.usage instead of the standard chunk.usage
-				if (!chunk.usage && (choice as any).usage) {
-					output.usage = parseChunkUsage((choice as any).usage, model);
+				const choiceWithUsage = choice as ChatCompletionChunk.Choice & { usage?: ChatChunkUsage };
+				if (!chunk.usage && choiceWithUsage.usage) {
+					output.usage = parseChunkUsage(choiceWithUsage.usage, model);
 				}
 
 				if (choice.finish_reason) {
@@ -681,15 +723,17 @@ function buildParams(
 		messages,
 		stream: true,
 		prompt_cache_key:
-			(model.baseUrl.includes("api.openai.com") && cacheRetention !== "none") ||
+			(isOpenAIHostedBaseUrl(model.baseUrl) && cacheRetention !== "none") ||
 			(cacheRetention === "long" && compat.supportsLongCacheRetention)
 				? clampOpenAIPromptCacheKey(options?.sessionId)
 				: undefined,
 		prompt_cache_retention: cacheRetention === "long" && compat.supportsLongCacheRetention ? "24h" : undefined,
 	};
+	// OpenAI-compatible providers extend the request body with their own fields.
+	const providerParams = params as ChatCompletionProviderExtras;
 
 	if (compat.supportsUsageInStreaming !== false) {
-		(params as any).stream_options = { include_usage: true };
+		providerParams.stream_options = { include_usage: true };
 	}
 
 	if (compat.supportsStore) {
@@ -698,7 +742,7 @@ function buildParams(
 
 	if (options?.maxTokens) {
 		if (compat.maxTokensField === "max_tokens") {
-			(params as any).max_tokens = options.maxTokens;
+			providerParams.max_tokens = options.maxTokens;
 		} else {
 			params.max_completion_tokens = options.maxTokens;
 		}
@@ -714,7 +758,7 @@ function buildParams(
 	if (activeTools && activeTools.length > 0) {
 		params.tools = convertTools(activeTools, compat);
 		if (compat.zaiToolStream) {
-			(params as any).tool_stream = true;
+			providerParams.tool_stream = true;
 		}
 	} else if (hasToolHistory(context.messages)) {
 		// Anthropic (via LiteLLM/proxy) requires tools param when conversation has tool_calls/tool_results
@@ -743,25 +787,25 @@ function buildParams(
 			}
 		}
 	} else if (compat.thinkingFormat === "qwen" && model.reasoning) {
-		(params as any).enable_thinking = !!options?.reasoningEffort;
+		providerParams.enable_thinking = !!options?.reasoningEffort;
 	} else if (compat.thinkingFormat === "qwen-chat-template" && model.reasoning) {
-		(params as any).chat_template_kwargs = {
+		providerParams.chat_template_kwargs = {
 			enable_thinking: !!options?.reasoningEffort,
 			preserve_thinking: true,
 		};
 	} else if (compat.thinkingFormat === "chat-template" && model.reasoning) {
 		const chatTemplateKwargs = buildChatTemplateKwargs(model, options, compat);
 		if (chatTemplateKwargs) {
-			(params as any).chat_template_kwargs = chatTemplateKwargs;
+			providerParams.chat_template_kwargs = chatTemplateKwargs;
 		}
 	} else if (compat.thinkingFormat === "deepseek" && model.reasoning) {
 		if (options?.reasoningEffort) {
-			(params as any).thinking = { type: "enabled" };
+			providerParams.thinking = { type: "enabled" };
 		} else if (model.thinkingLevelMap?.off !== null) {
-			(params as any).thinking = { type: "disabled" };
+			providerParams.thinking = { type: "disabled" };
 		}
 		if (options?.reasoningEffort && compat.supportsReasoningEffort) {
-			(params as any).reasoning_effort =
+			providerParams.reasoning_effort =
 				model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort;
 		}
 	} else if (compat.thinkingFormat === "openrouter" && model.reasoning) {
@@ -797,17 +841,17 @@ function buildParams(
 		}
 	} else if (options?.reasoningEffort && model.reasoning && compat.supportsReasoningEffort) {
 		// OpenAI-style reasoning_effort
-		(params as any).reasoning_effort = model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort;
+		providerParams.reasoning_effort = model.thinkingLevelMap?.[options.reasoningEffort] ?? options.reasoningEffort;
 	} else if (!options?.reasoningEffort && model.reasoning && compat.supportsReasoningEffort) {
 		const offValue = model.thinkingLevelMap?.off;
 		if (typeof offValue === "string") {
-			(params as any).reasoning_effort = offValue;
+			providerParams.reasoning_effort = offValue;
 		}
 	}
 
 	// OpenRouter provider routing preferences
 	if (model.compat?.openRouterRouting) {
-		(params as any).provider = model.compat.openRouterRouting;
+		providerParams.provider = model.compat.openRouterRouting;
 	}
 
 	// Vercel AI Gateway provider routing preferences
@@ -817,7 +861,7 @@ function buildParams(
 			const gatewayOptions: Record<string, string[]> = {};
 			if (routing.only) gatewayOptions.only = routing.only;
 			if (routing.order) gatewayOptions.order = routing.order;
-			(params as any).providerOptions = { gateway: gatewayOptions };
+			providerParams.providerOptions = { gateway: gatewayOptions };
 		}
 	}
 
@@ -1067,6 +1111,7 @@ export function convertMessages(
 				role: "assistant",
 				content: compat.requiresAssistantAfterToolResult ? "" : null,
 			};
+			const assistantMsgExtras = assistantMsg as ChatCompletionAssistantMessageExtras;
 
 			const assistantTextParts = msg.content
 				.filter(isTextContentBlock)
@@ -1106,7 +1151,7 @@ export function convertMessages(
 						signature = "reasoning_content";
 					}
 					if (signature && signature.length > 0) {
-						(assistantMsg as any)[signature] = nonEmptyThinkingBlocks.map((block) => block.thinking).join("\n");
+						assistantMsgExtras[signature] = nonEmptyThinkingBlocks.map((block) => block.thinking).join("\n");
 					}
 				}
 			} else if (assistantText.length > 0) {
@@ -1152,7 +1197,7 @@ export function convertMessages(
 					})
 					.filter(Boolean);
 				if (reasoningDetails.length > 0) {
-					(assistantMsg as any).reasoning_details = reasoningDetails;
+					assistantMsgExtras.reasoning_details = reasoningDetails;
 				}
 			}
 			if (
@@ -1200,7 +1245,7 @@ export function convertMessages(
 					tool_call_id: toolMsg.toolCallId,
 				};
 				if (compat.requiresToolResultName && toolMsg.toolName) {
-					(toolResultMsg as any).name = toolMsg.toolName;
+					(toolResultMsg as ChatCompletionToolMessageParam & { name?: string }).name = toolMsg.toolName;
 				}
 				params.push(toolResultMsg);
 
@@ -1307,13 +1352,7 @@ function convertTools(
 }
 
 function parseChunkUsage(
-	rawUsage: {
-		prompt_tokens?: number;
-		completion_tokens?: number;
-		prompt_cache_hit_tokens?: number;
-		prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
-		completion_tokens_details?: { reasoning_tokens?: number };
-	},
+	rawUsage: ChatChunkUsage,
 	model: Model<"openai-completions">,
 ): AssistantMessage["usage"] {
 	const promptTokens = rawUsage.prompt_tokens || 0;
