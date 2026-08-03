@@ -13,6 +13,7 @@ import { cacheHitPercent, createSessionFold } from "../../session-usage.ts";
 import {
   DEFAULT_CONTEXT_THRESHOLDS,
   ICONS,
+  STATUSLINE_SEGMENT_IDS,
   type DiffStat,
   type HudState,
   type HudTempo,
@@ -345,6 +346,8 @@ export async function buildState(
     ...(live.settings.contextMeter
       ? { contextMeter: true, contextThresholds: live.settings.contextThresholds }
       : {}),
+    // profile-ordered segment layout; absent keeps the built-in order
+    ...(live.settings.order.length > 0 ? { order: live.settings.order } : {}),
   };
 }
 
@@ -399,6 +402,8 @@ export interface StatuslineSettings {
   usageThresholdsSet: boolean;
   /** Warn/critical thresholds for the context meter. */
   contextThresholds: Thresholds;
+  /** Segment ids in display order (whitelist); empty = built-in order. */
+  order: readonly string[];
 }
 
 /** All segments off, thresholds at their defaults — the pre-config baseline. */
@@ -413,6 +418,7 @@ export function defaultStatuslineSettings(): StatuslineSettings {
     usageThresholds: DEFAULT_USAGE_THRESHOLDS,
     usageThresholdsSet: false,
     contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
+    order: [],
   };
 }
 
@@ -458,6 +464,7 @@ function statuslineConfig(
   contextMeter: boolean;
   follow: boolean;
   egress: boolean;
+  order: string[];
   thresholds: Record<string, unknown>;
 } {
   const record =
@@ -481,6 +488,24 @@ function statuslineConfig(
   const rawThresholds = record?.["thresholds"];
   const thresholds = rawThresholds === undefined ? {} : asRecord(rawThresholds);
   if (rawThresholds !== undefined && thresholds === undefined) invalid("thresholds", rawThresholds);
+  const rawOrder = record?.["order"];
+  const order: string[] = [];
+  if (rawOrder !== undefined) {
+    if (!Array.isArray(rawOrder)) {
+      invalid("order", rawOrder);
+    } else {
+      const seen = new Set<string>();
+      for (const entry of rawOrder) {
+        if (typeof entry !== "string" || !STATUSLINE_SEGMENT_IDS.includes(entry)) {
+          invalid("order", entry);
+          continue;
+        }
+        if (seen.has(entry)) continue;
+        seen.add(entry);
+        order.push(entry);
+      }
+    }
+  }
   return {
     tempo: boolean("tempo"),
     latency: boolean("latency"),
@@ -488,6 +513,7 @@ function statuslineConfig(
     contextMeter: boolean("contextMeter"),
     follow: boolean("follow"),
     egress: boolean("egress"),
+    order,
     thresholds: thresholds ?? {},
   };
 }

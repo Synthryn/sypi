@@ -216,6 +216,94 @@
           "type": "boolean",
           "description": "outbound-request counter"
         },
+        "order": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "blocked"
+              },
+              {
+                "type": "string",
+                "const": "model"
+              },
+              {
+                "type": "string",
+                "const": "context"
+              },
+              {
+                "type": "string",
+                "const": "usageLimit"
+              },
+              {
+                "type": "string",
+                "const": "tps"
+              },
+              {
+                "type": "string",
+                "const": "follow"
+              },
+              {
+                "type": "string",
+                "const": "branch"
+              },
+              {
+                "type": "string",
+                "const": "profile"
+              },
+              {
+                "type": "string",
+                "const": "agent"
+              },
+              {
+                "type": "string",
+                "const": "agentsPill"
+              },
+              {
+                "type": "string",
+                "const": "cost"
+              },
+              {
+                "type": "string",
+                "const": "cache"
+              },
+              {
+                "type": "string",
+                "const": "tokens"
+              },
+              {
+                "type": "string",
+                "const": "latency"
+              },
+              {
+                "type": "string",
+                "const": "egress"
+              },
+              {
+                "type": "string",
+                "const": "usage"
+              },
+              {
+                "type": "string",
+                "const": "elapsed"
+              },
+              {
+                "type": "string",
+                "const": "tempo"
+              },
+              {
+                "type": "string",
+                "const": "goal"
+              },
+              {
+                "type": "string",
+                "const": "dir"
+              }
+            ]
+          },
+          "description": "statusline segment order (whitelist; unlisted segments hide, absent = built-in order); keep in sync with hud-render STATUSLINE_SEGMENT_IDS"
+        },
         "thresholds": {
           "type": "object",
           "properties": {

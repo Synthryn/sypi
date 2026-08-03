@@ -162,6 +162,36 @@ export const PROFILE_FIELDS = {
         contextMeter: optBool("context-window meter"),
         follow: optBool("follow the active file"),
         egress: optBool("outbound-request counter"),
+        order: Type.Optional(
+          Type.Array(
+            Type.Union([
+              Type.Literal("blocked"),
+              Type.Literal("model"),
+              Type.Literal("context"),
+              Type.Literal("usageLimit"),
+              Type.Literal("tps"),
+              Type.Literal("follow"),
+              Type.Literal("branch"),
+              Type.Literal("profile"),
+              Type.Literal("agent"),
+              Type.Literal("agentsPill"),
+              Type.Literal("cost"),
+              Type.Literal("cache"),
+              Type.Literal("tokens"),
+              Type.Literal("latency"),
+              Type.Literal("egress"),
+              Type.Literal("usage"),
+              Type.Literal("elapsed"),
+              Type.Literal("tempo"),
+              Type.Literal("goal"),
+              Type.Literal("dir"),
+            ]),
+            {
+              description:
+                "statusline segment order (whitelist; unlisted segments hide, absent = built-in order); keep in sync with hud-render STATUSLINE_SEGMENT_IDS",
+            },
+          ),
+        ),
         thresholds: Type.Optional(
           Type.Object(
             {
