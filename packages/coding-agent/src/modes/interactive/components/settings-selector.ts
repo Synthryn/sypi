@@ -48,6 +48,10 @@ import { SettingsUsageComponent, type SettingsUsageSource } from "./settings-usa
 import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
+import {
+	StatuslineOrderSubmenu,
+	statuslineOrderSummary,
+} from "./statusline-order.ts";
 import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
 import {
 	categorizeSetting,
@@ -137,6 +141,15 @@ export interface SettingsConfig {
 	};
 	/** Host-owned route content for persistent profile state. */
 	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
+	/** Statusline segment order editor backed by the active profile's block. */
+	statusline?: {
+		/** Name of the profile whose `statusline.order` edits target. */
+		readonly profile: () => string;
+		/** Currently-listed segment ids; empty means the built-in default order. */
+		readonly order: () => readonly string[];
+		/** Persist the whitelist; an empty array restores the built-in default. */
+		readonly setOrder: (order: readonly string[]) => void;
+	};
 	/** Extension management: installed registry and package-source document. */
 	extensions?: {
 		readonly installed: readonly string[];
@@ -814,6 +827,7 @@ export class SettingsSelectorComponent extends Container {
 		const pairedTheme = parseAutoThemeSetting(config.currentTheme);
 		const models = config.models;
 		const usage = config.usage;
+		const statusline = config.statusline;
 		const presentation = config.presentation;
 		const deepLink = resolveSettingsDeepLink(config.settingsDeepLink);
 		const currentThemeIdentity = themeIdentityName(
@@ -1013,6 +1027,21 @@ export class SettingsSelectorComponent extends Container {
 						done,
 					),
 			},
+			...(statusline === undefined
+				? []
+				: [{
+					id: "statusline-order",
+					label: "Statusline segments",
+					description: "Which HUD segments show and in what order, for the active profile",
+					currentValue: statuslineOrderSummary(statusline.order()),
+					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+						new StatuslineOrderSubmenu({
+							profile: statusline.profile(),
+							order: statusline.order(),
+							setOrder: statusline.setOrder,
+							done: () => done(),
+						}),
+				}]),
 			...(presentation === undefined
 				? []
 				: [{

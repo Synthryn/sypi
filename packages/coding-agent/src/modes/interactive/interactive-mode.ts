@@ -101,7 +101,15 @@ import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { CORE_USAGE_PROVIDER_IDS, createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
 import { usageProviderSummary } from "../../core/usage-surface.ts";
-import { listProfileNames, setActiveProfile } from "../../core/profile.ts";
+import {
+	createScopedSettingsReader,
+	createScopedSettingsUpdater,
+	listProfileNames,
+	resolveProfileName,
+	setActiveProfile,
+	type EffectiveProfileOptions,
+	type ScopedSettingsUpdater,
+} from "../../core/profile.ts";
 import {
 	runBoard,
 	type OverlayFactory,
@@ -110,6 +118,8 @@ import {
 } from "../../core/tui/overlay.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
+import { sanitizeStatuslineOrder } from "../../core/tui/statusline/statusline-order.ts";
+import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
 import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
@@ -430,6 +440,43 @@ function createSettingsPermissionsSeam(
 }
 
 /**
+ * Settings seam over the active profile's `statusline` block: reads the
+ * effective block (global plus trusted project layer, like the HUD does) and
+ * writes the whitelist back to the active global profile. Writes sanitize the
+ * order so unknown ids never reach disk; `onRefresh` repaints the statusline
+ * without a session reload when the host can.
+ */
+function createSettingsStatuslineSeam(
+	agentDir: string,
+	cwd: () => string,
+	projectTrusted: () => boolean,
+	onRefresh?: () => void,
+): NonNullable<SettingsConfig["statusline"]> {
+	const options = (): EffectiveProfileOptions => ({
+		cwd: cwd(),
+		agentDir,
+		projectTrusted: projectTrusted(),
+	});
+	// Resolve the effective-profile options per call so cwd/project trust stay
+	// live across the seam's lifetime (mirrors the extension runner's reader).
+	const read = (key: string): Readonly<Record<string, unknown>> | undefined =>
+		createScopedSettingsReader(options())(key);
+	const write: ScopedSettingsUpdater = (key, update) => createScopedSettingsUpdater(options())(key, update);
+	return {
+		profile: () => resolveProfileName(options()),
+		order: () => {
+			const block = read("statusline");
+			const raw = block?.["order"];
+			return Array.isArray(raw) ? (raw as readonly string[]) : [];
+		},
+		setOrder: (order) => {
+			write("statusline", (current) => ({ ...current, order: sanitizeStatuslineOrder(order) }));
+			onRefresh?.();
+		},
+	};
+}
+
+/**
  * Options for InteractiveMode initialization.
  */
 export interface InteractiveModeOptions {
@@ -510,6 +557,7 @@ export class InteractiveMode {
 	private editorContainer: Container;
 	private footer: FooterComponent;
 	private footerDataProvider: FooterDataProvider;
+	private statuslineHooks: StatuslineLiveHooks | undefined;
 	// Stored so the same manager can be injected into custom editors, selectors, and extension UI.
 	private keybindings: KeybindingsManager;
 	private version: string;
@@ -1282,12 +1330,11 @@ export class InteractiveMode {
 	 */
 	private async bindCurrentSessionExtensions(): Promise<void> {
 		const uiContext = this.createExtensionUIContext();
-		this.session.extensionRunner.setCoreStatuslineLiveHooks(
-			createStatuslineLiveHooks({
-				exec: (command, args, options) =>
-					execCommand(command, args, this.sessionManager.getCwd(), options),
-			}),
-		);
+		this.statuslineHooks = createStatuslineLiveHooks({
+			exec: (command, args, options) =>
+				execCommand(command, args, this.sessionManager.getCwd(), options),
+		});
+		this.session.extensionRunner.setCoreStatuslineLiveHooks(this.statuslineHooks);
 		await this.session.bindExtensions({
 			uiContext,
 			mode: "tui",
@@ -4046,6 +4093,12 @@ export class InteractiveMode {
 						},
 						onNotice: (message, level) => this.showExtensionNotify(message, level),
 					},
+					statusline: createSettingsStatuslineSeam(
+						this.runtimeHost.services.agentDir,
+						() => this.sessionManager.getCwd(),
+						() => this.settingsManager.isProjectTrusted(),
+						() => this.statuslineHooks?.refreshSettings?.(),
+					),
 					permissions: createSettingsPermissionsSeam(this.runtimeHost.services.agentDir, (message, level) =>
 						this.showExtensionNotify(message, level),
 					),
