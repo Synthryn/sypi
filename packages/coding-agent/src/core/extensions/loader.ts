@@ -27,6 +27,8 @@ import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 // avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
 import * as _bundledPiCodingAgent from "../../index.ts";
 import * as _bundledExtensionApi from "../../extension-api.ts";
+import * as _bundledExtensionReport from "../../extension-report.ts";
+import * as _bundledExtensionUi from "../../extension-ui.ts";
 import * as _bundledSessionUsage from "../session-usage.ts";
 import { resolvePath } from "../../utils/paths.ts";
 import {
@@ -83,6 +85,8 @@ const VIRTUAL_MODULES: Record<string, unknown> = {
 	"@synthryn/sypi-ai/providers/all": _bundledPiAiProviders,
 	"@synthryn/sypi-coding-agent": _bundledPiCodingAgent,
 	"@synthryn/sypi-coding-agent/extension-api": _bundledExtensionApi,
+	"@synthryn/sypi-coding-agent/extension-report": _bundledExtensionReport,
+	"@synthryn/sypi-coding-agent/extension-ui": _bundledExtensionUi,
 	"@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
 };
 
@@ -120,6 +124,8 @@ function getAliases(): Record<string, string> {
 	_aliases = {
 		"@synthryn/sypi-coding-agent": piCodingAgentEntry,
 		"@synthryn/sypi-coding-agent/extension-api": extensionApiEntry,
+		"@synthryn/sypi-coding-agent/extension-report": path.resolve(__dirname, "../..", "extension-report.js"),
+		"@synthryn/sypi-coding-agent/extension-ui": path.resolve(__dirname, "../..", "extension-ui.js"),
 		"@synthryn/sypi-coding-agent/session-usage": sessionUsageEntry,
 		"@synthryn/sypi-agent-core": piAgentCoreEntry,
 		"@synthryn/sypi-tui": piTuiEntry,

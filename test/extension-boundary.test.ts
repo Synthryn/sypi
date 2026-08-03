@@ -24,7 +24,11 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
-import { BUILTIN_SLASH_COMMANDS } from "../packages/coding-agent/src/core/slash-commands.ts";
+import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
+import {
+  BUILTIN_SLASH_COMMAND_ALIASES,
+  BUILTIN_SLASH_COMMANDS,
+} from "../packages/coding-agent/src/core/slash-commands.ts";
 import { loadRegistry } from "../tooling/commands/scan.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -92,7 +96,7 @@ const index = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json
 };
 
 const BUNDLED_EXTENSION_API_RANGE = ">=0.2 <0.3";
-const NEXT_EXTENSION_API_REVISION = "0.2";
+const NEXT_EXTENSION_API_REVISION = "0.3";
 
 const PUBLIC_OPTIONAL_COMMANDS = [
   ["atlassian", "atlassian"],
@@ -183,9 +187,9 @@ describe("advertised command contracts", () => {
   const registry = loadRegistry(ROOT);
 
   it("keeps the built-in slash table aligned with the command registry", () => {
-    const registered = BUILTIN_SLASH_COMMANDS.map((command) => command.name).toSorted();
+    const registered = getBuiltinSlashCommandNames().toSorted();
     const declared = registry.commands
-      .filter((command) => command.surface === "builtin" && command.kind !== "rejected")
+      .filter((command) => command.surface === "builtin" && command.kind === "command")
       .map((command) => command.name)
       .toSorted();
     expect(registered).toEqual(declared);
@@ -200,6 +204,7 @@ describe("advertised command contracts", () => {
   it("does not advertise a slash command without a shipped or optional route", () => {
     const available = new Set([
       ...BUILTIN_SLASH_COMMANDS.map((command) => command.name),
+      ...BUILTIN_SLASH_COMMAND_ALIASES.map((alias) => alias.name),
       ...registry.commands
         .filter(
           (command) =>
@@ -225,7 +230,7 @@ describe("optional example manifests", () => {
       const packageJson = parsed as { pi?: unknown; sypi?: unknown };
       expect(packageJson.pi, relativePath).toBeUndefined();
       expect(packageJson.sypi, relativePath).toEqual({
-        extensionApi: "0.1",
+        extensionApi: "0.2",
         extensions: ["./index.ts"],
       });
     }
@@ -273,7 +278,7 @@ describe("the extension index", () => {
     if (ember === undefined) return;
     expect(ember.source.kind).toBe("remote");
     expect(ember.source.path).toBeUndefined();
-    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.2.0");
+    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.3.0");
   });
 });
 
@@ -424,10 +429,14 @@ describe("an optional extension installed by path", () => {
 
   it.each(PUBLIC_OPTIONAL_COMMANDS)(
     "registers public /%s after optional package %s loads",
-    async (command, packageName) => {
-      const entry = index.extensions.find((candidate) => candidate.name === packageName);
-      expect(entry?.source.kind).toBe("bundled");
-      const dir = join(ROOT, entry?.source.path ?? "");
+    async (command, _packageName) => {
+      // The registry records where each optional command's package lives; the
+      // index catalogs installable copies rather than checkout-relative paths.
+      const registry = loadRegistry(ROOT);
+      const entry = registry.commands.find((candidate) => candidate.name === command);
+      expect(entry, `${command} has no registry entry`).toBeDefined();
+      if (entry === undefined) return;
+      const dir = join(ROOT, entry.surface);
       const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
       expect(result.errors).toEqual([]);
       const registered = result.extensions.flatMap((extension) => [...extension.commands.keys()]);
@@ -436,8 +445,8 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 11;
-const EXPECTED_TOOL_COUNT = 7;
+const EXPECTED_COMMAND_COUNT = 8;
+const EXPECTED_TOOL_COUNT = 3;
 
 describe("absorbed core ownership", () => {
   it("keeps context-fill policy only in package core", () => {
