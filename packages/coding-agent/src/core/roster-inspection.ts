@@ -3,8 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
-
-const BUILTIN_TOOL_NAMES = ["read", "grep", "find", "ls", "bash", "edit", "write"] as const;
+import { rosterKnownTools } from "./subagent-roster-policy.ts";
 
 type ToolsSpec = readonly string[] | Readonly<Record<string, readonly string[]>>;
 
@@ -82,10 +81,7 @@ export function inspectAgentRoster(options: RosterInspectionOptions): RosterInsp
 	const agentDir = options.agentDir ?? getAgentDir();
 	const bundledRosterDir = options.bundledRosterDir ?? getBundledRosterDir();
 	const definitions = loadRoster([bundledRosterDir, join(agentDir, "subagents", "roster")]);
-	const knownTools =
-		options.toolNames === undefined
-			? undefined
-			: new Set<string>([...BUILTIN_TOOL_NAMES, ...options.toolNames]);
+	const knownTools = options.toolNames === undefined ? undefined : rosterKnownTools(options.toolNames);
 	const knownProfiles = new Set<string>([...options.profileNames, options.activeProfile]);
 	const issues: string[] = [];
 	for (const [name, spec] of definitions) {
