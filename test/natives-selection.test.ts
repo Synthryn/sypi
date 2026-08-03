@@ -3,7 +3,7 @@
  * fallback. Injected probe results keep the green gate independent of the
  * machine's credential store, sockets, native addons, and child processes.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   degradationNotice,
   NATIVE_DEPENDENCIES,
@@ -13,6 +13,19 @@ import {
   type NativeProbe,
 } from "../core/natives.ts";
 import { nativeSelectionStatuses } from "../packages/coding-agent/src/core/native-selection-status.ts";
+import type * as SqliteModule from "../packages/coding-agent/src/core/sqlite.ts";
+
+// The one default-runner path below probes sqlite for real; stub its backend so
+// the green gate never depends on the machine's sqlite runtime.
+vi.mock("../packages/coding-agent/src/core/sqlite.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof SqliteModule>();
+  return {
+    ...actual,
+    openSqlite: async () => {
+      throw new Error("the sqlite probe backend is stubbed out");
+    },
+  };
+});
 
 function result(status: NativeProbe["status"]): NativeProbe {
   return { id: "sqlite", status, exercised: "the injected adapter" };
