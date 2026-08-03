@@ -58,4 +58,56 @@ describe("TUI overlay with short content", () => {
 
 		tui.stop();
 	});
+
+	it("keeps a short application frame bottom-anchored while a centered overlay is open", async () => {
+		const terminal = new VirtualTerminal(20, 10);
+		const tui = new TUI(terminal);
+		tui.setApplicationViewport(true);
+		tui.addChild(new SimpleContent(["m0", "m1", "m2", "m3"]));
+		tui.addChild(new SimpleContent(["compose", "footer"]));
+		tui.start();
+		await terminal.waitForRender();
+		const before = terminal.getViewport();
+		// Frame is bottom-anchored before the overlay opens.
+		assert.strictEqual(before[0], "");
+		assert.ok(before[4]?.includes("m0"), `frame should sit at the bottom, got ${JSON.stringify(before)}`);
+
+		const overlay = new SimpleOverlay();
+		tui.showOverlay(overlay, { anchor: "center", width: 14, maxHeight: "80%" });
+		await terminal.waitForRender();
+		const during = terminal.getViewport();
+		// The frame must not jump to the top: same rows, overlay composited over it.
+		assert.ok(during[4]?.includes("m0"), `frame jumped; got ${JSON.stringify(during)}`);
+		assert.ok(during[9]?.includes("footer"), `frame moved; got ${JSON.stringify(during)}`);
+		assert.ok(during.some((line) => line.includes("OVERLAY")));
+
+		tui.hideOverlay();
+		await terminal.waitForRender();
+		assert.deepStrictEqual(terminal.getViewport(), before, "closing the overlay must restore the exact frame");
+		tui.stop();
+	});
+
+	it("keeps a scrolled application frame in place while a centered overlay is open", async () => {
+		const terminal = new VirtualTerminal(20, 6);
+		const tui = new TUI(terminal);
+		tui.setApplicationViewport(true);
+		tui.addChild(new SimpleContent(["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"]));
+		tui.addChild(new SimpleContent(["compose", "footer"]));
+		tui.start();
+		await terminal.waitForRender();
+		const before = terminal.getViewport();
+		assert.ok(before[0]?.includes("m6"), `expected scrolled frame, got ${JSON.stringify(before)}`);
+
+		const overlay = new SimpleOverlay();
+		tui.showOverlay(overlay, { anchor: "center", width: 14, maxHeight: "80%" });
+		await terminal.waitForRender();
+		const during = terminal.getViewport();
+		assert.ok(during[0]?.includes("m6"), `scrolled frame moved; got ${JSON.stringify(during)}`);
+		assert.ok(during[5]?.includes("footer"), `scrolled frame moved; got ${JSON.stringify(during)}`);
+
+		tui.hideOverlay();
+		await terminal.waitForRender();
+		assert.deepStrictEqual(terminal.getViewport(), before, "closing the overlay must restore the exact frame");
+		tui.stop();
+	});
 });
