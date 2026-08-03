@@ -1,5 +1,6 @@
-import { Container, type SelectItem, SelectList, type SelectListLayoutOptions } from "@synthryn/sypi-tui";
+import { Container, type SelectItem, SelectList, type SelectListLayoutOptions, TruncatedText } from "@synthryn/sypi-tui";
 import { getSelectListTheme } from "../theme/theme.ts";
+import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 
 const SHOW_IMAGES_SELECT_LIST_LAYOUT: SelectListLayoutOptions = {
@@ -41,6 +42,7 @@ export class ShowImagesSelectorComponent extends Container {
 		this.addChild(this.selectList);
 
 		// Add bottom border
+		this.addChild(new TruncatedText(theme.fg("dim", "up/down select  enter apply  esc cancel"), 1, 0));
 		this.addChild(new DynamicBorder());
 	}
 
