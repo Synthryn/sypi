@@ -276,6 +276,24 @@ describe("sypi-netpeek redaction", () => {
     expect(safe.url).toContain("page=2"); // non-sensitive query kept
   });
 
+  it("strips url userinfo so user:password@host cannot leak to the model", () => {
+    const entry: NetworkEntry = {
+      id: "n1",
+      clientKey: "c1",
+      requestId: "r1",
+      method: "GET",
+      url: "https://user:secret@host/path",
+      host: "host",
+      path: "/path",
+      requestHeaders: {},
+      responseHeaders: {},
+    };
+    const safe = redactEntry(entry);
+    expect(safe.url.startsWith("https://host/")).toBe(true);
+    expect(safe.url).not.toContain("user:");
+    expect(safe.url).not.toContain("secret");
+  });
+
   it("masks a provider token embedded in a body via core's maskContent", () => {
     const entry: NetworkEntry = {
       id: "n1",

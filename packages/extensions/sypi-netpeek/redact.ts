@@ -103,6 +103,11 @@ export function redactUrl(url: string): string {
     if (SENSITIVE_QUERY.has(name.toLowerCase())) sensitive.push(name);
   });
   for (const name of sensitive) parsed.searchParams.set(name, REDACTED);
+  // URL userinfo (https://user:pass@host/) is a credential channel of its own;
+  // drop it so it cannot reach model context. toString() re-encodes, but the
+  // credentials must be gone before that, not just masked.
+  parsed.username = "";
+  parsed.password = "";
   const out = relative ? `${parsed.pathname}${parsed.search}${parsed.hash}` : parsed.toString();
   return redactBody(out);
 }
