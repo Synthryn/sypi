@@ -345,14 +345,16 @@ describe("TUI rendered pointer regions", () => {
 
 		const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
 		await settleFrame();
-		terminal.sendInput("\x1b[<0;1;1M");
+		// A one-line fullscreen board is vertically centered in the 8-row
+		// terminal (row 4 in 1-indexed coordinates).
+		terminal.sendInput("\x1b[<0;1;4M");
 		terminal.sendInput("\x1b[<32;20;8M");
 		terminal.sendInput("\x1b[<0;20;8m");
 
 		assert.deepStrictEqual(overlay.intents, [
 			{ kind: "activate", column: 0, row: 0 },
-			{ kind: "drag", phase: "move", column: 19, row: 7 },
-			{ kind: "drag", phase: "end", column: 19, row: 7 },
+			{ kind: "drag", phase: "move", column: 19, row: 4 },
+			{ kind: "drag", phase: "end", column: 19, row: 4 },
 		]);
 		handle.hide();
 		tui.stop();
@@ -386,7 +388,8 @@ describe("TUI rendered pointer regions", () => {
 		tui.start();
 		const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
 		await settleFrame();
-		terminal.sendInput("\x1b[<0;1;1M");
+		// Centered fullscreen board sits at row 4 (1-indexed) in an 8-row terminal.
+		terminal.sendInput("\x1b[<0;1;4M");
 		terminal.resize(21, 8);
 		terminal.sendInput("\x1b[<32;20;8M");
 		await settleFrame();
@@ -404,9 +407,10 @@ describe("TUI rendered pointer regions", () => {
 		tui.start();
 		const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
 		await settleFrame();
-		terminal.sendInput("\x1b[<0;1;1M");
-		terminal.sendInput("\x1b[<4;20;1m");
-		terminal.sendInput("\x1b[<32;20;1M");
+		// Centered fullscreen board sits at row 4 (1-indexed) in an 8-row terminal.
+		terminal.sendInput("\x1b[<0;1;4M");
+		terminal.sendInput("\x1b[<4;20;4m");
+		terminal.sendInput("\x1b[<32;20;4M");
 
 		assert.deepStrictEqual(overlay.intents, [
 			{ kind: "activate", column: 0, row: 0 },

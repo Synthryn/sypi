@@ -64,7 +64,10 @@ describe("TUI overlay options", () => {
 			await terminal.waitForRender();
 			const handle = tui.showOverlay(new StaticOverlay(["FULLSCREEN"]), { fullscreen: true });
 			await renderAndFlush(tui, terminal);
-			assert.ok(terminal.getViewport()[0]?.includes("FULLSCREEN"));
+			assert.ok(
+				terminal.getViewport().some((line) => line.includes("FULLSCREEN")),
+				"fullscreen destination should replace the app frame",
+			);
 			assert.ok(terminal.written().includes("\x1b[?1049h"));
 			handle.hide();
 			await renderAndFlush(tui, terminal);
@@ -85,8 +88,29 @@ describe("TUI overlay options", () => {
 			tui.showOverlay(new StaticOverlay(["SAFE VIEW"]), { fullscreen: true });
 			tui.start();
 			await renderAndFlush(tui, terminal);
-			assert.ok(terminal.getViewport()[0]?.includes("SAFE VIEW"));
+			assert.ok(
+				terminal.getViewport().some((line) => line.includes("SAFE VIEW")),
+				"fullscreen destination should render in place when alternate screen is unavailable",
+			);
 			assert.ok(!terminal.written().includes("\x1b[?1049h"));
+			tui.stop();
+		});
+
+		it("vertically centers short fullscreen content in a tall terminal", async () => {
+			const terminal = new RecordingTerminal(40, 10);
+			const tui = new TUI(terminal);
+			tui.addChild(new EmptyContent());
+			tui.start();
+			await terminal.waitForRender();
+			tui.showOverlay(new StaticOverlay(["S0", "S1", "S2", "S3"]), { fullscreen: true });
+			await renderAndFlush(tui, terminal);
+			const viewport = terminal.getViewport();
+			// 4 content rows in a 10-row terminal sit centered at rows 3..6, so
+			// a tall terminal cannot read the destination as a 1/3-height window.
+			assert.strictEqual(viewport[2], "");
+			assert.ok(viewport[3]?.includes("S0"), `expected S0 at row 3, got ${JSON.stringify(viewport)}`);
+			assert.ok(viewport[6]?.includes("S3"), `expected S3 at row 6, got ${JSON.stringify(viewport)}`);
+			assert.strictEqual(viewport[7], "");
 			tui.stop();
 		});
 	});

@@ -1,4 +1,4 @@
-import { Container, type Component, type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
+import { Container, Spacer, Text, type Component, type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
 import { clampLines } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
 
@@ -45,6 +45,15 @@ function rowsFor(value: number): number {
 
 function isStable(state: TranscriptRowState): boolean {
 	return state !== "live";
+}
+
+/**
+ * Status/banner rows (spacers and one-line notices like "now acting as X")
+ * are transcript filler, not message content: they must never open as a
+ * fullscreen surface.
+ */
+function isNoticeRow(component: Component): boolean {
+	return component instanceof Text || component instanceof Spacer;
 }
 
 function followVisibleRow(offset: number, selectedRow: number | undefined, total: number, budget: number): number {
@@ -94,6 +103,7 @@ export class TranscriptComponent extends Container {
 	openRow(index: number): boolean {
 		const row = this.rows[index];
 		if (row === undefined || this.onOpen === undefined) return false;
+		if (isNoticeRow(row.component)) return false;
 		this.onOpen({ index, row });
 		return true;
 	}
@@ -211,16 +221,19 @@ export class TranscriptComponent extends Container {
 		for (const [index, row] of this.rows.entries()) {
 			const childContext = context?.offset(lines.length);
 			const rendered = clampLines(row.component.render(columns, childContext), columns);
-			context?.publish({
-				id: `transcript-row-${index}`,
-				column: 0,
-				row: lines.length,
-				width: columns,
-				height: rendered.length,
-				handlePointer: (intent) => {
-					if (intent.kind === "activate") this.openRow(index);
-				},
-			});
+			// Notice rows are not message content and never open fullscreen.
+			if (!isNoticeRow(row.component)) {
+				context?.publish({
+					id: `transcript-row-${index}`,
+					column: 0,
+					row: lines.length,
+					width: columns,
+					height: rendered.length,
+					handlePointer: (intent) => {
+						if (intent.kind === "activate") this.openRow(index);
+					},
+				});
+			}
 			lines.push(...rendered);
 		}
 		return lines;

@@ -19,6 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as sypiPkg from "@synthryn/sypi-coding-agent";
 import {
   AgentManager,
   type ExtensionAPI,
@@ -3872,6 +3873,47 @@ describe("subagents buildToolsEditor", () => {
     // `overlay: true` is mountBoard's centered signature (vs `overlay: false`
     // for the anchored default) — proves the pane mounts centered, not anchored.
     expect(capturedOptions?.overlay).toBe(true);
+  });
+});
+
+describe("subagents centered board geometry", () => {
+  it("opens the centered /agents board fullscreen, sized from the terminal", async () => {
+    let captured: { overlay?: boolean; overlayOptions?: () => unknown } | undefined;
+    const ctx = {
+      ui: {
+        custom: (_factory: unknown, options?: unknown): Promise<unknown> => {
+          captured = options as { overlay?: boolean; overlayOptions?: () => unknown };
+          return new Promise(() => {});
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    // The package's core/tui re-export block is undefined via named import in
+    // this graph (a cyclic re-export leaves those live bindings empty); the
+    // namespace object is always populated, and mountBoard is a plain export.
+    sypiPkg.mountBoard(
+      ctx,
+      (done) => ({
+        render: () => {
+          done(undefined);
+          return [""];
+        },
+        invalidate: () => {},
+      }),
+      { height: "centered", title: "agents" },
+    );
+
+    expect(captured?.overlay).toBe(true);
+    const geometry = captured?.overlayOptions?.();
+    expect(geometry).toMatchObject({
+      anchor: "center",
+      fullscreen: true,
+      pointerPolicy: "full",
+      maxHeight: "100%",
+    });
+    // Full width comes from the terminal columns, not a fixed cap, so the
+    // roster board no longer reads as a third of a wide terminal.
+    expect(geometry?.width).toBe(process.stdout.columns ?? "100%");
   });
 });
 

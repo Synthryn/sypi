@@ -148,6 +148,15 @@ interface PointerCoverage {
 /** Collects one frame's regions while components render, before screen placement. */
 class RegionCollector {
 	private readonly regions: PublishedPointerRegion[] = [];
+	private shiftCount = 0;
+	private shiftDelta = 0;
+
+	/** Offset every region collected so far; later appends (overlays) stay put. */
+	shiftRows(delta: number): void {
+		if (delta === 0) return;
+		this.shiftDelta = delta;
+		this.shiftCount = this.regions.length;
+	}
 
 	context(owner: Component, row = 0, column = 0): RenderContext {
 		return {
@@ -171,7 +180,10 @@ class RegionCollector {
 	}
 
 	snapshot(): readonly PublishedPointerRegion[] {
-		return this.regions;
+		if (this.shiftDelta === 0) return this.regions;
+		return this.regions.map((region, index) =>
+			index < this.shiftCount ? { ...region, row: region.row + this.shiftDelta } : region,
+		);
 	}
 
 	private publish(owner: Component, rowOffset: number, columnOffset: number, region: RenderedRegion): void {
@@ -1737,6 +1749,22 @@ export class TUI extends Container {
 		if (entries.length === 0) return { lines, coverage: [] };
 		const result = [...lines];
 
+		// The app frame's own scroll offset. Overlays are terminal-anchored and
+		// must never re-anchor the frame, or opening a modal would jump the
+		// transcript/editor to the top of the screen (and back on close).
+		const frameHeight = result.length;
+		const viewportStart = Math.max(0, frameHeight - termHeight);
+		// Only the owned application frame is bottom-anchored (transcript and
+		// editor pinned to the bottom of the terminal). The plain frame streams
+		// top-anchored and must keep that layout, so overlays there never pad
+		// the head. Padding goes ABOVE a short app frame — never below — so a
+		// centered overlay cannot shift the frame up (jump-to-top on modal open).
+		const framePad = this.applicationViewport ? Math.max(0, termHeight - frameHeight) : 0;
+		if (framePad > 0) {
+			for (let pad = 0; pad < framePad; pad += 1) result.unshift("");
+			collector.shiftRows(framePad);
+		}
+
 		// Pre-render all visible overlays and calculate positions
 		const rendered: {
 			overlayLines: string[];
@@ -1782,17 +1810,17 @@ export class TUI extends Container {
 			minLinesNeeded = Math.max(minLinesNeeded, row + overlayLines.length);
 		}
 
-		// Pad to at least terminal height so overlays have screen-relative positions.
-		// Excludes maxLinesRendered: the historical high-water mark caused self-reinforcing
-		// inflation that pushed content into scrollback on terminal widen.
-		const workingHeight = Math.max(result.length, termHeight, minLinesNeeded);
+		// Pad only the tail so overlays have compositing room below the frame
+		// end. The frame's viewport is derived from the frame alone (above), so
+		// this extension never shifts the app frame. Excludes maxLinesRendered:
+		// the historical high-water mark caused self-reinforcing inflation that
+		// pushed content into scrollback on terminal widen.
+		const workingHeight = Math.max(result.length, viewportStart + minLinesNeeded);
 
 		// Extend result with empty lines if content is too short for overlay placement or working area
 		while (result.length < workingHeight) {
 			result.push("");
 		}
-
-		const viewportStart = Math.max(0, workingHeight - termHeight);
 
 		// Composite each overlay
 		const coverage: PointerCoverage[] = [];
@@ -2006,6 +2034,15 @@ export class TUI extends Container {
 		const collector = new RegionCollector();
 		const composite = this.compositeOverlays([], width, height, collector, [entry]);
 		let lines = composite.lines.slice(0, height);
+		// Vertically center short fullscreen content instead of cramming it at
+		// the top: on a tall terminal a top-anchored board reads as a
+		// one-third-height window rather than a fullscreen destination.
+		while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+		const padTop = Math.max(0, Math.floor((height - lines.length) / 2));
+		if (padTop > 0) {
+			lines = [...Array(padTop).fill(""), ...lines];
+			collector.shiftRows(padTop);
+		}
 		while (lines.length < height) lines.push("");
 		lines = this.applyLineResets(lines);
 		this.publishPointerRegions(collector.snapshot(), composite.coverage, 0);
@@ -2029,13 +2066,16 @@ export class TUI extends Container {
 		}
 		const collector = new RegionCollector();
 		let lines = this.renderFrame(width, height, collector);
+		// Pin the viewport to the app frame itself before overlay compositing:
+		// overlays render over the frame without shifting it (jump-to-top fix).
+		const frameViewportTop = Math.max(0, lines.length - height);
 		let coverage: readonly PointerCoverage[] = [];
 		if (this.overlayStack.length > 0) {
 			const composite = this.compositeOverlays(lines, width, height, collector);
 			lines = composite.lines;
 			coverage = composite.coverage;
 		}
-		const viewportTop = Math.max(0, lines.length - height);
+		const viewportTop = frameViewportTop;
 		lines = lines.slice(viewportTop);
 		// Short frames are bottom-anchored: the empty unshift padding moves the
 		// rendered content down by `height - lines.length` rows, so pointer

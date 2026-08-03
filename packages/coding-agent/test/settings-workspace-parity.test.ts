@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptsPointer, type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OverlayFactory, OverlayHost, OverlayHostOptions } from "../src/core/tui/overlay.ts";
+import { openSettingsWorkspace } from "../src/core/tui/settings-workspace.ts";
 import { SettingsSelectorComponent, type SettingsCallbacks, type SettingsConfig } from "../src/modes/interactive/components/settings-selector.ts";
 import { ThemeGalleryComponent } from "../src/modes/interactive/components/theme-gallery.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
@@ -90,6 +92,52 @@ function callbacks(changes: boolean[]): SettingsCallbacks {
 describe("Settings workspace parity", () => {
 	beforeEach(() => initTheme("dark"));
 	afterEach(() => vi.unstubAllEnvs());
+
+	it("mounts the settings workspace fullscreen, sized from the terminal viewport", () => {
+		let captured: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
+		const host: OverlayHost = {
+			custom: <T>(_factory: OverlayFactory<T>, options?: OverlayHostOptions & { readonly overlay?: boolean }) => {
+				captured = options;
+				return new Promise<T>(() => {});
+			},
+		};
+		const viewport = { columns: 240, rows: 60 };
+		openSettingsWorkspace<void>({
+			host,
+			factory: () => new SettingsSelectorComponent(config(), callbacks([])),
+			frame: { title: "Settings", cancelValue: () => undefined, viewport: () => viewport },
+		});
+
+		expect(captured?.overlay).toBe(true);
+		const geometry = typeof captured?.overlayOptions === "function" ? captured.overlayOptions() : captured?.overlayOptions;
+		expect(geometry).toMatchObject({
+			anchor: "center",
+			fullscreen: true,
+			pointerPolicy: "full",
+			maxHeight: "100%",
+			width: 240,
+		});
+	});
+
+	it("keeps settings fullscreen on a wide terminal instead of a capped card", () => {
+		let captured: (OverlayHostOptions & { readonly overlay?: boolean }) | undefined;
+		const host: OverlayHost = {
+			custom: <T>(_factory: OverlayFactory<T>, options?: OverlayHostOptions & { readonly overlay?: boolean }) => {
+				captured = options;
+				return new Promise<T>(() => {});
+			},
+		};
+		const viewport = { columns: 240, rows: 60 };
+		openSettingsWorkspace<void>({
+			host,
+			factory: () => new SettingsSelectorComponent(config(), callbacks([])),
+			frame: { title: "Settings", cancelValue: () => undefined, viewport: () => viewport },
+		});
+		const geometry = typeof captured?.overlayOptions === "function" ? captured.overlayOptions() : captured?.overlayOptions;
+		// Full width tracks the terminal: no 90-column cap reads as a third.
+		expect(geometry?.width).toBe(240);
+		expect(geometry?.maxHeight).toBe("100%");
+	});
 
 	it.each(widths)("publishes board pointer regions at their visual rows at %i columns", (width) => {
 		const selector = new SettingsSelectorComponent(config(), callbacks([]));

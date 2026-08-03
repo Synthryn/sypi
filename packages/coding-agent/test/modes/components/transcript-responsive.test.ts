@@ -1,10 +1,32 @@
-import { Text, type PointerIntent, type RenderContext, visibleWidth } from "@synthryn/sypi-tui";
+import {
+	Spacer,
+	Text,
+	type Component,
+	type PointerIntent,
+	type RenderContext,
+	visibleWidth,
+} from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { TranscriptComponent } from "../../../src/modes/interactive/components/transcript.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 
 function text(value: string): Text {
 	return new Text(value, 0, 0);
+}
+
+/** A message-shaped row: notice rows are Text/Spacer and must not open. */
+class MessageRow implements Component {
+	readonly lines: string[];
+
+	constructor(value: string) {
+		this.lines = [value];
+	}
+
+	render(): string[] {
+		return this.lines;
+	}
+
+	invalidate(): void {}
 }
 
 function expectWidthBound(lines: readonly string[], width: number): void {
@@ -95,13 +117,39 @@ describe("responsive transcript", () => {
 			offset: () => context,
 		};
 		const transcript = new TranscriptComponent({ onOpen: ({ index }) => opened.push(index) });
-		transcript.appendSettled(text("first transcript item"));
-		transcript.appendSettled(text("second transcript item"));
+		transcript.appendSettled(new MessageRow("first transcript item"));
+		transcript.appendSettled(new MessageRow("second transcript item"));
 
 		transcript.render(20, context);
 		expect(transcript.openRow(1)).toBe(true);
 		regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		expect(opened).toEqual([1, 0]);
 		expectWidthBound(transcript.render(20), 20);
+	});
+
+	it("keeps status and banner rows from opening as fullscreen surfaces", () => {
+		const opened: number[] = [];
+		const regions: Array<{ readonly id: string; readonly handlePointer: (intent: PointerIntent) => void }> = [];
+		const context: RenderContext = {
+			publish: (region) => regions.push(region),
+			offset: () => context,
+		};
+		const transcript = new TranscriptComponent({ onOpen: ({ index }) => opened.push(index) });
+		// The "now acting as X" notice is a spacer + dim text appended by
+		// showStatus; it must never publish a clickable region or open.
+		transcript.appendSettled(new MessageRow("user message"));
+		transcript.appendSettled(new Spacer(1));
+		transcript.appendSettled(text("agent: now acting as general"));
+		transcript.appendSettled(new MessageRow("assistant message"));
+
+		transcript.render(20, context);
+		expect(regions.map((region) => region.id)).toEqual(["transcript-row-0", "transcript-row-3"]);
+		expect(transcript.openRow(1)).toBe(false);
+		expect(transcript.openRow(2)).toBe(false);
+		expect(transcript.openRow(3)).toBe(true);
+		expect(opened).toEqual([3]);
+		// The published message regions still open their rows.
+		regions[0]?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(opened).toEqual([3, 0]);
 	});
 });
