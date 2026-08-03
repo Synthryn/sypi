@@ -1,4 +1,4 @@
-import { sessionCost } from "@synthryn/sypi-coding-agent";
+import { sessionCost } from "@synthryn/sypi-coding-agent/extension-api";
 
 export const DEFAULT_LOOPGUARD_CONFIG = Object.freeze({ window: 12, repeatLimit: 3 });
 const READ_FAMILY = new Set(["read", "grep", "glob", "list"]);

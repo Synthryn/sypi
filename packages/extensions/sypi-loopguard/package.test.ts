@@ -49,7 +49,11 @@ describe("sypi-loopguard package", () => {
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);
-    expect(readFileSync(join(PACKAGE_DIR, "index.js"), "utf8")).not.toContain("../../");
+    const source = readFileSync(join(PACKAGE_DIR, "index.js"), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+    expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
+    expect(source).not.toMatch(/from "@synthryn\/sypi-coding-agent"/u);
+    expect(source).not.toContain("../../");
     expect(existsSync(join(ROOT, "extensions", "sypi-loopguard"))).toBe(false);
   });
 });
