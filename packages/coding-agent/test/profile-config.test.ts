@@ -59,8 +59,10 @@ function packageProfileBlocks(): string[] {
       if (index === -1) break;
       offset = index + marker.length;
       if (source.slice(Math.max(0, index - 16), index).endsWith("function ")) continue;
+      // Only string-literal block names declare a block; a dynamic key (the
+      // scoped settings reader) is not a package-owned declaration.
       const literal = /,\s*"([a-z][\w-]*)"\s*,?\s*\)/iu.exec(source.slice(offset, offset + 500));
-      blocks.add(literal?.[1] ?? `<unresolved:${path}>`);
+      if (literal !== null) blocks.add(literal[1]);
     }
   }
   return [...blocks].toSorted();
@@ -200,15 +202,18 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "approval",
       "bash",
       "bashTimeout",
+      "budget",
       "commands",
       "compaction",
       "digest",
+      "ext",
       "extensions",
       "hooks",
       "inclean",
       "loopguard",
       "notepad",
       "outclean",
+      "read",
       "toolresult",
     ]);
     for (const block of blocks) expect(props).toHaveProperty(block);

@@ -38,7 +38,7 @@ describe("embedded package metadata", () => {
 		const config = await loadConfigWithBuildMetadata(undefined);
 
 		expect(config.PACKAGE_NAME).toBe("@synthryn/sypi-coding-agent");
-		expect(config.VERSION).toBe("0.2.0");
+		expect(config.VERSION).toBe("0.3.0");
 	});
 
 	test("uses valid compiler-injected metadata", async () => {

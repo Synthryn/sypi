@@ -927,7 +927,7 @@ describe("AgentSession model and extension characterization", () => {
 
     await harness.session.prompt("hello");
 
-    expect(providerSystemPrompt).toContain("sypi:\n- Intent:");
+    expect(providerSystemPrompt).toContain("sypi:\n- State uncertainty and tradeoffs.");
   });
 
   it("bindExtensions emits session_start and reload emits session_shutdown then session_start", async () => {

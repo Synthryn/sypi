@@ -136,6 +136,16 @@
       },
       "description": "compaction tunables"
     },
+    "read": {
+      "type": "object",
+      "properties": {
+        "structuralSummaryThreshold": {
+          "type": "number",
+          "description": "line count at which a file read requests a structural summary"
+        }
+      },
+      "description": "read-tool structural summary threshold (coding-agent)"
+    },
     "memory": {
       "type": "object",
       "properties": {

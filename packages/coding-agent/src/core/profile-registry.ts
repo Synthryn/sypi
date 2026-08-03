@@ -119,6 +119,16 @@ export const PROFILE_FIELDS = {
       { description: "compaction tunables" },
     ),
   ),
+  read: Type.Optional(
+    Type.Object(
+      {
+        structuralSummaryThreshold: optNum(
+          "line count at which a file read requests a structural summary",
+        ),
+      },
+      { description: "read-tool structural summary threshold (coding-agent)" },
+    ),
+  ),
   memory: Type.Optional(
     Type.Object(
       {
