@@ -82,7 +82,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         let capturedPayload: AnthropicCachePayload | undefined;
 
         const s = stream(model, context, {
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -107,7 +107,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         let capturedPayload: AnthropicCachePayload | undefined;
 
         const s = stream(model, context, {
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -149,7 +149,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
       try {
         const s = streamAnthropic(proxyModel, context, {
           apiKey: "fake-key",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -179,7 +179,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         const s = streamAnthropic(proxyModel, context, {
           apiKey: "fake-key",
           cacheRetention: "long",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -203,7 +203,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         const s = streamAnthropic(baseModel, context, {
           apiKey: "fake-key",
           cacheRetention: "none",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -226,7 +226,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
       try {
         const s = streamAnthropic(baseModel, context, {
           apiKey: "fake-key",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -253,7 +253,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         const s = streamAnthropic(baseModel, context, {
           apiKey: "fake-key",
           cacheRetention: "long",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<AnthropicCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -278,7 +278,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         let capturedPayload: OpenAIResponsesCachePayload | undefined;
 
         const s = stream(model, context, {
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<OpenAIResponsesCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -301,7 +301,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
         let capturedPayload: OpenAIResponsesCachePayload | undefined;
 
         const s = stream(model, context, {
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<OpenAIResponsesCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -331,7 +331,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
       try {
         const s = streamOpenAIResponses(proxyModel, context, {
           apiKey: "fake-key",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<OpenAIResponsesCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -360,7 +360,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
           apiKey: "fake-key",
           cacheRetention: "long",
           sessionId: "session-compat-false",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<OpenAIResponsesCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -438,7 +438,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
           apiKey: "fake-key",
           cacheRetention: "long",
           sessionId: "session-2",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<OpenAIResponsesCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -465,7 +465,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
           apiKey: "fake-key",
           cacheRetention: "long",
           sessionId: "session-completions",
-          onPayload: stopAfterPayload((payload) => {
+          onPayload: stopAfterPayload<OpenAICompletionsCachePayload>((payload) => {
             capturedPayload = payload;
           }),
         });
@@ -493,7 +493,7 @@ describe("Cache Retention (SYPI_CACHE_RETENTION)", () => {
             apiKey: "fake-key",
             cacheRetention: "long",
             sessionId: "session-completions-false",
-            onPayload: stopAfterPayload((payload) => {
+            onPayload: stopAfterPayload<OpenAICompletionsCachePayload>((payload) => {
               capturedPayload = payload;
             }),
           },
