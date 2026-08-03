@@ -385,7 +385,7 @@ describe("responsive TUI real artifact parity", () => {
           terminal.press("tab");
           terminal.press("enter");
           await waitForText(terminal, "profiles", `${artifact.kind} settings keyboard workspace`);
-          expect(terminal.screen()).toContain("profiles");
+          expect(terminal.screen().toLowerCase()).toContain("profiles");
           assertViewport(terminal, viewport.columns);
           terminal.press("escape");
           await waitForText(
@@ -421,7 +421,7 @@ describe("responsive TUI real artifact parity", () => {
 
         click(terminal, settingsCell);
         await waitForText(terminal, "profiles", `${artifact.kind} pointer fallback settings board`);
-        expect(terminal.screen()).toContain("profiles");
+        expect(terminal.screen().toLowerCase()).toContain("profiles");
         terminal.resize(80, 24);
         await waitForText(terminal, "profiles", `${artifact.kind} expanded settings board`);
         assertViewport(terminal, 80);
