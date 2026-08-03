@@ -90,6 +90,67 @@ describe("CombinedAutocompleteProvider", () => {
 		);
 	});
 
+	describe("slash command aliases", () => {
+		const commands: PaletteSlashCommand[] = [
+			{
+				candidate: {
+					kind: "command",
+					id: "core:exit",
+					displayLabel: "exit",
+					invocationText: "exit",
+					source: "core",
+					aliases: ["quit"],
+					inlineHint: "leave the app",
+				},
+			},
+			{
+				candidate: {
+					kind: "command",
+					id: "core:model",
+					displayLabel: "model",
+					invocationText: "model",
+					source: "core",
+					aliases: ["models"],
+					argumentHint: "<provider/model>",
+					inlineHint: "choose a model",
+				},
+			},
+		];
+		const provider = new CombinedAutocompleteProvider(commands, "/tmp");
+
+		it("shows the canonical row when typing an alias", async () => {
+			const result = await getSuggestions(provider, ["/quit"], 0, 5);
+			assert.deepStrictEqual(
+				result?.items.map(({ value, label, description }) => ({ value, label, description })),
+				[{ value: "exit", label: "exit", description: "leave the app via /quit" }],
+			);
+		});
+
+		it("inserts the canonical invocation on completion", async () => {
+			const result = await getSuggestions(provider, ["/quit"], 0, 5);
+			assert.ok(result);
+			const applied = provider.applyCompletion(["/quit"], 0, 5, result.items[0]!, result.prefix);
+			assert.deepStrictEqual(applied.lines, ["/exit "]);
+			assert.strictEqual(applied.cursorCol, 6);
+		});
+
+		it("keeps the canonical row free of alias hints when matched directly", async () => {
+			const result = await getSuggestions(provider, ["/exit"], 0, 5);
+			assert.deepStrictEqual(
+				result?.items.map(({ value, label, description }) => ({ value, label, description })),
+				[{ value: "exit", label: "exit", description: "leave the app" }],
+			);
+		});
+
+		it("annotates an aliased command with its alias while typing it", async () => {
+			const result = await getSuggestions(provider, ["/models"], 0, 7);
+			assert.deepStrictEqual(
+				result?.items.map(({ value, label, description }) => ({ value, label, description })),
+				[{ value: "model", label: "model", description: "<provider/model> choose a model via /models" }],
+			);
+		});
+	});
+
 	it("keeps a hidden route out of the palette while completing its arguments", async () => {
 		const commands: PaletteSlashCommand[] = [
 			{

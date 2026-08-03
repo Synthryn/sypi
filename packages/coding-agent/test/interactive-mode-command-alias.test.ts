@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
+import { BUILTIN_SLASH_COMMANDS, getSlashCommandAliasNames } from "../src/core/slash-commands.ts";
 import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 
 type CommandContext = {
@@ -33,6 +33,26 @@ type InteractiveModePrototype = {
 	setupEditorSubmitHandler(this: CommandContext): void;
 	handleProfileCommand(this: ProfileCommandContext, name: string): Promise<void>;
 	handleThemeCommand(this: ThemeCommandContext, name: string): Promise<void>;
+	createBaseAutocompleteProvider(this: ProviderBuildContext): {
+		getSuggestions(
+			lines: readonly string[],
+			cursorLine: number,
+			cursorCol: number,
+			options: { signal: AbortSignal; force?: boolean },
+		): Promise<{ items: Array<{ value: string; label: string; description?: string }>; prefix: string } | null>;
+	};
+};
+
+type ProviderBuildContext = {
+	skillCommands: Map<string, string>;
+	session: {
+		promptTemplates: unknown[];
+		extensionRunner: { getRegisteredCommands: () => unknown[] };
+		resourceLoader: { getSkills: () => { skills: unknown[] } };
+	};
+	settingsManager: { getEnableSkillCommands: () => boolean };
+	sessionManager: { getCwd: () => string };
+	fdPath: null;
 };
 
 type ProfileCommandContext = {
@@ -213,5 +233,44 @@ describe("InteractiveMode canonical command aliases", () => {
 		expect(context.pendingUserInputs).toEqual(["/copy", "/hotkeys"]);
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("copy");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("hotkeys");
+	});
+
+	it("maps each built-in slash alias to its canonical name", () => {
+		expect(getSlashCommandAliasNames("exit")).toEqual(["quit"]);
+		expect(getSlashCommandAliasNames("model")).toEqual(["models"]);
+		expect(getSlashCommandAliasNames("fork")).toEqual(["clone"]);
+		expect(getSlashCommandAliasNames("settings")).toEqual([
+			"config",
+			"profile",
+			"theme",
+			"presentation",
+			"provider",
+		]);
+		expect(getSlashCommandAliasNames("session")).toEqual([]);
+	});
+
+	it("shows the canonical name in the slash palette while typing an alias", async () => {
+		const context: ProviderBuildContext = {
+			skillCommands: new Map(),
+			session: {
+				promptTemplates: [],
+				extensionRunner: { getRegisteredCommands: () => [] },
+				resourceLoader: { getSkills: () => ({ skills: [] }) },
+			},
+			settingsManager: { getEnableSkillCommands: () => false },
+			sessionManager: { getCwd: () => "/tmp" },
+			fdPath: null,
+		};
+
+		const provider = interactiveModePrototype.createBaseAutocompleteProvider.call(context);
+		const suggestions = await provider.getSuggestions(["/quit"], 0, 5, {
+			signal: new AbortController().signal,
+			force: false,
+		});
+
+		const canonical = suggestions?.items.find((item) => item.value === "exit");
+		expect(canonical).toBeDefined();
+		expect(canonical?.label).toBe("exit");
+		expect(canonical?.description).toContain("via /quit");
 	});
 });

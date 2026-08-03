@@ -23,6 +23,10 @@ export interface BuiltinSlashCommand {
 export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = getBuiltinSlashCommands();
 export const BUILTIN_SLASH_COMMAND_ALIASES = getBuiltinSlashCommandAliases();
 
+export function getSlashCommandAliasNames(canonicalName: string): readonly string[] {
+	return BUILTIN_SLASH_COMMAND_ALIASES.filter((alias) => alias.canonicalName === canonicalName).map((alias) => alias.name);
+}
+
 export function resolveBuiltinSlashCommandAlias(raw: string): string {
 	const match = /^\/([a-z0-9_:-]+)([\s\S]*)$/.exec(raw);
 	if (match === null) return raw;

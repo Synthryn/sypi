@@ -2,7 +2,7 @@ import { spawn } from "child_process";
 import { readdirSync, statSync } from "fs";
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
-import { fuzzyFilter } from "./fuzzy.ts";
+import { fuzzyFilter, fuzzyMatch } from "./fuzzy.ts";
 
 const PATH_DELIMITERS = new Set([" ", "\t", '"', "'", "="]);
 
@@ -237,6 +237,8 @@ interface PaletteCandidateBase {
 	readonly disabledRemedy?: string;
 	readonly argumentHint?: string;
 	readonly inlineHint?: string;
+	/** Alternate spellings the palette fuzzy-matches while inserting the canonical invocation. */
+	readonly aliases?: readonly string[];
 }
 
 export type PaletteCandidate =
@@ -392,7 +394,26 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 				.map(commandCandidate)
 				.filter((candidate): candidate is PaletteCandidate => candidate !== undefined);
 
-			const filtered = fuzzyFilter(commandItems, prefix, (item) => item.invocationText).map(asAutocompleteItem);
+			const filtered = fuzzyFilter(commandItems, prefix, (item) => {
+				const aliases = item.aliases;
+				return aliases === undefined || aliases.length === 0
+					? item.invocationText
+					: `${item.invocationText} ${aliases.join(" ")}`;
+			}).map((item) => {
+				const base = asAutocompleteItem(item);
+				const aliases = item.aliases;
+				if (aliases === undefined || aliases.length === 0 || fuzzyMatch(prefix, item.invocationText).matches) {
+					return base;
+				}
+				const viaAlias = aliases.find((alias) => fuzzyMatch(prefix, alias).matches);
+				if (viaAlias === undefined) return base;
+				return {
+					...base,
+					description: [base.description, `via /${viaAlias}`]
+						.filter((hint): hint is string => hint !== undefined)
+						.join(" "),
+				};
+			});
 
 			if (filtered.length === 0) return null;
 

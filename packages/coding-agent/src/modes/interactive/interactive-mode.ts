@@ -91,6 +91,7 @@ import { type SessionEntry, SessionManager, sessionEntryToContextMessages } from
 import {
 	BUILTIN_SLASH_COMMAND_ALIASES,
 	BUILTIN_SLASH_COMMANDS,
+	getSlashCommandAliasNames,
 	resolveBuiltinSlashCommandAlias,
 } from "../../core/slash-commands.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
@@ -748,17 +749,21 @@ export class InteractiveMode {
 
 	private createBaseAutocompleteProvider(): AutocompleteProvider {
 		// Define commands for autocomplete
-		const slashCommands: PaletteSlashCommand[] = BUILTIN_SLASH_COMMANDS.map((command) => ({
-			candidate: {
-				kind: "command",
-				id: `core:${command.name}`,
-				displayLabel: command.name,
-				invocationText: command.name,
-				source: "core",
-				...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
-				...(command.description ? { inlineHint: command.description } : {}),
-			},
-		}));
+		const slashCommands: PaletteSlashCommand[] = BUILTIN_SLASH_COMMANDS.map((command) => {
+			const aliases = getSlashCommandAliasNames(command.name);
+			return {
+				candidate: {
+					kind: "command",
+					id: `core:${command.name}`,
+					displayLabel: command.name,
+					invocationText: command.name,
+					source: "core",
+					...(aliases.length === 0 ? {} : { aliases }),
+					...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+					...(command.description ? { inlineHint: command.description } : {}),
+				},
+			};
+		});
 
 		const modelCommand = slashCommands.find((command) => command.candidate.invocationText === "model");
 		if (modelCommand) {
