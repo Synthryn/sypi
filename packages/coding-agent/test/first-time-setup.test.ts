@@ -613,7 +613,7 @@ describe("first-time setup analytics default", () => {
 				action: "press",
 				button: 0,
 				column: 1,
-				row: 4 + option,
+				row: 3 + option,
 				rawButton: 0,
 				data: "",
 			});
@@ -659,7 +659,7 @@ describe("first-time setup analytics default", () => {
 			onCancel: () => undefined,
 		});
 
-		expect(component.render(80).join("\n")).toContain("/settings changes choices; sypi setup repeats this");
+		expect(component.render(80).join("\n")).toContain("edit choices in /settings; replay with sypi --setup");
 		component.handleInput(CONFIRM);
 		expect(component.render(80).join("\n")).toContain("/settings");
 		component.handleInput(CONFIRM);
@@ -706,9 +706,11 @@ describe("first-time setup analytics default", () => {
 			onCancel: () => undefined,
 		});
 
-		expect(component.render(20)[1]).not.toContain("sypi");
+		const plain = (line: string) => line.replace(/\u001b\[[0-9;]*m/gu, "");
+		const revealed = () => component.render(20).some((line) => plain(line).trim() === "sypi");
+		expect(revealed()).toBe(false);
 		component.handleInput("x");
-		expect(component.render(20)[1]).toContain("sypi");
+		expect(revealed()).toBe(true);
 		expect(stopped).toBe(1);
 		expect(renderRequests).toBe(1);
 		component.dispose();

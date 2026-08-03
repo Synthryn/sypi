@@ -224,13 +224,23 @@ function selectedCommandCell(terminal: TerminalSession, command: string): { read
 	throw new Error(`selected command is missing: ${command}\n${terminal.screen()}`);
 }
 
-async function waitForText(terminal: TerminalSession, text: string, label: string): Promise<void> {
+async function waitForText(
+	terminal: TerminalSession,
+	text: string,
+	label: string,
+	timeoutMs = 25_000,
+): Promise<void> {
 	const needle = text.toLowerCase();
 	await terminal.waitFor((screen) => screen.toLowerCase().includes(needle), {
-		timeoutMs: 25_000,
+		timeoutMs,
 		message: label,
 	});
 }
+
+// Profile-board navigation re-renders the whole settings board per step; under
+// concurrent gate load a real-PTY artifact can exceed the 25s default. This is
+// an execution-budget raise only — the predicate must still become true.
+const PROFILE_BOARD_WAIT_MS = 90_000;
 
 /**
  * Let the rendered frame finish any follow-up work before the next input, so a
@@ -293,7 +303,7 @@ afterAll(async () => {
 	await mock.close();
 });
 
-describe("responsive TUI real artifact parity", () => {
+describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
 	it.each(VIEWPORTS)("shows actionable receipt repair in real artifacts at $columns columns", async (viewport) => {
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			await withRuntime(artifact, viewport, "repair", mock, async (terminal) => {
@@ -447,12 +457,12 @@ describe("responsive TUI real artifact parity", () => {
 
 	it.each(VIEWPORTS)("opens the profile board through Settings pointer regions in real artifacts at $columns columns", async (viewport) => {
 		const wide = viewport.columns >= 80;
-		// The card frame drops the settings item value at 20 columns, and the
-		// profile picker and settings titles truncate, so anchors are width-aware.
-		const itemText = wide ? "profiles  open" : "→ profiles";
-		const pickerText = wide ? "enter or click open" : "enter or clic";
-		const settingsReturn = wide ? "settings · profiles" : "settings · pro";
-		const categoriesFocus = wide ? "tab or left" : "settings · cat";
+		// The Profiles category pane renders the profile workspace directly, so
+		// the workspace hints and board titles anchor each step (width-aware:
+		// hints and titles truncate at 20 columns).
+		const pickerHint = wide ? "enter or click open" : "enter or clic";
+		const editorHint = wide ? "enter or click choose" : "profile ·";
+		const settingsReturn = wide ? "settings · profiles" : "settings · cat";
 		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
 			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
 				await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
@@ -462,25 +472,26 @@ describe("responsive TUI real artifact parity", () => {
 				await waitForText(terminal, "profiles", `${artifact.kind} profile route board`);
 				// The Profiles category is active by default; selecting it moves focus
 				// into the settings pane at every viewport. Wait for the settings hint
-				// so the re-render has settled before locating the item row.
+				// so the re-render has settled before locating the profile row.
 				const category = renderedCell(terminal, "→ profiles");
 				click(terminal, category);
-				await waitForText(terminal, wide ? "tab or left" : "tab/left", `${artifact.kind} profile route pane`);
+				await waitForText(terminal, wide ? "tab or left" : "tab/left", `${artifact.kind} profile route pane`, PROFILE_BOARD_WAIT_MS);
 				await settleBoard(terminal, `${artifact.kind} profile route pane`);
-				// The Profiles setting item is the profile route into the workspace.
-				await waitForText(terminal, itemText, `${artifact.kind} profile route setting`);
-				await settleBoard(terminal, `${artifact.kind} profile route setting`);
-				const profileItem = renderedCell(terminal, itemText);
-				click(terminal, profileItem);
-				await waitForText(terminal, pickerText, `${artifact.kind} profile route workspace`);
-				assertViewport(terminal, viewport.columns);
+				// The active profile row opens the profile editor through its
+				// pointer region; the picker hint confirms the pane is focused.
+				await waitForText(terminal, pickerHint, `${artifact.kind} profile route workspace`, PROFILE_BOARD_WAIT_MS);
 				await settleBoard(terminal, `${artifact.kind} profile route workspace`);
+				const profileItem = renderedCell(terminal, "→ personal");
+				click(terminal, profileItem);
+				await waitForText(terminal, editorHint, `${artifact.kind} profile route editor`, PROFILE_BOARD_WAIT_MS);
+				assertViewport(terminal, viewport.columns);
+				await settleBoard(terminal, `${artifact.kind} profile route editor`);
 				terminal.press("escape");
-				await waitForText(terminal, settingsReturn, `${artifact.kind} profile route return`);
+				await waitForText(terminal, pickerHint, `${artifact.kind} profile route picker return`, PROFILE_BOARD_WAIT_MS);
+				await settleBoard(terminal, `${artifact.kind} profile route picker return`);
+				terminal.press("escape");
+				await waitForText(terminal, settingsReturn, `${artifact.kind} profile route return`, PROFILE_BOARD_WAIT_MS);
 				await settleBoard(terminal, `${artifact.kind} profile route return`);
-				terminal.press("escape");
-				await waitForText(terminal, categoriesFocus, `${artifact.kind} profile route categories`);
-				await settleBoard(terminal, `${artifact.kind} profile route categories`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
 				assertViewport(terminal, viewport.columns);

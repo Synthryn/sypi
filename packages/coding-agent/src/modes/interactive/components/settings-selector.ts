@@ -1427,42 +1427,67 @@ export class SettingsSelectorComponent extends Container {
 	}
 
 	private renderWide(width: number, context?: RenderContext): string[] {
+		const viewportRows = settingsViewportRows();
 		const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.28)));
 		const contentWidth = Math.max(20, width - sidebarWidth - 3);
 		const header = [
 			theme.bold(theme.fg("accent", truncateToWidth(`settings · ${settingsCategoryLabel(this.activeCategory)}`, width, ""))),
-			theme.fg("muted", truncateToWidth("tab or left/right switch panes · enter/click opens · esc backs out", width, "")),
+			theme.fg("dim", "─".repeat(width)),
 		];
+		const bodyRows = Math.max(1, viewportRows - header.length - 1);
+		this.settingsList.setMaxVisible(bodyRows - 4);
 		const categories = this.categoryList.render(sidebarWidth, context?.offset(header.length, 0));
 		const settings = this.settingsContent(contentWidth, context?.offset(header.length, sidebarWidth + 3));
-		const rows = Math.max(categories.length, settings.length);
 		const body: string[] = [];
-		for (let index = 0; index < rows; index += 1) {
+		for (let index = 0; index < bodyRows; index += 1) {
 			const left = categories[index] ?? "";
 			const right = settings[index] ?? "";
 			body.push(`${padVisible(left, sidebarWidth)} │ ${right}`);
 		}
-		return [...header, ...body];
+		return [...header, ...body, theme.fg("dim", truncateToWidth(this.settingsFooterHint(), width, ""))];
 	}
 
 	private renderNarrow(width: number, context?: RenderContext): string[] {
+		const viewportRows = settingsViewportRows();
 		const inCategories = this.focus === "categories";
 		const title = inCategories ? "settings · categories" : `settings · ${settingsCategoryLabel(this.activeCategory)}`;
 		const hint = inCategories
 			? "enter/right opens · esc closes"
-			: "tab/left categories · esc back";
+			: "tab/left returns to categories · type to search · esc closes";
 		const content =
 			!inCategories && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined
 				? this.profilesWorkspace
 				: inCategories
 					? this.categoryList
 					: this.settingsList;
-		return [
+		const header = [
 			theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
-			theme.fg("muted", truncateToWidth(hint, width, "")),
-			...content.render(width, context?.offset(2, 0)),
+			theme.fg("dim", "─".repeat(width)),
 		];
+		const bodyRows = Math.max(1, viewportRows - header.length - 1);
+		this.settingsList.setMaxVisible(bodyRows - 4);
+		const lines = content.render(width, context?.offset(header.length, 0));
+		const body: string[] = [];
+		for (let index = 0; index < bodyRows; index += 1) {
+			body.push(lines[index] ?? "");
+		}
+		return [...header, ...body, theme.fg("dim", truncateToWidth(hint, width, ""))];
 	}
+
+	/** Legend pinned to the bottom of the fullscreen surface, per focus. */
+	private settingsFooterHint(): string {
+		if (this.focus === "categories") {
+			return "enter or right opens a category · tab or left switches panes · esc closes";
+		}
+		return "enter or click changes a value · type to search · tab or left returns to categories · esc closes";
+	}
+}
+
+/** Viewport height of a fullscreen settings surface; unknown terminals fall back. */
+function settingsViewportRows(): number {
+	const rows = process.stdout.rows;
+	if (typeof rows === "number" && Number.isFinite(rows) && rows > 0) return Math.max(8, Math.floor(rows));
+	return 40;
 }
 
 function padVisible(value: string, width: number): string {

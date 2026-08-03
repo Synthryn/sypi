@@ -76,6 +76,11 @@ export class SettingsList implements Component {
 		if (initialIndex >= 0) this.selectedIndex = initialIndex;
 	}
 
+	/** Grow or shrink the visible item window to fill a viewport-driven body. */
+	setMaxVisible(rows: number): void {
+		this.maxVisible = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
+	}
+
 	/** Update an item's currentValue */
 	updateValue(id: string, newValue: string): void {
 		const item = this.items.find((i) => i.id === id);

@@ -160,6 +160,13 @@ function framedOverlay(inner: OverlayComponent, theme: Theme, options: FramedOve
 	let disposed = false;
 	const framed: OverlayComponent = {
 			render(width: number, context?: RenderContext): string[] {
+			if (options.size === "fullscreen") {
+				// Fullscreen destinations own the whole viewport; a card frame
+				// around short content reads as a centered modal on a tall
+				// terminal. The board paints edge to edge with unshifted pointer
+				// rows, so mouse coordinates map 1:1 from screen row 0.
+				return inner.render(Math.max(1, width), context);
+			}
 			const frameInner = Math.max(1, width - 4);
 			const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PADDING);
 			const indentation = " ".repeat(CENTERED_BODY_PADDING);

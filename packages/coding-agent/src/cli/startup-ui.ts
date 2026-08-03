@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { AuthInteraction } from "@synthryn/sypi-ai";
-import { ProcessTerminal, setKeybindings, TUI } from "@synthryn/sypi-tui";
+import { ProcessTerminal, setKeybindings, type OverlayHandle, TUI } from "@synthryn/sypi-tui";
 import { APP_NAME, CONFIG_DIR_NAME, getAgentDir, PACKAGE_NAME } from "../config.ts";
 import { KeybindingsManager } from "../core/keybindings.ts";
 import { ModelRuntime } from "../core/model-runtime.ts";
@@ -372,6 +372,7 @@ export async function showFirstTimeSetup(
 	return new Promise((resolve) => {
 		let settled = false;
 		let component: FirstTimeSetupComponent | undefined;
+		let overlayHandle: OverlayHandle | undefined;
 		const finish = async (result: FirstTimeSetupResult | undefined) => {
 			if (settled) {
 				return;
@@ -381,6 +382,7 @@ export async function showFirstTimeSetup(
 				persistFirstTimeSetup(settingsManager, result);
 				await settingsManager.flush();
 			}
+			overlayHandle?.hide();
 			component?.dispose();
 			await clearStartupTui(ui);
 			ui.stop();
@@ -416,9 +418,16 @@ export async function showFirstTimeSetup(
 				onSubmit: (result) => void finish(result),
 				onCancel: () => void finish(undefined),
 			});
-			ui.addChild(component);
-			ui.setFocus(component);
-			ui.requestRender();
+			// The first-run board is a fullscreen destination, not an anchored
+			// box: showOverlay borrows the alternate buffer, auto-focuses the
+			// component, and routes input until the handle hides it.
+			overlayHandle = ui.showOverlay(component, {
+				anchor: "center",
+				width: Math.max(1, Math.floor(process.stdout.columns ?? 0)),
+				maxHeight: "100%",
+				fullscreen: true,
+				pointerPolicy: "full",
+			});
 		};
 
 		void showSetup();

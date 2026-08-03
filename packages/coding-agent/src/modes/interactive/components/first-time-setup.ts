@@ -7,6 +7,7 @@ import {
 	type TuiInputEvent,
 	type TuiInputLayer,
 	truncateToWidth,
+	visibleWidth,
 	wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import { APP_NAME } from "../../../config.ts";
@@ -98,6 +99,16 @@ type ProviderListKind = "available" | "authorization";
 interface RenderEntry {
 	readonly text: string;
 	readonly option?: number;
+	/** Pinned to the bottom of the fullscreen surface as a legend. */
+	readonly footer?: boolean;
+	/** Detail paragraph; collapsed to one truncated line when the scene overflows. */
+	readonly detail?: boolean;
+	/** Centered horizontally in the intro hero when it fits on one line. */
+	readonly center?: boolean;
+	/** One unbroken line, truncated to the surface width. */
+	readonly fit?: boolean;
+	/** Full-width dim rule under the scene title. */
+	readonly rule?: boolean;
 }
 
 interface PendingAuthPrompt {
@@ -151,6 +162,8 @@ export class FirstTimeSetupComponent implements Component {
 	private pendingAuthPrompt: PendingAuthPrompt | undefined;
 	private authAbort: AbortController | undefined;
 	private readonly pointerRows = new Map<number, number>();
+	/** Viewport height from the last render; intro hit region covers the full screen. */
+	private lastViewportRows = 40;
 
 	readonly inputLayer: TuiInputLayer = {
 		pointerPolicy: "click-only",
@@ -186,39 +199,109 @@ export class FirstTimeSetupComponent implements Component {
 
 	render(width: number, context?: RenderContext): string[] {
 		const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
-		const innerWidth = Math.max(1, columns - 2);
-		const border = theme.fg("border", "-".repeat(columns));
-		const body = this.renderBody(innerWidth);
-		const framed: string[] = [];
+		const viewportRows = Math.max(8, process.stdout.rows ?? 40);
+		this.lastViewportRows = viewportRows;
+		const body = this.renderBody(columns);
+		const lines = this.layoutScene(body, columns, viewportRows);
+		this.publishRegions(context, columns);
+		return lines;
+	}
+
+	/**
+	 * Compose one fullscreen frame: scene content at the top, the legend pinned
+	 * to the bottom, and the gap padded so the surface fills the viewport. A
+	 * wrapped detail that would push the legend off a short terminal collapses
+	 * to a single truncated line instead.
+	 */
+	private layoutScene(body: RenderEntry[], columns: number, viewportRows: number): string[] {
 		this.pointerRows.clear();
-		let row = 1;
+		const contentEntries: RenderEntry[] = [];
+		const footerEntries: RenderEntry[] = [];
 		for (const entry of body) {
-			const wrapped = entry.text === "" ? [""] : wrapTextWithAnsi(entry.text, innerWidth);
+			(entry.footer === true ? footerEntries : contentEntries).push(entry);
+		}
+		// The gem mark leads the intro scene on image-capable terminals and is
+		// absent elsewhere, so text-only setups keep their current frame.
+		const leading = this.scene === "intro" ? this.logo.render(columns) : [];
+		let content = this.renderEntries(contentEntries, columns, leading);
+		const footer = this.renderEntries(footerEntries, columns);
+		if (content.length + footer.length > viewportRows && contentEntries.some((entry) => entry.detail === true)) {
+			this.pointerRows.clear();
+			const compact = contentEntries.map((entry) =>
+				entry.detail === true
+					? { text: theme.fg("muted", truncateToWidth(entry.text, columns - 2, "…")) }
+					: entry,
+			);
+			content = this.renderEntries(compact, columns, leading);
+		}
+		if (this.scene === "intro" && content.length + footer.length < viewportRows) {
+			// The intro hero sits centered in the space above the pinned legend
+			// so the brand moment reads as a splash, not a top strip. The frame
+			// still fills the viewport (legend last), so the full-screen hit
+			// region never shifts off the pointer rows.
+			const available = Math.max(0, viewportRows - footer.length);
+			const padTop = Math.max(0, Math.floor((available - content.length) / 2));
+			const midPad = Math.max(0, viewportRows - padTop - content.length - footer.length);
+			return [
+				...Array.from({ length: padTop }, () => ""),
+				...content,
+				...Array.from({ length: midPad }, () => ""),
+				...footer,
+			];
+		}
+		if (content.length + footer.length < viewportRows) {
+			const pad = viewportRows - content.length - footer.length;
+			return [...content, ...Array.from({ length: pad }, () => ""), ...footer];
+		}
+		return [...content, ...footer];
+	}
+
+	private renderEntries(entries: RenderEntry[], columns: number, prefix: readonly string[] = []): string[] {
+		const lines = [...prefix];
+		let row = lines.length;
+		for (const entry of entries) {
+			if (entry.rule === true) {
+				lines.push(theme.fg("dim", "─".repeat(columns)));
+				if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
+				row += 1;
+				continue;
+			}
+			if (entry.fit === true) {
+				lines.push(truncateToWidth(entry.text, columns, ""));
+				if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
+				row += 1;
+				continue;
+			}
+			const wrapped = entry.text === "" ? [""] : wrapTextWithAnsi(entry.text, Math.max(1, columns - 2));
+			const centered = entry.center === true && wrapped.length === 1;
 			for (const line of wrapped) {
-				framed.push(truncateToWidth(` ${line}`, columns, ""));
+				lines.push(centered ? this.centerLine(line, columns) : truncateToWidth(line, columns, ""));
 				if (entry.option !== undefined) this.pointerRows.set(row, entry.option);
 				row += 1;
 			}
 		}
-		const lines = [border, ...framed, border];
-		// The gem mark leads the intro scene on image-capable terminals and is
-		// absent elsewhere, so text-only setups keep their current frame.
-		const leading = this.scene === "intro" ? this.logo.render(columns) : [];
-		const rendered = leading.length > 0 ? [...leading, "", ...lines] : lines;
-		this.publishRegions(context, columns, rendered.length);
-		return rendered;
+		return lines;
+	}
+
+	private centerLine(text: string, columns: number): string {
+		const shown = truncateToWidth(text, columns, "");
+		const width = visibleWidth(shown);
+		if (width === 0) return shown;
+		const pad = Math.max(0, Math.floor((columns - width) / 2));
+		return " ".repeat(pad) + shown;
 	}
 
 	/** Publish hit regions for the rendered frame. Intro accepts any press; choice rows activate their option. */
-	private publishRegions(context: RenderContext | undefined, columns: number, rows: number): void {
+	private publishRegions(context: RenderContext | undefined, columns: number): void {
 		if (context === undefined) return;
 		if (this.scene === "intro") {
+			// The intro is a fullscreen moment: the whole viewport advances.
 			context.publish({
 				id: "setup-intro",
 				column: 0,
 				row: 0,
 				width: columns,
-				height: rows,
+				height: this.lastViewportRows,
 				handlePointer: (intent) => this.handleIntroPointer(intent),
 			});
 			return;
@@ -333,22 +416,29 @@ export class FirstTimeSetupComponent implements Component {
 	private renderBody(width: number): RenderEntry[] {
 		if (this.scene === "intro") {
 			return [
-				...this.intro.render(width).map((text) => ({ text })),
-				{ text: width >= 28 ? theme.fg("muted", "your code stays yours; choices stay reversible") : "" },
+				...this.intro.render(width).map((text) => ({ text, center: true })),
+				{ text: "" },
+				{ text: theme.bold(theme.fg("text", `welcome to ${APP_NAME}`)), center: true },
+				{
+					text:
+						width >= 28
+							? theme.fg("muted", "your code stays yours; choices stay reversible")
+							: "",
+					center: true,
+				},
 				{
 					text:
 						width >= 44
-							? theme.fg("muted", "/settings changes choices; sypi setup repeats this")
+							? theme.fg("muted", "edit choices in /settings; replay with sypi --setup")
 							: "",
+					center: true,
 				},
-				{ text: "" },
-				{ text: theme.fg("text", `welcome to ${APP_NAME}`) },
-				{ text: theme.fg("muted", "enter begin  esc setup options") },
+				{ text: theme.fg("dim", "enter begin  esc setup options"), center: true, footer: true },
 			];
 		}
 		if (this.scene === "theme") {
 			return this.choiceBody(
-				"appearance",
+				"setup · appearance",
 				`start with ${this.options.detectedTheme}; change it later in /settings`,
 				THEME_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
@@ -356,7 +446,7 @@ export class FirstTimeSetupComponent implements Component {
 		}
 		if (this.scene === "analytics") {
 			return this.choiceBody(
-				"diagnostics",
+				"setup · diagnostics",
 				"optional and off by default; change it later in /settings",
 				ANALYTICS_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
@@ -364,7 +454,7 @@ export class FirstTimeSetupComponent implements Component {
 		}
 		if (this.scene === "provider") {
 			return this.choiceBody(
-				"model access",
+				"setup · model access",
 				this.notice ??
 					"choose a provider, a known model, or an offline start; /model and /login stay available",
 				PROVIDER_OPTIONS,
@@ -373,11 +463,11 @@ export class FirstTimeSetupComponent implements Component {
 		}
 		if (this.scene === "providers") {
 			const title =
-				this.providerListKind === "available" ? "configured providers" : "connect a provider";
+				this.providerListKind === "available" ? "setup · configured providers" : "setup · connect a provider";
 			const detail =
 				this.providerListKind === "available"
 					? "select access already configured for this machine"
-					: "credentials use the provider's configured credential store";
+					: "credentials come from the provider's own credential store";
 			return this.choiceBody(
 				title,
 				detail,
@@ -387,7 +477,7 @@ export class FirstTimeSetupComponent implements Component {
 		}
 		if (this.scene === "models") {
 			return this.choiceBody(
-				"known models",
+				"setup · known models",
 				this.notice ?? "select a model to save as the default for new sessions",
 				this.modelCandidates.map((model) => `${model.provider}/${model.model}`),
 				"up/down move  enter choose  esc back",
@@ -396,7 +486,7 @@ export class FirstTimeSetupComponent implements Component {
 		if (this.scene === "auth") return this.authBody();
 		return this.choiceBody(
 			"setup options",
-			"skip records this choice; leave asks again on the next start",
+			"skip saves this choice; leave asks again on the next start",
 			EXIT_OPTIONS,
 			"up/down move  enter choose  esc back",
 		);
@@ -409,56 +499,54 @@ export class FirstTimeSetupComponent implements Component {
 		hint: string,
 	): RenderEntry[] {
 		return [
-			{ text: theme.fg("accent", title) },
-			{ text: theme.fg("muted", detail) },
-			{ text: "" },
-			...labels.map((label, index) => ({ text: this.optionLine(label, index), option: index })),
-			{ text: "" },
-			{ text: theme.fg("muted", hint) },
+			{ text: theme.bold(theme.fg("accent", title)), fit: true },
+			{ text: "", rule: true },
+			{ text: theme.fg("muted", detail), detail: true },
+			...labels.map((label, index) => ({ text: this.optionLine(label, index), option: index, fit: true })),
+			{ text: theme.fg("dim", hint), footer: true },
 		];
 	}
 
 	private authBody(): RenderEntry[] {
 		const prompt = this.pendingAuthPrompt?.prompt;
 		const entries: RenderEntry[] = [
-			{ text: theme.fg("accent", `connect ${this.activeProvider?.name ?? "provider"}`) },
-			{ text: theme.fg("muted", this.notice ?? "waiting for provider authorization") },
+			{
+				text: theme.bold(theme.fg("accent", `setup · connect ${this.activeProvider?.name ?? "provider"}`)),
+				fit: true,
+			},
+			{ text: "", rule: true },
+			{ text: theme.fg("muted", this.notice ?? "waiting for provider authorization"), detail: true },
 		];
-		if (this.authUrl !== undefined) entries.push({ text: theme.fg("text", this.authUrl) });
+		if (this.authUrl !== undefined) entries.push({ text: theme.fg("text", this.authUrl), detail: true });
 		if (this.authDeviceCode !== undefined)
 			entries.push({ text: theme.fg("warning", `code: ${this.authDeviceCode}`) });
 		if (prompt?.type === "select") {
-			entries.push({ text: "" });
 			entries.push(
 				...prompt.options.map((option, index) => ({
 					text: this.optionLine(option.label, index),
 					option: index,
+					fit: true,
 				})),
 			);
-			entries.push({ text: "" });
-			entries.push({ text: theme.fg("muted", "up/down move  enter choose  esc cancel") });
+			entries.push({ text: theme.fg("dim", "up/down move  enter choose  esc cancel"), footer: true });
 			return entries;
 		}
 		if (prompt !== undefined) {
-			entries.push({ text: "" });
-			entries.push({ text: theme.fg("text", prompt.message) });
+			entries.push({ text: theme.fg("text", prompt.message), detail: true });
 			if (prompt.placeholder) entries.push({ text: theme.fg("muted", prompt.placeholder) });
 			entries.push({ text: theme.fg("accent", `> ${this.authInput}`) });
-			entries.push({ text: theme.fg("muted", "ctrl+c copy URL  enter submit  esc cancel") });
+			entries.push({ text: theme.fg("dim", "ctrl+c copy URL  enter submit  esc cancel"), footer: true });
 			return entries;
 		}
-		entries.push({ text: "" });
-		entries.push({
-			text: theme.fg("muted", "b open browser  c copy URL  m manual code  esc cancel"),
-		});
+		entries.push({ text: theme.fg("dim", "b open browser  c copy URL  m manual code  esc cancel"), footer: true });
 		return entries;
 	}
 
 	private optionLine(label: string, index: number): string {
-		const marker = index === this.selectionIndex ? "> " : "  ";
-		return index === this.selectionIndex
-			? theme.fg("accent", `${marker}${label}`)
-			: theme.fg("text", `${marker}${label}`);
+		if (index === this.selectionIndex) {
+			return theme.bold(theme.fg("accent", `> ${label}`));
+		}
+		return theme.fg("muted", `  ${label}`);
 	}
 
 	private selectionDelta(keyData: string): -1 | 0 | 1 {
