@@ -1024,9 +1024,10 @@ const FAKE_LIST_THEME: SelectListTheme = {
 };
 
 /**
- * A ctx whose `ui.custom` resolves each queued value in turn (undefined once
- * the queue is empty), so `/tasks`'s board loop is drivable end-to-end.
- * Submenu pickers and drill-ins resolve strings from the same queue, in fire order.
+ * A ctx whose `ui.custom` and `ui.runBoard` resolve each queued value in turn
+ * (undefined once the queue is empty), so `/tasks`'s board loop is drivable
+ * end-to-end. Submenu pickers and drill-ins resolve strings from the same
+ * queue, in fire order.
  */
 function boardCtx(
   h: Harness,
@@ -1035,9 +1036,14 @@ function boardCtx(
   const queue = [...actions];
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
+  const take = (): unknown => (queue.length > 0 ? queue.shift() : undefined);
   return {
     ...base,
-    ui: { ...ui, custom: async () => (queue.length > 0 ? queue.shift() : undefined) },
+    ui: {
+      ...ui,
+      custom: async () => take(),
+      runBoard: async () => ({ route: "overlay", value: take() }),
+    },
   } as unknown as ExtensionContext;
 }
 

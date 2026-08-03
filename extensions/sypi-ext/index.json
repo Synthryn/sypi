@@ -547,7 +547,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-tasks@0.3.0",
-        "integrity": "sha512-4clwZKPmkE+f37X03ujFZ+6YFRFcXZNUiOXUf1FcY3CdLlAGBx3DkrljL13TtNYbVmZXWvEOIwqcXaOICBB6tw=="
+        "integrity": "sha512-NtpSqa52TrUw+Do1bVXMnf93JYawGOyBdRRr7pf7ik6y+cUQCMM/IV4Hmd19AsuescYIULB7bflzCBvkE6db8w=="
       },
       "requirements": [
         {

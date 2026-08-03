@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -122,8 +130,10 @@ describe("sypi-tasks package", () => {
     expect(record?.["source"]).toMatchObject({
       kind: "remote",
       spec: "npm:@synthryn/sypi-tasks@0.3.0",
+      integrity: (packed[0] as { integrity: string }).integrity,
     });
     expect(record?.["official"]).toBe(true);
+    expect(existsSync(join(ROOT, "extensions", "sypi-tasks"))).toBe(false);
     for (const file of files.filter((name) => name.endsWith(".ts"))) {
       expect(readFileSync(join(PACKAGE_DIR, file), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
     }
