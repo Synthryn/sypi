@@ -38,7 +38,7 @@ async function testEmptyMessage<TApi extends Api>(llm: Model<TApi>, options: Str
 	if (response.stopReason === "error") {
 		expect(response.errorMessage).toBeDefined();
 	} else {
-		expect(response.content).toBeDefined();
+		expect(response.content.length).toBeGreaterThan(0);
 	}
 }
 
@@ -63,7 +63,7 @@ async function testEmptyStringMessage<TApi extends Api>(llm: Model<TApi>, option
 	if (response.stopReason === "error") {
 		expect(response.errorMessage).toBeDefined();
 	} else {
-		expect(response.content).toBeDefined();
+		expect(response.content.length).toBeGreaterThan(0);
 	}
 }
 
@@ -88,7 +88,7 @@ async function testWhitespaceOnlyMessage<TApi extends Api>(llm: Model<TApi>, opt
 	if (response.stopReason === "error") {
 		expect(response.errorMessage).toBeDefined();
 	} else {
-		expect(response.content).toBeDefined();
+		expect(response.content.length).toBeGreaterThan(0);
 	}
 }
 
@@ -138,7 +138,6 @@ async function testEmptyAssistantMessage<TApi extends Api>(llm: Model<TApi>, opt
 	if (response.stopReason === "error") {
 		expect(response.errorMessage).toBeDefined();
 	} else {
-		expect(response.content).toBeDefined();
 		expect(response.content.length).toBeGreaterThan(0);
 	}
 }
