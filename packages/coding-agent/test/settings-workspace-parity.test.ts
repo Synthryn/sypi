@@ -10,10 +10,10 @@ import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 const widths = [20, 80, 160] as const;
 const noop = (): void => {};
 
-function context(regions: RenderedRegion[]): RenderContext {
+function context(regions: RenderedRegion[], row = 0, column = 0): RenderContext {
 	const current: RenderContext = {
-		publish: (region) => regions.push(region),
-		offset: () => current,
+		publish: (region) => regions.push({ ...region, row: row + region.row, column: column + region.column }),
+		offset: (rows, columns = 0) => context(regions, row + rows, column + columns),
 	};
 	return current;
 }
@@ -90,6 +90,23 @@ function callbacks(changes: boolean[]): SettingsCallbacks {
 describe("Settings workspace parity", () => {
 	beforeEach(() => initTheme("dark"));
 	afterEach(() => vi.unstubAllEnvs());
+
+	it.each(widths)("publishes board pointer regions at their visual rows at %i columns", (width) => {
+		const selector = new SettingsSelectorComponent(config(), callbacks([]));
+		const regions: RenderedRegion[] = [];
+		selector.render(width, context(regions));
+		const category = regions.find((region) => region.id === "select-item-0");
+		expect(category).toBeDefined();
+		expect(category?.row).toBe(2);
+		expect(category?.column).toBe(0);
+		if (width >= 80) {
+			const settingsRow = regions.find((region) => region.id === "settings-item-profiles");
+			// The settings pane starts at the sidebar width plus the column separator.
+			expect(settingsRow?.row).toBeGreaterThanOrEqual(2);
+			const sidebarWidth = Math.min(24, Math.max(20, Math.floor(width * 0.28)));
+			expect(settingsRow?.column).toBe(sidebarWidth + 3);
+		}
+	});
 
 	it.each(widths)("gives keyboard and pointer activation the same setting result at %i columns", (width) => {
 		const keyboardChanges: boolean[] = [];

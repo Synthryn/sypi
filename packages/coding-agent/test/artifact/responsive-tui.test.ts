@@ -423,6 +423,44 @@ describe("responsive TUI real artifact parity", () => {
 		}
 	});
 
+	it.each(VIEWPORTS)("opens the profile board through Settings pointer regions in real artifacts at $columns columns", async (viewport) => {
+		const wide = viewport.columns >= 80;
+		// The card frame drops the settings item value at 20 columns, and the
+		// profile picker and settings titles truncate, so anchors are width-aware.
+		const itemText = wide ? "profiles  open" : "→ profiles";
+		const pickerText = wide ? "enter or click open" : "enter or clic";
+		const settingsReturn = wide ? "settings · profiles" : "settings · pro";
+		const categoriesFocus = wide ? "tab or left" : "settings · cat";
+		for (const artifact of artifactMatrix(npmArtifact, binaryArtifact)) {
+			await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
+				await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
+				await openSettingsPalette(terminal, `${artifact.kind} profile route palette`);
+				const settings = selectedCommandCell(terminal, "settings");
+				click(terminal, settings);
+				await waitForText(terminal, "profiles", `${artifact.kind} profile route board`);
+				// The Profiles category is active by default; selecting it moves focus
+				// into the settings pane at every viewport. Wait for the settings hint
+				// so the re-render has settled before locating the item row.
+				const category = renderedCell(terminal, "→ profiles");
+				click(terminal, category);
+				await waitForText(terminal, wide ? "tab or left" : "tab/left", `${artifact.kind} profile route pane`);
+				// The Profiles setting item is the profile route into the workspace.
+				await waitForText(terminal, itemText, `${artifact.kind} profile route setting`);
+				const profileItem = renderedCell(terminal, itemText);
+				click(terminal, profileItem);
+				await waitForText(terminal, pickerText, `${artifact.kind} profile route workspace`);
+				assertViewport(terminal, viewport.columns);
+				terminal.press("escape");
+				await waitForText(terminal, settingsReturn, `${artifact.kind} profile route return`);
+				terminal.press("escape");
+				await waitForText(terminal, categoriesFocus, `${artifact.kind} profile route categories`);
+				terminal.press("escape");
+				await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
+				assertViewport(terminal, viewport.columns);
+			});
+		}
+	});
+
 	it("requires a host binary when release artifact parity is requested", () => {
 		if (process.env.SYPI_RELEASE_SMOKE === "1") expect(binaryArtifact).toBeDefined();
 	});

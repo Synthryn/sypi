@@ -864,8 +864,8 @@ export class SettingsSelectorComponent extends Container {
 			theme.bold(theme.fg("accent", truncateToWidth(`settings · ${settingsCategoryLabel(this.activeCategory)}`, width, ""))),
 			theme.fg("muted", truncateToWidth("tab or left/right switch panes · enter/click opens · esc backs out", width, "")),
 		];
-		const categories = this.categoryList.render(sidebarWidth, context?.offset(0, header.length));
-		const settings = this.settingsList.render(contentWidth, context?.offset(sidebarWidth + 3, header.length));
+		const categories = this.categoryList.render(sidebarWidth, context?.offset(header.length, 0));
+		const settings = this.settingsList.render(contentWidth, context?.offset(header.length, sidebarWidth + 3));
 		const rows = Math.max(categories.length, settings.length);
 		const body: string[] = [];
 		for (let index = 0; index < rows; index += 1) {
@@ -886,7 +886,7 @@ export class SettingsSelectorComponent extends Container {
 		return [
 			theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
 			theme.fg("muted", truncateToWidth(hint, width, "")),
-			...content.render(width, context?.offset(0, 2)),
+			...content.render(width, context?.offset(2, 0)),
 		];
 	}
 }

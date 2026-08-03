@@ -87,7 +87,7 @@ export class ProfileWorkspaceComponent implements Component {
 				theme.fg("text", truncateToWidth(`> ${this.scene === "create" ? this.nameInput : this.profileInput}`, width, "")),
 			];
 		}
-		const listLines = this.list.render(width, context?.offset(0, header.length));
+		const listLines = this.list.render(width, context?.offset(header.length, 0));
 		if (width < INSPECTOR_COLUMNS || this.scene === "delete") return [...header, ...listLines];
 		return this.renderWithInspector(width, header, listLines);
 	}
