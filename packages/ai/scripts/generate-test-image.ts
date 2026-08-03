@@ -5,8 +5,8 @@ import { mkdirSync, writeFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const scriptFilename = fileURLToPath(import.meta.url);
+const scriptDirname = dirname(scriptFilename);
 
 // Create a 200x200 canvas
 const canvas = createCanvas(200, 200);
@@ -24,10 +24,10 @@ ctx.fill();
 
 // Save the image
 const buffer = canvas.toBuffer("image/png");
-const outputPath = join(__dirname, "..", "test", "data", "red-circle.png");
+const outputPath = join(scriptDirname, "..", "test", "data", "red-circle.png");
 
 // Ensure the directory exists
-mkdirSync(join(__dirname, "..", "test", "data"), { recursive: true });
+mkdirSync(join(scriptDirname, "..", "test", "data"), { recursive: true });
 
 writeFileSync(outputPath, buffer);
-console.log(`Generated test image at: ${outputPath}`);
+process.stdout.write(`Generated test image at: ${outputPath}\n`);

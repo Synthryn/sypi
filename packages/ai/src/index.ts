@@ -6,7 +6,11 @@ export { Type } from "typebox";
 // live under "@synthryn/sypi-ai/providers/*", API implementations under
 // "@synthryn/sypi-ai/api/*", the old global API under
 // "@synthryn/sypi-ai/compat".
-export type { AnthropicEffort, AnthropicOptions, AnthropicThinkingDisplay } from "./api/anthropic-messages.ts";
+export type {
+  AnthropicEffort,
+  AnthropicOptions,
+  AnthropicThinkingDisplay,
+} from "./api/anthropic-messages.ts";
 export type { AzureOpenAIResponsesOptions } from "./api/azure-openai-responses.ts";
 export type { BedrockOptions, BedrockThinkingDisplay } from "./api/bedrock-converse-stream.ts";
 export type { GoogleOptions } from "./api/google-generative-ai.ts";
@@ -14,29 +18,36 @@ export type { GoogleThinkingLevel } from "./api/google-shared.ts";
 export type { GoogleVertexOptions } from "./api/google-vertex.ts";
 export * from "./api/lazy.ts";
 export type { MistralOptions } from "./api/mistral-conversations.ts";
-export type { OpenAICodexResponsesOptions, OpenAICodexWebSocketDebugStats } from "./api/openai-codex-responses.ts";
+export type {
+  OpenAICodexResponsesOptions,
+  OpenAICodexWebSocketDebugStats,
+} from "./api/openai-codex-responses.ts";
 export type { OpenAICompletionsOptions } from "./api/openai-completions.ts";
 export type { OpenAIResponsesOptions } from "./api/openai-responses.ts";
-export type { PiMessagesEvent, PiMessagesOptions, PiMessagesRewriteImpact } from "./api/pi-messages.ts";
+export type {
+  PiMessagesEvent,
+  PiMessagesOptions,
+  PiMessagesRewriteImpact,
+} from "./api/pi-messages.ts";
 export * from "./auth/context.ts";
 export * from "./auth/credential-store.ts";
 export * from "./auth/helpers.ts";
 export {
-	loadProviderAuthPackage,
-	type ProviderAuthPackageContext,
-	type ProviderAuthPackageFactory,
-	type ProviderAuthPackageImporter,
-	type ProviderAuthPackageMode,
-	type ProviderAuthPackageReference,
+  loadProviderAuthPackage,
+  type ProviderAuthPackageContext,
+  type ProviderAuthPackageFactory,
+  type ProviderAuthPackageImporter,
+  type ProviderAuthPackageMode,
+  type ProviderAuthPackageReference,
 } from "./auth/oauth/load.ts";
 export * from "./auth/types.ts";
 export type {
-	OAuthAuthInfo,
-	OAuthDeviceCodeInfo,
-	OAuthLoginCallbacks,
-	OAuthPrompt,
-	OAuthSelectOption,
-	OAuthSelectPrompt,
+  OAuthAuthInfo,
+  OAuthDeviceCodeInfo,
+  OAuthLoginCallbacks,
+  OAuthPrompt,
+  OAuthSelectOption,
+  OAuthSelectPrompt,
 } from "./compat/extension-oauth-types.ts";
 export * from "./images-models.ts";
 export * from "./models.ts";
