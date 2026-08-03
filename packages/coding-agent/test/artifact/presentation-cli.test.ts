@@ -102,7 +102,7 @@ function expectTwentyColumns(terminal: TerminalSession): void {
 }
 
 async function waitForProfile(terminal: TerminalSession, label: string): Promise<void> {
-	await terminal.waitFor((screen) => screen.includes("Glyphs") && screen.includes("Color depth"), {
+	await terminal.waitFor((screen) => screen.includes("Font") && screen.includes("Color vision"), {
 		timeoutMs: 25_000,
 		message: label,
 	});
@@ -137,10 +137,15 @@ describe("presentation CLI real artifact parity", () => {
 			try {
 				const accepted = await launch(artifact, workspace);
 				await waitForProfile(accepted, `${artifact.kind} presentation launch`);
-				accepted.send("a");
+				// The staged profile editor accepts on its explicit Save row.
+				accepted.press("down");
+				accepted.press("down");
+				accepted.press("down");
+				accepted.press("down");
+				accepted.press("enter");
 				await waitForExit(accepted, `${artifact.kind} presentation accept`);
 				const saved = profileBytes(workspace);
-				expect(saved).toContain('"glyphs": "portable"');
+				expect(saved).toContain('"font": "portable"');
 
 				const cancelled = await launch(artifact, workspace);
 				await waitForProfile(cancelled, `${artifact.kind} presentation cancel relaunch`);

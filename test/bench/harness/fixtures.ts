@@ -40,6 +40,12 @@ export interface SeedOptions {
   /** The `models.json` document (see {@link mockModels}). */
   readonly models: unknown;
   readonly profile: ProfileSeed;
+  /**
+   * Mark first-run setup complete so a seeded agent boots to the model prompt.
+   * Defaults to true. Pristine first-run scenarios (onboarding entry, cancel
+   * pending) pass false so the onboarding gate still shows setup.
+   */
+  readonly firstRunReceipt?: boolean;
 }
 
 export interface AgentEnv {
@@ -130,21 +136,24 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
 
   // A seeded agent is a ready one: mark first-run setup complete so the
   // mandatory onboarding gate defers and the session boots to the model prompt.
-  writeFileSync(
-    join(agentDir, "settings.json"),
-    `${JSON.stringify(
-      {
-        firstRun: {
-          completedAt: 1,
-          sceneRevision: 1,
-          outcome: "completed",
-          answers: { theme: "dark", shareAnalytics: false },
+  // Pristine first-run scenarios opt out so onboarding still runs.
+  if (options.firstRunReceipt !== false) {
+    writeFileSync(
+      join(agentDir, "settings.json"),
+      `${JSON.stringify(
+        {
+          firstRun: {
+            completedAt: 1,
+            sceneRevision: 1,
+            outcome: "completed",
+            answers: { theme: "dark", shareAnalytics: false },
+          },
         },
-      },
-      null,
-      2,
-    )}\n`,
-  );
+        null,
+        2,
+      )}\n`,
+    );
+  }
 
   mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(

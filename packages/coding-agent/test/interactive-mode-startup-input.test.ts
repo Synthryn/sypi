@@ -26,7 +26,11 @@ type InputContext = {
 type InteractiveModePrivate = {
 	setupEditorSubmitHandler(this: SubmitContext): void;
 	getUserInput(this: InputContext): Promise<string>;
-	showSearchFallbackWarnings(this: { showWarning(message: string): void }, fdPath: string | undefined, rgPath: string | undefined): void;
+	showSearchFallbackWarnings(
+		this: { setStartupDiagnostic(diagnostic: unknown): void },
+		fdPath: string | undefined,
+		rgPath: string | undefined,
+	): void;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrivate;
@@ -50,28 +54,40 @@ function createSubmitContext(): SubmitContext {
 }
 
 describe("InteractiveMode startup input", () => {
-	it("shows first-run fallback warnings for unavailable search tools", () => {
-		const showWarning = vi.fn<(message: string) => void>();
+	it("records first-run fallback diagnostics for unavailable search tools", () => {
+		const setStartupDiagnostic = vi.fn<(diagnostic: unknown) => void>();
 
-		interactiveModePrototype.showSearchFallbackWarnings.call({ showWarning }, undefined, undefined);
+		interactiveModePrototype.showSearchFallbackWarnings.call({ setStartupDiagnostic }, undefined, undefined);
 
-		expect(showWarning).toHaveBeenCalledTimes(2);
-		expect(showWarning).toHaveBeenNthCalledWith(
+		expect(setStartupDiagnostic).toHaveBeenCalledTimes(2);
+		expect(setStartupDiagnostic).toHaveBeenNthCalledWith(
 			1,
-			"tools: fd unavailable; autocomplete uses a built-in fallback",
+			expect.objectContaining({
+				id: "startup:fd",
+				severity: "warning",
+				summary: "file search fallback is active",
+				detail: "fd is unavailable; autocomplete uses its built-in fallback",
+				action: { id: "command:/doctor", label: "run doctor" },
+			}),
 		);
-		expect(showWarning).toHaveBeenNthCalledWith(
+		expect(setStartupDiagnostic).toHaveBeenNthCalledWith(
 			2,
-			"tools: ripgrep unavailable; search uses a built-in fallback",
+			expect.objectContaining({
+				id: "startup:rg",
+				severity: "warning",
+				summary: "search fallback is active",
+				detail: "ripgrep is unavailable; search uses its built-in fallback",
+				action: { id: "command:/doctor", label: "run doctor" },
+			}),
 		);
 	});
 
-	it("does not warn when both search tools are available", () => {
-		const showWarning = vi.fn<(message: string) => void>();
+	it("does not record search fallback diagnostics when both tools are available", () => {
+		const setStartupDiagnostic = vi.fn<(diagnostic: unknown) => void>();
 
-		interactiveModePrototype.showSearchFallbackWarnings.call({ showWarning }, "fd", "rg");
+		interactiveModePrototype.showSearchFallbackWarnings.call({ setStartupDiagnostic }, "fd", "rg");
 
-		expect(showWarning).not.toHaveBeenCalled();
+		expect(setStartupDiagnostic).not.toHaveBeenCalled();
 	});
 
 	it("queues a normal prompt submitted before the input callback is installed", async () => {

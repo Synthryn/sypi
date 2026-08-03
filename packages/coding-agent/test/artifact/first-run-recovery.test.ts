@@ -376,6 +376,9 @@ function createRuntimeWorkspace(scenario: RuntimeRecoveryScenario, model: MockMo
 		extensions: [],
 		models: mockModels(model.url),
 		profile: { name: "personal", model: "mock/mock-model" },
+		// Onboarding entry and cancel-pending need a pristine first run: the
+		// ready-agent receipt would skip the setup scenes the tests drive.
+		firstRunReceipt: false,
 	});
 	const settings = recoverySettings(scenario);
 	if (settings !== undefined) {

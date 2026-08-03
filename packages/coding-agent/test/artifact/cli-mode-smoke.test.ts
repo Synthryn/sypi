@@ -9,6 +9,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -128,9 +129,13 @@ function run(artifact: Artifact, args: readonly string[], cwd: string, agentDir?
 function writeSession(sessionDir: string, cwd: string): string {
 	mkdirSync(sessionDir, { recursive: true });
 	const path = join(sessionDir, "source-session.jsonl");
+	// The CLI resolves its own cwd to the canonical path (realpath), so a
+	// fabricated session must record that same form or the resume picker's
+	// current-folder filter drops it on symlinked temp roots (macOS /tmp).
+	const canonicalCwd = realpathSync(cwd);
 	writeFileSync(
 		path,
-		`${JSON.stringify({ type: "session", version: 3, id: "source-session", timestamp: "2026-01-01T00:00:00.000Z", cwd })}\n`,
+		`${JSON.stringify({ type: "session", version: 3, id: "source-session", timestamp: "2026-01-01T00:00:00.000Z", cwd: canonicalCwd })}\n`,
 		"utf8",
 	);
 	return path;

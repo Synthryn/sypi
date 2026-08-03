@@ -232,6 +232,28 @@ async function waitForText(terminal: TerminalSession, text: string, label: strin
 	});
 }
 
+/**
+ * Let the rendered frame finish any follow-up work before the next input, so a
+ * click or Escape never lands on a mid-frame board (real-PTY artifacts drop
+ * inputs during render churn under load). Bounded and non-fatal: a live
+ * statusline may never settle, and the interaction proceeds anyway.
+ */
+async function settleBoard(terminal: TerminalSession, label: string): Promise<void> {
+	let last: string | undefined;
+	try {
+		await terminal.waitFor(
+			(screen) => {
+				if (last === screen) return true;
+				last = screen;
+				return false;
+			},
+			{ timeoutMs: 4_000, intervalMs: 120, message: `${label} settle` },
+		);
+	} catch {
+		// Screen keeps updating; proceed with the interaction.
+	}
+}
+
 function artifactMatrix(npmArtifact: RuntimeArtifact, binaryArtifact: RuntimeArtifact | undefined): RuntimeArtifact[] {
 	const artifacts = [sourceArtifact(), npmArtifact];
 	if (binaryArtifact !== undefined) artifacts.push(binaryArtifact);
@@ -444,16 +466,21 @@ describe("responsive TUI real artifact parity", () => {
 				const category = renderedCell(terminal, "→ profiles");
 				click(terminal, category);
 				await waitForText(terminal, wide ? "tab or left" : "tab/left", `${artifact.kind} profile route pane`);
+				await settleBoard(terminal, `${artifact.kind} profile route pane`);
 				// The Profiles setting item is the profile route into the workspace.
 				await waitForText(terminal, itemText, `${artifact.kind} profile route setting`);
+				await settleBoard(terminal, `${artifact.kind} profile route setting`);
 				const profileItem = renderedCell(terminal, itemText);
 				click(terminal, profileItem);
 				await waitForText(terminal, pickerText, `${artifact.kind} profile route workspace`);
 				assertViewport(terminal, viewport.columns);
+				await settleBoard(terminal, `${artifact.kind} profile route workspace`);
 				terminal.press("escape");
 				await waitForText(terminal, settingsReturn, `${artifact.kind} profile route return`);
+				await settleBoard(terminal, `${artifact.kind} profile route return`);
 				terminal.press("escape");
 				await waitForText(terminal, categoriesFocus, `${artifact.kind} profile route categories`);
+				await settleBoard(terminal, `${artifact.kind} profile route categories`);
 				terminal.press("escape");
 				await waitForText(terminal, "input active", `${artifact.kind} profile route restore`);
 				assertViewport(terminal, viewport.columns);
