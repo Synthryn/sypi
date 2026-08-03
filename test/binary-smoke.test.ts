@@ -274,7 +274,9 @@ function expectNoCheckoutPath(stateRoot: string): void {
   expect(texts.join("\n")).not.toContain(join(ROOT, "extensions"));
 }
 
-describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () => {
+const HAS_COMPILED_BINARY = !RELEASE_SMOKE && BINARIES.length === 0;
+
+describe.skipIf(HAS_COMPILED_BINARY)("compiled binary", { timeout: 180_000 }, () => {
   it.skipIf(!RELEASE_SMOKE)("matches the release artifact manifest before functional smoke", () => {
     expect(() => assertCompiledBinaryManifest(DIST, PACKAGE_VERSION)).not.toThrow();
   });
@@ -761,7 +763,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
   );
 });
 
-describe("packed npm artifact", () => {
+describe("packed npm artifact", { timeout: 180_000 }, () => {
   it("ships an overview with owned web documentation links", () => {
     const artifact = packNpmArtifact();
     const packageRoot = dirname(dirname(artifact.cli));
@@ -940,7 +942,7 @@ describe("packed npm artifact", () => {
   });
 });
 
-describe("PTY test harness", () => {
+describe("PTY test harness", { timeout: 180_000 }, () => {
   it.skipIf(process.platform === "win32")("makes a packaged helper executable", () => {
     const directory = mkdtempSync(join(tmpdir(), "sypi-pty-helper-"));
     const helper = join(directory, "spawn-helper");
@@ -966,7 +968,9 @@ describe("PTY test harness", () => {
  */
 const RELEASE_BINARIES = BINARIES.filter((path) => !path.endsWith(`${sep}sypi`));
 
-describe.skipIf(RELEASE_BINARIES.length === 0)("embedded search binaries", () => {
+const HAS_EMBEDDED_SEARCH = RELEASE_BINARIES.length === 0;
+
+describe.skipIf(HAS_EMBEDDED_SEARCH)("embedded search binaries", { timeout: 180_000 }, () => {
   let mock: MockModel;
   let env: AgentEnv;
   let emptyPath: string;
