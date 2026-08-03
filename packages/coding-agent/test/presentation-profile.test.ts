@@ -153,7 +153,7 @@ describe("presentation profile state", () => {
 			JSON.stringify({
 				version: 1,
 				profiles: {
-					default: {
+					personal: {
 						glyphs: "unicode",
 						colorDepth: "256color",
 						motion: "full",

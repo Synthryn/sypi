@@ -272,6 +272,8 @@ describe("theme gallery", () => {
 			settingsConfig(),
 			settingsCallbacks(previews, themes),
 		);
+		selector.handleInput("\u001b[B");
+		selector.handleInput("\r");
 		for (const character of "appearance") selector.handleInput(character);
 		selector.handleInput("\r");
 
@@ -340,7 +342,7 @@ describe("theme gallery", () => {
 		};
 		const selector = new SettingsSelectorComponent(settingsConfig(), callbacks);
 
-		for (const character of "profiles") selector.handleInput(character);
+		selector.handleInput("\r");
 		selector.handleInput("\r");
 
 		expect(opened).toBe(1);
