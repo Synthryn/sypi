@@ -69,21 +69,21 @@ function restoreStdoutIsTTY(): void {
 function createContext(order: string[], sessionManager = createSessionManager()): ShutdownThis {
   return {
     isShuttingDown: false,
-    unregisterSignalHandlers: vi.fn(),
+    unregisterSignalHandlers: vi.fn<() => void>(),
     runtimeHost: {
-      dispose: vi.fn(async () => {
+      dispose: vi.fn<() => Promise<void>>(async () => {
         order.push("dispose");
       }),
     },
     ui: {
       terminal: {
-        drainInput: vi.fn(async () => {
+        drainInput: vi.fn<() => Promise<void>>(async () => {
           order.push("drainInput");
         }),
       },
     },
-    themeController: { disableAutoSync: vi.fn() },
-    stop: vi.fn(() => {
+    themeController: { disableAutoSync: vi.fn<() => void>() },
+    stop: vi.fn<() => void>(() => {
       order.push("stop");
     }),
     sessionManager,

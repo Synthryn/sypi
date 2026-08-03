@@ -4,7 +4,7 @@ import type { ExtensionFactory } from "../../../src/index.ts";
 import { createHarness } from "../harness.ts";
 
 function toolNames(tools: Array<{ name: string }>): string[] {
-  return tools.map((tool) => tool.name).sort();
+  return tools.map((tool) => tool.name).toSorted();
 }
 
 describe("regression #5109: exclude tools", () => {
@@ -50,7 +50,7 @@ describe("regression #5109: exclude tools", () => {
       expect(allToolNames).not.toContain("ask_question");
       expect(allToolNames).toContain("bash");
       expect(allToolNames).toContain("dynamic_tool");
-      expect(harness.session.getActiveToolNames().sort()).toEqual([
+      expect(harness.session.getActiveToolNames().toSorted()).toEqual([
         "bash",
         "dynamic_tool",
         "edit",

@@ -29,7 +29,7 @@ describe("issue #3303 nested .gitignore rules leak into sibling directories", ()
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && !l.startsWith("["))
-      .sort();
+      .toSorted();
   }
 
   afterEach(() => {

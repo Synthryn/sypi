@@ -46,11 +46,11 @@ describe("extension active tools next-turn refresh", () => {
       const providerToolNames: string[][] = [];
       harness.setResponses([
         (context) => {
-          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).toSorted());
           return fauxAssistantMessage(fauxToolCall("switch_tools", {}), { stopReason: "toolUse" });
         },
         (context) => {
-          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).toSorted());
           return fauxAssistantMessage("done");
         },
       ]);
@@ -169,12 +169,12 @@ describe("extension active tools next-turn refresh", () => {
       harness.setResponses([
         (context) => {
           providerSystemPrompts.push(context.systemPrompt ?? "");
-          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).toSorted());
           return fauxAssistantMessage(fauxToolCall("switch_tools", {}), { stopReason: "toolUse" });
         },
         (context) => {
           providerSystemPrompts.push(context.systemPrompt ?? "");
-          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+          providerToolNames.push((context.tools ?? []).map((tool) => tool.name).toSorted());
           return fauxAssistantMessage("done");
         },
       ]);

@@ -69,8 +69,8 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
   return {
     pendingTools: new Map<string, ToolExecutionComponent>(),
     chatContainer,
-    footer: { invalidate: vi.fn() },
-    ui: { requestRender: vi.fn() } as unknown as TUI,
+    footer: { invalidate: vi.fn<() => void>() },
+    ui: { requestRender: vi.fn<() => void>() } as unknown as TUI,
     settingsManager: {
       getShowImages: () => false,
       getImageWidthCells: () => 60,
@@ -80,7 +80,7 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
     session: { retryAttempt: 0, modelRegistry: { find: () => undefined } },
     toolOutputExpanded: false,
     isInitialized: true,
-    updateEditorBorderColor: vi.fn(),
+    updateEditorBorderColor: vi.fn<() => void>(),
     getRegisteredToolDefinition: (_toolName: string) => undefined,
     renderSessionItems: (
       InteractiveMode.prototype as unknown as { renderSessionItems: RenderSessionItems }

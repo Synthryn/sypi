@@ -6,12 +6,12 @@ import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
 
 vi.mock("../../../src/utils/open-browser.ts", () => ({
-  openBrowser: vi.fn(),
+  openBrowser: vi.fn<(target: string) => void>(),
 }));
 
 function createDialog(): LoginDialogComponent {
   return new LoginDialogComponent(
-    { requestRender: vi.fn() } as unknown as TUI,
+    { requestRender: vi.fn<() => void>() } as unknown as TUI,
     "prompt-repro",
     () => {},
     "Prompt Repro",
@@ -62,7 +62,7 @@ describe("LoginDialogComponent OAuth prompts", () => {
     const dialog = createDialog();
 
     dialog.showAuth("https://example.invalid/login", "Authorize the extension");
-    dialog.showPrompt("First prompt:");
+    void dialog.showPrompt("First prompt:");
 
     const output = renderDialog(dialog).join("\n");
     expect(output).toContain("https://example.invalid/login");
@@ -76,7 +76,7 @@ describe("LoginDialogComponent OAuth prompts", () => {
     dialog.showInfo("Configure credentials outside pi.", [
       { label: "Provider documentation", url: "https://example.invalid/docs" },
     ]);
-    dialog.showPrompt("Press Enter to continue:");
+    void dialog.showPrompt("Press Enter to continue:");
 
     const output = renderDialog(dialog).join("\n");
     expect(output).toContain("Configure credentials outside pi.");
@@ -88,7 +88,7 @@ describe("LoginDialogComponent OAuth prompts", () => {
     const dialog = createDialog();
 
     dialog.showDetails(["AWS credential setup:", "providers.md"]);
-    dialog.showPrompt("Enter API key:");
+    void dialog.showPrompt("Enter API key:");
 
     const output = renderDialog(dialog).join("\n");
     expect(output).toContain("AWS credential setup:");

@@ -62,7 +62,7 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
     const { session } = await createAgentSession({
       cwd: tempDir,
       agentDir,
-      model: getModel("anthropic", "claude-sonnet-4-5")!,
+      model: getModel("anthropic", "claude-sonnet-4-5"),
       settingsManager,
       sessionManager,
       resourceLoader,
@@ -80,7 +80,7 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
       session
         .getAllTools()
         .map((tool) => tool.name)
-        .sort(),
+        .toSorted(),
     ).toEqual(["bash", "dynamic_tool", "edit", "find", "grep", "ls", "read", "write"]);
     expect(session.getActiveToolNames()).toEqual(["dynamic_tool"]);
     expect(session.systemPrompt).toContain("- dynamic_tool: Run dynamic test behavior");
@@ -110,7 +110,7 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
     const { session } = await createAgentSessionFromServices({
       services,
       sessionManager,
-      model: getModel("anthropic", "claude-sonnet-4-5")!,
+      model: getModel("anthropic", "claude-sonnet-4-5"),
       noTools: "builtin",
     });
 

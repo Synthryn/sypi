@@ -64,24 +64,24 @@ describe("InteractiveMode SIGTERM shutdown with signal-exit (#5724)", () => {
     const dispose = deferred();
     const context: ShutdownThis = {
       isShuttingDown: false,
-      unregisterSignalHandlers: vi.fn(() => {
+      unregisterSignalHandlers: vi.fn<() => void>(() => {
         order.push("unregister");
       }),
       runtimeHost: {
-        dispose: vi.fn(() => {
+        dispose: vi.fn<() => Promise<void>>(() => {
           order.push("dispose");
           return dispose.promise;
         }),
       },
       ui: {
         terminal: {
-          drainInput: vi.fn(async () => {
+          drainInput: vi.fn<() => Promise<void>>(async () => {
             order.push("drainInput");
           }),
         },
       },
-      themeController: { disableAutoSync: vi.fn() },
-      stop: vi.fn(() => {
+      themeController: { disableAutoSync: vi.fn<() => void>() },
+      stop: vi.fn<() => void>(() => {
         order.push("stop");
       }),
     };

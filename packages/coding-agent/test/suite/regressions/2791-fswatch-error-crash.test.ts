@@ -86,11 +86,11 @@ process.exit(0);
 `,
     );
 
-    let _stdout = "";
+    let stdout = "";
     let stderr = "";
     let exitCode: number;
     try {
-      _stdout = execFileSync(process.execPath, [scriptPath], {
+      stdout = execFileSync(process.execPath, [scriptPath], {
         timeout: 10000,
         encoding: "utf-8",
         env: { ...process.env, SYPI_CODING_AGENT_DIR: agentDir },
@@ -99,11 +99,14 @@ process.exit(0);
       exitCode = 0;
     } catch (err: unknown) {
       const e = err as { status: number; stdout: string; stderr: string };
-      _stdout = e.stdout ?? "";
+      stdout = e.stdout ?? "";
       stderr = e.stderr ?? "";
       exitCode = e.status ?? 1;
     }
 
-    expect(exitCode, `Child crashed (exit ${exitCode}). stderr: ${stderr.trim()}`).toBe(0);
+    expect(
+      exitCode,
+      `Child crashed (exit ${exitCode}). stdout: ${stdout.trim()} stderr: ${stderr.trim()}`,
+    ).toBe(0);
   });
 });

@@ -69,7 +69,7 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
     const { session } = await createAgentSession({
       cwd: tempDir,
       agentDir,
-      model: getModel("anthropic", "claude-sonnet-4-5")!,
+      model: getModel("anthropic", "claude-sonnet-4-5"),
       settingsManager,
       sessionManager,
       resourceLoader,
@@ -86,9 +86,9 @@ describe("regression #2835: tool allowlists filter extension tools", () => {
       session
         .getAllTools()
         .map((tool) => tool.name)
-        .sort(),
+        .toSorted(),
     ).toEqual(["dynamic_tool", "read"]);
-    expect(session.getActiveToolNames().sort()).toEqual(["dynamic_tool", "read"]);
+    expect(session.getActiveToolNames().toSorted()).toEqual(["dynamic_tool", "read"]);
     expect(session.systemPrompt).toContain("- read: Read file contents");
     expect(session.systemPrompt).toContain("- dynamic_tool: Run dynamic test behavior");
     expect(session.systemPrompt).not.toContain("- bash:");

@@ -7,6 +7,48 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../harness.ts";
 
+function createUsage(totalTokens: number) {
+  return {
+    input: totalTokens,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+}
+
+/** streamFn that responds with the given sequence of assistant messages across calls. */
+function useScriptedStreamFn(harness: Harness, script: AssistantMessage[]): () => number {
+  let callCount = 0;
+  const streamFunction: StreamFn = (model) => {
+    const message = script[callCount] ?? script[script.length - 1];
+    if (!message) {
+      throw new Error("useScriptedStreamFn requires a non-empty script");
+    }
+    callCount++;
+    const stream = createAssistantMessageEventStream();
+    queueMicrotask(() => {
+      const response = { ...message, api: model.api, provider: model.provider, model: model.id };
+      if (response.stopReason === "pending") {
+        const error: AssistantMessage = {
+          ...response,
+          stopReason: "error",
+          errorMessage: "Scripted response ended without a stop reason",
+        };
+        stream.push({ type: "error", reason: "error", error });
+      } else if (response.stopReason === "error" || response.stopReason === "aborted") {
+        stream.push({ type: "error", reason: response.stopReason, error: response });
+      } else {
+        stream.push({ type: "done", reason: response.stopReason, message: response });
+      }
+    });
+    return stream;
+  };
+  harness.session.agent.streamFunction = streamFunction;
+  return () => callCount;
+}
+
 /**
  * Regression for #6647: compaction runs a single non-retried summarization call, so a
  * transient mid-stream socket death (`terminated`) failed the whole compaction.
@@ -22,17 +64,6 @@ describe("#6647 compaction retries transient summarization failures", () => {
       harnesses.pop()?.cleanup();
     }
   });
-
-  function createUsage(totalTokens: number) {
-    return {
-      input: totalTokens,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    };
-  }
 
   function seedCompactableSession(harness: Harness): void {
     harness.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 1 } });
@@ -53,34 +84,6 @@ describe("#6647 compaction retries transient summarization failures", () => {
     assistant.content = [{ type: "text", text: "assistant response to compact" }];
     harness.sessionManager.appendMessage(assistant);
     harness.session.agent.state.messages = harness.sessionManager.buildSessionContext().messages;
-  }
-
-  /** streamFn that responds with the given sequence of assistant messages across calls. */
-  function useScriptedStreamFn(harness: Harness, script: AssistantMessage[]): () => number {
-    let callCount = 0;
-    const streamFunction: StreamFn = (model) => {
-      const message = script[callCount] ?? script[script.length - 1]!;
-      callCount++;
-      const stream = createAssistantMessageEventStream();
-      queueMicrotask(() => {
-        const response = { ...message, api: model.api, provider: model.provider, model: model.id };
-        if (response.stopReason === "pending") {
-          const error: AssistantMessage = {
-            ...response,
-            stopReason: "error",
-            errorMessage: "Scripted response ended without a stop reason",
-          };
-          stream.push({ type: "error", reason: "error", error });
-        } else if (response.stopReason === "error" || response.stopReason === "aborted") {
-          stream.push({ type: "error", reason: response.stopReason, error: response });
-        } else {
-          stream.push({ type: "done", reason: response.stopReason, message: response });
-        }
-      });
-      return stream;
-    };
-    harness.session.agent.streamFunction = streamFunction;
-    return () => callCount;
   }
 
   it("retries a transient `terminated` summarization error and compacts successfully", async () => {
@@ -203,7 +206,7 @@ describe("#6647 compaction retries transient summarization failures", () => {
 
     // The aborted retry backoff is normalized to an aborted assistant message,
     // which compaction classifies as aborted.
-    await expect(compactPromise).rejects.toThrow();
+    await expect(compactPromise).rejects.toThrow("Compaction cancelled");
     const compactionEnd = harness.eventsOfType("compaction_end").at(-1);
     expect(compactionEnd).toMatchObject({ aborted: true });
   });

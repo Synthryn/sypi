@@ -86,7 +86,7 @@ describe("regression #2860: replaced session callbacks", () => {
                   maxTokens: registeredModel.maxTokens,
                 })),
               });
-              extensionFactory(pi);
+              void extensionFactory(pi);
             },
           ],
           noSkills: true,
@@ -276,11 +276,18 @@ describe("regression #2860: replaced session callbacks", () => {
 
     await runtime.session.prompt("root");
     const originalSessionPath = runtime.session.sessionFile;
+    if (!originalSessionPath) {
+      throw new Error("Expected the root session to have a session file");
+    }
     const newSessionResult = await runtime.newSession();
     expect(newSessionResult.cancelled).toBe(false);
     await runtime.session.prompt("target");
-    targetSessionPath = runtime.session.sessionFile!;
-    await runtime.switchSession(originalSessionPath!);
+    const targetFile = runtime.session.sessionFile;
+    if (!targetFile) {
+      throw new Error("Expected the new session to have a session file");
+    }
+    targetSessionPath = targetFile;
+    await runtime.switchSession(originalSessionPath);
 
     await runtime.session.prompt("/switch-it");
 

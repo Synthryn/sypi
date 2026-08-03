@@ -8,8 +8,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { PendingQueueHintsComponent } from "../../../src/modes/interactive/components/pending-queue-hints.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 
+const ESC = String.fromCharCode(27);
+const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
+
 function plain(lines: readonly string[]): string {
-  return lines.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
+  return lines.join("\n").replace(ANSI_SGR, "");
 }
 
 function expectWidthBound(lines: readonly string[], width: number): void {

@@ -7,6 +7,20 @@ import { runMigrations } from "../../../src/migrations.ts";
 import { createModelRegistry } from "../../model-runtime-test-utils.ts";
 import { createHarness } from "../harness.ts";
 
+function withAgentDir(agentDir: string, fn: () => void): void {
+  const previousAgentDir = process.env[ENV_AGENT_DIR];
+  process.env[ENV_AGENT_DIR] = agentDir;
+  try {
+    fn();
+  } finally {
+    if (previousAgentDir === undefined) {
+      delete process.env[ENV_AGENT_DIR];
+    } else {
+      process.env[ENV_AGENT_DIR] = previousAgentDir;
+    }
+  }
+}
+
 describe("regression #5661: uppercase models.json header values", () => {
   const cleanups: Array<() => void> = [];
 
@@ -15,20 +29,6 @@ describe("regression #5661: uppercase models.json header values", () => {
       cleanups.pop()?.();
     }
   });
-
-  function withAgentDir(agentDir: string, fn: () => void): void {
-    const previousAgentDir = process.env[ENV_AGENT_DIR];
-    process.env[ENV_AGENT_DIR] = agentDir;
-    try {
-      fn();
-    } finally {
-      if (previousAgentDir === undefined) {
-        delete process.env[ENV_AGENT_DIR];
-      } else {
-        process.env[ENV_AGENT_DIR] = previousAgentDir;
-      }
-    }
-  }
 
   it("keeps uppercase header strings as literals during startup migrations", async () => {
     const harness = await createHarness({ withConfiguredAuth: false });
@@ -84,8 +84,10 @@ describe("regression #5661: uppercase models.json header values", () => {
       modelsPath,
     );
     const model = registry.find("my-provider", "my-model");
-    expect(model).toBeDefined();
-    expect(await registry.getApiKeyAndHeaders(model!)).toMatchObject({
+    if (!model) {
+      throw new Error("Expected my-provider/my-model to be registered");
+    }
+    expect(await registry.getApiKeyAndHeaders(model)).toMatchObject({
       ok: true,
       apiKey: "CUSTOM_API_KEY",
       headers: { Authorization: "BEARER" },

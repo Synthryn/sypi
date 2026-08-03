@@ -17,6 +17,17 @@ function createWaitTool(released: Promise<void>): AgentTool {
   };
 }
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: (() => void) | undefined;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: () => resolve?.(),
+  };
+}
+
 describe("regression #6363: agent settled event and idle waiting", () => {
   const harnesses: Harness[] = [];
 
@@ -93,23 +104,17 @@ describe("regression #6363: agent settled event and idle waiting", () => {
   });
 
   it("extension command waitForIdle waits for session-level settlement", async () => {
-    let releaseTool = () => {};
-    const released = new Promise<void>((resolve) => {
-      releaseTool = resolve;
-    });
-    let markCommandStarted = () => {};
-    const commandStarted = new Promise<void>((resolve) => {
-      markCommandStarted = resolve;
-    });
+    const released = deferred();
+    const commandStarted = deferred();
     const commandResults: boolean[] = [];
     const harness = await createHarness({
-      tools: [createWaitTool(released)],
+      tools: [createWaitTool(released.promise)],
       extensionFactories: [
         (pi) => {
           pi.registerCommand("after-idle", {
             description: "Wait for idle",
             handler: async (_args, ctx) => {
-              markCommandStarted();
+              commandStarted.resolve();
               await ctx.waitForIdle();
               commandResults.push(ctx.isIdle());
             },
@@ -145,15 +150,16 @@ describe("regression #6363: agent settled event and idle waiting", () => {
     const promptPromise = harness.session.prompt("start");
     await toolStarted;
     const commandPromise = harness.session.prompt("/after-idle");
-    await commandStarted;
+    await commandStarted.promise;
     let commandFinished = false;
     void commandPromise.then(() => {
       commandFinished = true;
+      return commandFinished;
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(commandFinished).toBe(false);
 
-    releaseTool();
+    released.resolve();
     await Promise.all([promptPromise, commandPromise]);
 
     expect(commandResults).toEqual([true]);

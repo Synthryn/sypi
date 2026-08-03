@@ -11,9 +11,9 @@ const rpcIo = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../src/core/output-guard.js", () => ({
-  flushRawStdout: vi.fn(async () => {}),
-  takeOverStdout: vi.fn(),
-  waitForRawStdoutBackpressure: vi.fn(async () => {}),
+  flushRawStdout: vi.fn<() => Promise<void>>(async () => {}),
+  takeOverStdout: vi.fn<() => void>(),
+  waitForRawStdoutBackpressure: vi.fn<() => Promise<void>>(async () => {}),
   writeRawStdout: (line: string) => {
     rpcIo.outputLines.push(line);
   },
@@ -22,7 +22,9 @@ vi.mock("../../../src/core/output-guard.js", () => ({
 vi.mock("../../../src/modes/interactive/theme/theme.js", () => ({ theme: {} }));
 
 vi.mock("../../../src/modes/rpc/jsonl.js", () => ({
-  attachJsonlLineReader: vi.fn((_stream: NodeJS.ReadableStream, onLine: (line: string) => void) => {
+  attachJsonlLineReader: vi.fn<
+    (stream: NodeJS.ReadableStream, onLine: (line: string) => void) => () => void
+  >((_stream: NodeJS.ReadableStream, onLine: (line: string) => void) => {
     rpcIo.lineHandler = onLine;
     return () => {
       rpcIo.lineHandler = undefined;
@@ -79,11 +81,14 @@ function createRuntimeHost(harness: Harness): AgentSessionRuntime {
       agentDir: harness.tempDir,
       modelRuntime: { getAuth: async () => undefined },
     },
-    newSession: vi.fn(async () => ({ cancelled: true })),
-    switchSession: vi.fn(async () => ({ cancelled: true })),
-    fork: vi.fn(async () => ({ cancelled: true, selectedText: "" })),
-    dispose: vi.fn(async () => {}),
-    setRebindSession: vi.fn(),
+    newSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
+    switchSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
+    fork: vi.fn<() => Promise<{ cancelled: boolean; selectedText: string }>>(async () => ({
+      cancelled: true,
+      selectedText: "",
+    })),
+    dispose: vi.fn<() => Promise<void>>(async () => {}),
+    setRebindSession: vi.fn<() => void>(),
   } as unknown as AgentSessionRuntime;
 }
 

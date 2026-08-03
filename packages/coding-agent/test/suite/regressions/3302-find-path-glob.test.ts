@@ -49,7 +49,10 @@ describe("issue #3302 find returns no results for path-based glob patterns", () 
 
   it("basename pattern still matches (regression-safe)", async () => {
     const files = await runFind("*.spec.ts");
-    expect(files.sort()).toEqual(["some/parent/child/test.spec.ts", "src/foo/bar/example.spec.ts"]);
+    expect(files.toSorted()).toEqual([
+      "some/parent/child/test.spec.ts",
+      "src/foo/bar/example.spec.ts",
+    ]);
   });
 
   it("directory-prefixed pattern with ** tail matches subtree", async () => {
@@ -61,8 +64,8 @@ describe("issue #3302 find returns no results for path-based glob patterns", () 
 
   it("leading ** wildcard with path segments matches", async () => {
     const files = await runFind("**/parent/child/*");
-    expect(files.sort()).toContain("some/parent/child/file.ext");
-    expect(files.sort()).toContain("some/parent/child/test.spec.ts");
+    expect(files.toSorted()).toContain("some/parent/child/file.ext");
+    expect(files.toSorted()).toContain("some/parent/child/test.spec.ts");
   });
 
   it("src/**/*.spec.ts matches nested spec file", async () => {

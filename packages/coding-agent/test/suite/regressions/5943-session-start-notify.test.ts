@@ -11,15 +11,16 @@ import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode
 import { initTheme, type Theme, theme } from "../../../src/modes/interactive/theme/theme.ts";
 import { createHarness } from "../harness.ts";
 
+const readUsageSnapshot: UsageSnapshotReader = async () => ({
+  providers: [],
+  warnAt: 75,
+  criticalAt: 90,
+  freshnessMs: 600_000,
+});
+
 function createUiContext(
   onNotify: (message: string, type: "info" | "warning" | "error" | undefined) => void,
 ): ExtensionUIContext {
-  const readUsageSnapshot: UsageSnapshotReader = async () => ({
-    providers: [],
-    warnAt: 75,
-    criticalAt: 90,
-    freshnessMs: 600_000,
-  });
   return {
     select: async () => undefined,
     confirm: async () => false,
@@ -472,7 +473,7 @@ describe("regression #5943: session_start transient UI", () => {
 
   it("runs the reload render hook before reload session_start handlers can notify", async () => {
     const events: string[] = [];
-    const beforeSessionStart = vi.fn(() => {
+    const beforeSessionStart = vi.fn<() => void>(() => {
       events.push("render");
     });
     const harness = await createHarness({

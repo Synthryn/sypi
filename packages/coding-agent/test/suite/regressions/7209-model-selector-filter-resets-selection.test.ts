@@ -47,7 +47,10 @@ describe("model selector filter resets selection to top", () => {
     });
     harnesses.push(harness);
 
-    const current = harness.getModel("alpha-1")!;
+    const current = harness.getModel("alpha-1");
+    if (!current) {
+      throw new Error("Expected alpha-1 in harness models");
+    }
     const selector = new ModelSelectorComponent(
       createFakeTui(),
       current,
