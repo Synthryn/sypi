@@ -531,7 +531,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
         await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
         const reportStart = terminal.bytes().length;
         terminal.run("/report");
-        await terminal.waitForText("markdown preview", { timeoutMs: 25_000 });
+        await terminal.waitForText("report draft", { timeoutMs: 25_000 });
         expect(terminal.screen()).toContain("fields");
         expect(hasAnsiForeground(terminal.bytes().slice(reportStart))).toBe(true);
 
@@ -740,7 +740,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
   });
 
   it.each(BINARIES)(
-    "%s renders its embedded announcement image with no files beside it",
+    "%s rejects the removed announcement command with no files beside it",
     async (binary) => {
       const installDir = mkdtempSync(join(tmpdir(), "sypi-image-"));
       const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
@@ -751,11 +751,8 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
         terminal = await interactiveSession(installed, env, { KITTY_WINDOW_ID: "sypi-test" });
         await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
         terminal.run("/dementedelves");
-        await terminal.waitFor(() => terminal?.bytes().includes("\x1b_Ga=T") === true, {
-          timeoutMs: 25_000,
-          message: "embedded announcement image",
-        });
-        expect(terminal.bytes()).toContain("\x1b_Ga=T");
+        await terminal.waitForText("unknown command /dementedelves", { timeoutMs: 25_000 });
+        expect(terminal.bytes()).not.toContain("\x1b_Ga=T");
       } finally {
         await terminal?.dispose();
         rmSync(installDir, { recursive: true, force: true });
