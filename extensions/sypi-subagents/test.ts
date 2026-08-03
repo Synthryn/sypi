@@ -3896,7 +3896,7 @@ describe("subagents centered board geometry", () => {
     // The package's core/tui re-export block is undefined via named import in
     // this graph (a cyclic re-export leaves those live bindings empty); the
     // namespace object is always populated, and mountBoard is a plain export.
-    sypiPkg.mountBoard(
+    void sypiPkg.mountBoard(
       ctx,
       (done) => ({
         render: () => {
