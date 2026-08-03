@@ -113,6 +113,7 @@ import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipb
 import { parseGitUrl } from "../../utils/git.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
+import { preloadSynthrynLogo } from "./assets/synthryn-logo.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
@@ -907,7 +908,13 @@ export class InteractiveMode {
 
 		// Both are needed: fd for autocomplete, rg for grep tool and bash commands.
 		// The startup transcript owns fallback warnings after the TUI starts.
-		const [fdPath, rgPath] = await Promise.all([ensureTool("fd", true), ensureTool("rg", true)]);
+		// The gem mark may ride inside the compiled binary, so it preloads in
+		// parallel for the home surface's first render.
+		const [fdPath, rgPath] = await Promise.all([
+			ensureTool("fd", true),
+			ensureTool("rg", true),
+			preloadSynthrynLogo(),
+		]);
 		this.fdPath = fdPath;
 
 

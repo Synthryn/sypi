@@ -6,6 +6,7 @@ import {
 	visibleWidth,
 } from "@synthryn/sypi-tui";
 import { theme } from "../theme/theme.ts";
+import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
 export type HomeSurfaceAction = "commands" | "settings" | "sessions";
 
@@ -56,6 +57,7 @@ function skillLabel(count: number): string {
 export class HomeSurfaceComponent implements Component {
 	private facts: HomeSurfaceFacts;
 	private readonly onAction: ((action: HomeSurfaceAction) => void) | undefined;
+	private readonly logo = new SynthrynLogoComponent();
 
 	constructor(facts: HomeSurfaceFacts, onAction?: (action: HomeSurfaceAction) => void) {
 		this.facts = facts;
@@ -94,8 +96,24 @@ export class HomeSurfaceComponent implements Component {
 					center(theme.fg("muted", status), columns),
 					theme.fg("dim", hintLine),
 				];
-		this.publishHints(context, narrow ? 3 : 5, Math.max(0, hintLine.indexOf(hintsText)), hints, separator.length);
-		return lines.map((line) => theme.surfaceFor("panel", line, columns));
+		// The gem mark draws above the wordmark on image-capable terminals and
+		// is otherwise absent, so the text surface never depends on it. Its
+		// rows carry escape sequences, so they bypass the panel paint; the
+		// spacer row keeps the painted text block visually separate.
+		const logoLines = narrow ? [] : this.logo.render(columns);
+		const leading = logoLines.length > 0 ? logoLines.length + 1 : 0;
+		const body = leading > 0 ? [...logoLines, "", ...lines] : lines;
+		const painted = body.map((line, index) =>
+			index < logoLines.length ? line : theme.surfaceFor("panel", line, columns),
+		);
+		this.publishHints(
+			context,
+			(narrow ? 3 : 5) + leading,
+			Math.max(0, hintLine.indexOf(hintsText)),
+			hints,
+			separator.length,
+		);
+		return painted;
 	}
 
 	private publishHints(
