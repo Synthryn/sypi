@@ -2,8 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Text, visibleWidth } from "@synthryn/sypi-tui";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { TranscriptComponent } from "../../src/modes/interactive/components/transcript.ts";
+import { initTheme } from "../../src/modes/interactive/theme/theme.ts";
 import {
 	UI_ARTIFACT_KINDS,
 	UiArtifactHarness,
@@ -86,6 +87,10 @@ async function workspace(): Promise<UiArtifactWorkspace> {
 }
 
 describe("responsive transcript artifact parity", () => {
+	beforeAll(() => {
+		initTheme(undefined, false);
+	});
+
 	it("keeps the 20-column streaming transcript identical across shipped artifacts", async () => {
 		const harness = new UiArtifactHarness({
 			launchers: UI_ARTIFACT_KINDS.map(launcher),

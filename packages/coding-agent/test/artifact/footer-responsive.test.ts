@@ -39,6 +39,7 @@ function session(cwd: string): AgentSession {
 			getSessionName: () => "",
 		},
 		getContextUsage: () => ({ contextWindow: 200_000, percent: 0 }),
+		getActiveProfileName: () => "personal",
 		modelRuntime: { isUsingOAuth: () => false },
 	} as unknown as AgentSession;
 }
