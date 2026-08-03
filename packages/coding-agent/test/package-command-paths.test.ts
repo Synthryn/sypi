@@ -137,16 +137,17 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    new ProjectTrustStore(agentDir).set(projectDir, false);
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("No packages installed.");
       expect(stdout).not.toContain("Project packages:");
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -157,18 +158,18 @@ describe("package commands", () => {
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, true);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("Project packages:");
       expect(stdout).toContain("npm:@project/pkg");
       expect(stdout).not.toContain("No packages installed.");
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -179,17 +180,17 @@ describe("package commands", () => {
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, true);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list", "--no-approve"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("No packages installed.");
       expect(stdout).not.toContain("Project packages:");
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -199,18 +200,18 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list", "--approve"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("Project packages:");
       expect(stdout).toContain("npm:@project/pkg");
       expect(stdout).not.toContain("No packages installed.");
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -224,18 +225,18 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("Project packages:");
       expect(stdout).toContain("npm:@project/pkg");
       expect(stdout).not.toContain("No packages installed.");
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -245,7 +246,7 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(
@@ -258,13 +259,13 @@ describe("package commands", () => {
         }),
       ).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("Project packages:");
       expect(stdout).toContain("npm:@project/pkg");
       expect(stdout).not.toContain("No packages installed.");
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -288,7 +289,7 @@ describe("package commands", () => {
       }),
     );
     let projectTrustCalled = false;
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(
@@ -308,7 +309,7 @@ describe("package commands", () => {
       expect(existsSync(recordPath)).toBe(false);
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -328,7 +329,7 @@ describe("package commands", () => {
       }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, true);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["update", "--extensions"])).resolves.toBeUndefined();
@@ -336,7 +337,7 @@ describe("package commands", () => {
       expect(existsSync(recordPath)).toBe(true);
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
@@ -351,24 +352,25 @@ describe("package commands", () => {
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, false);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("No packages installed.");
       expect(stdout).not.toContain("Project packages:");
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 
   it("blocks local package changes when project is untrusted", async () => {
     mkdirSync(join(projectDir, ".sypi"), { recursive: true });
     writeFileSync(join(projectDir, ".sypi", "settings.json"), "{}");
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    new ProjectTrustStore(agentDir).set(projectDir, false);
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(
@@ -386,7 +388,7 @@ describe("package commands", () => {
   });
 
   it("requires independent acceptance before an optional install writes state", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const installSpy = vi.spyOn(DefaultPackageManager.prototype, "installAndPersist");
 
     try {
@@ -405,7 +407,7 @@ describe("package commands", () => {
   });
 
   it("discloses direct-source requirements before an accepted installer call", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const installSpy = vi
       .spyOn(DefaultPackageManager.prototype, "installAndPersist")
       .mockResolvedValue(undefined);
@@ -437,19 +439,19 @@ describe("package commands", () => {
   });
 
   it("shows install subcommand help", async () => {
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["install", "--help"])).resolves.toBeUndefined();
 
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stdout).toContain("Usage:");
       expect(stdout).toContain("sypi install <source> [-l]");
       expect(errorSpy).not.toHaveBeenCalled();
       expect(process.exitCode).toBeUndefined();
     } finally {
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
       errorSpy.mockRestore();
     }
   });
@@ -461,8 +463,8 @@ describe("package commands", () => {
     const create = vi
       .spyOn(ModelRuntime, "create")
       .mockResolvedValue({ refresh } as unknown as ModelRuntime);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     await expect(runPackageCommandDirectly(["update", "--models"])).resolves.toBeUndefined();
 
@@ -476,7 +478,7 @@ describe("package commands", () => {
       force: true,
       signal: expect.any(AbortSignal),
     });
-    expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
+    expect(stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
       "Model catalogs refreshed",
     );
     expect(errorSpy).not.toHaveBeenCalled();
@@ -485,7 +487,7 @@ describe("package commands", () => {
 
   it("rejects update --models combined with self-update", async () => {
     const create = vi.spyOn(ModelRuntime, "create");
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     await expect(
       runPackageCommandDirectly(["update", "--models", "--self"]),
@@ -530,7 +532,7 @@ describe("package commands", () => {
   });
 
   it("shows a friendly error for unknown install options", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["install", "--unknown"])).resolves.toBeUndefined();
@@ -547,7 +549,7 @@ describe("package commands", () => {
   });
 
   it("shows a friendly error for missing install source", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["install"])).resolves.toBeUndefined();
@@ -565,7 +567,7 @@ describe("package commands", () => {
   it("rejects every self-update form before settings or network work", async () => {
     const fetchMock = vi.fn<() => Promise<unknown>>();
     vi.stubGlobal("fetch", fetchMock);
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const createSettingsManager = vi.spyOn(SettingsManager, "create");
 
     try {
@@ -590,7 +592,7 @@ describe("package commands", () => {
   });
 
   it("does not treat a package source as an inherited self-update alias", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const createSettingsManager = vi.spyOn(SettingsManager, "create");
 
     try {
@@ -610,14 +612,14 @@ describe("package commands", () => {
     const settingsPath = join(agentDir, "settings.json");
     writeFileSync(settingsPath, JSON.stringify({ packages: ["npm:pi-formatter"] }, null, 2));
 
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stdoutSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["update", "pi-formatter"])).resolves.toBeUndefined();
 
       const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
-      const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
+      const stdout = stdoutSpy.mock.calls.map(([message]) => String(message)).join("\n");
       expect(stderr).toContain("Did you mean npm:pi-formatter?");
       expect(stdout).not.toContain("Updated pi-formatter");
       expect(process.exitCode).toBe(1);
@@ -626,7 +628,7 @@ describe("package commands", () => {
       expect(settings.packages).toContain("npm:pi-formatter");
     } finally {
       errorSpy.mockRestore();
-      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
     }
   });
 });
