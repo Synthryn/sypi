@@ -21,7 +21,7 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
 			anthropicSubscriptionWarningShown: false,
 			settingsManager: createSettingsManager(),
 			session: { modelRuntime },
-			showWarning: vi.fn(),
+			setStartupDiagnostic: vi.fn(),
 		};
 
 		await (InteractiveMode as any).prototype.maybeWarnAboutAnthropicSubscriptionAuth.call(fakeThis, {
@@ -31,7 +31,7 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
 			provider: "anthropic",
 		});
 
-		expect(fakeThis.showWarning).toHaveBeenCalledTimes(1);
+		expect(fakeThis.setStartupDiagnostic).toHaveBeenCalledTimes(1);
 		expect(modelRuntime.getAuth).toHaveBeenCalledTimes(1);
 	});
 
@@ -41,14 +41,14 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
 			anthropicSubscriptionWarningShown: false,
 			settingsManager: createSettingsManager(),
 			session: { modelRuntime },
-			showWarning: vi.fn(),
+			setStartupDiagnostic: vi.fn(),
 		};
 
 		await (InteractiveMode as any).prototype.maybeWarnAboutAnthropicSubscriptionAuth.call(fakeThis, {
 			provider: "anthropic",
 		});
 
-		expect(fakeThis.showWarning).toHaveBeenCalledTimes(1);
+		expect(fakeThis.setStartupDiagnostic).toHaveBeenCalledTimes(1);
 		expect(modelRuntime.getAuth).not.toHaveBeenCalled();
 	});
 
@@ -58,14 +58,14 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
 			anthropicSubscriptionWarningShown: false,
 			settingsManager: createSettingsManager(),
 			session: { modelRuntime },
-			showWarning: vi.fn(),
+			setStartupDiagnostic: vi.fn(),
 		};
 
 		await (InteractiveMode as any).prototype.maybeWarnAboutAnthropicSubscriptionAuth.call(fakeThis, {
 			provider: "openai",
 		});
 
-		expect(fakeThis.showWarning).not.toHaveBeenCalled();
+		expect(fakeThis.setStartupDiagnostic).not.toHaveBeenCalled();
 		expect(modelRuntime.getAuth).not.toHaveBeenCalled();
 	});
 
@@ -75,14 +75,14 @@ describe("InteractiveMode.maybeWarnAboutAnthropicSubscriptionAuth", () => {
 			anthropicSubscriptionWarningShown: false,
 			settingsManager: createSettingsManager({ anthropicExtraUsage: false }),
 			session: { modelRuntime },
-			showWarning: vi.fn(),
+			setStartupDiagnostic: vi.fn(),
 		};
 
 		await (InteractiveMode as any).prototype.maybeWarnAboutAnthropicSubscriptionAuth.call(fakeThis, {
 			provider: "anthropic",
 		});
 
-		expect(fakeThis.showWarning).not.toHaveBeenCalled();
+		expect(fakeThis.setStartupDiagnostic).not.toHaveBeenCalled();
 		expect(modelRuntime.checkAuth).not.toHaveBeenCalled();
 		expect(modelRuntime.getAuth).not.toHaveBeenCalled();
 	});
