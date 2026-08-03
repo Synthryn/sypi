@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
-	COMMAND_MANIFEST,
-	formatCommandHelp,
-	getBuiltinSlashCommandAliases,
-	getBuiltinSlashCommandNames,
-	getBuiltinSlashCommands,
-	resolveCommandInvocation,
+  COMMAND_MANIFEST,
+  formatCommandHelp,
+  getBuiltinSlashCommandAliases,
+  getBuiltinSlashCommandNames,
+  getBuiltinSlashCommands,
+  resolveCommandInvocation,
 } from "../src/core/command-manifest.ts";
 
 describe("command manifest", () => {
-	it("generates contextual text help", () => {
-		expect(formatCommandHelp(["session"])).toMatchInlineSnapshot(`
+  it("generates contextual text help", () => {
+    expect(formatCommandHelp(["session"])).toMatchInlineSnapshot(`
 			"sypi session - Manage sessions
 
 			Usage:
@@ -27,7 +27,7 @@ describe("command manifest", () => {
 
 			Output: interactive, text, json"
 		`);
-		expect(formatCommandHelp(["server"])).toMatchInlineSnapshot(`
+    expect(formatCommandHelp(["server"])).toMatchInlineSnapshot(`
 			"sypi server - Manage background sessions
 
 			Usage:
@@ -41,10 +41,10 @@ describe("command manifest", () => {
 
 			Output: json, rpc"
 		`);
-	});
+  });
 
-	it("generates stable JSON output contracts", () => {
-		expect(formatCommandHelp(["models"], "json")).toMatchInlineSnapshot(`
+  it("generates stable JSON output contracts", () => {
+    expect(formatCommandHelp(["models"], "json")).toMatchInlineSnapshot(`
 			"{
 			  "schemaVersion": 1,
 			  "command": {
@@ -68,11 +68,11 @@ describe("command manifest", () => {
 			  }
 			}"
 		`);
-		expect(
-			COMMAND_MANIFEST.flatMap((command) =>
-				command.cli === undefined ? [] : [[command.cli.path.join(" "), command.cli.outputModes]],
-			),
-		).toMatchInlineSnapshot(`
+    expect(
+      COMMAND_MANIFEST.flatMap((command) =>
+        command.cli === undefined ? [] : [[command.cli.path.join(" "), command.cli.outputModes]],
+      ),
+    ).toMatchInlineSnapshot(`
 			[
 			  [
 			    "run",
@@ -290,119 +290,131 @@ describe("command manifest", () => {
 			  ],
 			]
 		`);
-	});
+  });
 
-	it("dispatches hierarchical commands through compatible runtime routes", () => {
-		expect(resolveCommandInvocation(["run", "hello"])).toEqual({ kind: "passthrough", args: ["hello"] });
-		expect(resolveCommandInvocation(["setup"])).toEqual({ kind: "passthrough", args: ["--setup"] });
-		expect(resolveCommandInvocation(["presentation"])).toEqual({
-			kind: "passthrough",
-			args: ["--presentation"],
-		});
-		expect(resolveCommandInvocation(["presentation", "invalid-choice"])).toEqual({
-			kind: "passthrough",
-			args: ["--presentation", "invalid-choice"],
-		});
-		expect(resolveCommandInvocation(["models", "list", "sonnet"])).toEqual({
-			kind: "passthrough",
-			args: ["--list-models", "sonnet"],
-		});
-		expect(resolveCommandInvocation(["session", "continue", "hello"])).toEqual({
-			kind: "passthrough",
-			args: ["--continue", "hello"],
-		});
-		expect(resolveCommandInvocation(["resource", "list", "-l"])).toEqual({
-			kind: "passthrough",
-			args: ["list", "-l"],
-		});
-		expect(resolveCommandInvocation(["server", "attach", "instance-1"])).toEqual({
-			kind: "delegate",
-			handler: "server",
-			args: ["attach", "instance-1"],
-		});
-		expect(resolveCommandInvocation(["session", "delete", "daily", "--yes", "--mode=json"])).toEqual({
-			kind: "delegate",
-			handler: "session",
-			args: ["session", "delete", "daily", "--yes", "--mode=json"],
-		});
-		expect(resolveCommandInvocation(["session", "unknown"])).toEqual({
-			kind: "error",
-			message: 'Unknown command "unknown" for "session"',
-		});
-	});
+  it("dispatches hierarchical commands through compatible runtime routes", () => {
+    expect(resolveCommandInvocation(["run", "hello"])).toEqual({
+      kind: "passthrough",
+      args: ["hello"],
+    });
+    expect(resolveCommandInvocation(["setup"])).toEqual({ kind: "passthrough", args: ["--setup"] });
+    expect(resolveCommandInvocation(["presentation"])).toEqual({
+      kind: "passthrough",
+      args: ["--presentation"],
+    });
+    expect(resolveCommandInvocation(["presentation", "invalid-choice"])).toEqual({
+      kind: "passthrough",
+      args: ["--presentation", "invalid-choice"],
+    });
+    expect(resolveCommandInvocation(["models", "list", "sonnet"])).toEqual({
+      kind: "passthrough",
+      args: ["--list-models", "sonnet"],
+    });
+    expect(resolveCommandInvocation(["session", "continue", "hello"])).toEqual({
+      kind: "passthrough",
+      args: ["--continue", "hello"],
+    });
+    expect(resolveCommandInvocation(["resource", "list", "-l"])).toEqual({
+      kind: "passthrough",
+      args: ["list", "-l"],
+    });
+    expect(resolveCommandInvocation(["server", "attach", "instance-1"])).toEqual({
+      kind: "delegate",
+      handler: "server",
+      args: ["attach", "instance-1"],
+    });
+    expect(
+      resolveCommandInvocation(["session", "delete", "daily", "--yes", "--mode=json"]),
+    ).toEqual({
+      kind: "delegate",
+      handler: "session",
+      args: ["session", "delete", "daily", "--yes", "--mode=json"],
+    });
+    expect(resolveCommandInvocation(["session", "unknown"])).toEqual({
+      kind: "error",
+      message: 'Unknown command "unknown" for "session"',
+    });
+  });
 
-	it("derives interactive metadata from the shared registry", () => {
-		const slashCommands = getBuiltinSlashCommands();
-		expect(slashCommands).toEqual(
-			expect.arrayContaining([
-				{ name: "settings", description: "Change settings" },
-				{ name: "model", description: "Choose a model", argumentHint: "<provider/model>" },
-				{ name: "resume", description: "Open another session" },
-			]),
-		);
-		expect(slashCommands.map((command) => command.name)).toEqual([
-			"settings",
-			"model",
-			"export",
-			"import",
-			"name",
-			"session",
-			"fork",
-			"tree",
-			"trust",
-			"login",
-			"logout",
-			"new",
-			"compact",
-			"resume",
-			"reload",
-			"exit",
-			"changelog",
-		]);
-	});
+  it("derives interactive metadata from the shared registry", () => {
+    const slashCommands = getBuiltinSlashCommands();
+    expect(slashCommands).toEqual(
+      expect.arrayContaining([
+        { name: "settings", description: "Change settings" },
+        { name: "model", description: "Choose a model", argumentHint: "<provider/model>" },
+        { name: "resume", description: "Open another session" },
+      ]),
+    );
+    expect(slashCommands.map((command) => command.name)).toEqual([
+      "settings",
+      "model",
+      "export",
+      "import",
+      "name",
+      "session",
+      "fork",
+      "tree",
+      "trust",
+      "login",
+      "logout",
+      "new",
+      "compact",
+      "resume",
+      "reload",
+      "exit",
+      "changelog",
+    ]);
+  });
 
-	it("keeps hidden slash commands in the manifest and out of autocomplete", () => {
-		expect(getBuiltinSlashCommandNames()).toContain("debug");
-		expect(getBuiltinSlashCommands().map((command) => command.name)).not.toContain("debug");
-	});
+  it("keeps hidden slash commands in the manifest and out of autocomplete", () => {
+    expect(getBuiltinSlashCommandNames()).toContain("debug");
+    expect(getBuiltinSlashCommands().map((command) => command.name)).not.toContain("debug");
+  });
 
-	it("keeps compatibility aliases hidden and collision-free", () => {
-		const commands = getBuiltinSlashCommands().map((command) => command.name);
-		const aliases = getBuiltinSlashCommandAliases();
-		expect(aliases).toEqual([
-			{ name: "models", canonicalName: "model" },
-			{ name: "clone", canonicalName: "fork" },
-			{ name: "config", canonicalName: "settings", bare: true },
-			{ name: "profile", canonicalName: "settings", bare: true, route: "profiles" },
-			{ name: "theme", canonicalName: "settings", bare: true, route: "appearance/theme" },
-			{ name: "presentation", canonicalName: "settings", bare: true, route: "appearance/presentation" },
-			{ name: "provider", canonicalName: "settings", bare: true, route: "models" },
-			{ name: "quit", canonicalName: "exit" },
-		]);
-		expect(new Set(aliases.map((alias) => alias.name)).size).toBe(aliases.length);
-		for (const alias of aliases) {
-			expect(commands).not.toContain(alias.name);
-			expect(commands).toContain(alias.canonicalName);
-		}
-	});
+  it("keeps compatibility aliases hidden and collision-free", () => {
+    const commands = getBuiltinSlashCommands().map((command) => command.name);
+    const aliases = getBuiltinSlashCommandAliases();
+    expect(aliases).toEqual([
+      { name: "models", canonicalName: "model" },
+      { name: "clone", canonicalName: "fork" },
+      { name: "config", canonicalName: "settings", bare: true },
+      { name: "profile", canonicalName: "settings", bare: true, route: "profiles" },
+      { name: "theme", canonicalName: "settings", bare: true, route: "appearance/theme" },
+      {
+        name: "presentation",
+        canonicalName: "settings",
+        bare: true,
+        route: "appearance/presentation",
+      },
+      { name: "provider", canonicalName: "settings", bare: true, route: "models" },
+      { name: "quit", canonicalName: "exit" },
+    ]);
+    expect(new Set(aliases.map((alias) => alias.name)).size).toBe(aliases.length);
+    for (const alias of aliases) {
+      expect(commands).not.toContain(alias.name);
+      expect(commands).toContain(alias.canonicalName);
+    }
+  });
 
-	it("keeps picker and help descriptions short, plain, and distinct", () => {
-		const descriptions = Object.fromEntries(COMMAND_MANIFEST.map((command) => [command.id, command.description]));
-		expect(descriptions).toMatchObject({
-			"session.import": "Open a session file",
-			"session.export": "Save a session file",
-			"server.attach": "Connect to background session",
-			"server.stop": "Stop background session",
-			"interactive.reload": "Reload app additions",
-		});
-		expect(descriptions["session.import"]).not.toBe(descriptions["session.export"]);
-		expect(descriptions["server.attach"]).not.toBe(descriptions["server.stop"]);
-		for (const description of Object.values(descriptions)) {
-			expect(description.split(/\s+/).length).toBeLessThanOrEqual(5);
-			expect(description).not.toContain(",");
-			expect(description).not.toMatch(
-				/\b(authentication|catalogs|clipboard|configured|extensions|interactive|keybindings|optional|packages|provider|resources|RPC|skills|themes)\b/i,
-			);
-		}
-	});
+  it("keeps picker and help descriptions short, plain, and distinct", () => {
+    const descriptions = Object.fromEntries(
+      COMMAND_MANIFEST.map((command) => [command.id, command.description]),
+    );
+    expect(descriptions).toMatchObject({
+      "session.import": "Open a session file",
+      "session.export": "Save a session file",
+      "server.attach": "Connect to background session",
+      "server.stop": "Stop background session",
+      "interactive.reload": "Reload app additions",
+    });
+    expect(descriptions["session.import"]).not.toBe(descriptions["session.export"]);
+    expect(descriptions["server.attach"]).not.toBe(descriptions["server.stop"]);
+    for (const description of Object.values(descriptions)) {
+      expect(description.split(/\s+/).length).toBeLessThanOrEqual(5);
+      expect(description).not.toContain(",");
+      expect(description).not.toMatch(
+        /\b(authentication|catalogs|clipboard|configured|extensions|interactive|keybindings|optional|packages|provider|resources|RPC|skills|themes)\b/i,
+      );
+    }
+  });
 });
