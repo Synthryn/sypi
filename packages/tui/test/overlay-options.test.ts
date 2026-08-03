@@ -102,12 +102,17 @@ describe("TUI overlay options", () => {
 			tui.start();
 			await renderAndFlush(tui, terminal);
 
-			// Should not crash, and no line should exceed terminal width
+			// Overlay must be rendered at the declared width and truncated to it
+			assert.strictEqual(overlay.requestedWidth, 20);
 			const viewport = terminal.getViewport();
-			for (const line of viewport) {
-				// visibleWidth not available here, but line length is a rough check
-				// The important thing is it didn't crash
-				assert.ok(line !== undefined);
+			const overlayLines = viewport.filter((line) => line.includes("X"));
+			assert.ok(overlayLines.length > 0, "overlay content should be visible");
+			for (const line of overlayLines) {
+				assert.strictEqual(
+					(line.match(/X/g) ?? []).length,
+					20,
+					"overlay line should be truncated to the declared width",
+				);
 			}
 			tui.stop();
 		});
@@ -127,9 +132,13 @@ describe("TUI overlay options", () => {
 			tui.start();
 			await renderAndFlush(tui, terminal);
 
-			// Should not crash
+			// Overlay must be rendered at the declared width and composited
+			assert.strictEqual(overlay.requestedWidth, 60);
 			const viewport = terminal.getViewport();
-			assert.ok(viewport.length > 0);
+			assert.ok(
+				viewport.some((line) => line.includes("Some styled content")),
+				"overlay content should be visible",
+			);
 			tui.stop();
 		});
 
@@ -153,7 +162,8 @@ describe("TUI overlay options", () => {
 			tui.start();
 			await renderAndFlush(tui, terminal);
 
-			// Should not crash and overlay should be visible
+			// Overlay must be rendered at the declared width and visible on top
+			assert.strictEqual(overlay.requestedWidth, 20);
 			const viewport = terminal.getViewport();
 			const hasOverlay = viewport.some((line) => line?.includes("OVERLAY"));
 			assert.ok(hasOverlay, "Overlay should be visible");
@@ -172,9 +182,10 @@ describe("TUI overlay options", () => {
 			tui.start();
 			await renderAndFlush(tui, terminal);
 
-			// Should not crash
+			// Overlay must be rendered at the declared width and still visible
+			assert.strictEqual(overlay.requestedWidth, 15);
 			const viewport = terminal.getViewport();
-			assert.ok(viewport.length > 0);
+			assert.ok(viewport.some((line) => line?.includes("中")), "wide-char overlay content should be visible");
 			tui.stop();
 		});
 
@@ -190,9 +201,19 @@ describe("TUI overlay options", () => {
 			tui.start();
 			await renderAndFlush(tui, terminal);
 
-			// Should not crash
+			// Overlay must be rendered at the declared width and truncated to it
+			assert.strictEqual(overlay.requestedWidth, 20);
 			const viewport = terminal.getViewport();
-			assert.ok(viewport.length > 0);
+			const edgeLines = viewport.filter((line) => line.includes("X"));
+			assert.ok(edgeLines.length > 0, "overlay content should be visible at the right edge");
+			for (const line of edgeLines) {
+				assert.strictEqual(
+					(line.match(/X/g) ?? []).length,
+					20,
+					"overlay line should be truncated to the declared width",
+				);
+				assert.ok(line.trimEnd().endsWith("X"), "overlay should reach the right edge of the terminal");
+			}
 			tui.stop();
 		});
 

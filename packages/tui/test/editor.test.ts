@@ -13,6 +13,14 @@ function createTestTUI(cols = 80, rows = 24): TUI {
 	return new TUI(new VirtualTerminal(cols, rows));
 }
 
+/** Assert a regex match exists and return it, narrowing away null. */
+function requireMatch(match: RegExpMatchArray | null, message: string): RegExpMatchArray {
+	if (match === null) {
+		throw new Error(message);
+	}
+	return match;
+}
+
 /** Standard applyCompletion that replaces prefix with item.value */
 function applyCompletion(
 	lines: string[],
@@ -711,8 +719,11 @@ describe("Editor component", () => {
 			for (let index = 0; index < 10; index++) editor.handleInput("\x1b[A");
 
 			const lines = editor.render(width);
-			const topBorder = lines[0]!;
-			const bottomBorder = lines.at(-1)!;
+			const topBorder = lines[0];
+			const bottomBorder = lines.at(-1);
+			if (bottomBorder === undefined) {
+				throw new Error("render() must return a bottom border line");
+			}
 
 			assert.match(stripVTControlCharacters(topBorder), /^─── ↑/);
 			assert.match(stripVTControlCharacters(bottomBorder), /^─── ↓/);
@@ -735,7 +746,7 @@ describe("Editor component", () => {
 
 			// All content lines (between borders) should fit within width
 			for (let i = 1; i < lines.length - 1; i++) {
-				const lineWidth = visibleWidth(lines[i]!);
+				const lineWidth = visibleWidth(lines[i]);
 				assert.strictEqual(lineWidth, width, `Line ${i} has width ${lineWidth}, expected ${width}`);
 			}
 		});
@@ -752,7 +763,7 @@ describe("Editor component", () => {
 			// Should have 2 content lines (plus 2 border lines)
 			// First line: 5 emojis (10 cols), second line: 1 emoji (2 cols) + padding
 			for (let i = 1; i < lines.length - 1; i++) {
-				const lineWidth = visibleWidth(lines[i]!);
+				const lineWidth = visibleWidth(lines[i]);
 				assert.strictEqual(lineWidth, width, `Line ${i} has width ${lineWidth}, expected ${width}`);
 			}
 		});
@@ -778,7 +789,7 @@ describe("Editor component", () => {
 			const lines = editor.render(width);
 
 			for (let i = 1; i < lines.length - 1; i++) {
-				const lineWidth = visibleWidth(lines[i]!);
+				const lineWidth = visibleWidth(lines[i]);
 				assert.strictEqual(lineWidth, width, `Line ${i} has width ${lineWidth}, expected ${width}`);
 			}
 
@@ -801,7 +812,7 @@ describe("Editor component", () => {
 			const contentLines = lines.slice(1, -1);
 			assert.strictEqual(contentLines.length, 1);
 
-			const lineWidth = visibleWidth(contentLines[0]!);
+			const lineWidth = visibleWidth(contentLines[0]);
 			assert.strictEqual(lineWidth, width);
 		});
 
@@ -814,7 +825,7 @@ describe("Editor component", () => {
 			const lines = editor.render(width);
 
 			// The cursor (reverse video space) should be visible
-			const contentLine = lines[1]!;
+			const contentLine = lines[1];
 			assert.ok(contentLine.includes("\x1b[7m"), "Should have reverse video cursor");
 
 			// Line should still be correct width
@@ -831,7 +842,7 @@ describe("Editor component", () => {
 			const lines = editor.render(width);
 
 			for (let i = 1; i < lines.length - 1; i++) {
-				const lineWidth = visibleWidth(lines[i]!);
+				const lineWidth = visibleWidth(lines[i]);
 				assert.ok(lineWidth <= width, `Line ${i} has width ${lineWidth}, exceeds max ${width}`);
 			}
 		});
@@ -846,7 +857,7 @@ describe("Editor component", () => {
 				let lines = editor.render(width + paddingX);
 				let contentLines = lines.slice(1, -1);
 				assert.strictEqual(contentLines.length, 1, "Should be 1 content line before wrap");
-				assert.ok(contentLines[0]!.endsWith("\x1b[7m \x1b[0m"), "Cursor should be at end of line");
+				assert.ok(contentLines[0].endsWith("\x1b[7m \x1b[0m"), "Cursor should be at end of line");
 
 				// Type 1 more → text wraps to second line
 				editor.handleInput("a");
@@ -870,7 +881,7 @@ describe("Editor component", () => {
 
 			// Should NOT break mid-word
 			// Line 1 should end with a complete word
-			assert.ok(!contentLines[0]!.endsWith("-"), "Line should not end with hyphen (mid-word break)");
+			assert.ok(!contentLines[0].endsWith("-"), "Line should not end with hyphen (mid-word break)");
 
 			// Each content line should be complete words
 			for (const line of contentLines) {
@@ -892,7 +903,7 @@ describe("Editor component", () => {
 
 			// No line should start with whitespace (except for padding at the end)
 			for (let i = 0; i < contentLines.length; i++) {
-				const line = stripVTControlCharacters(contentLines[i]!);
+				const line = stripVTControlCharacters(contentLines[i]);
 				const trimmedStart = line.trimStart();
 				// The line should either be all padding or start with a word character
 				if (trimmedStart.length > 0) {
@@ -910,7 +921,7 @@ describe("Editor component", () => {
 
 			// All lines should fit within width
 			for (let i = 1; i < lines.length - 1; i++) {
-				const lineWidth = visibleWidth(lines[i]!);
+				const lineWidth = visibleWidth(lines[i]);
 				assert.strictEqual(lineWidth, width, `Line ${i} has width ${lineWidth}, expected ${width}`);
 			}
 		});
@@ -922,7 +933,7 @@ describe("Editor component", () => {
 			editor.setText("Word1   Word2    Word3");
 			const lines = editor.render(width);
 
-			const contentLine = stripVTControlCharacters(lines[1]!).trim();
+			const contentLine = stripVTControlCharacters(lines[1]).trim();
 			// Multiple spaces should be preserved
 			assert.ok(contentLine.includes("Word1   Word2"), "Multiple spaces should be preserved");
 		});
@@ -947,7 +958,7 @@ describe("Editor component", () => {
 
 			// Should have exactly 3 lines (top border, content, bottom border)
 			assert.strictEqual(lines.length, 3);
-			const contentLine = stripVTControlCharacters(lines[1]!);
+			const contentLine = stripVTControlCharacters(lines[1]);
 			assert.ok(contentLine.includes("1234567890"), "Content should contain the word");
 		});
 
@@ -957,8 +968,8 @@ describe("Editor component", () => {
 			const chunks = wordWrapLine("hello world test", 11);
 
 			assert.strictEqual(chunks.length, 2);
-			assert.strictEqual(chunks[0]!.text, "hello ");
-			assert.strictEqual(chunks[1]!.text, "world test");
+			assert.strictEqual(chunks[0].text, "hello ");
+			assert.strictEqual(chunks[1].text, "world test");
 		});
 
 		it("keeps whitespace at terminal width boundary on same line", () => {
@@ -967,76 +978,76 @@ describe("Editor component", () => {
 			const chunks = wordWrapLine("hello world test", 12);
 
 			assert.strictEqual(chunks.length, 2);
-			assert.strictEqual(chunks[0]!.text, "hello world ");
-			assert.strictEqual(chunks[1]!.text, "test");
+			assert.strictEqual(chunks[0].text, "hello world ");
+			assert.strictEqual(chunks[1].text, "test");
 		});
 
 		it("handles unbreakable word filling width exactly followed by space", () => {
 			const chunks = wordWrapLine("aaaaaaaaaaaa aaaa", 12);
 
 			assert.strictEqual(chunks.length, 2);
-			assert.strictEqual(chunks[0]!.text, "aaaaaaaaaaaa");
-			assert.strictEqual(chunks[1]!.text, " aaaa");
+			assert.strictEqual(chunks[0].text, "aaaaaaaaaaaa");
+			assert.strictEqual(chunks[1].text, " aaaa");
 		});
 
 		it("wraps word to next line when it fits width but not remaining space", () => {
 			const chunks = wordWrapLine("      aaaaaaaaaaaa", 12);
 
 			assert.strictEqual(chunks.length, 2);
-			assert.strictEqual(chunks[0]!.text, "      ");
-			assert.strictEqual(chunks[1]!.text, "aaaaaaaaaaaa");
+			assert.strictEqual(chunks[0].text, "      ");
+			assert.strictEqual(chunks[1].text, "aaaaaaaaaaaa");
 		});
 
 		it("keeps word with multi-space and following word together when they fit", () => {
 			const chunks = wordWrapLine("Lorem ipsum dolor sit amet,    consectetur", 30);
 
 			assert.strictEqual(chunks.length, 2);
-			assert.strictEqual(chunks[0]!.text, "Lorem ipsum dolor sit ");
-			assert.strictEqual(chunks[1]!.text, "amet,    consectetur");
+			assert.strictEqual(chunks[0].text, "Lorem ipsum dolor sit ");
+			assert.strictEqual(chunks[1].text, "amet,    consectetur");
 		});
 
 		it("keeps word with multi-space and following word when they fill width exactly", () => {
 			const chunks = wordWrapLine("Lorem ipsum dolor sit amet,              consectetur", 30);
 
 			assert.strictEqual(chunks.length, 2);
-			assert.strictEqual(chunks[0]!.text, "Lorem ipsum dolor sit ");
-			assert.strictEqual(chunks[1]!.text, "amet,              consectetur");
+			assert.strictEqual(chunks[0].text, "Lorem ipsum dolor sit ");
+			assert.strictEqual(chunks[1].text, "amet,              consectetur");
 		});
 
 		it("splits when word plus multi-space plus word exceeds width", () => {
 			const chunks = wordWrapLine("Lorem ipsum dolor sit amet,               consectetur", 30);
 
 			assert.strictEqual(chunks.length, 3);
-			assert.strictEqual(chunks[0]!.text, "Lorem ipsum dolor sit ");
-			assert.strictEqual(chunks[1]!.text, "amet,               ");
-			assert.strictEqual(chunks[2]!.text, "consectetur");
+			assert.strictEqual(chunks[0].text, "Lorem ipsum dolor sit ");
+			assert.strictEqual(chunks[1].text, "amet,               ");
+			assert.strictEqual(chunks[2].text, "consectetur");
 		});
 
 		it("breaks long whitespace at line boundary", () => {
 			const chunks = wordWrapLine("Lorem ipsum dolor sit amet,                         consectetur", 30);
 
 			assert.strictEqual(chunks.length, 3);
-			assert.strictEqual(chunks[0]!.text, "Lorem ipsum dolor sit ");
-			assert.strictEqual(chunks[1]!.text, "amet,                         ");
-			assert.strictEqual(chunks[2]!.text, "consectetur");
+			assert.strictEqual(chunks[0].text, "Lorem ipsum dolor sit ");
+			assert.strictEqual(chunks[1].text, "amet,                         ");
+			assert.strictEqual(chunks[2].text, "consectetur");
 		});
 
 		it("breaks long whitespace at line boundary 2", () => {
 			const chunks = wordWrapLine("Lorem ipsum dolor sit amet,                          consectetur", 30);
 
 			assert.strictEqual(chunks.length, 3);
-			assert.strictEqual(chunks[0]!.text, "Lorem ipsum dolor sit ");
-			assert.strictEqual(chunks[1]!.text, "amet,                         ");
-			assert.strictEqual(chunks[2]!.text, " consectetur");
+			assert.strictEqual(chunks[0].text, "Lorem ipsum dolor sit ");
+			assert.strictEqual(chunks[1].text, "amet,                         ");
+			assert.strictEqual(chunks[2].text, " consectetur");
 		});
 
 		it("breaks whitespace spanning full lines", () => {
 			const chunks = wordWrapLine("Lorem ipsum dolor sit amet,                                     consectetur", 30);
 
 			assert.strictEqual(chunks.length, 3);
-			assert.strictEqual(chunks[0]!.text, "Lorem ipsum dolor sit ");
-			assert.strictEqual(chunks[1]!.text, "amet,                         ");
-			assert.strictEqual(chunks[2]!.text, "            consectetur");
+			assert.strictEqual(chunks[0].text, "Lorem ipsum dolor sit ");
+			assert.strictEqual(chunks[1].text, "amet,                         ");
+			assert.strictEqual(chunks[2].text, "            consectetur");
 		});
 
 		it("force-breaks when wide char after word boundary wrap still overflows", () => {
@@ -1096,7 +1107,7 @@ describe("Editor component", () => {
 				assert.ok(visibleWidth(chunk.text) <= 10);
 			}
 			// "B" ends up on the last line (either alone or with the marker tail)
-			assert.strictEqual(chunks[chunks.length - 1]!.text.includes("B"), true);
+			assert.strictEqual(chunks[chunks.length - 1].text.includes("B"), true);
 
 			const reconstructed = chunks.map((c) => line.slice(c.startIndex, c.endIndex)).join("");
 			assert.strictEqual(reconstructed, line);
@@ -1115,7 +1126,7 @@ describe("Editor component", () => {
 			for (const chunk of chunks) {
 				assert.ok(visibleWidth(chunk.text) <= 10);
 			}
-			assert.strictEqual(chunks[0]!.text, "A");
+			assert.strictEqual(chunks[0].text, "A");
 
 			const reconstructed = chunks.map((c) => line.slice(c.startIndex, c.endIndex)).join("");
 			assert.strictEqual(reconstructed, line);
@@ -1173,7 +1184,7 @@ describe("Editor component", () => {
 			}
 
 			// Last chunk should contain "world" (normal wrapping resumes)
-			assert.strictEqual(chunks[chunks.length - 1]!.text, "world");
+			assert.strictEqual(chunks[chunks.length - 1].text, "world");
 
 			const reconstructed = chunks.map((c) => line.slice(c.startIndex, c.endIndex)).join("");
 			assert.strictEqual(reconstructed, line);
@@ -2620,7 +2631,7 @@ describe("Editor component", () => {
 					// Check if we're in argument completion context: "/argtest <prefix>"
 					const argtestMatch = beforeCursor.match(/^\/argtest\s+(\S+)$/);
 					if (argtestMatch) {
-						const argumentText = argtestMatch[1]!;
+						const argumentText = argtestMatch[1];
 						const allArguments = [
 							{ value: "one", label: "one" },
 							{ value: "two", label: "two" },
@@ -2676,7 +2687,7 @@ describe("Editor component", () => {
 					// Check if we're in argument completion context
 					const argtestMatch = beforeCursor.match(/^\/argtest\s+(\S+)$/);
 					if (argtestMatch) {
-						const argumentText = argtestMatch[1]!;
+						const argumentText = argtestMatch[1];
 						const allArguments = [
 							{ value: "two", label: "two" },
 							{ value: "three", label: "three" },
@@ -2726,7 +2737,7 @@ describe("Editor component", () => {
 
 					const argtestMatch = beforeCursor.match(/^\/argtest\s+(\S+)$/);
 					if (argtestMatch) {
-						const argumentText = argtestMatch[1]!;
+						const argumentText = argtestMatch[1];
 						// Return all items - provider does not filter
 						const allArguments = [
 							{ value: "one", label: "one" },
@@ -2775,7 +2786,7 @@ describe("Editor component", () => {
 
 					const argtestMatch = beforeCursor.match(/^\/argtest\s+(\S+)$/);
 					if (argtestMatch) {
-						const argumentText = argtestMatch[1]!;
+						const argumentText = argtestMatch[1];
 						const allArguments = [
 							{ value: "one", label: "one" },
 							{ value: "two", label: "two" },
@@ -2823,7 +2834,7 @@ describe("Editor component", () => {
 					// Use [^ ]+ to match any non-space characters (including hyphens)
 					const modelMatch = beforeCursor.match(/^\/model\s+(\S+)$/);
 					if (modelMatch) {
-						const modelText = modelMatch[1]!;
+						const modelText = modelMatch[1];
 						const allModels = [
 							{ value: "gpt-4o", label: "gpt-4o" },
 							{ value: "gpt-4o-mini", label: "gpt-4o-mini" },
@@ -3708,7 +3719,7 @@ describe("Editor component", () => {
 
 			// Right arrow: should skip the entire marker
 			editor.handleInput("\x1b[C");
-			const marker = editor.getText().match(/\[paste #\d+ \+\d+ lines\]/)![0];
+			const marker = requireMatch(editor.getText().match(/\[paste #\d+ \+\d+ lines\]/), "paste marker should be present")[0];
 			assert.deepStrictEqual(editor.getCursor(), { line: 0, col: 1 + marker.length });
 
 			// Right arrow: should move past "B"
@@ -3726,7 +3737,7 @@ describe("Editor component", () => {
 			// Left arrow: past "B"
 			editor.handleInput("\x1b[D");
 			const text = editor.getText();
-			const marker = text.match(/\[paste #\d+ \+\d+ lines\]/)![0];
+			const marker = requireMatch(text.match(/\[paste #\d+ \+\d+ lines\]/), "paste marker should be present")[0];
 			assert.deepStrictEqual(editor.getCursor(), { line: 0, col: 1 + marker.length });
 
 			// Left arrow: skip the entire marker
@@ -3745,7 +3756,7 @@ describe("Editor component", () => {
 			editor.handleInput("B");
 
 			const text = editor.getText();
-			const marker = text.match(/\[paste #\d+ \+\d+ lines\]/)![0];
+			const marker = requireMatch(text.match(/\[paste #\d+ \+\d+ lines\]/), "paste marker should be present")[0];
 
 			// Position cursor right after the marker (before "B")
 			editor.handleInput("\x01"); // Ctrl+A
@@ -3786,7 +3797,7 @@ describe("Editor component", () => {
 			// Text: "X [paste #1 +20 lines] Y"
 
 			const text = editor.getText();
-			const marker = text.match(/\[paste #\d+ \+\d+ lines\]/)![0];
+			const marker = requireMatch(text.match(/\[paste #\d+ \+\d+ lines\]/), "paste marker should be present")[0];
 
 			// Go to start
 			editor.handleInput("\x01"); // Ctrl+A
@@ -3907,17 +3918,17 @@ describe("Editor component", () => {
 
 			// Right arrow: should skip first marker atomically
 			editor.handleInput("\x1b[C");
-			assert.deepStrictEqual(editor.getCursor(), { line: 0, col: markers[0]![0].length });
+			assert.deepStrictEqual(editor.getCursor(), { line: 0, col: markers[0][0].length });
 
 			// Right arrow: past space
 			editor.handleInput("\x1b[C");
-			assert.deepStrictEqual(editor.getCursor(), { line: 0, col: markers[0]![0].length + 1 });
+			assert.deepStrictEqual(editor.getCursor(), { line: 0, col: markers[0][0].length + 1 });
 
 			// Right arrow: should skip second marker atomically
 			editor.handleInput("\x1b[C");
 			assert.deepStrictEqual(editor.getCursor(), {
 				line: 0,
-				col: markers[0]![0].length + 1 + markers[1]![0].length,
+				col: markers[0][0].length + 1 + markers[1][0].length,
 			});
 		});
 
@@ -4057,7 +4068,7 @@ describe("Editor component", () => {
 			editor.render(80);
 
 			const text = editor.getText();
-			const _marker = text.match(/\[paste #\d+ \d+ chars\]/)![0];
+			const _marker = requireMatch(text.match(/\[paste #\d+ \d+ chars\]/), "paste marker should be present")[0];
 			// Line 0: "12345678901234567890"
 			// Line 1: "" (empty)
 			// Line 2: "hello [paste #1 2000 chars]"

@@ -190,19 +190,26 @@ describe("CombinedAutocompleteProvider", () => {
 			}
 		});
 
-		it("extracts /A from '/A' when forced", async () => {
-			const provider = new CombinedAutocompleteProvider([], "/tmp");
-			const lines = ["/A"];
-			const cursorLine = 0;
-			const cursorCol = 2; // After the "A"
+		it("extracts absolute path prefix when forced", async () => {
+			// Complete against a temp directory with a known entry so the
+			// result is deterministic across platforms (an "/A" path resolves
+			// against the filesystem root, whose "A*" entries vary per OS).
+			const rootDir = mkdtempSync(join(tmpdir(), "pi-autocomplete-root-"));
+			try {
+				writeFileSync(join(rootDir, "Alpha.txt"), "content");
+				const provider = new CombinedAutocompleteProvider([], rootDir);
 
-			const result = await getSuggestions(provider, lines, cursorLine, cursorCol, true);
+				const absolutePrefix = join(rootDir, "A");
+				const result = await getSuggestions(provider, [absolutePrefix], 0, absolutePrefix.length, true);
 
-			console.log("Result:", result);
-			// This might return null if /A doesn't match anything, which is fine
-			// We're mainly testing that the prefix extraction works
-			if (result) {
-				assert.strictEqual(result.prefix, "/A", "Prefix should be '/A'");
+				assert.notEqual(result, null, "Should return suggestions for the absolute path prefix");
+				assert.strictEqual(result?.prefix, absolutePrefix, "Prefix should preserve the full absolute path");
+				assert.deepStrictEqual(
+					result?.items.map((item) => item.value),
+					[join(rootDir, "Alpha.txt")],
+				);
+			} finally {
+				rmSync(rootDir, { recursive: true, force: true });
 			}
 		});
 
