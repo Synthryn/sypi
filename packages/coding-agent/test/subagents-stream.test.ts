@@ -86,20 +86,20 @@ describe("extractTailLines", () => {
 });
 
 describe("AgentManager — abort + tail", () => {
-	it("renames and reorders live runs without changing their role task", async () => {
-		const mgr = new AgentManager(managerDeps({}));
-		const first = await mgr.spawn(DEF, "first task");
-		const second = await mgr.spawn({ ...DEF, name: "reviewer" }, "second task");
-		expect(mgr.rename(second.id, "  final reviewer  ")).toEqual({ ok: true });
-		expect(mgr.reorder(second.id, -1)).toEqual({ ok: true });
-		expect(mgr.list().map((record) => [record.name, record.task])).toEqual([
-			["final reviewer", "second task"],
-			["coder", "first task"],
-		]);
-		expect(mgr.rename(first.id, " ")).toEqual({ ok: false, reason: "name is required" });
-	});
+  it("renames and reorders live runs without changing their role task", async () => {
+    const mgr = new AgentManager(managerDeps({}));
+    const first = await mgr.spawn(DEF, "first task");
+    const second = await mgr.spawn({ ...DEF, name: "reviewer" }, "second task");
+    expect(mgr.rename(second.id, "  final reviewer  ")).toEqual({ ok: true });
+    expect(mgr.reorder(second.id, -1)).toEqual({ ok: true });
+    expect(mgr.list().map((record) => [record.name, record.task])).toEqual([
+      ["final reviewer", "second task"],
+      ["coder", "first task"],
+    ]);
+    expect(mgr.rename(first.id, " ")).toEqual({ ok: false, reason: "name is required" });
+  });
 
-	it("appendTail accumulates lines and caps the buffer", async () => {
+  it("appendTail accumulates lines and caps the buffer", async () => {
     const mgr = new AgentManager(managerDeps({}));
     const r = await mgr.spawn(DEF, "task");
     mgr.appendTail(r.id, ["a", "b"]);

@@ -1,11 +1,6 @@
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
-import {
-  FRAME_GLYPHS,
-  FRAME_HORIZONTAL,
-  plainFrame,
-  rule,
-} from "../src/core/tui/frame.ts";
+import { FRAME_GLYPHS, FRAME_HORIZONTAL, plainFrame, rule } from "../src/core/tui/frame.ts";
 import type { Foreground } from "../src/core/tui/span.ts";
 
 const fg: Foreground = (_color, text) => text;
@@ -34,10 +29,7 @@ describe("core/tui/frame", () => {
   });
 
   it("selects square glyphs without changing frame geometry", () => {
-    expect(plainFrame({ body: [], variant: "square", fg })(6)).toEqual([
-      "┌────┐",
-      "└────┘",
-    ]);
+    expect(plainFrame({ body: [], variant: "square", fg })(6)).toEqual(["┌────┐", "└────┘"]);
   });
 
   it("truncates ANSI and wide body content before the border can wrap", () => {

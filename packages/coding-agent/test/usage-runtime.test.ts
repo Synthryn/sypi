@@ -8,68 +8,73 @@ import { createRuntimeUsageSnapshotReader } from "../src/core/usage-runtime.ts";
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 describe("createRuntimeUsageSnapshotReader", () => {
-	const roots: string[] = [];
+  const roots: string[] = [];
 
-	afterEach(() => {
-		for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-	});
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
 
-	it("owns provider usage without a root duplicate", () => {
-		expect(existsSync(join(ROOT, "core/usage.ts"))).toBe(false);
-		expect(existsSync(join(ROOT, "core/usage-ledger.ts"))).toBe(false);
-		expect(existsSync(join(ROOT, "packages/coding-agent/src/core/usage-runtime.ts"))).toBe(true);
-	});
+  it("owns provider usage without a root duplicate", () => {
+    expect(existsSync(join(ROOT, "core/usage.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "core/usage-ledger.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/usage-runtime.ts"))).toBe(true);
+  });
 
-	it("refreshes package-owned provider state before exposing a public snapshot", async () => {
-		const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
-		roots.push(root);
-		const fetchImpl = vi.fn<typeof fetch>(async () =>
-			new Response(JSON.stringify({ five_hour: { utilization: 42, resets_at: "2026-08-01T12:00:00Z" } })),
-		);
-		const reader = createRuntimeUsageSnapshotReader({
-			agentDir: root,
-			modelRuntime: {
-				getAuth: async () => ({ auth: { headers: { Authorization: "Bearer subscription-token" } } }),
-			},
-			fetchImpl,
-			now: () => Date.parse("2026-08-01T10:00:00Z"),
-		});
+  it("refreshes package-owned provider state before exposing a public snapshot", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({ five_hour: { utilization: 42, resets_at: "2026-08-01T12:00:00Z" } }),
+        ),
+    );
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: {
+        getAuth: async () => ({
+          auth: { headers: { Authorization: "Bearer subscription-token" } },
+        }),
+      },
+      fetchImpl,
+      now: () => Date.parse("2026-08-01T10:00:00Z"),
+    });
 
-		expect((await reader()).providers).toEqual([]);
-		const snapshot = await reader({ refresh: true });
-		expect(fetchImpl).toHaveBeenCalledTimes(1);
-		expect(snapshot.providers).toEqual([
-			{
-				id: "anthropic",
-				label: "Anthropic",
-				observedAt: Date.parse("2026-08-01T10:00:00Z"),
-				items: [
-					{
-						kind: "window",
-						name: "fiveHour",
-						utilization: 42,
-						peakUtilization: 42,
-						rollovers: 0,
-						resetsAt: Date.parse("2026-08-01T12:00:00Z"),
-						stale: false,
-						expired: false,
-					},
-				],
-			},
-		]);
-	});
+    expect((await reader()).providers).toEqual([]);
+    const snapshot = await reader({ refresh: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(snapshot.providers).toEqual([
+      {
+        id: "anthropic",
+        label: "Anthropic",
+        observedAt: Date.parse("2026-08-01T10:00:00Z"),
+        items: [
+          {
+            kind: "window",
+            name: "fiveHour",
+            utilization: 42,
+            peakUtilization: 42,
+            rollovers: 0,
+            resetsAt: Date.parse("2026-08-01T12:00:00Z"),
+            stale: false,
+            expired: false,
+          },
+        ],
+      },
+    ]);
+  });
 
-	it("does not request provider usage without a bearer credential", async () => {
-		const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
-		roots.push(root);
-		const fetchImpl = vi.fn<typeof fetch>();
-		const reader = createRuntimeUsageSnapshotReader({
-			agentDir: root,
-			modelRuntime: { getAuth: async () => undefined },
-			fetchImpl,
-		});
+  it("does not request provider usage without a bearer credential", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    const fetchImpl = vi.fn<typeof fetch>();
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: { getAuth: async () => undefined },
+      fetchImpl,
+    });
 
-		expect((await reader({ refresh: true })).providers).toEqual([]);
-		expect(fetchImpl).not.toHaveBeenCalled();
-	});
+    expect((await reader({ refresh: true })).providers).toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
 });

@@ -9,7 +9,9 @@ import { parseSypiPackageManifest } from "../src/core/package-manifest.ts";
 import { loadThemeFromPath } from "../src/modes/interactive/theme/theme.ts";
 
 const PACK_ROOT = fileURLToPath(new URL("../../theme-pack-ember", import.meta.url));
-const CATALOG_PATH = fileURLToPath(new URL("../../../extensions/sypi-ext/index.json", import.meta.url));
+const CATALOG_PATH = fileURLToPath(
+  new URL("../../../extensions/sypi-ext/index.json", import.meta.url),
+);
 const tempDirs: string[] = [];
 
 function tempDir(): string {
@@ -42,21 +44,26 @@ describe("optional Ember theme pack", () => {
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.3.0",
-        integrity: "sha512-QvOMZjLD+eG7X4r8GrUk4Y7J2ll0lOOaHIJid5LOxYzlRCi7o8Oqc9GsEIIcAs5HQkuv2PgX6CRgOseITIs9GQ==",
+        integrity:
+          "sha512-QvOMZjLD+eG7X4r8GrUk4Y7J2ll0lOOaHIJid5LOxYzlRCi7o8Oqc9GsEIIcAs5HQkuv2PgX6CRgOseITIs9GQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });
-    const output = execFileSync("npm", ["pack", "--json", "--dry-run", "--ignore-scripts", "--offline"], {
-      cwd: PACK_ROOT,
-      encoding: "utf8",
-      env: { ...process.env, npm_config_cache: join(tempDir(), "npm-cache") },
-    });
+    const output = execFileSync(
+      "npm",
+      ["pack", "--json", "--dry-run", "--ignore-scripts", "--offline"],
+      {
+        cwd: PACK_ROOT,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(tempDir(), "npm-cache") },
+      },
+    );
     const packed = JSON.parse(output) as Array<{
       files: Array<{ path: string }>;
       integrity: string;
     }>;
-    expect(packed[0]?.files.map((file) => file.path).sort()).toEqual([
+    expect(packed[0]?.files.map((file) => file.path).toSorted()).toEqual([
       "gallery.json",
       "index.js",
       "package.json",
@@ -67,7 +74,9 @@ describe("optional Ember theme pack", () => {
   });
 
   it("declares a bounded API range and a validated theme resource", () => {
-    const manifest = parseSypiPackageManifest(readFileSync(join(PACK_ROOT, "package.json"), "utf8"));
+    const manifest = parseSypiPackageManifest(
+      readFileSync(join(PACK_ROOT, "package.json"), "utf8"),
+    );
 
     expect(manifest.status).toBe("valid");
     if (manifest.status !== "valid" || manifest.manifest.kind !== "extension") return;
