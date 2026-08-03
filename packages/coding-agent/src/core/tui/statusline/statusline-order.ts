@@ -1,6 +1,6 @@
 import { STATUSLINE_SEGMENT_IDS } from "./hud-render.ts";
 
-/** The 20 configurable segment ids in canonical (line-1 then line-2) order. */
+/** The 21 configurable segment ids in canonical (line-1 then line-2) order. */
 export const STATUSLINE_ORDER_IDS: readonly string[] = STATUSLINE_SEGMENT_IDS;
 
 /** Plain labels for the settings editor rows (segment ids stay the stable key). */
@@ -25,6 +25,7 @@ export const STATUSLINE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   tempo: "tempo readout",
   goal: "current goal",
   dir: "working directory",
+  plan: "plan (read-only) mode",
 };
 
 /** The order the HUD actually renders: the profile whitelist when it lists any

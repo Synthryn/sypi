@@ -7,6 +7,7 @@ import {
   usageSurfaceFromSnapshot,
   type ExtensionContext,
 } from "../../../extension-api.ts";
+import { isPlanMode } from "../../plan-mode.ts";
 import { createTpsTracker } from "../../session-usage.ts";
 import type { StatuslineLiveHooks } from "../../statusline-live-hooks.ts";
 import {
@@ -228,6 +229,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
         ...(lastEgressNew && lastEgressHost !== undefined ? { newHost: lastEgressHost } : {}),
       };
     }
+    // plan mode is session state read live, so a Shift+Tab toggle repaints
+    // the segment without waiting for a refresh boundary.
+    if (isPlanMode()) overlay.planMode = true;
     return overlay;
   };
 

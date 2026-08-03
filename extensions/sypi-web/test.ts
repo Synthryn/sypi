@@ -12,6 +12,7 @@ import {
   Crawl4aiUnavailableError,
   defaultSpawner,
   runCrawl4aiInstall,
+  SERVER_PY,
   type Crawl4aiSpawner,
   type ExecLike,
 } from "./crawl4ai.ts";
@@ -37,6 +38,7 @@ import {
   parseDdgLiteHtml,
   parseMojeekHtml,
   SearchBlockedError,
+  searxngHttpError,
   searxngSearch,
 } from "./search.ts";
 import { runSearchChain, SearchChainError, type ChainEntry } from "./chain.ts";
@@ -418,6 +420,56 @@ describe("sypi-web search", () => {
       { title: "B", url: "https://b.example/", snippet: "" },
     ]);
     expect(requests[0]?.url).toContain("format=json");
+  });
+
+  it("maps SearXNG 403 to the settings.yml json-format gate", async () => {
+    const { io } = fakeIO({
+      "http://127.0.0.1:8888/search?q=x&format=json": { status: 403, body: "" },
+    });
+    await expect(searxngSearch("x", 5, "http://127.0.0.1:8888", io)).rejects.toThrow(
+      "search.formats",
+    );
+    await expect(searxngSearch("x", 5, "http://127.0.0.1:8888", io)).rejects.toThrow("403");
+    expect(searxngHttpError("http://127.0.0.1:8888/", 403)).toContain("search.formats");
+  });
+
+  it("maps SearXNG 429 to the limiter window, not a generic rate-limit", async () => {
+    const { io } = fakeIO({
+      "http://127.0.0.1:8888/search?q=x&format=json": { status: 429, body: "" },
+    });
+    await expect(searxngSearch("x", 5, "http://127.0.0.1:8888", io)).rejects.toThrow(
+      "server.limiter",
+    );
+    await expect(searxngSearch("x", 5, "http://127.0.0.1:8888", io)).rejects.toThrow("4");
+    expect(searxngHttpError("http://127.0.0.1:8888/", 429)).toContain("server.limiter");
+  });
+
+  it("explains a non-JSON SearXNG 200 response as a formats-gate miss", async () => {
+    const { io } = fakeIO({
+      "http://127.0.0.1:8888/search?q=x&format=json": {
+        headers: { "content-type": "text/html" },
+        body: "<html><body>SearXNG</body></html>",
+      },
+    });
+    await expect(searxngSearch("x", 5, "http://127.0.0.1:8888", io)).rejects.toThrow(
+      "did not return JSON",
+    );
+    await expect(searxngSearch("x", 5, "http://127.0.0.1:8888", io)).rejects.toThrow(
+      "search.formats",
+    );
+  });
+
+  it("sends the SearXNG JSON API request shape and normalizes a trailing-slash base URL", async () => {
+    const { io, requests } = fakeIO({
+      "http://127.0.0.1:8888/search?q=pi+agent&format=json": {
+        body: JSON.stringify({ results: [] }),
+      },
+    });
+    await searxngSearch("pi agent", 5, "http://127.0.0.1:8888/", io);
+    expect(requests[0]?.url).toBe("http://127.0.0.1:8888/search?q=pi+agent&format=json");
+    expect(requests[0]?.method).toBe("GET");
+    expect(requests[0]?.headers["accept"]).toBe("application/json");
+    expect(searxngHttpError("http://127.0.0.1:8888/", 503)).toContain("503");
   });
 
   it("formats results compactly and explains empty results", () => {
@@ -925,6 +977,22 @@ describe("sypi-web tool", () => {
     const result = await h.callTool("web", { op: "search", query: "x" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("searxngUrl");
+  });
+
+  it("surfaces the SearXNG formats-gate 403 as an actionable tool error", async () => {
+    const h = createHarness();
+    h.scopedSettings.set("web", {
+      searchBackend: "searxng",
+      searxngUrl: "http://127.0.0.1:8888",
+    });
+    const { io } = fakeIO({
+      "http://127.0.0.1:8888/search?q=x&format=json": { status: 403, body: "" },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "search", query: "x" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("searxng:");
+    expect(result.content[0]?.text).toContain("search.formats");
   });
 
   it("falls through to the next keyless backend when the first is blocked", async () => {
@@ -1444,6 +1512,15 @@ describe("sypi-web crawl4ai", () => {
     await expect(pending).rejects.toThrow("crawl4ai unavailable");
     expect(crawler.running).toBe(false);
     crawler.shutdown();
+  });
+
+  it("extracts a MarkdownGenerationResult in the crawler script (crawl4ai >= 1.x)", () => {
+    // CrawlResult.markdown became a MarkdownGenerationResult upstream (raw /
+    // fit / with-citations fields); str() of that object would yield a repr, so
+    // the embedded script must pull the string fields out. Guard the bytes.
+    expect(SERVER_PY).toContain(
+      'getattr(md, "fit_markdown", None) or getattr(md, "raw_markdown", None)',
+    );
   });
 });
 

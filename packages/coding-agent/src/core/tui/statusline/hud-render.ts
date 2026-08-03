@@ -144,6 +144,8 @@ export interface HudState {
   follow?: string;
   /** egress ledger: distinct hosts touched this session, first-seen flagged. */
   egress?: EgressReading;
+  /** Plan (read-only) mode is active (mutating tools are denied). */
+  planMode?: boolean;
   /** A Convention-A board is open above the footer → render a separator rule. */
   overlayOpen?: boolean;
   /** Profile-ordered segment ids (whitelist; absent = built-in order). */
@@ -429,6 +431,7 @@ export const SOFT_ORDER_DEFAULT: readonly string[] = [
   "tempo",
   "goal",
   "dir",
+  "plan",
 ];
 
 /** Every configurable segment id, line-1 cells then line-2 soft segments. */
@@ -627,6 +630,11 @@ function buildSoft(
     soft["goal"] = [{ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] }];
   }
   if (state.dir !== undefined) soft["dir"] = [{ spans: [{ color: "dim", text: state.dir }] }];
+  // plan mode is a session mode indicator, so it is sticky: it must never be
+  // dropped by width fitting while the read-only gate is active.
+  if (state.planMode === true) {
+    soft["plan"] = [{ spans: [{ color: "accent", text: "plan" }], sticky: true }];
+  }
   return orderedSegments(soft, order, SOFT_ORDER_DEFAULT);
 }
 

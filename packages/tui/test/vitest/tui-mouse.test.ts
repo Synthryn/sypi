@@ -134,17 +134,9 @@ const throwingUnsubscribeRegistrar = (): (() => void) => (): void => {
 };
 
 describe("installBoardMouse lifecycle", () => {
-  it("writes tracking-on at install and tracking-off at dispose", () => {
+  it("defaults to click-only tracking-on at install and tracking-off at dispose", () => {
     const { terminal, writes } = terminalSpy();
     const handle = installBoardMouse({ terminal, target: noopTarget });
-    expect(writes).toEqual([MOUSE_TRACKING_ON]);
-    handle.dispose();
-    expect(writes).toEqual([MOUSE_TRACKING_ON, MOUSE_TRACKING_OFF]);
-  });
-
-  it("writes click-only tracking (no any-motion) when clickOnly is set", () => {
-    const { terminal, writes } = terminalSpy();
-    const handle = installBoardMouse({ terminal, target: noopTarget, clickOnly: true });
     expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK]);
     // 1003h any-motion is dropped so a touch terminal keeps native scroll + copy.
     expect(MOUSE_TRACKING_ON_CLICK).toContain("1000h");
@@ -152,6 +144,15 @@ describe("installBoardMouse lifecycle", () => {
     expect(MOUSE_TRACKING_ON_CLICK).not.toContain("1003h");
     handle.dispose();
     expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK, MOUSE_TRACKING_OFF_CLICK]);
+  });
+
+  it("opt-in clickOnly:false arms any-motion for surfaces that need hover", () => {
+    const { terminal, writes } = terminalSpy();
+    const handle = installBoardMouse({ terminal, target: noopTarget, clickOnly: false });
+    expect(writes).toEqual([MOUSE_TRACKING_ON]);
+    expect(MOUSE_TRACKING_ON).toContain("1003h");
+    handle.dispose();
+    expect(writes).toEqual([MOUSE_TRACKING_ON, MOUSE_TRACKING_OFF]);
   });
 
   it("registers an onTerminalInput handler that consumes mouse and passes keys", () => {
@@ -187,7 +188,7 @@ describe("installBoardMouse lifecycle", () => {
     handle.dispose();
     handle.dispose();
     expect(unsubscribes).toBe(1);
-    expect(writes.filter((w) => w === MOUSE_TRACKING_OFF)).toHaveLength(1);
+    expect(writes.filter((w) => w === MOUSE_TRACKING_OFF_CLICK)).toHaveLength(1);
   });
 
   it("rolls tracking back off when subscription throws during mount", () => {
@@ -200,7 +201,7 @@ describe("installBoardMouse lifecycle", () => {
       boom,
     );
     // ON was written, then rolled back to OFF — never left on.
-    expect(writes).toEqual([MOUSE_TRACKING_ON, MOUSE_TRACKING_OFF]);
+    expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK, MOUSE_TRACKING_OFF_CLICK]);
   });
 
   it("still disables tracking when the unsubscribe throws at dispose", () => {
@@ -211,7 +212,7 @@ describe("installBoardMouse lifecycle", () => {
       target: noopTarget,
     });
     expect(() => handle.dispose()).toThrow("unsubscribe failed");
-    expect(writes).toContain(MOUSE_TRACKING_OFF);
+    expect(writes).toContain(MOUSE_TRACKING_OFF_CLICK);
   });
 
   it("feature-detects a missing terminal and missing onTerminalInput", () => {
