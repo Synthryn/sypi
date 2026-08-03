@@ -1,4 +1,4 @@
-import { sessionTotals } from "@synthryn/sypi-coding-agent";
+import { sessionTotals } from "@synthryn/sypi-coding-agent/extension-api";
 
 export const DEFAULT_GOAL_CONFIG = Object.freeze({
   maxContinuations: 50,
