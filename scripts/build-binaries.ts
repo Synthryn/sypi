@@ -5,7 +5,8 @@
  *
  * Named `sypi-<platform>-<arch>` so a release can carry all five side by side,
  * with `process.platform`/`process.arch` as the naming vocabulary an installer
- * already speaks. Pass target names to build a subset.
+ * already speaks. Pass target names to build a subset; pass `--release` to
+ * make a missing vendored tool fatal instead of a warning.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../tooling/release/compiled-binary-manifest.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const PACKAGE = join(ROOT, "packages", "coding-agent");
 const VENDOR_BIN = join(PACKAGE, "vendor", "bin");
 const VENDOR_LIB = join(PACKAGE, "vendor", "lib");
@@ -137,18 +139,21 @@ function outfile(target: Target): string {
  * every non-JS input and exposes it on `Bun.embeddedFiles` under
  * `<basename>-<hash>`, which is why the basename carries the target.
  *
- * Missing binaries are not fatal: the build still produces a working product,
- * one that searches in-process until a system binary appears. Fetch them with
- * `npm run vendor:binaries -- --all`.
+ * Missing binaries are not fatal (unless `--release` is set): the build still
+ * produces a working product, one that searches in-process until a system
+ * binary appears. Fetch them with `npm run vendor:binaries -- --all`.
  */
-function embeddedInputs(target: Target): string[] {
+function embeddedInputs(target: Target, release: boolean): string[] {
   const source = join(VENDOR_BIN, target.name);
   const inputs: string[] = [];
   for (const tool of EMBEDDED_TOOLS) {
     const fileName = tool + (target.extension ?? "");
     const from = join(source, fileName);
     if (!existsSync(from)) {
-      console.log(`binaries: ${target.name} has no vendored ${tool} - compiling without it`);
+      if (release) {
+        throw new Error(`binaries: release build of ${target.name} is missing vendored ${tool}`);
+      }
+      console.warn(`binaries: ${target.name} has no vendored ${tool} - compiling without it`);
       continue;
     }
     const staged = join(EMBED_DIR, `${tool}-${target.name}${target.extension ?? ""}`);
@@ -224,7 +229,10 @@ function libraryInputs(target: Target): string[] {
 
 function main(): void {
   const hostOnly = process.argv.includes("--host");
-  const requested = process.argv.slice(2).filter((argument) => argument !== "--host");
+  const release = process.argv.includes("--release");
+  const requested = process.argv
+    .slice(2)
+    .filter((argument) => argument !== "--host" && argument !== "--release");
   const unknown = requested.filter((name) => !TARGETS.some((t) => t.name === name));
   if (unknown.length > 0) {
     throw new Error(
@@ -245,10 +253,10 @@ function main(): void {
 
   // Refresh the JavaScript bundle every target compiles from.
   console.log("binaries: building the host bundle and assets");
-  run("npm", ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
-  run("npm", ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
-  run("npm", ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
-  run("npm", ["--prefix", PACKAGE, "run", "build"], ROOT);
+  run(npm, ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
+  run(npm, ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
+  run(npm, ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
+  run(npm, ["--prefix", PACKAGE, "run", "build"], ROOT);
 
   const packageMetadata = requireSypiProductPackageMetadata(
     readFileSync(join(PACKAGE, "package.json"), "utf8"),
@@ -277,7 +285,7 @@ function main(): void {
         ...exportAssets,
         ...interactiveImages,
         thirdPartyNotices,
-        ...embeddedInputs(target),
+        ...embeddedInputs(target, release),
         ...libraryInputs(target),
       ];
       run(
@@ -305,7 +313,7 @@ function main(): void {
     rmSync(EMBED_DIR, { recursive: true, force: true });
   }
 
-  run("npm", ["--prefix", PACKAGE, "run", "copy-binary-assets"], ROOT);
+  run(npm, ["--prefix", PACKAGE, "run", "copy-binary-assets"], ROOT);
   if (!hostOnly && requested.length === 0) {
     const version = packageMetadata.version;
     const manifest = writeCompiledBinaryManifest(join(PACKAGE, "dist"), version);
