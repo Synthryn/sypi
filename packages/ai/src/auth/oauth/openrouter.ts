@@ -23,8 +23,30 @@ const TOKEN_URL = "https://openrouter.ai/api/v1/auth/keys";
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const TOKEN_EXCHANGE_TIMEOUT_MS = 30_000;
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
+
 function getCallbackHost(): string {
-	return getProviderEnvValue("SYPI_OAUTH_CALLBACK_HOST") || "127.0.0.1";
+	const host = getProviderEnvValue("SYPI_OAUTH_CALLBACK_HOST") || "127.0.0.1";
+	if (!LOOPBACK_HOSTS.has(host)) {
+		throw new Error(
+			`Unsupported OAuth callback host "${host}"; only loopback hosts (127.0.0.1, ::1, localhost) are allowed`,
+		);
+	}
+	return host;
+}
+
+/** Wrap IPv6 hosts in brackets so host:port embeds cleanly in a URL. */
+function formatCallbackHost(host: string): string {
+	return host.includes(":") ? `[${host}]` : host;
+}
+
+function isLoopbackRequestHost(requestHost: string | undefined): boolean {
+	if (!requestHost) return false;
+	try {
+		return LOOPBACK_HOSTS.has(new URL(`http://${requestHost}`).hostname.replace(/^\[|\]$/g, ""));
+	} catch {
+		return false;
+	}
 }
 
 type JsonObject = Record<string, unknown>;
@@ -157,9 +179,13 @@ async function startCallbackServer(
 
 	server = createServer((request, response) => {
 		void (async () => {
-			const requestUrl = new URL(request.url ?? "/", `http://${callbackHost}`);
+			const requestUrl = new URL(request.url ?? "/", `http://${formatCallbackHost(callbackHost)}`);
 			if (request.method !== "GET" || requestUrl.pathname !== callbackPath) {
 				sendHtml(response, 404, oauthErrorHtml("OAuth callback route not found."));
+				return;
+			}
+			if (!isLoopbackRequestHost(request.headers.host)) {
+				sendHtml(response, 403, oauthErrorHtml("OAuth callback host not allowed."));
 				return;
 			}
 			if (claimed || settled) {
@@ -218,7 +244,7 @@ async function startCallbackServer(
 	}
 
 	return {
-		callbackUrl: `http://${callbackHost}:${address.port}${callbackPath}`,
+		callbackUrl: `http://${formatCallbackHost(callbackHost)}:${address.port}${callbackPath}`,
 		close,
 		// A claimed callback is already exchanging its code; let that exchange settle the login.
 		cancelWait: () => {

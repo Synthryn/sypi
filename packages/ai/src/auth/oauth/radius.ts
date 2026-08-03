@@ -25,9 +25,8 @@ import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
 const CALLBACK_HOST = "127.0.0.1";
-const CALLBACK_PORT = 1456;
 const CALLBACK_PATH = "/oauth/callback";
-const REDIRECT_URI = `http://${CALLBACK_HOST}:${CALLBACK_PORT}${CALLBACK_PATH}`;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 const TOKEN_EXPIRY_SKEW_MS = 60_000;
 const LOGIN_METHOD_BROWSER = "browser";
 const LOGIN_METHOD_DEVICE_CODE = "device-code";
@@ -129,7 +128,17 @@ async function requestOAuthToken(
 	};
 }
 
+function isLoopbackRequestHost(requestHost: string | undefined): boolean {
+	if (!requestHost) return false;
+	try {
+		return LOOPBACK_HOSTS.has(new URL(`http://${requestHost}`).hostname.replace(/^\[|\]$/g, ""));
+	} catch {
+		return false;
+	}
+}
+
 type OAuthCallbackServer = {
+	callbackUrl: string;
 	waitForCode(): Promise<string | null>;
 	close(): void;
 };
@@ -165,9 +174,13 @@ function startOAuthCallbackServer(
 	};
 
 	const server = _http.createServer((request, response) => {
-		const url = new URL(request.url ?? "/", REDIRECT_URI);
+		const url = new URL(request.url ?? "/", `http://${CALLBACK_HOST}`);
 		if (url.pathname !== CALLBACK_PATH) {
 			sendPage(response, 404, oauthErrorHtml("Callback route not found."));
+			return;
+		}
+		if (!isLoopbackRequestHost(request.headers.host)) {
+			sendPage(response, 403, oauthErrorHtml("OAuth callback host not allowed."));
 			return;
 		}
 		if (url.searchParams.get("state") !== expectedState) {
@@ -194,8 +207,15 @@ function startOAuthCallbackServer(
 
 	return new Promise((resolve) => {
 		server
-			.listen(CALLBACK_PORT, CALLBACK_HOST, () => {
+			.listen(0, CALLBACK_HOST, () => {
+				const address = server.address();
+				if (!address || typeof address === "string") {
+					finish(null);
+					resolve({ callbackUrl: "", waitForCode: async () => null, close: () => {} });
+					return;
+				}
 				resolve({
+					callbackUrl: `http://${CALLBACK_HOST}:${address.port}${CALLBACK_PATH}`,
 					waitForCode: () => wait,
 					close: () => {
 						finish(null);
@@ -205,7 +225,7 @@ function startOAuthCallbackServer(
 			})
 			.once("error", () => {
 				finish(null);
-				resolve({ waitForCode: async () => null, close: () => {} });
+				resolve({ callbackUrl: "", waitForCode: async () => null, close: () => {} });
 			});
 	});
 }
@@ -217,11 +237,13 @@ async function loginWithBrowser(
 ): Promise<OAuthCredential> {
 	const { verifier, challenge } = await generatePKCE();
 	const state = crypto.randomUUID();
+	const callbackServer = await startOAuthCallbackServer(state, interaction.signal);
+	const redirectUri = callbackServer.callbackUrl;
 	const authorizeUrl = new URL(authorizationEndpoint);
 	authorizeUrl.search = new URLSearchParams({
 		response_type: "code",
 		client_id: OAUTH_CLIENT_ID,
-		redirect_uri: REDIRECT_URI,
+		redirect_uri: redirectUri,
 		scope: OAUTH_SCOPE,
 		code_challenge: challenge,
 		code_challenge_method: "S256",
@@ -229,8 +251,7 @@ async function loginWithBrowser(
 		state,
 	}).toString();
 
-	const callbackServer = await startOAuthCallbackServer(state, interaction.signal);
-	interaction.notify({ type: "progress", message: `Listening for OAuth callback on ${REDIRECT_URI}` });
+	interaction.notify({ type: "progress", message: `Listening for OAuth callback on ${redirectUri}` });
 	interaction.notify({
 		type: "auth_url",
 		url: authorizeUrl.toString(),
@@ -250,7 +271,7 @@ async function loginWithBrowser(
 			new URLSearchParams({
 				grant_type: "authorization_code",
 				client_id: OAUTH_CLIENT_ID,
-				redirect_uri: REDIRECT_URI,
+				redirect_uri: redirectUri,
 				code,
 				code_verifier: verifier,
 			}),
