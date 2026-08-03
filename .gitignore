@@ -51,5 +51,6 @@ AGENTS.md
 # live runs require explicit owner inputs and retain results outside this tree.
 test/bench/*
 !test/bench/harness/
+!test/bench/parity.ts
 vitest.bench.config.ts
 Dockerfile.bench
