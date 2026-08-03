@@ -627,6 +627,9 @@ export class InteractiveMode {
 		});
 		this.chatContainer = new TranscriptComponent({
 			onOpen: ({ row }) => {
+				// Status/banner rows (one-line notices) have no message surface;
+				// opening them would flood the screen with a single text row.
+				if (row.component instanceof Text || row.component instanceof Spacer) return;
 				this.ui.showOverlay(row.component, { fullscreen: true, pointerPolicy: "full" });
 			},
 		});
