@@ -288,6 +288,12 @@ describe("command manifest", () => {
 			      "json",
 			    ],
 			  ],
+			  [
+			    "mcp-serve",
+			    [
+			      "rpc",
+			    ],
+			  ],
 			]
 		`);
   });

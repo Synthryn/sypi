@@ -405,7 +405,7 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
   },
   {
     id: "mcp-serve",
-    description: `Serve ${APP_NAME} coding tools as a stdio MCP server`,
+    description: `Serve ${APP_NAME} via stdio MCP`,
     cli: {
       path: ["mcp-serve"],
       usage: "mcp-serve [--cwd <path>]",
