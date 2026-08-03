@@ -6,6 +6,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-codin
 import {
   getSelectListTheme,
   readJsonState,
+  sypiHome,
   updateJsonState,
   writeJsonState,
 } from "@synthryn/sypi-coding-agent";
@@ -24,7 +25,6 @@ import {
   resolveProfile,
   writeState,
 } from "../../core/profile.ts";
-import { sypiHome } from "../../core/paths.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 
 /** SyPi's thinking level union, derived from the extension API (no re-export exists). */

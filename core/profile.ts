@@ -10,7 +10,7 @@ import {
   type Profile,
   type ToggleGate,
 } from "@synthryn/sypi-coding-agent";
-import { statePath, stateDir } from "./paths.ts";
+import { statePath, stateDir } from "../packages/coding-agent/src/core/paths.ts";
 import {
   activeProfile,
   profilePath,

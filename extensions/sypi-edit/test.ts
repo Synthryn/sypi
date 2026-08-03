@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sypiHome } from "../../core/paths.ts";
+import { sypiHome } from "../../packages/coding-agent/src/core/paths.ts";
 import { type ApplyDeps, applyEdits, planEdits } from "./apply.ts";
 import {
   AST_LANGUAGES,

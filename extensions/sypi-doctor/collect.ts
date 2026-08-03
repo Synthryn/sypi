@@ -8,11 +8,9 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAgentDir } from "@synthryn/sypi-coding-agent";
+import { getAgentDir, projectSlug, statePath, VERSION } from "@synthryn/sypi-coding-agent";
 import { discoverGate, inspectAgentRoster } from "@synthryn/sypi-coding-agent/extension-api";
 import { activeProfile, profileDiagnostics, type Profile } from "../../core/profile.ts";
-import { projectSlug, statePath } from "../../core/paths.ts";
-import { VERSION } from "@synthryn/sypi-coding-agent";
 import {
   DEFAULT_CHEAP_CATALOG,
   readAuthMap,

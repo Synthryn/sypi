@@ -49,6 +49,16 @@ export {
 export { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "./core/rtk.ts";
 export { extensionStateDir, productStateDir, projectStateDir, projectStateKey } from "./core/state-paths.ts";
 export {
+	agentDir,
+	hostCommand,
+	projectOverrideDir,
+	projectSlug,
+	settingsPath,
+	stateDir,
+	statePath,
+	sypiHome,
+} from "./core/paths.ts";
+export {
 	readJsonState,
 	type ReadJsonStateOptions,
 	updateJsonState,

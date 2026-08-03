@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
-import { authPath } from "../../../core/paths.ts";
+import { authPath } from "../src/core/paths.ts";
 import {
   type AuthMap,
   cheapQuery,

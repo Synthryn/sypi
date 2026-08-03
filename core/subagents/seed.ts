@@ -24,7 +24,7 @@ import {
   writeSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { sypiHome } from "../paths.ts";
+import { sypiHome } from "../../packages/coding-agent/src/core/paths.ts";
 import {
   type AgentDef,
   loadAgentDefsFromDirs,

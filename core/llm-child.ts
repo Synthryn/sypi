@@ -6,7 +6,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { type TSchema, Type } from "typebox";
 import { Check } from "typebox/value";
-import { authPath, hostCommand } from "./paths.ts";
+import { authPath, hostCommand } from "../packages/coding-agent/src/core/paths.ts";
 
 /** Raw auth.json contents keyed by provider ({} when missing/corrupt). */
 export type AuthMap = Record<string, unknown>;

@@ -3,7 +3,11 @@
  */
 import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
+import {
+  projectOverrideDir,
+  statePath,
+  stateDir,
+} from "../packages/coding-agent/src/core/paths.ts";
 import {
   getProfileField,
   type Profile,

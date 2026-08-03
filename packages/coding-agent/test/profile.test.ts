@@ -22,7 +22,7 @@ import {
   writeProfile,
   writeState,
 } from "../../../core/profile.ts";
-import { statePath } from "../../../core/paths.ts";
+import { statePath } from "../src/core/paths.ts";
 import { createHarness } from "../../../test/harness.ts";
 
 describe("core/profile", () => {

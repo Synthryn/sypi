@@ -39,7 +39,7 @@ import {
   type PermissionRule,
 } from "../../core/perm-client.ts";
 import { profilePath, writeProfile } from "../../core/profile.ts";
-import { stateDir } from "../../core/paths.ts";
+import { stateDir } from "../../packages/coding-agent/src/core/paths.ts";
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
 import {
   highRiskEgress,

@@ -9,8 +9,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
-import { sypiHome } from "../paths.ts";
-import { readJsonState, updateJsonState } from "../state.ts";
+import { sypiHome } from "../../packages/coding-agent/src/core/paths.ts";
+import { readJsonState, updateJsonState } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   type ConfigCoercer,

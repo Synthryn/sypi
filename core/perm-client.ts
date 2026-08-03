@@ -13,7 +13,7 @@ import {
   PermissionRulesetStore,
 } from "@synthryn/sypi-coding-agent";
 import { resolveProfile, rulesetFor } from "./profile.ts";
-import { stateDir } from "./paths.ts";
+import { stateDir } from "../packages/coding-agent/src/core/paths.ts";
 
 export {
   commandGlobMatches,

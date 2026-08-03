@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
+import { sypiHome, stateDir } from "@synthryn/sypi-coding-agent";
 import { readExtConfig, resolveProfile } from "../../core/profile.ts";
-import { sypiHome, stateDir } from "../../core/paths.ts";
 import type { ConfigCoercers } from "../../core/profile.ts";
 import type { Env, Policy } from "./gate.ts";
 

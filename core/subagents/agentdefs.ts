@@ -22,7 +22,11 @@ export {
   resolveTools,
   type ToolsSpec,
 } from "@synthryn/sypi-coding-agent";
-import { agentDir, projectOverrideDir, stateDir } from "../paths.ts";
+import {
+  agentDir,
+  projectOverrideDir,
+  stateDir,
+} from "../../packages/coding-agent/src/core/paths.ts";
 import { DEFAULT_PROFILE } from "../profile.ts";
 
 /** SyPi's thinking-level union — derived from `getThinkingLevel`'s return type

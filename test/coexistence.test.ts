@@ -14,7 +14,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import * as paths from "../core/paths.ts";
+import * as paths from "../packages/coding-agent/src/core/paths.ts";
 
 interface PathExport {
   readonly name: string;

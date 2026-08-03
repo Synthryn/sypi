@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { sypiHome } from "../../core/paths.ts";
+import { sypiHome } from "@synthryn/sypi-coding-agent";
 import { EDIT_KINDS, type EditKind } from "./schema.ts";
 
 /** The per-kind numbers a run reports, as the scorer aggregates them. */

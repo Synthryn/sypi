@@ -23,7 +23,7 @@ import {
   readModelsDevIndex,
   refreshModelsDevIndex,
 } from "../src/core/models-dev.ts";
-import { agentDir } from "../../../core/paths.ts";
+import { agentDir } from "../src/core/paths.ts";
 import { profilePath } from "../../../core/profile.ts";
 import { resetExtConfigWarnings } from "../../../core/profile.ts";
 import { discoverProviderModels } from "../src/core/provider-discovery.ts";

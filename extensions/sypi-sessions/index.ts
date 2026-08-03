@@ -25,11 +25,10 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme, hostCommand } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/width.ts";
-import { hostCommand } from "../../core/paths.ts";
 import { isStaleContextError } from "../../core/stale.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { readSessionsConfig } from "./config.ts";

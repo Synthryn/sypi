@@ -7,7 +7,7 @@ import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getAgentDir, initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { resetNativeSelections } from "../../core/natives.ts";
-import { projectSlug, stateDir } from "../../core/paths.ts";
+import { projectSlug, stateDir } from "../../packages/coding-agent/src/core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BOARD_HINT,

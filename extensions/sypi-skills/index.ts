@@ -30,8 +30,10 @@ import { join, sep } from "node:path";
 import {
   formatSkillsForPrompt,
   getSelectListTheme,
+  agentDir,
   loadSkillsFromDir,
   SettingsManager,
+  sypiHome,
   stripFrontmatter,
 } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI, ExtensionCommandContext, Skill } from "@synthryn/sypi-coding-agent";
@@ -51,7 +53,7 @@ import {
   setGateEntry,
   writeProfile,
 } from "../../core/profile.ts";
-import { agentDir, sypiHome, projectOverrideDir, stateDir } from "../../core/paths.ts";
+import { projectOverrideDir, stateDir } from "@synthryn/sypi-coding-agent";
 import { clampLines } from "../../core/width.ts";
 import { mountBoard, pickValue } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";

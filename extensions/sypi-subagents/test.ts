@@ -25,7 +25,7 @@ import {
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { sypiHome } from "../../core/paths.ts";
+import { sypiHome } from "../../packages/coding-agent/src/core/paths.ts";
 import {
   MINIMAL_SOLUTION_RULE,
   TERSE_OUTPUT_RULE,

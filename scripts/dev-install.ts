@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostCommand } from "../core/paths.ts";
+import { hostCommand } from "../packages/coding-agent/src/core/paths.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const EXTENSIONS_PACKAGE = join(ROOT, "extensions");

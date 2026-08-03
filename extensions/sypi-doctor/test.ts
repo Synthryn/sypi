@@ -9,7 +9,7 @@ import {
   diagnosticsWorkspace,
   type GateDescriptor,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { sypiHome, projectSlug } from "../../core/paths.ts";
+import { sypiHome, projectSlug } from "../../packages/coding-agent/src/core/paths.ts";
 import type { AuthMap, CheapProvider } from "../../core/llm-child.ts";
 import type { Profile } from "../../core/profile.ts";
 import { type SandboxResolution, sandboxSupport } from "../../core/sandbox/index.ts";

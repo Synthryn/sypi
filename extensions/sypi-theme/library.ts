@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stateDir } from "../../core/paths.ts";
+import { stateDir } from "@synthryn/sypi-coding-agent";
 import type { ThemeAccessibility, ThemeDepth, ThemeFamily, ThemeSpec } from "./audit.ts";
 import libraryData from "./library.json" with { type: "json" };
 import { generatedThemeAccessibility, generatedThemeSpecs } from "./recipes.ts";

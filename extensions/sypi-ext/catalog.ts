@@ -26,7 +26,7 @@ import {
   type ToggleGate,
   writeProfile,
 } from "../../core/profile.ts";
-import { projectOverrideDir, settingsPath, stateDir } from "../../core/paths.ts";
+import { projectOverrideDir, settingsPath, stateDir } from "@synthryn/sypi-coding-agent";
 
 const SourceSchema = Type.Object({
   kind: Type.Literal("remote"),

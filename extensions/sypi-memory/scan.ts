@@ -14,7 +14,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/paths.ts";
+import { stateDir } from "@synthryn/sypi-coding-agent";
 
 /** Reason class surfaced in the `[BLOCKED: <class>]` placeholder. */
 export type ThreatClass =
