@@ -80,6 +80,13 @@ export class TranscriptComponent extends Container {
 		return TRANSCRIPT_LEGEND;
 	}
 
+	/** Whether the transcript holds message rows (vs. its empty placeholder).
+	 *  Lets the viewport layout reserve rows for streamed content on short
+	 *  terminals without stealing the home surface when idle. */
+	hasContent(): boolean {
+		return this.rows.length > 0;
+	}
+
 	snapshot(): readonly TranscriptRow[] {
 		return this.rows.map((row) => ({ ...row }));
 	}

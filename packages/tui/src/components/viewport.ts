@@ -22,6 +22,11 @@ function clippedContext(context: RenderContext, start: number, end: number, rela
  * transcript growth.
  */
 export class ViewportLayout implements Component {
+	/** Rows reserved for the elastic region before the leading surface gets
+	 *  its share, so a streamed transcript stays visible on short viewports
+	 *  (20x8) where home + composer + footer would otherwise consume the frame. */
+	private static readonly ELASTIC_MIN_ROWS = 2;
+
 	private readonly leading: Component;
 	private readonly elastic: Component;
 	private readonly trailing: Component;
@@ -52,11 +57,17 @@ export class ViewportLayout implements Component {
 		const trailingLines = this.trailing.render(width);
 		const trailingStart = Math.max(0, trailingLines.length - height);
 		const visibleTrailing = trailingLines.slice(trailingStart);
-		const leadingBudget = Math.max(0, height - visibleTrailing.length);
+		const elasticLines = this.elastic.render(width);
+		// Reserve rows for real elastic content before the leading surface:
+		// the leading (home) header is informational and may clip, but a
+		// streamed message must stay on screen even on an 8-row viewport.
+		const reserve = this.hasElasticContent
+			? Math.max(0, Math.min(ViewportLayout.ELASTIC_MIN_ROWS, height - visibleTrailing.length))
+			: 0;
+		const leadingBudget = Math.max(0, height - visibleTrailing.length - reserve);
 		const leadingLines = this.leading.render(width);
 		const visibleLeading = leadingLines.slice(0, leadingBudget);
 		const elasticBudget = Math.max(0, height - visibleLeading.length - visibleTrailing.length);
-		const elasticLines = this.elastic.render(width);
 		const elasticStart = Math.max(0, elasticLines.length - elasticBudget);
 		const visibleElastic = elasticLines.slice(elasticStart);
 
@@ -79,5 +90,15 @@ export class ViewportLayout implements Component {
 		}
 
 		return [...visibleLeading, ...visibleElastic, ...visibleTrailing];
+	}
+
+	/**
+	 * Optional capability: the elastic may report whether it holds real content
+	 * (vs. an empty placeholder) so the layout reserves rows for it. Absent or
+	 * false, the leading surface keeps today's full share.
+	 */
+	private get hasElasticContent(): boolean {
+		const elastic = this.elastic as { hasContent?: () => boolean };
+		return typeof elastic.hasContent === "function" && elastic.hasContent();
 	}
 }
