@@ -15,6 +15,12 @@ import {
   type DeviceCodeInfo,
   type OAuthTokens,
 } from "./oauth-device.ts";
+import {
+  resolveIdentity,
+  validateIdentityHeaders,
+  withIdentityHeaders,
+  type ProviderIdentity,
+} from "./provider-identity.ts";
 
 /** Credentials this subsystem carries; the host persists the same fields. */
 export interface ProviderCredentials {
@@ -39,84 +45,6 @@ export interface ProviderLoginCallbacks {
   /** Dedicated manual-paste input, raced against a callback capture. */
   onManualCodeInput?: () => Promise<string>;
   signal?: AbortSignal;
-}
-
-/**
- * The headers SyPi presents to a provider. A factory form lets a spec compute
- * per-machine values at call time rather than at load.
- */
-export type ProviderIdentity = Readonly<Record<string, string>> | (() => Record<string, string>);
-
-/** Owner-approved exception for provider-required first-party identity emulation. */
-export const FIRST_PARTY_IDENTITY_PROVIDER = "anthropic";
-
-const FIRST_PARTY_PRESENTATION_HEADERS = new Set([
-  "client-metadata",
-  "copilot-integration-id",
-  "editor-plugin-version",
-  "editor-version",
-  "x-app",
-]);
-
-function validateIdentityHeaders(provider: string, identity: Record<string, string>): void {
-  for (const [name, value] of Object.entries(identity)) {
-    if (name.trim().length === 0 || value.trim().length === 0) {
-      throw new Error("provider auth: identity headers must be non-empty");
-    }
-    if (provider === FIRST_PARTY_IDENTITY_PROVIDER) continue;
-    const normalizedName = name.toLowerCase();
-    if (
-      FIRST_PARTY_PRESENTATION_HEADERS.has(normalizedName) ||
-      normalizedName.startsWith("x-msh-")
-    ) {
-      throw new Error(`provider auth: ${provider} declares first-party identity header ${name}`);
-    }
-    if (
-      (normalizedName === "user-agent" ||
-        normalizedName === "originator" ||
-        normalizedName === "referrer") &&
-      !/sypi/iu.test(value)
-    ) {
-      throw new Error(`provider auth: ${provider} declares a non-sypi ${name}`);
-    }
-  }
-  if (
-    provider !== FIRST_PARTY_IDENTITY_PROVIDER &&
-    !Object.values(identity).some((value) => /sypi/iu.test(value))
-  ) {
-    throw new Error("provider auth: non-anthropic identity must claim sypi");
-  }
-}
-
-/** Snapshot a declared identity into a plain header map. */
-export function resolveIdentity(
-  provider: string,
-  identity: ProviderIdentity,
-): Record<string, string> {
-  const resolved = typeof identity === "function" ? identity() : { ...identity };
-  validateIdentityHeaders(provider, resolved);
-  return resolved;
-}
-
-/**
- * Wrap a fetch so every request carries the declared identity. A header the
- * caller already set wins, so a flow can still override one deliberately.
- */
-export function withIdentityHeaders(
-  fetchImpl: typeof fetch,
-  provider: string,
-  identity?: ProviderIdentity,
-): typeof fetch {
-  if (identity === undefined) return fetchImpl;
-  return async (input, init) => {
-    const headers = new Headers(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    );
-    for (const [name, value] of Object.entries(resolveIdentity(provider, identity))) {
-      if (!headers.has(name)) headers.set(name, value);
-    }
-    return fetchImpl(input, { ...init, headers });
-  };
 }
 
 /** Resolved transport handed to every bespoke hook a spec supplies. */

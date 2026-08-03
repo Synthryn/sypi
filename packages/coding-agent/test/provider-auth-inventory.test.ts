@@ -5,9 +5,9 @@ import {
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
-  resolveIdentity,
   type ProviderAuthSpec,
 } from "../../../core/provider-auth.ts";
+import { resolveIdentity } from "../../../core/provider-identity.ts";
 
 describe("provider auth inventory", () => {
   afterEach(() => {

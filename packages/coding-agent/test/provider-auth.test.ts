@@ -10,12 +10,11 @@ import {
   providerAuthSpecs,
   registerProviderAuth,
   resetProviderAuthRegistry,
-  resolveIdentity,
   validateProviderAuthSpec,
-  withIdentityHeaders,
   type ProviderAuthSpec,
   type ProviderCredentials,
 } from "../../../core/provider-auth.ts";
+import { resolveIdentity, withIdentityHeaders } from "../../../core/provider-identity.ts";
 import type { AuthCodePasteReader } from "../../../core/oauth-code.ts";
 
 interface ScriptedResponse {
