@@ -2,6 +2,8 @@ import type { AuthEvent, AuthInteraction, AuthPrompt } from "@synthryn/sypi-ai";
 import {
 	type Component,
 	getKeybindings,
+	type PointerIntent,
+	type RenderContext,
 	type TuiInputEvent,
 	type TuiInputLayer,
 	truncateToWidth,
@@ -150,6 +152,7 @@ export class FirstTimeSetupComponent implements Component {
 
 	readonly inputLayer: TuiInputLayer = {
 		pointerPolicy: "click-only",
+		directPointer: true,
 		handleInput: (event) => this.handleTuiInput(event),
 	};
 
@@ -179,7 +182,7 @@ export class FirstTimeSetupComponent implements Component {
 
 	invalidate(): void {}
 
-	render(width: number): string[] {
+	render(width: number, context?: RenderContext): string[] {
 		const columns = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
 		const innerWidth = Math.max(1, columns - 2);
 		const border = theme.fg("border", "-".repeat(columns));
@@ -195,7 +198,56 @@ export class FirstTimeSetupComponent implements Component {
 				row += 1;
 			}
 		}
-		return [border, ...framed, border];
+		const lines = [border, ...framed, border];
+		this.publishRegions(context, columns, lines.length);
+		return lines;
+	}
+
+	/** Publish hit regions for the rendered frame. Intro accepts any press; choice rows activate their option. */
+	private publishRegions(context: RenderContext | undefined, columns: number, rows: number): void {
+		if (context === undefined) return;
+		if (this.scene === "intro") {
+			context.publish({
+				id: "setup-intro",
+				column: 0,
+				row: 0,
+				width: columns,
+				height: rows,
+				handlePointer: (intent) => this.handleIntroPointer(intent),
+			});
+			return;
+		}
+		const scene = this.scene;
+		for (const [row, option] of this.pointerRows) {
+			context.publish({
+				id: `setup-option-${option}`,
+				column: 0,
+				row,
+				width: columns,
+				height: 1,
+				handlePointer: (intent) => this.handleOptionPointer(scene, option, intent),
+			});
+		}
+	}
+
+	private handleIntroPointer(intent: PointerIntent): void {
+		if (intent.kind !== "activate" || this.scene !== "intro") return;
+		this.intro.settle();
+		this.stopIntroMotion();
+		this.scene = "theme";
+		this.selectionIndex = this.themeIndex;
+		this.requestRender();
+	}
+
+	private handleOptionPointer(scene: SetupScene, option: number, intent: PointerIntent): void {
+		if (intent.kind !== "activate" || scene !== this.scene) return;
+		this.setSelection(option);
+		if (this.scene === "exit") {
+			this.exitIndex = option;
+			this.handleExitInput("\n", false);
+			return;
+		}
+		this.confirmSelection();
 	}
 
 	handleInput(keyData: string): void {
@@ -262,23 +314,14 @@ export class FirstTimeSetupComponent implements Component {
 			return;
 		}
 		if (event.action !== "press" || event.button !== 0) return;
+		const intent: PointerIntent = { kind: "activate", column: event.column, row: event.row };
 		if (this.scene === "intro") {
-			this.intro.settle();
-			this.stopIntroMotion();
-			this.scene = "theme";
-			this.selectionIndex = this.themeIndex;
-			this.requestRender();
+			this.handleIntroPointer(intent);
 			return;
 		}
 		const option = this.pointerRows.get(event.row);
 		if (option === undefined) return;
-		this.setSelection(option);
-		if (this.scene === "exit") {
-			this.exitIndex = option;
-			this.handleExitInput("\n", false);
-			return;
-		}
-		this.confirmSelection();
+		this.handleOptionPointer(this.scene, option, intent);
 	}
 
 	private renderBody(width: number): RenderEntry[] {
