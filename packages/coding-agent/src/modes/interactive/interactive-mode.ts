@@ -79,6 +79,7 @@ import {
 } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
+import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
 import {
@@ -116,6 +117,7 @@ import {
 	type OverlayHost,
 	type OverlayHostOptions,
 } from "../../core/tui/overlay.ts";
+import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
 import { sanitizeStatuslineOrder } from "../../core/tui/statusline/statusline-order.ts";
@@ -502,6 +504,39 @@ export interface InteractiveModeOptions {
 	now?: () => number;
 }
 
+/** Composer input after @file expansion, ready to be sent to the session. */
+interface PendingUserPrompt {
+	text: string;
+	images: ImageContent[];
+}
+
+/**
+ * Expand @file mentions in composer text into pinned file context.
+ * Returns undefined when a mention cannot be pinned; errors are shown via the
+ * given callback and the caller must keep the text in the composer (no send).
+ * Slash commands route through extension/command machinery, so they pass through.
+ * The cwd thunk is only invoked for non-slash text that may contain mentions.
+ */
+async function pinFileMentions(
+	text: string,
+	getCwd: () => string,
+	showError: (message: string) => void,
+): Promise<PendingUserPrompt | undefined> {
+	if (text.startsWith("/")) {
+		return { text, images: [] };
+	}
+
+	const expansion = await expandFileMentions(text, { cwd: getCwd() });
+	if (!expansion.ok) {
+		for (const error of expansion.errors) {
+			showError(`could not pin ${error.mention}: ${error.message}`);
+		}
+		return undefined;
+	}
+
+	return { text: expansion.text, images: expansion.images };
+}
+
 export class InteractiveMode {
 	private static customSurfaceTransactions(): CustomSurfaceTransactionMethods {
 		const prototype = InteractiveMode.prototype;
@@ -563,8 +598,8 @@ export class InteractiveMode {
 	private version: string;
 	private isInitialized = false;
 	private isStopped = false;
-	private onInputCallback: ((text: string) => void) | undefined = undefined;
-	private pendingUserInputs: string[] = [];
+	private onInputCallback: ((input: PendingUserPrompt) => void) | undefined = undefined;
+	private pendingUserInputs: PendingUserPrompt[] = [];
 	private activeStatusIndicator: StatusIndicator | undefined = undefined;
 	private readonly idleStatus = new IdleStatus();
 	private workingMessage: string | undefined = undefined;
@@ -1149,7 +1184,10 @@ export class InteractiveMode {
 		while (true) {
 			const userInput = await this.getUserInput();
 			try {
-				await this.session.prompt(userInput);
+				await this.session.prompt(
+					userInput.text,
+					userInput.images.length > 0 ? { images: userInput.images } : undefined,
+				);
 			} catch (error: unknown) {
 				const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
 				this.showError(errorMessage);
@@ -2432,6 +2470,7 @@ export class InteractiveMode {
 		this.defaultEditor.onCtrlD = () => this.handleCtrlD();
 		this.defaultEditor.onAction("app.suspend", () => this.handleCtrlZ());
 		this.defaultEditor.onAction("app.thinking.cycle", () => this.cycleThinkingLevel());
+		this.defaultEditor.onAction("app.planMode", () => this.togglePlanMode());
 		this.defaultEditor.onAction("app.model.cycleForward", () => this.cycleModel("forward"));
 		this.defaultEditor.onAction("app.model.cycleBackward", () => this.cycleModel("backward"));
 
@@ -2640,14 +2679,27 @@ export class InteractiveMode {
 				}
 			}
 
+			// Expand @file mentions into pinned file context before the prompt
+			// reaches the session. On failure keep the text in the composer and do
+			// not send (missing or unreadable files are surfaced, never dropped).
+			const pinned = await pinFileMentions(
+				text,
+				() => this.sessionManager.getCwd(),
+				(message) => this.showError(message),
+			);
+			if (pinned === undefined) {
+				this.editor.setText(text);
+				return;
+			}
+
 			// Queue input during compaction (extension commands execute immediately)
 			if (this.session.isCompacting) {
 				if (this.isExtensionCommand(text)) {
 					this.editor.addToHistory?.(text);
 					this.editor.setText("");
-					await this.session.prompt(text);
+					await this.session.prompt(pinned.text);
 				} else {
-					this.queueCompactionMessage(text, "steer");
+					this.queueCompactionMessage(pinned.text, "steer");
 				}
 				return;
 			}
@@ -2657,7 +2709,10 @@ export class InteractiveMode {
 			if (this.session.isStreaming) {
 				this.editor.addToHistory?.(text);
 				this.editor.setText("");
-				await this.session.prompt(text, { streamingBehavior: "steer" });
+				await this.session.prompt(pinned.text, {
+					streamingBehavior: "steer",
+					...(pinned.images.length > 0 ? { images: pinned.images } : {}),
+				});
 				this.updatePendingMessagesDisplay();
 				this.ui.requestRender();
 				return;
@@ -2668,9 +2723,9 @@ export class InteractiveMode {
 			this.flushPendingBashComponents();
 
 			if (this.onInputCallback) {
-				this.onInputCallback(text);
+				this.onInputCallback({ text: pinned.text, images: pinned.images });
 			} else {
-				this.pendingUserInputs.push(text);
+				this.pendingUserInputs.push({ text: pinned.text, images: pinned.images });
 			}
 			this.editor.addToHistory?.(text);
 		};
@@ -3369,16 +3424,16 @@ export class InteractiveMode {
 		);
 	}
 
-	async getUserInput(): Promise<string> {
+	async getUserInput(): Promise<PendingUserPrompt> {
 		const queuedInput = this.pendingUserInputs.shift();
 		if (queuedInput !== undefined) {
 			return queuedInput;
 		}
 
 		return new Promise((resolve) => {
-			this.onInputCallback = (text: string) => {
+			this.onInputCallback = (input: PendingUserPrompt) => {
 				this.onInputCallback = undefined;
-				resolve(text);
+				resolve(input);
 			};
 		});
 	}
@@ -3605,9 +3660,21 @@ export class InteractiveMode {
 		// Alt+Enter queues a follow-up message (waits until agent finishes)
 		// This handles extension commands (execute immediately), prompt template expansion, and queueing
 		if (this.session.isStreaming) {
+			const pinned = await pinFileMentions(
+				text,
+				() => this.sessionManager.getCwd(),
+				(message) => this.showError(message),
+			);
+			if (pinned === undefined) {
+				this.editor.setText(text);
+				return;
+			}
 			this.editor.addToHistory?.(text);
 			this.editor.setText("");
-			await this.session.prompt(text, { streamingBehavior: "followUp" });
+			await this.session.prompt(pinned.text, {
+				streamingBehavior: "followUp",
+				...(pinned.images.length > 0 ? { images: pinned.images } : {}),
+			});
 			this.updatePendingMessagesDisplay();
 			this.ui.requestRender();
 		}
@@ -3659,6 +3726,20 @@ export class InteractiveMode {
 			this.updateEditorBorderColor();
 			this.showStatus(`Thinking level: ${newLevel}`);
 		}
+	}
+
+	/** Shift+Tab: cycle plan (read-only) mode. Mutating tools are denied by the
+	 *  tool authority while the mode is on; the HUD and composer legend follow. */
+	private togglePlanMode(): void {
+		const planMode = !isPlanMode();
+		setPlanMode(planMode);
+		this.defaultEditor.setPlanMode(planMode);
+		this.showStatus(
+			planMode
+				? "plan mode: on - edits and side-effectful commands are blocked"
+				: "plan mode: off",
+		);
+		this.ui.requestRender();
 	}
 
 	private async cycleModel(direction: "forward" | "backward"): Promise<void> {

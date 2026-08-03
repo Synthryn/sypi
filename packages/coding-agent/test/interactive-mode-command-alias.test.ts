@@ -25,8 +25,8 @@ type CommandContext = {
 	showSettingsSelector: (settingsDeepLink?: string) => void;
 	showUserMessageSelector: () => void;
 	shutdown: () => Promise<void>;
-	onInputCallback?: (text: string) => void;
-	pendingUserInputs: string[];
+	onInputCallback?: (input: { text: string; images: unknown[] }) => void;
+	pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
 
 type InteractiveModePrototype = {
@@ -230,7 +230,10 @@ describe("InteractiveMode canonical command aliases", () => {
 		await context.defaultEditor.onSubmit?.("/copy");
 		await context.defaultEditor.onSubmit?.("/hotkeys");
 
-		expect(context.pendingUserInputs).toEqual(["/copy", "/hotkeys"]);
+		expect(context.pendingUserInputs).toEqual([
+			{ text: "/copy", images: [] },
+			{ text: "/hotkeys", images: [] },
+		]);
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("copy");
 		expect(BUILTIN_SLASH_COMMANDS.map((command) => command.name)).not.toContain("hotkeys");
 	});
