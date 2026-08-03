@@ -23,8 +23,12 @@ import {
 	validateSettingsContributions,
 } from "../../../core/tui/settings-contributions.ts";
 import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
-import type { DefaultProjectTrust, WarningSettings } from "../../../core/settings-manager.ts";
+import type { DefaultProjectTrust, PackageSource, WarningSettings } from "../../../core/settings-manager.ts";
 import type { PermissionDecision, PermissionRule } from "../../../core/permission-rules.ts";
+import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import type { TUI } from "@synthryn/sypi-tui";
+import { ExtensionEditorComponent } from "./extension-editor.ts";
+import { ExtensionSelectorComponent } from "./extension-selector.ts";
 import {
 	getSelectListTheme,
 	getSettingsListTheme,
@@ -133,6 +137,16 @@ export interface SettingsConfig {
 	};
 	/** Host-owned route content for persistent profile state. */
 	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
+	/** Extension management: installed registry and package-source document. */
+	extensions?: {
+		readonly installed: readonly string[];
+		readonly packages: () => readonly PackageSource[];
+		readonly setPackages: (packages: readonly PackageSource[]) => void;
+		readonly tui: TUI;
+		readonly keybindings: KeybindingsManager;
+		readonly externalEditorCommand: string;
+		readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+	};
 	/** Approval-policy ruleset management backed by the permission ruleset store. */
 	permissions?: {
 		readonly listRulesets: () => readonly string[];
@@ -707,6 +721,73 @@ class AddPermissionRuleSubmenu extends Container {
 	}
 }
 
+/** Registry view of the extensions loaded in this session. */
+class InstalledExtensionsSubmenu extends Container {
+	private readonly selector: ExtensionSelectorComponent;
+
+	constructor(installed: readonly string[], done: () => void) {
+		super();
+		this.selector = new ExtensionSelectorComponent("installed extensions", [...installed], () => done(), done);
+		this.addChild(this.selector);
+	}
+
+	handleInput(data: string): void {
+		this.selector.handleInput(data);
+	}
+}
+
+function isPackageSourceList(value: unknown): value is PackageSource[] {
+	if (!Array.isArray(value)) return false;
+	return value.every((entry) => {
+		if (typeof entry === "string") return entry.trim() !== "";
+		if (typeof entry === "object" && entry !== null && !Array.isArray(entry)) {
+			const source = (entry as { source?: unknown }).source;
+			return typeof source === "string" && source.trim() !== "";
+		}
+		return false;
+	});
+}
+
+/**
+ * JSON document editor for the package sources that install extensions.
+ * Submitting parses and validates the document, then persists it through the
+ * host seam so the next reload picks the new package set up.
+ */
+class ExtensionPackagesSubmenu extends Container {
+	private readonly editor: ExtensionEditorComponent;
+
+	constructor(extensions: NonNullable<SettingsConfig["extensions"]>, done: () => void) {
+		super();
+		this.editor = new ExtensionEditorComponent(
+			extensions.tui,
+			extensions.keybindings,
+			"extension packages (JSON)",
+			JSON.stringify(extensions.packages(), null, 2),
+			(value) => {
+				try {
+					const parsed: unknown = JSON.parse(value);
+					if (!isPackageSourceList(parsed)) {
+						throw new Error("expected a JSON array of package sources");
+					}
+					extensions.setPackages(parsed);
+					extensions.onNotice("extensions: package sources saved - run /reload to apply", "info");
+					done();
+				} catch (error) {
+					extensions.onNotice(error instanceof Error ? error.message : String(error), "error");
+				}
+			},
+			done,
+			undefined,
+			extensions.externalEditorCommand,
+		);
+		this.addChild(this.editor);
+	}
+
+	handleInput(data: string): void {
+		this.editor.handleInput(data);
+	}
+}
+
 /**
  * Main settings selector component.
  */
@@ -1069,6 +1150,26 @@ export class SettingsSelectorComponent extends Container {
 				currentValue: "open",
 				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
 					new AddPermissionRuleSubmenu(permissions, () => done(), () => this.refreshSettingsList()),
+			});
+		}
+
+		const extensions = config.extensions;
+		if (extensions !== undefined) {
+			items.push({
+				id: "installed-extensions",
+				label: "Installed extensions",
+				description: "Extension packages loaded in this session",
+				currentValue: `${extensions.installed.length} installed`,
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new InstalledExtensionsSubmenu(extensions.installed, () => done()),
+			});
+			items.push({
+				id: "extension-packages",
+				label: "Extension packages",
+				description: "Package sources that install extensions, as a JSON document",
+				currentValue: `${extensions.packages().length} package${extensions.packages().length === 1 ? "" : "s"}`,
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new ExtensionPackagesSubmenu(extensions, () => done()),
 			});
 		}
 

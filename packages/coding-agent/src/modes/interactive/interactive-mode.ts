@@ -4034,6 +4034,15 @@ export class InteractiveMode {
 					permissions: createSettingsPermissionsSeam(this.runtimeHost.services.agentDir, (message, level) =>
 						this.showExtensionNotify(message, level),
 					),
+					extensions: {
+						installed: this.session.extensionRunner.getExtensionPaths(),
+						packages: () => this.settingsManager.getPackages(),
+						setPackages: (packages) => this.settingsManager.setPackages([...packages]),
+						tui: this.ui,
+						keybindings: this.keybindings,
+						externalEditorCommand: this.settingsManager.getExternalEditorCommand(),
+						onNotice: (message, level) => this.showExtensionNotify(message, level),
+					},
 					contributions: this.session.extensionRunner.getSettingsContributions(),
 				},
 				{
