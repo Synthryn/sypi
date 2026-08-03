@@ -137,7 +137,7 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
@@ -157,7 +157,7 @@ describe("package commands", () => {
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, true);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
@@ -179,7 +179,7 @@ describe("package commands", () => {
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, true);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list", "--no-approve"])).resolves.toBeUndefined();
@@ -199,7 +199,7 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list", "--approve"])).resolves.toBeUndefined();
@@ -224,7 +224,7 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
@@ -245,7 +245,7 @@ describe("package commands", () => {
       join(projectDir, ".sypi", "settings.json"),
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(
@@ -288,7 +288,7 @@ describe("package commands", () => {
       }),
     );
     let projectTrustCalled = false;
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(
@@ -328,7 +328,7 @@ describe("package commands", () => {
       }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, true);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["update", "--extensions"])).resolves.toBeUndefined();
@@ -351,7 +351,7 @@ describe("package commands", () => {
       JSON.stringify({ packages: ["npm:@project/pkg"] }),
     );
     new ProjectTrustStore(agentDir).set(projectDir, false);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["list"])).resolves.toBeUndefined();
@@ -368,7 +368,7 @@ describe("package commands", () => {
   it("blocks local package changes when project is untrusted", async () => {
     mkdirSync(join(projectDir, ".sypi"), { recursive: true });
     writeFileSync(join(projectDir, ".sypi", "settings.json"), "{}");
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(
@@ -386,7 +386,7 @@ describe("package commands", () => {
   });
 
   it("requires independent acceptance before an optional install writes state", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const installSpy = vi.spyOn(DefaultPackageManager.prototype, "installAndPersist");
 
     try {
@@ -405,7 +405,7 @@ describe("package commands", () => {
   });
 
   it("discloses direct-source requirements before an accepted installer call", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const installSpy = vi
       .spyOn(DefaultPackageManager.prototype, "installAndPersist")
       .mockResolvedValue(undefined);
@@ -437,8 +437,8 @@ describe("package commands", () => {
   });
 
   it("shows install subcommand help", async () => {
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["install", "--help"])).resolves.toBeUndefined();
@@ -461,8 +461,8 @@ describe("package commands", () => {
     const create = vi
       .spyOn(ModelRuntime, "create")
       .mockResolvedValue({ refresh } as unknown as ModelRuntime);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     await expect(runPackageCommandDirectly(["update", "--models"])).resolves.toBeUndefined();
 
@@ -485,7 +485,7 @@ describe("package commands", () => {
 
   it("rejects update --models combined with self-update", async () => {
     const create = vi.spyOn(ModelRuntime, "create");
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     await expect(
       runPackageCommandDirectly(["update", "--models", "--self"]),
@@ -530,7 +530,7 @@ describe("package commands", () => {
   });
 
   it("shows a friendly error for unknown install options", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["install", "--unknown"])).resolves.toBeUndefined();
@@ -547,7 +547,7 @@ describe("package commands", () => {
   });
 
   it("shows a friendly error for missing install source", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["install"])).resolves.toBeUndefined();
@@ -565,7 +565,7 @@ describe("package commands", () => {
   it("rejects every self-update form before settings or network work", async () => {
     const fetchMock = vi.fn<() => Promise<unknown>>();
     vi.stubGlobal("fetch", fetchMock);
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const createSettingsManager = vi.spyOn(SettingsManager, "create");
 
     try {
@@ -590,7 +590,7 @@ describe("package commands", () => {
   });
 
   it("does not treat a package source as an inherited self-update alias", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const createSettingsManager = vi.spyOn(SettingsManager, "create");
 
     try {
@@ -610,8 +610,8 @@ describe("package commands", () => {
     const settingsPath = join(agentDir, "settings.json");
     writeFileSync(settingsPath, JSON.stringify({ packages: ["npm:pi-formatter"] }, null, 2));
 
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const logSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
     try {
       await expect(main(["update", "pi-formatter"])).resolves.toBeUndefined();

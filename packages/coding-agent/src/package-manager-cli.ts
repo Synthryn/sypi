@@ -718,7 +718,7 @@ export async function handlePackageCommand(
   });
 
   try {
-    if (source === undefined) {
+    if ((options.command === "install" || options.command === "remove") && source === undefined) {
       throw new Error("Missing package source.");
     }
     switch (options.command) {

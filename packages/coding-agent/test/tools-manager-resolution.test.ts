@@ -79,7 +79,7 @@ describe("tool resolution reports", () => {
 
   it("announces each pure-JS search fallback through the shared format", async () => {
     const { ensureTool, resetToolResolutions } = await loadToolsManager();
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
     await expect(ensureTool("fd")).resolves.toBeUndefined();
     expect(log).toHaveBeenCalledWith(
