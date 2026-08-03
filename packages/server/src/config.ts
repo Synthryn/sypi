@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,11 +46,14 @@ export const VERSION: string = pkg.version || "0.0.0";
 export function getServerDir(): string {
 	const envDir = process.env[ENV_SERVER_DIR];
 	if (envDir) {
+		mkdirSync(envDir, { recursive: true, mode: 0o700 });
 		return envDir;
 	}
 
 	const agentDir = process.env[ENV_AGENT_DIR] || join(homedir(), CONFIG_DIR_NAME);
-	return join(agentDir, "server");
+	const serverDir = join(agentDir, "server");
+	mkdirSync(serverDir, { recursive: true, mode: 0o700 });
+	return serverDir;
 }
 
 export function getAuthPath(): string {

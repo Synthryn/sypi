@@ -70,7 +70,16 @@ async function rpcStream(instanceId: string): Promise<void> {
 			if (!line) {
 				continue;
 			}
-			const parsed = JSON.parse(line) as RpcCommand | RpcExtensionUIResponse;
+			let parsed: RpcCommand | RpcExtensionUIResponse;
+			try {
+				parsed = JSON.parse(line) as RpcCommand | RpcExtensionUIResponse;
+			} catch (error) {
+				if (error instanceof SyntaxError) {
+					console.error(`Skipping malformed RPC input line: ${line}`);
+					continue;
+				}
+				throw error;
+			}
 			socket.write(encodeMessage(parsed));
 		}
 	});

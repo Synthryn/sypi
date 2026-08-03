@@ -1,4 +1,4 @@
-import { existsSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server } from "node:net";
 import type { AgentSessionEvent, RpcExtensionUIRequest, RpcResponse } from "@synthryn/sypi-coding-agent";
 import { getSocketPath } from "../config.ts";
@@ -115,7 +115,7 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
 											encodeMessage({
 												type: "error",
 												ok: false,
-												error: rpcError instanceof Error ? rpcError.message : String(rpcError),
+												error: sanitizeWireError(rpcError),
 											}),
 										);
 									}
@@ -125,7 +125,7 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
 										encodeMessage({
 											type: "error",
 											ok: false,
-											error: rpcError.message,
+											error: sanitizeWireError(rpcError),
 										}),
 									);
 								});
@@ -141,7 +141,7 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
 				const response: ErrorResponse = {
 					type: "error",
 					ok: false,
-					error: error instanceof Error ? error.message : String(error),
+					error: sanitizeWireError(error),
 				};
 				socket.end(encodeMessage(response));
 			}
@@ -155,8 +155,25 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
 			resolve();
 		});
 	});
+	chmodSync(socketPath, 0o700);
 
 	return server;
+}
+
+const SOCKET_LIVENESS_TIMEOUT_MS = 2_000;
+
+// Error messages from handlers cross the wire in newline-delimited JSON; strip
+// control characters and cap length so a hostile message cannot corrupt framing.
+const MAX_WIRE_ERROR_LENGTH = 1_000;
+
+function sanitizeWireError(error: unknown): string {
+	const text = error instanceof Error ? error.message : String(error);
+	let sanitized = "";
+	for (const char of text) {
+		const code = char.charCodeAt(0);
+		sanitized += code < 0x20 || code === 0x7f ? " " : char;
+	}
+	return sanitized.slice(0, MAX_WIRE_ERROR_LENGTH);
 }
 
 async function removeStaleSocketIfNeeded(socketPath: string): Promise<void> {
@@ -186,6 +203,10 @@ async function isSocketLive(socketPath: string): Promise<boolean> {
 			socket.destroy();
 			resolve(result);
 		};
+
+		// A connect that never completes would otherwise block server start
+		// forever; treat it as stale (fail open) so the socket can be removed.
+		socket.setTimeout(SOCKET_LIVENESS_TIMEOUT_MS, () => finish(false));
 
 		socket.on("connect", () => finish(true));
 		socket.on("error", (error: NodeJS.ErrnoException) => {

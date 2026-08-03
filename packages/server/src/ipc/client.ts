@@ -2,6 +2,8 @@ import { createConnection } from "node:net";
 import { getSocketPath } from "../config.ts";
 import { encodeMessage, parseResponseLine, type ServerRequest, type ServerResponse } from "./protocol.ts";
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export async function sendIpcRequest(request: ServerRequest): Promise<ServerResponse> {
 	const socketPath = getSocketPath();
 
@@ -14,6 +16,19 @@ export async function sendIpcRequest(request: ServerRequest): Promise<ServerResp
 			socket.removeAllListeners();
 			socket.end();
 		};
+
+		const fail = (error: Error) => {
+			if (settled) {
+				return;
+			}
+			settled = true;
+			reject(error);
+			cleanup();
+		};
+
+		socket.setTimeout(REQUEST_TIMEOUT_MS, () => {
+			fail(new Error(`IPC request timed out after ${REQUEST_TIMEOUT_MS}ms: ${socketPath}`));
+		});
 
 		socket.on("connect", () => {
 			socket.write(encodeMessage(request));
@@ -42,22 +57,10 @@ export async function sendIpcRequest(request: ServerRequest): Promise<ServerResp
 			}
 		});
 
-		socket.on("error", (error) => {
-			if (settled) {
-				return;
-			}
-			settled = true;
-			reject(error);
-			cleanup();
-		});
+		socket.on("error", fail);
 
 		socket.on("end", () => {
-			if (settled) {
-				return;
-			}
-			settled = true;
-			reject(new Error(`Server socket closed before a response was received: ${socketPath}`));
-			cleanup();
+			fail(new Error(`Server socket closed before a response was received: ${socketPath}`));
 		});
 	});
 }

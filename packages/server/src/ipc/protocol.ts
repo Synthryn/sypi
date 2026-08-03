@@ -11,8 +11,6 @@ export interface SpawnRequest {
 	type: "spawn";
 	cwd: string;
 	label?: string;
-	provider?: string;
-	model?: string;
 }
 
 export interface ListRequest {
@@ -120,12 +118,6 @@ export type RpcServerMessage =
 	| RpcExtensionUIRequest
 	| ErrorResponse;
 export type ProtocolMessage = ServerRequest | ServerResponse | RpcClientMessage | RpcServerMessage;
-
-export type ResponseFor<T extends ServerRequest> = T extends { type: infer K }
-	? K extends keyof ResponseMap
-		? ResponseMap[K] | ErrorResponse
-		: ErrorResponse
-	: ErrorResponse;
 
 export function encodeMessage(message: ProtocolMessage): string {
 	return `${JSON.stringify(message)}\n`;
