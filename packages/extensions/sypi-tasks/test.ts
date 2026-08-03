@@ -1143,7 +1143,7 @@ describe("/tasks board", () => {
 
     await run([edit, "title", "Renamed title"]);
     expect(readTask(store, "T-001").meta.title).toBe("Renamed title");
-    expect(h.notifications.at(-1)?.message).toBe("T-001 title updated");
+    expect(h.notifications.at(-1)?.message).toBe("tasks: T-001 title updated");
 
     await run([edit, "description", "Fresh description"]);
     expect(readTask(store, "T-001").body).toBe("\nFresh description\n");

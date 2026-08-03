@@ -72,7 +72,7 @@ describe("sypi-loopguard", () => {
           input: { command: "pwd" },
         })
       )?.reason,
-    ).toContain("Loop guard");
+    ).toContain("loopguard");
 
     seedCost(harness.entries as unknown[], 1);
     expect(
@@ -83,7 +83,7 @@ describe("sypi-loopguard", () => {
           input: { command: "date" },
         })
       )?.reason,
-    ).toContain("Budget guard");
+    ).toContain("budget guard");
   });
 
   it("reports actionable blockers", () => {

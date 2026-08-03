@@ -24,7 +24,18 @@ function getBashShellConfig(shell: string): ShellConfig {
 	return isLegacyWslBashPath(shell) ? { shell, args: ["-s"], commandTransport: "stdin" } : { shell, args: ["-c"] };
 }
 
+/**
+ * Memoized per-process lookup of bash on PATH (spawnSync of which/where is
+ * expensive and PATH does not change within a process).
+ */
+const bashPathCache = new Map<string, string | null>();
+
 function findBashOnPath(): string | null {
+	const cacheKey = process.platform === "win32" ? "where:bash.exe" : "which:bash";
+	const cached = bashPathCache.get(cacheKey);
+	if (cached !== undefined) return cached;
+
+	let found: string | null = null;
 	if (process.platform === "win32") {
 		// Windows: Use 'where' and verify file exists (where can return non-existent paths)
 		try {
@@ -36,28 +47,28 @@ function findBashOnPath(): string | null {
 			if (result.status === 0 && result.stdout) {
 				const firstMatch = result.stdout.trim().split(/\r?\n/)[0];
 				if (firstMatch && existsSync(firstMatch)) {
-					return firstMatch;
+					found = firstMatch;
 				}
 			}
 		} catch {
 			// Safe-silent: final POSIX-sh fallback carries its user-visible notice.
 		}
-		return null;
-	}
-
-	// Unix: Use 'which' and trust its output (handles Termux and special filesystems)
-	try {
-		const result = spawnSync("which", ["bash"], { encoding: "utf-8", timeout: 5000 });
-		if (result.status === 0 && result.stdout) {
-			const firstMatch = result.stdout.trim().split(/\r?\n/)[0];
-			if (firstMatch) {
-				return firstMatch;
+	} else {
+		// Unix: Use 'which' and trust its output (handles Termux and special filesystems)
+		try {
+			const result = spawnSync("which", ["bash"], { encoding: "utf-8", timeout: 5000 });
+			if (result.status === 0 && result.stdout) {
+				const firstMatch = result.stdout.trim().split(/\r?\n/)[0];
+				if (firstMatch) {
+					found = firstMatch;
+				}
 			}
+		} catch {
+			// Safe-silent: final POSIX-sh fallback carries its user-visible notice.
 		}
-	} catch {
-		// Safe-silent: final POSIX-sh fallback carries its user-visible notice.
 	}
-	return null;
+	bashPathCache.set(cacheKey, found);
+	return found;
 }
 
 /**

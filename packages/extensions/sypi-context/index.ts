@@ -397,8 +397,20 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
 /**
  * rtk's own lifetime savings tally via `rtk gain -f json` (invoked as a CLI,
  * never imported). Any failure degrades to undefined so the row shows unmeasured.
+ * Cached ~60s: the CLI blocks the main thread up to 4s, so re-running it on
+ * every report build would stall interactive use.
  */
+let rtkGainCache:
+  | { value: { tokensSaved: number; events: number } | undefined; timestamp: number }
+  | undefined;
+const RTK_GAIN_TTL_MS = 60_000;
+
 function readRtkGain(): { tokensSaved: number; events: number } | undefined {
+  const now = Date.now();
+  if (rtkGainCache !== undefined && now - rtkGainCache.timestamp < RTK_GAIN_TTL_MS) {
+    return rtkGainCache.value;
+  }
+  let value: { tokensSaved: number; events: number } | undefined;
   try {
     const out = execFileSync("rtk", ["gain", "-f", "json"], {
       encoding: "utf8",
@@ -413,10 +425,12 @@ function readRtkGain(): { tokensSaved: number; events: number } | undefined {
     const saved = s["total_saved"];
     if (typeof saved !== "number") return undefined;
     const commands = s["total_commands"];
-    return { tokensSaved: saved, events: typeof commands === "number" ? commands : 0 };
+    value = { tokensSaved: saved, events: typeof commands === "number" ? commands : 0 };
   } catch {
-    return undefined;
+    value = undefined;
   }
+  rtkGainCache = { value, timestamp: now };
+  return value;
 }
 
 function parseView(arg: string): ContextView {

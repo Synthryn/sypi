@@ -408,7 +408,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
       default:
         return;
     }
-    ctx.ui.notify(`${id} ${field} updated`, "info");
+    ctx.ui.notify(`tasks: ${id} ${field} updated`, "info");
   } catch (error) {
     ctx.ui.notify((error as Error).message, "warning");
   }
@@ -457,7 +457,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
           title,
           ...(priority === "none" ? {} : { priority }),
         });
-        ctx.ui.notify(`${doc.meta.id} created`, "info");
+        ctx.ui.notify(`tasks: ${doc.meta.id} created`, "info");
       } catch (error) {
         ctx.ui.notify((error as Error).message, "warning");
       }
@@ -472,7 +472,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       if (status === undefined) continue;
       try {
         moveTask(store, action.id, status);
-        ctx.ui.notify(`${action.id} → ${status}`, "info");
+        ctx.ui.notify(`tasks: ${action.id} → ${status}`, "info");
       } catch (error) {
         ctx.ui.notify((error as Error).message, "warning");
       }
@@ -483,7 +483,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
     try {
       const doc = assignTask(store, action.id, name === "" ? null : name);
       ctx.ui.notify(
-        name === "" ? `${doc.meta.id} unassigned` : `${doc.meta.id} → @${name}`,
+        name === "" ? `tasks: ${doc.meta.id} unassigned` : `tasks: ${doc.meta.id} → @${name}`,
         "info",
       );
     } catch (error) {
