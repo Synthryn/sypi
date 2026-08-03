@@ -2037,12 +2037,17 @@ export class TUI extends Container {
 		}
 		const viewportTop = Math.max(0, lines.length - height);
 		lines = lines.slice(viewportTop);
+		// Short frames are bottom-anchored: the empty unshift padding moves the
+		// rendered content down by `height - lines.length` rows, so pointer
+		// regions must be shifted by the same amount or hits land above the
+		// visible cell (e.g. a slash palette at 80 columns).
+		const contentPadding = Math.max(0, height - lines.length);
 		while (lines.length < height) lines.unshift("");
 		if (this.linePainter !== undefined) {
 			lines = lines.map((line) => (isImageLine(line) ? line : this.linePainter?.(line, width) ?? line));
 		}
 		lines = this.applyLineResets(lines);
-		this.publishPointerRegions(collector.snapshot(), coverage, viewportTop);
+		this.publishPointerRegions(collector.snapshot(), coverage, viewportTop - contentPadding);
 		this.syncPointerTracking();
 		if (lines.length === this.altPreviousLines.length && lines.every((line, index) => line === this.altPreviousLines[index])) return;
 		let buffer = "\x1b[?2026h\x1b[H";

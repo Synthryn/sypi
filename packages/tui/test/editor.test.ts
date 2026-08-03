@@ -2429,6 +2429,68 @@ describe("Editor component", () => {
 			assert.strictEqual(editor.isShowingAutocomplete(), false);
 		});
 
+		it("keeps an in-flight slash request when the provider is re-attached", async () => {
+			const editor = new Editor(createTestTUI(), defaultEditorTheme);
+			let releaseSlow: (() => void) | undefined;
+			const slowGate = new Promise<void>((resolve) => {
+				releaseSlow = resolve;
+			});
+			let slowCalls = 0;
+
+			const slowProvider: AutocompleteProvider = {
+				getSuggestions: async () => {
+					slowCalls += 1;
+					await slowGate;
+					return { items: [{ value: "/settings", label: "settings" }], prefix: "/" };
+				},
+				applyCompletion,
+			};
+			const fastProvider: AutocompleteProvider = {
+				getSuggestions: async () => ({ items: [{ value: "/settings", label: "settings" }], prefix: "/" }),
+				applyCompletion,
+			};
+
+			editor.setAutocompleteProvider(slowProvider);
+			editor.handleInput("/");
+			await flushAutocomplete();
+			assert.strictEqual(slowCalls, 1);
+
+			// A late provider attach (startup rebind) must not discard the
+			// already-triggered slash request; it resolves against the current
+			// provider when it runs.
+			editor.setAutocompleteProvider(fastProvider);
+			releaseSlow?.();
+			await flushAutocomplete();
+
+			assert.strictEqual(editor.isShowingAutocomplete(), true);
+			assert.strictEqual(editor.getText(), "/");
+		});
+
+		it("keeps an open slash palette when the provider is re-attached", async () => {
+			const editor = new Editor(createTestTUI(), defaultEditorTheme);
+			const providerA: AutocompleteProvider = {
+				getSuggestions: async () => ({ items: [{ value: "/settings", label: "settings" }], prefix: "/" }),
+				applyCompletion,
+			};
+			const providerB: AutocompleteProvider = {
+				getSuggestions: async () => ({ items: [{ value: "/settings", label: "settings" }], prefix: "/" }),
+				applyCompletion,
+			};
+
+			editor.setAutocompleteProvider(providerA);
+			editor.handleInput("/");
+			await flushAutocomplete();
+			assert.strictEqual(editor.isShowingAutocomplete(), true);
+
+			// A late provider attach (startup rebind) must not clear a palette
+			// that is already showing; it refreshes against the new provider.
+			editor.setAutocompleteProvider(providerB);
+			await flushAutocomplete();
+
+			assert.strictEqual(editor.isShowingAutocomplete(), true);
+			assert.strictEqual(editor.getText(), "/");
+		});
+
 		it("aborts active @ autocomplete when typing continues", async () => {
 			const editor = new Editor(createTestTUI(), defaultEditorTheme);
 			let aborts = 0;

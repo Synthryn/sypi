@@ -419,9 +419,17 @@ export class Editor implements Component, Focusable {
 
 	setAutocompleteProvider(provider: AutocompleteProvider): void {
 		if (this.isDisposed) return;
-		this.cancelAutocomplete();
+		// Swapping the provider (startup extension rebind) must not discard an
+		// open or in-flight autocomplete: a pending request resolves against
+		// the current provider when it runs (runAutocompleteRequest), and a
+		// settled slash palette must not be cleared by the late rebind attach.
+		// Refresh a settled palette against the new provider so extension
+		// commands appear; leave an in-flight request to finish on its own.
 		this.autocompleteProvider = provider;
 		this.setAutocompleteTriggerCharacters(provider.triggerCharacters ?? []);
+		if (this.autocompleteState !== null && this.autocompleteProvider) {
+			this.updateAutocomplete();
+		}
 	}
 
 	/**

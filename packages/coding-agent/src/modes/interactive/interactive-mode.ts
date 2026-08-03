@@ -918,6 +918,15 @@ export class InteractiveMode {
 		this.setupKeyHandlers();
 		this.setupEditorSubmitHandler();
 
+		// Attach the autocomplete provider before the composer renders as
+		// input-ready: the slash legend advertises `/ palette` at startup, and
+		// slash input arriving before the provider lands used to be dropped
+		// silently (requestAutocomplete early-returns without a provider).
+		// bindCurrentSessionExtensions re-attaches the full provider after
+		// extensions bind; the swap preserves an open or in-flight slash
+		// request.
+		this.setupAutocompleteProvider();
+
 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
 		this.ui.start();
 		this.isInitialized = true;
