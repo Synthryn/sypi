@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -78,6 +86,7 @@ describe("sypi-slop package", () => {
       ],
       official: true,
     });
+    expect(existsSync(join(ROOT, "extensions", "sypi-slop"))).toBe(false);
   });
 
   it("loads from a copied package without repository-private imports", async () => {
