@@ -375,7 +375,10 @@ describe("on-disk sources", () => {
     writeFileSync(path, globalBody);
     const projectDir = join(h.cwd, ".sypi");
     mkdirSync(projectDir, { recursive: true });
-    writeFileSync(join(projectDir, "profile.json"), JSON.stringify({ catalog: { source: "index" } }));
+    writeFileSync(
+      join(projectDir, "profile.json"),
+      JSON.stringify({ catalog: { source: "index" } }),
+    );
     const sources = reader({ bundled, index: indexed });
 
     await expect(

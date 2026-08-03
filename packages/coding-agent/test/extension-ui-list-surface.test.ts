@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  ListSurface,
-  span,
-  surfaceComponent,
-  type Fg,
-} from "../src/extension-ui.ts";
+import { ListSurface, span, surfaceComponent, type Fg } from "../src/extension-ui.ts";
 
 const fg: Fg = (role, text) => `<${role}>${text}</${role}>`;
 
@@ -18,10 +13,7 @@ describe("extension UI list surface", () => {
       emptyState: span("dim", "budget: empty"),
       showLegend: false,
     });
-    surface.setItems([
-      { header: span("accent", "prefix") },
-      { header: "cache" },
-    ]);
+    surface.setItems([{ header: span("accent", "prefix") }, { header: "cache" }]);
     const component = surfaceComponent(surface);
 
     expect(component.render(40).join("\n")).toContain("<accent>");

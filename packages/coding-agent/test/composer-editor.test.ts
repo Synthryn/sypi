@@ -7,191 +7,202 @@ import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { getEditorTheme, initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 class TestEditor implements EditorComponent {
-	text = "draft";
-	disposed = false;
-	onSubmit?: (text: string) => void;
-	onChange?: (text: string) => void;
+  text = "draft";
+  disposed = false;
+  onSubmit?: (text: string) => void;
+  onChange?: (text: string) => void;
 
-	getText(): string {
-		return this.text;
-	}
+  getText(): string {
+    return this.text;
+  }
 
-	setText(text: string): void {
-		this.text = text;
-		this.onChange?.(text);
-	}
+  setText(text: string): void {
+    this.text = text;
+    this.onChange?.(text);
+  }
 
-	handleInput(_data: string): void {}
+  handleInput(_data: string): void {}
 
-	render(_width: number): string[] {
-		return [];
-	}
+  render(_width: number): string[] {
+    return [];
+  }
 
-	invalidate(): void {}
+  invalidate(): void {}
 
-	dispose(): void {
-		this.disposed = true;
-	}
+  dispose(): void {
+    this.disposed = true;
+  }
 }
 
 type ReplacementContext = {
-	editor: EditorComponent;
-	defaultEditor: TestEditor & {
-		borderColor: (text: string) => string;
-		getPaddingX: () => number;
-		getAutocompleteMaxVisible: () => number;
-		actionHandlers: Map<string, () => void>;
-	};
-	editorComponentFactory: unknown;
-	autocompleteProvider: undefined;
-	keybindings: KeybindingsManager;
-	ui: { setFocus: (component: Component) => void; requestRender: () => void };
-	editorContainer: { clear: () => void; addChild: (component: Component) => void };
-	showWarning: (message: string) => void;
-	captureEditorDraft: unknown;
-	restoreEditorDraft: unknown;
-	configureReplacementEditor: unknown;
+  editor: EditorComponent;
+  defaultEditor: TestEditor & {
+    borderColor: (text: string) => string;
+    getPaddingX: () => number;
+    getAutocompleteMaxVisible: () => number;
+    actionHandlers: Map<string, () => void>;
+  };
+  editorComponentFactory: unknown;
+  autocompleteProvider: undefined;
+  keybindings: KeybindingsManager;
+  ui: { setFocus: (component: Component) => void; requestRender: () => void };
+  editorContainer: { clear: () => void; addChild: (component: Component) => void };
+  showWarning: (message: string) => void;
+  captureEditorDraft: unknown;
+  restoreEditorDraft: unknown;
+  configureReplacementEditor: unknown;
 };
 
 type InteractiveModePrivate = {
-	setCustomEditorComponent(this: ReplacementContext, factory: unknown): void;
-	captureEditorDraft(this: ReplacementContext, editor: EditorComponent): unknown;
-	restoreEditorDraft(this: ReplacementContext, editor: EditorComponent, snapshot: unknown): void;
-	configureReplacementEditor(this: ReplacementContext, editor: EditorComponent, snapshot: unknown): void;
+  setCustomEditorComponent(this: ReplacementContext, factory: unknown): void;
+  captureEditorDraft(this: ReplacementContext, editor: EditorComponent): unknown;
+  restoreEditorDraft(this: ReplacementContext, editor: EditorComponent, snapshot: unknown): void;
+  configureReplacementEditor(
+    this: ReplacementContext,
+    editor: EditorComponent,
+    snapshot: unknown,
+  ): void;
 };
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrivate;
 
 type QueueActionContext = {
-	compactionQueuedMessages: Array<{ text: string; mode: "steer" | "followUp" }>;
-	editor: TestEditor;
-	session: {
-		removeLastQueuedMessage: () => { lane: "steer" | "followUp"; text: string } | undefined;
-	};
-	showStatus: (message: string) => void;
-	updatePendingMessagesDisplay: () => void;
-	takeLatestQueuedMessage(this: QueueActionContext): { mode: "steer" | "followUp"; text: string } | undefined;
+  compactionQueuedMessages: Array<{ text: string; mode: "steer" | "followUp" }>;
+  editor: TestEditor;
+  session: {
+    removeLastQueuedMessage: () => { lane: "steer" | "followUp"; text: string } | undefined;
+  };
+  showStatus: (message: string) => void;
+  updatePendingMessagesDisplay: () => void;
+  takeLatestQueuedMessage(
+    this: QueueActionContext,
+  ): { mode: "steer" | "followUp"; text: string } | undefined;
 };
 
 type InteractiveQueuePrivate = {
-	handleDequeue(this: QueueActionContext): void;
-	handleDiscardQueued(this: QueueActionContext): void;
-	takeLatestQueuedMessage(this: QueueActionContext): { mode: "steer" | "followUp"; text: string } | undefined;
+  handleDequeue(this: QueueActionContext): void;
+  handleDiscardQueued(this: QueueActionContext): void;
+  takeLatestQueuedMessage(
+    this: QueueActionContext,
+  ): { mode: "steer" | "followUp"; text: string } | undefined;
 };
 
 const interactiveQueuePrototype = InteractiveMode.prototype as unknown as InteractiveQueuePrivate;
 
 describe("package composer", () => {
-	it("renders a semantic, width-safe composer at 20 columns", () => {
-		initTheme("dark");
-		const composer = new ComposerEditor(
-			new TUI(new VirtualTerminal(20, 8)),
-			getEditorTheme(),
-			KeybindingsManager.create(),
-		);
-		composer.focused = true;
-		const lines = composer.render(20);
+  it("renders a semantic, width-safe composer at 20 columns", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(20, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+    const lines = composer.render(20);
 
-		expect(lines.some((line) => line.includes("sypi"))).toBe(true);
-		expect(lines.some((line) => line.includes("enter send"))).toBe(true);
-		expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
-	});
+    expect(lines.some((line) => line.includes("sypi"))).toBe(true);
+    expect(lines.some((line) => line.includes("enter send"))).toBe(true);
+    expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+  });
 
-	it("shows explicit steer and follow-up actions while work owns the composer", () => {
-		initTheme("dark");
-		const composer = new ComposerEditor(
-			new TUI(new VirtualTerminal(80, 8)),
-			getEditorTheme(),
-			KeybindingsManager.create(),
-		);
-		composer.focused = true;
-		composer.setQueueActive(true);
+  it("shows explicit steer and follow-up actions while work owns the composer", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(80, 8)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+    composer.setQueueActive(true);
 
-		const lines = composer.render(80);
-		const narrowLines = composer.render(20);
-		expect(lines.some((line) => line.includes("enter steer"))).toBe(true);
-		expect(lines.some((line) => line.includes("alt+enter follow-up"))).toBe(true);
-		expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
-	});
+    const lines = composer.render(80);
+    const narrowLines = composer.render(20);
+    expect(lines.some((line) => line.includes("enter steer"))).toBe(true);
+    expect(lines.some((line) => line.includes("alt+enter follow-up"))).toBe(true);
+    expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+  });
 
-	it("restores only the newest queued item without replacing the current draft", () => {
-		const statuses: string[] = [];
-		const editor = new TestEditor();
-		const context: QueueActionContext = {
-			compactionQueuedMessages: [],
-			editor,
-			session: {
-				removeLastQueuedMessage: () => ({ lane: "followUp", text: "queued" }),
-			},
-			showStatus: (message) => statuses.push(message),
-			updatePendingMessagesDisplay: vi.fn<() => void>(),
-			takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
-		};
+  it("restores only the newest queued item without replacing the current draft", () => {
+    const statuses: string[] = [];
+    const editor = new TestEditor();
+    const context: QueueActionContext = {
+      compactionQueuedMessages: [],
+      editor,
+      session: {
+        removeLastQueuedMessage: () => ({ lane: "followUp", text: "queued" }),
+      },
+      showStatus: (message) => statuses.push(message),
+      updatePendingMessagesDisplay: vi.fn<() => void>(),
+      takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+    };
 
-		interactiveQueuePrototype.handleDequeue.call(context);
+    interactiveQueuePrototype.handleDequeue.call(context);
 
-		expect(editor.getText()).toBe("queued\n\ndraft");
-		expect(context.updatePendingMessagesDisplay).toHaveBeenCalledOnce();
-		expect(statuses).toEqual(["queue: editing newest follow-up"]);
-	});
+    expect(editor.getText()).toBe("queued\n\ndraft");
+    expect(context.updatePendingMessagesDisplay).toHaveBeenCalledOnce();
+    expect(statuses).toEqual(["queue: editing newest follow-up"]);
+  });
 
-	it("removes the newest compaction item without changing the draft", () => {
-		const statuses: string[] = [];
-		const editor = new TestEditor();
-		const context: QueueActionContext = {
-			compactionQueuedMessages: [
-				{ text: "first", mode: "steer" },
-				{ text: "remove me", mode: "followUp" },
-			],
-			editor,
-			session: { removeLastQueuedMessage: () => undefined },
-			showStatus: (message) => statuses.push(message),
-			updatePendingMessagesDisplay: vi.fn<() => void>(),
-			takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
-		};
+  it("removes the newest compaction item without changing the draft", () => {
+    const statuses: string[] = [];
+    const editor = new TestEditor();
+    const context: QueueActionContext = {
+      compactionQueuedMessages: [
+        { text: "first", mode: "steer" },
+        { text: "remove me", mode: "followUp" },
+      ],
+      editor,
+      session: { removeLastQueuedMessage: () => undefined },
+      showStatus: (message) => statuses.push(message),
+      updatePendingMessagesDisplay: vi.fn<() => void>(),
+      takeLatestQueuedMessage: interactiveQueuePrototype.takeLatestQueuedMessage,
+    };
 
-		interactiveQueuePrototype.handleDiscardQueued.call(context);
+    interactiveQueuePrototype.handleDiscardQueued.call(context);
 
-		expect(context.compactionQueuedMessages).toEqual([{ text: "first", mode: "steer" }]);
-		expect(editor.getText()).toBe("draft");
-		expect(context.updatePendingMessagesDisplay).toHaveBeenCalledOnce();
-		expect(statuses).toEqual(["queue: removed newest follow-up"]);
-	});
+    expect(context.compactionQueuedMessages).toEqual([{ text: "first", mode: "steer" }]);
+    expect(editor.getText()).toBe("draft");
+    expect(context.updatePendingMessagesDisplay).toHaveBeenCalledOnce();
+    expect(statuses).toEqual(["queue: removed newest follow-up"]);
+  });
 
-	it("keeps editor, draft, focus, and provider transaction intact when replacement fails", () => {
-		const previous = new TestEditor();
-		const defaultEditor = Object.assign(new TestEditor(), {
-			borderColor: (text: string) => text,
-			getPaddingX: () => 0,
-			getAutocompleteMaxVisible: () => 5,
-			actionHandlers: new Map<string, () => void>(),
-		});
-		const warnings: string[] = [];
-		const focus: Component[] = [];
-		const children: Component[] = [];
-		const context: ReplacementContext = {
-			editor: previous,
-			defaultEditor,
-			editorComponentFactory: undefined,
-			autocompleteProvider: undefined,
-			keybindings: KeybindingsManager.create(),
-			ui: { setFocus: (component) => focus.push(component), requestRender: () => {} },
-			editorContainer: { clear: () => children.splice(0), addChild: (component) => children.push(component) },
-			showWarning: (message) => warnings.push(message),
-			captureEditorDraft: interactiveModePrototype.captureEditorDraft,
-			restoreEditorDraft: interactiveModePrototype.restoreEditorDraft,
-			configureReplacementEditor: interactiveModePrototype.configureReplacementEditor,
-		};
+  it("keeps editor, draft, focus, and provider transaction intact when replacement fails", () => {
+    const previous = new TestEditor();
+    const defaultEditor = Object.assign(new TestEditor(), {
+      borderColor: (text: string) => text,
+      getPaddingX: () => 0,
+      getAutocompleteMaxVisible: () => 5,
+      actionHandlers: new Map<string, () => void>(),
+    });
+    const warnings: string[] = [];
+    const focus: Component[] = [];
+    const children: Component[] = [];
+    const context: ReplacementContext = {
+      editor: previous,
+      defaultEditor,
+      editorComponentFactory: undefined,
+      autocompleteProvider: undefined,
+      keybindings: KeybindingsManager.create(),
+      ui: { setFocus: (component) => focus.push(component), requestRender: () => {} },
+      editorContainer: {
+        clear: () => children.splice(0),
+        addChild: (component) => children.push(component),
+      },
+      showWarning: (message) => warnings.push(message),
+      captureEditorDraft: interactiveModePrototype.captureEditorDraft,
+      restoreEditorDraft: interactiveModePrototype.restoreEditorDraft,
+      configureReplacementEditor: interactiveModePrototype.configureReplacementEditor,
+    };
 
-		interactiveModePrototype.setCustomEditorComponent.call(context, () => {
-			throw new Error("factory rejected");
-		});
+    interactiveModePrototype.setCustomEditorComponent.call(context, () => {
+      throw new Error("factory rejected");
+    });
 
-		expect(context.editor).toBe(previous);
-		expect(previous.getText()).toBe("draft");
-		expect(previous.disposed).toBe(false);
-		expect(children).toEqual([]);
-		expect(focus).toEqual([]);
-		expect(warnings).toEqual(["factory rejected"]);
-	});
+    expect(context.editor).toBe(previous);
+    expect(previous.getText()).toBe("draft");
+    expect(previous.disposed).toBe(false);
+    expect(children).toEqual([]);
+    expect(focus).toEqual([]);
+    expect(warnings).toEqual(["factory rejected"]);
+  });
 });
