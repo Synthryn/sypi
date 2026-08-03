@@ -61,7 +61,7 @@ export function mountBoard<T>(
 			? {
 					overlay: true,
 					overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-						modalOverlayOptions("normal", {
+						modalOverlayOptions("fullscreen", {
 							columns: process.stdout.columns,
 							rows: process.stdout.rows,
 						}),
