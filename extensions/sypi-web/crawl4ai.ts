@@ -177,6 +177,15 @@ async def crawl(url):
         return await crawler.arun(url=url, config=CrawlerRunConfig(cache_mode=CacheMode.BYPASS))
 
 
+def md_text(md):
+    # crawl4ai >= 1.x returns CrawlResult.markdown as a MarkdownGenerationResult
+    # (raw_markdown / fit_markdown / markdown_with_citations), not a plain str;
+    # prefer the fit (filtered) form, fall back to the raw form.
+    if isinstance(md, str):
+        return md
+    return str(getattr(md, "fit_markdown", None) or getattr(md, "raw_markdown", None) or "")
+
+
 for raw in sys.stdin:
     raw = raw.strip()
     if not raw:
@@ -189,7 +198,7 @@ for raw in sys.stdin:
         response = {
             "id": request_id,
             "ok": bool(getattr(result, "success", False)),
-            "markdown": str(getattr(result, "markdown", "") or ""),
+            "markdown": md_text(getattr(result, "markdown", "")),
             "html": str(getattr(result, "html", "") or ""),
             "status": int(getattr(result, "status_code", 0) or 0),
             "error": str(getattr(result, "error_message", "") or ""),

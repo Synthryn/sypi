@@ -24,6 +24,7 @@ import {
 import { processFileArguments } from "./cli/file-processor.ts";
 import { buildInitialMessage } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
+import { runMcpServeCommand } from "./cli/mcp-serve.ts";
 import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { resolveRunCommand } from "./cli/run-command.ts";
@@ -609,6 +610,17 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		if (invocation.handler === "session") {
 			const result = await runSessionCommand(invocation.args, { cwd: process.cwd() });
 			process.exitCode = result.exitCode ?? 0;
+			return;
+		}
+		if (invocation.handler === "mcp") {
+			try {
+				const exitCode = await runMcpServeCommand(invocation.args);
+				process.exitCode = exitCode;
+			} catch (error) {
+				const message = error instanceof Error ? error.message : "mcp-serve failed";
+				process.stderr.write(`${chalk.red(`Error: ${message}`)}\n`);
+				process.exitCode = 1;
+			}
 			return;
 		}
 		try {

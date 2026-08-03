@@ -41,6 +41,7 @@ function isEditorRule(value: string): boolean {
 export class ComposerEditor extends CustomEditor {
 	private readonly composerTheme: NonNullable<EditorTheme["composer"]>;
 	private queueActive = false;
+	private planMode = false;
 
 	constructor(tui: TUI, theme: EditorTheme, keybindings: KeybindingsManager, options?: EditorOptions) {
 		super(tui, theme, keybindings, options);
@@ -54,6 +55,13 @@ export class ComposerEditor extends CustomEditor {
 	setQueueActive(active: boolean): void {
 		if (this.queueActive === active) return;
 		this.queueActive = active;
+		this.invalidate();
+	}
+
+	/** Reflect plan (read-only) mode in the legend's mode-hint slot. */
+	setPlanMode(planMode: boolean): void {
+		if (this.planMode === planMode) return;
+		this.planMode = planMode;
 		this.invalidate();
 	}
 
@@ -90,7 +98,9 @@ export class ComposerEditor extends CustomEditor {
 			? "tab choose  enter use  esc cancel"
 			: this.queueActive
 				? "enter steer  alt+enter follow-up"
-				: "enter send  / palette  tab complete";
+				: this.planMode
+					? "plan: read-only  shift+tab normal"
+					: "enter send  / palette  tab complete  shift+tab plan";
 		return this.composerTheme.hint(padToWidth(text, width));
 	}
 

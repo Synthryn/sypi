@@ -279,17 +279,26 @@ export async function searxngSearch(
   if (signal !== undefined) init.signal = signal;
   const response = await io.transport(target.toString(), init);
   if (response.status >= 400) {
+    throw new Error(searxngHttpError(base, response.status));
+  }
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
     throw new Error(
-      `SearXNG at ${base} returned HTTP ${response.status} (is it running, with the JSON format enabled?)`,
+      `SearXNG at ${base} did not return JSON — enable its JSON output: in settings.yml ` +
+        "add json to search.formats (e.g. search.formats: [html, json]), then restart",
     );
   }
-  const parsed: unknown = await response.json();
   const results =
     typeof parsed === "object" && parsed !== null
       ? (parsed as Record<string, unknown>)["results"]
       : undefined;
   if (!Array.isArray(results)) {
-    throw new Error(`SearXNG at ${base} returned no results array — enable its JSON output format`);
+    throw new Error(
+      `SearXNG at ${base} returned no results array — enable its JSON output: in settings.yml ` +
+        "add json to search.formats, then restart",
+    );
   }
   const items: SearchItem[] = [];
   for (const entry of results) {
@@ -298,4 +307,28 @@ export async function searxngSearch(
     if (items.length >= limit) break;
   }
   return items;
+}
+
+/**
+ * Map a SearXNG HTTP failure to an actionable error: the JSON API's two config
+ * gates are a 403 (json missing from `search.formats` in settings.yml) and a
+ * 429 (the limiter's ~4 requests/hour per-IP window while `server.limiter`
+ * is on and the request is not HTML). Anything else is a plain availability
+ * failure.
+ */
+export function searxngHttpError(base: string, status: number): string {
+  if (status === 403) {
+    return (
+      `SearXNG at ${base} returned HTTP 403 — its JSON output is disabled. In settings.yml ` +
+      "add json to search.formats (e.g. search.formats: [html, json]), then restart"
+    );
+  }
+  if (status === 429) {
+    return (
+      `SearXNG at ${base} rate-limited this IP (HTTP 429). The JSON API allows ~4 ` +
+      "requests/hour per IP while server.limiter is enabled; for a local single-agent " +
+      "instance set server.limiter: false in settings.yml, otherwise wait and retry"
+    );
+  }
+  return `SearXNG at ${base} returned HTTP ${status} — is it running?`;
 }

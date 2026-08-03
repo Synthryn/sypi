@@ -158,7 +158,7 @@ describe("statusline order helpers", () => {
 		const moved = moveStatuslineSegment(base, "cost", 1);
 		expect(moved).toEqual([...base.slice(0, 10), "cache", "cost", ...base.slice(12)]);
 		expect(moveStatuslineSegment(base, "blocked", -1)).toEqual(base);
-		expect(moveStatuslineSegment(base, "dir", 1)).toEqual(base);
+		expect(moveStatuslineSegment(base, "dir", 1)).toEqual([...base.slice(0, 19), "plan", "dir"]);
 		expect(moveStatuslineSegment(base, "bogus", 1)).toEqual(base);
 	});
 

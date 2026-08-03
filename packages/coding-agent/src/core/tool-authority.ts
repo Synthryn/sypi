@@ -21,6 +21,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { auditGateDecision, auditPostureChange } from "./audit-log.ts";
 import { bindPermissionApprovalRequest, type PermissionApprovalHost } from "./permission-approval-host.ts";
+import { isMutatingTool, isPlanMode } from "./plan-mode.ts";
 import type { PermissionAuthorityService } from "./permission-authority-service.ts";
 import type { QuarantineState } from "./permission-quarantine.ts";
 
@@ -509,6 +510,20 @@ async function authorizeWith(authority: ToolAuthority, request: AuthorityRequest
 	if (ceilingVerdict !== undefined && ceilingVerdict.outcome === "reject") {
 		const text = rejectionText(ceilingVerdict.reason, ceilingVerdict.remedy);
 		auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "security", decider: "ceiling", detail, reason: text });
+		return { authorized: false, reason: text };
+	}
+
+	// Plan (read-only) mode is a user-imposed session mode, so it gates before
+	// the policy deciders, the retry ledger, and even a /fuckit bypass: the
+	// read-only promise holds until the user toggles the mode off. Rejected here
+	// means rejected every time while the mode is on (never recorded, so the
+	// same call is re-evaluated the moment the mode ends).
+	if (isPlanMode() && isMutatingTool(request.tool)) {
+		const text = rejectionText(
+			`plan mode: \`${request.tool}\` denied`,
+			"exit plan mode with Shift+Tab to allow mutations",
+		);
+		auditGateDecision({ tool: request.tool, call: request.toolCallId, verdict: "reject", gate: "security", decider: "plan-mode", detail, reason: text });
 		return { authorized: false, reason: text };
 	}
 

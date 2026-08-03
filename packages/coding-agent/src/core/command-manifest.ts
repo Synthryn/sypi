@@ -5,7 +5,7 @@ export type CommandOutputMode = "text" | "json" | "rpc" | "interactive";
 type CommandDispatch =
 	| { kind: "passthrough" }
 	| { kind: "legacy"; prefix: readonly string[] }
-	| { kind: "delegate"; handler: "server" | "session"; prefix: readonly string[] };
+	| { kind: "delegate"; handler: "server" | "session" | "mcp"; prefix: readonly string[] };
 
 interface CliCommandMetadata {
 	path: readonly [string, ...string[]];
@@ -403,6 +403,16 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
 			dispatch: { kind: "delegate", handler: "server", prefix: ["stop"] },
 		},
 	},
+	{
+		id: "mcp-serve",
+		description: `Serve ${APP_NAME} coding tools as a stdio MCP server`,
+		cli: {
+			path: ["mcp-serve"],
+			usage: "mcp-serve [--cwd <path>]",
+			outputModes: ["rpc"],
+			dispatch: { kind: "delegate", handler: "mcp", prefix: [] },
+		},
+	},
 	{ id: "interactive.trust", description: "Choose project trust", slash: { name: "trust" } },
 	{ id: "interactive.compact", description: "Shorten this chat", slash: { name: "compact" } },
 	{
@@ -582,7 +592,7 @@ export function formatCommandHelp(path: readonly string[], format: "text" | "jso
 
 export type CommandInvocation =
 	| { kind: "passthrough"; args: string[] }
-	| { kind: "delegate"; handler: "server" | "session"; args: string[] }
+	| { kind: "delegate"; handler: "server" | "session" | "mcp"; args: string[] }
 	| { kind: "help"; path: readonly string[]; format: "text" | "json" }
 	| { kind: "error"; message: string };
 

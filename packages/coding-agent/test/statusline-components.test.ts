@@ -67,7 +67,20 @@ describe("package-owned statusline components", () => {
     expect(warnings).toHaveLength(1);
     expect(readStatuslineSettings({}).order).toEqual([]);
     expect(readStatuslineSettings({ order: "cost" }).order).toEqual([]);
-    expect(STATUSLINE_SEGMENT_IDS).toHaveLength(20);
+    expect(STATUSLINE_SEGMENT_IDS).toHaveLength(21);
+  });
+
+  it("renders the plan-mode segment only while the mode is active", () => {
+    const base: HudState = {
+      modelName: "test-model",
+      profile: "personal",
+      usage: [],
+      dir: "~/work",
+    };
+    const now = Date.UTC(2026, 0, 1);
+    const soft = (state: HudState): string => lineText(renderHud(state, now, 160), 1);
+    expect(soft(base)).not.toContain("plan");
+    expect(soft({ ...base, planMode: true })).toContain("plan");
   });
 
   it("renders profile-ordered segments and hides unlisted ones", () => {

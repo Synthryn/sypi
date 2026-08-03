@@ -15,8 +15,8 @@ type ShareCommandContext = {
 		prompt: (text: string, options?: unknown) => Promise<void>;
 	};
 	flushPendingBashComponents: () => void;
-	onInputCallback?: (text: string) => void;
-	pendingUserInputs: string[];
+	onInputCallback?: (input: { text: string; images: unknown[] }) => void;
+	pendingUserInputs: Array<{ text: string; images: unknown[] }>;
 };
 
 type InteractiveModePrototype = {
@@ -47,7 +47,7 @@ describe("InteractiveMode /share", () => {
 
 		await context.defaultEditor.onSubmit?.("/share");
 
-		expect(context.pendingUserInputs).toEqual(["/share"]);
+		expect(context.pendingUserInputs).toEqual([{ text: "/share", images: [] }]);
 		expect(context.editor.addToHistory).toHaveBeenCalledWith("/share");
 	});
 });

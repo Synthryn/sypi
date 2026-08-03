@@ -33,7 +33,7 @@ export function statuslineOrderSummary(order: readonly string[]): string {
 }
 
 /**
- * Statusline segment editor: the 20 configurable ids in a stable list, with the
+ * Statusline segment editor: the 21 configurable ids in a stable list, with the
  * display position of each enabled segment. Enter/click toggles membership,
  * `[`/`]` move the selected segment, `c` restores the built-in default order
  * (an empty whitelist), and every mutation persists through the host seam.
