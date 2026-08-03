@@ -9,319 +9,354 @@ import { hasBedrockCredentials } from "./bedrock-utils.ts";
 import { resolveApiKey } from "./oauth.ts";
 
 // Resolve OAuth tokens at module level (async, runs before tests)
-const [openaiCodexToken] = await Promise.all([resolveApiKey("openai-codex")]);
+const openaiCodexToken = await resolveApiKey("openai-codex");
 
-async function testAbortSignal<TApi extends Api>(llm: Model<TApi>, options: StreamOptionsWithExtras = {}) {
-	const context: Context = {
-		messages: [
-			{
-				role: "user",
-				content: "What is 15 + 27? Think step by step. Then list 50 first names.",
-				timestamp: Date.now(),
-			},
-		],
-		systemPrompt: "You are a helpful assistant.",
-	};
+async function testAbortSignal<TApi extends Api>(
+  llm: Model<TApi>,
+  options: StreamOptionsWithExtras = {},
+) {
+  const context: Context = {
+    messages: [
+      {
+        role: "user",
+        content: "What is 15 + 27? Think step by step. Then list 50 first names.",
+        timestamp: Date.now(),
+      },
+    ],
+    systemPrompt: "You are a helpful assistant.",
+  };
 
-	let abortFired = false;
-	let text = "";
-	const controller = new AbortController();
-	const response = await stream(llm, context, { ...options, signal: controller.signal });
-	for await (const event of response) {
-		if (abortFired) return;
-		if (event.type === "text_delta" || event.type === "thinking_delta") {
-			text += event.delta;
-		}
-		if (text.length >= 50) {
-			controller.abort();
-			abortFired = true;
-		}
-	}
-	const msg = await response.result();
+  let abortFired = false;
+  let text = "";
+  const controller = new AbortController();
+  const response = await stream(llm, context, { ...options, signal: controller.signal });
+  for await (const event of response) {
+    if (abortFired) return;
+    if (event.type === "text_delta" || event.type === "thinking_delta") {
+      text += event.delta;
+    }
+    if (text.length >= 50) {
+      controller.abort();
+      abortFired = true;
+    }
+  }
+  const msg = await response.result();
 
-	// If we get here without throwing, the abort didn't work
-	expect(msg.stopReason).toBe("aborted");
-	expect(msg.content.length).toBeGreaterThan(0);
+  // If we get here without throwing, the abort didn't work
+  expect(msg.stopReason).toBe("aborted");
+  expect(msg.content.length).toBeGreaterThan(0);
 
-	context.messages.push(msg);
-	context.messages.push({
-		role: "user",
-		content: "Please continue, but only generate 5 names.",
-		timestamp: Date.now(),
-	});
+  context.messages.push(msg);
+  context.messages.push({
+    role: "user",
+    content: "Please continue, but only generate 5 names.",
+    timestamp: Date.now(),
+  });
 
-	const followUp = await complete(llm, context, options);
-	expect(followUp.stopReason).toBe("stop");
-	expect(followUp.content.length).toBeGreaterThan(0);
+  const followUp = await complete(llm, context, options);
+  expect(followUp.stopReason).toBe("stop");
+  expect(followUp.content.length).toBeGreaterThan(0);
+
+  return msg;
 }
 
-async function testImmediateAbort<TApi extends Api>(llm: Model<TApi>, options: StreamOptionsWithExtras = {}) {
-	const controller = new AbortController();
+async function testImmediateAbort<TApi extends Api>(
+  llm: Model<TApi>,
+  options: StreamOptionsWithExtras = {},
+) {
+  const controller = new AbortController();
 
-	controller.abort();
+  controller.abort();
 
-	const context: Context = {
-		messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
-	};
+  const context: Context = {
+    messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
+  };
 
-	const response = await complete(llm, context, { ...options, signal: controller.signal });
-	expect(response.stopReason).toBe("aborted");
+  const response = await complete(llm, context, { ...options, signal: controller.signal });
+  expect(response.stopReason).toBe("aborted");
+
+  return response;
 }
 
-async function testAbortThenNewMessage<TApi extends Api>(llm: Model<TApi>, options: StreamOptionsWithExtras = {}) {
-	// First request: abort immediately before any response content arrives
-	const controller = new AbortController();
-	controller.abort();
+async function testAbortThenNewMessage<TApi extends Api>(
+  llm: Model<TApi>,
+  options: StreamOptionsWithExtras = {},
+) {
+  // First request: abort immediately before any response content arrives
+  const controller = new AbortController();
+  controller.abort();
 
-	const context: Context = {
-		messages: [{ role: "user", content: "Hello, how are you?", timestamp: Date.now() }],
-	};
+  const context: Context = {
+    messages: [{ role: "user", content: "Hello, how are you?", timestamp: Date.now() }],
+  };
 
-	const abortedResponse = await complete(llm, context, { ...options, signal: controller.signal });
-	expect(abortedResponse.stopReason).toBe("aborted");
-	// The aborted message has empty content since we aborted before anything arrived
-	expect(abortedResponse.content.length).toBe(0);
+  const abortedResponse = await complete(llm, context, { ...options, signal: controller.signal });
+  expect(abortedResponse.stopReason).toBe("aborted");
+  // The aborted message has empty content since we aborted before anything arrived
+  expect(abortedResponse.content.length).toBe(0);
 
-	// Add the aborted assistant message to context (this is what happens in the real coding agent)
-	context.messages.push(abortedResponse);
+  // Add the aborted assistant message to context (this is what happens in the real coding agent)
+  context.messages.push(abortedResponse);
 
-	// Second request: send a new message - this should work even with the aborted message in context
-	context.messages.push({
-		role: "user",
-		content: "What is 2 + 2?",
-		timestamp: Date.now(),
-	});
+  // Second request: send a new message - this should work even with the aborted message in context
+  context.messages.push({
+    role: "user",
+    content: "What is 2 + 2?",
+    timestamp: Date.now(),
+  });
 
-	const followUp = await complete(llm, context, options);
-	expect(followUp.stopReason).toBe("stop");
-	expect(followUp.content.length).toBeGreaterThan(0);
+  const followUp = await complete(llm, context, options);
+  expect(followUp.stopReason).toBe("stop");
+  expect(followUp.content.length).toBeGreaterThan(0);
+
+  return followUp;
 }
 
 describe("AI Providers Abort Tests", () => {
-	describe.skipIf(!process.env.GEMINI_API_KEY)("Google Provider Abort", () => {
-		const llm = getModel("google", "gemini-2.5-flash");
+  describe.skipIf(!process.env.GEMINI_API_KEY)("Google Provider Abort", () => {
+    const llm = getModel("google", "gemini-2.5-flash");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm, { thinking: { enabled: true } });
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm, { thinking: { enabled: true } })).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm, { thinking: { enabled: true } });
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm, { thinking: { enabled: true } })).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider Abort", () => {
-		const { compat: _compat, ...baseModel } = getModel("openai", "gpt-4o-mini")!;
-		void _compat;
-		const llm: Model<"openai-completions"> = {
-			...baseModel,
-			api: "openai-completions",
-		};
+  describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Completions Provider Abort", () => {
+    const gpt4oMini = getModel("openai", "gpt-4o-mini");
+    if (!gpt4oMini) {
+      throw new Error("Expected openai gpt-4o-mini model");
+    }
+    const { compat: _compat, ...baseModel } = gpt4oMini;
+    void _compat;
+    const llm: Model<"openai-completions"> = {
+      ...baseModel,
+      api: "openai-completions",
+    };
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Responses Provider Abort", () => {
-		const llm = getModel("openai", "gpt-5-mini");
+  describe.skipIf(!process.env.OPENAI_API_KEY)("OpenAI Responses Provider Abort", () => {
+    const llm = getModel("openai", "gpt-5-mini");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!hasAzureOpenAICredentials())("Azure OpenAI Responses Provider Abort", () => {
-		const llm = getModel("azure-openai-responses", "gpt-4o-mini");
-		const azureDeploymentName = resolveAzureDeploymentName(llm.id);
-		const azureOptions = azureDeploymentName ? { azureDeploymentName } : {};
+  describe.skipIf(!hasAzureOpenAICredentials())("Azure OpenAI Responses Provider Abort", () => {
+    const llm = getModel("azure-openai-responses", "gpt-4o-mini");
+    const azureDeploymentName = resolveAzureDeploymentName(llm.id);
+    const azureOptions = azureDeploymentName ? { azureDeploymentName } : {};
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm, azureOptions);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm, azureOptions)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm, azureOptions);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm, azureOptions)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic Provider Abort", () => {
-		const llm = getModel("anthropic", "claude-opus-4-1-20250805");
+  describe.skipIf(!process.env.ANTHROPIC_API_KEY)("Anthropic Provider Abort", () => {
+    const llm = getModel("anthropic", "claude-opus-4-1-20250805");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(
+        await testAbortSignal(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 }),
+      ).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 });
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(
+        await testImmediateAbort(llm, { thinkingEnabled: true, thinkingBudgetTokens: 2048 }),
+      ).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.MISTRAL_API_KEY)("Mistral Provider Abort", () => {
-		const llm = getModel("mistral", "devstral-medium-latest");
+  describe.skipIf(!process.env.MISTRAL_API_KEY)("Mistral Provider Abort", () => {
+    const llm = getModel("mistral", "devstral-medium-latest");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI Provider Abort", () => {
-		const llm = getModel("together", "moonshotai/Kimi-K2.6");
+  describe.skipIf(!process.env.TOGETHER_API_KEY)("Together AI Provider Abort", () => {
+    const llm = getModel("together", "moonshotai/Kimi-K2.6");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm, { reasoningEffort: "high" });
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm, { reasoningEffort: "high" })).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm, { reasoningEffort: "high" });
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm, { reasoningEffort: "high" })).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.MINIMAX_API_KEY)("MiniMax Provider Abort", () => {
-		const llm = getModel("minimax", "MiniMax-M2.7");
+  describe.skipIf(!process.env.MINIMAX_API_KEY)("MiniMax Provider Abort", () => {
+    const llm = getModel("minimax", "MiniMax-M2.7");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.XIAOMI_API_KEY)("Xiaomi MiMo (API billing) Provider Abort", () => {
-		const llm = getModel("xiaomi", "mimo-v2.5-pro");
+  describe.skipIf(!process.env.XIAOMI_API_KEY)("Xiaomi MiMo (API billing) Provider Abort", () => {
+    const llm = getModel("xiaomi", "mimo-v2.5-pro");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_CN_API_KEY)("Xiaomi MiMo Token Plan (CN) Provider Abort", () => {
-		const llm = getModel("xiaomi-token-plan-cn", "mimo-v2.5-pro");
+  describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_CN_API_KEY)(
+    "Xiaomi MiMo Token Plan (CN) Provider Abort",
+    () => {
+      const llm = getModel("xiaomi-token-plan-cn", "mimo-v2.5-pro");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+      it("should abort mid-stream", { retry: 3 }, async () => {
+        expect(await testAbortSignal(llm)).toBeDefined();
+      });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+      it("should handle immediate abort", { retry: 3 }, async () => {
+        expect(await testImmediateAbort(llm)).toBeDefined();
+      });
+    },
+  );
 
-	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_AMS_API_KEY)("Xiaomi MiMo Token Plan (AMS) Provider Abort", () => {
-		const llm = getModel("xiaomi-token-plan-ams", "mimo-v2.5-pro");
+  describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_AMS_API_KEY)(
+    "Xiaomi MiMo Token Plan (AMS) Provider Abort",
+    () => {
+      const llm = getModel("xiaomi-token-plan-ams", "mimo-v2.5-pro");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+      it("should abort mid-stream", { retry: 3 }, async () => {
+        expect(await testAbortSignal(llm)).toBeDefined();
+      });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+      it("should handle immediate abort", { retry: 3 }, async () => {
+        expect(await testImmediateAbort(llm)).toBeDefined();
+      });
+    },
+  );
 
-	describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_SGP_API_KEY)("Xiaomi MiMo Token Plan (SGP) Provider Abort", () => {
-		const llm = getModel("xiaomi-token-plan-sgp", "mimo-v2.5-pro");
+  describe.skipIf(!process.env.XIAOMI_TOKEN_PLAN_SGP_API_KEY)(
+    "Xiaomi MiMo Token Plan (SGP) Provider Abort",
+    () => {
+      const llm = getModel("xiaomi-token-plan-sgp", "mimo-v2.5-pro");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+      it("should abort mid-stream", { retry: 3 }, async () => {
+        expect(await testAbortSignal(llm)).toBeDefined();
+      });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+      it("should handle immediate abort", { retry: 3 }, async () => {
+        expect(await testImmediateAbort(llm)).toBeDefined();
+      });
+    },
+  );
 
-	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_API_KEY)("Qwen Token Plan Provider Abort", () => {
-		const llm = getModel("qwen-token-plan", "qwen3.7-max");
+  describe.skipIf(!process.env.QWEN_TOKEN_PLAN_API_KEY)("Qwen Token Plan Provider Abort", () => {
+    const llm = getModel("qwen-token-plan", "qwen3.7-max");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.QWEN_TOKEN_PLAN_CN_API_KEY)("Qwen Token Plan (CN) Provider Abort", () => {
-		const llm = getModel("qwen-token-plan-cn", "qwen3.7-max");
+  describe.skipIf(!process.env.QWEN_TOKEN_PLAN_CN_API_KEY)(
+    "Qwen Token Plan (CN) Provider Abort",
+    () => {
+      const llm = getModel("qwen-token-plan-cn", "qwen3.7-max");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+      it("should abort mid-stream", { retry: 3 }, async () => {
+        expect(await testAbortSignal(llm)).toBeDefined();
+      });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+      it("should handle immediate abort", { retry: 3 }, async () => {
+        expect(await testImmediateAbort(llm)).toBeDefined();
+      });
+    },
+  );
 
-	describe.skipIf(!process.env.KIMI_API_KEY)("Kimi For Coding Provider Abort", () => {
-		const llm = getModel("kimi-coding", "kimi-for-coding");
+  describe.skipIf(!process.env.KIMI_API_KEY)("Kimi For Coding Provider Abort", () => {
+    const llm = getModel("kimi-coding", "kimi-for-coding");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!process.env.AI_GATEWAY_API_KEY)("Vercel AI Gateway Provider Abort", () => {
-		const llm = getModel("vercel-ai-gateway", "google/gemini-2.5-flash");
+  describe.skipIf(!process.env.AI_GATEWAY_API_KEY)("Vercel AI Gateway Provider Abort", () => {
+    const llm = getModel("vercel-ai-gateway", "google/gemini-2.5-flash");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm);
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm)).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
-	});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
+  });
 
-	describe("OpenAI Codex Provider Abort", () => {
-		it.skipIf(!openaiCodexToken)("should abort mid-stream", { retry: 3 }, async () => {
-			const llm = getModel("openai-codex", "gpt-5.5");
-			await testAbortSignal(llm, { apiKey: openaiCodexToken });
-		});
+  describe("OpenAI Codex Provider Abort", () => {
+    it.skipIf(!openaiCodexToken)("should abort mid-stream", { retry: 3 }, async () => {
+      const llm = getModel("openai-codex", "gpt-5.5");
+      expect(await testAbortSignal(llm, { apiKey: openaiCodexToken })).toBeDefined();
+    });
 
-		it.skipIf(!openaiCodexToken)("should handle immediate abort", { retry: 3 }, async () => {
-			const llm = getModel("openai-codex", "gpt-5.5");
-			await testImmediateAbort(llm, { apiKey: openaiCodexToken });
-		});
-	});
+    it.skipIf(!openaiCodexToken)("should handle immediate abort", { retry: 3 }, async () => {
+      const llm = getModel("openai-codex", "gpt-5.5");
+      expect(await testImmediateAbort(llm, { apiKey: openaiCodexToken })).toBeDefined();
+    });
+  });
 
-	describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider Abort", () => {
-		const llm = getModel("amazon-bedrock", "global.anthropic.claude-sonnet-4-5-20250929-v1:0");
+  describe.skipIf(!hasBedrockCredentials())("Amazon Bedrock Provider Abort", () => {
+    const llm = getModel("amazon-bedrock", "global.anthropic.claude-sonnet-4-5-20250929-v1:0");
 
-		it("should abort mid-stream", { retry: 3 }, async () => {
-			await testAbortSignal(llm, { reasoning: "medium" });
-		});
+    it("should abort mid-stream", { retry: 3 }, async () => {
+      expect(await testAbortSignal(llm, { reasoning: "medium" })).toBeDefined();
+    });
 
-		it("should handle immediate abort", { retry: 3 }, async () => {
-			await testImmediateAbort(llm);
-		});
+    it("should handle immediate abort", { retry: 3 }, async () => {
+      expect(await testImmediateAbort(llm)).toBeDefined();
+    });
 
-		it("should handle abort then new message", { retry: 3 }, async () => {
-			await testAbortThenNewMessage(llm);
-		});
-	});
+    it("should handle abort then new message", { retry: 3 }, async () => {
+      expect(await testAbortThenNewMessage(llm)).toBeDefined();
+    });
+  });
 });
