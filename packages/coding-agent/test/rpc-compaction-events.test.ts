@@ -133,6 +133,10 @@ async function startRpcMode(): Promise<{
 
 	const runtimeHost = {
 		session,
+		services: {
+			agentDir: tempDir,
+			modelRuntime: getModelRuntime(modelRegistry),
+		},
 		newSession: vi.fn(async () => ({ cancelled: true })),
 		switchSession: vi.fn(async () => ({ cancelled: true })),
 		fork: vi.fn(async () => ({ cancelled: true, selectedText: "" })),

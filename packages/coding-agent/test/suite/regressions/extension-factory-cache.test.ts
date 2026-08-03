@@ -48,7 +48,7 @@ describe("extension factory cache", () => {
 		mkdirSync(agentDir, { recursive: true });
 		writeFileSync(
 			join(root, "package.json"),
-			JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["**/*.ts"] } }),
+			JSON.stringify({ sypi: { extensionApi: "0.2", extensions: ["**/*.ts"] } }),
 		);
 		roots.push(root);
 		return { root, cwd, agentDir };
@@ -100,10 +100,12 @@ describe("extension factory cache", () => {
 		const { cwd, agentDir } = fixture("reload");
 		const extensionDir = join(agentDir, "extensions");
 		mkdirSync(extensionDir, { recursive: true });
-		writeCountingExtension(join(extensionDir, "counting.ts"));
+		const extensionPath = join(extensionDir, "counting.ts");
+		writeCountingExtension(extensionPath);
 		const loader = new DefaultResourceLoader({
 			cwd,
 			agentDir,
+			additionalExtensionPaths: [extensionPath],
 			noSkills: true,
 			noPromptTemplates: true,
 			noThemes: true,
