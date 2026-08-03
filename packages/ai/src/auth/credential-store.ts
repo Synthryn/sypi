@@ -24,7 +24,9 @@ export class InMemoryCredentialStore implements CredentialStore {
 	}
 
 	async read(providerId: string): Promise<Credential | undefined> {
-		return this.credentials.get(providerId);
+		const credential = this.credentials.get(providerId);
+		// Return a copy so callers cannot mutate the stored credential in place.
+		return credential === undefined ? undefined : structuredClone(credential);
 	}
 
 	async list(): Promise<readonly CredentialInfo[]> {

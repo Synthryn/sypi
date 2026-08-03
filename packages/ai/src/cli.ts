@@ -1,11 +1,27 @@
 #!/usr/bin/env node
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { AuthPrompt, OAuthCredential, Provider } from "./index.ts";
 import { builtinProviders } from "./providers/all.ts";
 
-const AUTH_FILE = "auth.json";
+/**
+ * Product state root: SYPI_CODING_AGENT_DIR when set, else `~/.sypi`.
+ * Mirrors the coding-agent state root; auth.json never lands in the CWD.
+ */
+function authFilePath(): string {
+	const envDir = process.env.SYPI_CODING_AGENT_DIR;
+	let stateRoot = envDir && envDir.trim().length > 0 ? envDir.trim() : join(homedir(), ".sypi");
+	if (stateRoot === "~") {
+		stateRoot = homedir();
+	} else if (stateRoot.startsWith("~/")) {
+		stateRoot = join(homedir(), stateRoot.slice(2));
+	}
+	return join(stateRoot, "auth.json");
+}
+
 const PROVIDERS = builtinProviders().filter(
 	(provider): provider is Provider & { auth: { oauth: NonNullable<Provider["auth"]["oauth"]> } } =>
 		provider.auth.oauth !== undefined,
@@ -16,19 +32,22 @@ function prompt(rl: ReturnType<typeof createInterface>, question: string): Promi
 }
 
 function loadAuth(): Record<string, OAuthCredential> {
-	if (!existsSync(AUTH_FILE)) return {};
+	const authFile = authFilePath();
+	if (!existsSync(authFile)) return {};
 	try {
-		return JSON.parse(readFileSync(AUTH_FILE, "utf-8")) as Record<string, OAuthCredential>;
+		return JSON.parse(readFileSync(authFile, "utf-8")) as Record<string, OAuthCredential>;
 	} catch {
 		return {};
 	}
 }
 
 function saveAuth(auth: Record<string, OAuthCredential>): void {
+	const authFile = authFilePath();
 	// The mode argument only applies when the file is created, so chmod every
 	// write: this holds real OAuth tokens and must never widen to the umask.
-	writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2), { encoding: "utf-8", mode: 0o600 });
-	chmodSync(AUTH_FILE, 0o600);
+	mkdirSync(dirname(authFile), { recursive: true });
+	writeFileSync(authFile, JSON.stringify(auth, null, 2), { encoding: "utf-8", mode: 0o600 });
+	chmodSync(authFile, 0o600);
 }
 
 async function answerPrompt(rl: ReturnType<typeof createInterface>, authPrompt: AuthPrompt): Promise<string> {
@@ -72,7 +91,7 @@ async function login(providerId: string): Promise<void> {
 		const auth = loadAuth();
 		auth[providerId] = credential;
 		saveAuth(auth);
-		console.log(`\nCredentials saved to ${AUTH_FILE}`);
+		console.log(`\nCredentials saved to ${authFilePath()}`);
 	} finally {
 		rl.close();
 	}
