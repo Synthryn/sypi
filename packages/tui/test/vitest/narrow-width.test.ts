@@ -19,10 +19,7 @@ import { activityLine } from "../../../../core/tui/activity.ts";
 import { boardWithSeparator } from "../../../../core/tui/board.ts";
 import { card } from "../../../../core/tui/card.ts";
 import { tuiComponent } from "../../../../core/tui/component.ts";
-import {
-  effectiveDensity,
-  FRAME_MIN_COLUMNS,
-} from "../../../coding-agent/src/core/tui/density.ts";
+import { effectiveDensity, FRAME_MIN_COLUMNS } from "../../../coding-agent/src/core/tui/density.ts";
 import {
   genericToolCard,
   renderToolCallLine as renderCallLine,
@@ -35,10 +32,7 @@ import { FRAME_GLYPHS, plainFrame, rule } from "../../../coding-agent/src/core/t
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";
 import { keyValue } from "../../../coding-agent/src/core/tui/key-value.ts";
 import { box, hstack, vstack } from "../../../coding-agent/src/core/tui/layout.ts";
-import {
-  legendLine,
-  legendText,
-} from "../../../coding-agent/src/core/tui/list-surface-legend.ts";
+import { legendLine, legendText } from "../../../coding-agent/src/core/tui/list-surface-legend.ts";
 import { fillMeter } from "../../../../core/tui/index.ts";
 import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
@@ -227,11 +221,7 @@ const SURFACES: readonly Surface[] = [
     }),
   ],
   ["activityLine (plain)", activityLine({ activity: undefined, fg, level: "none", now: 0 })],
-  [
-    "intro",
-    (width) =>
-      new Intro({ level: "none", foreground: fg, now: () => 0 }).render(width),
-  ],
+  ["intro", (width) => new Intro({ level: "none", foreground: fg, now: () => 0 }).render(width)],
   ["fillMeter", (width) => [fillMeter(0.5, Math.max(0, width))]],
 ];
 
