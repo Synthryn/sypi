@@ -7,6 +7,7 @@ export type SettingsCategory =
 	| "models"
 	| "integrations"
 	| "extensions"
+	| "permissions"
 	| "diagnostics"
 	| "advanced";
 
@@ -22,6 +23,7 @@ export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
 	"models",
 	"integrations",
 	"extensions",
+	"permissions",
 	"diagnostics",
 	"advanced",
 ];
@@ -33,6 +35,7 @@ const CATEGORY_LABELS: Readonly<Record<SettingsCategory, string>> = {
 	models: "Models & providers",
 	integrations: "Integrations",
 	extensions: "Extensions",
+	permissions: "Permissions",
 	diagnostics: "Diagnostics",
 	advanced: "Advanced",
 };
@@ -62,12 +65,16 @@ const CATEGORY_BY_SETTING: Readonly<Record<string, SettingsCategory>> = {
 	"install-telemetry": "integrations",
 	"skill-commands": "extensions",
 	"tree-filter-mode": "extensions",
-	"default-project-trust": "diagnostics",
+	"installed-extensions": "extensions",
+	"extension-packages": "extensions",
+	"default-project-trust": "permissions",
+	"permission-add-rule": "permissions",
 	warnings: "diagnostics",
 	"terminal-progress": "diagnostics",
 	"collapse-changelog": "advanced",
 	"quiet-startup": "advanced",
 	"clear-on-shrink": "advanced",
+	"reset-onboarding": "advanced",
 };
 
 const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategory>> = {
@@ -81,6 +88,8 @@ const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategory>> = {
 	provider: "models",
 	integrations: "integrations",
 	extensions: "extensions",
+	permissions: "permissions",
+	permission: "permissions",
 	diagnostics: "diagnostics",
 	doctor: "diagnostics",
 	advanced: "advanced",

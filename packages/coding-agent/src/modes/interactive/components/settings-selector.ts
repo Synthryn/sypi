@@ -3,6 +3,7 @@ import type { Transport } from "@synthryn/sypi-ai";
 import {
 	Container,
 	getCapabilities,
+	type Component,
 	type RenderContext,
 	type SelectItem,
 	SelectList,
@@ -22,7 +23,12 @@ import {
 	validateSettingsContributions,
 } from "../../../core/tui/settings-contributions.ts";
 import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
-import type { DefaultProjectTrust, WarningSettings } from "../../../core/settings-manager.ts";
+import type { DefaultProjectTrust, PackageSource, WarningSettings } from "../../../core/settings-manager.ts";
+import type { PermissionDecision, PermissionRule } from "../../../core/permission-rules.ts";
+import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import type { TUI } from "@synthryn/sypi-tui";
+import { ExtensionEditorComponent } from "./extension-editor.ts";
+import { ExtensionSelectorComponent } from "./extension-selector.ts";
 import {
 	getSelectListTheme,
 	getSettingsListTheme,
@@ -82,6 +88,10 @@ const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
 	Object.entries(DEFAULT_PROJECT_TRUST_LABELS).map(([value, label]) => [label, value as DefaultProjectTrust]),
 );
 
+const PERMISSION_ACTIONS: readonly PermissionDecision[] = ["allow", "deny", "ask"];
+
+const RULESET_NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
 export interface SettingsConfig {
 	/** Optional command route, such as `appearance/theme` or `models`. */
 	settingsDeepLink?: string;
@@ -127,6 +137,24 @@ export interface SettingsConfig {
 	};
 	/** Host-owned route content for persistent profile state. */
 	profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
+	/** Extension management: installed registry and package-source document. */
+	extensions?: {
+		readonly installed: readonly string[];
+		readonly packages: () => readonly PackageSource[];
+		readonly setPackages: (packages: readonly PackageSource[]) => void;
+		readonly tui: TUI;
+		readonly keybindings: KeybindingsManager;
+		readonly externalEditorCommand: string;
+		readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+	};
+	/** Approval-policy ruleset management backed by the permission ruleset store. */
+	permissions?: {
+		readonly listRulesets: () => readonly string[];
+		readonly rules: (name: string) => readonly PermissionRule[];
+		readonly addRule: (name: string, rule: PermissionRule) => void;
+		readonly writeRules: (name: string, rules: readonly PermissionRule[]) => void;
+		readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+	};
 	/**
 	 * Private host seam for original extension routes. This is intentionally not
 	 * part of the extension SDK; adapters stay in the interactive host.
@@ -136,6 +164,7 @@ export interface SettingsConfig {
 
 export interface SettingsCallbacks {
 	onProfilesOpen: () => void;
+	onResetOnboarding: () => void;
 	onAutoCompactChange: (enabled: boolean) => void;
 	onShowImagesChange: (enabled: boolean) => void;
 	onImageWidthCellsChange: (width: number) => void;
@@ -322,6 +351,444 @@ class ThemeSubmenu extends Container {
 	}
 }
 
+function permissionRuleScope(rule: PermissionRule): string {
+	if (rule.path !== undefined) return `path ${rule.path}`;
+	if (rule.command !== undefined) return `command ${rule.command}`;
+	if (rule.tool !== undefined) return `tool ${rule.tool}`;
+	return "any operation";
+}
+
+function permissionActionDescription(action: PermissionDecision): string {
+	switch (action) {
+		case "allow":
+			return "run without asking";
+		case "deny":
+			return "refuse and block";
+		case "ask":
+			return "prompt before running";
+	}
+}
+
+/**
+ * One ruleset's rules: cycle the action or remove each rule, and add a new
+ * path-scoped rule. Every mutation rewrites the ruleset through the host seam
+ * and asks the outer list to refresh when this submenu closes.
+ */
+class PermissionRulesetSubmenu extends Container {
+	private scene: "list" | "action" | "path" = "list";
+	private action: PermissionDecision | undefined;
+	private pathInput = "";
+	private current: Component;
+	private readonly name: string;
+	private readonly permissions: NonNullable<SettingsConfig["permissions"]>;
+	private readonly done: () => void;
+	private readonly onChanged: () => void;
+	private mutated = false;
+
+	constructor(
+		name: string,
+		permissions: NonNullable<SettingsConfig["permissions"]>,
+		done: () => void,
+		onChanged: () => void,
+	) {
+		super();
+		this.name = name;
+		this.permissions = permissions;
+		this.done = done;
+		this.onChanged = onChanged;
+		this.current = this.makeList();
+		this.addChild(this.current);
+	}
+
+	private makeList(): Component {
+		const rules = this.permissions.rules(this.name);
+		const items: SettingItem[] = rules.map((rule, index) => ({
+			id: `rule-${index}`,
+			label: permissionRuleScope(rule),
+			description: JSON.stringify(rule),
+			currentValue: rule.action,
+			values: [...PERMISSION_ACTIONS, "remove"],
+		}));
+		items.push({
+			id: "add-rule",
+			label: "Add path rule",
+			description: "Allow, deny, or ask for paths matching a glob",
+			currentValue: "open",
+			values: ["open"],
+		});
+		return new SettingsList(
+			items,
+			10,
+			getSettingsListTheme(),
+			(id, value) => this.onListChange(id, value),
+			() => {
+				if (this.mutated) this.onChanged();
+				this.done();
+			},
+		);
+	}
+
+	private onListChange(id: string, value: string): void {
+		if (id === "add-rule") {
+			this.action = undefined;
+			this.showAction();
+			return;
+		}
+		const index = Number.parseInt(id.slice("rule-".length), 10);
+		const rules = this.permissions.rules(this.name);
+		const rule = rules[index];
+		if (rule === undefined) return;
+		this.mutated = true;
+		if (value === "remove") {
+			this.permissions.writeRules(
+				this.name,
+				rules.filter((_candidate, at) => at !== index),
+			);
+			this.permissions.onNotice(`permission: removed ${permissionRuleScope(rule)} from ${this.name}`, "info");
+		} else {
+			this.permissions.writeRules(
+				this.name,
+				rules.map((candidate, at) => (at === index ? { ...candidate, action: value as PermissionDecision } : candidate)),
+			);
+			this.permissions.onNotice(`permission: ${this.name} rule now ${value}`, "info");
+		}
+		this.showList();
+	}
+
+	private showAction(): void {
+		this.scene = "action";
+		this.swap(
+			new SelectSubmenu(
+				`add rule · ${this.name}`,
+				"choose whether matching paths are allowed, denied, or asked",
+				PERMISSION_ACTIONS.map((action) => ({
+					value: action,
+					label: action,
+					description: permissionActionDescription(action),
+				})),
+				"ask",
+				(action) => {
+					this.action = action as PermissionDecision;
+					this.scene = "path";
+					this.pathInput = "";
+				},
+				() => this.showList(),
+			),
+		);
+	}
+
+	private showList(): void {
+		this.scene = "list";
+		this.swap(this.makeList());
+	}
+
+	private swap(next: Component): void {
+		this.removeChild(this.current);
+		this.current = next;
+		this.addChild(this.current);
+	}
+
+	override render(width: number, context?: RenderContext): string[] {
+		if (this.scene !== "path") return super.render(width, context);
+		return [
+			theme.bold(theme.fg("accent", truncateToWidth(`add rule · ${this.name}`, width, ""))),
+			theme.fg("muted", truncateToWidth("type a path glob; enter saves; esc back", width, "")),
+			theme.fg("text", truncateToWidth(`> ${this.pathInput}`, width, "")),
+		];
+	}
+
+	handleInput(data: string): void {
+		if (this.scene === "path") {
+			this.handlePathInput(data);
+			return;
+		}
+		this.current.handleInput?.(data);
+	}
+
+	private handlePathInput(data: string): void {
+		if (data === "\u001b") {
+			this.scene = "action";
+			this.pathInput = "";
+			return;
+		}
+		if (data === "\r" || data === "\n") {
+			const path = this.pathInput.trim();
+			if (path === "") {
+				this.permissions.onNotice("permission: type a path glob to add a rule", "warning");
+				return;
+			}
+			this.mutated = true;
+			this.permissions.addRule(this.name, { action: this.action ?? "ask", path });
+			this.permissions.onNotice(`permission: added ${this.action ?? "ask"} ${path} to ${this.name}`, "info");
+			this.showList();
+			return;
+		}
+		if (data === "\u007f" || data === "\b") {
+			this.pathInput = [...this.pathInput].slice(0, -1).join("");
+			return;
+		}
+		if (data.length === 1 && data >= " " && this.pathInput.length < 256) this.pathInput += data;
+	}
+}
+
+/**
+ * Top-level add-rule flow: pick an existing ruleset (or create one), choose
+ * the action, then type the path glob. Lives on the permissions category even
+ * when no ruleset exists yet.
+ */
+class AddPermissionRuleSubmenu extends Container {
+	private scene: "ruleset" | "name" | "action" | "path" = "ruleset";
+	private readonly hadRulesetPicker: boolean;
+	private rulesetName: string | undefined;
+	private action: PermissionDecision | undefined;
+	private nameInput = "";
+	private pathInput = "";
+	private current: Component | undefined;
+	private readonly permissions: NonNullable<SettingsConfig["permissions"]>;
+	private readonly done: () => void;
+	private readonly onChanged: () => void;
+
+	constructor(
+		permissions: NonNullable<SettingsConfig["permissions"]>,
+		done: () => void,
+		onChanged: () => void,
+	) {
+		super();
+		this.permissions = permissions;
+		this.done = done;
+		this.onChanged = onChanged;
+		const names = permissions.listRulesets();
+		this.hadRulesetPicker = names.length > 0;
+		if (names.length === 0) {
+			this.scene = "name";
+			return;
+		}
+		this.current = this.makeRulesetPicker(names);
+		this.addChild(this.current);
+	}
+
+	private makeRulesetPicker(names: readonly string[]): Component {
+		return new SelectSubmenu(
+			"add rule",
+			"choose the ruleset to add the path rule to",
+			[
+				...names.map((name) => ({
+					value: name,
+					label: name,
+					description: "existing approval policy",
+				})),
+				{ value: "__new__", label: "new ruleset", description: "create a named policy" },
+			],
+			names[0] ?? "",
+			(value) => {
+				if (value === "__new__") {
+					this.scene = "name";
+					this.nameInput = "";
+					return;
+				}
+				this.rulesetName = value;
+				this.showAction();
+			},
+			() => this.done(),
+		);
+	}
+
+	private showAction(): void {
+		this.scene = "action";
+		this.swap(
+			new SelectSubmenu(
+				`add rule · ${this.rulesetName ?? ""}`,
+				"choose whether matching paths are allowed, denied, or asked",
+				PERMISSION_ACTIONS.map((action) => ({
+					value: action,
+					label: action,
+					description: permissionActionDescription(action),
+				})),
+				"ask",
+				(action) => {
+					this.action = action as PermissionDecision;
+					this.scene = "path";
+					this.pathInput = "";
+				},
+				() => this.backToSource(),
+			),
+		);
+	}
+
+	private backToSource(): void {
+		if (this.hadRulesetPicker) {
+			this.swap(this.makeRulesetPicker(this.permissions.listRulesets()));
+			this.scene = "ruleset";
+			return;
+		}
+		this.scene = "name";
+		this.nameInput = "";
+	}
+
+	private swap(next: Component): void {
+		if (this.current !== undefined) this.removeChild(this.current);
+		this.current = next;
+		this.addChild(next);
+	}
+
+	override render(width: number, context?: RenderContext): string[] {
+		if (this.scene === "name") {
+			return [
+				theme.bold(theme.fg("accent", truncateToWidth("add rule · new ruleset", width, ""))),
+				theme.fg("muted", truncateToWidth("type a ruleset name; enter continues; esc back", width, "")),
+				theme.fg("text", truncateToWidth(`> ${this.nameInput}`, width, "")),
+			];
+		}
+		if (this.scene === "path") {
+			return [
+				theme.bold(theme.fg("accent", truncateToWidth(`add rule · ${this.rulesetName ?? ""}`, width, ""))),
+				theme.fg("muted", truncateToWidth("type a path glob; enter saves; esc back", width, "")),
+				theme.fg("text", truncateToWidth(`> ${this.pathInput}`, width, "")),
+			];
+		}
+		return super.render(width, context);
+	}
+
+	handleInput(data: string): void {
+		switch (this.scene) {
+			case "ruleset":
+			case "action":
+				this.current?.handleInput?.(data);
+				return;
+			case "name":
+				this.handleNameInput(data);
+				return;
+			case "path":
+				this.handlePathInput(data);
+				return;
+		}
+	}
+
+	private handleNameInput(data: string): void {
+		if (data === "\u001b") {
+			if (this.hadRulesetPicker) {
+				this.swap(this.makeRulesetPicker(this.permissions.listRulesets()));
+				this.scene = "ruleset";
+			} else {
+				this.done();
+			}
+			return;
+		}
+		if (data === "\r" || data === "\n") {
+			const name = this.nameInput.trim();
+			if (!RULESET_NAME.test(name)) {
+				this.permissions.onNotice(
+					"permission: ruleset names use letters, digits, dots, dashes, or underscores",
+					"warning",
+				);
+				return;
+			}
+			this.rulesetName = name;
+			this.showAction();
+			return;
+		}
+		if (data === "\u007f" || data === "\b") {
+			this.nameInput = [...this.nameInput].slice(0, -1).join("");
+			return;
+		}
+		if (data.length === 1 && data >= " " && this.nameInput.length < 48) this.nameInput += data;
+	}
+
+	private handlePathInput(data: string): void {
+		if (data === "\u001b") {
+			this.scene = "action";
+			this.pathInput = "";
+			return;
+		}
+		if (data === "\r" || data === "\n") {
+			const path = this.pathInput.trim();
+			if (path === "") {
+				this.permissions.onNotice("permission: type a path glob to add a rule", "warning");
+				return;
+			}
+			const name = this.rulesetName;
+			if (name === undefined) return;
+			this.permissions.addRule(name, { action: this.action ?? "ask", path });
+			this.permissions.onNotice(`permission: added ${this.action ?? "ask"} ${path} to ${name}`, "info");
+			this.onChanged();
+			this.done();
+			return;
+		}
+		if (data === "\u007f" || data === "\b") {
+			this.pathInput = [...this.pathInput].slice(0, -1).join("");
+			return;
+		}
+		if (data.length === 1 && data >= " " && this.pathInput.length < 256) this.pathInput += data;
+	}
+}
+
+/** Registry view of the extensions loaded in this session. */
+class InstalledExtensionsSubmenu extends Container {
+	private readonly selector: ExtensionSelectorComponent;
+
+	constructor(installed: readonly string[], done: () => void) {
+		super();
+		this.selector = new ExtensionSelectorComponent("installed extensions", [...installed], () => done(), done);
+		this.addChild(this.selector);
+	}
+
+	handleInput(data: string): void {
+		this.selector.handleInput(data);
+	}
+}
+
+function isPackageSourceList(value: unknown): value is PackageSource[] {
+	if (!Array.isArray(value)) return false;
+	return value.every((entry) => {
+		if (typeof entry === "string") return entry.trim() !== "";
+		if (typeof entry === "object" && entry !== null && !Array.isArray(entry)) {
+			const source = (entry as { source?: unknown }).source;
+			return typeof source === "string" && source.trim() !== "";
+		}
+		return false;
+	});
+}
+
+/**
+ * JSON document editor for the package sources that install extensions.
+ * Submitting parses and validates the document, then persists it through the
+ * host seam so the next reload picks the new package set up.
+ */
+class ExtensionPackagesSubmenu extends Container {
+	private readonly editor: ExtensionEditorComponent;
+
+	constructor(extensions: NonNullable<SettingsConfig["extensions"]>, done: () => void) {
+		super();
+		this.editor = new ExtensionEditorComponent(
+			extensions.tui,
+			extensions.keybindings,
+			"extension packages (JSON)",
+			JSON.stringify(extensions.packages(), null, 2),
+			(value) => {
+				try {
+					const parsed: unknown = JSON.parse(value);
+					if (!isPackageSourceList(parsed)) {
+						throw new Error("expected a JSON array of package sources");
+					}
+					extensions.setPackages(parsed);
+					extensions.onNotice("extensions: package sources saved - run /reload to apply", "info");
+					done();
+				} catch (error) {
+					extensions.onNotice(error instanceof Error ? error.message : String(error), "error");
+				}
+			},
+			done,
+			undefined,
+			extensions.externalEditorCommand,
+		);
+		this.addChild(this.editor);
+	}
+
+	handleInput(data: string): void {
+		this.editor.handleInput(data);
+	}
+}
+
 /**
  * Main settings selector component.
  */
@@ -332,7 +799,7 @@ export class SettingsSelectorComponent extends Container {
 	private activeCategory: SettingsCategory;
 	private focus: SettingsFocus;
 	private readonly changeSetting: (id: string, newValue: string) => void;
-	private profiles: ProfileWorkspaceComponent | undefined;
+	private profilesWorkspace: ProfileWorkspaceComponent | undefined;
 	readonly inputLayer: TuiInputLayer = {
 		pointerPolicy: "full",
 		handleInput: (event) => this.handleTuiInput(event),
@@ -378,13 +845,15 @@ export class SettingsSelectorComponent extends Container {
 					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
 						new SettingsModelsComponent({ ...models, close: () => done() }),
 					}]),
-			{
-				id: "profiles",
-				label: "Profiles",
-				description: "Switchable context policy; global appearance and interaction stay in Settings",
-				currentValue: "open",
-				values: ["open"],
-			},
+			...(config.profiles === undefined
+				? [{
+					id: "profiles",
+					label: "Profiles",
+					description: "Switchable context policy; global appearance and interaction stay in Settings",
+					currentValue: "open",
+					values: ["open"],
+				}]
+				: []),
 			{
 				id: "autocompact",
 				label: "Auto-compact",
@@ -449,6 +918,27 @@ export class SettingsSelectorComponent extends Container {
 				description: "Disable verbose printing at startup",
 				currentValue: config.quietStartup ? "true" : "false",
 				values: ["true", "false"],
+			},
+			{
+				id: "reset-onboarding",
+				label: "Reset onboarding",
+				description: "Clear first-run state so setup runs again on the next launch",
+				currentValue: "open",
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new SelectSubmenu(
+						"Reset onboarding",
+						"first-run setup will run again on the next launch",
+						[
+							{ value: "reset", label: "reset", description: "clear the first-run state" },
+							{ value: "keep", label: "keep", description: "leave the current state alone" },
+						],
+						"keep",
+						(value) => {
+							if (value === "reset") callbacks.onResetOnboarding();
+							done();
+						},
+						() => done(),
+					),
 			},
 			{
 				id: "install-telemetry",
@@ -659,11 +1149,57 @@ export class SettingsSelectorComponent extends Container {
 				values: [contribution.currentValue],
 			});
 		}
+
+		const permissions = config.permissions;
+		if (permissions !== undefined) {
+			for (const name of permissions.listRulesets()) {
+				const ruleCount = permissions.rules(name).length;
+				contributionCategories.set(`permission-ruleset-${name}`, "permissions");
+				items.push({
+					id: `permission-ruleset-${name}`,
+					label: `Ruleset ${name}`,
+					description: "Approval policy rules scoped to this profile",
+					currentValue: `${ruleCount} rule${ruleCount === 1 ? "" : "s"}`,
+					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+						new PermissionRulesetSubmenu(name, permissions, () => done(), () => this.refreshSettingsList()),
+				});
+			}
+			contributionCategories.set("permission-add-rule", "permissions");
+			items.push({
+				id: "permission-add-rule",
+				label: "Add permission rule",
+				description: "Add an allow, deny, or ask rule for paths matching a glob",
+				currentValue: "open",
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new AddPermissionRuleSubmenu(permissions, () => done(), () => this.refreshSettingsList()),
+			});
+		}
+
+		const extensions = config.extensions;
+		if (extensions !== undefined) {
+			items.push({
+				id: "installed-extensions",
+				label: "Installed extensions",
+				description: "Extension packages loaded in this session",
+				currentValue: `${extensions.installed.length} installed`,
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new InstalledExtensionsSubmenu(extensions.installed, () => done()),
+			});
+			items.push({
+				id: "extension-packages",
+				label: "Extension packages",
+				description: "Package sources that install extensions, as a JSON document",
+				currentValue: `${extensions.packages().length} package${extensions.packages().length === 1 ? "" : "s"}`,
+				submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+					new ExtensionPackagesSubmenu(extensions, () => done()),
+			});
+		}
+
 		this.allItems = orderSettingsWithCategories(items, contributionCategories);
 		this.changeSetting = (id, newValue) => {
 				switch (id) {
 					case "profiles":
-						this.showProfiles(config.profiles, callbacks);
+						callbacks.onProfilesOpen();
 						break;
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");
@@ -754,6 +1290,15 @@ export class SettingsSelectorComponent extends Container {
 		};
 		this.activeCategory = deepLink?.category ?? "profiles";
 		this.focus = deepLink === undefined ? "categories" : "settings";
+		this.profilesWorkspace =
+			config.profiles === undefined
+				? undefined
+				: new ProfileWorkspaceComponent({
+					...config.profiles,
+					onClose: () => {
+						this.focus = "categories";
+					},
+				});
 		this.categoryList = this.createCategoryList(callbacks);
 		const initialItemId = deepLink?.settingId
 			?? this.itemsForCategory(this.activeCategory)[0]?.id;
@@ -765,17 +1310,12 @@ export class SettingsSelectorComponent extends Container {
 	}
 
 	override render(width: number, context?: RenderContext): string[] {
-		if (this.profiles !== undefined) return this.profiles.render(width, context);
 		return width < SETTINGS_SIDEBAR_MIN_COLUMNS
 			? this.renderNarrow(width, context)
 			: this.renderWide(width, context);
 	}
 
 	handleInput(data: string): void {
-		if (this.profiles !== undefined) {
-			this.profiles.handleInput(data);
-			return;
-		}
 		if (data === "\t" || data === "\u001b[Z") {
 			this.focus = this.focus === "categories" ? "settings" : "categories";
 			return;
@@ -788,6 +1328,10 @@ export class SettingsSelectorComponent extends Container {
 			this.focus = "settings";
 			return;
 		}
+		if (this.focus === "settings" && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+			this.profilesWorkspace.handleInput(data);
+			return;
+		}
 		(this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
 	}
 
@@ -795,31 +1339,15 @@ export class SettingsSelectorComponent extends Container {
 		if (event.type === "key") this.handleInput(event.data);
 	}
 
-	private showProfiles(
-		profiles: Omit<ProfileWorkspaceOptions, "onClose"> | undefined,
-		callbacks: SettingsCallbacks,
-	): void {
-		if (profiles === undefined) {
-			callbacks.onProfilesOpen();
-			return;
-		}
-		this.profiles = new ProfileWorkspaceComponent({
-			...profiles,
-			onClose: () => this.hideProfiles(),
-		});
-	}
-
-	private hideProfiles(): void {
-		this.profiles = undefined;
-		this.focus = "settings";
-	}
-
 	private createCategoryList(callbacks: SettingsCallbacks): SelectList {
 		const list = new SelectList(
 			settingsCategories().map((category) => ({
 				value: category,
 				label: settingsCategoryLabel(category),
-				description: `${this.itemsForCategory(category).length} settings`,
+				description:
+					category === "profiles" && this.profilesWorkspace !== undefined
+						? "profile workspace"
+						: `${this.itemsForCategory(category).length} settings`,
 			})),
 			settingsCategories().length,
 			getSelectListTheme(),
@@ -853,8 +1381,20 @@ export class SettingsSelectorComponent extends Container {
 		if (open) this.focus = "settings";
 	}
 
+	/** Rebuild the current pane so dynamic rows (ruleset names, counts) refresh. */
+	private refreshSettingsList(): void {
+		this.settingsList = this.createSettingsList(undefined);
+	}
+
 	private itemsForCategory(category: SettingsCategory): SettingItem[] {
 		return this.allItems.filter((item) => categorizeSetting(item.id) === category || item.group === settingsCategoryLabel(category));
+	}
+
+	private settingsContent(width: number, context?: RenderContext): string[] {
+		if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+			return this.profilesWorkspace.render(width, context);
+		}
+		return this.settingsList.render(width, context);
 	}
 
 	private renderWide(width: number, context?: RenderContext): string[] {
@@ -865,7 +1405,7 @@ export class SettingsSelectorComponent extends Container {
 			theme.fg("muted", truncateToWidth("tab or left/right switch panes · enter/click opens · esc backs out", width, "")),
 		];
 		const categories = this.categoryList.render(sidebarWidth, context?.offset(header.length, 0));
-		const settings = this.settingsList.render(contentWidth, context?.offset(header.length, sidebarWidth + 3));
+		const settings = this.settingsContent(contentWidth, context?.offset(header.length, sidebarWidth + 3));
 		const rows = Math.max(categories.length, settings.length);
 		const body: string[] = [];
 		for (let index = 0; index < rows; index += 1) {
@@ -882,7 +1422,12 @@ export class SettingsSelectorComponent extends Container {
 		const hint = inCategories
 			? "enter/right opens · esc closes"
 			: "tab/left categories · esc back";
-		const content = inCategories ? this.categoryList : this.settingsList;
+		const content =
+			!inCategories && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined
+				? this.profilesWorkspace
+				: inCategories
+					? this.categoryList
+					: this.settingsList;
 		return [
 			theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
 			theme.fg("muted", truncateToWidth(hint, width, "")),

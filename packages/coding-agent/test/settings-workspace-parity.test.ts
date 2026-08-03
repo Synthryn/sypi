@@ -58,6 +58,7 @@ function config(): SettingsConfig {
 function callbacks(changes: boolean[]): SettingsCallbacks {
 	return {
 		onProfilesOpen: noop,
+		onResetOnboarding: noop,
 		onAutoCompactChange: (value) => changes.push(value),
 		onShowImagesChange: noop,
 		onImageWidthCellsChange: noop,
@@ -205,9 +206,9 @@ describe("Settings workspace parity", () => {
 	});
 
 	it("groups settings and makes category search and deep links keyboard/pointer equivalent", () => {
-		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "diagnostics" }, callbacks([]));
+		const keyboard = new SettingsSelectorComponent({ ...config(), settingsDeepLink: "permissions" }, callbacks([]));
 		const keyboardText = keyboard.render(80).join("\n");
-		expect(keyboardText).toContain("Diagnostics");
+		expect(keyboardText).toContain("Permissions");
 		expect(keyboardText).toContain("Default project trust");
 
 		const pointer = new SettingsSelectorComponent(config(), callbacks([]));
@@ -216,7 +217,7 @@ describe("Settings workspace parity", () => {
 		regions.find((region) => region.id === "select-item-6")?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		const settingsRegions: RenderedRegion[] = [];
 		const rendered = pointer.render(80, context(settingsRegions));
-		expect(rendered.join("\n")).toContain("Diagnostics");
+		expect(rendered.join("\n")).toContain("Permissions");
 		const warning = settingsRegions.find((region) => region.id === "settings-item-default-project-trust");
 		expect(warning).toBeDefined();
 		warning?.handlePointer({ kind: "hover", column: 0, row: 0 });
@@ -252,7 +253,43 @@ describe("Settings workspace parity", () => {
 		expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
 	});
 
-	it("keeps the profile board inside Settings and returns to its category", () => {
+	it("resets onboarding from the advanced category through a confirm step", () => {
+		let resets = 0;
+		const boardCallbacks = callbacks([]);
+		boardCallbacks.onResetOnboarding = () => {
+			resets += 1;
+		};
+		const selector = new SettingsSelectorComponent(
+			{ ...config(), settingsDeepLink: "advanced" },
+			boardCallbacks,
+		);
+		const regions: RenderedRegion[] = [];
+		selector.render(80, context(regions));
+		const resetRow = regions.find((region) => region.id === "settings-item-reset-onboarding");
+		expect(resetRow).toBeDefined();
+		resetRow?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		expect(selector.render(80).join("\n")).toContain("Reset onboarding");
+		selector.handleInput("\u001b[A");
+		selector.handleInput("\r");
+		expect(resets).toBe(1);
+
+		// The keep path leaves the first-run state untouched.
+		const keepSelector = new SettingsSelectorComponent(
+			{ ...config(), settingsDeepLink: "advanced" },
+			boardCallbacks,
+		);
+		const keepRegions: RenderedRegion[] = [];
+		keepSelector.render(80, context(keepRegions));
+		keepRegions.find((region) => region.id === "settings-item-reset-onboarding")?.handlePointer({
+			kind: "activate",
+			column: 0,
+			row: 0,
+		});
+		keepSelector.handleInput("\r");
+		expect(resets).toBe(1);
+	});
+
+	it.each(widths)("keeps the profile tab inside Settings and returns to category navigation at %i columns", (width) => {
 		const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-profile-"));
 		mkdirSync(join(agentDir, "profiles"));
 		const profiles = {
@@ -264,29 +301,27 @@ describe("Settings workspace parity", () => {
 		try {
 			const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
 			keyboard.handleInput("\r");
-			keyboard.handleInput("\r");
-			expect(keyboard.render(80).join("\n")).toContain("profiles");
+			expect(keyboard.render(width).join("\n")).toContain("profiles");
 			keyboard.handleInput("\u001b");
-			expect(keyboard.render(80).join("\n")).toContain("settings · Profiles");
+			const keyboardReturn = keyboard.render(width);
+			expect(keyboardReturn.join("\n")).toContain(
+				width < 56 ? "Appearance" : "settings · Profiles",
+			);
 
 			const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
 			const categories: RenderedRegion[] = [];
-			pointer.render(80, context(categories));
+			pointer.render(width, context(categories));
 			categories.find((region) => region.id === "select-item-0")?.handlePointer({
 				kind: "activate",
 				column: 0,
 				row: 0,
 			});
-			const settings: RenderedRegion[] = [];
-			pointer.render(80, context(settings));
-			settings.find((region) => region.id === "settings-item-profiles")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
-			expect(pointer.render(80).join("\n")).toContain("profiles");
+			expect(pointer.render(width).join("\n")).toContain("profiles");
 			pointer.handleInput("\u001b");
-			expect(pointer.render(80).join("\n")).toContain("settings · Profiles");
+			const pointerReturn = pointer.render(width);
+			expect(pointerReturn.join("\n")).toContain(
+				width < 56 ? "Appearance" : "settings · Profiles",
+			);
 		} finally {
 			rmSync(agentDir, { recursive: true, force: true });
 		}
@@ -329,7 +364,7 @@ describe("Settings workspace parity", () => {
 		);
 		const regions: RenderedRegion[] = [];
 		pointer.render(width, context(regions));
-		regions.find((region) => region.id === "select-item-6")?.handlePointer({ kind: "activate", column: 0, row: 0 });
+		regions.find((region) => region.id === "select-item-7")?.handlePointer({ kind: "activate", column: 0, row: 0 });
 		const settingsRegions: RenderedRegion[] = [];
 		const lines = pointer.render(width, context(settingsRegions));
 		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);

@@ -240,6 +240,30 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("first-run reset", () => {
+		it("clears the first-run receipt so the next launch replays onboarding", async () => {
+			const settingsPath = join(agentDir, "settings.json");
+			writeFileSync(
+				settingsPath,
+				JSON.stringify({
+					theme: "dark",
+					firstRun: { completedAt: 1234, sceneRevision: 1, outcome: "completed" },
+				}),
+			);
+
+			const manager = SettingsManager.create(projectDir, agentDir);
+			expect(manager.getFirstRunState().status).toBe("complete");
+
+			manager.resetFirstRun();
+			await manager.flush();
+
+			expect(manager.getFirstRunState().status).toBe("pending");
+			const savedSettings = JSON.parse(readFileSync(settingsPath, "utf-8"));
+			expect(savedSettings).not.toHaveProperty("firstRun");
+			expect(savedSettings.theme).toBe("dark");
+		});
+	});
+
 	describe("error tracking", () => {
 		it("should collect and clear load errors via drainErrors", () => {
 			const globalSettingsPath = join(agentDir, "settings.json");

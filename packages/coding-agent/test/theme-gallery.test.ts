@@ -98,6 +98,7 @@ function settingsConfig(): SettingsConfig {
 function settingsCallbacks(previews: string[], themes: string[]): SettingsCallbacks {
 	return {
 		onProfilesOpen: noop,
+		onResetOnboarding: noop,
 		onAutoCompactChange: noop,
 		onShowImagesChange: noop,
 		onImageWidthCellsChange: noop,

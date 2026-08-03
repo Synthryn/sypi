@@ -1308,6 +1308,17 @@ export class SettingsManager {
 		this.save();
 	}
 
+	/**
+	 * Clear the persisted first-run receipt so the next launch replays
+	 * onboarding. Every other global setting stays untouched.
+	 */
+	resetFirstRun(): void {
+		delete this.globalSettings.firstRun;
+		this.firstRunRepairSnapshot = undefined;
+		this.markModified("firstRun");
+		this.save();
+	}
+
 	async repairFirstRun(
 		recoveredSettings: Settings,
 		theme: string,
