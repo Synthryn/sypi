@@ -404,7 +404,11 @@ export function createGrepToolDefinition(
                 const lineNumber = event.data?.line_number;
                 const lineText = event.data?.lines?.text;
                 if (filePath && typeof lineNumber === "number")
-                  matches.push({ filePath, lineNumber, lineText });
+                  matches.push({
+                    filePath,
+                    lineNumber,
+                    ...(lineText !== undefined ? { lineText } : {}),
+                  });
                 if (matchCount >= effectiveLimit) {
                   matchLimitReached = true;
                   stopChild(true);
