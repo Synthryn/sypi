@@ -1,49 +1,49 @@
 {
-	"name": "@synthryn/sypi-server",
-	"version": "0.3.0",
-	"description": "experimental server package for sypi",
-	"type": "module",
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
-	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
-		}
-	},
-	"bin": {
-		"sypi-server": "./dist/cli.js"
-	},
-	"files": [
-		"dist",
-		"README.md",
-		"THIRD-PARTY-NOTICES"
-	],
-	"scripts": {
-		"clean": "shx rm -rf dist",
-		"dev": "tsgo -p tsconfig.build.json --watch --preserveWatchOutput",
-		"build": "tsgo -p tsconfig.build.json && shx chmod +x dist/cli.js",
-		"test": "vitest --run --config ../../vitest.base.ts",
-		"prepublishOnly": "npm run clean && npm run build"
-	},
-	"keywords": [
-		"sypi",
-		"server"
-	],
-	"author": "Synthryn",
-	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/jardo5/sypi.git",
-		"directory": "packages/server"
-	},
-	"engines": {
-		"node": ">=22.19.0"
-	},
-	"dependencies": {
-		"@synthryn/sypi-coding-agent": "0.3.0"
-	},
-	"devDependencies": {
-		"shx": "0.4.0"
-	}
+  "name": "@synthryn/sypi-server",
+  "version": "0.3.0",
+  "description": "experimental server package for sypi",
+  "keywords": [
+    "server",
+    "sypi"
+  ],
+  "license": "MIT",
+  "author": "Synthryn",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jardo5/sypi.git",
+    "directory": "packages/server"
+  },
+  "bin": {
+    "sypi-server": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "THIRD-PARTY-NOTICES"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "clean": "shx rm -rf dist",
+    "dev": "tsgo -p tsconfig.build.json --watch --preserveWatchOutput",
+    "build": "tsgo -p tsconfig.build.json && shx chmod +x dist/cli.js",
+    "test": "vitest --run --config ../../vitest.base.ts",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "dependencies": {
+    "@synthryn/sypi-coding-agent": "0.3.0"
+  },
+  "devDependencies": {
+    "shx": "0.4.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
 }

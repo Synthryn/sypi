@@ -93,6 +93,7 @@ ssh://git@github.com/user/repo@v1
 - When reconciliation changes the checkout, sypi resets and cleans the clone, then runs `npm install` if `package.json` exists.
 
 **SSH examples:**
+
 ```bash
 # git@host:path shorthand (requires git: prefix)
 sypi install git:git@github.com:user/repo

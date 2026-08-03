@@ -1079,13 +1079,13 @@ export class ExtensionRunner {
     const builtinKeybindings = buildBuiltinKeybindings(resolvedKeybindings);
     const extensionShortcuts = new Map<KeyId, ExtensionShortcut>();
 
-		const addDiagnostic = (message: string, extensionPath: string) => {
-			this.shortcutDiagnostics.push({ type: "warning", message, path: extensionPath });
-			if (!this.hasUI()) {
-				// oxlint-disable-next-line eslint/no-console -- CLI diagnostic path asserted by extensions-runner tests; no session logger exists here.
-				console.warn(message);
-			}
-		};
+    const addDiagnostic = (message: string, extensionPath: string) => {
+      this.shortcutDiagnostics.push({ type: "warning", message, path: extensionPath });
+      if (!this.hasUI()) {
+        // oxlint-disable-next-line eslint/no-console -- CLI diagnostic path asserted by extensions-runner tests; no session logger exists here.
+        console.warn(message);
+      }
+    };
 
     for (const ext of this.extensions) {
       for (const [key, shortcut] of ext.shortcuts) {

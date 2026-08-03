@@ -8,16 +8,16 @@ below no longer applies to the gate. Upstream deltas are still reviewed via
 `git diff` against the vendored baseline, but no subtree is exempt from the
 repository formatter or linter.
 
-| Package                     | Gate decision        | Reason                                                            |
-| --------------------------- | -------------------- | ----------------------------------------------------------------- |
-| `packages/agent`            | gate-covered         | absorbed from upstream exclusion 2026-08-03                       |
-| `packages/ai`               | gate-covered         | absorbed from upstream exclusion 2026-08-03                       |
-| `packages/coding-agent`     | gate-covered         | absorbed from upstream exclusion 2026-08-03                       |
-| `packages/server`           | gate-covered         | absorbed from upstream exclusion 2026-08-03                       |
-| `packages/tui`              | gate-covered         | absorbed from upstream exclusion 2026-08-03                       |
-| `packages/storage`          | gate-covered         | fork-owned sqlite storage was mechanically adopted                |
-| `packages/extensions`       | gate-covered         | every optional package is product-owned                           |
-| `packages/theme-pack-ember` | gate-covered         | the theme package is product-owned                                |
+| Package                     | Gate decision | Reason                                             |
+| --------------------------- | ------------- | -------------------------------------------------- |
+| `packages/agent`            | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/ai`               | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/coding-agent`     | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/server`           | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/tui`              | gate-covered  | absorbed from upstream exclusion 2026-08-03        |
+| `packages/storage`          | gate-covered  | fork-owned sqlite storage was mechanically adopted |
+| `packages/extensions`       | gate-covered  | every optional package is product-owned            |
+| `packages/theme-pack-ember` | gate-covered  | the theme package is product-owned                 |
 
 The formatter and linter configuration must not name any package subtree as
 an ignore pattern. New product-owned packages belong inside `packages` and

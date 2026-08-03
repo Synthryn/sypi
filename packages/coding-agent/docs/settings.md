@@ -2,10 +2,10 @@
 
 SyPi uses JSON settings files with project settings overriding global settings.
 
-| Location | Scope |
-|----------|-------|
-| `~/.sypi/settings.json` | Global (all projects) |
-| `.sypi/settings.json` | Project (current directory) |
+| Location                | Scope                       |
+| ----------------------- | --------------------------- |
+| `~/.sypi/settings.json` | Global (all projects)       |
+| `.sypi/settings.json`   | Project (current directory) |
 
 Edit directly or use `/settings` for common options.
 
@@ -25,14 +25,14 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 
 ### Model & Thinking
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `defaultProvider` | string | - | Default provider (e.g., `"anthropic"`, `"openai"`) |
-| `defaultModel` | string | - | Default model ID |
-| `defaultThinkingLevel` | string | - | `"off"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |
-| `hideThinkingBlock` | boolean | `false` | Hide thinking blocks in output |
-| `showCacheMissNotices` | boolean | `false` | Show transcript notices for significant prompt-cache misses |
-| `thinkingBudgets` | object | - | Custom token budgets per thinking level |
+| Setting                | Type    | Default | Description                                                             |
+| ---------------------- | ------- | ------- | ----------------------------------------------------------------------- |
+| `defaultProvider`      | string  | -       | Default provider (e.g., `"anthropic"`, `"openai"`)                      |
+| `defaultModel`         | string  | -       | Default model ID                                                        |
+| `defaultThinkingLevel` | string  | -       | `"off"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |
+| `hideThinkingBlock`    | boolean | `false` | Hide thinking blocks in output                                          |
+| `showCacheMissNotices` | boolean | `false` | Show transcript notices for significant prompt-cache misses             |
+| `thinkingBudgets`      | object  | -       | Custom token budgets per thinking level                                 |
 
 #### thinkingBudgets
 
@@ -49,21 +49,21 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 
 ### UI & Display
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `theme` | string | `"dark"` | Theme name (`"dark"`, `"light"`, or custom) |
-| `externalEditor` | string | `$VISUAL`, then `$EDITOR`, then Notepad on Windows or `nano` elsewhere | Command for Ctrl+G external editor; takes precedence over environment variables |
-| `quietStartup` | boolean | `false` | Hide startup header |
-| `defaultProjectTrust` | string | `"ask"` | Fallback project trust behavior: `"ask"`, `"always"`, or `"never"`. Global setting only |
-| `collapseChangelog` | boolean | `false` | Show condensed changelog after updates |
-| `enableInstallTelemetry` | boolean | `false` | Add provider attribution headers identifying this coding agent to OpenRouter, Cloudflare, and direct NVIDIA NIM requests. No install or update ping is sent. This does not control update checks |
-| `enableAnalytics` | boolean | `false` | Opt-in anonymous product telemetry. It has no install or tracking identifier, and accepts only allowlisted feature/tool/command names with counts, or approved error codes with shipped-relative stack frames. Prompts, context, file/project identifiers, detailed content, and credentials are rejected. No product transport or telemetry retention store is currently configured; any future transport must publish its retention contract before activation. |
-| `doubleEscapeAction` | string | `"tree"` | Action for double-escape: `"tree"`, `"fork"`, or `"none"` |
-| `treeFilterMode` | string | `"default"` | Default filter for `/tree`: `"default"`, `"no-tools"`, `"user-only"`, `"labeled-only"`, `"all"` |
-| `editorPaddingX` | number | `0` | Horizontal padding for input editor (0-3) |
-| `outputPad` | number | `1` | Horizontal padding for user messages, assistant messages, and thinking (0 or 1) |
-| `autocompleteMaxVisible` | number | `5` | Max visible items in autocomplete dropdown (3-20) |
-| `showHardwareCursor` | boolean | `false` | Show the terminal cursor while TUI positions it for IME support |
+| Setting                  | Type    | Default                                                                | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`                  | string  | `"dark"`                                                               | Theme name (`"dark"`, `"light"`, or custom)                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `externalEditor`         | string  | `$VISUAL`, then `$EDITOR`, then Notepad on Windows or `nano` elsewhere | Command for Ctrl+G external editor; takes precedence over environment variables                                                                                                                                                                                                                                                                                                                                                                                   |
+| `quietStartup`           | boolean | `false`                                                                | Hide startup header                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `defaultProjectTrust`    | string  | `"ask"`                                                                | Fallback project trust behavior: `"ask"`, `"always"`, or `"never"`. Global setting only                                                                                                                                                                                                                                                                                                                                                                           |
+| `collapseChangelog`      | boolean | `false`                                                                | Show condensed changelog after updates                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `enableInstallTelemetry` | boolean | `false`                                                                | Add provider attribution headers identifying this coding agent to OpenRouter, Cloudflare, and direct NVIDIA NIM requests. No install or update ping is sent. This does not control update checks                                                                                                                                                                                                                                                                  |
+| `enableAnalytics`        | boolean | `false`                                                                | Opt-in anonymous product telemetry. It has no install or tracking identifier, and accepts only allowlisted feature/tool/command names with counts, or approved error codes with shipped-relative stack frames. Prompts, context, file/project identifiers, detailed content, and credentials are rejected. No product transport or telemetry retention store is currently configured; any future transport must publish its retention contract before activation. |
+| `doubleEscapeAction`     | string  | `"tree"`                                                               | Action for double-escape: `"tree"`, `"fork"`, or `"none"`                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `treeFilterMode`         | string  | `"default"`                                                            | Default filter for `/tree`: `"default"`, `"no-tools"`, `"user-only"`, `"labeled-only"`, `"all"`                                                                                                                                                                                                                                                                                                                                                                   |
+| `editorPaddingX`         | number  | `0`                                                                    | Horizontal padding for input editor (0-3)                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `outputPad`              | number  | `1`                                                                    | Horizontal padding for user messages, assistant messages, and thinking (0 or 1)                                                                                                                                                                                                                                                                                                                                                                                   |
+| `autocompleteMaxVisible` | number  | `5`                                                                    | Max visible items in autocomplete dropdown (3-20)                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `showHardwareCursor`     | boolean | `false`                                                                | Show the terminal cursor while TUI positions it for IME support                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 For VS Code, include `--wait` so sypi resumes after the editor exits:
 
@@ -81,9 +81,9 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
 
 ### Network
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `httpProxy` | string | - | HTTP proxy URL applied as `HTTP_PROXY` and `HTTPS_PROXY`. Global setting only. |
+| Setting     | Type   | Default | Description                                                                    |
+| ----------- | ------ | ------- | ------------------------------------------------------------------------------ |
+| `httpProxy` | string | -       | HTTP proxy URL applied as `HTTP_PROXY` and `HTTPS_PROXY`. Global setting only. |
 
 ```json
 {
@@ -93,9 +93,9 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
 
 ### Warnings
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `warnings.anthropicExtraUsage` | boolean | `true` | Show a warning when Anthropic subscription auth may use paid extra usage |
+| Setting                        | Type    | Default | Description                                                              |
+| ------------------------------ | ------- | ------- | ------------------------------------------------------------------------ |
+| `warnings.anthropicExtraUsage` | boolean | `true`  | Show a warning when Anthropic subscription auth may use paid extra usage |
 
 ```json
 {
@@ -107,11 +107,11 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
 
 ### Compaction
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `compaction.enabled` | boolean | `true` | Enable auto-compaction |
-| `compaction.reserveTokens` | number | `16384` | Tokens reserved for LLM response |
-| `compaction.keepRecentTokens` | number | `20000` | Recent tokens to keep (not summarized) |
+| Setting                       | Type    | Default | Description                            |
+| ----------------------------- | ------- | ------- | -------------------------------------- |
+| `compaction.enabled`          | boolean | `true`  | Enable auto-compaction                 |
+| `compaction.reserveTokens`    | number  | `16384` | Tokens reserved for LLM response       |
+| `compaction.keepRecentTokens` | number  | `20000` | Recent tokens to keep (not summarized) |
 
 ```json
 {
@@ -125,21 +125,21 @@ Use `--offline` or `SYPI_OFFLINE=1` to disable startup network operations, inclu
 
 ### Branch Summary
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `branchSummary.reserveTokens` | number | `16384` | Tokens reserved for branch summarization |
-| `branchSummary.skipPrompt` | boolean | `false` | Skip "Summarize branch?" prompt on `/tree` navigation (defaults to no summary) |
+| Setting                       | Type    | Default | Description                                                                    |
+| ----------------------------- | ------- | ------- | ------------------------------------------------------------------------------ |
+| `branchSummary.reserveTokens` | number  | `16384` | Tokens reserved for branch summarization                                       |
+| `branchSummary.skipPrompt`    | boolean | `false` | Skip "Summarize branch?" prompt on `/tree` navigation (defaults to no summary) |
 
 ### Retry
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `retry.enabled` | boolean | `true` | Enable automatic agent-level retry on transient errors |
-| `retry.maxRetries` | number | `3` | Maximum agent-level retry attempts |
-| `retry.baseDelayMs` | number | `2000` | Base delay for agent-level exponential backoff (2s, 4s, 8s) |
-| `retry.provider.timeoutMs` | number | SDK default | Provider/SDK request timeout in milliseconds |
-| `retry.provider.maxRetries` | number | `0` | Provider/SDK retry attempts |
-| `retry.provider.maxRetryDelayMs` | number | `60000` | Max server-requested delay before failing (60s) |
+| Setting                          | Type    | Default     | Description                                                 |
+| -------------------------------- | ------- | ----------- | ----------------------------------------------------------- |
+| `retry.enabled`                  | boolean | `true`      | Enable automatic agent-level retry on transient errors      |
+| `retry.maxRetries`               | number  | `3`         | Maximum agent-level retry attempts                          |
+| `retry.baseDelayMs`              | number  | `2000`      | Base delay for agent-level exponential backoff (2s, 4s, 8s) |
+| `retry.provider.timeoutMs`       | number  | SDK default | Provider/SDK request timeout in milliseconds                |
+| `retry.provider.maxRetries`      | number  | `0`         | Provider/SDK retry attempts                                 |
+| `retry.provider.maxRetryDelayMs` | number  | `60000`     | Max server-requested delay before failing (60s)             |
 
 When a provider requests a retry delay longer than `retry.provider.maxRetryDelayMs`, the request fails immediately with an informative error instead of waiting silently. Set it to `0` to disable the limit.
 
@@ -162,31 +162,31 @@ Keep `retry.provider.maxRetries` at `0` unless provider-level retries are explic
 
 ### Message Delivery
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `steeringMode` | string | `"one-at-a-time"` | How steering messages are sent: `"all"` or `"one-at-a-time"` |
-| `followUpMode` | string | `"one-at-a-time"` | How follow-up messages are sent: `"all"` or `"one-at-a-time"` |
-| `transport` | string | `"auto"` | Preferred transport for providers that support multiple transports: `"sse"`, `"websocket"`, `"websocket-cached"`, or `"auto"` |
-| `httpIdleTimeoutMs` | number | `300000` | HTTP header/body idle timeout in milliseconds, also used by providers with explicit stream idle timeouts. Set to `0` to disable. |
-| `websocketConnectTimeoutMs` | number | `15000` | WebSocket connect/open handshake timeout in milliseconds for providers that support WebSocket transports. Set to `0` to disable. |
+| Setting                     | Type   | Default           | Description                                                                                                                      |
+| --------------------------- | ------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `steeringMode`              | string | `"one-at-a-time"` | How steering messages are sent: `"all"` or `"one-at-a-time"`                                                                     |
+| `followUpMode`              | string | `"one-at-a-time"` | How follow-up messages are sent: `"all"` or `"one-at-a-time"`                                                                    |
+| `transport`                 | string | `"auto"`          | Preferred transport for providers that support multiple transports: `"sse"`, `"websocket"`, `"websocket-cached"`, or `"auto"`    |
+| `httpIdleTimeoutMs`         | number | `300000`          | HTTP header/body idle timeout in milliseconds, also used by providers with explicit stream idle timeouts. Set to `0` to disable. |
+| `websocketConnectTimeoutMs` | number | `15000`           | WebSocket connect/open handshake timeout in milliseconds for providers that support WebSocket transports. Set to `0` to disable. |
 
 ### Terminal & Images
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `terminal.showImages` | boolean | `true` | Show images in terminal (if supported) |
-| `terminal.imageWidthCells` | number | `60` | Preferred inline image width in terminal cells |
-| `terminal.clearOnShrink` | boolean | `false` | Clear empty rows when content shrinks (can cause flicker) |
-| `images.autoResize` | boolean | `true` | Resize images to 2000x2000 max |
-| `images.blockImages` | boolean | `false` | Block all images from being sent to LLM |
+| Setting                    | Type    | Default | Description                                               |
+| -------------------------- | ------- | ------- | --------------------------------------------------------- |
+| `terminal.showImages`      | boolean | `true`  | Show images in terminal (if supported)                    |
+| `terminal.imageWidthCells` | number  | `60`    | Preferred inline image width in terminal cells            |
+| `terminal.clearOnShrink`   | boolean | `false` | Clear empty rows when content shrinks (can cause flicker) |
+| `images.autoResize`        | boolean | `true`  | Resize images to 2000x2000 max                            |
+| `images.blockImages`       | boolean | `false` | Block all images from being sent to LLM                   |
 
 ### Shell
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `shellPath` | string | - | Custom shell path (e.g., for Cygwin on Windows); supports a leading `~` for the home directory |
-| `shellCommandPrefix` | string | - | Prefix for every bash command (e.g., `"shopt -s expand_aliases"`) |
-| `npmCommand` | string[] | - | Command argv used for npm package lookup/install operations (e.g., `["mise", "exec", "node@20", "--", "npm"]`) |
+| Setting              | Type     | Default | Description                                                                                                    |
+| -------------------- | -------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `shellPath`          | string   | -       | Custom shell path (e.g., for Cygwin on Windows); supports a leading `~` for the home directory                 |
+| `shellCommandPrefix` | string   | -       | Prefix for every bash command (e.g., `"shopt -s expand_aliases"`)                                              |
+| `npmCommand`         | string[] | -       | Command argv used for npm package lookup/install operations (e.g., `["mise", "exec", "node@20", "--", "npm"]`) |
 
 ```json
 {
@@ -198,9 +198,9 @@ Keep `retry.provider.maxRetries` at `0` unless provider-level retries are explic
 
 ### Sessions
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `sessionDir` | string | - | Directory where session files are stored. Accepts absolute or relative paths, plus `~`. |
+| Setting      | Type   | Default | Description                                                                             |
+| ------------ | ------ | ------- | --------------------------------------------------------------------------------------- |
+| `sessionDir` | string | -       | Directory where session files are stored. Accepts absolute or relative paths, plus `~`. |
 
 ```json
 { "sessionDir": ".sypi/sessions" }
@@ -210,9 +210,9 @@ When multiple sources specify a session directory, precedence is `--session-dir`
 
 ### Markdown
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `markdown.codeBlockIndent` | string | `"  "` | Indentation for code blocks |
+| Setting                    | Type   | Default | Description                 |
+| -------------------------- | ------ | ------- | --------------------------- |
+| `markdown.codeBlockIndent` | string | `"  "`  | Indentation for code blocks |
 
 ### Resources
 
@@ -220,14 +220,14 @@ These settings define where to load extensions, skills, prompts, and themes from
 
 Paths in `~/.sypi/settings.json` resolve relative to `~/.sypi`. Paths in `.sypi/settings.json` resolve relative to `.sypi`. Absolute paths and `~` are supported.
 
-| Setting | Type | Default | Description |
-|---------|------|---------|-------------|
-| `packages` | array | `[]` | npm/git packages to load resources from |
-| `extensions` | string[] | `[]` | Local extension file paths or directories |
-| `skills` | string[] | `[]` | Local skill file paths or directories |
-| `prompts` | string[] | `[]` | Local prompt template paths or directories |
-| `themes` | string[] | `[]` | Local theme file paths or directories |
-| `enableSkillCommands` | boolean | `true` | Register skills as `/skill:name` commands |
+| Setting               | Type     | Default | Description                                |
+| --------------------- | -------- | ------- | ------------------------------------------ |
+| `packages`            | array    | `[]`    | npm/git packages to load resources from    |
+| `extensions`          | string[] | `[]`    | Local extension file paths or directories  |
+| `skills`              | string[] | `[]`    | Local skill file paths or directories      |
+| `prompts`             | string[] | `[]`    | Local prompt template paths or directories |
+| `themes`              | string[] | `[]`    | Local theme file paths or directories      |
+| `enableSkillCommands` | boolean  | `true`  | Register skills as `/skill:name` commands  |
 
 Arrays support glob patterns and exclusions. Use `!pattern` to exclude. Use `+path` to force-include an exact path and `-path` to force-exclude an exact path.
 
@@ -303,6 +303,7 @@ Project settings (`.sypi/settings.json`) override global settings. Nested object
   "compaction": { "enabled": true, "reserveTokens": 8192 }
 }
 ```
+
 # Profile hooks
 
 Profiles may run direct commands for lifecycle events. Project profile hooks apply only after project trust. Commands run in the session workspace, never use a shell, and receive only `PATH` plus `SYPI_HOOK_EVENT`; put arguments in `args`, never interpolate shell text. Blocking hooks stop their event with a remedy; advisory hooks report failure and continue.
