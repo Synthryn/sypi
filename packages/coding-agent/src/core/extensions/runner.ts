@@ -58,6 +58,7 @@ import type {
 	ExtensionEvent,
 	ExtensionFlag,
 	ExtensionMode,
+	ExtensionOAuthDeviceCode,
 	ExtensionOAuthHost,
 	ExtensionOAuthTokens,
 	ExtensionRuntime,
@@ -400,8 +401,7 @@ const requireOAuthTimeout = (value: unknown): number => {
 	return value;
 };
 
-function projectOAuthRecord(value: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
-	if (value === undefined) return undefined;
+function projectOAuthRecord(value: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
 	const projected: Record<string, string> = {};
 	for (const [key, entry] of Object.entries(value)) {
 		projected[requireOAuthString(key, "parameter name")] = requireOAuthString(entry, "parameter value");
@@ -468,7 +468,7 @@ function projectOAuthHost(host: ExtensionOAuthHost): ExtensionOAuthHost {
 					...(request.headers === undefined ? {} : { headers: projectOAuthRecord(request.headers) }),
 					...(request.timeoutMs === undefined ? {} : { timeoutMs: requireOAuthTimeout(request.timeoutMs) }),
 					...(request.signal === undefined ? {} : { signal: request.signal }),
-					onDeviceCode: (info) =>
+					onDeviceCode: (info: ExtensionOAuthDeviceCode) =>
 						request.onDeviceCode(
 							Object.freeze({
 								userCode: requireOAuthString(info.userCode, "user code"),

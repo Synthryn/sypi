@@ -447,5 +447,6 @@ export function gateNamesFor(source: string, cwd: string, projectTrusted = false
   const declaration = readSypiExtensionManifest(source);
   if (declaration.status !== "declared") return [];
   const declared = declaration.manifest.extensions;
+  if (declared === undefined) return [];
   return [...new Set(declared.map((entryPath) => gateName(entryPath, source)))];
 }

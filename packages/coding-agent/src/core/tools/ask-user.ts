@@ -1,5 +1,10 @@
 import { Type, type Static } from "typebox";
-import type { ExtensionContext, ExtensionUIContext, ToolDefinition } from "../extensions/types.ts";
+import type {
+	ExtensionContext,
+	ExtensionUIContext,
+	ExtensionUIDialogOptions,
+	ToolDefinition,
+} from "../extensions/types.ts";
 import type { InteractiveToolRegistration } from "../interactive-tool-host.ts";
 
 const optionSchema = Type.Object({
@@ -67,6 +72,10 @@ type DialogUi = Pick<ExtensionUIContext, "select" | "input">;
 
 function isCancelled(signal: AbortSignal | undefined): boolean {
 	return signal?.aborted === true;
+}
+
+function dialogOptions(signal: AbortSignal | undefined): ExtensionUIDialogOptions {
+	return signal === undefined ? {} : { signal };
 }
 
 export interface AskUserToolOptions {
@@ -153,11 +162,11 @@ async function singleDialog(question: AskQuestion, ui: DialogUi, signal: AbortSi
 	const rows = question.options.map((option) => `${option.label} — ${option.description}`);
 	for (let round = 0; round < maxRounds; round += 1) {
 		if (isCancelled(signal)) return undefined;
-		const picked = await ui.select(`${question.header} — ${question.question}`, [...rows, otherRow], { signal });
+		const picked = await ui.select(`${question.header} — ${question.question}`, [...rows, otherRow], dialogOptions(signal));
 		if (isCancelled(signal)) return undefined;
 		if (picked === undefined) return undefined;
 		if (picked === otherRow) {
-			const text = await ui.input(`Other — ${question.question}`, undefined, { signal });
+			const text = await ui.input(`Other — ${question.question}`, undefined, dialogOptions(signal));
 			if (isCancelled(signal)) return undefined;
 			if (text === undefined) return undefined;
 			const trimmed = text.trim();
@@ -177,7 +186,7 @@ async function multiDialog(question: AskQuestion, ui: DialogUi, signal: AbortSig
 		if (isCancelled(signal)) return undefined;
 		const rows = question.options.map((option, index) => `${selected.has(index) ? "[x]" : "[ ]"} ${option.label} — ${option.description}`);
 		const otherChoice = other === undefined ? `[ ] ${otherRow}` : `[x] Other: ${other}`;
-		const picked = await ui.select(`${question.header} — ${question.question} (choose several)`, [...rows, otherChoice, doneRow], { signal });
+		const picked = await ui.select(`${question.header} — ${question.question} (choose several)`, [...rows, otherChoice, doneRow], dialogOptions(signal));
 		if (isCancelled(signal)) return undefined;
 		if (picked === undefined) return undefined;
 		if (picked === doneRow) {
@@ -185,7 +194,7 @@ async function multiDialog(question: AskQuestion, ui: DialogUi, signal: AbortSig
 			continue;
 		}
 		if (picked === otherChoice) {
-			const text = await ui.input(`Other — ${question.question}`, undefined, { signal });
+			const text = await ui.input(`Other — ${question.question}`, undefined, dialogOptions(signal));
 			if (isCancelled(signal)) return undefined;
 			if (text === undefined) return undefined;
 			other = text.trim() || undefined;
