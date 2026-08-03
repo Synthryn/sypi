@@ -442,7 +442,7 @@ describe("Tool Results with Images", () => {
 	});
 
 	// =========================================================================
-	// OAuth-based providers (credentials from ~/.pi/agent/oauth.json)
+	// OAuth-based providers (credentials from ~/.sypi/auth.json)
 	// =========================================================================
 
 	describe("Anthropic API-key provider (claude-sonnet-4-5)", () => {
