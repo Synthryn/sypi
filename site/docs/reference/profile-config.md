@@ -28,6 +28,7 @@ editors; the table is the discoverable map of every supported top-level field.
 | `bashTimeout`      | unset                               | Default and maximum bash timeouts.                                |
 | `bash`             | unset (minimization off)            | Bash result minimization.                                         |
 | `compaction`       | unset                               | Automatic compaction and tool-result pruning.                     |
+| `read`             | unset                               | Line count at which a file read requests a structural summary.    |
 | `memory`           | unset                               | Memory capture, search, consolidation, and local embedding.       |
 | `rtk`              | unset                               | Shell-proxy binary and bypass prefix.                             |
 | `statusline`       | unset (all indicators off)          | Statusline indicators and warning thresholds.                     |
