@@ -718,16 +718,16 @@ export async function handlePackageCommand(
   });
 
   try {
-    if (source === undefined && (options.command === "install" || options.command === "remove")) {
-      throw new Error("Missing package source.");
-    }
     switch (options.command) {
-      case "install":
+      case "install": {
+        if (source === undefined) throw new Error("Missing package source.");
         await packageManager.installAndPersist(source, { local: options.local });
         process.stdout.write(`${chalk.green(`Installed ${source}`)}\n`);
         return true;
+      }
 
       case "remove": {
+        if (source === undefined) throw new Error("Missing package source.");
         const removed = await packageManager.removeAndPersist(source, { local: options.local });
         if (!removed) {
           process.stderr.write(`${chalk.red(`No matching package found for ${source}`)}\n`);

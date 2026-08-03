@@ -1,3 +1,4 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- ambient declaration for the untyped highlight.js module must be referenced, not imported
 /// <reference path="./highlight-js-lib-index.d.ts" />
 
 import hljs from "highlight.js/lib/index.js";
