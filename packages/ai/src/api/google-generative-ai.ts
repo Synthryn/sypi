@@ -3,6 +3,7 @@ import {
 	type GenerateContentParameters,
 	GoogleGenAI,
 	type ThinkingConfig,
+	ThinkingLevel,
 } from "@google/genai";
 import { calculateCost, clampThinkingLevel } from "../models.ts";
 import type {
@@ -17,7 +18,7 @@ import type {
 	TextContent,
 	ThinkingBudgets,
 	ThinkingContent,
-	ThinkingLevel,
+	ThinkingLevel as PiThinkingLevel,
 	ToolCall,
 } from "../types.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
@@ -45,9 +46,6 @@ export interface GoogleOptions extends StreamOptions {
 	};
 }
 
-// Counter for generating unique tool call IDs
-let toolCallCounter = 0;
-
 export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
 	model: Model<"google-generative-ai">,
 	context: Context,
@@ -56,6 +54,9 @@ export const stream: StreamFunction<"google-generative-ai", GoogleOptions> = (
 	const stream = new AssistantMessageEventStream();
 
 	(async () => {
+		// Per-request counter for unique tool call IDs; a module-level counter
+		// would race across concurrent requests.
+		let toolCallCounter = 0;
 		const output: AssistantMessage = {
 			role: "assistant",
 			content: [],
@@ -377,8 +378,7 @@ function buildParams(
 	if (options.thinking?.enabled && model.reasoning) {
 		const thinkingConfig: ThinkingConfig = { includeThoughts: true };
 		if (options.thinking.level !== undefined) {
-			// Cast to any since our GoogleThinkingLevel mirrors Google's ThinkingLevel enum values
-			thinkingConfig.thinkingLevel = options.thinking.level as any;
+			thinkingConfig.thinkingLevel = mapThinkingLevel(options.thinking.level);
 		} else if (options.thinking.budgetTokens !== undefined) {
 			thinkingConfig.thinkingBudget = options.thinking.budgetTokens;
 		}
@@ -403,7 +403,27 @@ function buildParams(
 	return params;
 }
 
-type ClampedThinkingLevel = Exclude<ThinkingLevel, "xhigh" | "max">;
+type ClampedThinkingLevel = Exclude<PiThinkingLevel, "xhigh" | "max">;
+
+/**
+ * Map a supported thinking level to the API's ThinkingLevel enum. The literal
+ * values match GoogleThinkingLevel, but string literals are not assignable to
+ * the nominal enum type, so convert through the enum members explicitly.
+ */
+function mapThinkingLevel(level: GoogleThinkingLevel): ThinkingLevel {
+	switch (level) {
+		case "THINKING_LEVEL_UNSPECIFIED":
+			return ThinkingLevel.THINKING_LEVEL_UNSPECIFIED;
+		case "MINIMAL":
+			return ThinkingLevel.MINIMAL;
+		case "LOW":
+			return ThinkingLevel.LOW;
+		case "MEDIUM":
+			return ThinkingLevel.MEDIUM;
+		case "HIGH":
+			return ThinkingLevel.HIGH;
+	}
+}
 
 function isGemma4Model(model: Model<"google-generative-ai">): boolean {
 	return /gemma-?4/.test(model.id.toLowerCase());
@@ -423,13 +443,13 @@ function getDisabledThinkingConfig(model: Model<"google-generative-ai">): Thinki
 	// do not support full thinking-off either. For Gemini 3 models, use the lowest supported
 	// thinkingLevel without includeThoughts so hidden thinking remains invisible to pi.
 	if (isGemini3ProModel(model)) {
-		return { thinkingLevel: "LOW" as any };
+		return { thinkingLevel: mapThinkingLevel("LOW") };
 	}
 	if (isGemini3FlashModel(model)) {
-		return { thinkingLevel: "MINIMAL" as any };
+		return { thinkingLevel: mapThinkingLevel("MINIMAL") };
 	}
 	if (isGemma4Model(model)) {
-		return { thinkingLevel: "MINIMAL" as any };
+		return { thinkingLevel: mapThinkingLevel("MINIMAL") };
 	}
 
 	// Gemini 2.x supports disabling via thinkingBudget = 0.

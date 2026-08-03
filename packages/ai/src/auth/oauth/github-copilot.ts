@@ -8,6 +8,8 @@ import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
 import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
 
+// Base64-encoded GitHub OAuth app client id ("Iv1.b507a08c87ecfe98"),
+// decoded once at module load. Plain base64 with padding: `atob` is sufficient.
 const decode = (s: string) => atob(s);
 const CLIENT_ID = decode("SXYxLmI1MDdhMDhjODdlY2ZlOTg=");
 
