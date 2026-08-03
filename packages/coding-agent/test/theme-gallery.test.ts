@@ -334,6 +334,102 @@ describe("theme gallery", () => {
 		expect(pointerSelections).toEqual(selections);
 	});
 
+	it("groups entries by appearance family, then label within the group", () => {
+		const groupedCatalog = parseThemeGalleryCatalog({
+			schemaVersion: 1,
+			themes: [
+				{
+					name: "parch",
+					label: "Parch",
+					family: "light",
+					depth: "truecolor",
+					pair: null,
+					accessibility: {
+						backgrounds: ["#ffffff"],
+						contrast: "high contrast",
+						colorVision: "checked",
+						nonColorCues: ["theme name"],
+					},
+					previewFixture: "parch-preview",
+				},
+				{
+					name: "night",
+					label: "Night",
+					family: "dark",
+					depth: "truecolor",
+					pair: null,
+					accessibility: {
+						backgrounds: ["#000000"],
+						contrast: "high contrast",
+						colorVision: "checked",
+						nonColorCues: ["theme name"],
+					},
+					previewFixture: "night-preview",
+				},
+				{
+					name: "pair",
+					label: "Pair",
+					family: "dark",
+					depth: "truecolor",
+					pair: "pair-light",
+					accessibility: {
+						backgrounds: ["#000000"],
+						contrast: "high contrast",
+						colorVision: "checked",
+						nonColorCues: ["theme name"],
+					},
+					previewFixture: "pair-preview",
+				},
+				{
+					name: "pair-light",
+					label: "Pair Light",
+					family: "light",
+					depth: "truecolor",
+					pair: "pair",
+					accessibility: {
+						backgrounds: ["#ffffff"],
+						contrast: "high contrast",
+						colorVision: "checked",
+						nonColorCues: ["theme name"],
+					},
+					previewFixture: "pair-light-preview",
+				},
+			],
+			previewFixtures: [
+				{ id: "parch-preview", theme: "parch" },
+				{ id: "night-preview", theme: "night" },
+				{ id: "pair-preview", theme: "pair" },
+				{ id: "pair-light-preview", theme: "pair-light" },
+			],
+		});
+		const entries = buildThemeGalleryEntries(
+			[
+				{ name: "parch", path: undefined },
+				{ name: "night", path: undefined },
+				{ name: "pair", path: undefined },
+				{ name: "pair-light", path: undefined },
+			],
+			groupedCatalog,
+		);
+		expect(entries.map((entry) => entry.name)).toEqual(["pair", "night", "parch"]);
+		expect(entries.map((entry) => entry.family)).toEqual(["neutral", "dark", "light"]);
+	});
+
+	it("renders a palette sample for a resolvable theme, skipped at narrow widths", () => {
+		const gallery = new ThemeGalleryComponent({
+			currentTheme: "synthryn",
+			onPreview: noop,
+			onSelect: noop,
+			onCancel: noop,
+		});
+		expect(gallery.render(20).join("\n")).not.toContain("preview");
+		const wide = gallery.render(80).join("\n");
+		expect(wide).toContain("preview");
+		expect(wide).toContain("Aa");
+		expect(wide).toContain("const");
+		expect(wide).toContain("synthryn");
+	});
+
 	it("opens Profiles as navigation without mutating a global setting", () => {
 		let opened = 0;
 		const callbacks = settingsCallbacks([], []);

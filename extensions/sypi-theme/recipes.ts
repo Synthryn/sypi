@@ -163,6 +163,13 @@ export interface GeneratedThemeSpec {
   readonly chromaScale: number;
 }
 
+/**
+ * The owned SyPi palettes, built as dark/light pairs from measured recipes.
+ * Each (hueShift, chromaScale) tuple appears exactly once: a repeated tuple
+ * would re-solve to a palette-identical theme under the same plan, which is
+ * how the near-duplicate second batch arose. Kept slugs are the established
+ * first names; `tide` was dropped because it resolved to the builtin `slate`.
+ */
 const GENERATED_BATCH: ReadonlyArray<
   readonly [slug: string, label: string, hueShift: number, chromaScale: number]
 > = [
@@ -185,30 +192,10 @@ const GENERATED_BATCH: ReadonlyArray<
   ["quartz", "Quartz", -45, 0.55],
   ["ripple", "Ripple", -45, 0.65],
   ["solstice", "Solstice", -45, 0.75],
-  ["tide", "Tide", 0, 0.45],
   ["upland", "Upland", 15, 0.5],
   ["verge", "Verge", 45, 0.95],
   ["wayfinder", "Wayfinder", 60, 0.45],
   ["zenith", "Zenith", 75, 0.6],
-  ["aerolith", "Aerolith", -120, 0.8],
-  ["bracken", "Bracken", -120, 0.85],
-  ["caesura", "Caesura", -120, 0.9],
-  ["dovetail", "Dovetail", -120, 0.95],
-  ["echelon", "Echelon", -120, 1],
-  ["firn", "Firn", -90, 0.45],
-  ["gloam", "Gloam", -90, 0.55],
-  ["horizon", "Horizon", -90, 0.65],
-  ["isobar", "Isobar", -90, 0.75],
-  ["kestrel", "Kestrel", -90, 0.85],
-  ["lattice", "Lattice", -90, 0.95],
-  ["morrow", "Morrow", -75, 0.65],
-  ["nacre", "Nacre", -75, 0.75],
-  ["orbital", "Orbital", -75, 0.85],
-  ["palisade", "Palisade", -75, 0.95],
-  ["quiver", "Quiver", -60, 0.8],
-  ["radial", "Radial", -45, 0.55],
-  ["serein", "Serein", -45, 0.65],
-  ["traverse", "Traverse", -45, 0.75],
   ["umbra", "Umbra", -45, 0.85],
 ];
 

@@ -33,7 +33,7 @@ export const BUILTIN_THEME_PROVENANCE = {
 } as const;
 
 /** Number of user-selectable built-in visual identities, independent of runtime variants. */
-export const BUILTIN_THEME_IDENTITY_COUNT = 48;
+export const BUILTIN_THEME_IDENTITY_COUNT = 28;
 
 const bundledThemes = libraryData.themes as unknown as ThemeSpec[];
 
