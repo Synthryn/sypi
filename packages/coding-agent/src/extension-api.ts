@@ -2,6 +2,13 @@ import { createHashlineToolDefinition as createCoreHashlineToolDefinition } from
 export { getBundledRosterDir, inspectAgentRoster, type RosterInspection, type RosterInspectionOptions } from "./core/roster-inspection.ts";
 export { getAgentDir, VERSION } from "./config.ts";
 export {
+	readExtConfig,
+	resetExtConfigWarnings,
+	type ConfigCoercer,
+	type ConfigCoercers,
+	type ReadExtConfigOptions,
+} from "./core/profile-config.ts";
+export {
 	SafeHttpError,
 	type SafeHttpRequest,
 	type SafeHttpResponse,

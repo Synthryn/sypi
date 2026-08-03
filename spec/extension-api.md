@@ -85,6 +85,15 @@ block from that profile. Callers cannot choose a different profile or override
 the trust decision. Every successful read is a deep-frozen copy, so an
 extension cannot mutate the host projection or affect a later reader.
 
+The extension-api subpath also exports the defensive per-key config coercion
+helper `readExtConfig`. It decodes one host-projected settings block (the
+object `readScopedSettings` returned) into a typed config one key at a time:
+an absent key takes its default silently, a present-but-rejected value takes
+the default and fires `onBadKey` once, and `scope` namespaces that one-shot
+warning so two extensions' same-named keys never cross-suppress each other. It
+never reads profile files itself and never projects more than the block the
+caller already holds.
+
 The stable SDK exposes two state-path capabilities. `extensionStateDir(domain)`
 lazily creates the extension's global collection at `<state>/<domain>/`;
 `projectStateDir(domain, cwd)` lazily creates its project collection at

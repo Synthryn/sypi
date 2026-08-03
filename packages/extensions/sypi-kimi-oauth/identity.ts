@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readExtConfig } from "@synthryn/sypi-coding-agent/extension-api";
 
 export const KIMI_USER_AGENT = "sypi";
 
@@ -15,6 +16,10 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function coerceHome(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
 export function kimiConfig(
   providers?: Readonly<Record<string, unknown>>,
   onBadKey?: (message: string, key: string) => void,
@@ -25,13 +30,21 @@ export function kimiConfig(
     onBadKey?.("provider:kimi invalid providers.kimi; using defaults", "kimi");
     return { home: defaultKimiCodeHome() };
   }
-  const home = raw["home"];
-  if (home === undefined) return { home: defaultKimiCodeHome() };
-  if (typeof home !== "string" || home.trim() === "") {
-    onBadKey?.("provider:kimi invalid providers.kimi.home; using default", "home");
-    return { home: defaultKimiCodeHome() };
-  }
-  return { home: home.trim() };
+  return readExtConfig<KimiProviderConfig>(
+    raw,
+    { home: coerceHome },
+    { home: defaultKimiCodeHome() },
+    {
+      scope: "providers.kimi",
+      ...(onBadKey === undefined
+        ? {}
+        : {
+            onBadKey: (_message, key) => {
+              onBadKey(`provider:kimi invalid providers.kimi.${key}; using default`, key);
+            },
+          }),
+    },
+  );
 }
 
 export function resolveKimiHome(config: KimiProviderConfig = kimiConfig()): string {
