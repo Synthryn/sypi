@@ -220,7 +220,7 @@ function packNpmArtifact(): PackedNpmArtifact {
   const root = mkdtempSync(join(tmpdir(), "sypi-npm-artifact-"));
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   try {
-    const dependencyArchives = ["ai", "agent", "tui"].map((name) =>
+    const dependencyArchives = ["ai", "agent", "tui", "storage/sqlite-node"].map((name) =>
       packPackageArchive(npm, join(ROOT, "packages", name), root),
     );
     const archive = packPackageArchive(npm, join(ROOT, "packages", "coding-agent"), root);
