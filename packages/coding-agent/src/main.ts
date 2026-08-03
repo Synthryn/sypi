@@ -5,7 +5,7 @@
  * createAgentSession() options. The SDK does the heavy lifting.
  */
 
-import { openSync } from "node:fs";
+import { existsSync, openSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { ReadStream as TtyReadStream } from "node:tty";
 import type { ImageContent } from "@synthryn/sypi-ai";
@@ -69,7 +69,7 @@ import {
 } from "./core/session-cwd.ts";
 import { assertValidSessionId, SessionManager } from "./core/session-manager.ts";
 import { SettingsManager } from "./core/settings-manager.ts";
-import { bootstrapStartupSettings } from "./core/startup-bootstrap.ts";
+import { bootstrapStartupSettings, seedStartupProfiles } from "./core/startup-bootstrap.ts";
 import { printTimings, resetTimings, time } from "./core/timings.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "./core/trust-manager.ts";
 import { runMigrations, showDeprecationWarnings } from "./migrations.ts";
@@ -748,8 +748,29 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	const { migratedAuthProviders: migratedProviders, deprecationWarnings } = runMigrations(cwd);
 	time("runMigrations");
 
+	// First-time setup runs before runtime services so accepted settings apply everywhere.
+	const onboardingLaunch = resolveFirstTimeSetupLaunch({
+		resume:
+			parsed.resume || parsed.continue || parsed.session !== undefined || parsed.fork !== undefined,
+		...(parsed.setup === undefined ? {} : { replaySetup: parsed.setup }),
+	});
+
+	// A pristine interactive launch defers profile seeding until onboarding
+	// completes, so a clean HOME never leaves state behind before setup.
+	const deferProfileSeed =
+		parsed.profile === undefined &&
+		!existsSync(agentDir) &&
+		appMode === "interactive" &&
+		!parsed.help &&
+		parsed.listModels === undefined &&
+		onboardingLaunch !== "resume";
+
 	const startupBootstrap = bootstrapStartupSettings(cwd, agentDir, {
-		...(parsed.profile === undefined ? {} : { profileName: parsed.profile }),
+		...(parsed.profile === undefined
+			? deferProfileSeed
+				? { seed: false }
+				: {}
+			: { profileName: parsed.profile }),
 	});
 	const startupSettingsManager = startupBootstrap.settingsManager;
 	if (startupBootstrap.profileStateWarning !== undefined) {
@@ -757,12 +778,6 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 	}
 	reportDiagnostics(collectSettingsDiagnostics(startupSettingsManager, "startup session lookup"));
 
-	// First-time setup runs before runtime services so accepted settings apply everywhere.
-	const onboardingLaunch = resolveFirstTimeSetupLaunch({
-		resume:
-			parsed.resume || parsed.continue || parsed.session !== undefined || parsed.fork !== undefined,
-		...(parsed.setup === undefined ? {} : { replaySetup: parsed.setup }),
-	});
 	if (
 		appMode === "interactive" &&
 		!parsed.help &&
@@ -775,6 +790,10 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 		time("firstTimeSetup");
 		if (firstRunExit === "exit") process.exit(0);
 	}
+
+	// Onboarding (or pre-existing state) has now produced the product root:
+	// seed bundled profiles so the running session and later launches see them.
+	if (deferProfileSeed && existsSync(agentDir)) seedStartupProfiles(agentDir);
 
 	// Decide the final runtime cwd before creating cwd-bound runtime services.
 	// --session and --resume may select a session from another project, so project-local

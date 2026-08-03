@@ -29,6 +29,12 @@ export interface StartupBootstrap {
 
 export interface StartupBootstrapOptions {
 	readonly profileName?: string;
+	/**
+	 * Defer profile seeding to a later explicit {@link seedStartupProfiles}
+	 * call, so a pristine interactive launch never leaves state behind before
+	 * onboarding completes. Only meaningful without `profileName`.
+	 */
+	readonly seed?: boolean;
 }
 
 function isAlreadyPresent(error: unknown): boolean {
@@ -82,12 +88,15 @@ export function bootstrapStartupSettings(
 	options: StartupBootstrapOptions = {},
 ): StartupBootstrap {
 	const profileState = readProfileStateWithWarning(agentDir);
-	// The catalog is a core startup invariant, not conditional on which saved
-	// profile happened to be selected before a bundled profile was introduced.
-	seedBundledProfiles(agentDir);
-	if (options.profileName !== undefined) setActiveProfile(agentDir, options.profileName);
+	const deferSeeding = options.seed === false;
+	if (!deferSeeding) {
+		// The catalog is a core startup invariant, not conditional on which saved
+		// profile happened to be selected before a bundled profile was introduced.
+		seedBundledProfiles(agentDir);
+		if (options.profileName !== undefined) setActiveProfile(agentDir, options.profileName);
+	}
 	const profileName = options.profileName ?? profileState.state.activeProfile ?? DEFAULT_PROFILE;
-	if (profileName === DEFAULT_PROFILE) {
+	if (profileName === DEFAULT_PROFILE && !deferSeeding) {
 		seedDefaultProfile(agentDir, options.profileName === undefined && profileState.warning === undefined);
 	}
 	const scopedSettingsReader = createScopedSettingsReader({ cwd, agentDir, projectTrusted: false });
@@ -96,4 +105,18 @@ export function bootstrapStartupSettings(
 		settingsManager: SettingsManager.create(cwd, agentDir, { projectTrusted: false, scopedSettingsReader }),
 		...(profileState.warning === undefined ? {} : { profileStateWarning: profileState.warning }),
 	};
+}
+
+/**
+ * Seed bundled profiles once onboarding has produced product state, so a
+ * pristine interactive launch never leaves state behind before setup finishes.
+ * Idempotent; preserves an existing active profile selection.
+ */
+export function seedStartupProfiles(agentDir: string): void {
+	const profileState = readProfileStateWithWarning(agentDir);
+	seedBundledProfiles(agentDir);
+	const profileName = profileState.state.activeProfile ?? DEFAULT_PROFILE;
+	if (profileName === DEFAULT_PROFILE) {
+		seedDefaultProfile(agentDir, profileState.warning === undefined);
+	}
 }

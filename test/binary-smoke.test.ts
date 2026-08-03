@@ -489,7 +489,7 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       expect(probe.status).toBe(0);
       expect(probe.stderr).toBe("");
       expect(probe.stdout).toContain("--external-sdk-proof");
-      expect(probe.stdout).toContain("public-sdk-0.1");
+      expect(probe.stdout).toContain("public-sdk-0.2");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -720,12 +720,14 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     const settings = join(firstRun.home, ".sypi", "settings.json");
     try {
       expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
-      await firstRun.terminal.waitForText("Pick a theme.", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("Opt-in to anonymous usage data sharing?", {
-        timeoutMs: 25_000,
-      });
+      await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("keep diagnostics local", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
+      firstRun.terminal.type("o");
 
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(false);
@@ -783,12 +785,14 @@ describe("packed npm artifact", () => {
     const settings = join(firstRun.home, ".sypi", "settings.json");
     try {
       expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
-      await firstRun.terminal.waitForText("Pick a theme.", { timeoutMs: 25_000 });
+      await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
-      await firstRun.terminal.waitForText("Opt-in to anonymous usage data sharing?", {
-        timeoutMs: 25_000,
-      });
+      await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("keep diagnostics local", { timeoutMs: 25_000 });
+      firstRun.terminal.press("enter");
+      await firstRun.terminal.waitForText("continue offline", { timeoutMs: 25_000 });
+      firstRun.terminal.type("o");
 
       const receipt = await waitForSettings(settings);
       expect(receipt["enableAnalytics"]).toBe(false);
