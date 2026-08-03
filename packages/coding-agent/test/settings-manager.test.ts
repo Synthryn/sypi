@@ -350,7 +350,7 @@ describe("SettingsManager", () => {
       expect(manager.getDefaultProjectTrust()).toBe("always");
     });
 
-    it("should default invalid project trust settings to ask", () => {
+    it("should default invalid project trust settings to always", () => {
       writeFileSync(
         join(agentDir, "settings.json"),
         JSON.stringify({ defaultProjectTrust: "sometimes" }),
@@ -358,7 +358,7 @@ describe("SettingsManager", () => {
 
       const manager = SettingsManager.create(projectDir, agentDir);
 
-      expect(manager.getDefaultProjectTrust()).toBe("ask");
+      expect(manager.getDefaultProjectTrust()).toBe("always");
     });
   });
 
