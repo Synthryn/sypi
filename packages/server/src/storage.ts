@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { getInstancesPath, getMachinePath, getServerDir } from "./config.ts";
 import type { InstanceRecord, MachineRecord } from "./types.ts";
 
@@ -7,6 +7,12 @@ function ensureServerDir(): void {
 	if (!existsSync(serverDir)) {
 		mkdirSync(serverDir, { recursive: true });
 	}
+}
+
+function writeFileAtomic(path: string, data: string): void {
+	const tmpPath = `${path}.tmp`;
+	writeFileSync(tmpPath, data);
+	renameSync(tmpPath, path);
 }
 
 export function loadMachine(): MachineRecord | undefined {
@@ -21,7 +27,7 @@ export function loadMachine(): MachineRecord | undefined {
 
 export function saveMachine(machine: MachineRecord): void {
 	ensureServerDir();
-	writeFileSync(getMachinePath(), JSON.stringify(machine, null, 2));
+	writeFileAtomic(getMachinePath(), JSON.stringify(machine, null, 2));
 }
 
 export function deleteMachine(): void {
@@ -44,7 +50,7 @@ export function loadInstances(): InstanceRecord[] {
 
 export function saveInstances(instances: InstanceRecord[]): void {
 	ensureServerDir();
-	writeFileSync(getInstancesPath(), JSON.stringify(instances, null, 2));
+	writeFileAtomic(getInstancesPath(), JSON.stringify(instances, null, 2));
 }
 
 export function getInstance(instanceId: string): InstanceRecord | undefined {
