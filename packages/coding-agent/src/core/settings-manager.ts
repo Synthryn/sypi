@@ -124,6 +124,13 @@ export type FirstRunState =
 	| { readonly status: "complete"; readonly completion: FirstRunCompletion }
 	| { readonly status: "repair"; readonly error: Error };
 
+// A shared buffer backs a synchronous, dependency-free sleep between lock tries.
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+	Atomics.wait(sleepBuffer, 0, 0, ms);
+}
+
 function isNonBlankString(value: unknown): value is string {
 	return typeof value === "string" && value.trim() !== "";
 }
@@ -333,10 +340,7 @@ export class FileSettingsStorage implements SettingsStorage {
 					throw error;
 				}
 				lastError = error;
-				const start = Date.now();
-				while (Date.now() - start < delayMs) {
-					// Sleep synchronously to avoid changing callers to async.
-				}
+				sleepSync(delayMs);
 			}
 		}
 
