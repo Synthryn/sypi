@@ -10,6 +10,9 @@ const DEFAULT_SERVER_BASE_PATH = "/v1/";
 const NOT_FOUND_RETRY_THRESHOLD = 3;
 const HEARTBEAT_BACKOFF_BASE_MS = 1_000;
 const HEARTBEAT_BACKOFF_MAX_MS = 30_000;
+const HEARTBEAT_INTERVAL_MIN_MS = 1_000;
+const HEARTBEAT_INTERVAL_MAX_MS = 300_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 const RADIUS_PROVIDER = "radius";
 
 interface RegisterMachineResponse extends RadiusRegistration {
@@ -88,6 +91,15 @@ function computeBackoffDelayMs(failureCount: number): number {
 	return Math.min(HEARTBEAT_BACKOFF_MAX_MS, exponentialDelay + jitterMs);
 }
 
+// heartbeatIntervalMs comes from the Radius server (untrusted); clamp so a
+// hostile or broken value cannot cause a tight retry loop or a stalled timer.
+function sanitizeHeartbeatIntervalMs(intervalMs: number): number {
+	if (!Number.isFinite(intervalMs)) {
+		return DEFAULT_HEARTBEAT_INTERVAL_MS;
+	}
+	return Math.min(HEARTBEAT_INTERVAL_MAX_MS, Math.max(HEARTBEAT_INTERVAL_MIN_MS, Math.round(intervalMs)));
+}
+
 function formatRadiusError(error: unknown): string {
 	if (error instanceof RadiusHttpError) {
 		return `HTTP ${error.status}: ${error.message}`;
@@ -159,7 +171,7 @@ export class RadiusPresence {
 		}
 
 		const registered = await this.registerMachine(label);
-		this.startMachineHeartbeat(registered.heartbeatIntervalMs);
+		this.startMachineHeartbeat(sanitizeHeartbeatIntervalMs(registered.heartbeatIntervalMs));
 		return this.machine;
 	}
 
@@ -205,7 +217,7 @@ export class RadiusPresence {
 			sessionId: instance.sessionId,
 		});
 		const registeredInstance = { ...instance, radiusPiId: registered.id };
-		this.startPiHeartbeat(instance.id, registered.heartbeatIntervalMs, registered.id);
+		this.startPiHeartbeat(instance.id, sanitizeHeartbeatIntervalMs(registered.heartbeatIntervalMs), registered.id);
 		return registeredInstance;
 	}
 
@@ -401,7 +413,7 @@ export class RadiusPresence {
 
 	private async reRegisterMachineAndPis(): Promise<void> {
 		const registered = await this.registerMachine(this.machine?.label);
-		this.startMachineHeartbeat(registered.heartbeatIntervalMs);
+		this.startMachineHeartbeat(sanitizeHeartbeatIntervalMs(registered.heartbeatIntervalMs));
 
 		const instances = this.coordinator?.listLiveInstances() ?? [];
 		for (const instance of instances) {

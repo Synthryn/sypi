@@ -99,7 +99,16 @@ export class RpcProcessInstance {
 	}
 
 	private handleLine(line: string): void {
-		const parsed = JSON.parse(line) as { type?: string; id?: string };
+		let parsed: { type?: string; id?: string };
+		try {
+			parsed = JSON.parse(line) as { type?: string; id?: string };
+		} catch (error) {
+			if (error instanceof SyntaxError) {
+				console.error(`Skipping malformed RPC output line: ${line}`);
+				return;
+			}
+			throw error;
+		}
 		switch (parsed.type) {
 			case "response": {
 				if (!parsed.id) {
