@@ -6,6 +6,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/core/sdk.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 
+/** Resolve the test model, failing the test loudly instead of a non-null assertion. */
+function resolveModel() {
+	const model = getModel("anthropic", "claude-sonnet-4-5");
+	expect(model).toBeTruthy();
+	if (!model) {
+		throw new Error("getModel('anthropic', 'claude-sonnet-4-5') returned null");
+	}
+	return model;
+}
+
 describe("createAgentSession session manager defaults", () => {
 	let tempDir: string;
 	let cwd: string;
@@ -26,13 +36,12 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("uses agentDir for the default persisted session path", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5");
-		expect(model).toBeTruthy();
+		const model = resolveModel();
 
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir,
-			model: model!,
+			model,
 		});
 
 		const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
@@ -47,14 +56,13 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("keeps an explicit sessionManager override", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5");
-		expect(model).toBeTruthy();
+		const model = resolveModel();
 
 		const sessionManager = SessionManager.inMemory(cwd);
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir,
-			model: model!,
+			model,
 			sessionManager,
 		});
 
@@ -65,15 +73,14 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("derives cwd from an explicit sessionManager when cwd is omitted", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5");
-		expect(model).toBeTruthy();
+		const model = resolveModel();
 
 		const sessionCwd = join(tempDir, "session-project");
 		mkdirSync(sessionCwd, { recursive: true });
 		const sessionManager = SessionManager.inMemory(sessionCwd);
 		const { session } = await createAgentSession({
 			agentDir,
-			model: model!,
+			model,
 			sessionManager,
 		});
 
@@ -82,7 +89,10 @@ describe("createAgentSession session manager defaults", () => {
 
 		const bashTool = session.agent.state.tools.find((tool) => tool.name === "bash");
 		expect(bashTool).toBeTruthy();
-		const result = await bashTool!.execute("test", { command: "pwd" });
+		if (!bashTool) {
+			throw new Error("bash tool not registered in agent state");
+		}
+		const result = await bashTool.execute("test", { command: "pwd" });
 		const output = result.content
 			.filter((item): item is { type: "text"; text: string } => item.type === "text")
 			.map((item) => item.text)
@@ -94,13 +104,12 @@ describe("createAgentSession session manager defaults", () => {
 	});
 
 	it("exposes current session state to the built-in bash tool", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5");
-		expect(model).toBeTruthy();
+		const model = resolveModel();
 
 		const { session } = await createAgentSession({
 			cwd,
 			agentDir,
-			model: model!,
+			model,
 			thinkingLevel: "high",
 		});
 		expect(session.sessionFile).toBeTruthy();
@@ -110,7 +119,10 @@ describe("createAgentSession session manager defaults", () => {
 
 		const bashTool = session.agent.state.tools.find((tool) => tool.name === "bash");
 		expect(bashTool).toBeTruthy();
-		const result = await bashTool!.execute("test", {
+		if (!bashTool) {
+			throw new Error("bash tool not registered in agent state");
+		}
+		const result = await bashTool.execute("test", {
 			command: `printf '%s\\n' "$SYPI_SESSION_ID" "$SYPI_SESSION_FILE" "$SYPI_PROVIDER" "$SYPI_MODEL" "$SYPI_REASONING_LEVEL"`,
 		});
 		const output = result.content
@@ -121,8 +133,8 @@ describe("createAgentSession session manager defaults", () => {
 		expect(output.trim().split("\n")).toEqual([
 			session.sessionId,
 			session.sessionFile,
-			model!.provider,
-			model!.id,
+			model.provider,
+			model.id,
 			session.thinkingLevel,
 		]);
 
