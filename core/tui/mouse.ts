@@ -138,19 +138,27 @@ export interface InstallBoardMouseOptions {
   /** The `ctx.ui.onTerminalInput` registrar; absent → the host-consume path is off. */
   readonly onTerminalInput?: TerminalInputRegistrar | undefined;
   readonly target: MouseRegionTarget;
-  /** Enable click-only tracking for a centered/touch board (default false, any-motion). */
+  /**
+   * `true` (default) arms click-only tracking (1000h+1006h): wheel still
+   * scrolls because it arrives as a button report, but plain pointer motion
+   * is never reported, so a two-finger trackpad keeps native tap-scroll and
+   * long-press-copy. Pass `false` only when a surface genuinely needs hover
+   * motion (any-motion 1003h) — e.g. hover-to-focus lists.
+   */
   readonly clickOnly?: boolean;
 }
 
 /**
  * Enable mouse tracking for a full-height board, parse reports, route them
- * to `target`. Exception-safe: a failed mount rolls tracking back off before
- * the error propagates, and `dispose` always turns tracking off.
+ * to `target`. Boards default to click-only tracking; a surface that needs
+ * pointer-motion hover opts into any-motion with `clickOnly: false`.
+ * Exception-safe: a failed mount rolls tracking back off before the error
+ * propagates, and `dispose` always turns tracking off.
  */
 export function installBoardMouse(options: InstallBoardMouseOptions): BoardMouseHandle {
   const { terminal, onTerminalInput, target, clickOnly } = options;
-  const on = clickOnly === true ? MOUSE_TRACKING_ON_CLICK : MOUSE_TRACKING_ON;
-  const off = clickOnly === true ? MOUSE_TRACKING_OFF_CLICK : MOUSE_TRACKING_OFF;
+  const on = clickOnly === false ? MOUSE_TRACKING_ON : MOUSE_TRACKING_ON_CLICK;
+  const off = clickOnly === false ? MOUSE_TRACKING_OFF : MOUSE_TRACKING_OFF_CLICK;
   const write =
     terminal !== undefined && typeof terminal.write === "function"
       ? (data: string): void => terminal.write(data)
