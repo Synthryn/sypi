@@ -45,6 +45,7 @@ describe("Package Manager git source parsing", () => {
         "https://github.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
     });
@@ -54,6 +55,7 @@ describe("Package Manager git source parsing", () => {
         "ssh://git@github.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
       expect(parsed.repo).toBe("ssh://git@github.com/user/repo");
@@ -66,6 +68,7 @@ describe("Package Manager git source parsing", () => {
         "git:git@github.com:user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
       expect(parsed.repo).toBe("git@github.com:user/repo");
@@ -77,6 +80,7 @@ describe("Package Manager git source parsing", () => {
         "git:github.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
     });
@@ -86,6 +90,7 @@ describe("Package Manager git source parsing", () => {
         "git:git@github.com:user/repo@v1.0.0",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.ref).toBe("v1.0.0");
       expect(parsed.pinned).toBe(true);
     });

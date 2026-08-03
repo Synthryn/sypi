@@ -1708,12 +1708,14 @@ Content`,
         "./packages/agent-timers",
       );
       expect(dotSlash.type).toBe("local");
+      if (dotSlash.type !== "local") throw new Error("Expected local source");
       expect(dotSlash.path).toBe("./packages/agent-timers");
 
       const dotDotSlash = (packageManager as unknown as PackageManagerInternals).parseSource(
         "../packages/agent-timers",
       );
       expect(dotDotSlash.type).toBe("local");
+      if (dotDotSlash.type !== "local") throw new Error("Expected local source");
       expect(dotDotSlash.path).toBe("../packages/agent-timers");
     });
   });
@@ -2103,6 +2105,7 @@ Content`,
         "https://github.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
       expect(parsed.pinned).toBe(false);
@@ -2113,6 +2116,7 @@ Content`,
         "git:https://github.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
     });
@@ -2122,6 +2126,7 @@ Content`,
         "https://github.com/user/repo@v1.2.3",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
       expect(parsed.ref).toBe("v1.2.3");
@@ -2133,6 +2138,7 @@ Content`,
         "git:github.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
     });
@@ -2149,6 +2155,7 @@ Content`,
         "https://github.com/user/repo.git",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("github.com");
       expect(parsed.path).toBe("user/repo");
     });
@@ -2158,6 +2165,7 @@ Content`,
         "https://gitlab.com/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("gitlab.com");
       expect(parsed.path).toBe("user/repo");
     });
@@ -2167,6 +2175,7 @@ Content`,
         "https://bitbucket.org/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("bitbucket.org");
       expect(parsed.path).toBe("user/repo");
     });
@@ -2176,6 +2185,7 @@ Content`,
         "https://codeberg.org/user/repo",
       );
       expect(parsed.type).toBe("git");
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.host).toBe("codeberg.org");
       expect(parsed.path).toBe("user/repo");
     });
@@ -2235,12 +2245,14 @@ Content`,
       const parsed = (packageManager as unknown as PackageManagerInternals).parseSource(
         "https://github.com/user/repo@main",
       );
+      if (parsed.type !== "git") throw new Error("Expected git source");
       expect(parsed.ref).toBe("main");
       expect(parsed.pinned).toBe(true);
 
       const parsed2 = (packageManager as unknown as PackageManagerInternals).parseSource(
         "https://github.com/user/repo@feature/branch",
       );
+      if (parsed2.type !== "git") throw new Error("Expected git source");
       expect(parsed2.ref).toBe("feature/branch");
     });
   });
@@ -3288,6 +3300,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       const parsedGitSource = (packageManager as unknown as PackageManagerInternals).parseSource(
         gitSource,
       );
+      if (parsedGitSource.type !== "git") throw new Error("Expected git source");
       const installedPath = (
         packageManager as unknown as PackageManagerInternals
       ).getGitInstallPath(parsedGitSource, "temporary") as string;
@@ -3439,6 +3452,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       const parsedGitSource = (packageManager as unknown as PackageManagerInternals).parseSource(
         "git:github.com/example/repo@v1",
       );
+      if (parsedGitSource.type !== "git") throw new Error("Expected git source");
       const installedGitPath = (
         packageManager as unknown as PackageManagerInternals
       ).getGitInstallPath(parsedGitSource, "project") as string;
