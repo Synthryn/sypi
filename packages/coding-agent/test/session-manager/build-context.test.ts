@@ -200,9 +200,15 @@ describe("buildSessionContext", () => {
         "Summary of first two turns",
       );
       expect((ctx.messages[1] as UserMessage).content).toBe("second");
-      expect((ctx.messages[2] as AssistantMessageLike).content[0].text).toBe("response2");
+      expect(
+        (ctx.messages[2] as AssistantMessageLike).content.find((block) => block.type === "text")
+          ?.text,
+      ).toBe("response2");
       expect((ctx.messages[3] as UserMessage).content).toBe("third");
-      expect((ctx.messages[4] as AssistantMessageLike).content[0].text).toBe("response3");
+      expect(
+        (ctx.messages[4] as AssistantMessageLike).content.find((block) => block.type === "text")
+          ?.text,
+      ).toBe("response3");
     });
 
     it("handles compaction keeping from first message", () => {
@@ -344,15 +350,25 @@ describe("buildSessionContext", () => {
         "Compacted history",
       );
       expect((ctxMain.messages[1] as UserMessage).content).toBe("q2");
-      expect((ctxMain.messages[2] as AssistantMessageLike).content[0].text).toBe("r2");
+      expect(
+        (ctxMain.messages[2] as AssistantMessageLike).content.find((block) => block.type === "text")
+          ?.text,
+      ).toBe("r2");
       expect((ctxMain.messages[3] as UserMessage).content).toBe("q3");
-      expect((ctxMain.messages[4] as AssistantMessageLike).content[0].text).toBe("r3");
+      expect(
+        (ctxMain.messages[4] as AssistantMessageLike).content.find((block) => block.type === "text")
+          ?.text,
+      ).toBe("r3");
 
       // Branch path to 11: 1,2,3 + branch_summary + 11
       const ctxBranch = buildSessionContext(entries, "11");
       expect(ctxBranch.messages).toHaveLength(5);
       expect((ctxBranch.messages[0] as UserMessage).content).toBe("start");
-      expect((ctxBranch.messages[1] as AssistantMessageLike).content[0].text).toBe("r1");
+      expect(
+        (ctxBranch.messages[1] as AssistantMessageLike).content.find(
+          (block) => block.type === "text",
+        )?.text,
+      ).toBe("r1");
       expect((ctxBranch.messages[2] as UserMessage).content).toBe("q2");
       expect((ctxBranch.messages[3] as BranchSummaryMessage).summary).toContain(
         "Tried wrong approach",

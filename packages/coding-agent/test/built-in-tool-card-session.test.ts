@@ -14,7 +14,7 @@ function fakeTui(): TUI {
 function settledCard(
   definition: ToolDefinition,
   cwd: string,
-  args: unknown,
+  args: Record<string, unknown>,
   text: string,
   isError = false,
   details?: unknown,

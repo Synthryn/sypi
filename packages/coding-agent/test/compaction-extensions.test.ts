@@ -394,10 +394,10 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
   }, 120000);
 
   it("should pass correct data in before_compact event", async () => {
-    let capturedBeforeEvent: SessionBeforeCompactEvent | null = null;
+    let capturedBeforeEvent: { value: SessionBeforeCompactEvent | null } = { value: null };
 
     const extension = createExtension((event) => {
-      capturedBeforeEvent = event;
+      capturedBeforeEvent.value = event;
       return undefined;
     });
     await createSession([extension]);
@@ -410,11 +410,11 @@ describe.skipIf(!API_KEY)("Compaction extensions", () => {
 
     await session.compact();
 
-    expect(capturedBeforeEvent).not.toBeNull();
-    if (!capturedBeforeEvent) {
+    expect(capturedBeforeEvent.value).not.toBeNull();
+    if (!capturedBeforeEvent.value) {
       throw new Error("expected captured before-compact event");
     }
-    const event = capturedBeforeEvent;
+    const event = capturedBeforeEvent.value;
     expect(typeof event.preparation.isSplitTurn).toBe("boolean");
     expect(event.preparation.firstKeptEntryId).toBeDefined();
 

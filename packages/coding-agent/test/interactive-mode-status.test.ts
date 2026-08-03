@@ -606,7 +606,8 @@ describe("InteractiveMode.showExtensionCustom", () => {
         done: (result: T) => void,
       ) => Component,
       options?: { overlay?: boolean },
-    ): Promise<T> => interactivePrototype.showExtensionCustom.call(fakeThis, factory, options);
+    ): Promise<T> =>
+      interactivePrototype.showExtensionCustom.call(fakeThis, factory, options) as Promise<T>;
 
     editorContainer.addChild(editor);
     ui.addChild(editorContainer);

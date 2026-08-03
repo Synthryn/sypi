@@ -52,34 +52,34 @@ vi.mock("child_process", async () => {
       (command, args) => {
         if (command === "wl-paste" && args.includes("--list-types")) {
           return {
-            pid: null,
+            pid: 0,
             output: [],
             stdout: Buffer.from("image/bmp\n"),
             stderr: Buffer.alloc(0),
             status: 0,
             signal: null,
-            error: null,
+            error: undefined,
           };
         }
         if (command === "wl-paste" && args.includes("image/bmp")) {
           return {
-            pid: null,
+            pid: 0,
             output: [],
             stdout: Buffer.from(createTinyBmp1x1Red24bpp()),
             stderr: Buffer.alloc(0),
             status: 0,
             signal: null,
-            error: null,
+            error: undefined,
           };
         }
         return {
-          pid: null,
+          pid: 0,
           output: [],
           stdout: Buffer.alloc(0),
           stderr: Buffer.alloc(0),
           status: 1,
           signal: null,
-          error: null,
+          error: undefined,
         };
       },
     ),
