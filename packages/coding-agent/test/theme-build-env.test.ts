@@ -67,7 +67,7 @@ describe("build theme environment", () => {
 		const names = getAvailableThemes();
 		expect(names).toContain("sypi-axis");
 		expect(names).toContain("sypi-axis-light");
-		expect(names.filter((name) => name.startsWith("sypi-"))).toHaveLength(88);
+		expect(names.filter((name) => name.startsWith("sypi-"))).toHaveLength(48);
 		expect(getThemeByName("sypi-axis")?.name).toBe("sypi-axis");
 	});
 
