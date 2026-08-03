@@ -11,20 +11,20 @@ export { DaxnutsComponent } from "./daxnuts.ts";
 export { type RenderDiffOptions, renderDiff } from "./diff.ts";
 export { DynamicBorder } from "./dynamic-border.ts";
 export {
-	createDiagnosticsBoard,
-	diagnosticsItems,
-	openDiagnosticsWorkspace,
-	type DiagnosticsBoard,
-	type DiagnosticsItem,
-	type OpenDiagnosticsWorkspaceOptions,
+  createDiagnosticsBoard,
+  diagnosticsItems,
+  openDiagnosticsWorkspace,
+  type DiagnosticsBoard,
+  type DiagnosticsItem,
+  type OpenDiagnosticsWorkspaceOptions,
 } from "./doctor-diagnostics-workspace.ts";
 export { ExtensionEditorComponent } from "./extension-editor.ts";
 export { ExtensionInputComponent } from "./extension-input.ts";
 export { ExtensionSelectorComponent } from "./extension-selector.ts";
 export {
-	FirstTimeSetupComponent,
-	type FirstTimeSetupOptions,
-	type FirstTimeSetupResult,
+  FirstTimeSetupComponent,
+  type FirstTimeSetupOptions,
+  type FirstTimeSetupResult,
 } from "./first-time-setup.ts";
 export { FooterComponent } from "./footer.ts";
 export { keyHint, keyText, rawKeyHint } from "./keybinding-hints.ts";
@@ -33,38 +33,38 @@ export { ModelSelectorComponent } from "./model-selector.ts";
 export { OAuthSelectorComponent } from "./oauth-selector.ts";
 export { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
 export {
-	ARCHIVED_REPORTS_HINT,
-	buildReportBoardRows,
-	createReportBoard,
-	OPEN_REPORTS_HINT,
-	reportAge,
-	type LegacyReportBoardRecord,
-	type ReportBoardAction,
-	type ReportBoardRecord,
+  ARCHIVED_REPORTS_HINT,
+  buildReportBoardRows,
+  createReportBoard,
+  OPEN_REPORTS_HINT,
+  reportAge,
+  type LegacyReportBoardRecord,
+  type ReportBoardAction,
+  type ReportBoardRecord,
 } from "./report-board.ts";
 export {
-	ReportWorkspaceComponent,
-	type ReportWorkspaceOptions,
-	type ReportWorkspaceTheme,
+  ReportWorkspaceComponent,
+  type ReportWorkspaceOptions,
+  type ReportWorkspaceTheme,
 } from "./report-workspace.ts";
 export { SessionSelectorComponent } from "./session-selector.ts";
 export {
-	type SettingsCallbacks,
-	type SettingsConfig,
-	SettingsSelectorComponent,
+  type SettingsCallbacks,
+  type SettingsConfig,
+  SettingsSelectorComponent,
 } from "./settings-selector.ts";
 export { ShowImagesSelectorComponent } from "./show-images-selector.ts";
 export { SkillInvocationMessageComponent } from "./skill-invocation-message.ts";
 export { ThemeSelectorComponent } from "./theme-selector.ts";
 export {
-	buildThemeGalleryEntries,
-	parseThemeGalleryCatalog,
-	readThemeGalleryCatalog,
-	searchThemeGallery,
-	ThemeGalleryComponent,
-	type ThemeGalleryCatalog,
-	type ThemeGalleryEntry,
-	type ThemeGalleryOptions,
+  buildThemeGalleryEntries,
+  parseThemeGalleryCatalog,
+  readThemeGalleryCatalog,
+  searchThemeGallery,
+  ThemeGalleryComponent,
+  type ThemeGalleryCatalog,
+  type ThemeGalleryEntry,
+  type ThemeGalleryOptions,
 } from "./theme-gallery.ts";
 export { ThinkingSelectorComponent } from "./thinking-selector.ts";
 export { ToolExecutionComponent, type ToolExecutionOptions } from "./tool-execution.ts";
