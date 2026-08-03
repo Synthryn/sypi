@@ -1290,10 +1290,6 @@ export class SettingsSelectorComponent extends Container {
 		};
 		this.activeCategory = deepLink?.category ?? "profiles";
 		this.focus = deepLink === undefined ? "categories" : "settings";
-		this.categoryList = this.createCategoryList(callbacks);
-		const initialItemId = deepLink?.settingId
-			?? this.itemsForCategory(this.activeCategory)[0]?.id;
-		this.settingsList = this.createSettingsList(initialItemId);
 		this.profilesWorkspace =
 			config.profiles === undefined
 				? undefined
@@ -1303,6 +1299,10 @@ export class SettingsSelectorComponent extends Container {
 						this.focus = "categories";
 					},
 				});
+		this.categoryList = this.createCategoryList(callbacks);
+		const initialItemId = deepLink?.settingId
+			?? this.itemsForCategory(this.activeCategory)[0]?.id;
+		this.settingsList = this.createSettingsList(initialItemId);
 	}
 
 	getSettingsList(): SettingsList {
@@ -1344,7 +1344,10 @@ export class SettingsSelectorComponent extends Container {
 			settingsCategories().map((category) => ({
 				value: category,
 				label: settingsCategoryLabel(category),
-				description: `${this.itemsForCategory(category).length} settings`,
+				description:
+					category === "profiles" && this.profilesWorkspace !== undefined
+						? "profile workspace"
+						: `${this.itemsForCategory(category).length} settings`,
 			})),
 			settingsCategories().length,
 			getSelectListTheme(),
