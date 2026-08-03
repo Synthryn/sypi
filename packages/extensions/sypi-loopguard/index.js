@@ -66,7 +66,7 @@ export function readLoopguardConfig(ctx) {
 
 export function loopBlockReason(toolName, repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit) {
   return (
-    `Loop guard: this \`${toolName}\` call repeats one you already made ` +
+    `loopguard: this \`${toolName}\` call repeats one you already made ` +
     `${repeatLimit - 1}+ times this session — its result is already in your transcript, so ` +
     "running it again yields nothing new. Do NOT retry the same call: reuse the earlier result, or " +
     "change approach (different arguments, a different tool, or ask the user)."
@@ -75,7 +75,7 @@ export function loopBlockReason(toolName, repeatLimit = DEFAULT_LOOPGUARD_CONFIG
 
 export function budgetBlockReason(spentUsd, capUsd) {
   return (
-    `Budget guard: this session has spent about $${spentUsd.toFixed(2)}, at or over the ` +
+    `budget guard: this session has spent about $${spentUsd.toFixed(2)}, at or over the ` +
     `$${capUsd.toFixed(2)} cap in loopguard settings. Tool calls are paused to stop runaway ` +
     "spend. Tell the user the cap was reached — they can raise or clear it in settings."
   );

@@ -29,7 +29,7 @@ function parseHuggingFaceModel(value: string): { repository: string; quantizatio
 async function configuredClient(ctx: ExtensionCommandContext): Promise<LlamaClient | undefined> {
 	const result = await ctx.modelRegistry.getProviderAuth(LLAMA_PROVIDER_ID);
 	if (!result) {
-		ctx.ui.notify(`Configure llama.cpp with /login ${LLAMA_PROVIDER_ID}`, "warning");
+		ctx.ui.notify(`llama: configure llama.cpp with /login ${LLAMA_PROVIDER_ID}`, "warning");
 		return undefined;
 	}
 	const configuredUrl = result.env?.LLAMA_BASE_URL;
@@ -74,7 +74,7 @@ export default function llamaExtension(pi: ExtensionAPI): void {
 		}
 
 		const restoreLoaded = async (): Promise<void> => {
-			ctx.ui.notify("Restoring previously loaded models");
+			ctx.ui.notify("llama: restoring previously loaded models");
 			for (const model of loaded) await client.loadAndWait(model.id, () => {});
 			await syncCatalog(ctx, client);
 		};
@@ -99,7 +99,7 @@ export default function llamaExtension(pi: ExtensionAPI): void {
 			const refreshed = await syncCatalog(ctx, client);
 			const loadedModel = refreshed.find((model) => model.id === target.id);
 			ctx.ui.notify(
-				loadedModel?.status.value === "loaded" ? `Loaded ${target.id}` : `Load started for ${target.id}`,
+				loadedModel?.status.value === "loaded" ? `llama: loaded ${target.id}` : `llama: load started for ${target.id}`,
 			);
 		} catch (error) {
 			if (replace) {
@@ -122,7 +122,7 @@ export default function llamaExtension(pi: ExtensionAPI): void {
 		if (!(await ui.confirm("Unload model?", model.id))) return;
 		await client.unloadAndWait(model.id);
 		await syncCatalog(ctx, client);
-		ctx.ui.notify(`Unloaded ${model.id}`);
+		ctx.ui.notify(`llama: unloaded ${model.id}`);
 	};
 
 	const downloadModel = async (ctx: ExtensionCommandContext, ui: LlamaUi, client: LlamaClient): Promise<void> => {
@@ -168,14 +168,14 @@ export default function llamaExtension(pi: ExtensionAPI): void {
 		});
 		if (result.cancelled) return;
 		await syncCatalog(ctx, client, result.value);
-		ctx.ui.notify(`Downloaded ${model}`);
+		ctx.ui.notify(`llama: downloaded ${model}`);
 	};
 
 	pi.registerCommand("llama", {
 		description: "Manage llama.cpp router models",
 		handler: async (_args, ctx) => {
 			if (ctx.mode !== "tui") {
-				ctx.ui.notify("/llama is available in interactive mode", "warning");
+				ctx.ui.notify("llama: /llama is available in interactive mode", "warning");
 				return;
 			}
 			const client = await configuredClient(ctx);
