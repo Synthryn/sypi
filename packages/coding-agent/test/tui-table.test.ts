@@ -5,8 +5,7 @@ import { legacySpan, type Foreground } from "../src/core/tui/span.ts";
 import { dottedLeaders, table } from "../src/core/tui/table.ts";
 
 const plain: Foreground = (_color, text) => text;
-const color: Foreground = (role, text) =>
-  role === "error" ? `\x1b[31m${text}\x1b[39m` : text;
+const color: Foreground = (role, text) => (role === "error" ? `\x1b[31m${text}\x1b[39m` : text);
 
 describe("core/tui/table", () => {
   it("aligns auto-sized headers and cells", () => {
@@ -70,10 +69,7 @@ describe("core/tui/table", () => {
     const component = tuiComponent({
       render: table(
         {
-          columns: [
-            { header: "漢 label" },
-            { header: "value", size: "grow" },
-          ],
+          columns: [{ header: "漢 label" }, { header: "value", size: "grow" }],
           rows: [["漢漢 item", "some longer value text"]],
           collapseBelow: 24,
         },
@@ -97,11 +93,9 @@ describe("core/tui/dottedLeaders", () => {
   });
 
   it("indents nested labels and truncates them before values", () => {
-    const [line] = dottedLeaders(
-      [{ label: "a-very-long-label", value: "12", depth: 1 }],
-      plain,
-      { indent: 2 },
-    )(16);
+    const [line] = dottedLeaders([{ label: "a-very-long-label", value: "12", depth: 1 }], plain, {
+      indent: 2,
+    })(16);
     expect(line).toContain("…");
     expect(line?.endsWith("12")).toBe(true);
     expect(visibleWidth(line ?? "")).toBeLessThanOrEqual(16);

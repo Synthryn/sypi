@@ -145,7 +145,7 @@ export function redactBashOutput(
         (value): value is string => value !== undefined && value !== "",
       ),
     ),
-  ].sort((a, b) => b.length - a.length);
+  ].toSorted((a, b) => b.length - a.length);
   let redacted = text;
   for (const value of values) {
     redacted = redacted.replaceAll(value, `${MARKER_OPEN}${maskValue(value)}${MARKER_CLOSE}`);

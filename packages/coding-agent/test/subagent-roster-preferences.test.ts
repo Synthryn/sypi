@@ -23,7 +23,18 @@ describe("subagent roster preferences", () => {
 
   it("writes a role override without discarding profile fields", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "sypi-roster-override-"));
-    setSubagentRoleOverride("personal", "planner", () => ({ model: "openai-codex/gpt-5.6-sol", effort: "high" }), agentDir);
-    expect(resolveSubagentRoleOverrides("personal", { auth: { "openai-codex": { type: "api_key", key: "test" } }, now: 0 }, agentDir).get("planner")).toEqual({ model: { provider: "openai-codex", model: "gpt-5.6-sol" }, effort: "high" });
+    setSubagentRoleOverride(
+      "personal",
+      "planner",
+      () => ({ model: "openai-codex/gpt-5.6-sol", effort: "high" }),
+      agentDir,
+    );
+    expect(
+      resolveSubagentRoleOverrides(
+        "personal",
+        { auth: { "openai-codex": { type: "api_key", key: "test" } }, now: 0 },
+        agentDir,
+      ).get("planner"),
+    ).toEqual({ model: { provider: "openai-codex", model: "gpt-5.6-sol" }, effort: "high" });
   });
 });

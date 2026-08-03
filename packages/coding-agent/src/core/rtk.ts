@@ -8,11 +8,11 @@ export const BYPASS_PREFIX = /^\s*NORTK\s+/;
 const SHELL_CONTROL = /[|&;<>`]|\$\(|^\s*(?:cd|source|\.|export|for|while|if)\s/;
 
 export function isBypass(command: string, prefix: RegExp = BYPASS_PREFIX): boolean {
-	return prefix.test(command);
+  return prefix.test(command);
 }
 
 export function stripBypass(command: string, prefix: RegExp = BYPASS_PREFIX): string {
-	return command.replace(prefix, "");
+  return command.replace(prefix, "");
 }
 
 /**
@@ -20,16 +20,19 @@ export function stripBypass(command: string, prefix: RegExp = BYPASS_PREFIX): st
  * binary, explicit bypasses, and shell control expressions remain unchanged.
  */
 export function wrapBash(command: string, binary: string = "rtk"): string {
-	const trimmed = command.trim();
-	if (trimmed === "") return command;
-	if (isBypass(command)) return command;
-	if (trimmed === binary || trimmed.startsWith(`${binary} `)) return command;
-	if (SHELL_CONTROL.test(trimmed)) return command;
-	return `${binary} ${trimmed}`;
+  const trimmed = command.trim();
+  if (trimmed === "") return command;
+  if (isBypass(command)) return command;
+  if (trimmed === binary || trimmed.startsWith(`${binary} `)) return command;
+  if (SHELL_CONTROL.test(trimmed)) return command;
+  return `${binary} ${trimmed}`;
 }
 
 export function logBypass(command: string): void {
-	const directory = join(getAgentDir(), "logs");
-	mkdirSync(directory, { recursive: true });
-	appendFileSync(join(directory, "rtk-bypass.log"), `${new Date().toISOString()}\t${command.trim()}\n`);
+  const directory = join(getAgentDir(), "logs");
+  mkdirSync(directory, { recursive: true });
+  appendFileSync(
+    join(directory, "rtk-bypass.log"),
+    `${new Date().toISOString()}\t${command.trim()}\n`,
+  );
 }

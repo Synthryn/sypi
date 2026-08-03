@@ -1,14 +1,10 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "ignorePatterns": [
-    // Keep this exact permanent upstream-comparison set in sync with
-    // .oxlintrc.json and packages/UPSTREAM.md. All other packages are
-    // formatter-covered, including product-owned optionals.
-    "packages/agent",
-    "packages/ai",
-    "packages/coding-agent",
-    "packages/server",
-    "packages/tui",
+    // Mustache-wire template: {{THEME_VARS}} placeholders are not parseable CSS
+    "packages/coding-agent/src/core/export-html/template.css",
+    // Generated model data: bytes must match the generator output (hash-checked)
+    "packages/ai/src/providers/data",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus",
     // Recorded benchmark results are artifacts of a run, not source; their

@@ -5,9 +5,9 @@ import type { ProviderEnv, ProviderHeaders } from "../types.ts";
  * `apiKey`, `headers`, or `baseUrl`, it is provider config, not auth.
  */
 export interface ModelAuth {
-	apiKey?: string;
-	headers?: ProviderHeaders;
-	baseUrl?: string;
+  apiKey?: string;
+  headers?: ProviderHeaders;
+  baseUrl?: string;
 }
 
 /**
@@ -15,22 +15,22 @@ export interface ModelAuth {
  * values such as Cloudflare account/gateway ids.
  */
 export interface ApiKeyCredential {
-	type: "api_key";
-	key?: string;
-	env?: ProviderEnv;
+  type: "api_key";
+  key?: string;
+  env?: ProviderEnv;
 }
 
 /** OAuth token data returned by extension compatibility flows. */
 export interface OAuthCredentials {
-	refresh: string;
-	access: string;
-	expires: number;
-	[key: string]: unknown;
+  refresh: string;
+  access: string;
+  expires: number;
+  [key: string]: unknown;
 }
 
 /** Stored canonical OAuth credential. */
 export interface OAuthCredential extends OAuthCredentials {
-	type: "oauth";
+  type: "oauth";
 }
 
 /** One type-tagged credential per provider — the shape of today's auth.json. */
@@ -38,8 +38,8 @@ export type Credential = ApiKeyCredential | OAuthCredential;
 
 /** Non-secret credential metadata for account/status enumeration. */
 export interface CredentialInfo {
-	providerId: string;
-	type: Credential["type"];
+  providerId: string;
+  type: Credential["type"];
 }
 
 /**
@@ -58,54 +58,54 @@ export interface CredentialInfo {
  * AuthStorage) are valid implementations.
  */
 export interface CredentialStore {
-	/**
-	 * Read the stored credential, possibly expired. Display/status use;
-	 * resolved request auth comes from `Models.getAuth()`.
-	 */
-	read(providerId: string): Promise<Credential | undefined>;
+  /**
+   * Read the stored credential, possibly expired. Display/status use;
+   * resolved request auth comes from `Models.getAuth()`.
+   */
+  read(providerId: string): Promise<Credential | undefined>;
 
-	/**
-	 * List stored credential metadata without resolving or exposing secrets.
-	 * Implementations must not execute configured API-key commands while listing.
-	 */
-	list(): Promise<readonly CredentialInfo[]>;
+  /**
+   * List stored credential metadata without resolving or exposing secrets.
+   * Implementations must not execute configured API-key commands while listing.
+   */
+  list(): Promise<readonly CredentialInfo[]>;
 
-	/**
-	 * Serialized write — the only write path. `fn` sees the current credential
-	 * because correct writes (refresh, login-during-refresh) depend on it;
-	 * return the new credential, or undefined to leave the entry unchanged.
-	 * Mutual exclusion per provider id, cross-process too where the backing
-	 * store supports it (e.g. a file lock). Resolves with the post-write
-	 * credential. Rejections from `fn` propagate.
-	 */
-	modify(
-		providerId: string,
-		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
-	): Promise<Credential | undefined>;
+  /**
+   * Serialized write — the only write path. `fn` sees the current credential
+   * because correct writes (refresh, login-during-refresh) depend on it;
+   * return the new credential, or undefined to leave the entry unchanged.
+   * Mutual exclusion per provider id, cross-process too where the backing
+   * store supports it (e.g. a file lock). Resolves with the post-write
+   * credential. Rejections from `fn` propagate.
+   */
+  modify(
+    providerId: string,
+    fn: (current: Credential | undefined) => Promise<Credential | undefined>,
+  ): Promise<Credential | undefined>;
 
-	/** Remove a credential (logout). Implementations serialize this against `modify`. */
-	delete(providerId: string): Promise<void>;
+  /** Remove a credential (logout). Implementations serialize this against `modify`. */
+  delete(providerId: string): Promise<void>;
 }
 
 /** Environment access for auth resolution. Injectable for tests and browsers. */
 export interface AuthContext {
-	env(name: string): Promise<string | undefined>;
-	/** Check whether a file exists. Supports a leading `~`. Always false in browsers. */
-	fileExists(path: string): Promise<boolean>;
+  env(name: string): Promise<string | undefined>;
+  /** Check whether a file exists. Supports a leading `~`. Always false in browsers. */
+  fileExists(path: string): Promise<boolean>;
 }
 
 /** Result of resolving auth for a model. */
 export interface AuthResult {
-	auth: ModelAuth;
-	/** Provider-scoped environment/config values resolved from credentials and ambient context. */
-	env?: ProviderEnv;
-	/** Human-readable label for status UI: "ANTHROPIC_API_KEY", "OAuth", "~/.aws/credentials". */
-	source?: string;
+  auth: ModelAuth;
+  /** Provider-scoped environment/config values resolved from credentials and ambient context. */
+  env?: ProviderEnv;
+  /** Human-readable label for status UI: "ANTHROPIC_API_KEY", "OAuth", "~/.aws/credentials". */
+  source?: string;
 }
 
 export interface AuthCheck {
-	source?: string;
-	type: "api_key" | "oauth";
+  source?: string;
+  type: "api_key" | "oauth";
 }
 
 export type AuthType = "api_key" | "oauth";
@@ -117,28 +117,32 @@ export type AuthType = "api_key" | "oauth";
  * callback wins.
  */
 export type AuthPrompt = { signal?: AbortSignal } & (
-	| { type: "text"; message: string; placeholder?: string }
-	| { type: "secret"; message: string; placeholder?: string }
-	| { type: "select"; message: string; options: readonly { id: string; label: string; description?: string }[] }
-	| { type: "manual_code"; message: string; placeholder?: string }
+  | { type: "text"; message: string; placeholder?: string }
+  | { type: "secret"; message: string; placeholder?: string }
+  | {
+      type: "select";
+      message: string;
+      options: readonly { id: string; label: string; description?: string }[];
+    }
+  | { type: "manual_code"; message: string; placeholder?: string }
 );
 
 export interface AuthInfoLink {
-	url: string;
-	label?: string;
+  url: string;
+  label?: string;
 }
 
 export type AuthEvent =
-	| { type: "info"; message: string; links?: readonly AuthInfoLink[] }
-	| { type: "auth_url"; url: string; instructions?: string }
-	| {
-			type: "device_code";
-			userCode: string;
-			verificationUri: string;
-			intervalSeconds?: number;
-			expiresInSeconds?: number;
-	  }
-	| { type: "progress"; message: string };
+  | { type: "info"; message: string; links?: readonly AuthInfoLink[] }
+  | { type: "auth_url"; url: string; instructions?: string }
+  | {
+      type: "device_code";
+      userCode: string;
+      verificationUri: string;
+      intervalSeconds?: number;
+      expiresInSeconds?: number;
+    }
+  | { type: "progress"; message: string };
 
 /**
  * Login interaction callbacks serving both api-key and OAuth flows.
@@ -148,10 +152,10 @@ export type AuthEvent =
  * per-prompt cancellation uses `AuthPrompt.signal`.
  */
 export interface AuthInteraction {
-	signal?: AbortSignal;
+  signal?: AbortSignal;
 
-	prompt(prompt: AuthPrompt): Promise<string>;
-	notify(event: AuthEvent): void;
+  prompt(prompt: AuthPrompt): Promise<string>;
+  notify(event: AuthEvent): void;
 }
 
 /**
@@ -159,26 +163,32 @@ export interface AuthInteraction {
  * profiles, ADC files). Ambient-only providers omit `login`.
  */
 export interface ApiKeyAuth {
-	/** Display name, e.g. "Anthropic API key". */
-	name: string;
+  /** Display name, e.g. "Anthropic API key". */
+  name: string;
 
-	/** Interactive setup (prompt for key/provider env). Absent = ambient-only. */
-	login?(interaction: AuthInteraction): Promise<ApiKeyCredential>;
+  /** Interactive setup (prompt for key/provider env). Absent = ambient-only. */
+  login?(interaction: AuthInteraction): Promise<ApiKeyCredential>;
 
-	/**
-	 * Optional side-effect-free availability check. Use this when `resolve()` may
-	 * execute commands or perform other request-time work. Missing means Models
-	 * checks availability by resolving auth.
-	 */
-	check?(input: { ctx: AuthContext; credential?: ApiKeyCredential }): Promise<AuthCheck | undefined>;
+  /**
+   * Optional side-effect-free availability check. Use this when `resolve()` may
+   * execute commands or perform other request-time work. Missing means Models
+   * checks availability by resolving auth.
+   */
+  check?(input: {
+    ctx: AuthContext;
+    credential?: ApiKeyCredential;
+  }): Promise<AuthCheck | undefined>;
 
-	/**
-	 * Resolve auth from the stored credential and/or ambient sources, merging
-	 * per field (`credential.key ?? env("...")`, `credential.env?.NAME ?? env("...")`).
-	 * undefined = not configured. Resolution is provider-scoped; model-specific
-	 * endpoint preparation happens after auth has been resolved.
-	 */
-	resolve(input: { ctx: AuthContext; credential?: ApiKeyCredential }): Promise<AuthResult | undefined>;
+  /**
+   * Resolve auth from the stored credential and/or ambient sources, merging
+   * per field (`credential.key ?? env("...")`, `credential.env?.NAME ?? env("...")`).
+   * undefined = not configured. Resolution is provider-scoped; model-specific
+   * endpoint preparation happens after auth has been resolved.
+   */
+  resolve(input: {
+    ctx: AuthContext;
+    credential?: ApiKeyCredential;
+  }): Promise<AuthResult | undefined>;
 }
 
 /**
@@ -187,26 +197,26 @@ export interface ApiKeyAuth {
  * auth from whatever credential ends up stored.
  */
 export interface OAuthAuth {
-	/** Display name, e.g. "Anthropic (Claude Pro/Max)". */
-	name: string;
+  /** Display name, e.g. "Anthropic (Claude Pro/Max)". */
+  name: string;
 
-	/** Selector label for the subscription login option, e.g. "Sign in with SuperGrok or X Premium". */
-	loginLabel?: string;
+  /** Selector label for the subscription login option, e.g. "Sign in with SuperGrok or X Premium". */
+  loginLabel?: string;
 
-	login(interaction: AuthInteraction): Promise<OAuthCredential>;
+  login(interaction: AuthInteraction): Promise<OAuthCredential>;
 
-	/**
-	 * Exchange the refresh token. Network call; throws on failure
-	 * (invalid_grant etc.). `Models` runs this under the store lock.
-	 */
-	refresh(credential: OAuthCredential, signal?: AbortSignal): Promise<OAuthCredential>;
+  /**
+   * Exchange the refresh token. Network call; throws on failure
+   * (invalid_grant etc.). `Models` runs this under the store lock.
+   */
+  refresh(credential: OAuthCredential, signal?: AbortSignal): Promise<OAuthCredential>;
 
-	/**
-	 * Side-effect-free derivation of request auth from a valid credential.
-	 * Covers per-credential baseUrl (GitHub Copilot). Async so lazy wrappers
-	 * can load the implementation on first use.
-	 */
-	toAuth(credential: OAuthCredential): Promise<ModelAuth>;
+  /**
+   * Side-effect-free derivation of request auth from a valid credential.
+   * Covers per-credential baseUrl (GitHub Copilot). Async so lazy wrappers
+   * can load the implementation on first use.
+   */
+  toAuth(credential: OAuthCredential): Promise<ModelAuth>;
 }
 
 /**
@@ -215,6 +225,6 @@ export interface OAuthAuth {
  * auth whose `resolve()` reports whether the provider is configured.
  */
 export interface ProviderAuth {
-	apiKey?: ApiKeyAuth;
-	oauth?: OAuthAuth;
+  apiKey?: ApiKeyAuth;
+  oauth?: OAuthAuth;
 }

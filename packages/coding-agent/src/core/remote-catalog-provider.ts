@@ -11,5 +11,5 @@ import type { Provider } from "@synthryn/sypi-ai";
  * It performs no read, write, fetch, or model mutation.
  */
 export function withRemoteCatalog(provider: Provider): Provider {
-	return provider;
+  return provider;
 }

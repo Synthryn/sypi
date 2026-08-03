@@ -51,7 +51,11 @@ export function toggleStatuslineSegment(order: readonly string[], id: string): s
 }
 
 /** Move a listed segment one slot earlier (-1) or later (+1); no-op at the edge. */
-export function moveStatuslineSegment(order: readonly string[], id: string, delta: -1 | 1): string[] {
+export function moveStatuslineSegment(
+  order: readonly string[],
+  id: string,
+  delta: -1 | 1,
+): string[] {
   const index = order.indexOf(id);
   if (index === -1) return [...order];
   const target = index + delta;

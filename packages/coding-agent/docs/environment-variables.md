@@ -16,12 +16,12 @@ The CLI and RPC entry points set `SYPI_CODING_AGENT=true`. Child processes inher
 
 Commands run by the bash tool receive the current SyPi session state:
 
-| Variable | Description |
-|----------|-------------|
-| `SYPI_SESSION_ID` | Current session ID |
-| `SYPI_SESSION_FILE` | Absolute path to the current session JSONL file; unset for ephemeral sessions |
-| `SYPI_PROVIDER` | Currently selected model provider |
-| `SYPI_MODEL` | Currently selected model ID |
+| Variable               | Description                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `SYPI_SESSION_ID`      | Current session ID                                                                              |
+| `SYPI_SESSION_FILE`    | Absolute path to the current session JSONL file; unset for ephemeral sessions                   |
+| `SYPI_PROVIDER`        | Currently selected model provider                                                               |
+| `SYPI_MODEL`           | Currently selected model ID                                                                     |
 | `SYPI_REASONING_LEVEL` | Current effective reasoning level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` |
 
 The values are resolved when each command starts. Switching models or changing the reasoning level therefore affects the next bash command without restarting SyPi. `SYPI_PROVIDER` and `SYPI_MODEL` identify the selected SyPi model, not a different upstream model that a router may choose internally.
@@ -71,17 +71,17 @@ When disabled, SyPi removes inherited values for these variables so nested SyPi 
 
 These variables are read by SyPi itself:
 
-| Variable | Description |
-|----------|-------------|
-| `SYPI_CODING_AGENT_DIR` | Override the config directory; default is `~/.sypi` |
-| `SYPI_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir` |
-| `SYPI_PACKAGE_DIR` | Override the package directory, useful for Nix/Guix store paths |
-| `SYPI_OFFLINE` | Disable startup network operations, including update checks and package updates |
-| `SYPI_TELEMETRY` | Override whether provider attribution headers are sent: `1`/`true`/`yes` or `0`/`false`/`no` |
-| `SYPI_CACHE_RETENTION` | Set to `long` for extended provider prompt caching where supported |
-| `SYPI_SHARE_VIEWER_URL` | Override the base URL used by `/share` |
-| `SYPI_HARDWARE_CURSOR` | Set to `1` to show the hardware cursor; see [Terminal setup](terminal-setup.md) |
-| `VISUAL`, `EDITOR` | External editor fallback when `externalEditor` is unset |
-| `HTTP_PROXY`, `HTTPS_PROXY` | Proxy outbound HTTP requests |
+| Variable                        | Description                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `SYPI_CODING_AGENT_DIR`         | Override the config directory; default is `~/.sypi`                                          |
+| `SYPI_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir`                                      |
+| `SYPI_PACKAGE_DIR`              | Override the package directory, useful for Nix/Guix store paths                              |
+| `SYPI_OFFLINE`                  | Disable startup network operations, including update checks and package updates              |
+| `SYPI_TELEMETRY`                | Override whether provider attribution headers are sent: `1`/`true`/`yes` or `0`/`false`/`no` |
+| `SYPI_CACHE_RETENTION`          | Set to `long` for extended provider prompt caching where supported                           |
+| `SYPI_SHARE_VIEWER_URL`         | Override the base URL used by `/share`                                                       |
+| `SYPI_HARDWARE_CURSOR`          | Set to `1` to show the hardware cursor; see [Terminal setup](terminal-setup.md)              |
+| `VISUAL`, `EDITOR`              | External editor fallback when `externalEditor` is unset                                      |
+| `HTTP_PROXY`, `HTTPS_PROXY`     | Proxy outbound HTTP requests                                                                 |
 
 Provider credentials such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and cloud-provider configuration are listed in [Providers](providers.md#environment-variables-or-auth-file).

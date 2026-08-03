@@ -195,7 +195,10 @@ Intent entries carry ids of session entries that do not exist yet: `tool_started
 /** A session entry payload with its id pre-allocated. parentId and timestamp
     are assigned when the entry is actually appended: it becomes a child of the
     then-current leaf, exactly like a normal append. */
-type ProvisionedEntry<T extends SessionTreeEntry = SessionTreeEntry> = Omit<T, "parentId" | "timestamp">;
+type ProvisionedEntry<T extends SessionTreeEntry = SessionTreeEntry> = Omit<
+  T,
+  "parentId" | "timestamp"
+>;
 type ProvisionedMessage = ProvisionedEntry<MessageEntry>;
 ```
 
@@ -204,8 +207,8 @@ type ProvisionedMessage = ProvisionedEntry<MessageEntry>;
 ```ts
 interface HarnessEntryBase {
   id: string;
-  seq: number;            // position in the chronological log
-  ref: string;            // the ref this record belongs to ("main" in a single-ref session)
+  seq: number; // position in the chronological log
+  ref: string; // the ref this record belongs to ("main" in a single-ref session)
   timestamp: string;
 }
 // Session entries carry no ref — the tree is shared between refs (common
@@ -224,7 +227,7 @@ interface HarnessEntryBase {
 // consumption, provisioned ids for structural results.
 interface OperationStartedEntry extends HarnessEntryBase {
   type: "operation_started";
-  sourceLeafId: string | null;      // the ref's leaf at acceptance
+  sourceLeafId: string | null; // the ref's leaf at acceptance
   intent:
     | {
         kind: "run";
@@ -234,7 +237,7 @@ interface OperationStartedEntry extends HarnessEntryBase {
             Absent: the systemPrompt config callback is evaluated per request
             (sees current active tools — mid-run tool changes rebuild the prompt). */
         systemPromptOverride?: string;
-        resumeData?: Record<string, JsonValue>;   // per extension id
+        resumeData?: Record<string, JsonValue>; // per extension id
       }
     | {
         kind: "compaction";
@@ -274,7 +277,7 @@ interface OperationFinishedEntry extends HarnessEntryBase {
   type: "operation_finished";
   runId: string;
   outcome: "completed" | "aborted" | "failed" | "cancelled";
-  error?: { code: string; message: string };   // safe fields only, no payloads
+  error?: { code: string; message: string }; // safe fields only, no payloads
 }
 
 // Appended before each generation cycle the harness bills to a provider — an
@@ -295,7 +298,7 @@ interface GenerationStartedEntry extends HarnessEntryBase {
   type: "generation_started";
   runId: string;
   purpose: "step" | "compaction" | "branch_summary";
-  attempt: number;                  // 1-based within the current cycle
+  attempt: number; // 1-based within the current cycle
   model: { provider: string; modelId: string };
 }
 
@@ -308,8 +311,8 @@ interface ToolStartedEntry extends HarnessEntryBase {
   toolIndex: number;
   toolCallId: string;
   toolName: string;
-  effectiveArgs: Record<string, unknown>;   // post-before_tool
-  resultEntryId: string;                    // provisioned
+  effectiveArgs: Record<string, unknown>; // post-before_tool
+  resultEntryId: string; // provisioned
   replay: "never" | "safe";
 }
 
@@ -338,7 +341,7 @@ interface QueueEnqueuedEntry extends HarnessEntryBase {
 interface WriteDeferredEntry extends HarnessEntryBase {
   type: "write_deferred";
   runId: string;
-  target: ProvisionedEntry;   // full payload, provisioned id
+  target: ProvisionedEntry; // full payload, provisioned id
 }
 ```
 
@@ -363,10 +366,10 @@ Restore rejects a log violating any of these as corrupt:
 /** Filters and paging. Omit type to match every entry. */
 interface EntryQuery {
   type?: SessionTreeEntry["type"];
-  customType?: string;                     // for type: "custom"
-  order?: "newestFirst" | "oldestFirst";   // default newestFirst
+  customType?: string; // for type: "custom"
+  order?: "newestFirst" | "oldestFirst"; // default newestFirst
   limit?: number;
-  cursor?: EntryCursor;                    // continue a previous page
+  cursor?: EntryCursor; // continue a previous page
 }
 
 /** Where a branch scan starts and stops. Defaults: the whole path, leaf to root. */
@@ -403,13 +406,15 @@ interface SessionTree<TMetadata extends SessionMetadata = SessionMetadata> {
   findEntriesOnBranch(query?: EntryQuery & BranchBounds): Promise<SessionTreeEntry[]>;
 
   /** Sugar: findEntriesOnBranch with limit 1. */
-  findEntryOnBranch(query?: Omit<EntryQuery, "limit" | "cursor"> & BranchBounds): Promise<SessionTreeEntry | undefined>;
+  findEntryOnBranch(
+    query?: Omit<EntryQuery, "limit" | "cursor"> & BranchBounds,
+  ): Promise<SessionTreeEntry | undefined>;
 
   // Writes — immediate on standalone Session, deferred while a harness runs.
   // Resolve on durable acceptance; the returned string is the provisioned entry
   // id the session entry will carry when applied. Safe to call from hook and
   // event handlers at any point.
-  appendMessage(message: AgentMessage): Promise<string>;   // includes custom app message types
+  appendMessage(message: AgentMessage): Promise<string>; // includes custom app message types
   appendCustomEntry(customType: string, data?: unknown): Promise<string>;
 
   /** Writes accepted but not yet applied, in acceptance order. Empty on standalone Session. */
@@ -440,8 +445,15 @@ class Session<TMetadata> implements SessionTree<TMetadata> {
 
   /** Typed harness-entry queries, same shape as the tree finders. SQLite
       serves them from an indexed harness-entry table. */
-  findHarnessEntries(query?: { type?: HarnessEntry["type"]; ref?: string; runId?: string; afterSeq?: number; order?: "newestFirst" | "oldestFirst"; limit?: number }): Promise<HarnessEntry[]>;
-  findHarnessEntry(query?): Promise<HarnessEntry | undefined>;   // limit 1
+  findHarnessEntries(query?: {
+    type?: HarnessEntry["type"];
+    ref?: string;
+    runId?: string;
+    afterSeq?: number;
+    order?: "newestFirst" | "oldestFirst";
+    limit?: number;
+  }): Promise<HarnessEntry[]>;
+  findHarnessEntry(query?): Promise<HarnessEntry | undefined>; // limit 1
 }
 ```
 
@@ -462,7 +474,7 @@ Storage backends implement append + read + the finder queries; they know nothing
 
 ## 6. Refs
 
-A **ref** is a named, movable pointer to a leaf of the tree, plus the work serialized on it. It is what a git branch is — a name attached to a position, advanced by new work, movable to any point without rewriting history — fused with its worktree: at most one operation runs on a ref at a time, exactly as git refuses to check the same branch out into two worktrees. One intuition git users must extend: navigation can move a ref to *any* entry (like `git reset`), not only forward.
+A **ref** is a named, movable pointer to a leaf of the tree, plus the work serialized on it. It is what a git branch is — a name attached to a position, advanced by new work, movable to any point without rewriting history — fused with its worktree: at most one operation runs on a ref at a time, exactly as git refuses to check the same branch out into two worktrees. One intuition git users must extend: navigation can move a ref to _any_ entry (like `git reset`), not only forward.
 
 ```text
 tree (shared, append-only)              refs
@@ -470,14 +482,14 @@ a ── b ── c ── d                        main → d
       └── e ── f                        slack:1719432.0021 → f
 ```
 
-- Every session has the default ref **`main`**. `AgentHarness` implements the ref surface directly (section 7): `harness.prompt(...)` *is* main's prompt. Interactive sypi never creates a second ref — one active branch, resume-where-you-left-off, `/tree` — nothing about that model changes.
+- Every session has the default ref **`main`**. `AgentHarness` implements the ref surface directly (section 7): `harness.prompt(...)` _is_ main's prompt. Interactive sypi never creates a second ref — one active branch, resume-where-you-left-off, `/tree` — nothing about that model changes.
 - Embedders create refs keyed by external identities: Slack channel = session + `main`, each thread = a ref anchored at the pinged entry; each email thread = a ref. The platform's UI is the ref picker; no client browses refs abstractly, and end users never see the word.
 - Each ref owns: its leaf; one active operation; its steer/followUp/nextRun queues; its pending deferred writes; and its persisted config view — model, thinking level, and active tools are point queries on the path behind its leaf, so two refs run different models without knowing of each other. Harness-global stay: tool implementations, resources, stream options, retry policy — registries and runtime capabilities are shared, activation is per-ref and branch-anchored.
 - Refs are pointers, not containers. Deleting one removes the name, never entries. Two refs at the same entry diverge on their next append. `navigateTree` moves one ref.
 - Refs run in parallel under one harness: one writer, one log, interleaved records partitioned by `ref`. Cross-process concurrency stays out of scope — all traffic for a session routes to the process holding its harness.
 - After a crash, every ref with an unfinished operation restores suspended, independently; `create()` returns them all (section 7).
 
-**Why refs are not trees.** Harness entries carry `ref` but no parent pointers, deliberately. Within one ref, operations are serialized and there is one writer — so for records filtered by ref, log order *is* causal order. A parent pointer would repeat what `ref` + append order already say, and add validation surface (parent exists, chain does not fork, chain belongs to the operation) with no consumer. Parenting earns its keep only when order stops being reliable: concurrent writers to the *same* ref (excluded by design) or replication without a total order (section 17).
+**Why refs are not trees.** Harness entries carry `ref` but no parent pointers, deliberately. Within one ref, operations are serialized and there is one writer — so for records filtered by ref, log order _is_ causal order. A parent pointer would repeat what `ref` + append order already say, and add validation surface (parent exists, chain does not fork, chain belongs to the operation) with no consumer. Parenting earns its keep only when order stops being reliable: concurrent writers to the _same_ ref (excluded by design) or replication without a total order (section 17).
 
 ## 7. Public API
 
@@ -653,15 +665,18 @@ Operation and queue methods never throw. Every call resolves with a result; a pr
 Result shape: `ok: true` carries the goods and nothing else; `ok: false` is a discriminated union of everything that went differently. Typical caller code is one check; code that cares switches on `outcome`.
 
 ```ts
-interface ErrorInfo { code: string; message: string }
+interface ErrorInfo {
+  code: string;
+  message: string;
+}
 
 /** Failures shared by all methods. */
 type Failure =
   | { ok: false; outcome: "rejected"; error: ErrorInfo }
-    // the call never became an operation — no runId exists anywhere, the log is untouched
+  // the call never became an operation — no runId exists anywhere, the log is untouched
   | { ok: false; outcome: "faulted"; runId?: string; error: ErrorInfo };
-    // appends stopped working. runId present: the operation started and restores as
-    // suspended after reopening. absent: the fault hit the acceptance append itself.
+// appends stopped working. runId present: the operation started and restores as
+// suspended after reopening. absent: the fault hit the acceptance append itself.
 
 // finalMessage is defined via the entry→message projection: the run's newest
 // message entry that projects to an AssistantMessage. Custom entries project to
@@ -671,14 +686,20 @@ type Failure =
 // delivered via events.
 type RunResult =
   | { ok: true; runId: string; finalMessage: AssistantMessage }
-  | { ok: false; outcome: "aborted"; runId: string; finalMessage: AssistantMessage }  // the aborted closure
-  | { ok: false; outcome: "failed";  runId: string; error: ErrorInfo; finalMessage?: AssistantMessage }
-    // finalMessage absent when the run failed before any assistant response (e.g. auto-compaction)
+  | { ok: false; outcome: "aborted"; runId: string; finalMessage: AssistantMessage } // the aborted closure
+  | {
+      ok: false;
+      outcome: "failed";
+      runId: string;
+      error: ErrorInfo;
+      finalMessage?: AssistantMessage;
+    }
+  // finalMessage absent when the run failed before any assistant response (e.g. auto-compaction)
   | Failure;
 
 type CompactionRunResult =
   | { ok: true; runId: string; entry: CompactionEntry }
-  | { ok: false; outcome: "cancelled" | "aborted"; runId: string }  // hook declined / user abort
+  | { ok: false; outcome: "cancelled" | "aborted"; runId: string } // hook declined / user abort
   | { ok: false; outcome: "failed"; runId: string; error: ErrorInfo }
   | Failure;
 
@@ -689,7 +710,7 @@ type NavigationRunResult =
   | Failure;
 
 type QueueResult =
-  | { ok: true }           // durably accepted in the log
+  | { ok: true } // durably accepted in the log
   | Failure;
 
 // Runs can never be "cancelled" (no hook vetoes an accepted run);
@@ -703,7 +724,7 @@ type ResumeResult =
 ```ts
 const result = await harness.prompt("...");
 if (!result.ok) {
-  showError(result);          // switch on result.outcome for finer handling
+  showError(result); // switch on result.outcome for finer handling
   return;
 }
 render(result.finalMessage);
@@ -731,10 +752,10 @@ Semantics not visible in the signatures:
 A UI needs current state plus every change after it, gap-free. That includes the transport gap: a server proxying a harness must get the snapshot to its client before any event reaches the wire. `watch()` buffers until the consumer arms delivery:
 
 ```ts
-const { snapshot, start, unsubscribe } = await ref.watch();   // harness.watch() = main's
+const { snapshot, start, unsubscribe } = await ref.watch(); // harness.watch() = main's
 
-await send(client, { kind: "snapshot", snapshot });      // snapshot is on the wire
-start((event) => send(client, event));                   // flush buffer in order, then go live
+await send(client, { kind: "snapshot", snapshot }); // snapshot is on the wire
+start((event) => send(client, event)); // flush buffer in order, then go live
 ```
 
 `watch()` captures the snapshot and starts buffering atomically. `start(listener)` flushes the buffered events in order and switches to live delivery. Each event is delivered exactly once, in order — no sequence numbers, no registration race. `unsubscribe()` (before or after `start()`) drops the subscription and any buffer.
@@ -778,12 +799,12 @@ interface RefSnapshot {
   queues: { steer: AgentMessage[]; followUp: AgentMessage[]; nextRun: AgentMessage[] };
   pendingWrites: { id: string; entry: SessionTreeEntry }[];
 
-  faulted: boolean;   // harness-wide; mirrored into every ref snapshot
+  faulted: boolean; // harness-wide; mirrored into every ref snapshot
 }
 
 interface SessionSnapshot {
   refs: (RefInfo & {
-    suspended?: SuspendedOperation;   // resume/abort offer data, per ref
+    suspended?: SuspendedOperation; // resume/abort offer data, per ref
   })[];
   faulted: boolean;
 }
@@ -819,24 +840,24 @@ Derived from the existing `AgentEvent`, `AgentHarnessOwnEvent`, and coding-agent
 // Run lifecycle -----------------------------------------------------------
 
 interface RunStartEvent {
-  type: "run_start";            // was: agent_start
+  type: "run_start"; // was: agent_start
   runId: string;
 }
 
 interface RunResumeEvent {
-  type: "run_resume";           // new
+  type: "run_resume"; // new
   runId: string;
 }
 
 interface RunCancelEvent {
-  type: "run_cancel";           // was: abort
+  type: "run_cancel"; // was: abort
   runId: string;
   clearedSteer: AgentMessage[];
   clearedFollowUp: AgentMessage[];
 }
 
 interface RunEndEvent {
-  type: "run_end";              // was: agent_end + settled
+  type: "run_end"; // was: agent_end + settled
   runId: string;
   outcome: "completed" | "aborted" | "failed";
   /** Same definition as RunResult.finalMessage. Transcript deltas were
@@ -846,7 +867,7 @@ interface RunEndEvent {
 }
 
 interface FaultEvent {
-  type: "fault";                // new
+  type: "fault"; // new
   code: string;
   message: string;
 }
@@ -859,20 +880,20 @@ type HandlerErrorEvent = {
   error: string;
   stack?: string;
 } & (
-  | { kind: "hook"; hook: string }        // hook type
-  | { kind: "event"; event: string }      // event type being delivered
+  | { kind: "hook"; hook: string } // hook type
+  | { kind: "event"; event: string } // event type being delivered
 );
 
 // Step and retry ----------------------------------------------------------
 
 interface StepStartEvent {
-  type: "step_start";           // was: turn_start
+  type: "step_start"; // was: turn_start
   runId: string;
   stepId: string;
 }
 
 interface StepEndEvent {
-  type: "step_end";             // was: turn_end (also the save-point moment)
+  type: "step_end"; // was: turn_end (also the save-point moment)
   runId: string;
   stepId: string;
   message: AssistantMessage;
@@ -885,7 +906,7 @@ interface StepEndEvent {
 // compaction/navigation brackets). Retry events only surface the exception.
 
 interface RetryScheduledEvent {
-  type: "retry_scheduled";      // a request failed, next attempt is pending
+  type: "retry_scheduled"; // a request failed, next attempt is pending
   runId: string;
   purpose: "step" | "compaction" | "branch_summary";
   attempt: number;
@@ -895,14 +916,14 @@ interface RetryScheduledEvent {
 }
 
 interface RetryStartEvent {
-  type: "retry_start";          // the scheduled attempt begins
+  type: "retry_start"; // the scheduled attempt begins
   runId: string;
   purpose: "step" | "compaction" | "branch_summary";
   attempt: number;
 }
 
 interface RetryEndEvent {
-  type: "retry_end";            // retrying resolved: success, or final failure
+  type: "retry_end"; // retrying resolved: success, or final failure
   runId: string;
   purpose: "step" | "compaction" | "branch_summary";
   attempt: number;
@@ -914,14 +935,14 @@ interface RetryEndEvent {
 
 interface MessageStartEvent {
   type: "message_start";
-  runId?: string;               // absent for idle SessionTree writes
+  runId?: string; // absent for idle SessionTree writes
   message: AgentMessage;
 }
 
 interface MessageUpdateEvent {
-  type: "message_update";       // only emitted for assistant messages during streaming, as today.
-  runId: string;                // AssistantMessageEvent already carries the partial message and
-  message: AgentMessage;        // per-block deltas; we add nothing on top.
+  type: "message_update"; // only emitted for assistant messages during streaming, as today.
+  runId: string; // AssistantMessageEvent already carries the partial message and
+  message: AgentMessage; // per-block deltas; we add nothing on top.
   assistantMessageEvent: AssistantMessageEvent;
 }
 
@@ -929,20 +950,20 @@ interface MessageEndEvent {
   type: "message_end";
   runId?: string;
   message: AgentMessage;
-  entryId: string;              // new: the committed session entry
+  entryId: string; // new: the committed session entry
 }
 
 interface ToolStartEvent {
-  type: "tool_start";           // was: tool_execution_start
+  type: "tool_start"; // was: tool_execution_start
   runId: string;
   stepId: string;
   toolCallId: string;
   toolName: string;
-  args: unknown;                // effective args, after before_tool
+  args: unknown; // effective args, after before_tool
 }
 
 interface ToolUpdateEvent {
-  type: "tool_update";          // was: tool_execution_update
+  type: "tool_update"; // was: tool_execution_update
   runId: string;
   stepId: string;
   toolCallId: string;
@@ -951,7 +972,7 @@ interface ToolUpdateEvent {
 }
 
 interface ToolEndEvent {
-  type: "tool_end";             // was: tool_execution_end
+  type: "tool_end"; // was: tool_execution_end
   runId: string;
   stepId: string;
   toolCallId: string;
@@ -963,20 +984,20 @@ interface ToolEndEvent {
 // Session and config ------------------------------------------------------
 
 interface EntryAddedEvent {
-  type: "entry_added";          // generalizes coding-agent entry_appended
-  entry: SessionTreeEntry;      // non-message entries: custom, label, name, config, compaction, summary
+  type: "entry_added"; // generalizes coding-agent entry_appended
+  entry: SessionTreeEntry; // non-message entries: custom, label, name, config, compaction, summary
 }
 
 interface WritePendingEvent {
-  type: "write_pending";        // new — deferred write durably accepted
+  type: "write_pending"; // new — deferred write durably accepted
   runId: string;
-  entryId: string;              // provisioned id; entry_added/message_end follows with the same id
+  entryId: string; // provisioned id; entry_added/message_end follows with the same id
   entry: SessionTreeEntry;
 }
 
 interface QueueUpdateEvent {
-  type: "queue_update";         // per ref — like every event it carries ref;
-  steer: AgentMessage[];        // these are that ref's queues
+  type: "queue_update"; // per ref — like every event it carries ref;
+  steer: AgentMessage[]; // these are that ref's queues
   followUp: AgentMessage[];
   nextRun: AgentMessage[];
 }
@@ -985,13 +1006,17 @@ interface QueueUpdateEvent {
 // getters (locally or via their server). streamOptions carries no value: headers
 // may hold secrets, transport may be a function.
 type ConfigUpdateEvent = {
-  type: "config_update";        // was: model_update, thinking_level_update, tools_update, resources_update
+  type: "config_update"; // was: model_update, thinking_level_update, tools_update, resources_update
 } & (
-  | { property: "model"; value: { provider: string; modelId: string }; previous: { provider: string; modelId: string } | null }
+  | {
+      property: "model";
+      value: { provider: string; modelId: string };
+      previous: { provider: string; modelId: string } | null;
+    }
   | { property: "thinkingLevel"; value: ThinkingLevel; previous: ThinkingLevel }
   | { property: "activeTools"; value: string[]; previous: string[] }
-  | { property: "tools"; value: string[]; previous: string[] }          // names
-  | { property: "resources"; value: { skills: string[]; promptTemplates: string[] } }  // names
+  | { property: "tools"; value: string[]; previous: string[] } // names
+  | { property: "resources"; value: { skills: string[]; promptTemplates: string[] } } // names
   | { property: "streamOptions" }
   | { property: "retryPolicy"; value: RetryPolicy }
   | { property: "compactionSettings"; value: CompactionSettings }
@@ -1002,37 +1027,37 @@ type ConfigUpdateEvent = {
 // Compaction and navigation ----------------------------------------------
 
 interface CompactionStartEvent {
-  type: "compaction_start";     // from coding-agent compaction_start
-  runId: string;                // the run for auto, the operation for manual
+  type: "compaction_start"; // from coding-agent compaction_start
+  runId: string; // the run for auto, the operation for manual
   reason: "manual" | "threshold" | "overflow";
 }
 
 // End events mirror operation_finished.outcome and the result types — one
 // vocabulary across log, results, and events.
 interface CompactionEndEvent {
-  type: "compaction_end";       // was: session_compact + coding-agent compaction_end
+  type: "compaction_end"; // was: session_compact + coding-agent compaction_end
   runId: string;
   reason: "manual" | "threshold" | "overflow";
   outcome: "completed" | "cancelled" | "aborted" | "failed";
-  entry?: CompactionEntry;      // outcome "completed"
+  entry?: CompactionEntry; // outcome "completed"
   fromHook: boolean;
-  error?: ErrorInfo;            // outcome "failed"
+  error?: ErrorInfo; // outcome "failed"
 }
 
 interface NavigationStartEvent {
-  type: "navigation_start";     // new — operation accepted, summary may generate
-  runId: string;                // the navigation operation
+  type: "navigation_start"; // new — operation accepted, summary may generate
+  runId: string; // the navigation operation
   targetId: string;
 }
 
 interface NavigationEndEvent {
-  type: "navigation_end";       // was: session_tree — the leaf moves atomically here;
-  runId: string;                // navigateTree() is the only cursor mutation
+  type: "navigation_end"; // was: session_tree — the leaf moves atomically here;
+  runId: string; // navigateTree() is the only cursor mutation
   outcome: "completed" | "cancelled" | "aborted" | "failed";
   oldLeafId: string | null;
   newLeafId: string | null;
-  summaryEntry?: BranchSummaryEntry;   // outcome "completed", when summarize
-  error?: ErrorInfo;                   // outcome "failed"
+  summaryEntry?: BranchSummaryEntry; // outcome "completed", when summarize
+  error?: ErrorInfo; // outcome "failed"
 }
 ```
 
@@ -1078,28 +1103,28 @@ All events additionally carry `recovery?: true` when emitted for recovered work.
 
 ### Old vs. new
 
-| old (loop / harness / coding-agent) | new |
-|---|---|
-| `agent_start` | `run_start` |
-| `agent_end` | `run_end` (`outcome`, `error`, `finalMessage`; `agent_end.messages` dropped — deltas via message/entry events) |
-| `settled` | `run_end` (settlement is part of finishing) |
-| `abort` | `run_cancel` |
-| `turn_start` / `turn_end` | `step_start` / `step_end` |
-| `save_point` | dropped — internal; deferred-write application is visible via `entry_added`/`message_end` |
-| `message_start` / `message_update` / `message_end` | same names and payloads; `message_end` gains `entryId` |
-| `tool_execution_start` / `_update` / `_end` | `tool_start` / `tool_update` / `tool_end` |
-| `after_provider_response` | dropped as event — `after_response` hook (section 10) and observability |
-| `retry_scheduled`, `retry_attempt_start`, `retry_finished` (+ coding-agent `auto_retry_*`, `summarization_retry_*`) | `retry_scheduled` / `retry_start` / `retry_end`, unified via `purpose` |
-| `queue_update` | `queue_update` (`nextTurn` field renamed `nextRun`) |
-| `model_update`, `thinking_level_update`, `tools_update`, `resources_update` | `config_update` (discriminated union, all config properties) |
-| coding-agent `entry_appended` | `entry_added` |
-| — | `write_pending` (new: deferred write accepted) |
-| `session_compact` (+ coding-agent `compaction_start`/`_end`) | `compaction_start` / `compaction_end` |
-| `session_tree` | `navigation_start` / `navigation_end` |
-| coding-agent `session_info_changed`, `thinking_level_changed` | `entry_added` / `config_update` |
-| coding-agent `ExtensionError` via `onError` | `handler_error` |
-| — | `run_resume`, `fault` (new) |
-| `before_agent_start`, `context`, `before_provider_request`, `before_provider_payload`, `tool_call`, `tool_result`, `session_before_compact`, `session_before_tree` | not events — hooks (section 10) |
+| old (loop / harness / coding-agent)                                                                                                                                | new                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `agent_start`                                                                                                                                                      | `run_start`                                                                                                    |
+| `agent_end`                                                                                                                                                        | `run_end` (`outcome`, `error`, `finalMessage`; `agent_end.messages` dropped — deltas via message/entry events) |
+| `settled`                                                                                                                                                          | `run_end` (settlement is part of finishing)                                                                    |
+| `abort`                                                                                                                                                            | `run_cancel`                                                                                                   |
+| `turn_start` / `turn_end`                                                                                                                                          | `step_start` / `step_end`                                                                                      |
+| `save_point`                                                                                                                                                       | dropped — internal; deferred-write application is visible via `entry_added`/`message_end`                      |
+| `message_start` / `message_update` / `message_end`                                                                                                                 | same names and payloads; `message_end` gains `entryId`                                                         |
+| `tool_execution_start` / `_update` / `_end`                                                                                                                        | `tool_start` / `tool_update` / `tool_end`                                                                      |
+| `after_provider_response`                                                                                                                                          | dropped as event — `after_response` hook (section 10) and observability                                        |
+| `retry_scheduled`, `retry_attempt_start`, `retry_finished` (+ coding-agent `auto_retry_*`, `summarization_retry_*`)                                                | `retry_scheduled` / `retry_start` / `retry_end`, unified via `purpose`                                         |
+| `queue_update`                                                                                                                                                     | `queue_update` (`nextTurn` field renamed `nextRun`)                                                            |
+| `model_update`, `thinking_level_update`, `tools_update`, `resources_update`                                                                                        | `config_update` (discriminated union, all config properties)                                                   |
+| coding-agent `entry_appended`                                                                                                                                      | `entry_added`                                                                                                  |
+| —                                                                                                                                                                  | `write_pending` (new: deferred write accepted)                                                                 |
+| `session_compact` (+ coding-agent `compaction_start`/`_end`)                                                                                                       | `compaction_start` / `compaction_end`                                                                          |
+| `session_tree`                                                                                                                                                     | `navigation_start` / `navigation_end`                                                                          |
+| coding-agent `session_info_changed`, `thinking_level_changed`                                                                                                      | `entry_added` / `config_update`                                                                                |
+| coding-agent `ExtensionError` via `onError`                                                                                                                        | `handler_error`                                                                                                |
+| —                                                                                                                                                                  | `run_resume`, `fault` (new)                                                                                    |
+| `before_agent_start`, `context`, `before_provider_request`, `before_provider_payload`, `tool_call`, `tool_result`, `session_before_compact`, `session_before_tree` | not events — hooks (section 10)                                                                                |
 
 ## 10. Hooks
 
@@ -1139,19 +1164,21 @@ interface BeforeRunHook {
     systemPrompt: string;
     resources: AgentHarnessResources;
   };
-  result: {
-    /** Persisted as session entries after the prompt. */
-    messages?: AgentMessage[];
-    /** Persisted as systemPromptOverride in the operation-start harness entry;
+  result:
+    | {
+        /** Persisted as session entries after the prompt. */
+        messages?: AgentMessage[];
+        /** Persisted as systemPromptOverride in the operation-start harness entry;
         fixed for the whole run. Without an override, the systemPrompt config
         callback is evaluated per request instead. */
-    systemPrompt?: string;
-    /** Opaque JSON, keyed by extension id, persisted in the operation-start
+        systemPrompt?: string;
+        /** Opaque JSON, keyed by extension id, persisted in the operation-start
         harness entry, handed back to before_resume (possibly on another
         machine). For per-run state that would otherwise live in a closure:
         external job ids, idempotency keys, mode flags. Keep it small. */
-    resumeData?: JsonValue;
-  } | undefined;
+        resumeData?: JsonValue;
+      }
+    | undefined;
 }
 
 // New. On resume(), before any effect. Rebuilds process-local extension
@@ -1175,7 +1202,7 @@ interface BeforeResumeHook {
 // when this boundary passes with nothing pending.
 interface BeforeRunEndHook {
   event: { runId: string; messages: AgentMessage[] };
-  result: { followUp?: string } | undefined;   // or call steer()/followUp() directly
+  result: { followUp?: string } | undefined; // or call steer()/followUp() directly
 }
 
 // Request pipeline ---------------------------------------------------------
@@ -1213,7 +1240,7 @@ interface AfterResponseHook {
     headers: Record<string, string>;
     message: AssistantMessage;
   };
-  result: { message?: AssistantMessage } | undefined;   // must keep role
+  result: { message?: AssistantMessage } | undefined; // must keep role
 }
 
 // Tools --------------------------------------------------------------------
@@ -1226,10 +1253,12 @@ interface BeforeToolHook {
     toolName: string;
     args: Record<string, unknown>;
   };
-  result: {
-    args?: Record<string, unknown>;
-    block?: { reason: string };
-  } | undefined;
+  result:
+    | {
+        args?: Record<string, unknown>;
+        block?: { reason: string };
+      }
+    | undefined;
 }
 
 // was: tool_result + loop afterToolCall. Patch semantics field-by-field,
@@ -1244,13 +1273,15 @@ interface AfterToolHook {
     isError: boolean;
     usage?: Usage;
   };
-  result: {
-    content?: (TextContent | ImageContent)[];
-    details?: unknown;
-    isError?: boolean;
-    usage?: Usage;
-    terminate?: boolean;
-  } | undefined;
+  result:
+    | {
+        content?: (TextContent | ImageContent)[];
+        details?: unknown;
+        isError?: boolean;
+        usage?: Usage;
+        terminate?: boolean;
+      }
+    | undefined;
 }
 
 // Structural operations ----------------------------------------------------
@@ -1268,13 +1299,15 @@ interface BeforeCompactionHook {
 // was: session_before_tree. Cancel, adjust, or supply the branch summary.
 interface BeforeNavigationHook {
   event: { targetId: string; preparation: TreePreparation };
-  result: {
-    cancel?: boolean;
-    summary?: { summary: string; details?: unknown; usage?: Usage };
-    customInstructions?: string;
-    replaceInstructions?: boolean;
-    label?: string;
-  } | undefined;
+  result:
+    | {
+        cancel?: boolean;
+        summary?: { summary: string; details?: unknown; usage?: Usage };
+        customInstructions?: string;
+        replaceInstructions?: boolean;
+        label?: string;
+      }
+    | undefined;
 }
 ```
 
@@ -1291,37 +1324,37 @@ Reporting: the `handler_error` event (section 9) plus telemetry, one channel for
 
 ### Replay across retry and resume
 
-| hook | fresh run | request retry | resume | output persisted |
-|---|---|---|---|---|
-| `before_run` | once | no | no | yes (operation start) |
-| `before_resume` | no | no | yes, idempotent | no |
-| `transform_context` | per request | yes | yes | no |
-| `before_request` | per request | yes | yes | no |
-| `before_payload` | per request | yes | yes | no |
-| `after_response` | per response | per response | per response | via committed message |
-| `before_tool` | per invocation | n/a | not for uncertain unsafe tools | yes (tool start) |
-| `after_tool` | per executed result | n/a | on safe replay | via committed result |
-| `before_compaction` | per compaction | no | not if result committed | via committed entry |
-| `before_navigation` | per navigation | no | not if result committed | via committed entries |
-| `before_run_end` | at every finish boundary | n/a | at the boundary resume reaches (may repeat across a crash) | via durable follow-ups |
+| hook                | fresh run                | request retry | resume                                                     | output persisted       |
+| ------------------- | ------------------------ | ------------- | ---------------------------------------------------------- | ---------------------- |
+| `before_run`        | once                     | no            | no                                                         | yes (operation start)  |
+| `before_resume`     | no                       | no            | yes, idempotent                                            | no                     |
+| `transform_context` | per request              | yes           | yes                                                        | no                     |
+| `before_request`    | per request              | yes           | yes                                                        | no                     |
+| `before_payload`    | per request              | yes           | yes                                                        | no                     |
+| `after_response`    | per response             | per response  | per response                                               | via committed message  |
+| `before_tool`       | per invocation           | n/a           | not for uncertain unsafe tools                             | yes (tool start)       |
+| `after_tool`        | per executed result      | n/a           | on safe replay                                             | via committed result   |
+| `before_compaction` | per compaction           | no            | not if result committed                                    | via committed entry    |
+| `before_navigation` | per navigation           | no            | not if result committed                                    | via committed entries  |
+| `before_run_end`    | at every finish boundary | n/a           | at the boundary resume reaches (may repeat across a crash) | via durable follow-ups |
 
 Hooks re-run only where the work itself re-runs; persisted effective outputs are never recomputed.
 
 ### Old vs. new
 
-| old (harness / loop / coding-agent) | new |
-|---|---|
-| `before_agent_start` | `before_run` |
-| `context` / loop `transformContext` | `transform_context` |
-| `before_provider_request` | `before_request` |
-| `before_provider_payload` | `before_payload` |
-| `after_provider_response` + coding-agent `message_end` replacement | `after_response` |
-| `tool_call` / loop `beforeToolCall` | `before_tool` |
-| `tool_result` / loop `afterToolCall` | `after_tool` |
-| `session_before_compact` | `before_compaction` |
-| `session_before_tree` | `before_navigation` |
-| `agent_end` / `settled` handlers that queue work | `before_run_end` |
-| — | `before_resume` (new) |
+| old (harness / loop / coding-agent)                                | new                   |
+| ------------------------------------------------------------------ | --------------------- |
+| `before_agent_start`                                               | `before_run`          |
+| `context` / loop `transformContext`                                | `transform_context`   |
+| `before_provider_request`                                          | `before_request`      |
+| `before_provider_payload`                                          | `before_payload`      |
+| `after_provider_response` + coding-agent `message_end` replacement | `after_response`      |
+| `tool_call` / loop `beforeToolCall`                                | `before_tool`         |
+| `tool_result` / loop `afterToolCall`                               | `after_tool`          |
+| `session_before_compact`                                           | `before_compaction`   |
+| `session_before_tree`                                              | `before_navigation`   |
+| `agent_end` / `settled` handlers that queue work                   | `before_run_end`      |
+| —                                                                  | `before_resume` (new) |
 
 ## 11. Traces
 
@@ -1505,7 +1538,7 @@ CS message M → E message_start, message_end   tail append, after A1
 E  step_start                              next context [.., U1, A1, M, ...] — prefix intact
 ```
 
-Appending M immediately would have produced [.., U1, M, A1] — a provider-valid sequence that silently invalidates the KV cache from M onward, and a transcript claiming A1 saw M when it did not. The checkpoint prevents both (append-only context, section 5). A custom *entry* without a projector needs none of this — it projects to nothing and could not affect the provider view either way; it still defers, uniformly.
+Appending M immediately would have produced [.., U1, M, A1] — a provider-valid sequence that silently invalidates the KV cache from M onward, and a transcript claiming A1 saw M when it did not. The checkpoint prevents both (append-only context, section 5). A custom _entry_ without a projector needs none of this — it projects to nothing and could not affect the provider view either way; it still defers, uniformly.
 
 ### Two refs, interleaved log
 
@@ -1557,6 +1590,7 @@ Precisely:
    - initial messages: which provisioned ids from the operation start exist
 
    Tail-scoped validation happens here: attempt numbers consecutive, tool identities unique, referenced assistant entries present, provisioned targets consistent. A violation is a corruption error.
+
 5. **Resolve identities.** Persisted model references and tool names from the operation start and tail against current config → that entry's `missing`.
 6. Return `{ harness, suspended }` — one `SuspendedOperation` per ref that has one. Nothing has executed.
 
@@ -1582,7 +1616,7 @@ interface RefState {
     kind: "run" | "compaction" | "navigation";
     sourceLeafId: string | null;
     intent: OperationStartedEntry["intent"];
-    cancelled: boolean;                          // operation_cancelled present
+    cancelled: boolean; // operation_cancelled present
 
     /** Provisioned initial messages whose ids have no entry, in order. Runs only. */
     missingInitialMessages: ProvisionedMessage[];
@@ -1638,25 +1672,25 @@ async function resume(): Promise<ResumeResult> {   // per ref
 }
 ```
 
-Live and resume paths run the *same* procedures — `prompt()` calls `runProcedure()` after appending `operation_started`, `resume()` calls it with the operation already in the log. That includes `abort()`: a resuming operation is just a running operation, so abort applies normally (cancellation appended, effects signalled, `cancellationPath()` reconciles) and `resume()` resolves `outcome: "aborted"`. The helper that makes re-entry safe everywhere:
+Live and resume paths run the _same_ procedures — `prompt()` calls `runProcedure()` after appending `operation_started`, `resume()` calls it with the operation already in the log. That includes `abort()`: a resuming operation is just a running operation, so abort applies normally (cancellation appended, effects signalled, `cancellationPath()` reconciles) and `resume()` resolves `outcome: "aborted"`. The helper that makes re-entry safe everywhere:
 
 ```ts
 /** Append a provisioned session entry unless an entry with its id already exists. */
 async function appendIfMissing(target: ProvisionedEntry): Promise<void> {
   if (!(await session.getEntry(target.id))) {
-    await appendSessionEntry(target);        // → message/entry events, recovery-flagged during resume
+    await appendSessionEntry(target); // → message/entry events, recovery-flagged during resume
   }
 }
 ```
 
 Watchers across resume — snapshot on attach, then events, all with `recovery: true`:
 
-| case | snapshot shows | events during resume() |
-|---|---|---|
-| run, mid-step | `run.status: "suspended"` | `run_resume` → message events for reconciliation appends (initial messages, synthetic results) → normal step/message/tool events → `run_end(outcome)` |
-| run, cancelled pre-crash | `"suspended"`; payloads in `suspended.cancelled` | `run_resume` → message events for synthetics and aborted closure → `run_end(aborted)`. No second `run_cancel` — acceptance was announced pre-crash |
-| compaction | `run.kind: "compaction"`, `"suspended"` | `run_resume` → `compaction_start` re-emitted so brackets balance → `entry_added` → `compaction_end` |
-| navigation | same pattern | `run_resume` → `navigation_start` re-emitted → `entry_added` per leaf/summary/label → `navigation_end` |
+| case                     | snapshot shows                                   | events during resume()                                                                                                                                |
+| ------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| run, mid-step            | `run.status: "suspended"`                        | `run_resume` → message events for reconciliation appends (initial messages, synthetic results) → normal step/message/tool events → `run_end(outcome)` |
+| run, cancelled pre-crash | `"suspended"`; payloads in `suspended.cancelled` | `run_resume` → message events for synthetics and aborted closure → `run_end(aborted)`. No second `run_cancel` — acceptance was announced pre-crash    |
+| compaction               | `run.kind: "compaction"`, `"suspended"`          | `run_resume` → `compaction_start` re-emitted so brackets balance → `entry_added` → `compaction_end`                                                   |
+| navigation               | same pattern                                     | `run_resume` → `navigation_start` re-emitted → `entry_added` per leaf/summary/label → `navigation_end`                                                |
 
 Resumed structural operations re-emit their start event (`recovery: true`) so a UI attaching mid-resume always sees balanced start/end pairs.
 
@@ -1797,8 +1831,9 @@ One undecidable case, decided by policy: the log ends at "final assistant commit
 
 ```ts
 async function reconcileToolBatch(batch: ToolBatch): Promise<void> {
-  for (const call of batch.calls) {                        // assistant source order
-    if (call.resultExists) continue;                       // committed, incl. hook-patched content
+  for (const call of batch.calls) {
+    // assistant source order
+    if (call.resultExists) continue; // committed, incl. hook-patched content
 
     if (call.started) {
       // tool_started exists ⇒ before_tool and validation already ran and
@@ -1815,8 +1850,8 @@ async function reconcileToolBatch(batch: ToolBatch): Promise<void> {
       }
     } else {
       // never began: full normal path
-      await executeToolCallNormally(call);   // validate → before_tool → block? error result
-                                             // : tool_started → execute → after_tool → result
+      await executeToolCallNormally(call); // validate → before_tool → block? error result
+      // : tool_started → execute → after_tool → result
     }
   }
   // The step then ends normally; the model sees every call answered.
@@ -1833,15 +1868,18 @@ Reached live after `abort()`, or on resume when `operation_cancelled` exists wit
 async function cancellationPath(): Promise<RunResult> {
   // initial messages were already appended by runProcedure()
 
-  for (const call of state.toolBatch?.calls ?? []) {       // source order
+  for (const call of state.toolBatch?.calls ?? []) {
+    // source order
     if (call.resultExists) continue;
-    await appendIfMissing(syntheticToolResult(
-      call.started ? call.started.resultEntryId : provisionResultId(call),
-      call.started ? "interrupted" : "aborted",            // post-crash there is nothing to salvage
-    ));
+    await appendIfMissing(
+      syntheticToolResult(
+        call.started ? call.started.resultEntryId : provisionResultId(call),
+        call.started ? "interrupted" : "aborted", // post-crash there is nothing to salvage
+      ),
+    );
   }
 
-  for (const write of state.pendingWrites) await appendIfMissing(write.target);  // facts survive abort
+  for (const write of state.pendingWrites) await appendIfMissing(write.target); // facts survive abort
 
   // The transcript always records how the run ended — including the
   // no-assistant-yet case (cancelled during the first request).
@@ -1850,7 +1888,7 @@ async function cancellationPath(): Promise<RunResult> {
   }
 
   await appendHarnessEntry({ type: "operation_finished", outcome: "aborted" });
-  const finalMessage = newestAssistantProjection();        // the aborted closure
+  const finalMessage = newestAssistantProjection(); // the aborted closure
   events.emit({ type: "run_end", runId: op.id, outcome: "aborted", finalMessage });
   return { ok: false, outcome: "aborted", runId: op.id, finalMessage };
 }
@@ -1991,7 +2029,7 @@ Rules, both scopes:
 - **The source is untouched.** Copying while the source has an active run reads the committed prefix; the run stays active in the source and is never inherited. Forking a running session is safe in both scopes: a fork point may be **any message entry** (relaxed from the old user-message-only validation — platform threads root at arbitrary messages), and a copy whose tip sits mid-tool-batch is still promptable — pi-ai's `transformMessages` inserts synthetic empty results for orphaned tool calls at request build time, so no acceptance check or history rewriting is needed.
 - **Linkage** via metadata (`parentSessionPath` in JSONL, the equivalent in SQLite), set automatically by `fork()` and explicitly by `create({ parentSessionId })` — the basis for session-group operations like export bundles and subagent parent/child tracking. A subagent tool creates its child session this way and returns the child's id in its tool result. Durability needs no schema support: the tool can derive the child id deterministically from its invocation (`execute(toolCallId, ...)` — e.g. `f(parentSessionId, toolCallId)`), so a `replay: "safe"` re-execution derives the same id and reattaches instead of spawning a twin; and because the child records `parentSessionId` at creation, children remain discoverable from the parent even when a crash swallowed the tool result.
 - Persisted config derives from the copied tree via the usual branch point queries; `main` sits at the fork point (`scope: "branch"`) or the source's `main` leaf (`scope: "tree"`).
-- **Threads are refs first.** A platform thread sharing one source of truth with its channel is a ref in the same session (section 6), not a fork. Fork when a *separate* session is wanted: subagents, exports, clones. Whether a thread becomes a ref, a fork, or a fresh session with platform backlog as prompt-time context is application policy; all three are supported.
+- **Threads are refs first.** A platform thread sharing one source of truth with its channel is a ref in the same session (section 6), not a fork. Fork when a _separate_ session is wanted: subagents, exports, clones. Whether a thread becomes a ref, a fork, or a fresh session with platform backlog as prompt-time context is application policy; all three are supported.
 
 ## 14. Storage backends
 
@@ -2003,14 +2041,14 @@ Contract, all backends:
 - An append is durable when its promise resolves; events fire after.
 - Entry ids are unique per session, enforced at append.
 - Reads return immutable snapshots; callers cannot mutate stored state.
-- One writer per *session*, enforced by the serving layer; SQLite additionally rejects concurrent writers itself. This is per session, not per backend: one SQLite database is a repo hosting many sessions, all writable concurrently — each through its own single live harness. Same for a directory of JSONL files.
+- One writer per _session_, enforced by the serving layer; SQLite additionally rejects concurrent writers itself. This is per session, not per backend: one SQLite database is a repo hosting many sessions, all writable concurrently — each through its own single live harness. Same for a directory of JSONL files.
 
 ### JSONL
 
 One file: metadata header line, then one JSON object per line in append order. Format v4 adds harness entries, interleaved exactly as appended.
 
 - Open reads the whole file into memory; all queries (finders, chain walks, log reads, restore validation) run against that in-memory state. Appends serialize through the instance and write one line each. v4: harness entries and leaf records carry `ref`; label/name records are global (no `parentId`); absent fields in v3 files read as `main`.
-- **Torn tail:** a malformed *final* line is a crash artifact — the append that died mid-write. Open truncates it and continues; the entry it would have contained was never acknowledged, so nothing is lost. A malformed line anywhere else is corruption: open rejects.
+- **Torn tail:** a malformed _final_ line is a crash artifact — the append that died mid-write. Open truncates it and continues; the entry it would have contained was never acknowledged, so nothing is lost. A malformed line anywhere else is corruption: open rejects.
 - **Uncertain acknowledgement** (process died between write and ack): the caller that died never observed the resolve. On reopen the line either parses (committed) or is the torn tail (not). No ambiguity survives.
 - **v3 files** load unchanged: zero harness entries, restore idle. `custom_message` entries convert to custom messages on read. The format version lives in the header line, so a v3 file cannot simply receive v4 appends: before the first append, the file is rewritten once with a v4 header (write temp, rename — atomic on the same filesystem), entries byte-identical. Read-only opens never rewrite.
 - Durability is process-crash level: a resolved `appendFile` call. No fsync/power-loss promise; if that is ever required it becomes an explicit capability, not an implied one.
@@ -2067,14 +2105,14 @@ A trace is one causal tree of work (one run). A span is one timed operation in i
 ```ts
 interface PiObservabilityEvent {
   type: "start" | "end" | "error" | "event";
-  name: string;                          // e.g. "sypi.harness.generation"
+  name: string; // e.g. "sypi.harness.generation"
   traceId: string;
   spanId?: string;
   parentSpanId?: string;
   timestamp: number;
   durationMs?: number;
-  context?: Record<string, unknown>;     // user context, see below
-  payload?: Record<string, unknown>;     // safe attributes, see redaction
+  context?: Record<string, unknown>; // user context, see below
+  payload?: Record<string, unknown>; // safe attributes, see redaction
   error?: { name: string; message: string };
 }
 
@@ -2083,7 +2121,7 @@ interface PiObservability {
   getContext(): PiObservabilityContext | undefined;
   runWithContext<T>(context: PiObservabilityContext, fn: () => T): T;
   emit(event: PiObservabilityEvent): void;
-  hasSubscribers(): boolean;             // skip payload assembly when nobody listens
+  hasSubscribers(): boolean; // skip payload assembly when nobody listens
 }
 
 function configurePiObservability(o: PiObservability): void;
@@ -2099,7 +2137,7 @@ Context propagation is a runtime adapter, not a core dependency: Node uses `Asyn
 ```ts
 await Promise.all([
   runWithPiContext({ userId: "alice" }, () => harnessA.prompt("A")),
-  runWithPiContext({ userId: "bob"   }, () => harnessB.prompt("B")),
+  runWithPiContext({ userId: "bob" }, () => harnessB.prompt("B")),
 ]);
 ```
 
@@ -2133,13 +2171,13 @@ Correlation attributes are the same ids the public events carry (`ref`, `runId`,
 
 Default payloads must be safe:
 
-| safe by default | unsafe — never emitted by default |
-|---|---|
-| provider, model, API id | prompts, completions |
-| session id, entry type, tool name | tool args, tool results |
-| status code, stop reason | shell output, file contents |
-| token counts, costs, durations | provider request payloads, response bodies |
-| retry counts, aborted/timeout flags | API keys, headers |
+| safe by default                     | unsafe — never emitted by default          |
+| ----------------------------------- | ------------------------------------------ |
+| provider, model, API id             | prompts, completions                       |
+| session id, entry type, tool name   | tool args, tool results                    |
+| status code, stop reason            | shell output, file contents                |
+| token counts, costs, durations      | provider request payloads, response bodies |
+| retry counts, aborted/timeout flags | API keys, headers                          |
 
 Content capture (the "down to provider internals" of section 1) is opt-in via explicit redaction hooks at subscriber configuration — never ambient.
 
@@ -2156,23 +2194,29 @@ Harness — spans wrap the section 12 procedures; ALS context propagation makes 
 ```ts
 // prompt() and resume() both land here
 async function executeRun(op: RunOperation): Promise<RunResult> {
-  return traceOperation("sypi.harness.run",
+  return traceOperation(
+    "sypi.harness.run",
     { runId: op.id, sessionId, recovery: op.persisted },
-    () => runProcedure());
+    () => runProcedure(),
+  );
 }
 
 // driverLoop(): one span per step, per generation, per tool
 await traceOperation("sypi.harness.step", { runId: op.id, stepId }, async () => {
-  const assistant = await traceOperation("sypi.harness.generation",
+  const assistant = await traceOperation(
+    "sypi.harness.generation",
     { purpose: "step", attempt, provider: model.provider, model: model.id },
-    () => requestAssistant());              // sypi.ai.provider.request nests underneath
+    () => requestAssistant(),
+  ); // sypi.ai.provider.request nests underneath
   if (hasToolCalls(assistant)) await executeToolBatch(assistant);
 });
 
 // executeToolBatch(), per call
-await traceOperation("sypi.harness.tool",
+await traceOperation(
+  "sypi.harness.tool",
   { runId: op.id, toolName: call.name, toolCallId: call.id, replay },
-  () => executeTool(call));
+  () => executeTool(call),
+);
 
 // hook dispatch and Session appends: same one-line wrapping
 ```
@@ -2220,7 +2264,8 @@ subscribePiObservability((e) => {
   } else if (e.type === "end" || e.type === "error") {
     const span = spans.get(e.spanId!);
     if (!span) return;
-    if (e.type === "error") span.setStatus({ code: SpanStatusCode.ERROR, message: e.error?.message });
+    if (e.type === "error")
+      span.setStatus({ code: SpanStatusCode.ERROR, message: e.error?.message });
     span.end();
     spans.delete(e.spanId!);
   }
@@ -2233,20 +2278,20 @@ subscribePiObservability((e) => {
 // Interactive sypi: single ref, nothing changes. AgentHarness implements
 // AgentRef for main; suspended has 0 or 1 entries, always "main".
 const { harness, suspended } = await AgentHarness.create({ session, models, model });
-for (const s of suspended) await harness.ref(s.ref)!.resume();   // or offer resume/abort in UI
+for (const s of suspended) await harness.ref(s.ref)!.resume(); // or offer resume/abort in UI
 await harness.prompt("fix the bug");
 await harness.steer("focus on the tests");
-harness.setModel(opus);                     // main's branch-anchored config
+harness.setModel(opus); // main's branch-anchored config
 
 // Slack bot: channel = session + main, each thread = a ref keyed by thread_ts.
 const key = `slack:${threadTs}`;
 const t = harness.ref(key) ?? (await harness.createRef(key, pingedEntryId)).ref;
-await t.prompt("summarize this thread");    // parallel with main and other threads
+await t.prompt("summarize this thread"); // parallel with main and other threads
 await t.steer("shorter");
-t.setModel(haiku);                          // this thread only
-await t.navigateTree(earlierId);            // moves this thread's leaf only
-await t.session.appendMessage(msg);         // appends to this thread's branch
-await t.nextRun("also check the links");    // consumed by this thread's next run
+t.setModel(haiku); // this thread only
+await t.navigateTree(earlierId); // moves this thread's leaf only
+await t.session.appendMessage(msg); // appends to this thread's branch
+await t.nextRun("also check the links"); // consumed by this thread's next run
 
 // Thread renderer: scoped snapshot + only this thread's events.
 const { snapshot, start, unsubscribe } = await t.watch();
@@ -2296,7 +2341,7 @@ Current implementation (what is being replaced or wrapped):
 10. `packages/agent/src/harness/session/jsonl-storage.ts` — JSONL v3 format and reload.
 11. `packages/agent/src/harness/session/memory-storage.ts` — in-memory parity.
 12. `packages/agent/src/harness/messages.ts` — defaultConvertToLlm and message helpers.
-12a. `packages/ai/src/utils/transform-messages.ts` — orphaned-tool-call healing; the adjacency backstop referenced in sections 5 and 13.
+    12a. `packages/ai/src/utils/transform-messages.ts` — orphaned-tool-call healing; the adjacency backstop referenced in sections 5 and 13.
 13. `packages/agent/src/harness/compaction/compaction.ts` — preparation, split-turn generation, retry.
 14. `packages/coding-agent/src/core/agent-session.ts` — old behavior to preserve in spirit: queues, bash, extensions, retry, compaction flows.
 15. `packages/coding-agent/src/core/extensions/runner.ts` — old extension semantics (error isolation, before_agent_start reduction).

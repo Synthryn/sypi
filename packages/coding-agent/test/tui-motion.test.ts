@@ -3,11 +3,7 @@
  * surface is being operated rather than read.
  */
 import { describe, expect, it } from "vitest";
-import {
-  abortReachSetting,
-  motionSetting,
-  type Profile,
-} from "@synthryn/sypi-coding-agent";
+import { abortReachSetting, motionSetting, type Profile } from "@synthryn/sypi-coding-agent";
 import {
   abortReachSetting as rootAbortReachSetting,
   motionSetting as rootMotionSetting,

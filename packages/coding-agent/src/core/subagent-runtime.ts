@@ -155,7 +155,9 @@ export class SubagentAdapterHost<
   private current: RuntimeSession | undefined;
   private generation = 0;
 
-  constructor(options: SubagentAdapterHostOptions<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>) {
+  constructor(
+    options: SubagentAdapterHostOptions<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>,
+  ) {
     this.resolve = options.resolveProfile;
     this.rosterFor = options.resolveRoster;
     this.pathFor = options.projectPath;
@@ -238,9 +240,20 @@ export class SubagentAdapterRegistration<
   private readonly binding: SubagentAdapterBinding<TProfile, TRoster, TBoard, TForm>;
   private readonly toolCard: TToolCard;
   private readonly render: TRender;
-  private host: SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender> | undefined;
+  private host:
+    | SubagentAdapterHost<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>
+    | undefined;
 
-  constructor(options: SubagentAdapterRegistrationOptions<TProfile, TRoster, TBoard, TForm, TToolCard, TRender>) {
+  constructor(
+    options: SubagentAdapterRegistrationOptions<
+      TProfile,
+      TRoster,
+      TBoard,
+      TForm,
+      TToolCard,
+      TRender
+    >,
+  ) {
     const { toolCard, render, ...binding } = options;
     this.binding = createSubagentAdapterBinding(binding);
     this.toolCard = toolCard;
@@ -267,8 +280,13 @@ export class SubagentAdapterRegistration<
 }
 
 /** Historical name for hosts that have no roster read seam. */
-export type SubagentRuntime<TProfile extends SubagentRuntimeProfile, TBoard, TForm, TToolCard, TRender> =
-  SubagentAdapterHost<TProfile, SubagentAdapterRoster, TBoard, TForm, TToolCard, TRender>;
+export type SubagentRuntime<
+  TProfile extends SubagentRuntimeProfile,
+  TBoard,
+  TForm,
+  TToolCard,
+  TRender,
+> = SubagentAdapterHost<TProfile, SubagentAdapterRoster, TBoard, TForm, TToolCard, TRender>;
 
 /** Create the package-owned trusted subagent adapter host. */
 export function createSubagentAdapterHost<

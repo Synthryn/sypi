@@ -2,265 +2,287 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import { visibleWidth, wrapTextWithAnsi } from "../src/utils.ts";
 
-describe("wrapTextWithAnsi", () => {
-	describe("underline styling", () => {
-		it("should not apply underline style before the styled text", () => {
-			const underlineOn = "\x1b[4m";
-			const underlineOff = "\x1b[24m";
-			const url = "https://example.com/very/long/path/that/will/wrap";
-			const text = `read this thread ${underlineOn}${url}${underlineOff}`;
+// Regexes built at runtime: control-character escapes like \x1b in a regex
+// literal trip eslint's no-control-regex, so the ESC/BEL bytes come from
+// string constants instead.
+const ESC = "\u{1b}";
+const BEL = "\u{7}";
+const ANSI_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
+const OSC8_STRIP = new RegExp(`${ESC}\\]8;;[^${ESC}${BEL}]*${ESC}\\\\`, "g");
+const OSC8_HTTP = new RegExp(`${ESC}\\]8;;https:[^${ESC}]+${ESC}\\\\`, "g");
+const OSC8_CLOSE = new RegExp(`${ESC}\\]8;;${ESC}\\\\`, "g");
 
-			const wrapped = wrapTextWithAnsi(text, 40);
+void describe("wrapTextWithAnsi", () => {
+  void describe("underline styling", () => {
+    void it("should not apply underline style before the styled text", () => {
+      const underlineOn = "\x1b[4m";
+      const underlineOff = "\x1b[24m";
+      const url = "https://example.com/very/long/path/that/will/wrap";
+      const text = `read this thread ${underlineOn}${url}${underlineOff}`;
 
-			// First line should NOT contain underline code - it's just "read this thread"
-			assert.strictEqual(wrapped[0], "read this thread");
+      const wrapped = wrapTextWithAnsi(text, 40);
 
-			// Second line should start with underline, have URL content
-			assert.strictEqual(wrapped[1].startsWith(underlineOn), true);
-			assert.ok(wrapped[1].includes("https://"));
-		});
+      // First line should NOT contain underline code - it's just "read this thread"
+      assert.strictEqual(wrapped[0], "read this thread");
 
-		it("should not have whitespace before underline reset code", () => {
-			const underlineOn = "\x1b[4m";
-			const underlineOff = "\x1b[24m";
-			const textWithUnderlinedTrailingSpace = `${underlineOn}underlined text here ${underlineOff}more`;
+      // Second line should start with underline, have URL content
+      assert.strictEqual(wrapped[1].startsWith(underlineOn), true);
+      assert.ok(wrapped[1].includes("https://"));
+    });
 
-			const wrapped = wrapTextWithAnsi(textWithUnderlinedTrailingSpace, 18);
+    void it("should not have whitespace before underline reset code", () => {
+      const underlineOn = "\x1b[4m";
+      const underlineOff = "\x1b[24m";
+      const textWithUnderlinedTrailingSpace = `${underlineOn}underlined text here ${underlineOff}more`;
 
-			assert.ok(!wrapped[0].includes(` ${underlineOff}`));
-		});
+      const wrapped = wrapTextWithAnsi(textWithUnderlinedTrailingSpace, 18);
 
-		it("should not bleed underline to padding - each line should end with reset for underline only", () => {
-			const underlineOn = "\x1b[4m";
-			const underlineOff = "\x1b[24m";
-			const url = "https://example.com/very/long/path/that/will/definitely/wrap";
-			const text = `prefix ${underlineOn}${url}${underlineOff} suffix`;
+      assert.ok(!wrapped[0].includes(` ${underlineOff}`));
+    });
 
-			const wrapped = wrapTextWithAnsi(text, 30);
+    void it("should not bleed underline to padding - each line should end with reset for underline only", () => {
+      const underlineOn = "\x1b[4m";
+      const underlineOff = "\x1b[24m";
+      const url = "https://example.com/very/long/path/that/will/definitely/wrap";
+      const text = `prefix ${underlineOn}${url}${underlineOff} suffix`;
 
-			// Middle lines (with underlined content) should end with underline-off, not full reset
-			// Line 1 and 2 contain underlined URL parts
-			for (let i = 1; i < wrapped.length - 1; i++) {
-				const line = wrapped[i];
-				if (line.includes(underlineOn)) {
-					// Should end with underline off, NOT full reset
-					assert.strictEqual(line.endsWith(underlineOff), true);
-					assert.strictEqual(line.endsWith("\x1b[0m"), false);
-				}
-			}
-		});
-	});
+      const wrapped = wrapTextWithAnsi(text, 30);
 
-	describe("background color preservation", () => {
-		it("should preserve background color across wrapped lines without full reset", () => {
-			const bgBlue = "\x1b[44m";
-			const reset = "\x1b[0m";
-			const text = `${bgBlue}hello world this is blue background text${reset}`;
+      // Middle lines (with underlined content) should end with underline-off, not full reset
+      // Line 1 and 2 contain underlined URL parts
+      for (let i = 1; i < wrapped.length - 1; i++) {
+        const line = wrapped[i];
+        if (line.includes(underlineOn)) {
+          // Should end with underline off, NOT full reset
+          assert.strictEqual(line.endsWith(underlineOff), true);
+          assert.strictEqual(line.endsWith("\x1b[0m"), false);
+        }
+      }
+    });
+  });
 
-			const wrapped = wrapTextWithAnsi(text, 15);
+  void describe("background color preservation", () => {
+    void it("should preserve background color across wrapped lines without full reset", () => {
+      const bgBlue = "\x1b[44m";
+      const reset = "\x1b[0m";
+      const text = `${bgBlue}hello world this is blue background text${reset}`;
 
-			// Each line should have background color
-			for (const line of wrapped) {
-				assert.ok(line.includes(bgBlue));
-			}
+      const wrapped = wrapTextWithAnsi(text, 15);
 
-			// Middle lines should NOT end with full reset (kills background for padding)
-			for (let i = 0; i < wrapped.length - 1; i++) {
-				assert.strictEqual(wrapped[i].endsWith("\x1b[0m"), false);
-			}
-		});
+      // Each line should have background color
+      for (const line of wrapped) {
+        assert.ok(line.includes(bgBlue));
+      }
 
-		it("should reset underline but preserve background when wrapping underlined text inside background", () => {
-			const underlineOn = "\x1b[4m";
-			const underlineOff = "\x1b[24m";
-			const reset = "\x1b[0m";
+      // Middle lines should NOT end with full reset (kills background for padding)
+      for (let i = 0; i < wrapped.length - 1; i++) {
+        assert.strictEqual(wrapped[i].endsWith("\x1b[0m"), false);
+      }
+    });
 
-			const text = `\x1b[41mprefix ${underlineOn}UNDERLINED_CONTENT_THAT_WRAPS${underlineOff} suffix${reset}`;
+    void it("should reset underline but preserve background when wrapping underlined text inside background", () => {
+      const underlineOn = "\x1b[4m";
+      const underlineOff = "\x1b[24m";
+      const reset = "\x1b[0m";
 
-			const wrapped = wrapTextWithAnsi(text, 20);
+      const text = `\x1b[41mprefix ${underlineOn}UNDERLINED_CONTENT_THAT_WRAPS${underlineOff} suffix${reset}`;
 
-			// All lines should have background color 41 (either as \x1b[41m or combined like \x1b[4;41m)
-			for (const line of wrapped) {
-				const hasBgColor = line.includes("[41m") || line.includes(";41m") || line.includes("[41;");
-				assert.ok(hasBgColor);
-			}
+      const wrapped = wrapTextWithAnsi(text, 20);
 
-			// Lines with underlined content should use underline-off at end, not full reset
-			for (let i = 0; i < wrapped.length - 1; i++) {
-				const line = wrapped[i];
-				// If this line has underline on, it should end with underline off (not full reset)
-				if (
-					(line.includes("[4m") || line.includes("[4;") || line.includes(";4m")) &&
-					!line.includes(underlineOff)
-				) {
-					assert.strictEqual(line.endsWith(underlineOff), true);
-					assert.strictEqual(line.endsWith("\x1b[0m"), false);
-				}
-			}
-		});
-	});
+      // All lines should have background color 41 (either as \x1b[41m or combined like \x1b[4;41m)
+      for (const line of wrapped) {
+        const hasBgColor = line.includes("[41m") || line.includes(";41m") || line.includes("[41;");
+        assert.ok(hasBgColor);
+      }
 
-	describe("basic wrapping", () => {
-		it("should handle LF, CRLF, and CR line endings", () => {
-			assert.deepStrictEqual(wrapTextWithAnsi("first\nsecond\r\nthird\rfourth", 80), [
-				"first",
-				"second",
-				"third",
-				"fourth",
-			]);
-		});
+      // Lines with underlined content should use underline-off at end, not full reset
+      for (let i = 0; i < wrapped.length - 1; i++) {
+        const line = wrapped[i];
+        // If this line has underline on, it should end with underline off (not full reset)
+        if (
+          (line.includes("[4m") || line.includes("[4;") || line.includes(";4m")) &&
+          !line.includes(underlineOff)
+        ) {
+          assert.strictEqual(line.endsWith(underlineOff), true);
+          assert.strictEqual(line.endsWith("\x1b[0m"), false);
+        }
+      }
+    });
+  });
 
-		it("should preserve ANSI state across CRLF and CR line endings", () => {
-			const red = "\x1b[31m";
-			const reset = "\x1b[0m";
+  void describe("basic wrapping", () => {
+    void it("should handle LF, CRLF, and CR line endings", () => {
+      assert.deepStrictEqual(wrapTextWithAnsi("first\nsecond\r\nthird\rfourth", 80), [
+        "first",
+        "second",
+        "third",
+        "fourth",
+      ]);
+    });
 
-			assert.deepStrictEqual(wrapTextWithAnsi(`${red}first\r\nsecond\rthird${reset}`, 80), [
-				`${red}first`,
-				`${red}second`,
-				`${red}third${reset}`,
-			]);
-		});
+    void it("should preserve ANSI state across CRLF and CR line endings", () => {
+      const red = "\x1b[31m";
+      const reset = "\x1b[0m";
 
-		it("should wrap plain text correctly", () => {
-			const text = "hello world this is a test";
-			const wrapped = wrapTextWithAnsi(text, 10);
+      assert.deepStrictEqual(wrapTextWithAnsi(`${red}first\r\nsecond\rthird${reset}`, 80), [
+        `${red}first`,
+        `${red}second`,
+        `${red}third${reset}`,
+      ]);
+    });
 
-			assert.ok(wrapped.length > 1);
-			for (const line of wrapped) {
-				assert.ok(visibleWidth(line) <= 10);
-			}
-		});
+    void it("should wrap plain text correctly", () => {
+      const text = "hello world this is a test";
+      const wrapped = wrapTextWithAnsi(text, 10);
 
-		it("should break CJK runs at grapheme boundaries after Latin text", () => {
-			const text = "This is an example 中文汉字测试段落内容中文汉字测试段落内容.";
-			const wrapped = wrapTextWithAnsi(text, 40);
+      assert.ok(wrapped.length > 1);
+      for (const line of wrapped) {
+        assert.ok(visibleWidth(line) <= 10);
+      }
+    });
 
-			assert.deepStrictEqual(wrapped, ["This is an example 中文汉字测试段落内容", "中文汉字测试段落内容."]);
-			for (const line of wrapped) {
-				assert.ok(visibleWidth(line) <= 40);
-			}
-		});
+    void it("should break CJK runs at grapheme boundaries after Latin text", () => {
+      const text = "This is an example 中文汉字测试段落内容中文汉字测试段落内容.";
+      const wrapped = wrapTextWithAnsi(text, 40);
 
-		it("should preserve color codes when wrapping CJK runs", () => {
-			const red = "\x1b[31m";
-			const reset = "\x1b[0m";
-			const text = `${red}This is an example 中文汉字测试段落内容中文汉字测试段落内容.${reset}`;
-			const wrapped = wrapTextWithAnsi(text, 40);
+      assert.deepStrictEqual(wrapped, [
+        "This is an example 中文汉字测试段落内容",
+        "中文汉字测试段落内容.",
+      ]);
+      for (const line of wrapped) {
+        assert.ok(visibleWidth(line) <= 40);
+      }
+    });
 
-			assert.strictEqual(wrapped.length, 2);
-			assert.strictEqual(wrapped[0], `${red}This is an example 中文汉字测试段落内容`);
-			assert.strictEqual(wrapped[1], `${red}中文汉字测试段落内容.${reset}`);
-			for (const line of wrapped) {
-				assert.ok(visibleWidth(line) <= 40);
-			}
-		});
+    void it("should preserve color codes when wrapping CJK runs", () => {
+      const red = "\x1b[31m";
+      const reset = "\x1b[0m";
+      const text = `${red}This is an example 中文汉字测试段落内容中文汉字测试段落内容.${reset}`;
+      const wrapped = wrapTextWithAnsi(text, 40);
 
-		it("should ignore OSC 133 semantic markers in visible width", () => {
-			const text = "\x1b]133;A\x07hello\x1b]133;B\x07";
-			assert.strictEqual(visibleWidth(text), 5);
-		});
+      assert.strictEqual(wrapped.length, 2);
+      assert.strictEqual(wrapped[0], `${red}This is an example 中文汉字测试段落内容`);
+      assert.strictEqual(wrapped[1], `${red}中文汉字测试段落内容.${reset}`);
+      for (const line of wrapped) {
+        assert.ok(visibleWidth(line) <= 40);
+      }
+    });
 
-		it("should ignore OSC sequences terminated with ST in visible width", () => {
-			const text = "\x1b]133;A\x1b\\hello\x1b]133;B\x1b\\";
-			assert.strictEqual(visibleWidth(text), 5);
-		});
+    void it("should ignore OSC 133 semantic markers in visible width", () => {
+      const text = "\x1b]133;A\x07hello\x1b]133;B\x07";
+      assert.strictEqual(visibleWidth(text), 5);
+    });
 
-		it("should treat isolated regional indicators as width 2", () => {
-			assert.strictEqual(visibleWidth("🇨"), 2);
-			assert.strictEqual(visibleWidth("🇨🇳"), 2);
-		});
+    void it("should ignore OSC sequences terminated with ST in visible width", () => {
+      const text = "\x1b]133;A\x1b\\hello\x1b]133;B\x1b\\";
+      assert.strictEqual(visibleWidth(text), 5);
+    });
 
-		it("should truncate trailing whitespace that exceeds width", () => {
-			const twoSpacesWrappedToWidth1 = wrapTextWithAnsi("  ", 1);
-			assert.ok(visibleWidth(twoSpacesWrappedToWidth1[0]) <= 1);
-		});
+    void it("should treat isolated regional indicators as width 2", () => {
+      assert.strictEqual(visibleWidth("🇨"), 2);
+      assert.strictEqual(visibleWidth("🇨🇳"), 2);
+    });
 
-		it("should preserve color codes across wraps", () => {
-			const red = "\x1b[31m";
-			const reset = "\x1b[0m";
-			const text = `${red}hello world this is red${reset}`;
+    void it("should truncate trailing whitespace that exceeds width", () => {
+      const twoSpacesWrappedToWidth1 = wrapTextWithAnsi("  ", 1);
+      assert.ok(visibleWidth(twoSpacesWrappedToWidth1[0]) <= 1);
+    });
 
-			const wrapped = wrapTextWithAnsi(text, 10);
+    void it("should preserve color codes across wraps", () => {
+      const red = "\x1b[31m";
+      const reset = "\x1b[0m";
+      const text = `${red}hello world this is red${reset}`;
 
-			// Each continuation line should start with red code
-			for (let i = 1; i < wrapped.length; i++) {
-				assert.strictEqual(wrapped[i].startsWith(red), true);
-			}
+      const wrapped = wrapTextWithAnsi(text, 10);
 
-			// Middle lines should not end with full reset
-			for (let i = 0; i < wrapped.length - 1; i++) {
-				assert.strictEqual(wrapped[i].endsWith("\x1b[0m"), false);
-			}
-		});
-	});
+      // Each continuation line should start with red code
+      for (let i = 1; i < wrapped.length; i++) {
+        assert.strictEqual(wrapped[i].startsWith(red), true);
+      }
+
+      // Middle lines should not end with full reset
+      for (let i = 0; i < wrapped.length - 1; i++) {
+        assert.strictEqual(wrapped[i].endsWith("\x1b[0m"), false);
+      }
+    });
+  });
 });
 
-describe("wrapTextWithAnsi with OSC 8 hyperlinks", () => {
-	it("re-emits OSC 8 open at the start of continuation lines", () => {
-		// A hyperlink whose text is long enough to wrap
-		const url = "https://example.com";
-		// OSC 8 open + text that is 10 visible chars + OSC 8 close
-		const input = `\x1b]8;;${url}\x1b\\0123456789\x1b]8;;\x1b\\`;
-		const lines = wrapTextWithAnsi(input, 6);
+void describe("wrapTextWithAnsi with OSC 8 hyperlinks", () => {
+  void it("re-emits OSC 8 open at the start of continuation lines", () => {
+    // A hyperlink whose text is long enough to wrap
+    const url = "https://example.com";
+    // OSC 8 open + text that is 10 visible chars + OSC 8 close
+    const input = `\x1b]8;;${url}\x1b\\0123456789\x1b]8;;\x1b\\`;
+    const lines = wrapTextWithAnsi(input, 6);
 
-		// Every line that contains visible text from inside the hyperlink
-		// should start with the OSC 8 open sequence (or be preceded by it).
-		for (const line of lines) {
-			// If the line has visible content it must begin with the OSC 8 re-open
-			// OR it is the line where the close appeared with no following content.
-			const stripped = line.replace(/\x1b\]8;;[^\x1b\x07]*\x1b\\/g, "").replace(/\x1b\[[0-9;]*m/g, "");
-			if (stripped.trim().length > 0) {
-				assert.ok(
-					line.startsWith(`\x1b]8;;${url}\x1b\\`) || line.includes(`\x1b]8;;${url}\x1b\\`),
-					`Line "${line}" has visible text but no OSC 8 re-open`,
-				);
-			}
-		}
-	});
+    // Every line that contains visible text from inside the hyperlink
+    // should start with the OSC 8 open sequence (or be preceded by it).
+    for (const line of lines) {
+      // If the line has visible content it must begin with the OSC 8 re-open
+      // OR it is the line where the close appeared with no following content.
+      const stripped = line.replace(OSC8_STRIP, "").replace(ANSI_SGR, "");
+      if (stripped.trim().length > 0) {
+        assert.ok(
+          line.startsWith(`\x1b]8;;${url}\x1b\\`) || line.includes(`\x1b]8;;${url}\x1b\\`),
+          `Line "${line}" has visible text but no OSC 8 re-open`,
+        );
+      }
+    }
+  });
 
-	it("closes OSC 8 before each line break", () => {
-		const url = "https://example.com";
-		const input = `\x1b]8;;${url}\x1b\\0123456789\x1b]8;;\x1b\\`;
-		const lines = wrapTextWithAnsi(input, 6);
+  void it("closes OSC 8 before each line break", () => {
+    const url = "https://example.com";
+    const input = `\x1b]8;;${url}\x1b\\0123456789\x1b]8;;\x1b\\`;
+    const lines = wrapTextWithAnsi(input, 6);
 
-		for (let i = 0; i < lines.length - 1; i++) {
-			const line = lines[i];
-			// Every non-final line that is inside a hyperlink should end with the close
-			if (line.includes(`\x1b]8;;${url}\x1b\\`)) {
-				assert.ok(
-					line.endsWith("\x1b]8;;\x1b\\"),
-					`Non-final line "${line}" is inside a hyperlink but does not close it`,
-				);
-			}
-		}
-	});
+    for (let i = 0; i < lines.length - 1; i++) {
+      const line = lines[i];
+      // Every non-final line that is inside a hyperlink should end with the close
+      if (line.includes(`\x1b]8;;${url}\x1b\\`)) {
+        assert.ok(
+          line.endsWith("\x1b]8;;\x1b\\"),
+          `Non-final line "${line}" is inside a hyperlink but does not close it`,
+        );
+      }
+    }
+  });
 
-	it("preserves BEL terminators when wrapping OAuth-style hyperlinks", () => {
-		const url = `https://example.com/oauth/${"a".repeat(32)}`;
-		const input = `\x1b]8;;${url}\x07${url}\x1b]8;;\x07`;
-		const lines = wrapTextWithAnsi(input, 20);
+  void it("preserves BEL terminators when wrapping OAuth-style hyperlinks", () => {
+    const url = `https://example.com/oauth/${"a".repeat(32)}`;
+    const input = `\x1b]8;;${url}\x07${url}\x1b]8;;\x07`;
+    const lines = wrapTextWithAnsi(input, 20);
 
-		assert.ok(lines.length > 1);
-		for (const line of lines) {
-			assert.ok(line.includes(`\x1b]8;;${url}\x07`), `Line "${line}" does not reopen the hyperlink with BEL`);
-			assert.ok(!line.includes(`\x1b]8;;${url}\x1b\\`), `Line "${line}" reopens the hyperlink with ST`);
-		}
-		for (const line of lines.slice(0, -1)) {
-			assert.ok(line.endsWith("\x1b]8;;\x07"), `Line "${line}" does not close the hyperlink with BEL`);
-		}
-	});
+    assert.ok(lines.length > 1);
+    for (const line of lines) {
+      assert.ok(
+        line.includes(`\x1b]8;;${url}\x07`),
+        `Line "${line}" does not reopen the hyperlink with BEL`,
+      );
+      assert.ok(
+        !line.includes(`\x1b]8;;${url}\x1b\\`),
+        `Line "${line}" reopens the hyperlink with ST`,
+      );
+    }
+    for (const line of lines.slice(0, -1)) {
+      assert.ok(
+        line.endsWith("\x1b]8;;\x07"),
+        `Line "${line}" does not close the hyperlink with BEL`,
+      );
+    }
+  });
 
-	it("does not emit OSC 8 sequences on lines that are outside the hyperlink", () => {
-		const url = "https://example.com";
-		const input = `before \x1b]8;;${url}\x1b\\link\x1b]8;;\x1b\\ after`;
-		const lines = wrapTextWithAnsi(input, 80);
+  void it("does not emit OSC 8 sequences on lines that are outside the hyperlink", () => {
+    const url = "https://example.com";
+    const input = `before \x1b]8;;${url}\x1b\\link\x1b]8;;\x1b\\ after`;
+    const lines = wrapTextWithAnsi(input, 80);
 
-		// With width 80 everything fits on one line; there should be exactly one
-		// OSC 8 open and one OSC 8 close.
-		assert.strictEqual(lines.length, 1);
-		const openCount = (lines[0].match(/\x1b\]8;;https:[^\x1b]+\x1b\\/g) ?? []).length;
-		const closeCount = (lines[0].match(/\x1b\]8;;\x1b\\/g) ?? []).length;
-		assert.strictEqual(openCount, 1);
-		assert.strictEqual(closeCount, 1);
-	});
+    // With width 80 everything fits on one line; there should be exactly one
+    // OSC 8 open and one OSC 8 close.
+    assert.strictEqual(lines.length, 1);
+    const openCount = (lines[0].match(OSC8_HTTP) ?? []).length;
+    const closeCount = (lines[0].match(OSC8_CLOSE) ?? []).length;
+    assert.strictEqual(openCount, 1);
+    assert.strictEqual(closeCount, 1);
+  });
 });

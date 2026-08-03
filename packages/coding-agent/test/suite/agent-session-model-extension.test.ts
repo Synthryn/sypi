@@ -9,6 +9,19 @@ import { setActiveProfile } from "../../src/core/profile.ts";
 import type { BuildSystemPromptOptions, ExtensionAPI } from "../../src/index.ts";
 import { createHarness, getAssistantTexts, type Harness } from "./harness.ts";
 
+function resultTexts(harness: Harness): string[] {
+  return harness.session.messages
+    .filter((message) => message.role === "toolResult")
+    .map((message) =>
+      message.role === "toolResult"
+        ? message.content
+            .filter((part): part is { type: "text"; text: string } => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
+        : "",
+    );
+}
+
 describe("AgentSession model and extension characterization", () => {
   const harnesses: Harness[] = [];
 
@@ -36,7 +49,10 @@ describe("AgentSession model and extension characterization", () => {
       ],
     });
     harnesses.push(harness);
-    const nextModel = harness.getModel("faux-2")!;
+    const nextModel = harness.getModel("faux-2");
+    if (!nextModel) {
+      throw new Error("expected faux-2 model");
+    }
 
     await harness.session.setModel(nextModel);
 
@@ -141,7 +157,11 @@ describe("AgentSession model and extension characterization", () => {
     });
     harnesses.push(harness);
 
-    await expect(harness.session.setModel(harness.getModel("faux-2")!)).rejects.toThrow(
+    const unavailableModel = harness.getModel("faux-2");
+    if (!unavailableModel) {
+      throw new Error("expected faux-2 model");
+    }
+    await expect(harness.session.setModel(unavailableModel)).rejects.toThrow(
       `No API key for ${harness.getModel().provider}/faux-2`,
     );
   });
@@ -474,18 +494,6 @@ describe("AgentSession model and extension characterization", () => {
           },
         ],
       });
-    const resultTexts = (harness: Harness): string[] =>
-      harness.session.messages
-        .filter((message) => message.role === "toolResult")
-        .map((message) =>
-          message.role === "toolResult"
-            ? message.content
-                .filter((part): part is { type: "text"; text: string } => part.type === "text")
-                .map((part) => part.text)
-                .join("\n")
-            : "",
-        );
-
     const first = await createReadHarness();
     harnesses.push(first);
     first.setResponses([
@@ -777,9 +785,9 @@ describe("AgentSession model and extension characterization", () => {
     expect(providerUserText).toBe("rewritten");
     const storedUserMessage = harness.session.messages.find((message) => message.role === "user");
     expect(storedUserMessage?.role).toBe("user");
-    if (storedUserMessage?.role === "user") {
-      expect(storedUserMessage.content).toEqual([{ type: "text", text: "original" }]);
-    }
+    expect(storedUserMessage?.role === "user" ? storedUserMessage.content : undefined).toEqual([
+      { type: "text", text: "original" },
+    ]);
   });
 
   it("allows extension input handlers to transform or handle input", async () => {

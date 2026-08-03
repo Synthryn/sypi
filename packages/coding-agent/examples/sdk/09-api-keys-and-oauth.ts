@@ -8,27 +8,27 @@ import { createAgentSession, ModelRuntime, SessionManager } from "@synthryn/sypi
 
 const modelRuntime = await ModelRuntime.create();
 const { session: defaultAuthSession } = await createAgentSession({
-	sessionManager: SessionManager.inMemory(),
-	modelRuntime,
+  sessionManager: SessionManager.inMemory(),
+  modelRuntime,
 });
-console.log("Session with default model runtime");
+process.stdout.write("Session with default model runtime\n");
 defaultAuthSession.dispose();
 
 const customRuntime = await ModelRuntime.create({
-	authPath: "/tmp/my-app/auth.json",
-	modelsPath: "/tmp/my-app/models.json",
+  authPath: "/tmp/my-app/auth.json",
+  modelsPath: "/tmp/my-app/models.json",
 });
 const { session: customAuthSession } = await createAgentSession({
-	sessionManager: SessionManager.inMemory(),
-	modelRuntime: customRuntime,
+  sessionManager: SessionManager.inMemory(),
+  modelRuntime: customRuntime,
 });
-console.log("Session with custom auth and models locations");
+process.stdout.write("Session with custom auth and models locations\n");
 customAuthSession.dispose();
 
-modelRuntime.setRuntimeApiKey("anthropic", "sk-my-temp-key");
+await modelRuntime.setRuntimeApiKey("anthropic", "sk-my-temp-key");
 const { session: runtimeKeySession } = await createAgentSession({
-	sessionManager: SessionManager.inMemory(),
-	modelRuntime,
+  sessionManager: SessionManager.inMemory(),
+  modelRuntime,
 });
-console.log("Session with runtime API key override");
+process.stdout.write("Session with runtime API key override\n");
 runtimeKeySession.dispose();

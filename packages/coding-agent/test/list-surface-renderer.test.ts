@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  adaptLegacySurfaceItem,
-  ListSurface,
-} from "../src/core/tui/list-surface.ts";
+import { adaptLegacySurfaceItem, ListSurface } from "../src/core/tui/list-surface.ts";
 
 const fg = (role: string, text: string): string => `<${role}>${text}</${role}>`;
 

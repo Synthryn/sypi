@@ -13,15 +13,8 @@ import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { getAgentDir } from "../config.ts";
 import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
-import {
-  discoverProviderModels,
-  type ProviderDiscoveryOptions,
-} from "./provider-discovery.ts";
-import {
-  readExtConfig,
-  type ConfigCoercer,
-  type ReadExtConfigOptions,
-} from "./profile-config.ts";
+import { discoverProviderModels, type ProviderDiscoveryOptions } from "./provider-discovery.ts";
+import { readExtConfig, type ConfigCoercer, type ReadExtConfigOptions } from "./profile-config.ts";
 import { resolveEffectiveProfile } from "./profile.ts";
 
 export type CatalogSourceId = "provider" | "bundled" | "index" | "models-dev" | "custom";

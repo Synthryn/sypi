@@ -90,7 +90,9 @@ Public API:
 
 ```ts
 export function configurePiObservability(observability: PiObservability): void;
-export function subscribePiObservability(listener: (event: PiObservabilityEvent) => void): () => void;
+export function subscribePiObservability(
+  listener: (event: PiObservabilityEvent) => void,
+): () => void;
 export function runWithPiContext<T>(userContext: Record<string, unknown>, fn: () => T): T;
 export function traceOperation<T>(name: string, payload: Record<string, unknown>, fn: () => T): T;
 ```
@@ -117,16 +119,44 @@ function traceOperation<T>(name: string, payload: Record<string, unknown>, fn: (
 
   const child = { ...parent, traceId, currentSpanId: spanId };
 
-  emit({ type: "start", name, traceId, spanId, parentSpanId, timestamp: Date.now(), context: parent?.userContext, payload });
+  emit({
+    type: "start",
+    name,
+    traceId,
+    spanId,
+    parentSpanId,
+    timestamp: Date.now(),
+    context: parent?.userContext,
+    payload,
+  });
 
   return runWithContext(child, () => {
     try {
       const result = fn();
       // Promise-aware implementation emits end/error after settlement.
-      emit({ type: "end", name, traceId, spanId, parentSpanId, timestamp: Date.now(), context: child.userContext, payload });
+      emit({
+        type: "end",
+        name,
+        traceId,
+        spanId,
+        parentSpanId,
+        timestamp: Date.now(),
+        context: child.userContext,
+        payload,
+      });
       return result;
     } catch (error) {
-      emit({ type: "error", name, traceId, spanId, parentSpanId, timestamp: Date.now(), context: child.userContext, payload, error: serializeError(error) });
+      emit({
+        type: "error",
+        name,
+        traceId,
+        spanId,
+        parentSpanId,
+        timestamp: Date.now(),
+        context: child.userContext,
+        payload,
+        error: serializeError(error),
+      });
       throw error;
     }
   });
@@ -221,14 +251,10 @@ return traceOperation(
 Session write:
 
 ```ts
-return traceOperation(
-  "sypi.agent.session.append_entry",
-  { entryType: entry.type },
-  async () => {
-    await this.unwrap(this.storage.appendEntry(entry));
-    return entry.id;
-  },
-);
+return traceOperation("sypi.agent.session.append_entry", { entryType: entry.type }, async () => {
+  await this.unwrap(this.storage.appendEntry(entry));
+  return entry.id;
+});
 ```
 
 ### packages/ai

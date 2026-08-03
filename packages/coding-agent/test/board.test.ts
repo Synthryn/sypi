@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Component } from "@synthryn/sypi-tui";
-import {
-  boardWithSeparator,
-  openBoardCount,
-  resetOpenBoards,
-} from "../../../core/tui/board.ts";
+import { boardWithSeparator, openBoardCount, resetOpenBoards } from "../../../core/tui/board.ts";
 
 function fakeBoard(overrides?: Partial<Component & { dispose?: () => void }>): Component {
   return {

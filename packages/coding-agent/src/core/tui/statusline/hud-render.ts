@@ -545,7 +545,9 @@ function buildCells(state: HudState, now: number, order?: readonly string[]): Se
 
   cells["profile"] = [{ spans: [{ color: "success", text: state.profile }] }];
   if (state.activeAgent !== undefined) {
-    cells["agent"] = [{ spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] }];
+    cells["agent"] = [
+      { spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] },
+    ];
   }
   if (state.agentsPill !== undefined) {
     cells["agentsPill"] = [{ spans: [{ color: "warning", text: state.agentsPill }] }];

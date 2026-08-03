@@ -2,16 +2,24 @@ import type { AgentTool } from "@synthryn/sypi-agent-core";
 import { Container, Text } from "@synthryn/sypi-tui";
 import { type Static, Type } from "typebox";
 import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
-import { getLanguageFromPath, highlightCode, type Theme } from "../../modes/interactive/theme/theme.ts";
+import {
+  getLanguageFromPath,
+  highlightCode,
+  type Theme,
+} from "../../modes/interactive/theme/theme.ts";
 import type { AuthorizeProjectWriteOptions } from "../project-write-authority.ts";
 import type { ToolDefinition, ToolRenderer, ToolRenderResultOptions } from "../extensions/types.ts";
-import { applyPatchTransaction, PatchTransactionError, type PatchTransactionFs } from "./patch-transaction.ts";
+import {
+  applyPatchTransaction,
+  PatchTransactionError,
+  type PatchTransactionFs,
+} from "./patch-transaction.ts";
 import { normalizeDisplayText, renderToolPath, replaceTabs, str } from "./render-utils.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 const writeSchema = Type.Object({
-	path: Type.String({ description: "Path to the file to write (relative or absolute)" }),
-	content: Type.String({ description: "Content to write to the file" }),
+  path: Type.String({ description: "Path to the file to write (relative or absolute)" }),
+  content: Type.String({ description: "Content to write to the file" }),
 });
 
 export type WriteToolInput = Static<typeof writeSchema>;
@@ -21,244 +29,267 @@ export type WriteToolInput = Static<typeof writeSchema>;
  * Override these to delegate file writing to remote systems (for example SSH).
  */
 export interface WriteOperations {
-	/** Transactional filesystem adapter for remote or virtual filesystems. */
-	fs: PatchTransactionFs;
+  /** Transactional filesystem adapter for remote or virtual filesystems. */
+  fs: PatchTransactionFs;
 }
 
 export interface WriteToolOptions {
-	/** Custom transactional filesystem adapter. Default: atomic local filesystem. */
-	operations?: WriteOperations;
-	/** Optional project-write authority applied inside the write transaction. */
-	projectWrite?: AuthorizeProjectWriteOptions;
+  /** Custom transactional filesystem adapter. Default: atomic local filesystem. */
+  operations?: WriteOperations;
+  /** Optional project-write authority applied inside the write transaction. */
+  projectWrite?: AuthorizeProjectWriteOptions;
 }
 
 type WriteHighlightCache = {
-	rawPath: string | null;
-	lang: string;
-	rawContent: string;
-	normalizedLines: string[];
-	highlightedLines: string[];
+  rawPath: string | null;
+  lang: string;
+  rawContent: string;
+  normalizedLines: string[];
+  highlightedLines: string[];
 };
 
 class WriteCallRenderComponent extends Text {
-	cache: WriteHighlightCache | undefined;
+  cache: WriteHighlightCache | undefined;
 
-	constructor() {
-		super("", 0, 0);
-	}
+  constructor() {
+    super("", 0, 0);
+  }
 }
 
 const WRITE_PARTIAL_FULL_HIGHLIGHT_LINES = 50;
 
 function highlightSingleLine(line: string, lang: string): string {
-	const highlighted = highlightCode(line, lang);
-	return highlighted[0] ?? "";
+  const highlighted = highlightCode(line, lang);
+  return highlighted[0] ?? "";
 }
 
 function refreshWriteHighlightPrefix(cache: WriteHighlightCache): void {
-	const prefixCount = Math.min(WRITE_PARTIAL_FULL_HIGHLIGHT_LINES, cache.normalizedLines.length);
-	if (prefixCount === 0) return;
-	const prefixSource = cache.normalizedLines.slice(0, prefixCount).join("\n");
-	const prefixHighlighted = highlightCode(prefixSource, cache.lang);
-	for (let i = 0; i < prefixCount; i++) {
-		cache.highlightedLines[i] =
-			prefixHighlighted[i] ?? highlightSingleLine(cache.normalizedLines[i] ?? "", cache.lang);
-	}
+  const prefixCount = Math.min(WRITE_PARTIAL_FULL_HIGHLIGHT_LINES, cache.normalizedLines.length);
+  if (prefixCount === 0) return;
+  const prefixSource = cache.normalizedLines.slice(0, prefixCount).join("\n");
+  const prefixHighlighted = highlightCode(prefixSource, cache.lang);
+  for (let i = 0; i < prefixCount; i++) {
+    cache.highlightedLines[i] =
+      prefixHighlighted[i] ?? highlightSingleLine(cache.normalizedLines[i] ?? "", cache.lang);
+  }
 }
 
-function rebuildWriteHighlightCacheFull(rawPath: string | null, fileContent: string): WriteHighlightCache | undefined {
-	const lang = rawPath ? getLanguageFromPath(rawPath) : undefined;
-	if (!lang) return undefined;
-	const displayContent = normalizeDisplayText(fileContent);
-	const normalized = replaceTabs(displayContent);
-	return {
-		rawPath,
-		lang,
-		rawContent: fileContent,
-		normalizedLines: normalized.split("\n"),
-		highlightedLines: highlightCode(normalized, lang),
-	};
+function rebuildWriteHighlightCacheFull(
+  rawPath: string | null,
+  fileContent: string,
+): WriteHighlightCache | undefined {
+  const lang = rawPath ? getLanguageFromPath(rawPath) : undefined;
+  if (!lang) return undefined;
+  const displayContent = normalizeDisplayText(fileContent);
+  const normalized = replaceTabs(displayContent);
+  return {
+    rawPath,
+    lang,
+    rawContent: fileContent,
+    normalizedLines: normalized.split("\n"),
+    highlightedLines: highlightCode(normalized, lang),
+  };
 }
 
 function updateWriteHighlightCacheIncremental(
-	cache: WriteHighlightCache | undefined,
-	rawPath: string | null,
-	fileContent: string,
+  cache: WriteHighlightCache | undefined,
+  rawPath: string | null,
+  fileContent: string,
 ): WriteHighlightCache | undefined {
-	const lang = rawPath ? getLanguageFromPath(rawPath) : undefined;
-	if (!lang) return undefined;
-	if (!cache) return rebuildWriteHighlightCacheFull(rawPath, fileContent);
-	if (cache.lang !== lang || cache.rawPath !== rawPath) return rebuildWriteHighlightCacheFull(rawPath, fileContent);
-	if (!fileContent.startsWith(cache.rawContent)) return rebuildWriteHighlightCacheFull(rawPath, fileContent);
-	if (fileContent.length === cache.rawContent.length) return cache;
+  const lang = rawPath ? getLanguageFromPath(rawPath) : undefined;
+  if (!lang) return undefined;
+  if (!cache) return rebuildWriteHighlightCacheFull(rawPath, fileContent);
+  if (cache.lang !== lang || cache.rawPath !== rawPath)
+    return rebuildWriteHighlightCacheFull(rawPath, fileContent);
+  if (!fileContent.startsWith(cache.rawContent))
+    return rebuildWriteHighlightCacheFull(rawPath, fileContent);
+  if (fileContent.length === cache.rawContent.length) return cache;
 
-	const deltaRaw = fileContent.slice(cache.rawContent.length);
-	const deltaDisplay = normalizeDisplayText(deltaRaw);
-	const deltaNormalized = replaceTabs(deltaDisplay);
-	cache.rawContent = fileContent;
-	if (cache.normalizedLines.length === 0) {
-		cache.normalizedLines.push("");
-		cache.highlightedLines.push("");
-	}
+  const deltaRaw = fileContent.slice(cache.rawContent.length);
+  const deltaDisplay = normalizeDisplayText(deltaRaw);
+  const deltaNormalized = replaceTabs(deltaDisplay);
+  cache.rawContent = fileContent;
+  if (cache.normalizedLines.length === 0) {
+    cache.normalizedLines.push("");
+    cache.highlightedLines.push("");
+  }
 
-	const segments = deltaNormalized.split("\n");
-	const lastIndex = cache.normalizedLines.length - 1;
-	const lastLine = cache.normalizedLines[lastIndex] ?? "";
-	cache.normalizedLines[lastIndex] = lastLine + (segments[0] ?? "");
-	cache.highlightedLines[lastIndex] = highlightSingleLine(cache.normalizedLines[lastIndex] ?? "", cache.lang);
-	for (let i = 1; i < segments.length; i++) {
-		const segment = segments[i] ?? "";
-		cache.normalizedLines.push(segment);
-		cache.highlightedLines.push(highlightSingleLine(segment, cache.lang));
-	}
-	refreshWriteHighlightPrefix(cache);
-	return cache;
+  const segments = deltaNormalized.split("\n");
+  const lastIndex = cache.normalizedLines.length - 1;
+  const lastLine = cache.normalizedLines[lastIndex] ?? "";
+  cache.normalizedLines[lastIndex] = lastLine + (segments[0] ?? "");
+  cache.highlightedLines[lastIndex] = highlightSingleLine(
+    cache.normalizedLines[lastIndex] ?? "",
+    cache.lang,
+  );
+  for (let i = 1; i < segments.length; i++) {
+    const segment = segments[i] ?? "";
+    cache.normalizedLines.push(segment);
+    cache.highlightedLines.push(highlightSingleLine(segment, cache.lang));
+  }
+  refreshWriteHighlightPrefix(cache);
+  return cache;
 }
 
 function trimTrailingEmptyLines(lines: string[]): string[] {
-	let end = lines.length;
-	while (end > 0 && lines[end - 1] === "") {
-		end--;
-	}
-	return lines.slice(0, end);
+  let end = lines.length;
+  while (end > 0 && lines[end - 1] === "") {
+    end--;
+  }
+  return lines.slice(0, end);
 }
 
 function formatWriteCall(
-	args: { path?: string; file_path?: string; content?: string } | undefined,
-	options: ToolRenderResultOptions,
-	theme: Theme,
-	cache: WriteHighlightCache | undefined,
-	cwd: string,
+  args: { path?: string; file_path?: string; content?: string } | undefined,
+  options: ToolRenderResultOptions,
+  theme: Theme,
+  cache: WriteHighlightCache | undefined,
+  cwd: string,
 ): string {
-	const rawPath = str(args?.file_path ?? args?.path);
-	const fileContent = str(args?.content);
-	const pathDisplay = renderToolPath(rawPath, theme, cwd);
-	let text = `${theme.fg("toolTitle", theme.bold("write"))} ${pathDisplay}`;
+  const rawPath = str(args?.file_path ?? args?.path);
+  const fileContent = str(args?.content);
+  const pathDisplay = renderToolPath(rawPath, theme, cwd);
+  let text = `${theme.fg("toolTitle", theme.bold("write"))} ${pathDisplay}`;
 
-	if (fileContent === null) {
-		text += `\n\n${theme.fg("error", "[invalid content arg - expected string]")}`;
-	} else if (fileContent) {
-		const lang = rawPath ? getLanguageFromPath(rawPath) : undefined;
-		const renderedLines = lang
-			? (cache?.highlightedLines ?? highlightCode(replaceTabs(normalizeDisplayText(fileContent)), lang))
-			: normalizeDisplayText(fileContent).split("\n");
-		const lines = trimTrailingEmptyLines(renderedLines);
-		const totalLines = lines.length;
-		const maxLines = options.expanded ? lines.length : 10;
-		const displayLines = lines.slice(0, maxLines);
-		const remaining = lines.length - maxLines;
-		text += `\n\n${displayLines.map((line) => (lang ? line : theme.fg("toolOutput", replaceTabs(line)))).join("\n")}`;
-		if (remaining > 0) {
-			text += `${theme.fg("muted", `\n... (${remaining} more lines, ${totalLines} total,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
-		}
-	}
+  if (fileContent === null) {
+    text += `\n\n${theme.fg("error", "[invalid content arg - expected string]")}`;
+  } else if (fileContent) {
+    const lang = rawPath ? getLanguageFromPath(rawPath) : undefined;
+    const renderedLines = lang
+      ? (cache?.highlightedLines ??
+        highlightCode(replaceTabs(normalizeDisplayText(fileContent)), lang))
+      : normalizeDisplayText(fileContent).split("\n");
+    const lines = trimTrailingEmptyLines(renderedLines);
+    const totalLines = lines.length;
+    const maxLines = options.expanded ? lines.length : 10;
+    const displayLines = lines.slice(0, maxLines);
+    const remaining = lines.length - maxLines;
+    text += `\n\n${displayLines.map((line) => (lang ? line : theme.fg("toolOutput", replaceTabs(line)))).join("\n")}`;
+    if (remaining > 0) {
+      text += `${theme.fg("muted", `\n... (${remaining} more lines, ${totalLines} total,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+    }
+  }
 
-	return text;
+  return text;
 }
 
 function formatWriteResult(
-	result: { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError?: boolean },
-	theme: Theme,
+  result: {
+    content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+    isError?: boolean;
+  },
+  theme: Theme,
 ): string | undefined {
-	if (!result.isError) {
-		return undefined;
-	}
-	const output = result.content
-		.filter((c) => c.type === "text")
-		.map((c) => c.text || "")
-		.join("\n");
-	if (!output) {
-		return undefined;
-	}
-	return `\n${theme.fg("error", output)}`;
+  if (!result.isError) {
+    return undefined;
+  }
+  const output = result.content
+    .filter((c) => c.type === "text")
+    .map((c) => c.text || "")
+    .join("\n");
+  if (!output) {
+    return undefined;
+  }
+  return `\n${theme.fg("error", output)}`;
 }
 
 /** Reusable write presentation, independent of filesystem execution. */
 export function createWriteToolRenderer(): ToolRenderer<typeof writeSchema, undefined> {
-	return {
-		renderCall(args, theme, context) {
-			const renderArgs = args as { path?: string; file_path?: string; content?: string } | undefined;
-			const rawPath = str(renderArgs?.file_path ?? renderArgs?.path);
-			const fileContent = str(renderArgs?.content);
-			const component =
-				(context.lastComponent as WriteCallRenderComponent | undefined) ?? new WriteCallRenderComponent();
-			if (fileContent !== null) {
-				component.cache = context.argsComplete
-					? rebuildWriteHighlightCacheFull(rawPath, fileContent)
-					: updateWriteHighlightCacheIncremental(component.cache, rawPath, fileContent);
-			} else {
-				component.cache = undefined;
-			}
-			component.setText(
-				formatWriteCall(
-					renderArgs,
-					{ expanded: context.expanded, isPartial: context.isPartial },
-					theme,
-					component.cache,
-					context.cwd,
-				),
-			);
-			return component;
-		},
-		renderResult(result, _options, theme, context) {
-			const output = formatWriteResult({ ...result, isError: context.isError }, theme);
-			if (!output) {
-				const component = (context.lastComponent as Container | undefined) ?? new Container();
-				component.clear();
-				return component;
-			}
-			const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
-			text.setText(output);
-			return text;
-		},
-	};
+  return {
+    renderCall(args, theme, context) {
+      const renderArgs = args as
+        | { path?: string; file_path?: string; content?: string }
+        | undefined;
+      const rawPath = str(renderArgs?.file_path ?? renderArgs?.path);
+      const fileContent = str(renderArgs?.content);
+      const component =
+        (context.lastComponent as WriteCallRenderComponent | undefined) ??
+        new WriteCallRenderComponent();
+      if (fileContent !== null) {
+        component.cache = context.argsComplete
+          ? rebuildWriteHighlightCacheFull(rawPath, fileContent)
+          : updateWriteHighlightCacheIncremental(component.cache, rawPath, fileContent);
+      } else {
+        component.cache = undefined;
+      }
+      component.setText(
+        formatWriteCall(
+          renderArgs,
+          { expanded: context.expanded, isPartial: context.isPartial },
+          theme,
+          component.cache,
+          context.cwd,
+        ),
+      );
+      return component;
+    },
+    renderResult(result, _options, theme, context) {
+      const output = formatWriteResult({ ...result, isError: context.isError }, theme);
+      if (!output) {
+        const component = (context.lastComponent as Container | undefined) ?? new Container();
+        component.clear();
+        return component;
+      }
+      const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);
+      text.setText(output);
+      return text;
+    },
+  };
 }
 
 export function createWriteToolDefinition(
-	cwd: string,
-	options?: WriteToolOptions,
+  cwd: string,
+  options?: WriteToolOptions,
 ): ToolDefinition<typeof writeSchema, undefined> {
-	return {
-		name: "write",
-		label: "write",
-		description:
-			"Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
-		promptSnippet: "Create or overwrite files",
-		promptGuidelines: ["Use write only for new files or complete rewrites."],
-		parameters: writeSchema,
-		...createWriteToolRenderer(),
-		async execute(
-			_toolCallId,
-			{ path, content }: { path: string; content: string },
-			signal?: AbortSignal,
-			_onUpdate?,
-			_ctx?,
-		) {
-			try {
-				await applyPatchTransaction(
-					[{ type: "write", path, content }],
-					{
-						cwd,
-						...(options?.operations === undefined ? {} : { fs: options.operations.fs }),
-						...(options?.projectWrite === undefined ? {} : { projectWrite: options.projectWrite }),
-						...(signal === undefined ? {} : { signal }),
-					},
-				);
-			} catch (error) {
-				if (error instanceof PatchTransactionError && error.message === "Patch transaction aborted") {
-					throw new Error("Operation aborted", { cause: error });
-				}
-				throw error;
-			}
+  return {
+    name: "write",
+    label: "write",
+    description:
+      "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
+    promptSnippet: "Create or overwrite files",
+    promptGuidelines: ["Use write only for new files or complete rewrites."],
+    parameters: writeSchema,
+    ...createWriteToolRenderer(),
+    async execute(
+      _toolCallId,
+      { path, content }: { path: string; content: string },
+      signal?: AbortSignal,
+      _onUpdate?,
+      _ctx?,
+    ) {
+      try {
+        await applyPatchTransaction([{ type: "write", path, content }], {
+          cwd,
+          ...(options?.operations === undefined ? {} : { fs: options.operations.fs }),
+          ...(options?.projectWrite === undefined ? {} : { projectWrite: options.projectWrite }),
+          ...(signal === undefined ? {} : { signal }),
+        });
+      } catch (error) {
+        if (
+          error instanceof PatchTransactionError &&
+          error.message === "Patch transaction aborted"
+        ) {
+          throw new Error("Operation aborted", { cause: error });
+        }
+        throw error;
+      }
 
-			return {
-				content: [{ type: "text", text: `Successfully wrote ${Buffer.byteLength(content, "utf8")} bytes to ${path}` }],
-				details: undefined,
-			};
-		},
-	};
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Successfully wrote ${Buffer.byteLength(content, "utf8")} bytes to ${path}`,
+          },
+        ],
+        details: undefined,
+      };
+    },
+  };
 }
 
-export function createWriteTool(cwd: string, options?: WriteToolOptions): AgentTool<typeof writeSchema> {
-	return wrapToolDefinition(createWriteToolDefinition(cwd, options));
+export function createWriteTool(
+  cwd: string,
+  options?: WriteToolOptions,
+): AgentTool<typeof writeSchema> {
+  return wrapToolDefinition(createWriteToolDefinition(cwd, options));
 }

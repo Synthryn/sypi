@@ -26,7 +26,15 @@ describe("subagent usage accountant", () => {
       },
       {
         type: SUBAGENT_COMPLETION_ENTRY,
-        data: { agent: "worker", model: "model", input: 2, output: 3, cacheRead: 4, cacheWrite: 5, durationMs: 7 },
+        data: {
+          agent: "worker",
+          model: "model",
+          input: 2,
+          output: 3,
+          cacheRead: 4,
+          cacheWrite: 5,
+          durationMs: 7,
+        },
       },
     ]);
   });

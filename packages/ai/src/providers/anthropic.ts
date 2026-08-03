@@ -5,41 +5,45 @@ import { createProvider, type Provider } from "../models.ts";
 import { ANTHROPIC_MODELS } from "./anthropic.models.ts";
 
 function anthropicApiKeyAuth(): ApiKeyAuth {
-	return {
-		name: "Anthropic API key",
-		login: async (interaction) => ({
-			type: "api_key",
-			key: await interaction.prompt({ type: "secret", message: "Enter Anthropic API key" }),
-		}),
-		resolve: async ({ ctx, credential }) => {
-			if (credential?.key) {
-				return { auth: { apiKey: credential.key }, env: credential.env, source: "stored credential" };
-			}
+  return {
+    name: "Anthropic API key",
+    login: async (interaction) => ({
+      type: "api_key",
+      key: await interaction.prompt({ type: "secret", message: "Enter Anthropic API key" }),
+    }),
+    resolve: async ({ ctx, credential }) => {
+      if (credential?.key) {
+        return {
+          auth: { apiKey: credential.key },
+          env: credential.env,
+          source: "stored credential",
+        };
+      }
 
-			const authToken = await ctx.env(ANTHROPIC_AUTH_TOKEN_ENV);
-			if (authToken) {
-				return {
-					auth: { headers: { Authorization: `Bearer ${authToken}` } },
-					source: ANTHROPIC_AUTH_TOKEN_ENV,
-				};
-			}
+      const authToken = await ctx.env(ANTHROPIC_AUTH_TOKEN_ENV);
+      if (authToken) {
+        return {
+          auth: { headers: { Authorization: `Bearer ${authToken}` } },
+          source: ANTHROPIC_AUTH_TOKEN_ENV,
+        };
+      }
 
-			const apiKey = await ctx.env(ANTHROPIC_API_KEY_ENV);
-			if (apiKey) return { auth: { apiKey }, source: ANTHROPIC_API_KEY_ENV };
-			return undefined;
-		},
-	};
+      const apiKey = await ctx.env(ANTHROPIC_API_KEY_ENV);
+      if (apiKey) return { auth: { apiKey }, source: ANTHROPIC_API_KEY_ENV };
+      return undefined;
+    },
+  };
 }
 
 export function anthropicProvider(): Provider<"anthropic-messages"> {
-	return createProvider({
-		id: "anthropic",
-		name: "Anthropic",
-		baseUrl: "https://api.anthropic.com",
-		auth: {
-			apiKey: anthropicApiKeyAuth(),
-		},
-		models: Object.values(ANTHROPIC_MODELS),
-		api: anthropicMessagesApi(),
-	});
+  return createProvider({
+    id: "anthropic",
+    name: "Anthropic",
+    baseUrl: "https://api.anthropic.com",
+    auth: {
+      apiKey: anthropicApiKeyAuth(),
+    },
+    models: Object.values(ANTHROPIC_MODELS),
+    api: anthropicMessagesApi(),
+  });
 }

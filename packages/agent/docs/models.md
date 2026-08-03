@@ -166,8 +166,16 @@ export interface Models {
     options?: ApiStreamOptions<TApi>,
   ): Promise<AssistantMessage>;
 
-  streamSimple(model: Model<Api>, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream;
-  completeSimple(model: Model<Api>, context: Context, options?: SimpleStreamOptions): Promise<AssistantMessage>;
+  streamSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ): AssistantMessageEventStream;
+  completeSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ): Promise<AssistantMessage>;
 }
 
 export interface MutableModels extends Models {
@@ -217,9 +225,17 @@ export interface Provider<TApi extends Api = Api> {
   /** Dynamic providers only: fetch and update the model list. Concurrent calls share one in-flight fetch. */
   refreshModels?(): Promise<void>;
 
-  stream<T extends TApi>(model: Model<T>, context: Context, options?: ApiStreamOptions<T>): AssistantMessageEventStream;
+  stream<T extends TApi>(
+    model: Model<T>,
+    context: Context,
+    options?: ApiStreamOptions<T>,
+  ): AssistantMessageEventStream;
 
-  streamSimple(model: Model<TApi>, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream;
+  streamSimple(
+    model: Model<TApi>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ): AssistantMessageEventStream;
 }
 ```
 
@@ -309,7 +325,9 @@ function stream(model, context, options) {
 
   // async setup happens inside the returned stream (lazyStream pattern)
   const resolution = await this.getAuth(model);
-  const requestModel = resolution?.auth.baseUrl ? { ...model, baseUrl: resolution.auth.baseUrl } : model;
+  const requestModel = resolution?.auth.baseUrl
+    ? { ...model, baseUrl: resolution.auth.baseUrl }
+    : model;
   const requestOptions = mergeAuth(options, resolution?.auth); // explicit options win per-field
 
   return provider.stream(requestModel, context, requestOptions);
@@ -337,14 +355,19 @@ This makes the module itself satisfy `ProviderStreams`, so the lazy wrapper is o
 ```ts
 export interface ProviderStreams {
   stream(model: Model<Api>, context: Context, options?: StreamOptions): AssistantMessageEventStream;
-  streamSimple(model: Model<Api>, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream;
+  streamSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ): AssistantMessageEventStream;
 }
 
 // src/api/lazy.ts
 export function lazyApi(load: () => Promise<ProviderStreams>): ProviderStreams;
 
 // src/api/anthropic-messages.lazy.ts
-export const anthropicMessagesApi = (): ProviderStreams => lazyApi(() => import("./anthropic-messages.ts"));
+export const anthropicMessagesApi = (): ProviderStreams =>
+  lazyApi(() => import("./anthropic-messages.ts"));
 ```
 
 Import chain:
@@ -400,7 +423,7 @@ If a value cannot be expressed as `apiKey`, `headers`, or `baseUrl`, it is provi
 ```ts
 export interface ProviderAuth {
   apiKey?: ApiKeyAuth; // stored key/provider env + ambient env/files/ADC/IAM
-  oauth?: OAuthAuth;   // login flow + refresh
+  oauth?: OAuthAuth; // login flow + refresh
 }
 
 export interface ApiKeyAuth {
@@ -498,9 +521,9 @@ export interface CredentialStore {
 There is deliberately no `set`: an unserialized write path invites read-modify-write races (login-during-refresh clobbering a fresh credential, double token refresh). Call sites:
 
 ```ts
-await store.modify(pid, async () => credential);      // login: store this
-await store.read(pid);                                // status UI ("logged in via OAuth")
-await store.delete(pid);                               // logout
+await store.modify(pid, async () => credential); // login: store this
+await store.read(pid); // status UI ("logged in via OAuth")
+await store.delete(pid); // logout
 // refresh RMW happens inside Models.getAuth
 ```
 
@@ -516,12 +539,13 @@ if (stored) {
   if (stored.type === "oauth" && provider.auth.oauth) {
     const oauth = provider.auth.oauth;
     let credential = stored;
-    if (Date.now() >= credential.expires) {                 // optimistic check, lock-free
+    if (Date.now() >= credential.expires) {
+      // optimistic check, lock-free
       const post = await store.modify(provider.id, async (current) => {
-        if (current?.type !== "oauth") return undefined;    // logged out meanwhile
-        return Date.now() >= current.expires                // authoritative check, under lock
-          ? oauth.refresh(current)                          // throws -> ModelsError("oauth")
-          : undefined;                                      // another process/request refreshed
+        if (current?.type !== "oauth") return undefined; // logged out meanwhile
+        return Date.now() >= current.expires // authoritative check, under lock
+          ? oauth.refresh(current) // throws -> ModelsError("oauth")
+          : undefined; // another process/request refreshed
       });
       if (post?.type !== "oauth") return undefined;
       credential = post;
@@ -548,13 +572,13 @@ The end state for coding-agent: AuthStorage is deleted; its capabilities map ont
 
 Today's `getApiKey` priority and its new home:
 
-| AuthStorage today | New design |
-|---|---|
-| runtime override (CLI `--api-key`) | `withRuntimeOverrides(store, overrides)` decorator: `read` returns the override as an `ApiKeyCredential`; never persisted |
+| AuthStorage today                                                  | New design                                                                                                                                    |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| runtime override (CLI `--api-key`)                                 | `withRuntimeOverrides(store, overrides)` decorator: `read` returns the override as an `ApiKeyCredential`; never persisted                     |
 | stored `api_key` (with `$ENV`/`!command` via `resolveConfigValue`) | stored `ApiKeyCredential`; config-value resolution happens at `read` in coding-agent's adapter/decorator (command execution stays app policy) |
-| stored `oauth` + locked refresh, undefined on failure | `getAuth` decision tree above; failure rejects with cause instead of silently unconfiguring |
-| env var (only when nothing stored) | ambient branch of `apiKey.resolve` |
-| `fallbackResolver` (models.json custom providers) | gone — custom providers carry their own `auth.apiKey` |
+| stored `oauth` + locked refresh, undefined on failure              | `getAuth` decision tree above; failure rejects with cause instead of silently unconfiguring                                                   |
+| env var (only when nothing stored)                                 | ambient branch of `apiKey.resolve`                                                                                                            |
+| `fallbackResolver` (models.json custom providers)                  | gone — custom providers carry their own `auth.apiKey`                                                                                         |
 
 ```txt
 FileCredentialStore        ports AuthStorage's lock backend: read = memory snapshot,
@@ -586,13 +610,23 @@ export interface AuthInteraction {
 export type AuthPrompt = { signal?: AbortSignal } & (
   | { type: "text"; message: string; placeholder?: string }
   | { type: "secret"; message: string; placeholder?: string }
-  | { type: "select"; message: string; options: readonly { id: string; label: string; description?: string }[] }
+  | {
+      type: "select";
+      message: string;
+      options: readonly { id: string; label: string; description?: string }[];
+    }
   | { type: "manual_code"; message: string; placeholder?: string }
 );
 
 export type AuthEvent =
   | { type: "auth_url"; url: string; instructions?: string }
-  | { type: "device_code"; userCode: string; verificationUri: string; intervalSeconds?: number; expiresInSeconds?: number }
+  | {
+      type: "device_code";
+      userCode: string;
+      verificationUri: string;
+      intervalSeconds?: number;
+      expiresInSeconds?: number;
+    }
   | { type: "progress"; message: string };
 ```
 
@@ -624,10 +658,7 @@ export function anthropicProvider(): Provider {
 `lazyOAuth()` wraps a dynamically imported `OAuthAuth` so provider definitions can advertise OAuth without importing the implementation (`toAuth` is async for exactly this reason):
 
 ```ts
-export function lazyOAuth(input: {
-  name: string;
-  load: () => Promise<OAuthAuth>;
-}): OAuthAuth;
+export function lazyOAuth(input: { name: string; load: () => Promise<OAuthAuth> }): OAuthAuth;
 ```
 
 OAuth must not force Node-only code (`node:http`, `node:crypto`) into browser bundles: the dynamic import inside `lazyOAuth()` uses the same bundler-opaque variable-specifier trick as the bedrock lazy wrapper. Browser hosts never trigger the load (no stored node OAuth credentials, no login flow). If web OAuth lands later (sitegeist proved feasibility: Web Crypto PKCE, auth tab, fetch token exchange, device-code polling), it is just a different `OAuthAuth` implementation — no reserved option values.
@@ -666,10 +697,10 @@ One helper builds providers from parts; it handles both single-API and mixed-API
 ```ts
 export function createProvider(input: {
   id: string;
-  name?: string;                 // default: id
+  name?: string; // default: id
   baseUrl?: string;
   headers?: Record<string, string>;
-  auth: ProviderAuth;            // required, at least one of apiKey/oauth (no "no-auth" providers)
+  auth: ProviderAuth; // required, at least one of apiKey/oauth (no "no-auth" providers)
   /** Initial model list (empty for purely dynamic providers). */
   models: readonly Model<Api>[];
   /** Dynamic providers: fetch the current list; createProvider stores it and dedupes in-flight calls. */
@@ -719,9 +750,9 @@ Extension grace period: the coding-agent extension loader (jiti aliases + Bun `v
 Typed, sync, generated-catalog-only helpers live with the catalogs (exported from `providers/all`):
 
 ```ts
-getBuiltinModel(provider, id)   // sync, typed overloads from generated catalog
-getBuiltinModels(provider)      // sync
-getBuiltinProviders()           // sync
+getBuiltinModel(provider, id); // sync, typed overloads from generated catalog
+getBuiltinModels(provider); // sync
+getBuiltinProviders(); // sync
 ```
 
 Runtime lookup through a `Models` instance is sync over the last-known provider lists: `models.getModel(...)`. Freshness-critical callers run `await models.refresh(provider)` first.
@@ -950,12 +981,12 @@ Ordering for new sessions:
 
 ```ts
 export type ModelsErrorCode =
-  | "model_source"      // provider model refresh failed
-  | "model_validation"  // model object invalid
-  | "provider"          // unknown provider, dispatch failure
-  | "stream"            // stream setup failure
-  | "auth"              // auth resolution failure
-  | "oauth";            // oauth login/refresh failure
+  | "model_source" // provider model refresh failed
+  | "model_validation" // model object invalid
+  | "provider" // unknown provider, dispatch failure
+  | "stream" // stream setup failure
+  | "auth" // auth resolution failure
+  | "oauth"; // oauth login/refresh failure
 ```
 
 - `Models.stream()` produces stream errors (error event + error result) for async setup failures; it does not throw after returning the stream.

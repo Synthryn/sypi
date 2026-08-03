@@ -93,14 +93,17 @@ describe("sypi package manifest", () => {
     });
   });
 
-  it.each(["pi", "piConfig", "sypiConfig"])("refuses the legacy %s namespace beside owned metadata", (namespace) => {
-    expect(
-      parse({
-        [namespace]: { extensions: ["index.ts"] },
-        sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
-      }),
-    ).toEqual({ status: "invalid", issue: "legacy-namespace" });
-  });
+  it.each(["pi", "piConfig", "sypiConfig"])(
+    "refuses the legacy %s namespace beside owned metadata",
+    (namespace) => {
+      expect(
+        parse({
+          [namespace]: { extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
+        }),
+      ).toEqual({ status: "invalid", issue: "legacy-namespace" });
+    },
+  );
 
   it.each(["{", "null", "[]"])("refuses invalid package JSON: %s", (serialized) => {
     const result = parseSypiPackageManifest(serialized);
@@ -172,9 +175,7 @@ describe("sypi package manifest", () => {
         parse({
           sypi: {
             extensionApi: ">=0.1",
-            providerAuth: [
-              { provider: "example", name: "Example", modes: ["oauth"], entry },
-            ],
+            providerAuth: [{ provider: "example", name: "Example", modes: ["oauth"], entry }],
           },
         }),
       ).toEqual({ status: "invalid", issue: "unsafe-entry" });

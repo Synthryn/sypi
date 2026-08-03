@@ -1,62 +1,81 @@
 import { describe, expect, it } from "vitest";
-import { categorizeSetting, orderSettings, orderSettingsWithCategories, resolveSettingsDeepLink } from "../src/modes/interactive/components/settings-catalog.ts";
-import { validateSettingsContributions, type SettingsContribution } from "../src/core/tui/settings-contributions.ts";
+import {
+  categorizeSetting,
+  orderSettings,
+  orderSettingsWithCategories,
+  resolveSettingsDeepLink,
+} from "../src/modes/interactive/components/settings-catalog.ts";
+import {
+  validateSettingsContributions,
+  type SettingsContribution,
+} from "../src/core/tui/settings-contributions.ts";
 
 describe("Settings catalog", () => {
-	it("keeps categories stable while preserving settings inside each category", () => {
-		const ordered = orderSettings([
-			{ id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
-			{ id: "theme", label: "Appearance", currentValue: "maple" },
-			{ id: "editor-padding", label: "Editor padding", currentValue: "0" },
-			{ id: "models", label: "Models", currentValue: "open" },
-		]);
-		expect(ordered.map((item) => item.id)).toEqual(["theme", "editor-padding", "models", "quiet-startup"]);
-		expect(ordered.map((item) => item.group)).toEqual(["Appearance", "Appearance", "Models & providers", "Advanced"]);
-	});
+  it("keeps categories stable while preserving settings inside each category", () => {
+    const ordered = orderSettings([
+      { id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
+      { id: "theme", label: "Appearance", currentValue: "maple" },
+      { id: "editor-padding", label: "Editor padding", currentValue: "0" },
+      { id: "models", label: "Models", currentValue: "open" },
+    ]);
+    expect(ordered.map((item) => item.id)).toEqual([
+      "theme",
+      "editor-padding",
+      "models",
+      "quiet-startup",
+    ]);
+    expect(ordered.map((item) => item.group)).toEqual([
+      "Appearance",
+      "Appearance",
+      "Models & providers",
+      "Advanced",
+    ]);
+  });
 
-	it("accepts category and setting deep links without treating unknown paths as a route", () => {
-		expect(resolveSettingsDeepLink("appearance/theme")).toEqual({ category: "appearance", settingId: "theme" });
-		expect(resolveSettingsDeepLink("provider")).toEqual({ category: "models" });
-		expect(resolveSettingsDeepLink("doctor")).toEqual({ category: "diagnostics" });
-		expect(resolveSettingsDeepLink("not-a-setting")).toBeUndefined();
-		expect(categorizeSetting("custom-setting")).toBe("advanced");
-	});
+  it("accepts category and setting deep links without treating unknown paths as a route", () => {
+    expect(resolveSettingsDeepLink("appearance/theme")).toEqual({
+      category: "appearance",
+      settingId: "theme",
+    });
+    expect(resolveSettingsDeepLink("provider")).toEqual({ category: "models" });
+    expect(resolveSettingsDeepLink("doctor")).toEqual({ category: "diagnostics" });
+    expect(resolveSettingsDeepLink("not-a-setting")).toBeUndefined();
+    expect(categorizeSetting("custom-setting")).toBe("advanced");
+  });
 
-	it("orders host-owned extension routes by their declared Settings category", () => {
-		const contribution: SettingsContribution = {
-			id: "extension-provider-routing",
-			category: "models",
-			label: "Provider routing",
-			description: "Choose a preferred upstream provider",
-			currentValue: "open",
-			open: () => {},
-		};
-		const contributions = validateSettingsContributions([contribution], new Set(["models"]));
-		const ordered = orderSettingsWithCategories(
-			[
-				{ id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
-				{ id: contribution.id, label: contribution.label, currentValue: contribution.currentValue },
-			],
-			new Map([...contributions.values()].map((entry) => [entry.id, entry.category])),
-		);
-		expect(ordered.map((item) => item.group)).toEqual(["Models & providers", "Advanced"]);
-	});
+  it("orders host-owned extension routes by their declared Settings category", () => {
+    const contribution: SettingsContribution = {
+      id: "extension-provider-routing",
+      category: "models",
+      label: "Provider routing",
+      description: "Choose a preferred upstream provider",
+      currentValue: "open",
+      open: () => {},
+    };
+    const contributions = validateSettingsContributions([contribution], new Set(["models"]));
+    const ordered = orderSettingsWithCategories(
+      [
+        { id: "quiet-startup", label: "Quiet startup", currentValue: "false" },
+        { id: contribution.id, label: contribution.label, currentValue: contribution.currentValue },
+      ],
+      new Map([...contributions.values()].map((entry) => [entry.id, entry.category])),
+    );
+    expect(ordered.map((item) => item.group)).toEqual(["Models & providers", "Advanced"]);
+  });
 
-	it("rejects unsafe and colliding Settings contribution ids", () => {
-		const base: SettingsContribution = {
-			id: "extension-doctor",
-			category: "diagnostics",
-			label: "Diagnostics",
-			description: "Run read-only checks",
-			currentValue: "open",
-			open: () => {},
-		};
-		expect(() => validateSettingsContributions([base], new Set(["extension-doctor"]))).toThrow(
-			"already registered",
-		);
-		const malformed = [{ ...base, id: "extension_doctor" }] as unknown as SettingsContribution[];
-		expect(() => validateSettingsContributions(malformed, new Set())).toThrow(
-			"kebab-case",
-		);
-	});
+  it("rejects unsafe and colliding Settings contribution ids", () => {
+    const base: SettingsContribution = {
+      id: "extension-doctor",
+      category: "diagnostics",
+      label: "Diagnostics",
+      description: "Run read-only checks",
+      currentValue: "open",
+      open: () => {},
+    };
+    expect(() => validateSettingsContributions([base], new Set(["extension-doctor"]))).toThrow(
+      "already registered",
+    );
+    const malformed = [{ ...base, id: "extension_doctor" }] as unknown as SettingsContribution[];
+    expect(() => validateSettingsContributions(malformed, new Set())).toThrow("kebab-case");
+  });
 });

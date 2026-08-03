@@ -125,7 +125,15 @@ describe("package-owned statusline components", () => {
   });
 
   it("uses the package TPS safety gate", () => {
-    expect(gateTps([{ at: 0, produced: 0 }, { at: 250, produced: 50 }], 0)).toEqual({
+    expect(
+      gateTps(
+        [
+          { at: 0, produced: 0 },
+          { at: 250, produced: 50 },
+        ],
+        0,
+      ),
+    ).toEqual({
       tps: 200,
       branch: "fallback",
     });

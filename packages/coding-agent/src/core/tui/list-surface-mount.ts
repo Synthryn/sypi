@@ -1,6 +1,6 @@
 import { tuiComponent, type ManagedComponent } from "./component.ts";
 import { type SgrMouseEvent } from "./list-surface-event.ts";
-import { ListSurface } from "./list-surface.ts";
+import type { ListSurface } from "./list-surface.ts";
 
 /** The SGR-1006 report prefix. Kept here so package input has no root import. */
 const MOUSE_PREFIX = "\x1b[<";
@@ -63,7 +63,13 @@ function parseMouse(data: string): PositionedMouse | undefined {
   const button = Number(rawButton);
   const column = Number(rawColumn);
   const wireRow = Number(rawRow);
-  if (!Number.isSafeInteger(button) || !Number.isSafeInteger(column) || !Number.isSafeInteger(wireRow) || column <= 0 || wireRow <= 0) {
+  if (
+    !Number.isSafeInteger(button) ||
+    !Number.isSafeInteger(column) ||
+    !Number.isSafeInteger(wireRow) ||
+    column <= 0 ||
+    wireRow <= 0
+  ) {
     return undefined;
   }
   const release = suffix === "m";
@@ -78,14 +84,20 @@ function parseMouse(data: string): PositionedMouse | undefined {
   };
 }
 
-function tracking(pointer: ListSurface["layer"]["pointer"]): { on: string; off: string } | undefined {
+function tracking(
+  pointer: ListSurface["layer"]["pointer"],
+): { on: string; off: string } | undefined {
   if (pointer === "full") return { on: LIST_SURFACE_MOUSE_ON, off: LIST_SURFACE_MOUSE_OFF };
-  if (pointer === "click") return { on: LIST_SURFACE_MOUSE_ON_CLICK, off: LIST_SURFACE_MOUSE_OFF_CLICK };
+  if (pointer === "click")
+    return { on: LIST_SURFACE_MOUSE_ON_CLICK, off: LIST_SURFACE_MOUSE_OFF_CLICK };
   return undefined;
 }
 
 /** Render a surface with the standard width-safe component cache. */
-export function surfaceComponent(surface: ListSurface, onDispose?: () => void): ListSurfaceComponent {
+export function surfaceComponent(
+  surface: ListSurface,
+  onDispose?: () => void,
+): ListSurfaceComponent {
   const component = tuiComponent({
     render: surface.builder(),
     stateKey: () => surface.stateHash(),
@@ -100,7 +112,10 @@ export function surfaceComponent(surface: ListSurface, onDispose?: () => void): 
  * importing root shell code. Keyboard and pointer bytes decode through the
  * same binding table; the caller retains all global escape and editor policy.
  */
-export function mountSurface(surface: ListSurface, options: ListSurfaceMountOptions = {}): ListSurfaceMount {
+export function mountSurface(
+  surface: ListSurface,
+  options: ListSurfaceMountOptions = {},
+): ListSurfaceMount {
   const component = surfaceComponent(surface);
   const offset = Math.max(0, Math.floor(options.rowOffset ?? 0));
   const mode = tracking(surface.layer.pointer);
@@ -112,7 +127,11 @@ export function mountSurface(surface: ListSurface, options: ListSurfaceMountOpti
     try {
       const mouse = parseMouse(data);
       if (mouse !== undefined) {
-        if (mode === undefined || (surface.layer.pointer === "click" && (mouse.motion || mouse.wheel !== null))) return false;
+        if (
+          mode === undefined ||
+          (surface.layer.pointer === "click" && (mouse.motion || mouse.wheel !== null))
+        )
+          return false;
         const intent = surface.table.pointer(mouse, surface.hitTest(mouse.row - offset));
         if (intent === undefined) return false;
         surface.apply(intent);

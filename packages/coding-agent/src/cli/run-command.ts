@@ -6,32 +6,46 @@
  */
 
 export interface RunCommand {
-	args: string[];
-	cwd?: string;
+  args: string[];
+  cwd?: string;
 }
 
 export type RunCommandResolution =
-	| { kind: "not-run" }
-	| { kind: "help" }
-	| { kind: "success"; command: RunCommand }
-	| { kind: "error"; message: string };
+  | { kind: "not-run" }
+  | { kind: "help" }
+  | { kind: "success"; command: RunCommand }
+  | { kind: "error"; message: string };
 
-const VALUE_OPTIONS = new Set(["--prompt", "--cwd", "--file", "--model", "--tool", "--session", "--output"]);
+const VALUE_OPTIONS = new Set([
+  "--prompt",
+  "--cwd",
+  "--file",
+  "--model",
+  "--tool",
+  "--session",
+  "--output",
+]);
 const SINGLE_VALUE_OPTIONS = new Set(["--prompt", "--cwd", "--model", "--session", "--output"]);
 
-function optionValue(args: readonly string[], index: number): { value: string; nextIndex: number } | undefined {
-	const value = args[index + 1];
-	if (value === undefined || value.length === 0 || value === "--" || value.startsWith("--")) return undefined;
-	return { value, nextIndex: index + 1 };
+function optionValue(
+  args: readonly string[],
+  index: number,
+): { value: string; nextIndex: number } | undefined {
+  const value = args[index + 1];
+  if (value === undefined || value.length === 0 || value === "--" || value.startsWith("--"))
+    return undefined;
+  return { value, nextIndex: index + 1 };
 }
 
 function splitOption(arg: string): { option: string; value?: string } {
-	const equals = arg.indexOf("=");
-	return equals < 0 ? { option: arg } : { option: arg.slice(0, equals), value: arg.slice(equals + 1) };
+  const equals = arg.indexOf("=");
+  return equals < 0
+    ? { option: arg }
+    : { option: arg.slice(0, equals), value: arg.slice(equals + 1) };
 }
 
 function isValidSessionId(value: string): boolean {
-	return /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/u.test(value);
+  return /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/u.test(value);
 }
 
 /**
@@ -39,56 +53,59 @@ function isValidSessionId(value: string): boolean {
  * positional prompts part of this stricter command surface.
  */
 export function resolveRunCommand(args: readonly string[]): RunCommandResolution {
-	if (args[0] !== "run") return { kind: "not-run" };
-	const runArgs = args.slice(1);
-	if (runArgs.includes("--help") || runArgs.includes("-h")) return { kind: "help" };
+  if (args[0] !== "run") return { kind: "not-run" };
+  const runArgs = args.slice(1);
+  if (runArgs.includes("--help") || runArgs.includes("-h")) return { kind: "help" };
 
-	const values = new Map<string, string[]>();
-	for (let index = 0; index < runArgs.length; index++) {
-		const token = runArgs[index];
-		if (token === undefined) continue;
-		const { option, value: inlineValue } = splitOption(token);
-		if (!VALUE_OPTIONS.has(option)) {
-			return { kind: "error", message: `run only accepts named options; received "${token}"` };
-		}
-			const read = inlineValue === undefined ? optionValue(runArgs, index) : { value: inlineValue, nextIndex: index };
-		if (read === undefined || read.value.length === 0) {
-			return { kind: "error", message: `${option} requires a value` };
-		}
-		if (SINGLE_VALUE_OPTIONS.has(option) && values.has(option)) {
-			return { kind: "error", message: `${option} may only be provided once` };
-		}
-		values.set(option, [...(values.get(option) ?? []), read.value]);
-		index = read.nextIndex;
-	}
+  const values = new Map<string, string[]>();
+  for (let index = 0; index < runArgs.length; index++) {
+    const token = runArgs[index];
+    if (token === undefined) continue;
+    const { option, value: inlineValue } = splitOption(token);
+    if (!VALUE_OPTIONS.has(option)) {
+      return { kind: "error", message: `run only accepts named options; received "${token}"` };
+    }
+    const read =
+      inlineValue === undefined
+        ? optionValue(runArgs, index)
+        : { value: inlineValue, nextIndex: index };
+    if (read === undefined || read.value.length === 0) {
+      return { kind: "error", message: `${option} requires a value` };
+    }
+    if (SINGLE_VALUE_OPTIONS.has(option) && values.has(option)) {
+      return { kind: "error", message: `${option} may only be provided once` };
+    }
+    values.set(option, [...(values.get(option) ?? []), read.value]);
+    index = read.nextIndex;
+  }
 
-	const prompt = values.get("--prompt")?.[0];
-	if (prompt === undefined) return { kind: "error", message: "run requires --prompt <text>" };
-	const output = values.get("--output")?.[0] ?? "text";
-	if (output !== "text" && output !== "json") {
-		return { kind: "error", message: `--output must be text or json; received "${output}"` };
-	}
-	const session = values.get("--session")?.[0];
-	if (session !== undefined && !isValidSessionId(session)) {
-		return { kind: "error", message: "--session must be a stable session id" };
-	}
+  const prompt = values.get("--prompt")?.[0];
+  if (prompt === undefined) return { kind: "error", message: "run requires --prompt <text>" };
+  const output = values.get("--output")?.[0] ?? "text";
+  if (output !== "text" && output !== "json") {
+    return { kind: "error", message: `--output must be text or json; received "${output}"` };
+  }
+  const session = values.get("--session")?.[0];
+  if (session !== undefined && !isValidSessionId(session)) {
+    return { kind: "error", message: "--session must be a stable session id" };
+  }
 
-	const normalized = ["--print", "--mode", output];
-	if (session === undefined) {
-		normalized.push("--no-session");
-	} else {
-		normalized.push("--session-id", session);
-	}
-	const model = values.get("--model")?.[0];
-	if (model !== undefined) normalized.push("--model", model);
-	const tools = values.get("--tool");
-	if (tools !== undefined) normalized.push("--tools", tools.join(","));
-	for (const file of values.get("--file") ?? []) normalized.push(`@${file}`);
-	normalized.push("--", prompt);
+  const normalized = ["--print", "--mode", output];
+  if (session === undefined) {
+    normalized.push("--no-session");
+  } else {
+    normalized.push("--session-id", session);
+  }
+  const model = values.get("--model")?.[0];
+  if (model !== undefined) normalized.push("--model", model);
+  const tools = values.get("--tool");
+  if (tools !== undefined) normalized.push("--tools", tools.join(","));
+  for (const file of values.get("--file") ?? []) normalized.push(`@${file}`);
+  normalized.push("--", prompt);
 
-	const cwd = values.get("--cwd")?.[0];
-	return {
-		kind: "success",
-		command: { args: normalized, ...(cwd === undefined ? {} : { cwd }) },
-	};
+  const cwd = values.get("--cwd")?.[0];
+  return {
+    kind: "success",
+    command: { args: normalized, ...(cwd === undefined ? {} : { cwd }) },
+  };
 }

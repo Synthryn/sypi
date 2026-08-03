@@ -8,27 +8,30 @@
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
-	const protectedPaths = [".env", ".git/", "node_modules/"];
+  const protectedPaths = [".env", ".git/", "node_modules/"];
 
-	pi.on("tool_call", async (event, ctx) => {
-		if (event.toolName !== "write" && event.toolName !== "edit") {
-			return undefined;
-		}
+  pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName !== "write" && event.toolName !== "edit") {
+      return undefined;
+    }
 
-		const path =
-			typeof event.input === "object" && event.input !== null && "path" in event.input && typeof event.input.path === "string"
-				? event.input.path
-				: undefined;
-		if (path === undefined) return undefined;
-		const isProtected = protectedPaths.some((p) => path.includes(p));
+    const path =
+      typeof event.input === "object" &&
+      event.input !== null &&
+      "path" in event.input &&
+      typeof event.input.path === "string"
+        ? event.input.path
+        : undefined;
+    if (path === undefined) return undefined;
+    const isProtected = protectedPaths.some((p) => path.includes(p));
 
-		if (isProtected) {
-			if (ctx.hasUI) {
-				ctx.ui.notify(`Blocked write to protected path: ${path}`, "warning");
-			}
-			return { block: true, reason: `Path "${path}" is protected` };
-		}
+    if (isProtected) {
+      if (ctx.hasUI) {
+        ctx.ui.notify(`Blocked write to protected path: ${path}`, "warning");
+      }
+      return { block: true, reason: `Path "${path}" is protected` };
+    }
 
-		return undefined;
-	});
+    return undefined;
+  });
 }

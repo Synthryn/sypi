@@ -9,35 +9,38 @@ import { bindTheme, span, type BoundTheme } from "./span.ts";
 export type BoardHeight = "anchored" | "full" | "centered";
 
 export interface BoardHost {
-	readonly requestRender: () => void;
-	readonly theme: BoundTheme;
+  readonly requestRender: () => void;
+  readonly theme: BoundTheme;
 }
 
 export interface BoardOptions {
-	readonly height?: BoardHeight;
-	readonly title?: string;
+  readonly height?: BoardHeight;
+  readonly title?: string;
 }
 
 export type BoardBuild<T> = (done: (value: T) => void, host: BoardHost) => Component;
 
-function hostFor(tui: { requestRender(): void }, theme: Parameters<typeof bindTheme>[0]): BoardHost {
-	return { requestRender: (): void => tui.requestRender(), theme: bindTheme(theme) };
+function hostFor(
+  tui: { requestRender(): void },
+  theme: Parameters<typeof bindTheme>[0],
+): BoardHost {
+  return { requestRender: (): void => tui.requestRender(), theme: bindTheme(theme) };
 }
 
 function frame(inner: Component, title: string, theme: BoundTheme): Component {
-	return {
-		render: (width: number): string[] =>
-			card({
-				title: span("accent", title),
-				body: inner.render(Math.max(1, width - 6)),
-				theme,
-				hint: "enter select · q/esc close",
-			})(width),
-		invalidate: (): void => inner.invalidate(),
-		...(inner.handleInput === undefined
-			? {}
-			: { handleInput: (data: string): void => inner.handleInput?.(data) }),
-	};
+  return {
+    render: (width: number): string[] =>
+      card({
+        title: span("accent", title),
+        body: inner.render(Math.max(1, width - 6)),
+        theme,
+        hint: "enter select · q/esc close",
+      })(width),
+    invalidate: (): void => inner.invalidate(),
+    ...(inner.handleInput === undefined
+      ? {}
+      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
+  };
 }
 
 /**
@@ -46,158 +49,166 @@ function frame(inner: Component, title: string, theme: BoundTheme): Component {
  * lifecycle policy in extensions.
  */
 export function mountBoard<T>(
-	ctx: Pick<ExtensionContext, "ui">,
-	build: BoardBuild<T>,
-	options: BoardOptions = {},
+  ctx: Pick<ExtensionContext, "ui">,
+  build: BoardBuild<T>,
+  options: BoardOptions = {},
 ): Promise<T> {
-	const centered = options.height === "centered";
-	return ctx.ui.custom<T>(
-		(tui, theme, _keybindings, done) => {
-			const host = hostFor(tui, theme);
-			const inner = build(done, host);
-			return centered ? frame(inner, options.title ?? "sypi", host.theme) : inner;
-		},
-		centered
-			? {
-					overlay: true,
-					overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-						modalOverlayOptions("fullscreen", {
-							columns: process.stdout.columns,
-							rows: process.stdout.rows,
-						}),
-				}
-			: { overlay: false },
-	);
+  const centered = options.height === "centered";
+  return ctx.ui.custom<T>(
+    (tui, theme, _keybindings, done) => {
+      const host = hostFor(tui, theme);
+      const inner = build(done, host);
+      return centered ? frame(inner, options.title ?? "sypi", host.theme) : inner;
+    },
+    centered
+      ? {
+          overlay: true,
+          overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
+            modalOverlayOptions("fullscreen", {
+              columns: process.stdout.columns,
+              rows: process.stdout.rows,
+            }),
+        }
+      : { overlay: false },
+  );
 }
 
 export interface InputStep {
-	readonly kind: "input";
-	readonly key: string;
-	readonly title: string;
-	readonly placeholder?: string;
-	readonly validate?: (value: string) => string | undefined;
+  readonly kind: "input";
+  readonly key: string;
+  readonly title: string;
+  readonly placeholder?: string;
+  readonly validate?: (value: string) => string | undefined;
 }
 
 export interface PickStep {
-	readonly kind: "pick";
-	readonly key: string;
-	readonly title: string;
-	readonly items: readonly SelectItem[];
+  readonly kind: "pick";
+  readonly key: string;
+  readonly title: string;
+  readonly items: readonly SelectItem[];
 }
 
 export interface ConfirmStep {
-	readonly kind: "confirm";
-	readonly key: string;
-	readonly title: string;
-	readonly yes?: string;
-	readonly no?: string;
+  readonly kind: "confirm";
+  readonly key: string;
+  readonly title: string;
+  readonly yes?: string;
+  readonly no?: string;
 }
 
 export type FormStep = InputStep | PickStep | ConfirmStep;
 
 export type FormResult =
-	| { readonly aborted: true }
-	| { readonly aborted: false; readonly values: Record<string, string> };
+  | { readonly aborted: true }
+  | { readonly aborted: false; readonly values: Record<string, string> };
 
 function pickerComponent(
-	items: readonly SelectItem[],
-	theme: SelectListTheme | undefined,
-	done: (value: string | undefined) => void,
+  items: readonly SelectItem[],
+  theme: SelectListTheme | undefined,
+  done: (value: string | undefined) => void,
 ): Component {
-	const list = new SelectList(
-		[...items],
-		Math.min(Math.max(items.length, 1), 12),
-		theme ?? getSelectListTheme(),
-	);
-	list.onSelect = (item): void => done(item.value);
-	list.onCancel = (): void => done(undefined);
-	return list;
+  const list = new SelectList(
+    [...items],
+    Math.min(Math.max(items.length, 1), 12),
+    theme ?? getSelectListTheme(),
+  );
+  list.onSelect = (item): void => done(item.value);
+  list.onCancel = (): void => done(undefined);
+  return list;
 }
 
 /** Select one item with the same selection semantics for mouse and keyboard. */
 export function pickValue(
-	ctx: Pick<ExtensionContext, "ui">,
-	items: readonly SelectItem[],
-	theme?: SelectListTheme,
-	height: BoardHeight = "anchored",
+  ctx: Pick<ExtensionContext, "ui">,
+  items: readonly SelectItem[],
+  theme?: SelectListTheme,
+  height: BoardHeight = "anchored",
 ): Promise<string | undefined> {
-	return mountBoard<string | undefined>(
-		ctx,
-		(done) => pickerComponent(items, theme, done),
-		{ height },
-	);
+  return mountBoard<string | undefined>(ctx, (done) => pickerComponent(items, theme, done), {
+    height,
+  });
 }
 
 function centeredInput(
-	ctx: Pick<ExtensionContext, "ui">,
-	step: InputStep,
+  ctx: Pick<ExtensionContext, "ui">,
+  step: InputStep,
 ): Promise<string | undefined> {
-	return mountBoard<string | undefined>(
-		ctx,
-		(done, host) => {
-			const input = new Input();
-			input.focused = true;
-			let issue: string | undefined;
-			input.onSubmit = (value: string): void => {
-				issue = step.validate?.(value);
-				if (issue === undefined) done(value);
-				else host.requestRender();
-			};
-			input.onEscape = (): void => done(undefined);
-			return {
-				render: (width: number): string[] => {
-					const hint = issue ?? (input.getValue() === "" ? step.placeholder : undefined);
-					return hint === undefined ? input.render(width) : [...input.render(width), host.theme.fg("error", hint)];
-				},
-				invalidate: (): void => input.invalidate(),
-				handleInput: (data: string): void => input.handleInput(data),
-			};
-		},
-		{ height: "centered", title: step.title },
-	);
+  return mountBoard<string | undefined>(
+    ctx,
+    (done, host) => {
+      const input = new Input();
+      input.focused = true;
+      let issue: string | undefined;
+      input.onSubmit = (value: string): void => {
+        issue = step.validate?.(value);
+        if (issue === undefined) done(value);
+        else host.requestRender();
+      };
+      input.onEscape = (): void => done(undefined);
+      return {
+        render: (width: number): string[] => {
+          const hint = issue ?? (input.getValue() === "" ? step.placeholder : undefined);
+          return hint === undefined
+            ? input.render(width)
+            : [...input.render(width), host.theme.fg("error", hint)];
+        },
+        invalidate: (): void => input.invalidate(),
+        handleInput: (data: string): void => input.handleInput(data),
+      };
+    },
+    { height: "centered", title: step.title },
+  );
 }
 
 async function runInput(
-	ctx: Pick<ExtensionContext, "ui">,
-	step: InputStep,
-	height: BoardHeight,
+  ctx: Pick<ExtensionContext, "ui">,
+  step: InputStep,
+  height: BoardHeight,
 ): Promise<string | undefined> {
-	if (height === "centered") return centeredInput(ctx, step);
-	let title = step.title;
-	for (;;) {
-		const value = await ctx.ui.input(title, step.placeholder);
-		if (value === undefined) return undefined;
-		const issue = step.validate?.(value);
-		if (issue === undefined) return value;
-		title = `${step.title} - ${issue}`;
-	}
+  if (height === "centered") return centeredInput(ctx, step);
+  let title = step.title;
+  for (;;) {
+    const value = await ctx.ui.input(title, step.placeholder);
+    if (value === undefined) return undefined;
+    const issue = step.validate?.(value);
+    if (issue === undefined) return value;
+    title = `${step.title} - ${issue}`;
+  }
 }
 
 async function runStep(
-	ctx: Pick<ExtensionContext, "ui">,
-	step: FormStep,
-	theme: SelectListTheme | undefined,
-	height: BoardHeight,
+  ctx: Pick<ExtensionContext, "ui">,
+  step: FormStep,
+  theme: SelectListTheme | undefined,
+  height: BoardHeight,
 ): Promise<string | undefined> {
-	if (step.kind === "input") return runInput(ctx, step, height);
-	if (step.kind === "pick") return pickValue(ctx, step.items, theme, height);
-	const yes = step.yes ?? "yes";
-	const no = step.no ?? "no";
-	return pickValue(ctx, [{ value: yes, label: yes }, { value: no, label: no }], theme, height);
+  if (step.kind === "input") return runInput(ctx, step, height);
+  if (step.kind === "pick") return pickValue(ctx, step.items, theme, height);
+  const yes = step.yes ?? "yes";
+  const no = step.no ?? "no";
+  return pickValue(
+    ctx,
+    [
+      { value: yes, label: yes },
+      { value: no, label: no },
+    ],
+    theme,
+    height,
+  );
 }
 
 /** Run a linear form, aborting without committing values when any step closes. */
 export async function runForm(
-	ctx: Pick<ExtensionContext, "ui">,
-	steps: readonly FormStep[],
-	theme?: SelectListTheme,
-	height: BoardHeight = "anchored",
+  ctx: Pick<ExtensionContext, "ui">,
+  steps: readonly FormStep[],
+  theme?: SelectListTheme,
+  height: BoardHeight = "anchored",
 ): Promise<FormResult> {
-	const values: Record<string, string> = {};
-	for (const step of steps) {
-		const value = await runStep(ctx, step, theme, height);
-		if (value === undefined) return { aborted: true };
-		values[step.key] = value;
-	}
-	return { aborted: false, values };
+  const values: Record<string, string> = {};
+  for (const step of steps) {
+    const value = await runStep(ctx, step, theme, height);
+    if (value === undefined) return { aborted: true };
+    values[step.key] = value;
+  }
+  return { aborted: false, values };
 }

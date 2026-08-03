@@ -5,22 +5,22 @@ import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
 
 function createTui(): TUI {
-	return { requestRender: () => {} } as unknown as TUI;
+  return { requestRender: () => {} } as unknown as TUI;
 }
 
 describe("ArminComponent", () => {
-	it("renders stable XBM art at wide and narrow widths", () => {
-		initTheme("dark");
-		const component = new ArminComponent(createTui());
-		const wide = component.render(40);
+  it("renders stable XBM art at wide and narrow widths", () => {
+    initTheme("dark");
+    const component = new ArminComponent(createTui());
+    const wide = component.render(40);
 
-		expect(wide).toHaveLength(19);
-		expect(stripAnsi(wide.at(-1) ?? "").trim()).toBe("ARMIN SAYS HI");
-		expect(component.render(40)).toBe(wide);
+    expect(wide).toHaveLength(19);
+    expect(stripAnsi(wide.at(-1) ?? "").trim()).toBe("ARMIN SAYS HI");
+    expect(component.render(40)).toBe(wide);
 
-		component.invalidate();
-		const narrow = component.render(1);
-		expect(narrow).toHaveLength(19);
-		expect(stripAnsi(narrow.at(-1) ?? "").trim()).toBe("ARMIN SAYS HI");
-	});
+    component.invalidate();
+    const narrow = component.render(1);
+    expect(narrow).toHaveLength(19);
+    expect(stripAnsi(narrow.at(-1) ?? "").trim()).toBe("ARMIN SAYS HI");
+  });
 });

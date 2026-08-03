@@ -147,8 +147,7 @@ export function usagePeak(
 export function usageReading(row: UsageSurfaceRow): UsageReading | undefined {
   const windows = row.items
     .flatMap((item) => (item.kind === "window" ? [item] : []))
-    .slice()
-    .sort((a, b) => windowRank(a.name) - windowRank(b.name) || a.name.localeCompare(b.name))
+    .toSorted((a, b) => windowRank(a.name) - windowRank(b.name) || a.name.localeCompare(b.name))
     .map((window) => ({
       label: windowLabel(window.name),
       utilization: window.utilization,
