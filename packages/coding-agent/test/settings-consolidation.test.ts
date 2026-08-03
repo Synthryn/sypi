@@ -149,7 +149,7 @@ describe("Settings consolidation", () => {
 		expect(pointerLines.every((line) => visibleWidth(line) <= width)).toBe(true);
 	});
 
-	it.each(widths)("keeps profiles separate inside Settings with keyboard and pointer return paths at %i columns", (width) => {
+	it.each(widths)("keeps profiles a first-class tab with keyboard and pointer return paths at %i columns", (width) => {
 		const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-consolidation-"));
 		mkdirSync(join(agentDir, "profiles"));
 		const profiles = {
@@ -161,11 +161,12 @@ describe("Settings consolidation", () => {
 		try {
 			const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
 			keyboard.handleInput("\r");
-			keyboard.handleInput("\r");
 			expect(keyboard.render(width).join("\n")).toContain("profiles");
 			keyboard.handleInput("\u001b");
 			const keyboardReturn = keyboard.render(width);
-			expect(keyboardReturn.join("\n")).toContain("settings · Profiles");
+			expect(keyboardReturn.join("\n")).toContain(
+				width < 56 ? "Appearance" : "settings · Profiles",
+			);
 			expect(keyboardReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
 
 			const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks());
@@ -176,17 +177,12 @@ describe("Settings consolidation", () => {
 				column: 0,
 				row: 0,
 			});
-			const settings: RenderedRegion[] = [];
-			pointer.render(width, context(settings));
-			settings.find((region) => region.id === "settings-item-profiles")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
 			expect(pointer.render(width).join("\n")).toContain("profiles");
 			pointer.handleInput("\u001b");
 			const pointerReturn = pointer.render(width);
-			expect(pointerReturn.join("\n")).toContain("settings · Profiles");
+			expect(pointerReturn.join("\n")).toContain(
+				width < 56 ? "Appearance" : "settings · Profiles",
+			);
 			expect(pointerReturn.every((line) => visibleWidth(line) <= width)).toBe(true);
 		} finally {
 			rmSync(agentDir, { recursive: true, force: true });

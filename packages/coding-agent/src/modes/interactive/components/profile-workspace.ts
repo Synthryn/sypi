@@ -113,7 +113,7 @@ export class ProfileWorkspaceComponent implements Component {
 			case "picker":
 				return [
 					theme.bold(theme.fg("accent", "profiles")),
-					theme.fg("muted", "enter or click open  esc settings"),
+					theme.fg("muted", "enter or click open  esc back"),
 				];
 			case "editor":
 				return [

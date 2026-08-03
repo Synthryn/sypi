@@ -332,7 +332,7 @@ export class SettingsSelectorComponent extends Container {
 	private activeCategory: SettingsCategory;
 	private focus: SettingsFocus;
 	private readonly changeSetting: (id: string, newValue: string) => void;
-	private profiles: ProfileWorkspaceComponent | undefined;
+	private profilesWorkspace: ProfileWorkspaceComponent | undefined;
 	readonly inputLayer: TuiInputLayer = {
 		pointerPolicy: "full",
 		handleInput: (event) => this.handleTuiInput(event),
@@ -378,13 +378,15 @@ export class SettingsSelectorComponent extends Container {
 					submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
 						new SettingsModelsComponent({ ...models, close: () => done() }),
 					}]),
-			{
-				id: "profiles",
-				label: "Profiles",
-				description: "Switchable context policy; global appearance and interaction stay in Settings",
-				currentValue: "open",
-				values: ["open"],
-			},
+			...(config.profiles === undefined
+				? [{
+					id: "profiles",
+					label: "Profiles",
+					description: "Switchable context policy; global appearance and interaction stay in Settings",
+					currentValue: "open",
+					values: ["open"],
+				}]
+				: []),
 			{
 				id: "autocompact",
 				label: "Auto-compact",
@@ -663,7 +665,7 @@ export class SettingsSelectorComponent extends Container {
 		this.changeSetting = (id, newValue) => {
 				switch (id) {
 					case "profiles":
-						this.showProfiles(config.profiles, callbacks);
+						callbacks.onProfilesOpen();
 						break;
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");
@@ -758,6 +760,15 @@ export class SettingsSelectorComponent extends Container {
 		const initialItemId = deepLink?.settingId
 			?? this.itemsForCategory(this.activeCategory)[0]?.id;
 		this.settingsList = this.createSettingsList(initialItemId);
+		this.profilesWorkspace =
+			config.profiles === undefined
+				? undefined
+				: new ProfileWorkspaceComponent({
+					...config.profiles,
+					onClose: () => {
+						this.focus = "categories";
+					},
+				});
 	}
 
 	getSettingsList(): SettingsList {
@@ -765,17 +776,12 @@ export class SettingsSelectorComponent extends Container {
 	}
 
 	override render(width: number, context?: RenderContext): string[] {
-		if (this.profiles !== undefined) return this.profiles.render(width, context);
 		return width < SETTINGS_SIDEBAR_MIN_COLUMNS
 			? this.renderNarrow(width, context)
 			: this.renderWide(width, context);
 	}
 
 	handleInput(data: string): void {
-		if (this.profiles !== undefined) {
-			this.profiles.handleInput(data);
-			return;
-		}
 		if (data === "\t" || data === "\u001b[Z") {
 			this.focus = this.focus === "categories" ? "settings" : "categories";
 			return;
@@ -788,30 +794,15 @@ export class SettingsSelectorComponent extends Container {
 			this.focus = "settings";
 			return;
 		}
+		if (this.focus === "settings" && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+			this.profilesWorkspace.handleInput(data);
+			return;
+		}
 		(this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
 	}
 
 	private handleTuiInput(event: TuiInputEvent): void {
 		if (event.type === "key") this.handleInput(event.data);
-	}
-
-	private showProfiles(
-		profiles: Omit<ProfileWorkspaceOptions, "onClose"> | undefined,
-		callbacks: SettingsCallbacks,
-	): void {
-		if (profiles === undefined) {
-			callbacks.onProfilesOpen();
-			return;
-		}
-		this.profiles = new ProfileWorkspaceComponent({
-			...profiles,
-			onClose: () => this.hideProfiles(),
-		});
-	}
-
-	private hideProfiles(): void {
-		this.profiles = undefined;
-		this.focus = "settings";
 	}
 
 	private createCategoryList(callbacks: SettingsCallbacks): SelectList {
@@ -857,6 +848,13 @@ export class SettingsSelectorComponent extends Container {
 		return this.allItems.filter((item) => categorizeSetting(item.id) === category || item.group === settingsCategoryLabel(category));
 	}
 
+	private settingsContent(width: number, context?: RenderContext): string[] {
+		if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+			return this.profilesWorkspace.render(width, context);
+		}
+		return this.settingsList.render(width, context);
+	}
+
 	private renderWide(width: number, context?: RenderContext): string[] {
 		const sidebarWidth = Math.min(SETTINGS_SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.28)));
 		const contentWidth = Math.max(20, width - sidebarWidth - 3);
@@ -865,7 +863,7 @@ export class SettingsSelectorComponent extends Container {
 			theme.fg("muted", truncateToWidth("tab or left/right switch panes · enter/click opens · esc backs out", width, "")),
 		];
 		const categories = this.categoryList.render(sidebarWidth, context?.offset(header.length, 0));
-		const settings = this.settingsList.render(contentWidth, context?.offset(header.length, sidebarWidth + 3));
+		const settings = this.settingsContent(contentWidth, context?.offset(header.length, sidebarWidth + 3));
 		const rows = Math.max(categories.length, settings.length);
 		const body: string[] = [];
 		for (let index = 0; index < rows; index += 1) {
@@ -882,7 +880,12 @@ export class SettingsSelectorComponent extends Container {
 		const hint = inCategories
 			? "enter/right opens · esc closes"
 			: "tab/left categories · esc back";
-		const content = inCategories ? this.categoryList : this.settingsList;
+		const content =
+			!inCategories && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined
+				? this.profilesWorkspace
+				: inCategories
+					? this.categoryList
+					: this.settingsList;
 		return [
 			theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
 			theme.fg("muted", truncateToWidth(hint, width, "")),

@@ -204,7 +204,7 @@ describe("Settings workspace parity", () => {
 		expect(pointer.render(80).join("\n")).toContain("no usage recorded yet");
 	});
 
-	it("keeps the profile board inside Settings and returns to its category", () => {
+	it.each(widths)("keeps the profile tab inside Settings and returns to category navigation at %i columns", (width) => {
 		const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-profile-"));
 		mkdirSync(join(agentDir, "profiles"));
 		const profiles = {
@@ -216,29 +216,27 @@ describe("Settings workspace parity", () => {
 		try {
 			const keyboard = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
 			keyboard.handleInput("\r");
-			keyboard.handleInput("\r");
-			expect(keyboard.render(80).join("\n")).toContain("profiles");
+			expect(keyboard.render(width).join("\n")).toContain("profiles");
 			keyboard.handleInput("\u001b");
-			expect(keyboard.render(80).join("\n")).toContain("settings · Profiles");
+			const keyboardReturn = keyboard.render(width);
+			expect(keyboardReturn.join("\n")).toContain(
+				width < 56 ? "Appearance" : "settings · Profiles",
+			);
 
 			const pointer = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
 			const categories: RenderedRegion[] = [];
-			pointer.render(80, context(categories));
+			pointer.render(width, context(categories));
 			categories.find((region) => region.id === "select-item-0")?.handlePointer({
 				kind: "activate",
 				column: 0,
 				row: 0,
 			});
-			const settings: RenderedRegion[] = [];
-			pointer.render(80, context(settings));
-			settings.find((region) => region.id === "settings-item-profiles")?.handlePointer({
-				kind: "activate",
-				column: 0,
-				row: 0,
-			});
-			expect(pointer.render(80).join("\n")).toContain("profiles");
+			expect(pointer.render(width).join("\n")).toContain("profiles");
 			pointer.handleInput("\u001b");
-			expect(pointer.render(80).join("\n")).toContain("settings · Profiles");
+			const pointerReturn = pointer.render(width);
+			expect(pointerReturn.join("\n")).toContain(
+				width < 56 ? "Appearance" : "settings · Profiles",
+			);
 		} finally {
 			rmSync(agentDir, { recursive: true, force: true });
 		}
