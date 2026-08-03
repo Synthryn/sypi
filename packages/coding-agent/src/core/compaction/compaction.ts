@@ -7,31 +7,37 @@
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import {
-	contentText,
-	estimateTokens as estimateTextTokens,
-	type Api,
-	type RetryCallbacks,
-	type RetryPolicy,
-	retryAssistantCall,
-	uuidv7,
+  contentText,
+  estimateTokens as estimateTextTokens,
+  type Api,
+  type RetryCallbacks,
+  type RetryPolicy,
+  retryAssistantCall,
+  uuidv7,
 } from "@synthryn/sypi-ai";
-import type { AssistantMessage, Context, Model, SimpleStreamOptions, Usage } from "@synthryn/sypi-ai/compat";
+import type {
+  AssistantMessage,
+  Context,
+  Model,
+  SimpleStreamOptions,
+  Usage,
+} from "@synthryn/sypi-ai/compat";
 import { completeSimple } from "@synthryn/sypi-ai/compat";
 import { convertToLlm } from "../messages.ts";
 import {
-	buildSessionContext,
-	type CompactionEntry,
-	type SessionEntry,
-	sessionEntryToContextMessages,
+  buildSessionContext,
+  type CompactionEntry,
+  type SessionEntry,
+  sessionEntryToContextMessages,
 } from "../session-manager.ts";
 import {
-	computeFileLists,
-	createFileOps,
-	extractFileOpsFromMessage,
-	type FileOperations,
-	formatFileOperations,
-	SUMMARIZATION_SYSTEM_PROMPT,
-	serializeConversation,
+  computeFileLists,
+  createFileOps,
+  extractFileOpsFromMessage,
+  type FileOperations,
+  formatFileOperations,
+  SUMMARIZATION_SYSTEM_PROMPT,
+  serializeConversation,
 } from "./utils.ts";
 
 // ============================================================================
@@ -40,41 +46,41 @@ import {
 
 /** Details stored in CompactionEntry.details for file tracking */
 export interface CompactionDetails {
-	readFiles: string[];
-	modifiedFiles: string[];
+  readFiles: string[];
+  modifiedFiles: string[];
 }
 
 /**
  * Extract file operations from messages and previous compaction entries.
  */
 function extractFileOperations(
-	messages: AgentMessage[],
-	entries: SessionEntry[],
-	prevCompactionIndex: number,
+  messages: AgentMessage[],
+  entries: SessionEntry[],
+  prevCompactionIndex: number,
 ): FileOperations {
-	const fileOps = createFileOps();
+  const fileOps = createFileOps();
 
-	// Collect from previous compaction's details (if pi-generated)
-	if (prevCompactionIndex >= 0) {
-		const prevCompaction = entries[prevCompactionIndex] as CompactionEntry;
-		if (!prevCompaction.fromHook && prevCompaction.details) {
-			// fromHook field kept for session file compatibility
-			const details = prevCompaction.details as CompactionDetails;
-			if (Array.isArray(details.readFiles)) {
-				for (const f of details.readFiles) fileOps.read.add(f);
-			}
-			if (Array.isArray(details.modifiedFiles)) {
-				for (const f of details.modifiedFiles) fileOps.edited.add(f);
-			}
-		}
-	}
+  // Collect from previous compaction's details (if pi-generated)
+  if (prevCompactionIndex >= 0) {
+    const prevCompaction = entries[prevCompactionIndex] as CompactionEntry;
+    if (!prevCompaction.fromHook && prevCompaction.details) {
+      // fromHook field kept for session file compatibility
+      const details = prevCompaction.details as CompactionDetails;
+      if (Array.isArray(details.readFiles)) {
+        for (const f of details.readFiles) fileOps.read.add(f);
+      }
+      if (Array.isArray(details.modifiedFiles)) {
+        for (const f of details.modifiedFiles) fileOps.edited.add(f);
+      }
+    }
+  }
 
-	// Extract from tool calls in messages
-	for (const msg of messages) {
-		extractFileOpsFromMessage(msg, fileOps);
-	}
+  // Extract from tool calls in messages
+  for (const msg of messages) {
+    extractFileOpsFromMessage(msg, fileOps);
+  }
 
-	return fileOps;
+  return fileOps;
 }
 
 // ============================================================================
@@ -86,45 +92,45 @@ function extractFileOperations(
  * Returns undefined for entries that don't contribute to LLM context.
  */
 function getMessageFromEntryForCompaction(entry: SessionEntry): AgentMessage | undefined {
-	if (entry.type === "compaction") {
-		return undefined;
-	}
-	return sessionEntryToContextMessages(entry)[0];
+  if (entry.type === "compaction") {
+    return undefined;
+  }
+  return sessionEntryToContextMessages(entry)[0];
 }
 
 /** Result from compact() - SessionManager adds uuid/parentUuid when saving */
 export interface CompactionResult<T = unknown> {
-	summary: string;
-	firstKeptEntryId: string;
-	tokensBefore: number;
-	estimatedTokensAfter?: number;
-	/** Usage from the LLM call(s) that generated this summary, if available */
-	usage?: Usage;
-	/** Extension-specific data (e.g., ArtifactIndex, version markers for structured compaction) */
-	details?: T;
+  summary: string;
+  firstKeptEntryId: string;
+  tokensBefore: number;
+  estimatedTokensAfter?: number;
+  /** Usage from the LLM call(s) that generated this summary, if available */
+  usage?: Usage;
+  /** Extension-specific data (e.g., ArtifactIndex, version markers for structured compaction) */
+  details?: T;
 }
 
 function combineUsage(first: Usage, second: Usage): Usage {
-	return {
-		input: first.input + second.input,
-		output: first.output + second.output,
-		cacheRead: first.cacheRead + second.cacheRead,
-		cacheWrite: first.cacheWrite + second.cacheWrite,
-		...(first.cacheWrite1h !== undefined || second.cacheWrite1h !== undefined
-			? { cacheWrite1h: (first.cacheWrite1h ?? 0) + (second.cacheWrite1h ?? 0) }
-			: {}),
-		...(first.reasoning !== undefined || second.reasoning !== undefined
-			? { reasoning: (first.reasoning ?? 0) + (second.reasoning ?? 0) }
-			: {}),
-		totalTokens: first.totalTokens + second.totalTokens,
-		cost: {
-			input: first.cost.input + second.cost.input,
-			output: first.cost.output + second.cost.output,
-			cacheRead: first.cost.cacheRead + second.cost.cacheRead,
-			cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
-			total: first.cost.total + second.cost.total,
-		},
-	};
+  return {
+    input: first.input + second.input,
+    output: first.output + second.output,
+    cacheRead: first.cacheRead + second.cacheRead,
+    cacheWrite: first.cacheWrite + second.cacheWrite,
+    ...(first.cacheWrite1h !== undefined || second.cacheWrite1h !== undefined
+      ? { cacheWrite1h: (first.cacheWrite1h ?? 0) + (second.cacheWrite1h ?? 0) }
+      : {}),
+    ...(first.reasoning !== undefined || second.reasoning !== undefined
+      ? { reasoning: (first.reasoning ?? 0) + (second.reasoning ?? 0) }
+      : {}),
+    totalTokens: first.totalTokens + second.totalTokens,
+    cost: {
+      input: first.cost.input + second.cost.input,
+      output: first.cost.output + second.cost.output,
+      cacheRead: first.cost.cacheRead + second.cost.cacheRead,
+      cacheWrite: first.cost.cacheWrite + second.cost.cacheWrite,
+      total: first.cost.total + second.cost.total,
+    },
+  };
 }
 
 // ============================================================================
@@ -132,19 +138,19 @@ function combineUsage(first: Usage, second: Usage): Usage {
 // ============================================================================
 
 export interface CompactionSettings {
-	enabled: boolean;
-	reserveTokens: number;
-	keepRecentTokens: number;
-	protectedRecentTokens?: number;
+  enabled: boolean;
+  reserveTokens: number;
+  keepRecentTokens: number;
+  protectedRecentTokens?: number;
 }
 
 /** Fresh context never enters a compaction summary, regardless of user setting. */
 export const PROTECTED_RECENT_TOKENS = 40_000;
 
 export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
-	enabled: true,
-	reserveTokens: 16384,
-	keepRecentTokens: 20000,
+  enabled: true,
+  reserveTokens: 16384,
+  keepRecentTokens: 20000,
 };
 
 // ============================================================================
@@ -156,7 +162,7 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
  * Uses the native totalTokens field when available, falls back to computing from components.
  */
 export function calculateContextTokens(usage: Usage): number {
-	return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+  return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
 }
 
 /**
@@ -164,49 +170,51 @@ export function calculateContextTokens(usage: Usage): number {
  * Skips aborted, error, and all-zero usage messages as they don't have valid usage data.
  */
 function getAssistantUsage(msg: AgentMessage): Usage | undefined {
-	if (msg.role === "assistant" && "usage" in msg) {
-		const assistantMsg = msg as AssistantMessage;
-		if (
-			assistantMsg.stopReason !== "aborted" &&
-			assistantMsg.stopReason !== "error" &&
-			assistantMsg.usage &&
-			calculateContextTokens(assistantMsg.usage) > 0
-		) {
-			return assistantMsg.usage;
-		}
-	}
-	return undefined;
+  if (msg.role === "assistant" && "usage" in msg) {
+    const assistantMsg = msg as AssistantMessage;
+    if (
+      assistantMsg.stopReason !== "aborted" &&
+      assistantMsg.stopReason !== "error" &&
+      assistantMsg.usage &&
+      calculateContextTokens(assistantMsg.usage) > 0
+    ) {
+      return assistantMsg.usage;
+    }
+  }
+  return undefined;
 }
 
 /**
  * Find the last valid assistant message usage from session entries.
  */
 export function getLastAssistantUsage(entries: SessionEntry[]): Usage | undefined {
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
-		if (entry?.type === "message") {
-			const usage = getAssistantUsage(entry.message);
-			if (usage) return usage;
-		}
-	}
-	return undefined;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.type === "message") {
+      const usage = getAssistantUsage(entry.message);
+      if (usage) return usage;
+    }
+  }
+  return undefined;
 }
 
 export interface ContextUsageEstimate {
-	tokens: number;
-	usageTokens: number;
-	trailingTokens: number;
-	lastUsageIndex: number | null;
+  tokens: number;
+  usageTokens: number;
+  trailingTokens: number;
+  lastUsageIndex: number | null;
 }
 
-function getLastAssistantUsageInfo(messages: AgentMessage[]): { usage: Usage; index: number } | undefined {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i];
-		if (!message) continue;
-		const usage = getAssistantUsage(message);
-		if (usage) return { usage, index: i };
-	}
-	return undefined;
+function getLastAssistantUsageInfo(
+  messages: AgentMessage[],
+): { usage: Usage; index: number } | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!message) continue;
+    const usage = getAssistantUsage(message);
+    if (usage) return { usage, index: i };
+  }
+  return undefined;
 }
 
 /**
@@ -214,42 +222,46 @@ function getLastAssistantUsageInfo(messages: AgentMessage[]): { usage: Usage; in
  * If there are messages after the last usage, estimate their tokens with estimateTokens.
  */
 export function estimateContextTokens(messages: AgentMessage[]): ContextUsageEstimate {
-	const usageInfo = getLastAssistantUsageInfo(messages);
+  const usageInfo = getLastAssistantUsageInfo(messages);
 
-	if (!usageInfo) {
-		let estimated = 0;
-		for (const message of messages) {
-			estimated += estimateTokens(message);
-		}
-		return {
-			tokens: estimated,
-			usageTokens: 0,
-			trailingTokens: estimated,
-			lastUsageIndex: null,
-		};
-	}
+  if (!usageInfo) {
+    let estimated = 0;
+    for (const message of messages) {
+      estimated += estimateTokens(message);
+    }
+    return {
+      tokens: estimated,
+      usageTokens: 0,
+      trailingTokens: estimated,
+      lastUsageIndex: null,
+    };
+  }
 
-	const usageTokens = calculateContextTokens(usageInfo.usage);
-	let trailingTokens = 0;
-	for (let i = usageInfo.index + 1; i < messages.length; i++) {
-		const message = messages[i];
-		if (message) trailingTokens += estimateTokens(message);
-	}
+  const usageTokens = calculateContextTokens(usageInfo.usage);
+  let trailingTokens = 0;
+  for (let i = usageInfo.index + 1; i < messages.length; i++) {
+    const message = messages[i];
+    if (message) trailingTokens += estimateTokens(message);
+  }
 
-	return {
-		tokens: usageTokens + trailingTokens,
-		usageTokens,
-		trailingTokens,
-		lastUsageIndex: usageInfo.index,
-	};
+  return {
+    tokens: usageTokens + trailingTokens,
+    usageTokens,
+    trailingTokens,
+    lastUsageIndex: usageInfo.index,
+  };
 }
 
 /**
  * Check if compaction should trigger based on context usage.
  */
-export function shouldCompact(contextTokens: number, contextWindow: number, settings: CompactionSettings): boolean {
-	if (!settings.enabled) return false;
-	return contextTokens > contextWindow - settings.reserveTokens;
+export function shouldCompact(
+  contextTokens: number,
+  contextWindow: number,
+  settings: CompactionSettings,
+): boolean {
+  if (!settings.enabled) return false;
+  return contextTokens > contextWindow - settings.reserveTokens;
 }
 
 // ============================================================================
@@ -258,91 +270,93 @@ export function shouldCompact(contextTokens: number, contextWindow: number, sett
 
 const ESTIMATED_IMAGE_CHARS = 4800;
 
-function estimateTextAndImageContentTokens(content: string | Array<{ type: string; text?: string }>): number {
-	if (typeof content === "string") {
-		return estimateTextTokens(content);
-	}
+function estimateTextAndImageContentTokens(
+  content: string | Array<{ type: string; text?: string }>,
+): number {
+  if (typeof content === "string") {
+    return estimateTextTokens(content);
+  }
 
-	let tokens = 0;
-	for (const block of content) {
-		if (block.type === "text" && block.text) {
-			tokens += estimateTextTokens(block.text);
-		} else if (block.type === "image") {
-			tokens += estimateTextTokens(".".repeat(ESTIMATED_IMAGE_CHARS));
-		}
-	}
-	return tokens;
+  let tokens = 0;
+  for (const block of content) {
+    if (block.type === "text" && block.text) {
+      tokens += estimateTextTokens(block.text);
+    } else if (block.type === "image") {
+      tokens += estimateTextTokens(".".repeat(ESTIMATED_IMAGE_CHARS));
+    }
+  }
+  return tokens;
 }
 
 /** Estimate token count for a message through shared per-family accounting. */
 export function estimateTokens(message: AgentMessage): number {
-	switch (message.role) {
-		case "user": {
-			return estimateTextAndImageContentTokens(
-				(message as { content: string | Array<{ type: string; text?: string }> }).content,
-			);
-		}
-		case "assistant": {
-			const assistant = message as AssistantMessage;
-			let tokens = 0;
-			for (const block of assistant.content) {
-				if (block.type === "text") {
-					tokens += estimateTextTokens(block.text);
-				} else if (block.type === "thinking") {
-					tokens += estimateTextTokens(block.thinking);
-				} else if (block.type === "toolCall") {
-					tokens += estimateTextTokens(block.name + JSON.stringify(block.arguments));
-				}
-			}
-			return tokens;
-		}
-		case "custom":
-		case "toolResult": {
-			return estimateTextAndImageContentTokens(message.content);
-		}
-		case "bashExecution": {
-			return estimateTextTokens(message.command + message.output);
-		}
-		case "branchSummary":
-		case "compactionSummary": {
-			return estimateTextTokens(message.summary);
-		}
-	}
+  switch (message.role) {
+    case "user": {
+      return estimateTextAndImageContentTokens(
+        (message as { content: string | Array<{ type: string; text?: string }> }).content,
+      );
+    }
+    case "assistant": {
+      const assistant = message as AssistantMessage;
+      let tokens = 0;
+      for (const block of assistant.content) {
+        if (block.type === "text") {
+          tokens += estimateTextTokens(block.text);
+        } else if (block.type === "thinking") {
+          tokens += estimateTextTokens(block.thinking);
+        } else if (block.type === "toolCall") {
+          tokens += estimateTextTokens(block.name + JSON.stringify(block.arguments));
+        }
+      }
+      return tokens;
+    }
+    case "custom":
+    case "toolResult": {
+      return estimateTextAndImageContentTokens(message.content);
+    }
+    case "bashExecution": {
+      return estimateTextTokens(message.command + message.output);
+    }
+    case "branchSummary":
+    case "compactionSummary": {
+      return estimateTextTokens(message.summary);
+    }
+  }
 }
 
 function isCutPointMessage(message: AgentMessage): boolean {
-	switch (message.role) {
-		case "user":
-		case "assistant":
-		case "bashExecution":
-		case "custom":
-		case "branchSummary":
-		case "compactionSummary":
-			return true;
-		case "toolResult":
-			return false;
-	}
+  switch (message.role) {
+    case "user":
+    case "assistant":
+    case "bashExecution":
+    case "custom":
+    case "branchSummary":
+    case "compactionSummary":
+      return true;
+    case "toolResult":
+      return false;
+  }
 }
 
 function isTurnStartMessage(message: AgentMessage): boolean {
-	switch (message.role) {
-		case "user":
-		case "bashExecution":
-		case "custom":
-		case "branchSummary":
-		case "compactionSummary":
-			return true;
-		case "assistant":
-		case "toolResult":
-			return false;
-	}
+  switch (message.role) {
+    case "user":
+    case "bashExecution":
+    case "custom":
+    case "branchSummary":
+    case "compactionSummary":
+      return true;
+    case "assistant":
+    case "toolResult":
+      return false;
+  }
 }
 
 function isTurnStartEntry(entry: SessionEntry): boolean {
-	if (entry.type === "compaction") {
-		return false;
-	}
-	return sessionEntryToContextMessages(entry).some(isTurnStartMessage);
+  if (entry.type === "compaction") {
+    return false;
+  }
+  return sessionEntryToContextMessages(entry).some(isTurnStartMessage);
 }
 
 /**
@@ -351,71 +365,80 @@ function isTurnStartEntry(entry: SessionEntry): boolean {
  * When we cut at an assistant message with tool calls, its tool results follow it
  * and will be kept.
  */
-function findValidCutPoints(entries: SessionEntry[], startIndex: number, endIndex: number): number[] {
-	const cutPoints: number[] = [];
-	for (let i = startIndex; i < endIndex; i++) {
-		const entry = entries[i];
-		if (!entry) continue;
-		if (entry.type === "compaction") {
-			continue;
-		}
-		if (sessionEntryToContextMessages(entry).some(isCutPointMessage)) {
-			cutPoints.push(i);
-		}
-	}
-	return cutPoints;
+function findValidCutPoints(
+  entries: SessionEntry[],
+  startIndex: number,
+  endIndex: number,
+): number[] {
+  const cutPoints: number[] = [];
+  for (let i = startIndex; i < endIndex; i++) {
+    const entry = entries[i];
+    if (!entry) continue;
+    if (entry.type === "compaction") {
+      continue;
+    }
+    if (sessionEntryToContextMessages(entry).some(isCutPointMessage)) {
+      cutPoints.push(i);
+    }
+  }
+  return cutPoints;
 }
 
 /**
  * Find the context-visible user-role message that starts the turn containing the given entry index.
  * Returns -1 if no turn start found before the index.
  */
-export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, startIndex: number): number {
-	for (let i = entryIndex; i >= startIndex; i--) {
-		const entry = entries[i];
-		if (entry && isTurnStartEntry(entry)) {
-			return i;
-		}
-	}
-	return -1;
+export function findTurnStartIndex(
+  entries: SessionEntry[],
+  entryIndex: number,
+  startIndex: number,
+): number {
+  for (let i = entryIndex; i >= startIndex; i--) {
+    const entry = entries[i];
+    if (entry && isTurnStartEntry(entry)) {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /** First turn needed to retain the newest protected tool/custom output. */
 function protectedContextStartIndex(
-	entries: SessionEntry[],
-	startIndex: number,
-	endIndex: number,
-	protectedRecentTokens: number,
+  entries: SessionEntry[],
+  startIndex: number,
+  endIndex: number,
+  protectedRecentTokens: number,
 ): number | undefined {
-	let protectedTokens = 0;
-	let protectedStart: number | undefined;
-	for (let i = endIndex - 1; i >= startIndex; i--) {
-		const entry = entries[i];
-		if (!entry) continue;
-		const messages = sessionEntryToContextMessages(entry);
-		const protectedPlan = messages.some(
-			(message) => message.role === "custom" && message.customType === "sypi.plan",
-		);
-		const protectedMessage = protectedPlan || messages.some((message) => message.role === "toolResult");
-		if (!protectedMessage) continue;
-		protectedTokens += messages.reduce((sum, message) => sum + estimateTokens(message), 0);
-		// A plan is a custom-message cut point, but its protected turn starts at
-		// the user request before it rather than at the plan entry itself.
-		const turnStart = findTurnStartIndex(entries, protectedPlan ? i - 1 : i, startIndex);
-		protectedStart = turnStart >= startIndex ? turnStart : i;
-		if (protectedTokens < protectedRecentTokens) continue;
-		return protectedStart;
-	}
-	return protectedStart;
+  let protectedTokens = 0;
+  let protectedStart: number | undefined;
+  for (let i = endIndex - 1; i >= startIndex; i--) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const messages = sessionEntryToContextMessages(entry);
+    const protectedPlan = messages.some(
+      (message) => message.role === "custom" && message.customType === "sypi.plan",
+    );
+    const protectedMessage =
+      protectedPlan || messages.some((message) => message.role === "toolResult");
+    if (!protectedMessage) continue;
+    protectedTokens += messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+    // A plan is a custom-message cut point, but its protected turn starts at
+    // the user request before it rather than at the plan entry itself.
+    const turnStart = findTurnStartIndex(entries, protectedPlan ? i - 1 : i, startIndex);
+    protectedStart = turnStart >= startIndex ? turnStart : i;
+    if (protectedTokens < protectedRecentTokens) continue;
+    return protectedStart;
+  }
+  return protectedStart;
 }
 
 export interface CutPointResult {
-	/** Index of first entry to keep */
-	firstKeptEntryIndex: number;
-	/** Index of user message that starts the turn being split, or -1 if not splitting */
-	turnStartIndex: number;
-	/** Whether this cut splits a turn (cut point is not a user message) */
-	isSplitTurn: boolean;
+  /** Index of first entry to keep */
+  firstKeptEntryIndex: number;
+  /** Index of user message that starts the turn being split, or -1 if not splitting */
+  turnStartIndex: number;
+  /** Whether this cut splits a turn (cut point is not a user message) */
+  isSplitTurn: boolean;
 }
 
 /**
@@ -435,74 +458,80 @@ export interface CutPointResult {
  * Only considers entries between `startIndex` and `endIndex` (exclusive).
  */
 export function findCutPoint(
-	entries: SessionEntry[],
-	startIndex: number,
-	endIndex: number,
-	keepRecentTokens: number,
-	protectedRecentTokens = PROTECTED_RECENT_TOKENS,
+  entries: SessionEntry[],
+  startIndex: number,
+  endIndex: number,
+  keepRecentTokens: number,
+  protectedRecentTokens = PROTECTED_RECENT_TOKENS,
 ): CutPointResult {
-	const cutPoints = findValidCutPoints(entries, startIndex, endIndex);
+  const cutPoints = findValidCutPoints(entries, startIndex, endIndex);
 
-	if (cutPoints.length === 0) {
-		return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
-	}
+  if (cutPoints.length === 0) {
+    return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
+  }
 
-	// Walk backwards from newest, accumulating estimated message sizes
-	let accumulatedTokens = 0;
-	const firstCutPoint = cutPoints[0];
-	if (firstCutPoint === undefined) return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
-	let cutIndex = firstCutPoint; // Default: keep from first message (not header)
+  // Walk backwards from newest, accumulating estimated message sizes
+  let accumulatedTokens = 0;
+  const firstCutPoint = cutPoints[0];
+  if (firstCutPoint === undefined)
+    return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
+  let cutIndex = firstCutPoint; // Default: keep from first message (not header)
 
-	for (let i = endIndex - 1; i >= startIndex; i--) {
-		const entry = entries[i];
-		if (!entry) continue;
-		const messageTokens = sessionEntryToContextMessages(entry).reduce(
-			(sum, message) => sum + estimateTokens(message),
-			0,
-		);
-		if (messageTokens === 0) continue;
-		accumulatedTokens += messageTokens;
+  for (let i = endIndex - 1; i >= startIndex; i--) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const messageTokens = sessionEntryToContextMessages(entry).reduce(
+      (sum, message) => sum + estimateTokens(message),
+      0,
+    );
+    if (messageTokens === 0) continue;
+    accumulatedTokens += messageTokens;
 
-		// Check if we've exceeded the budget
-		if (accumulatedTokens >= keepRecentTokens) {
-			// Find the closest valid cut point at or after this entry
-			for (let c = 0; c < cutPoints.length; c++) {
-				const candidate = cutPoints[c];
-				if (candidate !== undefined && candidate >= i) {
-					cutIndex = candidate;
-					break;
-				}
-			}
-			break;
-		}
-	}
+    // Check if we've exceeded the budget
+    if (accumulatedTokens >= keepRecentTokens) {
+      // Find the closest valid cut point at or after this entry
+      for (let c = 0; c < cutPoints.length; c++) {
+        const candidate = cutPoints[c];
+        if (candidate !== undefined && candidate >= i) {
+          cutIndex = candidate;
+          break;
+        }
+      }
+      break;
+    }
+  }
 
-	// Scan backwards from cutIndex to include adjacent metadata entries that do not affect context.
-	while (cutIndex > startIndex) {
-		const prevEntry = entries[cutIndex - 1];
-		if (!prevEntry) break;
-		// Stop at compaction boundaries or context-visible entries.
-		if (prevEntry.type === "compaction" || sessionEntryToContextMessages(prevEntry).length > 0) {
-			break;
-		}
-		cutIndex--;
-	}
+  // Scan backwards from cutIndex to include adjacent metadata entries that do not affect context.
+  while (cutIndex > startIndex) {
+    const prevEntry = entries[cutIndex - 1];
+    if (!prevEntry) break;
+    // Stop at compaction boundaries or context-visible entries.
+    if (prevEntry.type === "compaction" || sessionEntryToContextMessages(prevEntry).length > 0) {
+      break;
+    }
+    cutIndex--;
+  }
 
-	// Determine if this is a split turn
-	const cutEntry = entries[cutIndex];
-	if (!cutEntry) return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
-	const startsTurn = isTurnStartEntry(cutEntry);
-	const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
-	const protectedStart = protectedContextStartIndex(entries, startIndex, endIndex, protectedRecentTokens);
-	if (protectedStart !== undefined && protectedStart < cutIndex) {
-		return { firstKeptEntryIndex: protectedStart, turnStartIndex: -1, isSplitTurn: false };
-	}
+  // Determine if this is a split turn
+  const cutEntry = entries[cutIndex];
+  if (!cutEntry) return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
+  const startsTurn = isTurnStartEntry(cutEntry);
+  const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
+  const protectedStart = protectedContextStartIndex(
+    entries,
+    startIndex,
+    endIndex,
+    protectedRecentTokens,
+  );
+  if (protectedStart !== undefined && protectedStart < cutIndex) {
+    return { firstKeptEntryIndex: protectedStart, turnStartIndex: -1, isSplitTurn: false };
+  }
 
-	return {
-		firstKeptEntryIndex: cutIndex,
-		turnStartIndex,
-		isSplitTurn: !startsTurn && turnStartIndex !== -1,
-	};
+  return {
+    firstKeptEntryIndex: cutIndex,
+    turnStartIndex,
+    isSplitTurn: !startsTurn && turnStartIndex !== -1,
+  };
 }
 
 // ============================================================================
@@ -582,25 +611,25 @@ Use this EXACT format:
 Keep each section concise. Preserve exact file paths, function names, and error messages.`;
 
 function createSummarizationOptions(
-	model: Model<Api>,
-	maxTokens: number,
-	apiKey: string | undefined,
-	headers: Record<string, string> | undefined,
-	env: Record<string, string> | undefined,
-	signal: AbortSignal | undefined,
-	thinkingLevel: ThinkingLevel | undefined,
+  model: Model<Api>,
+  maxTokens: number,
+  apiKey: string | undefined,
+  headers: Record<string, string> | undefined,
+  env: Record<string, string> | undefined,
+  signal: AbortSignal | undefined,
+  thinkingLevel: ThinkingLevel | undefined,
 ): SimpleStreamOptions {
-	const options: SimpleStreamOptions = {
-		maxTokens,
-		...(signal === undefined ? {} : { signal }),
-		...(apiKey === undefined ? {} : { apiKey }),
-		...(headers === undefined ? {} : { headers }),
-		...(env === undefined ? {} : { env }),
-	};
-	if (model.reasoning && thinkingLevel && thinkingLevel !== "off") {
-		options.reasoning = thinkingLevel;
-	}
-	return options;
+  const options: SimpleStreamOptions = {
+    maxTokens,
+    ...(signal === undefined ? {} : { signal }),
+    ...(apiKey === undefined ? {} : { apiKey }),
+    ...(headers === undefined ? {} : { headers }),
+    ...(env === undefined ? {} : { env }),
+  };
+  if (model.reasoning && thinkingLevel && thinkingLevel !== "off") {
+    options.reasoning = thinkingLevel;
+  }
+  return options;
 }
 
 /**
@@ -611,24 +640,24 @@ function createSummarizationOptions(
  * immediately (see {@link retryAssistantCall}).
  */
 export async function completeSummarization(
-	model: Model<Api>,
-	context: Context,
-	options: SimpleStreamOptions,
-	streamFn?: StreamFn,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
+  model: Model<Api>,
+  context: Context,
+  options: SimpleStreamOptions,
+  streamFn?: StreamFn,
+  retry?: RetryPolicy,
+  callbacks?: RetryCallbacks,
 ): Promise<AssistantMessage> {
-	// Summaries are standalone requests, so isolate routing and avoid cache writes that cannot be reused.
-	const requestOptions: SimpleStreamOptions = {
-		...options,
-		cacheRetention: "none",
-		sessionId: uuidv7(),
-	};
-	const produce = async (): Promise<AssistantMessage> =>
-		streamFn
-			? (await streamFn(model, context, requestOptions)).result()
-			: completeSimple(model, context, requestOptions);
-	return retryAssistantCall(produce, retry, requestOptions.signal, callbacks);
+  // Summaries are standalone requests, so isolate routing and avoid cache writes that cannot be reused.
+  const requestOptions: SimpleStreamOptions = {
+    ...options,
+    cacheRetention: "none",
+    sessionId: uuidv7(),
+  };
+  const produce = async (): Promise<AssistantMessage> =>
+    streamFn
+      ? (await streamFn(model, context, requestOptions)).result()
+      : completeSimple(model, context, requestOptions);
+  return retryAssistantCall(produce, retry, requestOptions.signal, callbacks);
 }
 
 /**
@@ -636,104 +665,112 @@ export async function completeSummarization(
  * If previousSummary is provided, uses the update prompt to merge.
  */
 export async function generateSummary(
-	currentMessages: AgentMessage[],
-	model: Model<Api>,
-	reserveTokens: number,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	signal?: AbortSignal,
-	customInstructions?: string,
-	previousSummary?: string,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	env?: Record<string, string>,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
+  currentMessages: AgentMessage[],
+  model: Model<Api>,
+  reserveTokens: number,
+  apiKey: string | undefined,
+  headers?: Record<string, string>,
+  signal?: AbortSignal,
+  customInstructions?: string,
+  previousSummary?: string,
+  thinkingLevel?: ThinkingLevel,
+  streamFn?: StreamFn,
+  env?: Record<string, string>,
+  retry?: RetryPolicy,
+  callbacks?: RetryCallbacks,
 ): Promise<string> {
-	return (
-		await generateSummaryWithUsage(
-			currentMessages,
-			model,
-			reserveTokens,
-			apiKey,
-			headers,
-			signal,
-			customInstructions,
-			previousSummary,
-			thinkingLevel,
-			streamFn,
-			env,
-			retry,
-			callbacks,
-		)
-	).text;
+  return (
+    await generateSummaryWithUsage(
+      currentMessages,
+      model,
+      reserveTokens,
+      apiKey,
+      headers,
+      signal,
+      customInstructions,
+      previousSummary,
+      thinkingLevel,
+      streamFn,
+      env,
+      retry,
+      callbacks,
+    )
+  ).text;
 }
 
 /** Generate or update a conversation summary and return its provider usage. */
 export async function generateSummaryWithUsage(
-	currentMessages: AgentMessage[],
-	model: Model<Api>,
-	reserveTokens: number,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	signal?: AbortSignal,
-	customInstructions?: string,
-	previousSummary?: string,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	env?: Record<string, string>,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
+  currentMessages: AgentMessage[],
+  model: Model<Api>,
+  reserveTokens: number,
+  apiKey: string | undefined,
+  headers?: Record<string, string>,
+  signal?: AbortSignal,
+  customInstructions?: string,
+  previousSummary?: string,
+  thinkingLevel?: ThinkingLevel,
+  streamFn?: StreamFn,
+  env?: Record<string, string>,
+  retry?: RetryPolicy,
+  callbacks?: RetryCallbacks,
 ): Promise<{ text: string; usage: Usage }> {
-	const maxTokens = Math.min(
-		Math.floor(0.8 * reserveTokens),
-		model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-	);
+  const maxTokens = Math.min(
+    Math.floor(0.8 * reserveTokens),
+    model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
+  );
 
-	// Use update prompt if we have a previous summary, otherwise initial prompt
-	let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
-	if (customInstructions) {
-		basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
-	}
+  // Use update prompt if we have a previous summary, otherwise initial prompt
+  let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
+  if (customInstructions) {
+    basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
+  }
 
-	// Serialize conversation to text so model doesn't try to continue it
-	// Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
-	const llmMessages = convertToLlm(currentMessages);
-	const conversationText = serializeConversation(llmMessages);
+  // Serialize conversation to text so model doesn't try to continue it
+  // Convert to LLM messages first (handles custom types like bashExecution, custom, etc.)
+  const llmMessages = convertToLlm(currentMessages);
+  const conversationText = serializeConversation(llmMessages);
 
-	// Build the prompt with conversation wrapped in tags
-	let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
-	if (previousSummary) {
-		promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
-	}
-	promptText += basePrompt;
+  // Build the prompt with conversation wrapped in tags
+  let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
+  if (previousSummary) {
+    promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
+  }
+  promptText += basePrompt;
 
-	const summarizationMessages = [
-		{
-			role: "user" as const,
-			content: [{ type: "text" as const, text: promptText }],
-			timestamp: Date.now(),
-		},
-	];
+  const summarizationMessages = [
+    {
+      role: "user" as const,
+      content: [{ type: "text" as const, text: promptText }],
+      timestamp: Date.now(),
+    },
+  ];
 
-	const completionOptions = createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel);
+  const completionOptions = createSummarizationOptions(
+    model,
+    maxTokens,
+    apiKey,
+    headers,
+    env,
+    signal,
+    thinkingLevel,
+  );
 
-	const response = await completeSummarization(
-		model,
-		{ systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
-		completionOptions,
-		streamFn,
-		retry,
-		callbacks,
-	);
+  const response = await completeSummarization(
+    model,
+    { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
+    completionOptions,
+    streamFn,
+    retry,
+    callbacks,
+  );
 
-	if (response.stopReason === "error") {
-		throw new Error(`Summarization failed: ${response.errorMessage || "Unknown error"}`);
-	}
+  if (response.stopReason === "error") {
+    throw new Error(`Summarization failed: ${response.errorMessage || "Unknown error"}`);
+  }
 
-	const textContent = contentText(response.content);
+  const textContent = contentText(response.content);
 
-	return { text: textContent, usage: response.usage };
+  return { text: textContent, usage: response.usage };
 }
 
 // ============================================================================
@@ -741,115 +778,117 @@ export async function generateSummaryWithUsage(
 // ============================================================================
 
 export interface CompactionPreparation {
-	/** UUID of first entry to keep */
-	firstKeptEntryId: string;
-	/** Messages that will be summarized and discarded */
-	messagesToSummarize: AgentMessage[];
-	/** Messages that will be turned into turn prefix summary (if splitting) */
-	turnPrefixMessages: AgentMessage[];
-	/** Whether this is a split turn (cut point in middle of turn) */
-	isSplitTurn: boolean;
-	tokensBefore: number;
-	/** Summary from previous compaction, for iterative update */
-	previousSummary?: string;
-	/** File operations extracted from messagesToSummarize */
-	fileOps: FileOperations;
-	/** Compaction settions from settings.jsonl	*/
-	settings: CompactionSettings;
+  /** UUID of first entry to keep */
+  firstKeptEntryId: string;
+  /** Messages that will be summarized and discarded */
+  messagesToSummarize: AgentMessage[];
+  /** Messages that will be turned into turn prefix summary (if splitting) */
+  turnPrefixMessages: AgentMessage[];
+  /** Whether this is a split turn (cut point in middle of turn) */
+  isSplitTurn: boolean;
+  tokensBefore: number;
+  /** Summary from previous compaction, for iterative update */
+  previousSummary?: string;
+  /** File operations extracted from messagesToSummarize */
+  fileOps: FileOperations;
+  /** Compaction settions from settings.jsonl	*/
+  settings: CompactionSettings;
 }
 
 export function prepareCompaction(
-	pathEntries: SessionEntry[],
-	settings: CompactionSettings,
+  pathEntries: SessionEntry[],
+  settings: CompactionSettings,
 ): CompactionPreparation | undefined {
-	const lastEntry = pathEntries.at(-1);
-	if (lastEntry?.type === "compaction") {
-		return undefined;
-	}
+  const lastEntry = pathEntries.at(-1);
+  if (lastEntry?.type === "compaction") {
+    return undefined;
+  }
 
-	let prevCompactionIndex = -1;
-	for (let i = pathEntries.length - 1; i >= 0; i--) {
-		const entry = pathEntries[i];
-		if (entry?.type === "compaction") {
-			prevCompactionIndex = i;
-			break;
-		}
-	}
+  let prevCompactionIndex = -1;
+  for (let i = pathEntries.length - 1; i >= 0; i--) {
+    const entry = pathEntries[i];
+    if (entry?.type === "compaction") {
+      prevCompactionIndex = i;
+      break;
+    }
+  }
 
-	let previousSummary: string | undefined;
-	let boundaryStart = 0;
-	if (prevCompactionIndex >= 0) {
-		const prevCompaction = pathEntries[prevCompactionIndex];
-		if (!prevCompaction || prevCompaction.type !== "compaction") return undefined;
-		previousSummary = prevCompaction.summary;
-		const firstKeptEntryIndex = pathEntries.findIndex((entry) => entry.id === prevCompaction.firstKeptEntryId);
-		boundaryStart = firstKeptEntryIndex >= 0 ? firstKeptEntryIndex : prevCompactionIndex + 1;
-	}
-	const boundaryEnd = pathEntries.length;
+  let previousSummary: string | undefined;
+  let boundaryStart = 0;
+  if (prevCompactionIndex >= 0) {
+    const prevCompaction = pathEntries[prevCompactionIndex];
+    if (!prevCompaction || prevCompaction.type !== "compaction") return undefined;
+    previousSummary = prevCompaction.summary;
+    const firstKeptEntryIndex = pathEntries.findIndex(
+      (entry) => entry.id === prevCompaction.firstKeptEntryId,
+    );
+    boundaryStart = firstKeptEntryIndex >= 0 ? firstKeptEntryIndex : prevCompactionIndex + 1;
+  }
+  const boundaryEnd = pathEntries.length;
 
-	const tokensBefore = estimateContextTokens(buildSessionContext(pathEntries).messages).tokens;
+  const tokensBefore = estimateContextTokens(buildSessionContext(pathEntries).messages).tokens;
 
-	const cutPoint = findCutPoint(
-		pathEntries,
-		boundaryStart,
-		boundaryEnd,
-		settings.keepRecentTokens,
-		settings.protectedRecentTokens,
-	);
+  const cutPoint = findCutPoint(
+    pathEntries,
+    boundaryStart,
+    boundaryEnd,
+    settings.keepRecentTokens,
+    settings.protectedRecentTokens,
+  );
 
-	// Get UUID of first kept entry
-	const firstKeptEntry = pathEntries[cutPoint.firstKeptEntryIndex];
-	if (!firstKeptEntry?.id) {
-		return undefined; // Session needs migration
-	}
-	const firstKeptEntryId = firstKeptEntry.id;
+  // Get UUID of first kept entry
+  const firstKeptEntry = pathEntries[cutPoint.firstKeptEntryIndex];
+  if (!firstKeptEntry?.id) {
+    return undefined; // Session needs migration
+  }
+  const firstKeptEntryId = firstKeptEntry.id;
 
-	const historyEnd = cutPoint.isSplitTurn ? cutPoint.turnStartIndex : cutPoint.firstKeptEntryIndex;
+  const historyEnd = cutPoint.isSplitTurn ? cutPoint.turnStartIndex : cutPoint.firstKeptEntryIndex;
 
-	// Messages to summarize (will be discarded after summary)
-	const messagesToSummarize: AgentMessage[] = [];
-	for (let i = boundaryStart; i < historyEnd; i++) {
-		const entry = pathEntries[i];
-		if (!entry) continue;
-		const msg = getMessageFromEntryForCompaction(entry);
-		if (msg) messagesToSummarize.push(msg);
-	}
+  // Messages to summarize (will be discarded after summary)
+  const messagesToSummarize: AgentMessage[] = [];
+  for (let i = boundaryStart; i < historyEnd; i++) {
+    const entry = pathEntries[i];
+    if (!entry) continue;
+    const msg = getMessageFromEntryForCompaction(entry);
+    if (msg) messagesToSummarize.push(msg);
+  }
 
-	// Messages for turn prefix summary (if splitting a turn)
-	const turnPrefixMessages: AgentMessage[] = [];
-	if (cutPoint.isSplitTurn) {
-		for (let i = cutPoint.turnStartIndex; i < cutPoint.firstKeptEntryIndex; i++) {
-			const entry = pathEntries[i];
-			if (!entry) continue;
-			const msg = getMessageFromEntryForCompaction(entry);
-			if (msg) turnPrefixMessages.push(msg);
-		}
-	}
+  // Messages for turn prefix summary (if splitting a turn)
+  const turnPrefixMessages: AgentMessage[] = [];
+  if (cutPoint.isSplitTurn) {
+    for (let i = cutPoint.turnStartIndex; i < cutPoint.firstKeptEntryIndex; i++) {
+      const entry = pathEntries[i];
+      if (!entry) continue;
+      const msg = getMessageFromEntryForCompaction(entry);
+      if (msg) turnPrefixMessages.push(msg);
+    }
+  }
 
-	if (messagesToSummarize.length === 0 && turnPrefixMessages.length === 0) {
-		return undefined;
-	}
+  if (messagesToSummarize.length === 0 && turnPrefixMessages.length === 0) {
+    return undefined;
+  }
 
-	// Extract file operations from messages and previous compaction
-	const fileOps = extractFileOperations(messagesToSummarize, pathEntries, prevCompactionIndex);
+  // Extract file operations from messages and previous compaction
+  const fileOps = extractFileOperations(messagesToSummarize, pathEntries, prevCompactionIndex);
 
-	// Also extract file ops from turn prefix if splitting
-	if (cutPoint.isSplitTurn) {
-		for (const msg of turnPrefixMessages) {
-			extractFileOpsFromMessage(msg, fileOps);
-		}
-	}
+  // Also extract file ops from turn prefix if splitting
+  if (cutPoint.isSplitTurn) {
+    for (const msg of turnPrefixMessages) {
+      extractFileOpsFromMessage(msg, fileOps);
+    }
+  }
 
-	return {
-		firstKeptEntryId,
-		messagesToSummarize,
-		turnPrefixMessages,
-		isSplitTurn: cutPoint.isSplitTurn,
-		tokensBefore,
-		...(previousSummary === undefined ? {} : { previousSummary }),
-		fileOps,
-		settings,
-	};
+  return {
+    firstKeptEntryId,
+    messagesToSummarize,
+    turnPrefixMessages,
+    isSplitTurn: cutPoint.isSplitTurn,
+    tokensBefore,
+    ...(previousSummary === undefined ? {} : { previousSummary }),
+    fileOps,
+    settings,
+  };
 }
 
 // ============================================================================
@@ -879,155 +918,159 @@ Be concise. Focus on what's needed to understand the kept suffix.`;
  * @param customInstructions - Optional custom focus for the summary
  */
 export async function compact(
-	preparation: CompactionPreparation,
-	model: Model<Api>,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	customInstructions?: string,
-	signal?: AbortSignal,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	env?: Record<string, string>,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
+  preparation: CompactionPreparation,
+  model: Model<Api>,
+  apiKey: string | undefined,
+  headers?: Record<string, string>,
+  customInstructions?: string,
+  signal?: AbortSignal,
+  thinkingLevel?: ThinkingLevel,
+  streamFn?: StreamFn,
+  env?: Record<string, string>,
+  retry?: RetryPolicy,
+  callbacks?: RetryCallbacks,
 ): Promise<CompactionResult> {
-	const {
-		firstKeptEntryId,
-		messagesToSummarize,
-		turnPrefixMessages,
-		isSplitTurn,
-		tokensBefore,
-		previousSummary,
-		fileOps,
-		settings,
-	} = preparation;
+  const {
+    firstKeptEntryId,
+    messagesToSummarize,
+    turnPrefixMessages,
+    isSplitTurn,
+    tokensBefore,
+    previousSummary,
+    fileOps,
+    settings,
+  } = preparation;
 
-	// Generate summaries and merge into one
-	let summary: string;
-	let summaryUsage: Usage;
+  // Generate summaries and merge into one
+  let summary: string;
+  let summaryUsage: Usage;
 
-	if (isSplitTurn && turnPrefixMessages.length > 0) {
-		let historyText = "No prior history.";
-		let historyUsage: Usage | undefined;
-		if (messagesToSummarize.length > 0) {
-			const historyResult = await generateSummaryWithUsage(
-				messagesToSummarize,
-				model,
-				settings.reserveTokens,
-				apiKey,
-				headers,
-				signal,
-				customInstructions,
-				previousSummary,
-				thinkingLevel,
-				streamFn,
-				env,
-				retry,
-				callbacks,
-			);
-			historyText = historyResult.text;
-			historyUsage = historyResult.usage;
-		}
-		const turnPrefixResult = await generateTurnPrefixSummary(
-			turnPrefixMessages,
-			model,
-			settings.reserveTokens,
-			apiKey,
-			headers,
-			env,
-			signal,
-			thinkingLevel,
-			streamFn,
-			retry,
-			callbacks,
-		);
-		// Merge into single summary
-		summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${turnPrefixResult.text}`;
-		summaryUsage = historyUsage ? combineUsage(historyUsage, turnPrefixResult.usage) : turnPrefixResult.usage;
-	} else {
-		// Just generate history summary
-		const result = await generateSummaryWithUsage(
-			messagesToSummarize,
-			model,
-			settings.reserveTokens,
-			apiKey,
-			headers,
-			signal,
-			customInstructions,
-			previousSummary,
-			thinkingLevel,
-			streamFn,
-			env,
-			retry,
-			callbacks,
-		);
-		summary = result.text;
-		summaryUsage = result.usage;
-	}
+  if (isSplitTurn && turnPrefixMessages.length > 0) {
+    let historyText = "No prior history.";
+    let historyUsage: Usage | undefined;
+    if (messagesToSummarize.length > 0) {
+      const historyResult = await generateSummaryWithUsage(
+        messagesToSummarize,
+        model,
+        settings.reserveTokens,
+        apiKey,
+        headers,
+        signal,
+        customInstructions,
+        previousSummary,
+        thinkingLevel,
+        streamFn,
+        env,
+        retry,
+        callbacks,
+      );
+      historyText = historyResult.text;
+      historyUsage = historyResult.usage;
+    }
+    const turnPrefixResult = await generateTurnPrefixSummary(
+      turnPrefixMessages,
+      model,
+      settings.reserveTokens,
+      apiKey,
+      headers,
+      env,
+      signal,
+      thinkingLevel,
+      streamFn,
+      retry,
+      callbacks,
+    );
+    // Merge into single summary
+    summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${turnPrefixResult.text}`;
+    summaryUsage = historyUsage
+      ? combineUsage(historyUsage, turnPrefixResult.usage)
+      : turnPrefixResult.usage;
+  } else {
+    // Just generate history summary
+    const result = await generateSummaryWithUsage(
+      messagesToSummarize,
+      model,
+      settings.reserveTokens,
+      apiKey,
+      headers,
+      signal,
+      customInstructions,
+      previousSummary,
+      thinkingLevel,
+      streamFn,
+      env,
+      retry,
+      callbacks,
+    );
+    summary = result.text;
+    summaryUsage = result.usage;
+  }
 
-	// Compute file lists and append to summary
-	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
-	summary += formatFileOperations(readFiles, modifiedFiles);
+  // Compute file lists and append to summary
+  const { readFiles, modifiedFiles } = computeFileLists(fileOps);
+  summary += formatFileOperations(readFiles, modifiedFiles);
 
-	if (!firstKeptEntryId) {
-		throw new Error("First kept entry has no UUID - session may need migration");
-	}
+  if (!firstKeptEntryId) {
+    throw new Error("First kept entry has no UUID - session may need migration");
+  }
 
-	return {
-		summary,
-		firstKeptEntryId,
-		tokensBefore,
-		usage: summaryUsage,
-		details: { readFiles, modifiedFiles } as CompactionDetails,
-	};
+  return {
+    summary,
+    firstKeptEntryId,
+    tokensBefore,
+    usage: summaryUsage,
+    details: { readFiles, modifiedFiles } as CompactionDetails,
+  };
 }
 
 /**
  * Generate a summary for a turn prefix (when splitting a turn).
  */
 async function generateTurnPrefixSummary(
-	messages: AgentMessage[],
-	model: Model<Api>,
-	reserveTokens: number,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	env?: Record<string, string>,
-	signal?: AbortSignal,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
+  messages: AgentMessage[],
+  model: Model<Api>,
+  reserveTokens: number,
+  apiKey: string | undefined,
+  headers?: Record<string, string>,
+  env?: Record<string, string>,
+  signal?: AbortSignal,
+  thinkingLevel?: ThinkingLevel,
+  streamFn?: StreamFn,
+  retry?: RetryPolicy,
+  callbacks?: RetryCallbacks,
 ): Promise<{ text: string; usage: Usage }> {
-	const maxTokens = Math.min(
-		Math.floor(0.5 * reserveTokens),
-		model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
-	); // Smaller budget for turn prefix
-	const llmMessages = convertToLlm(messages);
-	const conversationText = serializeConversation(llmMessages);
-	const promptText = `<conversation>\n${conversationText}\n</conversation>\n\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
-	const summarizationMessages = [
-		{
-			role: "user" as const,
-			content: [{ type: "text" as const, text: promptText }],
-			timestamp: Date.now(),
-		},
-	];
+  const maxTokens = Math.min(
+    Math.floor(0.5 * reserveTokens),
+    model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
+  ); // Smaller budget for turn prefix
+  const llmMessages = convertToLlm(messages);
+  const conversationText = serializeConversation(llmMessages);
+  const promptText = `<conversation>\n${conversationText}\n</conversation>\n\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
+  const summarizationMessages = [
+    {
+      role: "user" as const,
+      content: [{ type: "text" as const, text: promptText }],
+      timestamp: Date.now(),
+    },
+  ];
 
-	const response = await completeSummarization(
-		model,
-		{ systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
-		createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel),
-		streamFn,
-		retry,
-		callbacks,
-	);
+  const response = await completeSummarization(
+    model,
+    { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
+    createSummarizationOptions(model, maxTokens, apiKey, headers, env, signal, thinkingLevel),
+    streamFn,
+    retry,
+    callbacks,
+  );
 
-	if (response.stopReason === "error") {
-		throw new Error(`Turn prefix summarization failed: ${response.errorMessage || "Unknown error"}`);
-	}
+  if (response.stopReason === "error") {
+    throw new Error(
+      `Turn prefix summarization failed: ${response.errorMessage || "Unknown error"}`,
+    );
+  }
 
-	return {
-		text: contentText(response.content),
-		usage: response.usage,
-	};
+  return {
+    text: contentText(response.content),
+    usage: response.usage,
+  };
 }

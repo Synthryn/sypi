@@ -26,41 +26,41 @@ export type DoubleEscapeAction = "tree" | "fork" | "none";
 export const DOUBLE_ESCAPE_WINDOW_MS = 500;
 
 export interface EscapeContext {
-	/**
-	 * Anything the abort tree can still stop. Widened from the request and the
-	 * shell command; a caller honouring a foreground-only profile passes the
-	 * count of this turn's scopes rather than the session's.
-	 */
-	readonly cancellableLive: boolean;
-	/** The editor is in shell-command mode and would leave it. */
-	readonly bashMode: boolean;
-	/** The editor holds no text. Only then does the double-Escape gesture arm. */
-	readonly editorEmpty: boolean;
-	readonly doubleEscapeAction: DoubleEscapeAction;
-	/** Milliseconds since the last Escape, or `Infinity` when there was none. */
-	readonly sinceLastEscapeMs: number;
+  /**
+   * Anything the abort tree can still stop. Widened from the request and the
+   * shell command; a caller honouring a foreground-only profile passes the
+   * count of this turn's scopes rather than the session's.
+   */
+  readonly cancellableLive: boolean;
+  /** The editor is in shell-command mode and would leave it. */
+  readonly bashMode: boolean;
+  /** The editor holds no text. Only then does the double-Escape gesture arm. */
+  readonly editorEmpty: boolean;
+  readonly doubleEscapeAction: DoubleEscapeAction;
+  /** Milliseconds since the last Escape, or `Infinity` when there was none. */
+  readonly sinceLastEscapeMs: number;
 }
 
 export type EscapeOutcome =
-	| { readonly kind: "abort" }
-	| { readonly kind: "exit-bash-mode" }
-	| { readonly kind: "arm-double" }
-	| { readonly kind: "navigate"; readonly to: "tree" | "fork" }
-	| { readonly kind: "none" };
+  | { readonly kind: "abort" }
+  | { readonly kind: "exit-bash-mode" }
+  | { readonly kind: "arm-double" }
+  | { readonly kind: "navigate"; readonly to: "tree" | "fork" }
+  | { readonly kind: "none" };
 
 /**
  * The ladder, in precedence order. Rungs 2 to 5 are today's behaviour
  * unchanged; rung 1 is the widened one.
  */
 export function resolveEscape(context: EscapeContext): EscapeOutcome {
-	if (context.cancellableLive) return { kind: "abort" };
-	if (context.bashMode) return { kind: "exit-bash-mode" };
-	if (!context.editorEmpty) return { kind: "none" };
-	if (context.doubleEscapeAction === "none") return { kind: "none" };
-	if (context.sinceLastEscapeMs < DOUBLE_ESCAPE_WINDOW_MS) {
-		return { kind: "navigate", to: context.doubleEscapeAction };
-	}
-	return { kind: "arm-double" };
+  if (context.cancellableLive) return { kind: "abort" };
+  if (context.bashMode) return { kind: "exit-bash-mode" };
+  if (!context.editorEmpty) return { kind: "none" };
+  if (context.doubleEscapeAction === "none") return { kind: "none" };
+  if (context.sinceLastEscapeMs < DOUBLE_ESCAPE_WINDOW_MS) {
+    return { kind: "navigate", to: context.doubleEscapeAction };
+  }
+  return { kind: "arm-double" };
 }
 
 /**
