@@ -20,6 +20,7 @@ import {
   type HudStyle,
   type UsageReading,
 } from "../../../core/tui/statusline/controller.ts";
+import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import { theme } from "../theme/theme.ts";
 
 const MAX_VISIBLE = 10;
@@ -31,6 +32,10 @@ export interface StatuslineOrderEditorOptions {
   readonly order: readonly string[];
   /** Persist the whitelist; an empty array restores the built-in default. */
   readonly setOrder: (order: readonly string[]) => void;
+  /** Live snapshot of the effective statusline toggles + thresholds. The
+   *  preview gates the same segments the live HUD gates, so toggling
+   *  tempo/usageLimit/etc. is reflected immediately. */
+  readonly settings: () => StatuslineSettings;
   /** Active model label for the preview's model cell (`provider/id`). */
   readonly modelName?: string;
   /** Close the submenu, optionally reporting the new segment summary. */
@@ -60,6 +65,7 @@ export class StatuslineOrderSubmenu extends Container {
   private readonly modelName: string | undefined;
   private readonly setOrder: (order: readonly string[]) => void;
   private readonly done: (selectedValue?: string) => void;
+  private readonly settings: () => StatuslineSettings;
   private order: readonly string[];
   private selectedIndex = 0;
   private scrollTop = 0;
@@ -71,6 +77,7 @@ export class StatuslineOrderSubmenu extends Container {
     this.order = options.order;
     this.setOrder = options.setOrder;
     this.done = options.done;
+    this.settings = options.settings;
   }
 
   handleInput(data: string): void {
@@ -169,7 +176,13 @@ export class StatuslineOrderSubmenu extends Container {
    */
   private previewLines(width: number): string[] {
     const now = Date.now();
-    const state = previewHudState(this.profile, this.modelName, this.effective(), now);
+    const state = previewHudState(
+      this.profile,
+      this.modelName,
+      this.settings(),
+      this.effective(),
+      now,
+    );
     const rendered = paint(renderHud(state, now, width), PREVIEW_HUD_STYLE).slice(0, 3);
     const count = this.effective().length;
     return [
@@ -241,11 +254,16 @@ export class StatuslineOrderSubmenu extends Container {
 /**
  * Representative HUD state for the preview: every configurable segment carries
  * a plausible value so toggling any one of them changes the rendered lines.
- * Elapsed time derives from `now` so the preview stays deterministic per paint.
+ * The segment-gating flags (tempo/latency/usageLimit/contextMeter/follow/
+ * egress + thresholds) come from the LIVE `StatuslineSettings`, matching the
+ * real HUD's profile-gated build — the preview shows exactly what the footer
+ * would. Elapsed time derives from `now` so the preview stays deterministic
+ * per paint.
  */
 function previewHudState(
   profile: string,
   modelName: string | undefined,
+  settings: StatuslineSettings,
   order: readonly string[],
   now: number,
 ): HudState {
@@ -267,27 +285,30 @@ function previewHudState(
     effort: "medium",
     contextPercent: 42,
     contextWindow: 200_000,
-    contextMeter: true,
     tokensUp: 12_400,
     tokensDown: 48_100,
     cacheHitPercent: 87,
     costUsd: 1.24,
     tps: 38,
     subagentTps: 12,
-    tempo: { ttftMs: 420, tps: 38 },
+    ...(settings.tempo ? { tempo: { ttftMs: 420, tps: 38 } } : {}),
     profile,
     dir: "~/work/sypi",
     branch: "settings-preview",
     unpushed: 2,
     diff: { files: 3, insertions: 24, deletions: 6 },
     sessionStartMs: now - 42 * 60_000,
-    lastTurnMs: 1_850,
+    ...(settings.latency ? { lastTurnMs: 1_850 } : {}),
     activeAgent: "frontier",
     agentsPill: "2 live",
     usage,
-    usageLimit: true,
-    follow: "src/settings.ts:214",
-    egress: { count: 3, newHost: "api.openai.com" },
+    ...(settings.usageLimit ? { usageLimit: true } : {}),
+    ...(settings.follow ? { follow: "src/settings.ts:214" } : {}),
+    ...(settings.egress ? { egress: { count: 3, newHost: "api.openai.com" } } : {}),
+    ...(settings.contextMeter
+      ? { contextMeter: true, contextThresholds: settings.contextThresholds }
+      : {}),
+    ...(settings.usageThresholdsSet ? { usageThresholds: settings.usageThresholds } : {}),
     order,
   };
 }

@@ -13,6 +13,7 @@ import {
   toggleStatuslineSegment,
 } from "../src/core/tui/statusline/statusline-order.ts";
 import { createStatuslineLiveHooks } from "../src/core/tui/statusline/controller.ts";
+import { readStatuslineSettings } from "../src/core/tui/statusline/statusline-state.ts";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import {
   SettingsSelectorComponent,
@@ -107,14 +108,21 @@ function callbacks(): SettingsCallbacks {
 
 function fakeStatusline(initialOrder: readonly string[] = []) {
   const writes: string[][] = [];
+  let block: Record<string, unknown> =
+    initialOrder.length === 0 ? {} : { order: [...initialOrder] };
   const seam: NonNullable<SettingsConfig["statusline"]> = {
     profile: () => "personal",
-    order: () => writes[writes.length - 1] ?? initialOrder,
+    order: () => {
+      const raw = block["order"];
+      return Array.isArray(raw) ? (raw as readonly string[]) : [];
+    },
     setOrder: (order) => {
+      block = { ...block, order: [...order] };
       writes.push([...order]);
     },
+    statuslineSettings: () => readStatuslineSettings(block),
   };
-  return { seam, writes };
+  return { seam, writes, setBlock: (next: Record<string, unknown>) => (block = next) };
 }
 
 function openEditor(seam: NonNullable<SettingsConfig["statusline"]>): SettingsSelectorComponent {
@@ -298,6 +306,35 @@ describe("statusline segment order editor", () => {
     selectSegment(selector, 1); // model (canonical row 1)
     selector.handleInput(" "); // toggle model off
     expect(writes).toEqual([[]]);
+  });
+
+  it("gates the preview on the live statusline toggles, not hardcoded samples", () => {
+    const { seam, setBlock } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    // Wide render so the line-2 soft segments survive width degradation.
+    const render = (): string => strip(selector.render(160).join("\n"));
+    // Everything off: the opt-in segments must not render.
+    expect(render()).not.toContain("ttft");
+    expect(render()).not.toContain("settings.ts");
+    expect(render()).not.toContain("api.openai.com");
+
+    // tempo alone (other toggles off keeps line 2 sparse enough that the
+    // segment survives width fitting).
+    setBlock({ tempo: true });
+    expect(render()).toContain("ttft");
+    setBlock({});
+    expect(render()).not.toContain("ttft");
+
+    // follow (line 1) + egress (line 2) fit at this width when toggled on.
+    setBlock({ follow: true, egress: true });
+    const on = render();
+    expect(on).toContain("settings.ts");
+    expect(on).toContain("api.openai.com");
+    setBlock({});
+    const off = render();
+    expect(off).not.toContain("settings.ts");
+    expect(off).not.toContain("api.openai.com");
   });
 });
 

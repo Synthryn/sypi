@@ -56,6 +56,7 @@ import { keyDisplayText } from "./keybinding-hints.ts";
 import { ThemeGalleryComponent } from "./theme-gallery.ts";
 import { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
 import { StatuslineOrderSubmenu, statuslineOrderSummary } from "./statusline-order.ts";
+import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
 import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
 import {
   categorizeSetting,
@@ -156,6 +157,9 @@ export interface SettingsConfig {
     readonly order: () => readonly string[];
     /** Persist the whitelist; an empty array restores the built-in default. */
     readonly setOrder: (order: readonly string[]) => void;
+    /** Live snapshot of the effective statusline toggles + thresholds, so the
+     *  submenu preview honors the real tempo/usageLimit/etc. switches. */
+    readonly statuslineSettings: () => StatuslineSettings;
   };
   /** Extension management: installed registry and package-source document. */
   extensions?: {
@@ -1100,6 +1104,7 @@ export class SettingsSelectorComponent extends Container {
                   profile: statusline.profile(),
                   order: statusline.order(),
                   setOrder: statusline.setOrder,
+                  settings: statusline.statuslineSettings,
                   modelName:
                     models?.active === undefined
                       ? undefined
