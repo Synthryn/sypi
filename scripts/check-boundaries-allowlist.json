@@ -62,6 +62,7 @@
     "extensions/sypi-effort/index.ts",
     "extensions/sypi-ext/catalog.ts",
     "extensions/sypi-ext/index.ts",
+    "extensions/sypi-ext/picker.ts",
     "extensions/sypi-mcp/audience.ts",
     "extensions/sypi-mcp/board.ts",
     "extensions/sypi-mcp/client.ts",
@@ -129,6 +130,7 @@
     "extensions/sypi-web/tiered.ts"
   ],
   "_oversizeLineCeilingsDoc": "Known oversize advisory debt. Keys are repo-relative paths; values are current maximum lines. Remove an entry when its file drops to 600 lines or fewer. New files or higher line counts fail the gate.",
+  "_coreKitInterimDoc": "TIME-BOXED interim exception (2026-08-03, coordinator): extensions/sypi-ext/picker.ts is a new root module in the ratified bundled-core kit (sypi-ext). The legacy boundary ratchet cannot host it (folding exceeds the 600-line oversize gate; moving to packages/extensions contradicts the approved unified-extensions project). Entry removed when the unified project lands (root extensions/ deleted). Not precedent for other new root modules.",
   "boxDrawing": {},
   "widthMath": {},
   "extensionCoreImportCeiling": 56,
@@ -196,6 +198,7 @@
     "extensions/sypi-memory/index.ts": 828,
     "extensions/sypi-mysql/index.ts": 1567,
     "extensions/sypi-permissions/index.ts": 1622,
+    "extensions/sypi-ext/picker.ts": 707,
     "extensions/sypi-skills/index.ts": 760,
     "extensions/sypi-subagents/index.ts": 1259,
     "packages/extensions/sypi-verify/src/index.ts": 776

@@ -24,9 +24,11 @@ import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import type { KeyValueRow, ThemeColor, ToolInfo } from "@synthryn/sypi-coding-agent";
 import {
   fillMeter,
+  FRAME_GLYPHS,
   getSelectListTheme,
   keyValue,
   padTo,
+  rowBudget,
   span,
   spinnerFrame,
   truncateToWidth,
@@ -40,10 +42,39 @@ import type {
 } from "@synthryn/sypi-tui";
 import { getKeybindings, SelectList } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, selectListHitTest } from "../../core/tui/board.ts";
-import type { MouseRegionTarget } from "../../core/tui/mouse.ts";
 import type { ExtensionRequirement, IndexEntry } from "./catalog.ts";
 import { isRemoteSource } from "./catalog.ts";
+
+/** Standard column layout for anchored boards and pickers (board.ts BOARD_LAYOUT). */
+const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 };
+const BOARD_MAX_VISIBLE = rowBudget();
+const SQ = FRAME_GLYPHS.square;
+
+/** Row → visible list index (board.ts selectListHitTest, inlined to stay SDK-only). */
+function selectListHitTest(
+  row: number,
+  selectedIndex: number,
+  count: number,
+  maxVisible: number,
+): number | undefined {
+  if (count <= 0 || row < 0) return undefined;
+  const startIndex = Math.max(
+    0,
+    Math.min(selectedIndex - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
+  );
+  const visibleCount = Math.min(maxVisible, count);
+  if (row >= visibleCount) return undefined;
+  const index = startIndex + row;
+  return index < count ? index : undefined;
+}
+
+/** Hit-testable region interface (core/tui/mouse.ts, inlined to stay SDK-only). */
+interface MouseRegionTarget {
+  hitTest(row: number): number | undefined;
+  scrollBy(delta: -1 | 1): void;
+  hover(index: number): void;
+  activate(index: number): void;
+}
 
 /** The column count below which the picker stacks instead of splitting. */
 const WIDE_MIN_COLUMNS = 56;
@@ -484,7 +515,7 @@ export class ExtensionPicker implements Component {
     for (let index = 0; index < bodyRows; index += 1) {
       const left = inList ? (listLines[index] ?? "") : this.faintPaneLine(listLines[index] ?? "");
       const right = inList ? this.faintPaneLine(paneLines[index] ?? "") : (paneLines[index] ?? "");
-      body.push(`${padTo(left, sidebarWidth)} │ ${right}`);
+      body.push(`${padTo(left, sidebarWidth)} ${SQ.v} ${right}`);
     }
     return [...header, ...body, "", this.footer()];
   }
@@ -504,7 +535,7 @@ export class ExtensionPicker implements Component {
     this.lastListRows = shownList.length;
     const body = [...shownList];
     if (paneLines.length > 0) {
-      body.push(this.fg("dim", "─".repeat(width)));
+      body.push(this.fg("dim", SQ.h.repeat(width)));
       body.push(...paneLines.slice(0, Math.max(0, bodyRows - shownList.length - 1)));
     }
     return [...header, ...body, "", footer];
@@ -520,7 +551,7 @@ export class ExtensionPicker implements Component {
     const right = inList
       ? this.fg("dim", truncateToWidth(this.selectedName, contentWidth, ""))
       : this.fg("accent", truncateToWidth(this.selectedName, contentWidth, ""));
-    return `${padTo(left, sidebarWidth)} │ ${right}`;
+    return `${padTo(left, sidebarWidth)} ${SQ.v} ${right}`;
   }
 
   /**
