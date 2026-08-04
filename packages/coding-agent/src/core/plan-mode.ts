@@ -14,17 +14,17 @@ let planMode = false;
 
 /** Turn plan mode on/off. Returns whether the value actually changed. */
 export function setPlanMode(on: boolean): boolean {
-	const changed = planMode !== on;
-	planMode = on;
-	return changed;
+  const changed = planMode !== on;
+  planMode = on;
+  return changed;
 }
 
 /** Whether plan (read-only) mode is currently active. */
 export function isPlanMode(): boolean {
-	return planMode;
+  return planMode;
 }
 
 /** True for tool names whose call mutates state (edit/write/bash side effects). */
 export function isMutatingTool(toolName: string): boolean {
-	return MUTATING_TOOL_NAMES.has(toolName);
+  return MUTATING_TOOL_NAMES.has(toolName);
 }
