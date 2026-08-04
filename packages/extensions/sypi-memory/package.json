@@ -1,0 +1,38 @@
+{
+  "name": "@synthryn/sypi-memory",
+  "version": "0.3.0",
+  "description": "Optional local vector memory for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "board.ts",
+    "capture.ts",
+    "config.ts",
+    "dream.ts",
+    "embed.ts",
+    "failures.ts",
+    "index.ts",
+    "natives.ts",
+    "scan.ts",
+    "score.ts",
+    "store.ts",
+    "wiring.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "dependencies": {
+    "fastembed": "^2.1.0",
+    "sqlite-vec": "^0.1.9"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

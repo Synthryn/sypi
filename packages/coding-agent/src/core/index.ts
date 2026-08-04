@@ -146,9 +146,21 @@ export {
 export {
   EffortPreferences,
   isThinkingLevel,
+  migrateEffortFromModels,
   THINKING_LEVELS,
   type EffortTarget,
 } from "./effort.ts";
+export {
+  buildEffortMenu,
+  createEffortPicker,
+  effortArgumentCompletions,
+  LEVEL_DESCRIPTIONS,
+  runBuiltinEffort,
+  supportedLevels,
+  type BuiltinEffortHost,
+  type EffortMenu,
+  type EffortModelCapabilities,
+} from "./effort-command.ts";
 export {
   BUILTIN_PATTERN_IDS,
   canonicalCommandText,

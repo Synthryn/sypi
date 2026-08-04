@@ -243,6 +243,16 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "nobody refused this - there was nobody to ask, so the remedy is to move the run somewhere a human can answer",
     remedy: ["re-run interactively, or have the user add an explicit allow rule"],
   },
+  {
+    id: "permissions.port-decider",
+    domain: "sypi-permissions",
+    source: "packages/extensions/sypi-permissions/index.ts",
+    seam: "authority",
+    shape: "reject",
+    gateClass: "security",
+    rationale:
+      "the ported decider keeps the same refusal surface as the legacy source: a deny, a floor hit, or a human no is a consent boundary repetition cannot weaken",
+  },
 
   // --- sypi-sandbox: the filesystem boundary -------------------------------
   {
@@ -263,6 +273,16 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "security",
     rationale:
       "a declared workspace boundary the user declined to step outside of is a boundary, not a preference",
+  },
+  {
+    id: "sandbox.port-boundary",
+    domain: "sypi-sandbox",
+    source: "packages/extensions/sypi-sandbox/index.ts",
+    seam: "tool_call",
+    shape: "block",
+    gateClass: "security",
+    rationale:
+      "the ported hook wraps the same seatbelt decisions as the legacy source, so its blocks stay consent boundaries",
   },
 
   // --- sypi-scope: read-before-edit and blast radius -----------------------
@@ -314,6 +334,21 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "the skill is off, absent or unreadable; each refusal names the command that changes that, and none is a policy the user is arguing with",
+    remedy: [
+      "globally off — run /skills on",
+      "is not an enabled sypi skill — see /skills",
+      "check the file exists and is readable, then run /skills",
+    ],
+  },
+  {
+    id: "skills.port-invocation",
+    domain: "sypi-skills",
+    source: "packages/extensions/sypi-skills/index.ts",
+    seam: "input",
+    shape: "handled",
+    gateClass: "correctness",
+    rationale:
+      "the ported input hook declines the same unverifiable /skill: invocations as the legacy source, and each refusal still names the command that fixes it",
     remedy: [
       "globally off — run /skills on",
       "is not an enabled sypi skill — see /skills",

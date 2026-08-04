@@ -1098,6 +1098,422 @@
       "repository": "https://github.com/jardo5/sypi",
       "author": "Synthryn",
       "license": "MIT"
+    },
+    {
+      "name": "ask",
+      "extension": "@synthryn/sypi-ask",
+      "summary": "interactive 1-4 question prompt with validated options",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-ask@0.3.0",
+        "integrity": "sha512-r48QdCEvhO/02opg4kJRs4qijnRQJ7QfSuzzz0GHhBfOE4WWuRO1SrruNJYeaQZs85+6zN+YlO1JcrdWIoHuYA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "productivity",
+      "tags": ["ask", "questions", "interactive", "prompt"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-ask",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-ask/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "doctor",
+      "extension": "@synthryn/sypi-doctor",
+      "summary": "read-only health aggregator surfacing silent failure classes",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-doctor@0.3.0",
+        "integrity": "sha512-AZ2DVb5NgNIathkK/SyTvaSdxKX290CCPUUJcK2m+/4+4bpGgmseEwMFvUZXOI/6BjslRkUmBgXKAWhVx9RzJJA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["doctor", "health", "diagnostics", "read-only"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-doctor",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-doctor/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "editor",
+      "extension": "@synthryn/sypi-editor",
+      "summary": "boxed prompt input that subclasses the host custom editor",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-editor@0.3.0",
+        "integrity": "sha512-o2tNaIPQNnVAl4mNvXlevnSx2m9ab7dFURu2isNCbS6+fYMfY735E23iiVLxY2uq/gywjXCT2bUqbh0pVQZNFw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "productivity",
+      "tags": ["editor", "prompt", "tui", "boxed"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-editor",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-editor/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "ext",
+      "extension": "@synthryn/sypi-ext",
+      "summary": "install and remove optional extensions through the catalog",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-ext@0.3.0",
+        "integrity": "sha512-AZDyimxbhvH8Ma7AdM+ZxunHPkNm2SYJgyweQlUZIbU33Qv9ruhBo2sd8ItJKvdPtqizbTLBtLIGXsAlhFrVw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["extensions", "install", "catalog", "package"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-ext",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-ext/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "mcp",
+      "extension": "@synthryn/sypi-mcp",
+      "summary": "one generic MCP client surfacing every server through one tool",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-mcp@0.3.0",
+        "integrity": "sha512-0eQE0bVmXoRBUOFPqSnI0D40lwAbuQ+fZKR6LwpGog4gqZ+Cke7NH/p67r9NaAK1wgDM1ZjQ8FnVUGWEBss7UQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "integrations",
+      "tags": ["mcp", "model-context-protocol", "client", "tools"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-mcp",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-mcp/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "memory",
+      "extension": "@synthryn/sypi-memory",
+      "summary": "local vector memory with semantic search and auto-capture",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-memory@0.3.0",
+        "integrity": "sha512-iTKplP00QXFFnmVExbYX7n9j8NYTvEP67XE6yzYRLptwW0uVXgddVcGsOS6h8FKZx21mRG//VZASC8RRBBNKcQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "productivity",
+      "tags": ["memory", "vector", "search", "sqlite-vec"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-memory",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-memory/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "mysql",
+      "extension": "@synthryn/sypi-mysql",
+      "summary": "gated read-only SQL access to MySQL and Postgres",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-mysql@0.3.0",
+        "integrity": "sha512-ACgGhx94Yyz8vUL0ow4kuEQjkk5f2d9gTQj9AWsi2Pn3zRaTFaP28KZgtOLMjcd9UDXi2OfSlM+XLOLYKET+Nw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "data-query",
+      "tags": ["mysql", "postgres", "sql", "read-only"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-mysql",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-mysql/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "permissions",
+      "extension": "@synthryn/sypi-permissions",
+      "summary": "approval policy source driving the tool-call authority",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-permissions@0.3.0",
+        "integrity": "sha512-tx+q3SXLkJT6NZuKUzwYhMTgvF8iiusnZ7HHYTY4XW737G9aBS7vWgG0NGqlcgA4nwW/PDjpbqJi2dNlDKdG4A=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["permissions", "approvals", "policy", "rules"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-permissions",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-permissions/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "report",
+      "extension": "@synthryn/sypi-report",
+      "summary": "on-the-fly bug reports with session context captured",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-report@0.3.0",
+        "integrity": "sha512-ZevPB3MTNgdx8BcGskNDNvBnBB1Myn5xex0q9in4ZNAXPOk5xacaSFHo06fPpzQFTTg5g07MKDVUO9+xonqBGQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "workflow",
+      "tags": ["report", "bugs", "feedback", "board"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-report",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-report/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "rtk",
+      "extension": "@synthryn/sypi-rtk",
+      "summary": "forced rtk token-killer proxy over every bash command",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-rtk@0.3.0",
+        "integrity": "sha512-+eu37OqXplQI6VUX7KeMrh+73nNL92lRZ8Uh0Qu09/bd3cKdGX3r3Vaaazrx0pZbC002fl9YWeIRrKDJVd9QSg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["rtk", "bash", "tokens", "proxy"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-rtk",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-rtk/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "sandbox",
+      "extension": "@synthryn/sypi-sandbox",
+      "summary": "filesystem-sandbox hook half: wraps bash in seatbelt",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-sandbox@0.3.0",
+        "integrity": "sha512-bcMABGlZe0eP6C2BmbqpJAEahkO+JF1ciPy0+AUFz4l9yON74yRRbFYnBDC47XCYEAfCEs69ToimaXaAbLNEjQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "developer-tools",
+      "tags": ["sandbox", "security", "bash", "seatbelt"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-sandbox",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-sandbox/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "sessions",
+      "extension": "@synthryn/sypi-sessions",
+      "summary": "automatic session naming after the first turn",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-sessions@0.3.0",
+        "integrity": "sha512-uFaYCx5kG5eDeUAOIdHx4v/DDoHN6WieNMcWAYST36S7ngEndSc8JpJNWQD6hDdeynGAVCmmt57zoP1TfnU0GQ=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "productivity",
+      "tags": ["sessions", "naming", "titles", "automation"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-sessions",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-sessions/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "skills",
+      "extension": "@synthryn/sypi-skills",
+      "summary": "pins host skills machinery to the two sypi roots",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-skills@0.3.0",
+        "integrity": "sha512-DIZZBzU7d7MS5WN06MKIc3X1Bj5MK/pRDLfxHI8QW5/Br5qvNmMXc9/CXH6jYfF0oibZcA0JzEpqnVCikwVUgA=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "workflow",
+      "tags": ["skills", "agentskills", "commands", "picker"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-skills",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-skills/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "subagents",
+      "extension": "@synthryn/sypi-subagents",
+      "summary": "background child sessions through one agent tool",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-subagents@0.3.0",
+        "integrity": "sha512-WZ1XhvIYuy7XxHseuG92ZJ1CDUh/eWgtcJ5XXQmTNb3kJXlRWyvBm1uTwAF23P9kB0f2tASNAR0E0ZmZPWRkrg=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "workflow",
+      "tags": ["subagents", "parallel", "agents", "worktree"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-subagents",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-subagents/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "theme",
+      "extension": "@synthryn/sypi-theme",
+      "summary": "shipped theme library, install location, and picker",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-theme@0.3.0",
+        "integrity": "sha512-N3CfygNKaIC1i/BJHjwC26kQveAV0ee7ii2OHH9FTW44PFC6pfHqBm/OQaqTbiJfCxPuYwwA20UDkCkGIYlkw=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": true,
+      "category": "theme",
+      "tags": ["theme", "terminal", "colors", "library"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-theme",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-theme/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
+    },
+    {
+      "name": "web",
+      "extension": "@synthryn/sypi-web",
+      "summary": "key-free web fetch and ranked search as one tool",
+      "extensionApi": ">=0.2 <0.3",
+      "source": {
+        "kind": "remote",
+        "spec": "npm:@synthryn/sypi-web@0.3.0",
+        "integrity": "sha512-Mg6sMqZNXaFnYBAnlPss5tbeV9a2NRCXzhFvxLEB4yYhwRixJE+QnJ0F/FbY/+sq7nzSpvE94M4eX3ZegVbG+g=="
+      },
+      "requirements": [
+        {
+          "kind": "system-tool",
+          "name": "npm"
+        }
+      ],
+      "official": true,
+      "core": false,
+      "category": "data-query",
+      "tags": ["web", "fetch", "search", "markdown"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-web",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-web/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     }
   ]
 }

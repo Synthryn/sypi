@@ -26,6 +26,22 @@ the product version and is the number the spec set is checked against.
 
 | Package                              | Entry points                                                     | Binary        |
 | ------------------------------------ | ---------------------------------------------------------------- | ------------- |
+| `@synthryn/sypi-ask`                 | `.`                                                              | -             |
+| `@synthryn/sypi-doctor`              | `.`                                                              | -             |
+| `@synthryn/sypi-editor`              | `.`                                                              | -             |
+| `@synthryn/sypi-ext`                 | `.`                                                              | -             |
+| `@synthryn/sypi-mcp`                 | `.`                                                              | -             |
+| `@synthryn/sypi-memory`              | `.`                                                              | -             |
+| `@synthryn/sypi-mysql`               | `.`                                                              | -             |
+| `@synthryn/sypi-permissions`         | `.`                                                              | -             |
+| `@synthryn/sypi-report`              | `.`                                                              | -             |
+| `@synthryn/sypi-rtk`                 | `.`                                                              | -             |
+| `@synthryn/sypi-sandbox`             | `.`                                                              | -             |
+| `@synthryn/sypi-sessions`            | `.`                                                              | -             |
+| `@synthryn/sypi-skills`              | `.`                                                              | -             |
+| `@synthryn/sypi-subagents`           | `.`                                                              | -             |
+| `@synthryn/sypi-theme`               | `.`                                                              | -             |
+| `@synthryn/sypi-web`                 | `.`                                                              | -             |
 | `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
 | `@synthryn/sypi-ast-edit`            | `.`                                                              | -             |
 | `@synthryn/sypi-atlassian`           | `.`                                                              | -             |

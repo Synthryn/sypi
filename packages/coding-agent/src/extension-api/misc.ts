@@ -27,6 +27,15 @@ export type { RosterInspection, RosterInspectionOptions } from "../core/roster-i
 export { getAgentDir } from "../config.ts";
 /** The installed package version. */
 export { VERSION } from "../config.ts";
+/** Stable per-project directory key: `<basename>-<8hex sha256(abspath)>`. */
+export { projectSlug } from "../core/paths.ts";
+/** The product's global state file (active profile, caches); never creates it. */
+export { statePath } from "../core/paths.ts";
+
+// ── stale-context detection ──
+
+/** Detect the stale-context guard error a captured API/ctx throws after replacement. */
+export { isStaleContextError } from "../core/stale.ts";
 
 // ── statusline live hooks ──
 

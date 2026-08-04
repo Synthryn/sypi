@@ -149,6 +149,7 @@ import { ensureTool } from "../../utils/tools-manager.ts";
 import { preloadSynthrynLogo } from "./assets/synthryn-logo.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { runBuiltinReview } from "./builtin-review.ts";
+import { effortArgumentCompletions, runBuiltinEffort } from "../../core/effort-command.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
@@ -203,6 +204,7 @@ import {
   getAvailableThemesWithPaths,
   getEditorTheme,
   getMarkdownTheme,
+  getSelectListTheme,
   getThemeByName,
   onThemeChange,
   setRegisteredThemes,
@@ -1054,6 +1056,14 @@ export class InteractiveMode {
           }),
         );
       };
+    }
+
+    const effortCommand = slashCommands.find(
+      (command) => command.candidate.invocationText === "effort",
+    );
+    if (effortCommand) {
+      effortCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null =>
+        effortArgumentCompletions(prefix);
     }
 
     const profileRoute: PaletteSlashCommand = {
@@ -2813,6 +2823,17 @@ export class InteractiveMode {
         if (this.session.extensionRunner.getCommand("review") === undefined) {
           this.editor.setText("");
           await this.handleReviewCommand(reviewArgs);
+          return;
+        }
+      }
+      // Builtin /effort runs only when no extension owns the command (the
+      // frozen sypi-effort package registers it when installed). The
+      // fallthrough below lets the extension's handler win.
+      if (text === "/effort" || text.startsWith("/effort ")) {
+        const effortArgs = text.startsWith("/effort ") ? text.slice(8).trim() : "";
+        if (this.session.extensionRunner.getCommand("effort") === undefined) {
+          this.editor.setText("");
+          await this.handleEffortCommand(effortArgs);
           return;
         }
       }
@@ -6045,6 +6066,24 @@ export class InteractiveMode {
         overlay: this.overlayHost(),
         atlassianActive: this.session.extensionRunner.getToolDefinition("atlassian") !== undefined,
         notify: (message, level) => this.showExtensionNotify(message, level),
+      },
+      raw,
+    );
+    void handled;
+  }
+
+  private async handleEffortCommand(raw: string): Promise<void> {
+    const handled = await runBuiltinEffort(
+      {
+        hasUI: this.ui !== undefined,
+        overlay: this.overlayHost(),
+        notify: (message, level) => this.showExtensionNotify(message, level),
+        getCurrentLevel: () => this.session.thinkingLevel,
+        getDefaultLevel: () => this.session.resolveEffortDefault(),
+        getModel: () => this.session.model,
+        getProfileName: () => this.session.getActiveProfileName(),
+        setPreferredLevel: (level) => this.session.setPreferredThinkingLevel(level),
+        getListTheme: () => getSelectListTheme(),
       },
       raw,
     );

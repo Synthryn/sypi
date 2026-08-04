@@ -27,8 +27,30 @@ export type { GateEditOptions } from "../core/extension-gate-edit.ts";
 export { gateAllows } from "../core/extension-gate-edit.ts";
 /** Persist a gate edit to the active global profile and return the new gate. */
 export { setGateEntry } from "../core/extension-gate-edit.ts";
+/** Narrow a raw gate block (e.g. `extensions` or `skills`) into a gate. */
+export { parseToggleGate } from "../core/profile.ts";
 
 /** Read a profile's stored body for the Settings workspace. */
 export { readProfileDocument } from "../core/profile.ts";
 /** Write one profile body atomically through the package state primitive. */
 export { writeProfileDocument } from "../core/profile.ts";
+
+/** The whole profile file schema: permissive, unknown keys pass. */
+export { PROFILE_DOC_SCHEMA } from "../core/profile-schema.ts";
+/** A profile: its file name plus every field the schema declares. */
+export type { Profile } from "../core/profile-schema.ts";
+/** Everything wrong with an already-parsed profile body, per key. */
+export { profileDiagnostics } from "../core/profile-schema.ts";
+
+// ── active profile and thinking level ──
+
+/** The default/neutral profile name. */
+export { DEFAULT_PROFILE } from "../core/profile.ts";
+/** List stored profile names without creating state. */
+export { listStoredProfileNames } from "../core/profile.ts";
+/** Resolve the active profile name for one cwd (trusted project layer aware). */
+export { resolveActiveProfileName } from "../core/profile.ts";
+/** Atomically switch the active profile and notify listeners. */
+export { setActiveProfile } from "../core/profile.ts";
+/** The child-prompt thinking level (`off`…`max`), clamped to model capability. */
+export type { ThinkingLevel } from "@synthryn/sypi-agent-core";

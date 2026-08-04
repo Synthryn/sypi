@@ -141,6 +141,21 @@ const OFFICIAL_NAMES = [
   "netpeek",
   "scheduler",
   "view",
+  "ask",
+  "doctor",
+  "editor",
+  "ext",
+  "mcp",
+  "memory",
+  "permissions",
+  "report",
+  "rtk",
+  "sandbox",
+  "sessions",
+  "skills",
+  "subagents",
+  "theme",
+  "web",
 ];
 
 describe("sypi-ext index", () => {

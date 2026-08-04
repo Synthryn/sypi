@@ -41,6 +41,7 @@ const CORE_CLIMB_PREFIX = "../../core/";
 const ALLOWED_CLIMB = new Set(["../../test/harness.ts"]);
 const OPTIONAL_PRODUCT_ENTRYPOINTS = new Set([
   "@synthryn/sypi-coding-agent/extension-api",
+  "@synthryn/sypi-coding-agent/extension-report",
   "@synthryn/sypi-coding-agent/extension-ui",
 ]);
 
@@ -49,8 +50,9 @@ type Allowlist = {
   widthMath: Record<string, string>;
   extensionCoreImports: Record<string, number>;
   extensionCoreImportCeiling: number;
-  rootRuntimeFiles: ReadonlySet<string>;
+  rootRuntimeFiles: readonly string[];
   oversizeLineCeilings: Record<string, number>;
+  optionalCoreImports: Record<string, string>;
 };
 
 type Violation = { file: string; line: number; message: string };
@@ -105,6 +107,7 @@ function loadAllowlist(): Allowlist {
     extensionCoreImportCeiling?: unknown;
     rootRuntimeFiles?: unknown;
     oversizeLineCeilings?: unknown;
+    optionalCoreImports?: unknown;
   };
   const ceiling = asNonNegativeInteger(parsed.extensionCoreImportCeiling);
   if (ceiling === undefined) throw new Error("invalid extensionCoreImportCeiling");
@@ -129,6 +132,7 @@ function loadAllowlist(): Allowlist {
     extensionCoreImportCeiling: ceiling,
     rootRuntimeFiles: asRootRuntimeFiles(parsed.rootRuntimeFiles),
     oversizeLineCeilings: asOversizeLineCeilings(parsed.oversizeLineCeilings),
+    optionalCoreImports: asStringMap(parsed.optionalCoreImports),
   };
 }
 
@@ -176,7 +180,12 @@ function checkOptionalWorkspace(out: Violation[]): void {
   }
 }
 
-function checkOptionalPackage(file: string, packageDir: string, out: Violation[]): void {
+function checkOptionalPackage(
+  file: string,
+  packageDir: string,
+  allow: Allowlist,
+  out: Violation[],
+): void {
   const relPath = rel(file);
   const lines = readFileSync(file, "utf8").split("\n");
   let declaration = "";
@@ -208,7 +217,9 @@ function checkOptionalPackage(file: string, packageDir: string, out: Violation[]
 
     const specifier = extractSpecifier(line);
     if (specifier === undefined) return;
-    if (KEYRING_SPECIFIER.test(specifier)) {
+    const importSite = `${relPath}::${specifier}`;
+    const allowlisted = importSite in allow.optionalCoreImports;
+    if (KEYRING_SPECIFIER.test(specifier) && !allowlisted) {
       out.push({
         file: relPath,
         line: index + 1,
@@ -216,7 +227,7 @@ function checkOptionalPackage(file: string, packageDir: string, out: Violation[]
       });
     }
     if (specifier.startsWith("@synthryn/sypi-coding-agent")) {
-      if (!OPTIONAL_PRODUCT_ENTRYPOINTS.has(specifier)) {
+      if (!OPTIONAL_PRODUCT_ENTRYPOINTS.has(specifier) && !allowlisted) {
         out.push({
           file: relPath,
           line: index + 1,
@@ -279,7 +290,7 @@ function checkRootRuntimeFiles(
   }
 }
 
-function optionalPackageFiles(out: Violation[]): string[] {
+function optionalPackageFiles(allow: Allowlist, out: Violation[]): string[] {
   if (!existsSync(OPTIONAL_DIR)) return [];
   const files: string[] = [];
   for (const entry of readdirSync(OPTIONAL_DIR, { withFileTypes: true })) {
@@ -292,10 +303,8 @@ function optionalPackageFiles(out: Violation[]): string[] {
         message: "optional package has no owning package.json",
       });
     }
-    const packageFiles = walk(packageDir).filter(
-      (file) => !file.endsWith("/test.ts") && !file.endsWith("\\test.ts"),
-    );
-    for (const file of packageFiles) checkOptionalPackage(file, packageDir, out);
+    const packageFiles = walk(packageDir).filter(isRuntimeSource);
+    for (const file of packageFiles) checkOptionalPackage(file, packageDir, allow, out);
     files.push(...packageFiles);
   }
   return files;
@@ -427,7 +436,7 @@ function main(): void {
   const failures: Violation[] = [];
   const warnings: Violation[] = [];
   checkOptionalWorkspace(failures);
-  const optionalFiles = optionalPackageFiles(failures);
+  const optionalFiles = optionalPackageFiles(allow, failures);
   checkRootRuntimeFiles(
     [...allExtensionFiles, ...coreFiles].filter(isRuntimeSource),
     allow.rootRuntimeFiles,
@@ -452,6 +461,37 @@ function main(): void {
       line: 0,
       message: `stale extension core-import allowlist entry (${site} expects ${expected}, found ${found}) — remove or shrink it`,
     });
+  }
+
+  // A stale optional-package core-import exception is new debt: it makes a
+  // future keyring/product-core violation easy to hide without covering a
+  // current compatibility site.
+  for (const [site, reason] of Object.entries(allow.optionalCoreImports)) {
+    const [relFile, specifier] = site.split("::", 2);
+    if (relFile === undefined || specifier === undefined) {
+      failures.push({
+        file: "scripts/check-boundaries-allowlist.json",
+        line: 0,
+        message: `invalid optional core-import allowlist key "${site}" — expected <path>::<specifier>`,
+      });
+      continue;
+    }
+    const abs = join(ROOT, relFile);
+    let live = false;
+    try {
+      live = readFileSync(abs, "utf8")
+        .split("\n")
+        .some((line) => extractSpecifier(line) === specifier);
+    } catch {
+      live = false;
+    }
+    if (!live) {
+      failures.push({
+        file: relFile,
+        line: 0,
+        message: `stale optional core-import allowlist entry (${site}: ${reason}) — remove it`,
+      });
+    }
   }
 
   // Theme binding also applies inside core — a core caller can pass a

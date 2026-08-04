@@ -4129,6 +4129,17 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         "slashguard",
         "plan",
         "stdin",
+        "ask",
+        "doctor",
+        "editor",
+        "ext",
+        "permissions",
+        "report",
+        "rtk",
+        "sandbox",
+        "sessions",
+        "subagents",
+        "theme",
       ]);
       expect(core.every((entry) => entry.core === true)).toBe(true);
       // Optional entries never ride along as default core packages.

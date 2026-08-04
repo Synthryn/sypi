@@ -43,11 +43,18 @@
       ]
     },
     "packages.md": {
-      "revision": 37,
-      "hash": "sha256:79d07f641745c26b37b3261220686311b2013be69abd35d1dce12d1c793c3c29",
-      "compat": "breaking",
+      "revision": 38,
+      "hash": "sha256:be2f5eec8a4fe20958ab9962aa400d96f06b1869e5f29c336b6834737a39a99e",
+      "compat": "compatible",
       "status": "provisional",
-      "editorial": []
+      "editorial": [
+        {
+          "revision": 38,
+          "from": "sha256:c14e661bc4420e362b6dfd59b04a4529b12b318e7d3f5df25c1b3a0a66d43bfd",
+          "to": "sha256:be2f5eec8a4fe20958ab9962aa400d96f06b1869e5f29c336b6834737a39a99e",
+          "reason": "oxfmt table alignment after adding the 16 ported-package rows"
+        }
+      ]
     },
     "profile.md": {
       "revision": 2,

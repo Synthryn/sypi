@@ -29,10 +29,11 @@ function runDevInstall(args: readonly string[], options: { host?: boolean } = {}
   if (options.host !== false) {
     const host = join(dir, "sypi");
     // Absolute interpreter: PATH holds only this directory, so `env node` would
-    // not resolve.
+    // not resolve. Node 22+ runs extensionless shebang files as ESM, so the
+    // record shim uses import syntax rather than require.
     writeFileSync(
       host,
-      `#!${process.execPath}\nrequire("fs").writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\n`,
+      `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\n`,
     );
     chmodSync(host, 0o755);
   }

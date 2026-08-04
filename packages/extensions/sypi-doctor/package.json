@@ -1,0 +1,26 @@
+{
+  "name": "@synthryn/sypi-doctor",
+  "version": "0.3.0",
+  "description": "Optional /doctor diagnostics: read-only health aggregation for auth, runtime, workspace, and optional features",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "runtime"
+  ],
+  "type": "module",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1.0.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "runtime/index.js"
+    ]
+  }
+}

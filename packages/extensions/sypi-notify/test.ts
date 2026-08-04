@@ -77,7 +77,7 @@ describe("sypi-notify", () => {
     mkdirSync(bin, { recursive: true });
     writeFileSync(
       fake,
-      '#!/usr/bin/env node\nconst { writeFileSync } = require("node:fs");\nwriteFileSync(process.env.SYPI_NOTIFY_SMOKE, JSON.stringify(process.argv.slice(2)));\n',
+      '#!/usr/bin/env node\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.env.SYPI_NOTIFY_SMOKE, JSON.stringify(process.argv.slice(2)));\n',
       "utf8",
     );
     chmodSync(fake, 0o755);

@@ -370,6 +370,7 @@ describe("command manifest", () => {
       "exit",
       "changelog",
       "review",
+      "effort",
     ]);
   });
 

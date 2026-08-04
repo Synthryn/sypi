@@ -1,0 +1,23 @@
+{
+  "name": "@synthryn/sypi-sessions",
+  "version": "0.3.0",
+  "description": "Optional session auto-naming for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "config.ts",
+    "index.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-ai": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.3.0"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

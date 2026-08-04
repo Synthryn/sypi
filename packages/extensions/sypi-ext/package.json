@@ -1,0 +1,27 @@
+{
+  "name": "@synthryn/sypi-ext",
+  "version": "0.3.0",
+  "description": "Optional extension installer for SyPi",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "catalog.ts",
+    "index.ts",
+    "picker-support.ts",
+    "picker.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-ai": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

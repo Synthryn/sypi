@@ -78,12 +78,20 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "extensions/sypi-permissions/test.ts",
     title: "denies by default when headless (no UI)",
   },
+  "permissions.port-decider": {
+    test: "packages/extensions/sypi-permissions/test.ts",
+    title: "allows allow-rules and blocks deny-rules",
+  },
   "sandbox.shadow-user-denied": {
     test: "extensions/sypi-sandbox/test.ts",
     title: "with approval on-request, a human block stops the command",
   },
   "sandbox.enforce-boundary": {
     test: "extensions/sypi-sandbox/test.ts",
+    title: "blocks when the human declines the escalation",
+  },
+  "sandbox.port-boundary": {
+    test: "packages/extensions/sypi-sandbox/test.ts",
     title: "blocks when the human declines the escalation",
   },
   "scope.read-before-edit": {
@@ -102,6 +110,10 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
   },
   "skills.unavailable-invocation": {
     test: "extensions/sypi-skills/test.ts",
+    title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
+  },
+  "skills.port-invocation": {
+    test: "packages/extensions/sypi-skills/test.ts",
     title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
   },
   "verify.done-gate": {

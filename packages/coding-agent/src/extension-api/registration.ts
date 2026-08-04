@@ -20,6 +20,10 @@ export type {
 } from "../core/extensions/types.ts";
 /** Tool definition for registerTool(), and its read-only registration summary. */
 export type { ToolDefinition, ToolInfo } from "../core/extensions/types.ts";
+/** Options accepted by the ExtensionAPI exec() seam. */
+export type { ExecOptions } from "../core/extensions/types.ts";
+/** Result of an ExtensionAPI exec() call. */
+export type { ExecResult } from "../core/extensions/types.ts";
 /** Type-checked identity helper that widens a definition to the registered shape. */
 export { defineTool } from "../core/extensions/types.ts";
 

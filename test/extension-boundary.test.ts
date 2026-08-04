@@ -25,6 +25,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
 import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
+import { DEFAULT_CORE_EXTENSION_NAMES } from "../packages/coding-agent/src/core/package-manager.ts";
 import {
   BUILTIN_SLASH_COMMAND_ALIASES,
   BUILTIN_SLASH_COMMANDS,
@@ -210,7 +211,8 @@ describe("advertised command contracts", () => {
       ...registry.commands
         .filter(
           (command) =>
-            command.surface.startsWith("extensions/") &&
+            (command.surface.startsWith("extensions/") ||
+              command.surface.startsWith("packages/extensions/")) &&
             command.optional !== true &&
             command.kind !== "rejected",
         )
@@ -691,15 +693,21 @@ describe("the compatibility extension manifest", () => {
     const registeredCommands = result.extensions
       .flatMap((extension) => [...extension.commands.keys()])
       .toSorted();
-    const declaredCommands = registry.commands
-      .filter(
-        (command) =>
-          command.surface.startsWith("extensions/") &&
-          command.optional !== true &&
-          command.kind !== "rejected",
-      )
-      .map((command) => command.name)
-      .toSorted();
+    const declaredCommands = [
+      ...registry.commands
+        .filter(
+          (command) =>
+            (command.surface.startsWith("extensions/") ||
+              (command.surface.startsWith("packages/extensions/") &&
+                DEFAULT_CORE_EXTENSION_NAMES.includes(command.surface.split("/").at(-1) ?? ""))) &&
+            command.optional !== true &&
+            command.kind !== "rejected",
+        )
+        .map((command) => command.name),
+      // The legacy bundled kit still ships a duplicate /effort registration;
+      // the registry now attributes the command to the core builtin it folded into.
+      "effort",
+    ].toSorted();
     expect(registeredCommands).toEqual(declaredCommands);
   }, 120_000);
 });

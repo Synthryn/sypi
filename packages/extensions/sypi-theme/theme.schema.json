@@ -1,0 +1,332 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "sypi theme",
+  "description": "A theme answers every semantic role the interface names. A theme missing a role does not load: there is no per-role fallback, because a silently defaulted role renders a warning as ordinary text.",
+  "type": "object",
+  "required": ["name", "canvas", "colors"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[^/]+$",
+      "description": "Theme name. No \"/\": that separator selects a light/dark pair."
+    },
+    "canvas": {
+      "enum": ["dark", "light"],
+      "description": "Shared application canvas family. Every ordinary surface uses this family canvas."
+    },
+    "vars": {
+      "type": "object",
+      "description": "Named colours the roles reference, so a palette is stated once",
+      "additionalProperties": {
+        "$ref": "#/$defs/colorValue"
+      }
+    },
+    "colors": {
+      "type": "object",
+      "description": "Every role this theme answers",
+      "required": [
+        "accent",
+        "border",
+        "borderAccent",
+        "borderMuted",
+        "success",
+        "error",
+        "warning",
+        "muted",
+        "dim",
+        "text",
+        "thinkingText",
+        "userMessageText",
+        "customMessageText",
+        "customMessageLabel",
+        "toolTitle",
+        "toolOutput",
+        "mdHeading",
+        "mdLink",
+        "mdLinkUrl",
+        "mdCode",
+        "mdCodeBlock",
+        "mdCodeBlockBorder",
+        "mdQuote",
+        "mdQuoteBorder",
+        "mdHr",
+        "mdListBullet",
+        "toolDiffAdded",
+        "toolDiffRemoved",
+        "toolDiffContext",
+        "syntaxComment",
+        "syntaxKeyword",
+        "syntaxFunction",
+        "syntaxVariable",
+        "syntaxString",
+        "syntaxNumber",
+        "syntaxType",
+        "syntaxOperator",
+        "syntaxPunctuation",
+        "thinkingOff",
+        "thinkingMinimal",
+        "thinkingLow",
+        "thinkingMedium",
+        "thinkingHigh",
+        "thinkingXhigh",
+        "bashMode",
+        "selectedBg",
+        "userMessageBg",
+        "customMessageBg",
+        "toolPendingBg",
+        "toolSuccessBg",
+        "toolErrorBg"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the identity colour - logo, cursor, selected item"
+        },
+        "border": {
+          "$ref": "#/$defs/colorValue",
+          "description": "an ordinary frame or rule"
+        },
+        "borderAccent": {
+          "$ref": "#/$defs/colorValue",
+          "description": "a frame that wants attention"
+        },
+        "borderMuted": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the quietest frame"
+        },
+        "success": {
+          "$ref": "#/$defs/colorValue",
+          "description": "something finished cleanly"
+        },
+        "error": {
+          "$ref": "#/$defs/colorValue",
+          "description": "something failed"
+        },
+        "warning": {
+          "$ref": "#/$defs/colorValue",
+          "description": "something needs attention before it fails"
+        },
+        "muted": {
+          "$ref": "#/$defs/colorValue",
+          "description": "secondary text, still meant to be read"
+        },
+        "dim": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the quietest text that is still text"
+        },
+        "text": {
+          "$ref": "#/$defs/colorValue",
+          "description": "ordinary body text over the terminal background"
+        },
+        "thinkingText": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the model's reasoning block"
+        },
+        "userMessageText": {
+          "$ref": "#/$defs/colorValue",
+          "description": "text inside the user-message surface"
+        },
+        "customMessageText": {
+          "$ref": "#/$defs/colorValue",
+          "description": "text inside an injected-message surface"
+        },
+        "customMessageLabel": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the type label on an injected message"
+        },
+        "toolTitle": {
+          "$ref": "#/$defs/colorValue",
+          "description": "a tool card's heading"
+        },
+        "toolOutput": {
+          "$ref": "#/$defs/colorValue",
+          "description": "a tool card's output body"
+        },
+        "mdHeading": {
+          "$ref": "#/$defs/colorValue",
+          "description": "a markdown heading"
+        },
+        "mdLink": {
+          "$ref": "#/$defs/colorValue",
+          "description": "markdown link text"
+        },
+        "mdLinkUrl": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the URL beside a markdown link"
+        },
+        "mdCode": {
+          "$ref": "#/$defs/colorValue",
+          "description": "inline code"
+        },
+        "mdCodeBlock": {
+          "$ref": "#/$defs/colorValue",
+          "description": "code-block body where no language is highlighted"
+        },
+        "mdCodeBlockBorder": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the fence around a code block"
+        },
+        "mdQuote": {
+          "$ref": "#/$defs/colorValue",
+          "description": "blockquote text"
+        },
+        "mdQuoteBorder": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the rule beside a blockquote"
+        },
+        "mdHr": {
+          "$ref": "#/$defs/colorValue",
+          "description": "a horizontal rule"
+        },
+        "mdListBullet": {
+          "$ref": "#/$defs/colorValue",
+          "description": "list bullets and numbers"
+        },
+        "toolDiffAdded": {
+          "$ref": "#/$defs/colorValue",
+          "description": "an added line in a diff"
+        },
+        "toolDiffRemoved": {
+          "$ref": "#/$defs/colorValue",
+          "description": "a removed line in a diff"
+        },
+        "toolDiffContext": {
+          "$ref": "#/$defs/colorValue",
+          "description": "an unchanged line in a diff"
+        },
+        "syntaxComment": {
+          "$ref": "#/$defs/colorValue",
+          "description": "comments"
+        },
+        "syntaxKeyword": {
+          "$ref": "#/$defs/colorValue",
+          "description": "language keywords"
+        },
+        "syntaxFunction": {
+          "$ref": "#/$defs/colorValue",
+          "description": "function and method names"
+        },
+        "syntaxVariable": {
+          "$ref": "#/$defs/colorValue",
+          "description": "variable and attribute names"
+        },
+        "syntaxString": {
+          "$ref": "#/$defs/colorValue",
+          "description": "string literals"
+        },
+        "syntaxNumber": {
+          "$ref": "#/$defs/colorValue",
+          "description": "numeric literals"
+        },
+        "syntaxType": {
+          "$ref": "#/$defs/colorValue",
+          "description": "type and class names"
+        },
+        "syntaxOperator": {
+          "$ref": "#/$defs/colorValue",
+          "description": "operators"
+        },
+        "syntaxPunctuation": {
+          "$ref": "#/$defs/colorValue",
+          "description": "brackets, commas, and separators"
+        },
+        "thinkingOff": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: off"
+        },
+        "thinkingMinimal": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: minimal"
+        },
+        "thinkingLow": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: low"
+        },
+        "thinkingMedium": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: medium"
+        },
+        "thinkingHigh": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: high"
+        },
+        "thinkingXhigh": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: extra high"
+        },
+        "thinkingMax": {
+          "$ref": "#/$defs/colorValue",
+          "description": "thinking-level border: max - the one role that may be omitted"
+        },
+        "bashMode": {
+          "$ref": "#/$defs/colorValue",
+          "description": "the editor border while bash mode is armed"
+        },
+        "selectedBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "background behind the selected row"
+        },
+        "userMessageBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "background behind a user message"
+        },
+        "customMessageBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "background behind an injected message"
+        },
+        "toolPendingBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "background of a tool card still running"
+        },
+        "toolSuccessBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "background of a tool card that succeeded"
+        },
+        "toolErrorBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "background of a tool card that failed"
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "description": "Optional page chrome for HTML export",
+      "additionalProperties": false,
+      "properties": {
+        "pageBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "Page background"
+        },
+        "cardBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "Card background"
+        },
+        "infoBg": {
+          "$ref": "#/$defs/colorValue",
+          "description": "Info-section background"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "colorValue": {
+      "oneOf": [
+        {
+          "type": "string",
+          "description": "A hex colour (#rrggbb), the name of an entry in `vars`, or \"\" for the terminal default"
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "A palette index; 0-15 are the sixteen colours the terminal itself owns"
+        }
+      ]
+    }
+  }
+}

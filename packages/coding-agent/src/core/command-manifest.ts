@@ -419,6 +419,11 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
     slash: { name: "review", argumentHint: "[<base> against <compare>] [ticket:<KEY>]" },
   },
   {
+    id: "effort",
+    description: "Set the thinking level",
+    slash: { name: "effort", argumentHint: "[<level>]" },
+  },
+  {
     id: "interactive.trust",
     description: "Choose project trust",
     slash: { name: "trust" },

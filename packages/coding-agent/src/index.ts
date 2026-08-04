@@ -546,9 +546,21 @@ export {
 export {
   EffortPreferences,
   isThinkingLevel,
+  migrateEffortFromModels,
   THINKING_LEVELS,
   type EffortTarget,
 } from "./core/effort.ts";
+export {
+  buildEffortMenu,
+  createEffortPicker,
+  effortArgumentCompletions,
+  LEVEL_DESCRIPTIONS,
+  runBuiltinEffort,
+  supportedLevels,
+  type BuiltinEffortHost,
+  type EffortMenu,
+  type EffortModelCapabilities,
+} from "./core/effort-command.ts";
 export type { ThinkingLevel } from "@synthryn/sypi-agent-core";
 export {
   BUILTIN_PATTERN_IDS,

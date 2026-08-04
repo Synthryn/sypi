@@ -201,6 +201,8 @@ export class Harness {
   hasUI = true;
   /** What `ctx.isProjectTrusted()` answers. The host's own default is trusted. */
   projectTrusted = true;
+  /** What `ctx.activeProfileName` answers. The host's own default is "personal". */
+  activeProfileName = "personal";
   mode = "tui";
   /** The theme the fake host reports as active; `setTheme` moves it. */
   themeName = "dark";
@@ -483,6 +485,7 @@ export class Harness {
       mode: this.mode,
       signal: undefined,
       model: this.model,
+      activeProfileName: this.activeProfileName,
       isProjectTrusted: (): boolean => this.projectTrusted,
       readScopedSettings: (name: string): Readonly<Record<string, unknown>> | undefined =>
         this.scopedSettings.get(name),

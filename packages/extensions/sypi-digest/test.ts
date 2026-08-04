@@ -18,7 +18,7 @@ beforeEach(() => {
   const fakeGit = join(bin, "git");
   writeFileSync(
     fakeGit,
-    `#!/usr/bin/env node\nconst { readFileSync } = require("node:fs");\nconst mode = readFileSync(process.env.SYPI_DIGEST_MODE, "utf8");\nconst args = process.argv.slice(2).join(" ");\nif (args.includes("rev-parse")) process.stdout.write(mode === "first" ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n" : "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n");\nelse if (args.includes("rev-list")) process.stdout.write("2\\n");\nelse if (args.includes(" log ") || args.startsWith("-C ")) process.stdout.write("bbbbbbb\\x1ffeat: digest\\naaaaaaa\\x1ffix: baseline\\n");\n`,
+    `#!/usr/bin/env node\nimport { readFileSync } from "node:fs";\nconst mode = readFileSync(process.env.SYPI_DIGEST_MODE, "utf8");\nconst args = process.argv.slice(2).join(" ");\nif (args.includes("rev-parse")) process.stdout.write(mode === "first" ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n" : "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n");\nelse if (args.includes("rev-list")) process.stdout.write("2\\n");\nelse if (args.includes(" log ") || args.startsWith("-C ")) process.stdout.write("bbbbbbb\\x1ffeat: digest\\naaaaaaa\\x1ffix: baseline\\n");\n`,
     "utf8",
   );
   chmodSync(fakeGit, 0o755);

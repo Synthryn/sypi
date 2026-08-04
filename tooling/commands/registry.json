@@ -325,7 +325,7 @@
     {
       "name": "agents",
       "kind": "command",
-      "surface": "extensions/sypi-subagents",
+      "surface": "packages/extensions/sypi-subagents",
       "bar": {
         "b1": true,
         "b2": true,
@@ -422,7 +422,7 @@
     {
       "name": "doctor",
       "kind": "command",
-      "surface": "extensions/sypi-doctor",
+      "surface": "packages/extensions/sypi-doctor",
       "bar": {
         "b1": true,
         "b2": true,
@@ -434,7 +434,7 @@
     {
       "name": "effort",
       "kind": "command",
-      "surface": "extensions/sypi-effort",
+      "surface": "builtin",
       "bar": {
         "b1": true,
         "b2": true,
@@ -447,13 +447,13 @@
       "name": "ext",
       "kind": "alias",
       "aliasOf": "extensions",
-      "surface": "extensions/sypi-ext",
+      "surface": "packages/extensions/sypi-ext",
       "why": "Legacy spelling kept so muscle memory keeps working while /extensions becomes the canonical surface."
     },
     {
       "name": "extensions",
       "kind": "command",
-      "surface": "extensions/sypi-ext",
+      "surface": "packages/extensions/sypi-ext",
       "bar": {
         "b1": true,
         "b2": true,
@@ -517,7 +517,7 @@
     {
       "name": "report",
       "kind": "command",
-      "surface": "extensions/sypi-report",
+      "surface": "packages/extensions/sypi-report",
       "bar": {
         "b1": true,
         "b2": true,
@@ -541,7 +541,7 @@
     {
       "name": "history",
       "kind": "scheduled",
-      "surface": "extensions/sypi-sessions",
+      "surface": "packages/extensions/sypi-sessions",
       "bar": {
         "b1": true,
         "b2": false,
@@ -579,7 +579,7 @@
     {
       "name": "theme",
       "kind": "command",
-      "surface": "extensions/sypi-theme",
+      "surface": "packages/extensions/sypi-theme",
       "bar": {
         "b1": true,
         "b2": true,
@@ -591,7 +591,7 @@
     {
       "name": "ultracode",
       "kind": "rejected",
-      "surface": "extensions/sypi-subagents",
+      "surface": "packages/extensions/sypi-subagents",
       "bar": {
         "b1": true,
         "b2": false,
@@ -618,7 +618,7 @@
       "name": "mcp",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-mcp",
+      "surface": "packages/extensions/sypi-mcp",
       "bar": {
         "b1": true,
         "b2": true,
@@ -644,7 +644,7 @@
       "name": "memory",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-memory",
+      "surface": "packages/extensions/sypi-memory",
       "bar": {
         "b1": true,
         "b2": true,
@@ -657,7 +657,7 @@
       "name": "mysql",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-mysql",
+      "surface": "packages/extensions/sypi-mysql",
       "bar": {
         "b1": true,
         "b2": true,
@@ -670,7 +670,7 @@
       "name": "skills",
       "kind": "command",
       "optional": true,
-      "surface": "extensions/sypi-skills",
+      "surface": "packages/extensions/sypi-skills",
       "bar": {
         "b1": true,
         "b2": true,
@@ -697,13 +697,13 @@
     {
       "name": "agent",
       "domain": "subagents",
-      "surface": "extensions/sypi-subagents",
+      "surface": "packages/extensions/sypi-subagents",
       "why": "One tool serves the whole subagent domain. op:prune is deliberately absent - worktree cleanup is a person's job from the monitor, and a clean merge already prunes."
     },
     {
       "name": "ask_user",
       "domain": "ask",
-      "surface": "extensions/sypi-ask",
+      "surface": "packages/extensions/sypi-ask",
       "why": "The model's only route to a person mid-turn; a command here would be the user asking themselves."
     },
     {
@@ -776,7 +776,7 @@
       "name": "mcp",
       "domain": "mcp",
       "optional": true,
-      "surface": "extensions/sypi-mcp",
+      "surface": "packages/extensions/sypi-mcp",
       "why": "One dispatcher tool for the whole protocol: list for discovery, schema fetched on demand as a tool result, call to invoke. The prefix cost is one constant definition regardless of server count, and nothing registers with no spawnable server."
     },
     {
@@ -790,14 +790,14 @@
       "name": "memory",
       "domain": "memory",
       "optional": true,
-      "surface": "extensions/sypi-memory",
+      "surface": "packages/extensions/sypi-memory",
       "why": "Add and search on-device embeddings; the /memory board is the human half."
     },
     {
       "name": "mysql",
       "domain": "mysql",
       "optional": true,
-      "surface": "extensions/sypi-mysql",
+      "surface": "packages/extensions/sypi-mysql",
       "why": "Read-only queries against the registry a person configured; the tool cannot add a connection."
     },
     {
@@ -863,7 +863,7 @@
       "name": "web",
       "domain": "web",
       "optional": true,
-      "surface": "extensions/sypi-web",
+      "surface": "packages/extensions/sypi-web",
       "why": "Key-free fetch that returns readable markdown."
     }
   ]

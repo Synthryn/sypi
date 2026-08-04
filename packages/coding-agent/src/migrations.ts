@@ -14,6 +14,7 @@ import {
 } from "fs";
 import { dirname, join } from "path";
 import { CONFIG_DIR_NAME, getAgentDir, getBinDir } from "./config.ts";
+import { migrateEffortFromModels } from "./core/effort.ts";
 import { migrateKeybindingsConfig } from "./core/keybindings.ts";
 
 const EXTENSIONS_GUIDANCE_URL =
@@ -327,6 +328,7 @@ export function runMigrations(cwd: string): {
   migrateSessionsFromAgentRoot();
   migrateToolsToBin();
   migrateKeybindingsConfigFile();
+  migrateEffortFromModels(getAgentDir());
   const deprecationWarnings = migrateExtensionSystem(cwd);
   return { migratedAuthProviders, deprecationWarnings };
 }

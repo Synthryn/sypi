@@ -18,7 +18,12 @@ export * from "./extension-api/security.ts";
 export * from "./extension-api/sandbox.ts";
 export * from "./extension-api/cheap-query.ts";
 export * from "./extension-api/subagents.ts";
+export * from "./extension-api/skills.ts";
+export * from "./extension-api/settings.ts";
 export * from "./extension-api/misc.ts";
+export * from "./extension-api/ask-user.ts";
+export * from "./extension-api/rtk.ts";
+export * from "./extension-api/catalog.ts";
 
 // Declared here (not in the module dir) because check-spec mirrors the manifest
 // against this file's literal; version.ts holds the range-grammar checkers.

@@ -1,0 +1,24 @@
+{
+  "name": "@synthryn/sypi-ask",
+  "version": "0.3.0",
+  "private": false,
+  "description": "Structured questions for SyPi: one ask_user tool that asks the user 1-4 questions in a single interactive prompt",
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "index.ts"
+  ],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

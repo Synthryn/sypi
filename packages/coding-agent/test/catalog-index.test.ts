@@ -31,11 +31,11 @@ describe("product extension catalog", () => {
     harness = undefined;
   });
 
-  it("seeds 38 validated v2 entries from the bundled index.json", () => {
+  it("seeds 53 validated v2 entries from the bundled index.json", () => {
     harness = createHarness();
     const index = readCatalog(harness.cwd);
     expect(index.version).toBe(2);
-    expect(index.extensions).toHaveLength(38);
+    expect(index.extensions).toHaveLength(53);
     const swagger = requireEntry(index, "swagger");
     expect(swagger).toMatchObject({
       extension: "@synthryn/sypi-swagger",
@@ -76,6 +76,17 @@ describe("product extension catalog", () => {
       "slashguard",
       "plan",
       "stdin",
+      "ask",
+      "doctor",
+      "editor",
+      "ext",
+      "permissions",
+      "report",
+      "rtk",
+      "sandbox",
+      "sessions",
+      "subagents",
+      "theme",
     ]);
   });
 
@@ -174,7 +185,7 @@ describe("product extension catalog", () => {
     mkdirSync(overrideDir, { recursive: true });
     writeIndexFile(join(overrideDir, "index.json"), { version: 2, extensions: [swagger] });
 
-    expect(readCatalog(harness.cwd).extensions).toHaveLength(38);
+    expect(readCatalog(harness.cwd).extensions).toHaveLength(53);
     expect(readCatalog(harness.cwd, true).extensions).toHaveLength(1);
   });
 });

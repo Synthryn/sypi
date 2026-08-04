@@ -94,8 +94,14 @@ export type {
 export { bindTheme } from "../core/tui/span.ts";
 /** Theme-bound foreground/background accessors. */
 export type { BoundTheme } from "../core/tui/span.ts";
+/** Build one styled span with a theme color role. */
+export { span } from "../core/tui/span.ts";
+/** Styled-span text and legacy shape types. */
+export type { StyledText, StyledSpan } from "../core/tui/span.ts";
 /** Horizontal stack layout helper. */
 export { hstack } from "../core/tui/layout.ts";
+/** Pad a string to a visible-column width. */
+export { padTo } from "../core/tui/layout.ts";
 /** Column and options types for hstack. */
 export type { Column, HstackOptions } from "../core/tui/layout.ts";
 /** Generic tool-card renderer and its argument helper. */
@@ -112,3 +118,48 @@ export { fillMeter } from "../core/tui/meter.ts";
 export type { FillMeterOptions } from "../core/tui/meter.ts";
 /** Line clamping and visible-width measurement. */
 export { clampLines, visibleWidth } from "../core/tui/width.ts";
+
+// ── key-value panes, progress lists, and cards ──
+
+/** Paint one `label value` pane with aligned labels. */
+export { keyValue } from "../core/tui/key-value.ts";
+/** Key-value pane row and options types. */
+export type { KeyValueOptions, KeyValueRow } from "../core/tui/key-value.ts";
+/** Render a progress list of rows with status + elapsed columns. */
+export { progressList } from "../core/tui/progress.ts";
+/** Progress list row and options types. */
+export type { ProgressOptions, ProgressRowInput } from "../core/tui/progress.ts";
+/** Advance the shared spinner frame sequence. */
+export { spinnerFrame } from "../core/tui/progress.ts";
+/** Shared spinner frame glyphs. */
+export { SPINNER_FRAMES } from "../core/tui/progress.ts";
+/** Paint a bordered card with title, body, and hint. */
+export { card } from "../core/tui/card.ts";
+/** Build a rounded card from pre-rendered text at an exact terminal width. */
+export { frameCard } from "../core/tui/card.ts";
+/** Card options. */
+export type { CardOptions } from "../core/tui/card.ts";
+/** Frame glyph sets per variant. */
+export { FRAME_GLYPHS } from "../core/tui/frame.ts";
+/** Frame glyph and variant types. */
+export type { FrameGlyphSet, FrameVariant } from "../core/tui/frame.ts";
+
+// ── tabs and review panes ──
+
+/** One tab: label, validity, and body builder. */
+export type { TabPane } from "../core/tui/tabs.ts";
+/** One review row: label, value, and validity. */
+export type { ReviewRow } from "../core/tui/tabs.ts";
+/** Tabs constructor options. */
+export type { TabsOptions } from "../core/tui/tabs.ts";
+/** Result of one Tabs keypress: cancel, moved, or ignored. */
+export type { TabsSignal } from "../core/tui/tabs.ts";
+/** Render the review pane from label/value/validity rows. */
+export { reviewPane } from "../core/tui/tabs.ts";
+/** Interactive tab strip with a review pane and legend. */
+export { Tabs } from "../core/tui/tabs.ts";
+
+// ── host editor class ──
+
+/** The host's interactive prompt editor class; subclass via `setEditorComponent`. */
+export { CustomEditor } from "../modes/interactive/components/custom-editor.ts";

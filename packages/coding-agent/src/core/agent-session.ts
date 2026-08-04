@@ -2345,6 +2345,11 @@ export class AgentSession {
     this.setThinkingLevel(level);
   }
 
+  /** Effective default thinking level for the active profile (stored choice or declared). */
+  resolveEffortDefault(): ThinkingLevel | undefined {
+    return this.effortPreferences.resolve();
+  }
+
   /**
    * Cycle to next thinking level.
    * @returns New level, or undefined if model doesn't support thinking
@@ -2384,6 +2389,12 @@ export class AgentSession {
     }
     if (this.preferredThinkingLevel !== undefined) {
       return this.preferredThinkingLevel;
+    }
+    // Model switches re-apply the stored or declared effort (the retired
+    // extension's model_select handler); setThinkingLevel clamps below.
+    const stored = this.effortPreferences.resolve();
+    if (stored !== undefined) {
+      return stored;
     }
     if (!this.supportsThinking()) {
       return this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL;

@@ -1,12 +1,40 @@
-# Authoring extensions
+# Developing extensions
 
 Extensions are independently installable optional packages. Use them for
 behavior a person can choose to add; required product behavior belongs in the
-owning product package.
+owning product package and ships in the binary as core.
 
-This guide explains the public package contract. The normative source is the
-[extension API specification](https://github.com/jardo5/sypi/blob/master/spec/extension-api.md).
-If this guide and the specification differ, the specification wins.
+This guide explains the public package contract. The normative sources are the
+[extension API specification](https://github.com/jardo5/sypi/blob/master/spec/extension-api.md)
+and the [extension index specification](https://github.com/jardo5/sypi/blob/master/spec/extension-index.md).
+If this guide and a specification differ, the specification wins.
+
+## The extension API
+
+An extension builds against one stable subpath,
+`@synthryn/sypi-coding-agent/extension-api`. The barrel is a thin set of module
+groups, each owning one part of the host surface:
+
+| Group          | What it gives you                                                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`      | `EXTENSION_API_VERSION` and the range-grammar checkers (`isValidExtensionApiRange`, `satisfiesExtensionApi`)                                                                  |
+| `registration` | the `ExtensionAPI` object, `ExtensionFactory`, `defineTool`, `ToolDefinition` and tool renderers, provider registration, the `pi.exec()` seam, and the loader/runtime records |
+| `hooks`        | `ExtensionContext` and `ExtensionCommandContext`, the payload, result, and guard types for every event you can subscribe to with `pi.on(event, handler)`                      |
+| `ui`           | `ExtensionUIContext` and the package-owned board, overlay, form, segment, span, and layout helpers (`mountBoard`, `runBoard`, `runForm`, `pickValue`, `Tabs`, ...)            |
+| `auth`         | declarative provider auth (`ProviderAuthSpec`, `buildProviderOAuth`, `registerProviderAuth`) plus the RFC 8628 device and RFC 6749 authorization-code flows                   |
+| `config`       | defensive per-extension profile-config reads (`readExtConfig`, `coercersFromSchema`) and the name-based gate edits (`gateAllows`, `setGateEntry`)                             |
+| `state`        | the product state roots (`productStateDir`, `projectStateDir`, `extensionStateDir`) and atomic JSON-object reads and writes                                                   |
+| `security`     | the bounded safe-HTTP contract, write-intent analysis, project write authority, and secret masking                                                                            |
+| `sandbox`      | the filesystem-sandbox subsystem: mode and approval config, `decideCommand`, and the seatbelt wrappers                                                                        |
+| `cheap-query`  | the static side of the headless cheap-query facility: auth-map reads, credential validity, cheapest-first resolution, and the failure ring                                    |
+| `subagents`    | the roster seed lifecycle, the reviewer cross-vendor rule, and agent-definition loading and validation                                                                        |
+| `skills`       | host-native skill loading (`loadSkillsFromDir`), skill types, and prompt-block rendering                                                                                      |
+| `settings`     | the host `SettingsManager` for global settings toggles                                                                                                                        |
+| `misc`         | the remaining surface: hashline tooling, roster inspection, checkpoint, review, report, doctor, usage, session ledger, theme, and context capture                             |
+
+The most-used pieces are the `ExtensionAPI` registration object, the event
+hook payloads, and the `ctx` context objects passed to handlers. Everything
+else is opt-in; a package imports only the groups it needs.
 
 ## Start with a package
 
@@ -32,11 +60,20 @@ export default function tally(_api: ExtensionAPI): void {
 }
 ```
 
-Do not import repository-root modules, internal coding-agent paths, sibling
-extensions, or unexported package files. A package that needs a capability not
-present in the public SDK must wait for that capability to be documented and
-exported; copying product behavior into the package creates an incompatible
-private dependency.
+### The independence rule
+
+An extension imports its host contract from the
+`@synthryn/sypi-coding-agent/extension-api` subpath and may import other
+documented package subpaths explicitly designated as extension capabilities.
+It never imports a sibling extension, the repository-root `core/` tree, a deep
+package path, or an unexported product module. Moving an internal file in a
+patch must not break an independently installed optional package. Host
+libraries are resolved from peer dependencies and aliased to the host install;
+an extension never bundles them.
+
+A package that needs a capability not present in the public SDK must wait for
+that capability to be documented and exported; copying product behavior into
+the package creates an incompatible private dependency.
 
 ## Declare compatibility
 
@@ -46,26 +83,120 @@ the extension API range and package-relative entry modules.
 ```json
 {
   "name": "@example/sypi-tally",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
+  "main": "./index.ts",
+  "files": ["README.md", "index.ts"],
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "^0.2.0"
+    "@synthryn/sypi-coding-agent": "0.3.0"
   },
   "sypi": {
-    "extensionApi": ">=0.1 <1.0",
-    "extensions": ["./dist/index.js"]
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": ["./index.ts"]
   }
 }
 ```
 
 `extensionApi` is a space-separated set of `major.minor` comparators. The
-running extension API must satisfy every comparator. For example, `0.1` means
-exactly `0.1`, while `>=0.1 <1.0` accepts compatible provisional lines below
-`1.0`.
+running extension API must satisfy every comparator. While the API is
+provisional, SyPi-owned packages declare a bounded same-family range,
+`>=0.2 <0.3`; the upper bound refuses the next minor line because a `0.x`
+minor revision may break the contract.
 
 The loader reads the nearest owning package manifest. A missing, malformed, or
-incompatible declaration is refused before the module is imported. There is no
-fallback to a parent workspace or product manifest.
+incompatible declaration is refused before the module is imported, with a
+diagnostic that states the remedy:
+
+```
+<name> needs extension api <range> but this build is <version> - update the extension, or run a build in its range
+<name> does not declare sypi.extensionApi - update the extension package for this build
+<name> has an invalid sypi.extensionApi declaration - set a supported major.minor range
+```
+
+There is no fallback to a parent workspace or product manifest, and no guessing
+what a declaration meant: refusing to load is deliberate, because an extension
+built against an API it was not checked against fails later, deeper, and less
+legibly than it fails at load.
+
+### Peer dependencies
+
+Host libraries resolve from peer dependencies and are aliased to the host
+install. An extension package pins its host peers exactly, in lockstep with the
+product version it was built against:
+
+```json
+"peerDependencies": {
+  "@synthryn/sypi-coding-agent": "0.3.0",
+  "@synthryn/sypi-tui": "0.3.0",
+  "typebox": "^1"
+}
+```
+
+`@synthryn/sypi-coding-agent` is the required peer; `@synthryn/sypi-tui` and
+`typebox` are additional peers only when the package uses those surfaces.
+
+## A minimal extension
+
+`sypi-sandbox` is the smallest clean port and shows the whole shape. Its
+manifest:
+
+```json
+{
+  "name": "@synthryn/sypi-sandbox",
+  "version": "0.3.0",
+  "description": "Optional kernel filesystem sandbox hook for SyPi (macOS seatbelt)",
+  "license": "MIT",
+  "files": ["README.md", "index.ts"],
+  "type": "module",
+  "main": "./index.ts",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-tui": "0.3.0",
+    "typebox": "^1"
+  },
+  "sypi": {
+    "extensionApi": ">=0.2 <0.3",
+    "extensions": ["index.ts"]
+  }
+}
+```
+
+Its entry default-exports one factory that subscribes to a `tool_call` hook,
+importing only the public API surface:
+
+```ts
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  decideCommand,
+  readSandboxConfig,
+  sandboxSupport,
+} from "@synthryn/sypi-coding-agent/extension-api";
+
+export function registerSandbox(pi: ExtensionAPI): void {
+  if (!sandboxSupport(process.platform).enforced) return;
+  pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName !== "bash") return undefined;
+    // Read the profile's sandbox config and hand the command to the host
+    // policy, which owns every decision; this file only renders it.
+    const decision = decideCommand({
+      command: /* event.input.command */ "",
+      cwd: ctx.cwd,
+      config: readSandboxConfig(ctx.cwd, ctx.isProjectTrusted()).config,
+      hasUI: ctx.hasUI,
+    });
+    if (decision.kind === "pass") return undefined;
+    return { block: true, reason: "sandbox refused this command" };
+  });
+}
+
+export default function sypiSandbox(pi: ExtensionAPI): void {
+  registerSandbox(pi);
+}
+```
+
+All the policy lives in core; the extension owns only what an extension can do:
+read the event, mutate `event.input.command`, and talk to the user. State (the
+bypass log) lives under `~/.sypi`, never the repo.
 
 ## Keep product metadata separate
 
@@ -107,25 +238,48 @@ Keep the README to one useful paragraph: what the package adds, what external
 requirements it has, and how a person can verify it is working. Do not promise
 private product APIs or installation behavior outside this contract.
 
-## Installation and removal
+## Publishing and installing
 
-Installation records an optional package source in product-owned state; it does
-not edit a repository or the product manifest. An index entry may provide a
-canonical name, immutable source, integrity value, and API range. A direct
-remote source is fetched or persisted only after explicit materialization
-consent.
+Official packages publish in lockstep under the product version. The roster in
+`tooling/release/published-packages.ts` names every package that releases
+together, and publish order follows the exact internal dependency edges:
+`@synthryn/sypi-tui`, `@synthryn/sypi-ai`, `@synthryn/sypi-agent-core`,
+`@synthryn/sypi-storage-sqlite-node`, `@synthryn/sypi-coding-agent`, then the
+extension packages, the server, and the theme pack. Each package pins its host
+peers exactly so an installed extension resolves against the host build it was
+checked against.
 
-Removal reverses that optional-package selection. It cannot remove required
-product behavior. A package becomes available on the next load, where its
+An extension reaches users through either install path:
+
+- **The catalog.** A short name resolves through the product index
+  (`packages/coding-agent/src/core/catalog/index.json`). An official entry must
+  carry an exact npm spec with a sha512 tarball hash, or a git spec with a ref
+  and a full commit sha; a both-ends extension-api range; and the matching
+  system-tool requirement. Anything else fails closed and the entry is never
+  advertised. The index range and the installed manifest range are checked to
+  agree.
+- **A direct source.** A user installs
+  `/extensions install npm:@scope/pkg@1.2.3` or
+  `/extensions install git:github.com/user/repo@ref` and the source is taken
+  verbatim, with no index lookup. A git source's ref must resolve to the pinned
+  commit sha. Remote materialization requires explicit consent before the
+  package layer fetches or persists it. This path is not a fallback; it is what
+  keeps the index from becoming the only way in.
+
+Installation records the source in product-owned state and never edits the
+repository or the product manifest. It takes effect on the next load, where the
 manifest range is checked again.
 
 ## Versioning
 
 The extension API has its own `major.minor` line. A compatible contract change
-advances the minor line; a breaking one advances the major line. Package authors
-should declare the range they test, update it deliberately, and test each
-supported line. The running value is exported as `EXTENSION_API_VERSION` from
+advances the minor line; a breaking one advances the major line. A major or
+minor bump of the extension API forces a bump of the product's `major.minor`;
+the converse does not hold. Package authors should declare the range they test,
+update it deliberately, and test each supported line. The running value is
+exported as `EXTENSION_API_VERSION` from
 `@synthryn/sypi-coding-agent/extension-api`.
 
 For a built-in model provider, see [Authoring providers](authoring-providers.md).
-Optional extensions cannot declare provider identities or OAuth flows.
+Optional extensions cannot declare provider identities or OAuth flows except
+through the documented `extension-api` auth surface.
