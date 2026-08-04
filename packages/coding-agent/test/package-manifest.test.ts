@@ -34,6 +34,41 @@ describe("sypi package manifest", () => {
     expect(result.manifest.kind).toBe("extension");
   });
 
+  it("parses a boolean core flag on an extension manifest", () => {
+    const flagged = parse({
+      sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: true },
+    });
+    expect(flagged.status).toBe("valid");
+    if (flagged.status !== "valid") return;
+    expect(flagged.manifest.kind).toBe("extension");
+    expect(flagged.manifest).toMatchObject({ core: true });
+
+    const unflagged = parse({
+      sypi: { extensionApi: ">=0.1", extensions: ["index.ts"] },
+    });
+    expect(unflagged.status).toBe("valid");
+    if (unflagged.status !== "valid") return;
+    expect(unflagged.manifest.kind).toBe("extension");
+    expect((unflagged.manifest as { core?: boolean }).core).toBeUndefined();
+  });
+
+  it.each([
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: "yes" } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: 1 } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: "true" } },
+    { sypi: { extensionApi: ">=0.1", extensions: ["index.ts"], core: [] } },
+  ])("refuses a malformed core flag fail-closed: $sypi", (value) => {
+    expect(parse(value).status).toBe("invalid");
+  });
+
+  it("refuses a core flag on a product or resource manifest", () => {
+    expect(parse({ sypi: { stateDir: ".sypi", core: true } })).toEqual({
+      status: "invalid",
+      issue: "mixed-kinds",
+    });
+    expect(parse({ sypi: { skills: ["skills"], core: true } }).status).toBe("invalid");
+  });
+
   it("parses an auth-only package declaration without importing its entry", () => {
     const result = parse({
       sypi: {

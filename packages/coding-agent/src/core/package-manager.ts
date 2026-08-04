@@ -60,6 +60,13 @@ import {
 } from "./package-manifest.ts";
 import { extensionGateName, readExtensionGate } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
+import {
+  readCatalog,
+  readSeedCatalog,
+  verifyIntegrity,
+  type FetchedIntegrity,
+  type IndexEntry,
+} from "./catalog/index.ts";
 
 const NETWORK_TIMEOUT_MS = 10000;
 const UPDATE_CHECK_CONCURRENCY = 4;
@@ -97,6 +104,12 @@ export const DEFAULT_CORE_EXTENSION_NAMES: readonly string[] = [
  * package-system plan). Declared here so the default list is explicit and each
  * name is individually toggleable via the profile extension gate once a
  * mechanism loads them.
+ *
+ * The operational source of truth for the modern bundled set is the catalog's
+ * `core` flag — see {@link defaultCorePackages}. This name list is a stable
+ * hand-maintained view of the same set plus a few declared-but-not-yet-core
+ * names (`sypi-web`, `sypi-mcp`, `sypi-skills`); the catalog decides what
+ * actually ships.
  */
 export const MODERN_CORE_EXTENSION_NAMES: readonly string[] = [
   "sypi-budget",
@@ -117,6 +130,19 @@ export const MODERN_CORE_EXTENSION_NAMES: readonly string[] = [
   "sypi-mcp",
   "sypi-skills",
 ];
+
+/**
+ * The modern bundled core set, resolved from the catalog seed: every entry
+ * flagged `core` is ALWAYS available — the bundling step (Phase 3.5) fetches
+ * and embeds each entry's pinned source with its recorded integrity, and the
+ * loader resolves the embedded copies in place. Entries without the flag are
+ * optional and never auto-install. The catalog seed is the single source of
+ * truth; the bundling step hooks in here, so the shipped set and the catalog
+ * cannot drift.
+ */
+export function defaultCorePackages(): readonly IndexEntry[] {
+  return readSeedCatalog().extensions.filter((entry) => entry.core === true);
+}
 
 /** Directory name for the bundled core extension kit inside dist or agent state. */
 const BUNDLED_EXTENSIONS_DIR_NAME = "bundled-extensions";
@@ -2611,18 +2637,126 @@ export class DefaultPackageManager implements PackageManager {
         message: `npm install failed; falling back to git ${fallback.repo}`,
       });
       await this.installGit(fallback, scope);
+      return;
     }
+    await this.verifyInstalledNpmIntegrity(source, installRoot, scope);
+  }
+
+  /**
+   * The catalog entry whose source spec is exactly `spec`, or undefined when
+   * the install is not catalog-managed (a plain source or an entry without a
+   * matching pinned spec).
+   */
+  private catalogEntryForSpec(spec: string): IndexEntry | undefined {
+    return readCatalog(this.cwd, this.settingsManager.isProjectTrusted()).extensions.find(
+      (entry) => entry.source.kind === "remote" && entry.source.spec === spec,
+    );
+  }
+
+  /**
+   * The sha512 tarball integrity npm records for one installed package, from
+   * the install root's package-lock.json (npm emits it transitively from the
+   * registry metadata). Both lockfile v1 `dependencies` and v2/v3 `packages`
+   * shapes are read; anything else returns undefined.
+   */
+  private readNpmLockfileIntegrity(installRoot: string, name: string): string | undefined {
+    try {
+      const lock = JSON.parse(readFileSync(join(installRoot, "package-lock.json"), "utf-8")) as {
+        packages?: Record<string, { integrity?: unknown }>;
+        dependencies?: Record<string, { integrity?: unknown }>;
+      };
+      const entry = lock.packages?.[`node_modules/${name}`];
+      if (typeof entry?.integrity === "string") return entry.integrity;
+      const dependency = lock.dependencies?.[name];
+      if (typeof dependency?.integrity === "string") return dependency.integrity;
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Verify a catalog-managed npm install against the entry's recorded sha512.
+   * Fail-closed: a mismatch or an unobtainable tarball hash refuses the
+   * install and drops the unverified copy, so a later resolve re-fetches
+   * loudly instead of silently loading it. Offline skips verification, but
+   * only with a progress notice — never silently.
+   */
+  private async verifyInstalledNpmIntegrity(
+    source: NpmSource,
+    installRoot: string,
+    scope: SourceScope,
+  ): Promise<void> {
+    const entry = this.catalogEntryForSpec(`npm:${source.spec}`);
+    if (entry === undefined || entry.source.kind !== "remote") return;
+    const recorded = entry.source.integrity;
+    if (recorded === undefined) return;
+    if (isOfflineModeEnabled()) {
+      this.emitProgress({
+        type: "progress",
+        action: "install",
+        source: `npm:${source.spec}`,
+        message: `skipping integrity verification for npm:${source.spec} - offline`,
+      });
+      return;
+    }
+    const sha512 = this.readNpmLockfileIntegrity(installRoot, source.name);
+    const fetched: FetchedIntegrity = sha512 === undefined ? {} : { sha512 };
+    if (verifyIntegrity(entry, fetched)) return;
+    rmSync(this.getManagedNpmInstallPath(source, scope), { recursive: true, force: true });
+    const actual = fetched.sha512;
+    const detail =
+      actual === undefined
+        ? `no npm tarball hash for ${source.name} in package-lock.json`
+        : `installed tarball ${actual} does not match catalog ${recorded}`;
+    throw new Error(
+      `integrity verification failed for npm:${source.spec}: ${detail} - refusing install`,
+    );
+  }
+
+  /**
+   * Verify a catalog-managed git checkout against the entry's recorded commit
+   * sha. The ref is resolved locally after checkout; a mismatch refuses the
+   * install (the caller drops the checkout). Offline skips with a notice.
+   */
+  private async verifyInstalledGitIntegrity(source: GitSource, targetDir: string): Promise<void> {
+    const spec = `git:${source.host}/${source.path}${source.ref === undefined ? "" : `@${source.ref}`}`;
+    const entry = this.catalogEntryForSpec(spec);
+    if (entry === undefined || entry.source.kind !== "remote") return;
+    const recorded = entry.source.integrity;
+    if (recorded === undefined) return;
+    if (isOfflineModeEnabled()) {
+      this.emitProgress({
+        type: "progress",
+        action: "install",
+        source: spec,
+        message: `skipping integrity verification for ${spec} - offline`,
+      });
+      return;
+    }
+    const head = await this.runCommandCapture("git", ["rev-parse", "HEAD"], {
+      cwd: targetDir,
+      timeoutMs: NETWORK_TIMEOUT_MS,
+    });
+    const commitSha = head.trim();
+    if (verifyIntegrity(entry, { commitSha })) return;
+    throw new Error(
+      `integrity verification failed for ${spec}: checked out ${commitSha} does not match catalog ${recorded} - refusing install`,
+    );
   }
 
   /**
    * A git source to fall back to when npm cannot install a package, or
    * undefined when none is known. An injected resolver wins (deterministic for
-   * tests); otherwise the repository field of an already-installed copy is
-   * used, which needs no network of its own.
+   * tests); otherwise the catalog entry's `repository` field answers first
+   * (deterministic, no extra network), and the repository field of an
+   * already-installed copy is the last resort.
    */
   private resolveNpmGitFallback(source: NpmSource, installRoot: string): GitSource | undefined {
     const injected = this.npmFallbackResolver?.(source);
     if (injected !== undefined) return injected;
+    const catalogFallback = this.catalogRepositoryFallback(source);
+    if (catalogFallback !== undefined) return catalogFallback;
     const packageJsonPath = join(installRoot, "node_modules", source.name, "package.json");
     if (!existsSync(packageJsonPath)) return undefined;
     try {
@@ -2638,6 +2772,13 @@ export class DefaultPackageManager implements PackageManager {
     } catch {
       return undefined;
     }
+  }
+
+  /** The catalog entry's repository as a git source, or undefined. */
+  private catalogRepositoryFallback(source: NpmSource): GitSource | undefined {
+    const entry = this.catalogEntryForSpec(`npm:${source.spec}`);
+    if (entry?.repository === undefined) return undefined;
+    return parseGitUrl(entry.repository) ?? undefined;
   }
 
   private async uninstallNpm(source: NpmSource, scope: SourceScope): Promise<void> {
@@ -2665,10 +2806,19 @@ export class DefaultPackageManager implements PackageManager {
     if (existsSync(targetDir)) {
       if (source.ref) {
         await this.ensureGitRef(targetDir, ["fetch", "origin", source.ref], "FETCH_HEAD");
-        return;
+      } else {
+        const target = await this.getLocalGitUpdateTarget(targetDir);
+        await this.ensureGitRef(targetDir, target.fetchArgs, target.ref);
       }
-      const target = await this.getLocalGitUpdateTarget(targetDir);
-      await this.ensureGitRef(targetDir, target.fetchArgs, target.ref);
+      try {
+        await this.verifyInstalledGitIntegrity(source, targetDir);
+      } catch (error) {
+        // A checkout that does not match the catalog's recorded commit sha is
+        // not installable state: drop it so a retry re-fetches instead of
+        // leaving an unverified clone that a later resolve would load.
+        rmSync(targetDir, { recursive: true, force: true });
+        throw error;
+      }
       return;
     }
     const gitRoot = this.getGitInstallRoot(scope);
@@ -2682,6 +2832,7 @@ export class DefaultPackageManager implements PackageManager {
       if (source.ref) {
         await this.runCommand("git", ["checkout", source.ref], { cwd: targetDir });
       }
+      await this.verifyInstalledGitIntegrity(source, targetDir);
       const packageJsonPath = join(targetDir, "package.json");
       if (existsSync(packageJsonPath)) {
         this.assertManagedGitDependencyPaths(targetDir);

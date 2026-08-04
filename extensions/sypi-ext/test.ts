@@ -960,6 +960,63 @@ describe("sypi-ext command", () => {
     expect(installedSources()).toEqual([]);
   });
 
+  it("installs a catalog git entry end to end and gates it by the catalog extension field", async () => {
+    const h = createHarness();
+    const indexDir = testStatePath("ext");
+    mkdirSync(indexDir, { recursive: true });
+    const gitSource = "git:example.invalid/user/repo@v1";
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 2,
+        extensions: [
+          {
+            name: "gitthing",
+            extension: "sypi-gitthing",
+            summary: "a git-pinned extension",
+            extensionApi: ">=0.2 <0.3",
+            source: {
+              kind: "remote",
+              spec: gitSource,
+              integrity: "0123456789abcdef0123456789abcdef01234567",
+            },
+            requirements: [
+              { kind: "system-tool", name: "git" },
+              { kind: "runtime", name: "node >=22" },
+            ],
+          },
+        ],
+      }),
+    );
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    withGate({ enabled: ["sypi-authnote"] });
+    await h.load(registerExt);
+
+    const { materializations, reloads } = await runExt(h, "install gitthing");
+
+    expect(reloads).toBe(1);
+    // The receipt carries the git source; the runtime requirement is
+    // disclosed in the confirm but stays out of the package-layer receipt.
+    expect(materializations).toEqual([
+      {
+        request: { source: gitSource, reason: "missing" },
+        requirements: [{ kind: "system-tool", name: "git" }],
+        acceptance: {
+          type: "accepted",
+          request: { source: gitSource, reason: "missing" },
+          requirements: [{ kind: "system-tool", name: "git" }],
+        },
+      },
+    ]);
+    expect(h.confirmations.at(-1)?.message).toContain(gitSource);
+    expect(h.confirmations.at(-1)?.message).toContain("runtime: node >=22");
+    expect(installedSources()).toEqual([gitSource]);
+    // The fetched source is not on disk yet, so the gate name comes from the
+    // catalog's extension field, exactly like an npm entry.
+    expect(h.notifications.at(-1)?.message).toContain("enabled sypi-gitthing in this profile");
+    expect(gateNow()?.enabled).toContain("sypi-gitthing");
+  });
+
   it("warns on an unknown name instead of installing it as a source", async () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
@@ -1360,6 +1417,30 @@ describe("sypi-ext gate bookkeeping", () => {
     const localSwagger = writeLocalExtension(h.cwd, "sypi-swagger");
     expect(gateNamesFor(localSwagger, h.cwd)).toEqual(["sypi-swagger"]);
     expect(gateNamesFor("git:github.com/user/repo", process.cwd())).toEqual([]);
+  });
+
+  it("resolves the gate name of an indexed git source from the catalog extension field", () => {
+    const h = createHarness();
+    const gitSource = "git:example.invalid/user/repo@v1";
+    const indexDir = testStatePath("ext");
+    mkdirSync(indexDir, { recursive: true });
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 2,
+        extensions: [
+          {
+            name: "gitthing",
+            extension: "sypi-gitthing",
+            summary: "a git-pinned extension",
+            extensionApi: ">=0.2 <0.3",
+            source: { kind: "remote", spec: gitSource },
+            requirements: [],
+          },
+        ],
+      }),
+    );
+    expect(gateNamesFor(gitSource, h.cwd)).toEqual(["sypi-gitthing"]);
   });
 
   it("adds an installed extension to a whitelist that predates it", () => {

@@ -121,6 +121,15 @@ export function readCatalogFile(path: string): ExtensionIndex | undefined {
   }
 }
 
+/**
+ * The product-owned seed alone, without any state layer: exactly what a build
+ * ships. The bundling step resolves the default core set from this, so a
+ * user's catalog edits never change the set embedded in the binary.
+ */
+export function readSeedCatalog(): ExtensionIndex {
+  return readCatalogFile(DEFAULT_INDEX_PATH) ?? { version: 2, extensions: [] };
+}
+
 /** Does this spec pin a git source with a ref? */
 function isGitSource(spec: string): boolean {
   return GIT_SOURCE.test(spec);
