@@ -16,15 +16,13 @@ import type {
   ExtensionCommandContext,
   MaterializationRequirements,
   RequirementDisclosure,
+  ToolInfo,
 } from "@synthryn/sypi-coding-agent";
 import {
   EXTENSION_API_VERSION,
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import type { SelectItem } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import {
   declarationRefusal,
   editInstallList,
@@ -41,33 +39,28 @@ import {
   seedIndex,
   unshippedSourceRefusal,
 } from "./catalog.ts";
+import {
+  ExtensionPicker,
+  measureTokenFacts,
+  requirementDisclosure,
+  type InstallStage,
+  type PickerResult,
+  type PickerRow,
+} from "./picker.ts";
+
+export { requirementDisclosure } from "./picker.ts";
 
 type Notify = (message: string, level: "info" | "warning" | "error") => void;
 
-/** A row the board shows: an index entry plus whether it is installed today. */
-interface Row {
-  readonly entry: IndexEntry;
-  readonly source: string;
-  readonly installed: boolean;
-}
-
 const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
 
-function rows(cwd: string, projectTrusted: boolean): Row[] | undefined {
+function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
   const list = readInstallList();
   if (list === undefined) return undefined;
   return readIndex(cwd, projectTrusted).extensions.map((entry) => {
     const source = entrySource(entry);
     return { entry, source, installed: isInstalled(list, source) };
   });
-}
-
-function items(all: readonly Row[]): SelectItem[] {
-  return all.map((row) => ({
-    value: row.entry.name,
-    label: `${row.installed ? "installed" : "available"}  ${row.entry.name}`,
-    description: row.entry.summary,
-  }));
 }
 
 /**
@@ -142,7 +135,72 @@ function resolveTarget(
     : { source: entrySource(entry), indexed: entry };
 }
 
-async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<void> {
+/**
+ * Install one indexed row from the picker, reporting each stage so the
+ * picker's progress bar can advance. The checks mirror the argument path's
+ * `apply`/`installRemote` refusals; a refusal comes back as a warning receipt
+ * rather than a thrown error so the remedy reaches the user in the picker.
+ */
+async function installRow(
+  ctx: ExtensionCommandContext,
+  row: PickerRow,
+  onStage: (stage: InstallStage) => void,
+): Promise<{ message: string; ok: boolean }> {
+  const source = row.source;
+  const unshipped = unshippedSourceRefusal(source);
+  if (unshipped !== undefined) return { message: `ext ${unshipped}`, ok: false };
+  if (!looksLikeSource(source)) {
+    return { message: `ext cannot install ${source} - not a known name or source`, ok: false };
+  }
+  if (!satisfiesExtensionApi(EXTENSION_API_VERSION, row.entry.extensionApi)) {
+    return {
+      message: `ext ${row.entry.name} needs extension api ${row.entry.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
+      ok: false,
+    };
+  }
+  const refusal = !isRemoteSource(source)
+    ? declarationRefusal(source, row.entry.extensionApi)
+    : undefined;
+  if (refusal !== undefined) return { message: `ext ${refusal}`, ok: false };
+
+  onStage("write");
+  const edit = editInstallList(source, true, row.entry.extensionApi);
+  if (edit === undefined) return { message: UNREADABLE_LIST, ok: false };
+  if (edit === "unchanged") {
+    return { message: `ext already installed ${source}`, ok: false };
+  }
+  if (isRemoteSource(source)) {
+    onStage("fetch");
+    try {
+      await ctx.materializeOptionalPackage(installReceipt(source, row.entry.requirements));
+    } catch (error) {
+      return {
+        message: `ext install failed for ${source}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        ok: false,
+      };
+    }
+  }
+  onStage("enable");
+  const written = gateNamesFor(source, ctx.cwd, ctx.isProjectTrusted())
+    .filter((name) => recordChoice(name, true, ctx.cwd) === "enabled")
+    .toSorted();
+  const enabled = written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
+  const action = edit === "updated" ? "recorded index contract for" : edit;
+  onStage("done");
+  return { message: `ext ${action} ${source}${enabled}`, ok: true };
+}
+
+function removeRow(ctx: ExtensionCommandContext, row: PickerRow): { message: string; ok: boolean } {
+  return apply(row.source, false, ctx.cwd, ctx.isProjectTrusted(), row.entry);
+}
+
+async function runBoard(
+  ctx: ExtensionCommandContext,
+  notify: Notify,
+  getAllTools: () => readonly ToolInfo[],
+): Promise<void> {
   const projectTrusted = ctx.isProjectTrusted();
   const all = rows(ctx.cwd, projectTrusted);
   if (all === undefined) {
@@ -157,65 +215,25 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
     return;
   }
 
-  const chosen = await mountBoard<string | undefined>(
+  const tokenFacts = measureTokenFacts(all, getAllTools());
+  const chosen = await mountBoard<PickerResult | undefined>(
     ctx,
-    (done) => {
-      const list = new SelectList(
-        items(all),
-        BOARD_MAX_VISIBLE,
-        getSelectListTheme(),
-        BOARD_LAYOUT,
-      );
-      list.onSelect = (item): void => done(item.value);
-      list.onCancel = (): void => done(undefined);
-      return list;
-    },
-    {
-      height: "centered",
-      title: "extensions",
-      legend: () => ["↑↓ move · enter install/remove · q/esc close"],
-    },
+    (done, host) =>
+      new ExtensionPicker({
+        rows: all,
+        tokenFacts,
+        fg: host.fg,
+        requestRender: host.requestRender,
+        done,
+        performInstall: (row, onStage) => installRow(ctx, row, onStage),
+        performRemove: (row) => removeRow(ctx, row),
+      }),
+    { height: "centered", title: "extensions", tapSelect: true },
   );
 
-  const row = all.find((candidate) => candidate.entry.name === chosen);
-  if (row === undefined) return;
-  if (!row.installed && !(await confirmInstall(ctx, row.source, row.entry.requirements))) return;
-  if (!row.installed && isRemoteSource(row.source)) {
-    await installRemote(ctx, row.source, row.entry.requirements);
-    notify(
-      `ext installed ${row.source}${enableInstalledSource(row.source, ctx.cwd, projectTrusted)}`,
-      "info",
-    );
-    return;
-  }
-  const result = apply(row.source, !row.installed, ctx.cwd, projectTrusted, row.entry);
-  notify(result.message, result.ok ? "info" : "warning");
-  if (result.ok) await ctx.reload();
-}
-
-export function requirementDisclosure(
-  source: string,
-  requirements: readonly ExtensionRequirement[] | undefined,
-): string {
-  if (requirements === undefined) {
-    return `No catalog metadata is available for ${source}, so its external requirements are unknown. It will run with your user privileges.`;
-  }
-  const declared =
-    requirements.length === 0
-      ? "none declared"
-      : requirements.map(({ kind, name }) => `${kind}: ${name}`).join(", ");
-  return `Declared external requirements: ${declared}. It will run with your user privileges.`;
-}
-
-async function confirmInstall(
-  ctx: ExtensionCommandContext,
-  source: string,
-  requirements?: readonly ExtensionRequirement[],
-): Promise<boolean> {
-  return ctx.ui.confirm(
-    "install optional extension",
-    `Add ${source} to your extension settings? Remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
-  );
+  if (chosen === undefined) return;
+  notify(chosen.message, chosen.ok ? "info" : "warning");
+  if (chosen.ok) await ctx.reload();
 }
 
 function installReceipt(
@@ -241,6 +259,18 @@ async function installRemote(
 ): Promise<void> {
   await ctx.materializeOptionalPackage(installReceipt(source, requirements));
   await ctx.reload();
+}
+
+/** The argument path's overlay confirm; the picker keeps its own inline one. */
+async function confirmInstall(
+  ctx: ExtensionCommandContext,
+  source: string,
+  requirements?: readonly ExtensionRequirement[],
+): Promise<boolean> {
+  return ctx.ui.confirm(
+    "install optional extension",
+    `Add ${source} to your extension settings? Remote sources may download and run third-party code. ${requirementDisclosure(source, requirements)}`,
+  );
 }
 
 async function runArgument(
@@ -314,11 +344,13 @@ async function runArgument(
  */
 export function registerExt(pi: ExtensionAPI): void {
   seedIndex();
+  const getTools = (pi as { getAllTools?: () => ToolInfo[] }).getAllTools;
+  const getAllTools = (): readonly ToolInfo[] => (getTools === undefined ? [] : getTools());
   const command = {
     description: "Install or remove optional extensions, by name or by source",
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const notify: Notify = (message, level) => ctx.ui.notify(message, level);
-      if (args.trim() === "") await runBoard(ctx, notify);
+      if (args.trim() === "") await runBoard(ctx, notify, getAllTools);
       else await runArgument(ctx, notify, args);
     },
   };

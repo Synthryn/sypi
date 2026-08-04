@@ -1,7 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionContext, RequirementDisclosure } from "@synthryn/sypi-coding-agent";
-import { describe, expect, it } from "vitest";
+import type {
+  ExtensionContext,
+  RequirementDisclosure,
+  ToolInfo,
+} from "@synthryn/sypi-coding-agent";
+import { initTheme } from "@synthryn/sypi-coding-agent";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   createHarness,
   type Harness,
@@ -22,14 +27,24 @@ import {
   readInstallList,
   recordChoice,
   seedIndex,
+  type IndexEntry,
 } from "./catalog.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
+import {
+  ExtensionPicker,
+  measureTokenFacts,
+  toolWireTokens,
+  type PerformInstall,
+  type PerformRemove,
+  type PickerResult,
+  type PickerRow,
+  type TokenFact,
+} from "./picker.ts";
 
 /** Run `/extensions` with a scripted command ctx: `reload` stubbed and counted. */
 async function runExt(
   h: Harness,
   args: string,
-  overlay?: string,
 ): Promise<{ materializations: RequirementDisclosure[]; reloads: number }> {
   const command = h.commands.get("ext");
   if (command === undefined) throw new Error("ext command not registered");
@@ -45,10 +60,6 @@ async function runExt(
     materializeOptionalPackage: async (receipt: RequirementDisclosure): Promise<void> => {
       materializations.push(receipt);
       editInstallList(receipt.request.source, true);
-    },
-    ui: {
-      ...(base["ui"] as Record<string, unknown>),
-      custom: (): Promise<string | undefined> => Promise.resolve(overlay),
     },
   } as unknown as ExtensionContext;
   await command.handler(args, ctx);
@@ -925,14 +936,36 @@ describe("sypi-ext command", () => {
     expect(h.notifications.at(-1)?.message).toContain("does not know");
   });
 
-  it("toggles the row the board returns", async () => {
+  it("forwards the picker's install receipt and reloads so the host picks it up", async () => {
     const h = createHarness();
     writeRemoteIndex();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
-    const { reloads } = await runExt(h, "", "extra");
+    h.queueCustom({
+      source: "npm:sypi-extra@0.2.0",
+      message: "ext added npm:sypi-extra@0.2.0",
+      ok: true,
+    });
+    const { reloads } = await runExt(h, "");
     expect(reloads).toBe(1);
-    expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
+    expect(h.notifications.at(-1)?.message).toBe("ext added npm:sypi-extra@0.2.0");
+    expect(h.notifications.at(-1)?.level).toBe("info");
+  });
+
+  it("warns without reloading when the picker returns a refusal receipt", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    h.queueCustom({
+      source: "npm:sypi-extra@0.2.0",
+      message: "ext sypi-extra needs extension api >=99.0 but this build is 0.2",
+      ok: false,
+    });
+    const { reloads } = await runExt(h, "");
+    expect(reloads).toBe(0);
+    expect(h.notifications.at(-1)?.message).toContain("needs extension api");
+    expect(h.notifications.at(-1)?.level).toBe("warning");
   });
 
   it("does nothing when the board is dismissed", async () => {
@@ -961,6 +994,234 @@ describe("sypi-ext command", () => {
     await runExt(h, "");
     expect(h.notifications.at(-1)?.level).toBe("error");
     expect(readFileSync(testStatePath("settings.json"), "utf8")).toBe("{ not json");
+  });
+});
+
+const SAMPLE_SOURCE = "npm:@synthryn/sypi-sample@0.3.0";
+
+function pickerEntry(overrides: Partial<IndexEntry> = {}): IndexEntry {
+  return {
+    name: "sample",
+    extension: "@synthryn/sypi-sample",
+    summary: "a sample extension",
+    extensionApi: ">=0.2 <0.3",
+    source: { kind: "remote", spec: SAMPLE_SOURCE, integrity: "sha512-AAAA" },
+    requirements: [],
+    ...overrides,
+  };
+}
+
+function installedRow(entry: IndexEntry = pickerEntry()): PickerRow {
+  return { entry, source: entrySource(entry), installed: true };
+}
+
+function availableRow(entry: IndexEntry = pickerEntry()): PickerRow {
+  return { entry, source: entrySource(entry), installed: false };
+}
+
+interface PickerFakes {
+  picker: ExtensionPicker;
+  done: Array<PickerResult | undefined>;
+  render: (width?: number) => string[];
+}
+
+function makePicker(options: {
+  rows: readonly PickerRow[];
+  tokenFacts?: ReadonlyMap<string, TokenFact>;
+  performInstall?: PerformInstall;
+  performRemove?: PerformRemove;
+}): PickerFakes {
+  const done: Array<PickerResult | undefined> = [];
+  const picker = new ExtensionPicker({
+    rows: options.rows,
+    tokenFacts: options.tokenFacts ?? new Map(),
+    fg: (_color, text) => text,
+    requestRender: () => {},
+    done: (result) => {
+      done.push(result);
+    },
+    performInstall:
+      options.performInstall ?? (async (row) => ({ message: `ext added ${row.source}`, ok: true })),
+    performRemove:
+      options.performRemove ?? ((row) => ({ message: `ext removed ${row.source}`, ok: true })),
+    now: () => 0,
+  });
+  return {
+    picker,
+    done,
+    render: (width = 80) => picker.render(width),
+  };
+}
+
+function toolInfo(name: string, path: string): ToolInfo {
+  return {
+    name,
+    description: `reads and writes ${name}`,
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string" } },
+      required: ["query"],
+    },
+    sourceInfo: { path, source: "local", scope: "user", origin: "package" },
+  };
+}
+
+describe("sypi-ext picker", () => {
+  // The picker renders SelectList rows through the global theme; the harness
+  // never initializes it, so headless component tests do (as sypi-memory does).
+  beforeAll(() => {
+    initTheme();
+  });
+
+  it("renders the two-pane layout with the selected extension's details", () => {
+    const { render } = makePicker({
+      rows: [installedRow(), availableRow()],
+      tokenFacts: new Map([
+        [SAMPLE_SOURCE, { tokens: 152, tools: ["sample_read", "sample_write"] }],
+      ]),
+    });
+    const text = render().join("\n");
+    expect(text).toContain("installed  sample");
+    expect(text).toContain("│");
+    expect(text).toContain("~152 tok/request");
+    expect(text).toContain("always-on tool cost per request; cacheable");
+    expect(text).toContain("sample_read, sample_write");
+    expect(text).toContain("none declared");
+  });
+
+  it("shows an em dash for an available entry with no installed code", () => {
+    const { render } = makePicker({ rows: [availableRow()] });
+    const text = render().join("\n");
+    expect(text).toContain("available  sample");
+    expect(text).toContain("—");
+    expect(text).toContain("not installed - no code to measure");
+  });
+
+  it("enters the inline confirm step with disclosure and integrity on enter", () => {
+    const { picker, render } = makePicker({ rows: [availableRow()] });
+    picker.handleInput("\r");
+    const text = render().join("\n");
+    expect(text).toContain("install sample");
+    // The disclosure wraps across pane lines; the first chunk is contiguous.
+    expect(text).toContain("Declared external requirements: none");
+    expect(text).toContain("integrity: sha512-AAAA");
+    expect(text).toContain("› install now");
+    expect(text).toContain("cancel");
+    expect(text).toContain("↑↓ choose · enter confirms · esc back");
+  });
+
+  it("shows staged progress inside the picker while installing, then resolves", async () => {
+    let release: ((result: { message: string; ok: boolean }) => void) | undefined;
+    const { picker, done, render } = makePicker({
+      rows: [availableRow()],
+      performInstall: (_row, onStage) => {
+        onStage("check");
+        onStage("write");
+        onStage("fetch");
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+    picker.handleInput("\r"); // enter the inline confirm step
+    picker.handleInput("\r"); // accept: install now
+    const text = render().join("\n");
+    expect(text).toContain("installing sample");
+    expect(text).toContain("60%");
+    expect(text).toContain("fetching package");
+    expect(text).toContain("install in progress - esc cannot cancel");
+    expect(done).toHaveLength(0);
+    release?.({ message: `ext added ${SAMPLE_SOURCE}`, ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toEqual([
+      { source: SAMPLE_SOURCE, message: `ext added ${SAMPLE_SOURCE}`, ok: true },
+    ]);
+    picker.dispose();
+  });
+
+  it("esc from the confirm step returns to browse", () => {
+    const { picker, render } = makePicker({ rows: [availableRow()] });
+    picker.handleInput("\r");
+    picker.handleInput("\u001b");
+    const text = render().join("\n");
+    expect(text).not.toContain("install now");
+    expect(text).not.toContain("Declared external requirements");
+    expect(text).toContain("context cost");
+  });
+
+  it("esc from the browse list dismisses the board", () => {
+    const { picker, done } = makePicker({ rows: [availableRow()] });
+    picker.handleInput("\u001b");
+    expect(done).toEqual([undefined]);
+  });
+
+  it("enter on an installed row removes it through the seam", () => {
+    const { picker, done } = makePicker({
+      rows: [installedRow()],
+      performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
+    });
+    picker.handleInput("\r");
+    expect(done).toEqual([
+      { source: SAMPLE_SOURCE, message: `ext removed ${SAMPLE_SOURCE}`, ok: true },
+    ]);
+  });
+
+  it("stacks list over pane on a narrow terminal", () => {
+    const { render } = makePicker({
+      rows: [installedRow(), availableRow()],
+      tokenFacts: new Map([[SAMPLE_SOURCE, { tokens: 12, tools: [] }]]),
+    });
+    const text = render(40).join("\n");
+    expect(text).toContain("extensions · sample");
+    expect(text).toContain("no tools registered - commands cost nothing");
+  });
+
+  it("measures each installed tool's wire shape and ignores foreign tools", () => {
+    const facts = measureTokenFacts(
+      [installedRow()],
+      [
+        toolInfo("sample_read", "/app/node_modules/@synthryn/sypi-sample/index.ts"),
+        toolInfo("foreign_tool", "/app/node_modules/@synthryn/sypi-other/index.ts"),
+      ],
+    );
+    const fact = facts.get(SAMPLE_SOURCE);
+    expect(fact?.tools).toEqual(["sample_read"]);
+    expect(fact?.tokens).toBeGreaterThan(0);
+  });
+
+  it("attributes a local source by its resolved directory", () => {
+    const rows: PickerRow[] = [
+      {
+        entry: pickerEntry({ source: { kind: "remote", spec: "/opt/sample" } }),
+        source: "/opt/sample",
+        installed: true,
+      },
+    ];
+    const facts = measureTokenFacts(rows, [toolInfo("sample_read", "/opt/sample/index.ts")]);
+    expect(facts.get("/opt/sample")?.tools).toEqual(["sample_read"]);
+  });
+
+  it("leaves an available row without a token fact", () => {
+    const facts = measureTokenFacts(
+      [availableRow()],
+      [toolInfo("sample_read", "/app/node_modules/@synthryn/sypi-sample/index.ts")],
+    );
+    expect(facts.size).toBe(0);
+  });
+
+  it("estimates a tool's provider-wire tokens as a positive count", () => {
+    expect(
+      toolWireTokens({
+        name: "sample_read",
+        description: "reads a sample",
+        parameters: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+        },
+      }),
+    ).toBeGreaterThan(0);
   });
 });
 

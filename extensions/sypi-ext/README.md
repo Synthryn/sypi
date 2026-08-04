@@ -56,10 +56,16 @@ build is refused later, in the loader, before the module is imported — see
 `spec/extension-api.md` for the range grammar and both diagnostics.
 
 **Surface:** one command, `/extensions` (with `/ext` kept as a legacy alias), no
-model-facing tool. Bare `/extensions` opens a centered board listing each index
-entry with its state and summary; enter installs an available one or removes an
-installed one. `/extensions install <name|source>` and `/extensions remove
-<name|source>` are the fast paths.
+model-facing tool. Bare `/extensions` opens a centered two-pane board: the
+extension list on the left, and a description pane on the right with the
+selected entry's status, source, extension-api range, requirements, tools, and
+its model-context token delta (the always-on provider-tools cost, measured from
+the live tool registry and cacheable; not-installed entries show "—" because
+there is no code to measure). Enter on an available entry switches the pane to
+an inline install confirmation — requirement disclosure and integrity stay
+visible — and accepting runs the install with a staged progress bar in the
+pane. Enter on an installed entry removes it. `/extensions install <name|source>`
+and `/extensions remove <name|source>` are the fast paths.
 
 **Not yet.** The index is bundled and user-editable but is not refreshed over
 the network, and an extension that lives outside this repository still cannot
