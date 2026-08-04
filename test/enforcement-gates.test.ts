@@ -50,7 +50,9 @@ function isSource(path: string): boolean {
 }
 
 /** Package-owned optional extensions can ship JavaScript runtime entrypoints. */
-const PACKAGED_RUNTIME_SOURCES: readonly string[] = ["packages/extensions/sypi-scope/index.js"];
+const PACKAGED_RUNTIME_SOURCES: readonly string[] = [
+  "packages/extensions/optional/sypi-scope/index.js",
+];
 
 function walk(dir: string, out: string[]): string[] {
   for (const entry of readdirSync(dir)) {

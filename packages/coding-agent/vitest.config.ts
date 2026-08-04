@@ -25,6 +25,16 @@ export default mergeConfig(
         TERM: "xterm-256color",
       },
       unstubEnvs: true,
+      // PTY/CLI tests (auth-models-command, session-id-readonly, the artifact
+      // parity suites) spawn real child CLIs; the gate runs this suite beside
+      // test + test:optional-packages, so the 30s base budget can starve them.
+      // 60s matches the npm-pack spawn bound used by the artifact hooks.
+      testTimeout: 60000,
+      // beforeAll hooks here run real child work (npm pack, model-server
+      // boot) that the 10s default hook timeout can starve under full-suite
+      // contention; the artifact suites' own npm-pack spawn is bounded at 60s,
+      // so hooks get that same budget instead of the 30s test timeout.
+      hookTimeout: 60000,
       // Cap the fork pool (vitest 4 defaults to `forks`, so poolOptions.threads
       // would be ignored). Unbounded workers oversubscribe the scheduler and
       // starve the real PTY children and timing-sensitive suites (responsive-tui,

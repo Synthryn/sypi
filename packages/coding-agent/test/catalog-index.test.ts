@@ -76,17 +76,9 @@ describe("product extension catalog", () => {
       "slashguard",
       "plan",
       "stdin",
-      "ask",
-      "doctor",
-      "editor",
-      "ext",
-      "permissions",
-      "report",
-      "rtk",
-      "sandbox",
-      "sessions",
-      "subagents",
-      "theme",
+      "mcp",
+      "skills",
+      "web",
     ]);
   });
 

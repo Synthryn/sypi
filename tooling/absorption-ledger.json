@@ -20,12 +20,12 @@
     {
       "formerRoot": "sypi-ast-edit",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-ast-edit"]
+      "survivors": ["packages/extensions/optional/sypi-ast-edit"]
     },
     {
       "formerRoot": "sypi-atlassian",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-atlassian"]
+      "survivors": ["packages/extensions/optional/sypi-atlassian"]
     },
     {
       "formerRoot": "sypi-authnote",
@@ -40,7 +40,7 @@
     {
       "formerRoot": "sypi-budget",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-budget"]
+      "survivors": ["packages/extensions/core/sypi-budget"]
     },
     {
       "formerRoot": "sypi-cacheaudit",
@@ -58,12 +58,12 @@
     {
       "formerRoot": "sypi-code-intel",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-code-intel"]
+      "survivors": ["packages/extensions/optional/sypi-code-intel"]
     },
     {
       "formerRoot": "sypi-codegraph",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-codegraph"]
+      "survivors": ["packages/extensions/optional/sypi-codegraph"]
     },
     {
       "formerRoot": "sypi-compaction",
@@ -81,13 +81,17 @@
     {
       "formerRoot": "sypi-debug",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-debug"]
+      "survivors": ["packages/extensions/optional/sypi-debug"]
     },
-    { "formerRoot": "sypi-diagnostics", "outcome": "deletion", "survivors": [] },
+    {
+      "formerRoot": "sypi-diagnostics",
+      "outcome": "deletion",
+      "survivors": []
+    },
     {
       "formerRoot": "sypi-digest",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-digest"]
+      "survivors": ["packages/extensions/optional/sypi-digest"]
     },
     {
       "formerRoot": "sypi-doctor",
@@ -97,14 +101,14 @@
     {
       "formerRoot": "sypi-drift",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-drift"]
+      "survivors": ["packages/extensions/optional/sypi-drift"]
     },
     {
       "formerRoot": "sypi-edit",
       "outcome": "merge-survivor",
       "survivors": [
         "packages/coding-agent/src/core/tools/edit.ts",
-        "packages/extensions/sypi-ast-edit"
+        "packages/extensions/optional/sypi-ast-edit"
       ]
     },
     {
@@ -115,7 +119,10 @@
     {
       "formerRoot": "sypi-effort",
       "outcome": "target-core-seam",
-      "survivors": ["packages/coding-agent/src/core/effort.ts"]
+      "survivors": [
+        "packages/coding-agent/src/core/effort-command.ts",
+        "packages/coding-agent/src/core/effort.ts"
+      ]
     },
     {
       "formerRoot": "sypi-ext",
@@ -125,12 +132,12 @@
     {
       "formerRoot": "sypi-goal",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-goal"]
+      "survivors": ["packages/extensions/core/sypi-goal"]
     },
     {
       "formerRoot": "sypi-google-oauth",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-google-oauth"]
+      "survivors": ["packages/extensions/optional/sypi-google-oauth"]
     },
     {
       "formerRoot": "sypi-hashline",
@@ -150,7 +157,7 @@
     {
       "formerRoot": "sypi-kimi-oauth",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-kimi-oauth"]
+      "survivors": ["packages/extensions/optional/sypi-kimi-oauth"]
     },
     {
       "formerRoot": "sypi-loopguard",
@@ -160,32 +167,32 @@
     {
       "formerRoot": "sypi-mcp",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-mcp"]
+      "survivors": ["packages/extensions/core/sypi-mcp"]
     },
     {
       "formerRoot": "sypi-memory",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-memory"]
+      "survivors": ["packages/extensions/optional/sypi-memory"]
     },
     {
       "formerRoot": "sypi-minimax-oauth",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-minimax-oauth"]
+      "survivors": ["packages/extensions/optional/sypi-minimax-oauth"]
     },
     {
       "formerRoot": "sypi-mysql",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-mysql"]
+      "survivors": ["packages/extensions/optional/sypi-mysql"]
     },
     {
       "formerRoot": "sypi-netpeek",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-netpeek"]
+      "survivors": ["packages/extensions/optional/sypi-netpeek"]
     },
     {
       "formerRoot": "sypi-notify",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-notify"]
+      "survivors": ["packages/extensions/core/sypi-notify"]
     },
     {
       "formerRoot": "sypi-onboarding",
@@ -195,12 +202,12 @@
     {
       "formerRoot": "sypi-openrouter",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-openrouter"]
+      "survivors": ["packages/extensions/optional/sypi-openrouter"]
     },
     {
       "formerRoot": "sypi-osc",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-osc"]
+      "survivors": ["packages/extensions/core/sypi-osc"]
     },
     {
       "formerRoot": "sypi-outclean",
@@ -218,17 +225,17 @@
     {
       "formerRoot": "sypi-plan",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-plan"]
+      "survivors": ["packages/extensions/core/sypi-plan"]
     },
     {
       "formerRoot": "sypi-playbook",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-playbook"]
+      "survivors": ["packages/extensions/optional/sypi-playbook"]
     },
     {
       "formerRoot": "sypi-plumber",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-plumber"]
+      "survivors": ["packages/extensions/optional/sypi-plumber"]
     },
     {
       "formerRoot": "sypi-profile",
@@ -254,7 +261,7 @@
     {
       "formerRoot": "sypi-redact",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-redact"]
+      "survivors": ["packages/extensions/core/sypi-redact"]
     },
     {
       "formerRoot": "sypi-report",
@@ -272,12 +279,12 @@
     {
       "formerRoot": "sypi-sandbox",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-sandbox"]
+      "survivors": ["packages/extensions/core/sypi-sandbox"]
     },
     {
       "formerRoot": "sypi-scheduler",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-scheduler"]
+      "survivors": ["packages/extensions/optional/sypi-scheduler"]
     },
     {
       "formerRoot": "sypi-scope",
@@ -287,7 +294,7 @@
     {
       "formerRoot": "sypi-scratch",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-scratch"]
+      "survivors": ["packages/extensions/core/sypi-scratch"]
     },
     {
       "formerRoot": "sypi-sessions",
@@ -310,7 +317,7 @@
     {
       "formerRoot": "sypi-slop",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-slop"]
+      "survivors": ["packages/extensions/optional/sypi-slop"]
     },
     {
       "formerRoot": "sypi-statusline",
@@ -320,35 +327,38 @@
     {
       "formerRoot": "sypi-stdin",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-stdin"]
+      "survivors": ["packages/extensions/core/sypi-stdin"]
     },
     {
       "formerRoot": "sypi-subagents",
       "outcome": "target-core-seam",
       "survivors": [
+        "packages/coding-agent/src/core/subagent-host-policy.ts",
         "packages/coding-agent/src/core/subagent-manager.ts",
+        "packages/coding-agent/src/core/subagent-roster-files.ts",
+        "packages/coding-agent/src/core/subagent-roster-seed.ts",
         "packages/coding-agent/src/core/tools/subagent.ts"
       ]
     },
     {
       "formerRoot": "sypi-survey",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-survey"]
+      "survivors": ["packages/extensions/optional/sypi-survey"]
     },
     {
       "formerRoot": "sypi-swagger",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-swagger"]
+      "survivors": ["packages/extensions/optional/sypi-swagger"]
     },
     {
       "formerRoot": "sypi-tasks",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-tasks"]
+      "survivors": ["packages/extensions/optional/sypi-tasks"]
     },
     {
       "formerRoot": "sypi-telemetry",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-telemetry"]
+      "survivors": ["packages/extensions/optional/sypi-telemetry"]
     },
     {
       "formerRoot": "sypi-theme",
@@ -379,22 +389,22 @@
     {
       "formerRoot": "sypi-tracker",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-tracker"]
+      "survivors": ["packages/extensions/optional/sypi-tracker"]
     },
     {
       "formerRoot": "sypi-verify",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-verify"]
+      "survivors": ["packages/extensions/optional/sypi-verify"]
     },
     {
       "formerRoot": "sypi-view",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-view"]
+      "survivors": ["packages/extensions/optional/sypi-view"]
     },
     {
       "formerRoot": "sypi-web",
       "outcome": "optional-package",
-      "survivors": ["packages/extensions/sypi-web"]
+      "survivors": ["packages/extensions/core/sypi-web"]
     }
   ]
 }

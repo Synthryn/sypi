@@ -1,162 +1,263 @@
 # Extensions map
 
-Per-extension reference for the sypi extension set.
-[`extensions/package.json`](../extensions/package.json) is a compatibility
-manifest: it explicitly loads the 52 package-less transitional extensions by
-default and supplies their >=0.1 API declaration. `npm run dev:install`
-registers this nested package rather than the product-only repository root. 14
-package-owned directories have nearest own manifests; 13 are optional catalog
-entries and sypi-mysql is a de-published test source. The standalone
-`@synthryn/sypi-notify` package is an official catalog entry. sypi-edit has no
-index and remains scheduled for split-core absorption. Five source directories
-were removed after absorption/unshipped decisions: sypi-bash-timeout,
-sypi-diagnostics, sypi-inclean, sypi-jsonheal, sypi-outclean. Of the original
-73 directories: 52 transitional + 15 package-owned + 1 (sypi-edit) + 5 removed
-= 73. This file maps each shipped extension to the shared-core modules it
-imports, its runtime npm dependencies, and what it does.
+One extension system. An extension is optional behavior owned by an
+independently installable package under `packages/extensions/`, declared in the
+`sypi` manifest of its own `package.json`, loaded only through the documented
+public SDK, and either bundled with the product (core) or installed by the user
+(optional). The extension catalog
+(`packages/coding-agent/src/core/catalog/index.json`) is the source of truth
+for the shipped set; the repository-root `extensions/` and `core/` trees are
+frozen transitional shims slated for deletion (see
+[Migration status](#migration-status)).
 
-Every extension imports only `sypi-core` - the single
-shared library - and never another extension, so the only build dependency any of
-them has is on core; there is no inter-extension order to track. Runtime npm deps
-install with the rest of the monorepo. The vendored core packages (`@synthryn/sypi-*`,
-plus `typebox`) come from `peerDependencies` resolved against this repo's own
-workspace, never bundled per extension.
+## The one format
 
-`Core modules` lists which files under [`core/`](../core) an extension imports
-directly (there is no core barrel — each module is imported from its own file).
-`Runtime deps` lists real npm dependencies; `-` means
-the extension is dependency-free.
+Every extension is a package. One owning package per extension directory under
+`packages/extensions/`, split into `core/` (the bundled default set) and
+`optional/` (the installable set) - currently 28 and 24 packages. There is no
+package-less form: a directory without an owning `package.json` is rejected by
+the boundary gate.
 
-| Extension            | Core modules                                           | Runtime deps                        | What it does                                                                                                 |
-| -------------------- | ------------------------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| sypi-ask             | board, width                                           | -                                   | One `ask_user` tool the agent calls mid-loop to ask the user 1-4 structured questions at once.               |
-| sypi-ast-edit        | -                                                      | -                                   | Structural code search and rewrite via ast-grep as one `ast_edit` tool (search, preview, apply).             |
-| sypi-atlassian       | board, oauth-code, oauth-device, paths, profile, width | -                                   | Jira + Confluence as one `atlassian` tool over Atlassian's hosted MCP server, with an auth board.            |
-| sypi-authnote        | llm-child                                              | -                                   | Surfaces which providers are actually authenticated on this machine at session start.                        |
-| sypi-budget          | board, profile, session-usage, tokens                  | -                                   | `/budget` board: preflight admission control, the cumulative window, and prompt-cache state.                 |
-| sypi-checkpoint      | board, checkpoint, git, review, toolcard               | -                                   | Shadow-repo safety net: snapshots after each successful write/edit/bash, with restore.                       |
-| sypi-code-intel      | profile                                                | -                                   | LSP intelligence as one `code_intel` tool (rename, diagnostics, defs/refs, hover, symbols, ...).             |
-| sypi-codegraph       | paths                                                  | -                                   | Native code graph as one `codegraph` tool (search, callers, callees, impact, dead-symbol, ...).              |
-| sypi-compaction      | context-fill, paths, profile                           | -                                   | Per-model cut points for the built-in trigger, tool-output pruning, model-driven self-compaction.            |
-| sypi-context         | board, paths, session-usage, width                     | -                                   | `/tokens` board: what is eating context now and what is saving it over time (`/context` alias).              |
-| sypi-debug           | profile                                                | -                                   | Agent-driven debugging as one `debug` tool over the Debug Adapter Protocol (launch, attach, ...).            |
-| sypi-digest          | paths, state                                           | -                                   | Session-start upstream digest: summarizes what moved on HEAD since you last looked.                          |
-| sypi-doctor          | gate, llm-child, paths, perm-client, profile           | -                                   | `/doctor` read-only health aggregator: provider auth, OAuth status, config validation, and more.             |
-| sypi-drift           | extension-api                                          | -                                   | Optional ask-before-assume and deterministic detour nudges, installed as `@synthryn/sypi-drift`.             |
-| sypi-effort          | board, paths, profile, state                           | -                                   | Thinking-level switcher across seven levels (off, minimal, low, medium, high, xhigh, max).                   |
-| sypi-goal            | -                                                      | -                                   | One persistent goal + continuation loop (`goal` write/read/clear), no todo list.                             |
-| sypi-google-oauth    | extension-api                                          | -                                   | Optional Google subscription providers using host-owned OAuth and package-owned wire transport.              |
-| sypi-hashline        | -                                                      | -                                   | The one edit tool: content-hash-anchored edits, each line carrying a stable 8-hex anchor.                    |
-| sypi-kimi-oauth      | extension-api                                          | -                                   | Optional Kimi provider using host-owned device OAuth and package-owned wire transport.                       |
-| sypi-loopguard       | profile, session-usage                                 | -                                   | Catches runaway repetition before it burns budget: two deterministic `tool_call` guards.                     |
-| sypi-mcp             | board, paths, profile, state, width                    | -                                   | One generic MCP client, connecting to the servers listed in the active profile.                              |
-| sypi-memory          | board, llm-child, paths, profile, width                | fastembed, sqlite-vec               | Local vector memory: one `memory` tool (add/search, project or global scope), on-device embeds.              |
-| sypi-minimax-oauth   | oauth-device, profile                                  | -                                   | Optional device-code OAuth adapter for a configured provider.                                                |
-| sypi-netpeek         | extension-api                                          | -                                   | Reads the browser's Network tab directly, so you stop pasting cURL and response bodies into chat.            |
-| sypi-openrouter      | board, paths, profile                                  | -                                   | Per-model OpenRouter provider pinning: force a specific upstream provider for a given model.                 |
-| sypi-osc             | profile                                                | -                                   | Terminal-native polish behind profile toggles: three OSC escape families, zero model tokens.                 |
-| sypi-permissions     | board, paths, perm-client, profile, secrets            | -                                   | Conditional allow/deny engine: a `tool_call` gate over the active profile's JSONL ruleset.                   |
-| sypi-plan            | board, plan, toolcard, tui/form                        | -                                   | Editable plan preview that becomes the task list.                                                            |
-| sypi-playbook        | paths, profile                                         | -                                   | Playbook injection: small static task-specific snippets injected only on a deterministic trigger.            |
-| sypi-plumber         | paths, state                                           | -                                   | Query a large JSON/CSV blob or a captured tool response as SQL, returning only the rows you need.            |
-| sypi-report          | board, paths, width                                    | -                                   | On-the-fly bug reports: `/report <text>` files a report; board with copy-all and archive.                    |
-| sypi-rtk             | profile, rtk                                           | -                                   | Forces every bash command through the `rtk` token-killer proxy.                                              |
-| sypi-sandbox         | sandbox                                                | -                                   | Opt-in macOS filesystem sandbox (seatbelt) for the agent's bash tool.                                        |
-| sypi-scheduler       | extension-api                                          | -                                   | Persistent cron, interval, and one-time prompts with a single-runner lease.                                  |
-| sypi-scope           | profile                                                | -                                   | Scope and blast-radius guard: enforces the surgical-changes rule.                                            |
-| sypi-scratch         | -                                                      | -                                   | A per-session throwaway workspace, always outside any repo, for intermediate and scratch files.              |
-| sypi-sessions        | board, width                                           | -                                   | Session history board and automatic naming.                                                                  |
-| sypi-skills          | board, paths, profile, width                           | -                                   | Uses host skills machinery with SyPi roots; the gate is `profile.skills`.                                    |
-| sypi-slashguard      | -                                                      | -                                   | Stops unknown slash-command typos from silently reaching the model as chat text.                             |
-| sypi-slop            | board, paths, width                                    | -                                   | Scans a repo/diff/paths for AI-slop tells and reports them; `slop` tool plus editable rules.                 |
-| sypi-stdin           | deliver                                                | -                                   | Pipe a command's output into the session as its first turn (`cat error.log \| sypi`).                        |
-| sypi-subagents       | board, subagents, tui/form, width                      | -                                   | Background subagents: one `agent` tool and `/agents` board with user-editable definitions.                   |
-| sypi-swagger         | paths, state                                           | @scalar/openapi-parser              | Query an OpenAPI/Swagger spec without pouring the whole document into context.                               |
-| sypi-tasks           | board, markdown, paths, picker, width                  | -                                   | Native markdown task store, SyPi- and repo-agnostic: one `tasks` tool (list/show/create/move/...).           |
-| sypi-theme           | board, paths, profile, tui                             | -                                   | The shipped theme library and `/theme`: semantic roles, contrast and colour-blind checks, honest 256/16.     |
-| sypi-tool-pair-guard | -                                                      | -                                   | Strips orphan tool-result messages whose `toolCallId` has no matching assistant `toolCall`.                  |
-| sypi-tools           | width                                                  | -                                   | Compact, role-themed rendering for SyPi's seven built-in tools, re-registering them (adds none).             |
-| sypi-tracker         | profile, toolcard                                      | -                                   | Vendor-neutral issue tracker as one `tracker` tool; profile-picked backend, first row drives the GitHub CLI. |
-| sypi-verify          | gate, profile                                          | -                                   | Outcome-grounded verification: five deterministic, no-LLM guards on two host hook seams.                     |
-| sypi-view            | board, markdown, width                                 | -                                   | Renders markdown inline in the chat via one `md` tool (a file path or raw content).                          |
-| sypi-web             | paths, profile                                         | @extractus/article-extractor, unpdf | Key-free web access as one `web` tool: `fetch` turns a URL into readability-cleaned markdown.                |
+- **Entry.** The package declares its extensions in the `sypi.extensions`
+  array of its `package.json`, each element a package-relative path to an
+  entry module (`"extensions": ["index.ts"]`). The entry module
+  default-exports a single factory `(api: ExtensionAPI) => void | Promise<void>`.
+- **Declaration.** An extension package carries `sypi.extensionApi` - the
+  range of extension-API versions it was built against. Official packages use
+  `">=0.2 <0.3"` (the running line is `EXTENSION_API_VERSION = "0.2"`).
+- **Imports.** An extension imports its host contract from the stable
+  `@synthryn/sypi-coding-agent/extension-api` subpath and the documented
+  capability subpaths (`extension-report`, `extension-ui`, `session-usage`).
+  Host libraries (`@synthryn/sypi-ai`, `@synthryn/sypi-tui`,
+  `@synthryn/sypi-agent-core`, `typebox`) come from `peerDependencies` and are
+  aliased to the host install - an extension never bundles them and never
+  resolves a copy of its own.
+- **The module groups.** The `extension-api` barrel (`packages/coding-agent/
+src/extension-api/`) groups the SDK surface an extension builds on:
 
-## Board UI convention
+  | Group        | Surface                                                                          |
+  | ------------ | -------------------------------------------------------------------------------- |
+  | version      | `EXTENSION_API_VERSION` and the range-grammar checkers                           |
+  | registration | `registerTool`, `registerCommand`, `registerShortcut`, `registerFlag`, renderers |
+  | hooks        | event payload types and guards (`isToolCallEventType`, ...)                      |
+  | ui           | the `ctx.ui` surface (notify, select, confirm, input, custom)                    |
+  | auth         | `providerAuth` catalog/status/authenticate/remove capability                     |
+  | config       | `readExtConfig` coercion and `readScopedSettings`                                |
+  | state        | `extensionStateDir`, `projectStateDir`, `productStateDir`                        |
+  | security     | `analyzeWriteIntent`, `safeHttpGet`, redaction, OAuth host flows                 |
+  | sandbox      | sandbox policy surface                                                           |
+  | cheap-query  | bounded background model queries                                                 |
+  | subagents    | background subagent surface                                                      |
+  | skills       | skills surface                                                                   |
+  | settings     | `registerSettingsRoute`                                                          |
+  | misc         | context-fill contract, session style blocks, usage snapshot                      |
+  | ask-user     | mid-loop structured questions                                                    |
+  | rtk          | the `rtk` bash token-killer proxy                                                |
+  | catalog      | model catalog resolution surface                                                 |
 
-Every command that surfaces persistent, standing state opens a **board** on Enter
-(Jarod approved 2026-07-21): a titled card mounted as a **centered overlay** floating
-over the dimmed transcript, via `mountBoard(ctx, build, { height: "centered", title })`
-(`core/tui/board.ts`) - `ctx.ui.custom(factory, { overlay: true, overlayOptions })`
-under the hood, feature-detected with a graceful fallback to the old anchored mount on
-a host too old to support overlays. Rows drill in; edits act in place. Because the
-centered frame is wider than the old anchored strip, a board's content should be
-**laid out to use that width** - columns, side-by-side detail - not mechanically
-word-wrapped into a narrow single column.
+- **The range contract.** The declaration comes from the nearest package
+  manifest at or above the entry module; lookup stops at that manifest whether
+  the field is present or not, so an extension never inherits compatibility
+  from a parent workspace. A range is one or more space-separated comparators
+  (`=`, `>=`, `>`, `<=`, `<`) over a `major.minor` version. An extension whose
+  declared range excludes the running build is refused **before its module is
+  imported**, with a diagnostic naming both sides - see
+  `extension-api-gate.ts` and `spec/extension-api.md`. Missing, unparseable, or
+  legacy-namespace (`pi`, `piConfig`, `sypiConfig`) declarations are refused
+  too.
+- **The independence rule.** An extension never imports a sibling extension,
+  the repository-root `core/` tree, a deep package path, or an unexported
+  product module. Moving an internal file in a patch must not break an
+  independently installed package. `scripts/check-boundaries.ts` enforces the
+  import set statically and rejects undeclared package directories, so every
+  extension owns its behavior, dependencies, and tests, and there is no
+  inter-extension order to track.
 
-`BoardHeight` has three values: `"centered"` (the default for interactive boards -
-pickers, editors, selection, settings, `/tokens`, `/profile`, etc.), `"anchored"` (the
-old `SelectList` mounted in place of the editor via
-`ctx.ui.custom(factory, { overlay: false })` - the same code path SyPi's `/model`
-picker uses), and `"full"` (full-height, screen-owning, the mouse seam).
-**Exclusions stay anchored/pinned, not centered:** surfaces that must stay visible
-_while work streams_, not a one-shot standing-state board - the subagent progress
-widget (`setWidget` belowEditor), the statusline footer/header, the live `/subagents`
-monitor, and any task/progress bar pinned to chat. A floating overlay would cover the
-transcript mid-stream, which these surfaces must never do.
+## Core vs optional
 
-Mouse: full-height boards carry mouse support (wheel scroll, hover, click-select);
-centered boards are **keyboard-first** - no mouse routing, since the
-transcript behind them stays addressable and a modal card has no need for it.
+The catalog distinguishes the two sets with a `core` flag per entry. Of the 54
+entries in `catalog/index.json`, 25 are core and 29 are optional. The directory
+taxonomy follows it: `packages/extensions/core/` holds the core set plus
+sypi-mcp, sypi-skills, and sypi-web (declared-core names whose catalog flag is
+still optional until embedding lands); `packages/extensions/optional/` holds
+the rest.
 
-Two other UI kinds are deliberately **not** boards and should not be confused with
-one: **fast-path** (a single action on Enter, no picker - e.g. `/goal`) and
-**dialog** (a transient native `select`/`input` or a floating form - e.g. `/ask` and
-inline confirmations).
+- **Core** (`"core": true`): bundled with the product binary, so the CLI loads
+  them with no npm or path install step. `defaultCorePackages()`
+  (`packages/coding-agent/src/core/package-manager.ts`) resolves the bundled
+  set from the catalog seed - the shipped set and the catalog cannot drift. The
+  build embeds each pinned source; the loader materializes the embedded copy
+  into the agent state under `bundled-extensions/`
+  (`materializeBundledExtensions`, `resolveBundledCoreDir`) and resolves those
+  packages in place (`resolveBundledCorePackageSources`, wired in `main.ts`).
+  Each bundled extension still passes the profile extension gate, and a
+  user/project source providing the same name suppresses the bundled copy.
+  Today the staged kit still comes from the frozen legacy copy list
+  (`DEFAULT_CORE_EXTENSION_NAMES`, `scripts/bundle-extensions.ts`); the
+  catalog-driven fetch-and-embed closes that gap.
+- **Individually toggleable.** The profile `extensions` block is a gate over
+  what exists: an `enabled` whitelist or a `disabled` blocklist, matched by
+  extension name (the directory name, or the file stem for a single-file
+  extension). A gate that is absent or unreadable means enabled - it fails
+  open, because a malformed profile must not silently strip tooling. A disabled
+  extension is dropped from the resolved set before any module is imported
+  (`readExtensionGate`, `packages/coding-agent/src/core/profile.ts`).
+- **Optional** (no `core` flag): absent until the user installs it, and never
+  auto-installed. Official optionals install from the published index as an
+  npm source with a sha512 tarball integrity hash, or from a git source pinned
+  to a full 40-hex commit sha. Integrity is verified against what a fetch
+  actually produced and fails closed on any mismatch (`verifyIntegrity`,
+  `catalog/index.ts`).
 
-## UI kit - one way to display information and selections
+The 25 core entries:
 
-Every extension displays information and selections the **exact same way**, through
-the shared core UI kit; the kit lives in core, and extensions import it rather
-than recreating it locally. The kit has three surfaces:
+| Core extension |                 |                 |                  |               |
+| -------------- | --------------- | --------------- | ---------------- | ------------- |
+| sypi-ask       | sypi-budget     | sypi-checkpoint | sypi-compaction  | sypi-context  |
+| sypi-doctor    | sypi-editor     | sypi-ext        | sypi-goal        | sypi-hashline |
+| sypi-loopguard | sypi-notify     | sypi-osc        | sypi-permissions | sypi-plan     |
+| sypi-redact    | sypi-report     | sypi-rtk        | sypi-sandbox     | sypi-scratch  |
+| sypi-sessions  | sypi-slashguard | sypi-stdin      | sypi-subagents   | sypi-theme    |
 
-- **Card - `core/card.ts`.** `frameCard(header, body, hint, width, fg)` is the one
-  bordered surface for a settled tool call: a rounded frame whose every
-  line is built to exactly `width` columns (header truncates, hint drops - a border
-  can never wrap). The collapsed card is header + footer only, plus a failure's
-  first error line; the full payload sits behind ctrl+o with the standard
-  `EXPAND_HINT` footer ("ctrl+o for full output"). `linesComponent(build)` is the
-  standard width-clamped, per-width-cached `Component` wrapper every card renderer
-  mounts through, and `Fg` is the theme-colouring function type (`theme.fg` or a
-  test double).
-- **Picker - `core/picker.ts`.** `pickValue(ctx, items, listTheme?, height?)` is the
-  one closed-set submenu, mounted through `mountBoard` (Convention A), resolving the
-  chosen value, Esc → `undefined`. Any enumerable answer (field, priority, status,
-  ...) goes through it - never free-text input. `height` defaults to `"anchored"` for
-  call sites that opt out (e.g. `core/tui/form.ts`'s multi-step flows); a
-  standing-state picker passes `height: "centered"` to match the board convention
-  above. `BOARD_MAX_VISIBLE` (12 rows) and `BOARD_LAYOUT` (primary column 12-48) are
-  the standard geometry for **every** list, anchored or centered, boards included.
-- **Board - `core/tui/board.ts`.** Every Convention-A board mounts through
-  `mountBoard`, which wraps the inner component with `boardWithSeparator`: anchored
-  boards get the one trailing separator row above the statusline, centered boards get
-  a titled frame (`framedBoard`) instead. Either way it doubles as the open-board
-  signal (`openBoardCount`).
+(`sypi-editor` is core but deliberately not in the shipped default set: it
+overrides the package-owned composer with a boxed variant, so the restyle stays
+an explicitly installed opt-in.)
 
-Notify wording rides the same uniformity: `ctx.ui.notify` messages are one short
-lowercase line - a past-tense receipt on success ("task created", "task → doing")
-as `"info"`, and the caught `Error`'s message verbatim as `"warning"`.
+The 24 optional entries under `packages/extensions/optional/`: sypi-swagger,
+sypi-verify, sypi-survey, sypi-plumber, sypi-google-oauth, sypi-kimi-oauth,
+sypi-atlassian, sypi-minimax-provider, sypi-ast-edit, sypi-code-intel,
+sypi-codegraph, sypi-scope, sypi-playbook, sypi-slop, sypi-telemetry,
+sypi-digest, sypi-drift, sypi-tracker, sypi-openrouter, sypi-netpeek,
+sypi-scheduler, sypi-view, sypi-memory, sypi-mysql (de-published test source,
+filtered from the installable view). The catalog additionally indexes the
+sypi-theme-pack-ember theme pack (which lives in `packages/theme-pack-ember`)
+and the three declared-core names that sit under `core/`.
 
-These surfaces exist to serve people migrating from GUI apps, so they use
-plain-language wording, a visible key legend on every interactive surface, no
-blank empty states, one legend/confirm/notify format, defined narrow-width
-behavior, and keyboard-first input. The kit and TUI layer (`core/tui/`)
-implement those expectations; this section is where extensions plug in.
+## Loader and install chain
 
-Migrated exemplar: sypi-tasks (picker + board geometry). The remaining local
-copies (`frameCard`/`Fg`/`linesComponent` in
-sypi-tools, sypi-atlassian, sypi-slop; ad-hoc pickers elsewhere) migrate
-mechanically: delete the local copy, import the same names from their owning
-core modules (`../../core/card.ts`, `../../core/tui/board.ts`).
+The chain runs per session; the extension set is resolved at load time only, so
+an install, removal, or edit takes effect on the next load (or `/reload`).
+
+1. **Parse** - `DefaultPackageManager.parseSource`
+   (`packages/coding-agent/src/core/package-manager.ts`) classifies a source
+   string: an `npm:` spec (an exact version is pinned), a local path, or a git
+   URL (`parseGitUrl`).
+2. **Resolve** - `resource-loader.ts` calls `packageManager.resolve()` over the
+   `packages` arrays of settings (project first, project wins on collision) and
+   `resolveExtensionSources()` for `-e`/CLI paths. A remote source that is
+   missing or version-mismatched goes through `authorizeMaterialization`: the
+   user must consent via a receipt, then `installParsedSource` materializes it
+   into product-owned state. After materialization, and on every later
+   resolution, `assertIndexedExtensionApiAgreement` re-checks the declared
+   range against the installed manifest before any package resource is
+   collected. Bundled core is resolved in place by `resolveBundledSources()`,
+   suppressed by same-name user/project sources.
+3. **Gate** - the profile `extensions` gate drops disabled extensions from the
+   resolved set, so a disabled module is never imported or transpiled. Then
+   `extensions/loader.ts` applies `extensionApiRefusal` (nearest-manifest
+   range) before the module is imported via jiti. A package that changed after
+   install is re-checked on every load; the installed manifest is the
+   authority.
+4. **Load** - `loadExtensionsCached` imports each entry module with one
+   pass-scoped jiti instance (transpile cache under the agent state), calls the
+   factory with an `ExtensionAPI`, and collects the registered tools, commands,
+   handlers, flags, and shortcuts into the extension runtime
+   (`extensions/loader.ts`, `extensions/runner.ts`).
+5. **Catalog layering** - `readCatalog(cwd, projectTrusted)`
+   (`packages/coding-agent/src/core/catalog/index.ts`) loads later-wins:
+   the bundled seed (`index.json` beside the module, what a build ships), the
+   global state copy (`~/.sypi/ext/index.json`), then the trust-gated project
+   override (`.sypi/ext/index.json`). The last valid layer answers. Unknown
+   on-disk versions are rejected - a version 1 copy contributes nothing until
+   the seeder migrates it on the version integer (`migrateIndex`). Official
+   entries fail closed (`hasValidOfficialMetadata`): an exact npm pin with a
+   sha512 hash, or a git ref with a full commit sha, a both-ends range, and the
+   matching system tool. The user's catalog edits never change the set embedded
+   in the binary.
+
+## Adding a new extension
+
+1. **Scaffold.** `npm run ext:create -- <name>` (`scripts/ext-create.ts`)
+   validates the name and copies the official template from
+   `packages/coding-agent/examples/extensions/ext-template/`, replacing the
+   `{{name}}` and `{{command}}` placeholders. The template is a minimal package:
+   `index.ts` (default factory registering one command and one tool),
+   `package.json`, `README.md`, and `test.ts`. `sypi-sandbox` is the in-tree
+   exemplar of the same shape.
+2. **Package shape.** `index.ts` imports only from the extension-api surface.
+   `package.json` declares the host libraries in `peerDependencies`
+   (`@synthryn/sypi-coding-agent`, `@synthryn/sypi-tui`, `typebox`) and
+   third-party runtime dependencies in `dependencies` (package installs are
+   production installs; `devDependencies` are not available at runtime). The
+   `sypi` manifest declares `extensionApi` and `extensions`. `test.ts` is a
+   mock-loop assertion built on the shared test harness. The package joins the
+   `packages/extensions/*` workspace, under `core/` when it is flagged core in
+   the catalog, `optional/` otherwise.
+3. **Catalog entry.** Add a v2 entry to `catalog/index.json`: `name`,
+   `extension` (the npm package), `summary`, `extensionApi`, `source`
+   (`kind: "remote"`, the exact `npm:<name>@<version>` spec), `requirements`
+   (the `system-tool` the source needs: `npm`, or `git`/`git on PATH`),
+   `official: true`, the `core` flag, and the curated metadata (`tokenCost`,
+   `category`, `tags`, `homepage`, `docs`, `repository`, `author`, `license`).
+   The `source.integrity` is a load-bearing sha512 tarball hash recorded from
+   the published artifact; official entries with missing or non-exact pins are
+   not advertised.
+4. **Publish roster.** Add the package to `PUBLISHED_PACKAGES` in
+   `tooling/release/published-packages.ts` in publish order following its
+   dependency edges. Every official catalog entry releases in lockstep with the
+   product under the product version with exact internal pins; private packages
+   stay unpublished. `packages/extensions/ownership.test.ts` enforces the
+   triangle: the workspace registers `packages/extensions/*`, every official
+   catalog entry has a matching independently versioned package, every official
+   entry is in the release roster, and the product package never depends on an
+   optional package or imports the optional workspace.
+
+## Migration status
+
+The repository-root `extensions/` and `core/` trees are **frozen transitional
+shims**, slated for deletion. They exist only to keep the development product
+runnable while the package ports land; the product ships (and the binary
+embeds) the root kit today via `DEFAULT_CORE_EXTENSION_NAMES` and
+`scripts/bundle-extensions.ts`. Two development-only seams reference them:
+`npm run dev:install` (`scripts/dev-install.ts`) registers the root
+`extensions/` package into a local harness, and `npm start` runs the dist CLI
+with `-e ./extensions`. Neither is a supported composition path - see
+`spec/extension-api.md` section 7 for the enumerated transition exceptions. New
+extensions use packages only, and the gate rejects new root runtime files
+("place optional behavior under `packages/extensions/*`").
+
+Each legacy directory maps to a package under `packages/extensions/`, split
+into the `core/` and `optional/` subdirectories. The split is in flight: the
+package files have moved, while tooling that names package paths (the release
+roster in `tooling/release/published-packages.ts`, the boundary walk) is being
+re-pointed in the same migration.
+
+| Legacy dir         | Package today         | Notes                                                                   |
+| ------------------ | --------------------- | ----------------------------------------------------------------------- |
+| sypi-ask           | core/sypi-ask         |                                                                         |
+| sypi-debug         | -                     | unported transitional; no entry                                         |
+| sypi-doctor        | core/sypi-doctor      |                                                                         |
+| sypi-edit          | -                     | no index; its edit role is filled by sypi-hashline                      |
+| sypi-editor        | core/sypi-editor      | opt-in, not in the default set                                          |
+| sypi-effort        | -                     | absorbed into product core (`packages/coding-agent/src/core/effort.ts`) |
+| sypi-ext           | core/sypi-ext         |                                                                         |
+| sypi-mcp           | core/sypi-mcp         | declared-core; catalog flag still optional                              |
+| sypi-memory        | optional/sypi-memory  |                                                                         |
+| sypi-minimax-oauth | -                     | superseded by sypi-minimax-provider                                     |
+| sypi-mysql         | optional/sypi-mysql   | de-published test source                                                |
+| sypi-permissions   | core/sypi-permissions |                                                                         |
+| sypi-report        | core/sypi-report      |                                                                         |
+| sypi-rtk           | core/sypi-rtk         |                                                                         |
+| sypi-sandbox       | core/sypi-sandbox     |                                                                         |
+| sypi-sessions      | core/sypi-sessions    |                                                                         |
+| sypi-skills        | core/sypi-skills      | declared-core; catalog flag still optional                              |
+| sypi-subagents     | core/sypi-subagents   |                                                                         |
+| sypi-theme         | core/sypi-theme       |                                                                         |
+| sypi-web           | core/sypi-web         | declared-core; catalog flag still optional                              |
+
+The shared `core/` modules the shim exposed (board, tui, oauth, profile, ...)
+moved into `packages/coding-agent/src/core/` and are reachable only through the
+extension API surface; extensions never import them by path.
 
 ## Declaring optional provider access
 

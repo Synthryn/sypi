@@ -107,9 +107,8 @@ export const DEFAULT_CORE_EXTENSION_NAMES: readonly string[] = [
  *
  * The operational source of truth for the modern bundled set is the catalog's
  * `core` flag — see {@link defaultCorePackages}. This name list is a stable
- * hand-maintained view of the same set plus a few declared-but-not-yet-core
- * names (`sypi-web`, `sypi-mcp`, `sypi-skills`); the catalog decides what
- * actually ships.
+ * hand-maintained view of the same set; the catalog decides what actually
+ * ships.
  */
 export const MODERN_CORE_EXTENSION_NAMES: readonly string[] = [
   "sypi-budget",

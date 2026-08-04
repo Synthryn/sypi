@@ -246,7 +246,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "permissions.port-decider",
     domain: "sypi-permissions",
-    source: "packages/extensions/sypi-permissions/index.ts",
+    source: "packages/extensions/core/sypi-permissions/index.ts",
     seam: "authority",
     shape: "reject",
     gateClass: "security",
@@ -277,7 +277,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "sandbox.port-boundary",
     domain: "sypi-sandbox",
-    source: "packages/extensions/sypi-sandbox/index.ts",
+    source: "packages/extensions/core/sypi-sandbox/index.ts",
     seam: "tool_call",
     shape: "block",
     gateClass: "security",
@@ -289,7 +289,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "scope.read-before-edit",
     domain: "sypi-scope",
-    source: "packages/extensions/sypi-scope/index.js",
+    source: "packages/extensions/optional/sypi-scope/index.js",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",
@@ -300,7 +300,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "scope.blast-radius",
     domain: "sypi-scope",
-    source: "packages/extensions/sypi-scope/index.js",
+    source: "packages/extensions/optional/sypi-scope/index.js",
     seam: "tool_call",
     shape: "block",
     gateClass: "policy",
@@ -316,7 +316,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "plan.draft-mutation",
     domain: "sypi-plan",
-    source: "packages/extensions/sypi-plan/gate.ts",
+    source: "packages/extensions/core/sypi-plan/gate.ts",
     seam: "tool_call",
     shape: "block",
     gateClass: "correctness",
@@ -343,7 +343,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "skills.port-invocation",
     domain: "sypi-skills",
-    source: "packages/extensions/sypi-skills/index.ts",
+    source: "packages/extensions/core/sypi-skills/index.ts",
     seam: "input",
     shape: "handled",
     gateClass: "correctness",
@@ -360,7 +360,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "verify.done-gate",
     domain: "sypi-verify",
-    source: "packages/extensions/sypi-verify/src/index.ts",
+    source: "packages/extensions/optional/sypi-verify/src/index.ts",
     seam: "turn_end",
     shape: "triggerTurn",
     gateClass: "correctness",
@@ -371,7 +371,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
   {
     id: "verify.green-lie-tripwire",
     domain: "sypi-verify",
-    source: "packages/extensions/sypi-verify/src/index.ts",
+    source: "packages/extensions/optional/sypi-verify/src/index.ts",
     seam: "turn_end",
     shape: "triggerTurn",
     gateClass: "correctness",
@@ -395,7 +395,7 @@ export interface NonGate {
  */
 export const DECLARED_NON_GATES: readonly NonGate[] = [
   {
-    source: "packages/extensions/sypi-checkpoint/index.ts",
+    source: "packages/extensions/core/sypi-checkpoint/index.ts",
     shapes: ["triggerTurn"],
     reason:
       "hands a prepared diff to the model to review - it starts work rather than refusing any",

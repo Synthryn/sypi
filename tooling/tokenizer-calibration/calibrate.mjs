@@ -9,7 +9,7 @@
  *   npx --yes --package=gpt-tokenizer --package=@anthropic-ai/tokenizer \
  *     node tooling/tokenizer-calibration/calibrate.mjs
  *
- * Pass --write to rewrite packages/extensions/sypi-budget/fixtures.ts in place;
+ * Pass --write to rewrite packages/extensions/core/sypi-budget/fixtures.ts in place;
  * without it the script only reports.
  *
  * Coverage note: `@anthropic-ai/tokenizer` is Anthropic's PUBLISHED tokenizer
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const FIXTURES = join(ROOT, "packages", "extensions", "sypi-budget", "fixtures.ts");
+const FIXTURES = join(ROOT, "packages", "extensions", "core", "sypi-budget", "fixtures.ts");
 
 let o200k;
 let cl100k;
@@ -161,5 +161,5 @@ if (process.argv.includes("--write")) {
   console.log(`calibrate: ${samples.length} samples, recorded counts are current`);
 }
 console.log(
-  "calibrate: run `npx vitest run packages/extensions/sypi-budget` to re-measure the bound against these counts",
+  "calibrate: run `npx vitest run packages/extensions/core/sypi-budget` to re-measure the bound against these counts",
 );

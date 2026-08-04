@@ -127,7 +127,8 @@ describe("root runtime absorption ledger", () => {
         .every(
           (entry) =>
             entry.survivors.length === 1 &&
-            entry.survivors[0] === `packages/extensions/${entry.formerRoot}`,
+            /^packages\/extensions\/(?:core|optional)\//u.test(entry.survivors[0] ?? "") &&
+            (entry.survivors[0] ?? "").endsWith(`/${entry.formerRoot}`),
         ),
     ).toBe(true);
     expect(

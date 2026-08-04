@@ -86,8 +86,12 @@ describe("official optional package workspace", () => {
     const lockRoot = objectField(objectField(readObject("package-lock.json"), "packages"), "");
     const typecheck = readFileSync(join(ROOT, "tsconfig.packages.json"), "utf8");
 
-    expect(manifest["workspaces"]).toEqual(expect.arrayContaining(["packages/extensions/*"]));
-    expect(lockRoot["workspaces"]).toEqual(expect.arrayContaining(["packages/extensions/*"]));
+    expect(manifest["workspaces"]).toEqual(
+      expect.arrayContaining(["packages/extensions/core/*", "packages/extensions/optional/*"]),
+    );
+    expect(lockRoot["workspaces"]).toEqual(
+      expect.arrayContaining(["packages/extensions/core/*", "packages/extensions/optional/*"]),
+    );
     expect(typecheck).toContain('"packages/extensions/**/*.ts"');
   });
 

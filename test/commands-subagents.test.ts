@@ -10,7 +10,7 @@ describe("subagent tool discovery", () => {
     // The agent tool moved to the optional package with the sypi-subagents
     // port; the scanner's last-registered owner wins when the frozen legacy
     // extension still registers it beside the package.
-    expect(found.tools.get("agent")).toBe("packages/extensions/sypi-subagents");
+    expect(found.tools.get("agent")).toBe("packages/extensions/core/sypi-subagents");
     expect(found.dynamicTools).not.toContain("extensions/sypi-subagents");
   });
 });

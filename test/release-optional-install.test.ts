@@ -68,7 +68,7 @@ function officialOptional(): CatalogEntry {
 }
 
 function packOptional(destination: string): { archive: Buffer; version: string } {
-  const packageDir = join(ROOT, "packages", "extensions", "sypi-goal");
+  const packageDir = join(ROOT, "packages", "extensions", "core", "sypi-goal");
   const packed = spawnSync(
     "npm",
     ["pack", "--ignore-scripts", "--json", "--pack-destination", destination],

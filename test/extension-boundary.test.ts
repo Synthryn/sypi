@@ -641,14 +641,14 @@ describe("the compatibility extension manifest", () => {
   const registry = loadRegistry(ROOT);
 
   it.each([
-    ["sypi-budget/index.ts", "sypi-budget"],
-    ["sypi-plumber/index.ts", "sypi-plumber"],
-    ["sypi-survey/index.ts", "sypi-survey"],
-  ] as const)("routes %s only through its package owner", (entry, domain) => {
+    ["sypi-budget/index.ts", "sypi-budget", "core"],
+    ["sypi-plumber/index.ts", "sypi-plumber", "optional"],
+    ["sypi-survey/index.ts", "sypi-survey", "optional"],
+  ] as const)("routes %s only through its package owner", (entry, domain, tier) => {
     if (!isOptionalManifest(compatibilityManifest)) return;
     expect(compatibilityManifest.extensions).not.toContain(entry);
     expect(existsSync(join(ROOT, "extensions", domain))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/extensions", domain))).toBe(true);
+    expect(existsSync(join(ROOT, "packages/extensions", tier, domain))).toBe(true);
   });
 
   it("refuses the retired built-in card override carrier", () => {
@@ -682,7 +682,7 @@ describe("the compatibility extension manifest", () => {
     expect(existsSync(join(ROOT, "extensions/sypi-profile"))).toBe(false);
     expect(entries).not.toContain("sypi-osc/index.ts");
     expect(existsSync(join(ROOT, "extensions/sypi-osc/index.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/extensions/sypi-osc/index.js"))).toBe(true);
+    expect(existsSync(join(ROOT, "packages/extensions/core/sypi-osc/index.js"))).toBe(true);
     const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
     expect(result.errors).toEqual([]);
     expect(result.extensions).toHaveLength(14);
@@ -698,7 +698,7 @@ describe("the compatibility extension manifest", () => {
         .filter(
           (command) =>
             (command.surface.startsWith("extensions/") ||
-              (command.surface.startsWith("packages/extensions/") &&
+              (command.surface.startsWith("packages/extensions/core/") &&
                 DEFAULT_CORE_EXTENSION_NAMES.includes(command.surface.split("/").at(-1) ?? ""))) &&
             command.optional !== true &&
             command.kind !== "rejected",

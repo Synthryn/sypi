@@ -21,11 +21,14 @@ function boundaryTree(): string {
   temporary.push(root);
   mkdirSync(join(root, "core"));
   mkdirSync(join(root, "extensions"));
-  mkdirSync(join(root, "packages/extensions"), { recursive: true });
+  mkdirSync(join(root, "packages/extensions/core"), { recursive: true });
+  mkdirSync(join(root, "packages/extensions/optional"), { recursive: true });
   mkdirSync(join(root, "scripts"));
   writeFileSync(
     join(root, "package.json"),
-    JSON.stringify({ workspaces: ["packages/extensions/*"] }),
+    JSON.stringify({
+      workspaces: ["packages/extensions/core/*", "packages/extensions/optional/*"],
+    }),
   );
   writeFileSync(join(root, "scripts/check-boundaries-allowlist.json"), JSON.stringify(BASELINE));
   writeFileSync(join(root, "core/allowed.ts"), "export {};\n");
@@ -34,7 +37,7 @@ function boundaryTree(): string {
 }
 
 function addOptionalPackage(root: string, source: string): void {
-  const packageDir = join(root, "packages/extensions/provider");
+  const packageDir = join(root, "packages/extensions/optional/provider");
   mkdirSync(packageDir, { recursive: true });
   writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "provider" }));
   writeFileSync(join(packageDir, "index.ts"), source);
@@ -85,7 +88,7 @@ describe("check-boundaries extension core-import ratchet", () => {
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("root runtime file is new");
-    expect(result.stderr).toContain("packages/extensions/*");
+    expect(result.stderr).toContain("packages/extensions/core/");
   });
 
   it("refuses a dead allowlist entry", () => {
@@ -147,12 +150,14 @@ describe("check-boundaries optional workspace ownership", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ workspaces: ["packages/*"] }));
     const result = check(root);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('optional workspace must declare "packages/extensions/*"');
+    expect(result.stderr).toContain(
+      'optional workspace must declare "packages/extensions/core/*" and "packages/extensions/optional/*"',
+    );
   });
 
   it("refuses a package directory without an owning manifest", () => {
     const root = boundaryTree();
-    mkdirSync(join(root, "packages/extensions/unowned"));
+    mkdirSync(join(root, "packages/extensions/optional/unowned"));
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("optional package has no owning package.json");
@@ -160,7 +165,7 @@ describe("check-boundaries optional workspace ownership", () => {
 
   it("refuses a deep import from an optional package into root core", () => {
     const root = boundaryTree();
-    addOptionalPackage(root, 'import "../../../core/allowed.ts";\n');
+    addOptionalPackage(root, 'import "../../../../core/allowed.ts";\n');
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("optional package deep-imports root core");

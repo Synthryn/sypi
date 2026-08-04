@@ -2,6 +2,9 @@ node_modules
 *.log
 .DS_Store
 dist/
+# tsc incremental build info and tool caches (oxfmt/oxlint do not support
+# caching in the pinned versions; this stays reserved for future use)
+.cache/
 # fetched release binaries, pinned and checksummed by vendor/manifest.json
 packages/coding-agent/vendor/bin/
 # built and copied native libraries, produced by scripts/vendor-sqlite-library.ts

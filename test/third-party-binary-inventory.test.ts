@@ -39,7 +39,7 @@ describe("third-party binary inventory", () => {
   it("requires a remedy or fallback for each remaining PATH route", () => {
     const debug = source("extensions/sypi-debug/index.ts");
     const skills = source("extensions/sypi-skills/install.ts");
-    const tracker = source("packages/extensions/sypi-tracker/index.js");
+    const tracker = source("packages/extensions/optional/sypi-tracker/index.js");
 
     expect(debug).toContain('DEFAULT_ADAPTER_BIN = "js-debug-adapter"');
     expect(debug).toContain("SYPI_JS_DEBUG");

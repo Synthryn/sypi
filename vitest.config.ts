@@ -22,9 +22,14 @@ export default defineConfig({
     // runs after this one. They are excluded here only to avoid running twice.
     exclude: ["**/node_modules/**", "**/.claude/**", "packages/**", "test/natives-smoke.test.ts"],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
-    // tests exceed the 5s default under full-suite parallel contention.
-    testTimeout: 20000,
-    hookTimeout: 20000,
+    // tests exceed the 5s default under full-suite parallel contention. The
+    // gate now runs this suite beside test:packages, so the npm-pack-heavy
+    // suites get the same 30s budget the package suites already use.
+    testTimeout: 30000,
+    // Setup/beforeAll hooks spawn the same heavy children (native loads, git,
+    // package packing); give them headroom above the 20s test budget rather
+    // than the 10s hook floor.
+    hookTimeout: 30000,
     // Hermetic suite: Pi's ModelRuntime.create() defaults to a remote catalog
     // refresh with a 15s abort window; Offline keeps the builtin catalog and
     // kills the network nondeterminism.

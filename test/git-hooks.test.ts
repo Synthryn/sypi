@@ -138,7 +138,27 @@ describe("green gate", () => {
     for (const step of GREEN_GATE_STAGES) {
       expect(scripts[step], `missing script: ${step}`).toBeTypeOf("string");
     }
-    expect(check.split(" && ")).toEqual(GREEN_GATE_STAGES.map((step) => `npm run ${step}`));
+    // The gate stays one fail-fast chain; the leaf stages it used to name
+    // inline now run under the check:static / check:tests parallel groups.
+    expect(check.split(" && ")).toEqual(
+      ["build:packages", "check:static", "check:tests"].map((step) => `npm run ${step}`),
+    );
+    const covered = new Set<string>(GREEN_GATE_STAGES);
+    covered.delete("build:packages");
+    const grouped = new Set<string>();
+    for (const group of ["check:static", "check:tests"]) {
+      const body = scripts[group] ?? "";
+      for (const match of body.matchAll(/\bnpm run (\S+)/gu)) {
+        const invoked = match[1];
+        if (invoked !== undefined) grouped.add(invoked);
+      }
+      const parallel = /run-parallel\.mjs(?: --limit \d+)? ([\w:-]+(?: [\w:-]+)*)/u.exec(body);
+      const parallelStages = parallel?.[1];
+      if (parallelStages !== undefined) {
+        parallelStages.split(" ").forEach((stage) => grouped.add(stage));
+      }
+    }
+    expect([...grouped].toSorted()).toEqual([...covered].toSorted());
   });
 
   it("is the command CI runs, so local and CI verdicts cannot diverge", () => {

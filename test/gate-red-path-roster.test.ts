@@ -79,7 +79,7 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "denies by default when headless (no UI)",
   },
   "permissions.port-decider": {
-    test: "packages/extensions/sypi-permissions/test.ts",
+    test: "packages/extensions/core/sypi-permissions/test.ts",
     title: "allows allow-rules and blocks deny-rules",
   },
   "sandbox.shadow-user-denied": {
@@ -91,21 +91,21 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "blocks when the human declines the escalation",
   },
   "sandbox.port-boundary": {
-    test: "packages/extensions/sypi-sandbox/test.ts",
+    test: "packages/extensions/core/sypi-sandbox/test.ts",
     title: "blocks when the human declines the escalation",
   },
   "scope.read-before-edit": {
-    test: "packages/extensions/sypi-scope/test.ts",
+    test: "packages/extensions/optional/sypi-scope/test.ts",
     title:
       "blocks unread edits, records one exact large-patch override, and rejects a changed retry",
   },
   "scope.blast-radius": {
-    test: "packages/extensions/sypi-scope/test.ts",
+    test: "packages/extensions/optional/sypi-scope/test.ts",
     title:
       "blocks unread edits, records one exact large-patch override, and rejects a changed retry",
   },
   "plan.draft-mutation": {
-    test: "packages/extensions/sypi-plan/test.ts",
+    test: "packages/extensions/core/sypi-plan/test.ts",
     title: "blocks file-mutating tools while a draft awaits approval",
   },
   "skills.unavailable-invocation": {
@@ -113,15 +113,15 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
   },
   "skills.port-invocation": {
-    test: "packages/extensions/sypi-skills/test.ts",
+    test: "packages/extensions/core/sypi-skills/test.ts",
     title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
   },
   "verify.done-gate": {
-    test: "packages/extensions/sypi-verify/test.ts",
+    test: "packages/extensions/optional/sypi-verify/test.ts",
     title: "blocks a claim of success when the last verification command exited nonzero",
   },
   "verify.green-lie-tripwire": {
-    test: "packages/extensions/sypi-verify/test.ts",
+    test: "packages/extensions/optional/sypi-verify/test.ts",
     title: "re-runs the gate after unverified edits and blocks on failure",
   },
 };
@@ -157,6 +157,32 @@ function testText(path: string): string {
   return readFileSync(join(ROOT, path), "utf8");
 }
 
+/** Script names `npm run <x>` invokes (transitively), including run-parallel.mjs arg lists. */
+function reachableStages(
+  scripts: Readonly<Record<string, string>>,
+  name: string,
+  seen: ReadonlySet<string> = new Set(),
+): Set<string> {
+  if (seen.has(name)) return new Set();
+  const body = scripts[name] ?? "";
+  const stages = new Set<string>();
+  for (const match of body.matchAll(/\bnpm run (\S+)/gu)) {
+    const invoked = match[1];
+    if (invoked === undefined) continue;
+    stages.add(invoked);
+    for (const next of reachableStages(scripts, invoked, new Set([...seen, name]))) {
+      stages.add(next);
+    }
+  }
+  // run-parallel.mjs takes bare script names after `--limit N` (or at the end).
+  const parallel = /run-parallel\.mjs(?: --limit \d+)? ([\w:-]+(?: [\w:-]+)*)/u.exec(body);
+  const parallelStages = parallel?.[1];
+  if (parallelStages !== undefined) {
+    for (const stage of parallelStages.split(" ")) stages.add(stage);
+  }
+  return stages;
+}
+
 describe("gate red-path meta-roster", () => {
   it("keeps every release check stage live in npm run check", () => {
     const packageJson = JSON.parse(testText("package.json")) as {
@@ -164,7 +190,10 @@ describe("gate red-path meta-roster", () => {
     };
     const check = packageJson.scripts?.["check"];
     expect(check).toBeTypeOf("string");
-    for (const stage of CHECK_STAGES) expect(check).toContain(`npm run ${stage}`);
+    const stages = reachableStages(packageJson.scripts ?? {}, "check");
+    for (const stage of CHECK_STAGES) {
+      expect(stages.has(stage), `stage ${stage} not reachable from npm run check`).toBe(true);
+    }
   });
 
   it("requires one named adversarial test for every declared enforcement gate", () => {

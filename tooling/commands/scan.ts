@@ -17,6 +17,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REGISTRY = "tooling/commands/registry.json";
 const EXTENSIONS = "extensions";
 const OPTIONAL_PACKAGES = "packages/extensions";
+const OPTIONAL_TIERS = ["core", "optional"] as const;
 const BUILTINS = "packages/coding-agent/src/core/command-manifest.ts";
 const CORE_TOOL_OWNER = "packages/coding-agent/src/core/agent-session.ts";
 
@@ -329,24 +330,27 @@ export function discover(root: string): Discovered {
     }
   }
   const packageRoot = join(root, OPTIONAL_PACKAGES);
-  for (const file of sourceFiles(packageRoot)) {
-    const owner = `${OPTIONAL_PACKAGES}/${file.slice(packageRoot.length + 1).split("/")[0] ?? ""}`;
-    const text = readFileSync(file, "utf8");
-    for (const match of text.matchAll(REGISTER_COMMAND)) {
-      const name = match[2] ?? "";
-      commands.set(name, owner);
-    }
-    for (const match of text.matchAll(REGISTER_TOOL)) {
-      const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
-      const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
-      if (name?.[2] !== undefined) {
-        tools.set(name[2], owner);
-      } else if (HASHLINE_TOOL_FACTORY.test(window)) {
-        tools.set("edit", owner);
-      } else if (SUBAGENT_TOOL_FACTORY.test(window)) {
-        tools.set("agent", owner);
-      } else {
-        dynamicTools.push(owner);
+  for (const tier of OPTIONAL_TIERS) {
+    const tierRoot = join(packageRoot, tier);
+    for (const file of sourceFiles(tierRoot)) {
+      const owner = `${OPTIONAL_PACKAGES}/${tier}/${file.slice(tierRoot.length + 1).split("/")[0] ?? ""}`;
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(REGISTER_COMMAND)) {
+        const name = match[2] ?? "";
+        commands.set(name, owner);
+      }
+      for (const match of text.matchAll(REGISTER_TOOL)) {
+        const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
+        const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
+        if (name?.[2] !== undefined) {
+          tools.set(name[2], owner);
+        } else if (HASHLINE_TOOL_FACTORY.test(window)) {
+          tools.set("edit", owner);
+        } else if (SUBAGENT_TOOL_FACTORY.test(window)) {
+          tools.set("agent", owner);
+        } else {
+          dynamicTools.push(owner);
+        }
       }
     }
   }

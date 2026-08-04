@@ -105,8 +105,8 @@ describe("commands registry", () => {
   });
 
   it("maps the published view optional to its package rather than a root wrapper", () => {
-    expect(found.commands.get("md")).toBe("packages/extensions/sypi-view");
-    expect(found.tools.get("md")).toBe("packages/extensions/sypi-view");
+    expect(found.commands.get("md")).toBe("packages/extensions/optional/sypi-view");
+    expect(found.tools.get("md")).toBe("packages/extensions/optional/sypi-view");
   });
 
   it("every entry carries a reason, and every command a full set of verdicts", () => {

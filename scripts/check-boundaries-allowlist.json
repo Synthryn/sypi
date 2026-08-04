@@ -199,23 +199,23 @@
     "extensions/sypi-permissions/index.ts": 1622,
     "extensions/sypi-skills/index.ts": 760,
     "extensions/sypi-subagents/index.ts": 1259,
-    "packages/extensions/sypi-doctor/src/probes.ts": 672,
-    "packages/extensions/sypi-subagents/index.ts": 1230,
-    "packages/extensions/sypi-verify/src/index.ts": 776,
+    "packages/extensions/core/sypi-doctor/src/probes.ts": 672,
+    "packages/extensions/core/sypi-subagents/index.ts": 1230,
+    "packages/extensions/optional/sypi-verify/src/index.ts": 776,
     "extensions/sypi-ext/catalog.ts": 601,
-    "packages/extensions/sypi-ask/index.ts": 643,
-    "packages/extensions/sypi-mcp/client.ts": 673,
-    "packages/extensions/sypi-mcp/index.ts": 889,
-    "packages/extensions/sypi-mysql/index.ts": 1446,
-    "packages/extensions/sypi-permissions/index.ts": 974,
-    "packages/extensions/sypi-skills/index.ts": 749
+    "packages/extensions/core/sypi-ask/index.ts": 643,
+    "packages/extensions/core/sypi-mcp/client.ts": 673,
+    "packages/extensions/core/sypi-mcp/index.ts": 889,
+    "packages/extensions/optional/sypi-mysql/index.ts": 1446,
+    "packages/extensions/core/sypi-permissions/index.ts": 974,
+    "packages/extensions/core/sypi-skills/index.ts": 749
   },
   "_optionalCoreImportsDoc": "Frozen optional-package core-import debt. Keys are <repo-relative package path>::<specifier>; values are the reason the direct import stays. RATCHET: remove an entry once the port moves onto the extension-api barrel (or a host capability replaces the binding); adding a NEW keyring/product-core site to a non-listed package must FAIL — never add an entry to silence new code, only to record a pre-existing, tracked gap.",
   "optionalCoreImports": {
-    "packages/extensions/sypi-mysql/credential-store.ts::@napi-rs/keyring": "byte-identical relocation of product credential-store code; a host capability will replace it",
-    "packages/extensions/sypi-permissions/channel.ts::@synthryn/sypi-coding-agent": "the approval policy source plugs into the host tool-call authority; the authority surface ships on the product root API, not the extension-api barrel",
-    "packages/extensions/sypi-permissions/config.ts::@synthryn/sypi-coding-agent": "approval config readers live on the product root API; the extension-api barrel lacks them",
-    "packages/extensions/sypi-permissions/guard.ts::@synthryn/sypi-coding-agent": "the guard store and re-export of the authority surface ship on the product root API",
-    "packages/extensions/sypi-permissions/index.ts::@synthryn/sypi-coding-agent": "the decider registers with the host authority and the quarantine/learned surfaces; root API only"
+    "packages/extensions/optional/sypi-mysql/credential-store.ts::@napi-rs/keyring": "byte-identical relocation of product credential-store code; a host capability will replace it",
+    "packages/extensions/core/sypi-permissions/channel.ts::@synthryn/sypi-coding-agent": "the approval policy source plugs into the host tool-call authority; the authority surface ships on the product root API, not the extension-api barrel",
+    "packages/extensions/core/sypi-permissions/config.ts::@synthryn/sypi-coding-agent": "approval config readers live on the product root API; the extension-api barrel lacks them",
+    "packages/extensions/core/sypi-permissions/guard.ts::@synthryn/sypi-coding-agent": "the guard store and re-export of the authority surface ship on the product root API",
+    "packages/extensions/core/sypi-permissions/index.ts::@synthryn/sypi-coding-agent": "the decider registers with the host authority and the quarantine/learned surfaces; root API only"
   }
 }

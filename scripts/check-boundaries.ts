@@ -14,7 +14,11 @@ const ROOT = process.env["SYPI_BOUNDARIES_ROOT"]
 const EXT_DIR = join(ROOT, "extensions");
 const CORE_DIR = join(ROOT, "core");
 const OPTIONAL_DIR = join(ROOT, "packages/extensions");
-const OPTIONAL_WORKSPACE = "packages/extensions/*";
+const OPTIONAL_TIERS = ["core", "optional"] as const;
+const OPTIONAL_WORKSPACES = [
+  "packages/extensions/core/*",
+  "packages/extensions/optional/*",
+] as const;
 const OVERSIZE_LINES = 600;
 
 // Box-drawing block U+2500..U+257F, built from an escaped-backslash string so
@@ -164,11 +168,14 @@ function checkOptionalWorkspace(out: Violation[]): void {
     typeof parsed === "object" && parsed !== null && "workspaces" in parsed
       ? (parsed as { workspaces?: unknown }).workspaces
       : undefined;
-  if (!Array.isArray(workspaces) || !workspaces.includes(OPTIONAL_WORKSPACE)) {
+  if (
+    !Array.isArray(workspaces) ||
+    !OPTIONAL_WORKSPACES.every((glob) => workspaces.includes(glob))
+  ) {
     out.push({
       file: "package.json",
       line: 0,
-      message: `optional workspace must declare "${OPTIONAL_WORKSPACE}"`,
+      message: `optional workspace must declare ${OPTIONAL_WORKSPACES.map((glob) => `"${glob}"`).join(" and ")}`,
     });
   }
   if (!existsSync(OPTIONAL_DIR)) {
@@ -177,6 +184,15 @@ function checkOptionalWorkspace(out: Violation[]): void {
       line: 0,
       message: "optional workspace home is missing",
     });
+  }
+  for (const tier of OPTIONAL_TIERS) {
+    if (!existsSync(join(OPTIONAL_DIR, tier))) {
+      out.push({
+        file: `packages/extensions/${tier}`,
+        line: 0,
+        message: `optional workspace tier is missing`,
+      });
+    }
   }
 }
 
@@ -277,7 +293,8 @@ function checkRootRuntimeFiles(
     out.push({
       file,
       line: 0,
-      message: "root runtime file is new — place optional behavior under packages/extensions/*",
+      message:
+        "root runtime file is new — place optional behavior under packages/extensions/core/ or packages/extensions/optional/",
     });
   }
   for (const file of allowed) {
@@ -293,19 +310,23 @@ function checkRootRuntimeFiles(
 function optionalPackageFiles(allow: Allowlist, out: Violation[]): string[] {
   if (!existsSync(OPTIONAL_DIR)) return [];
   const files: string[] = [];
-  for (const entry of readdirSync(OPTIONAL_DIR, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const packageDir = join(OPTIONAL_DIR, entry.name);
-    if (!existsSync(join(packageDir, "package.json"))) {
-      out.push({
-        file: rel(packageDir),
-        line: 0,
-        message: "optional package has no owning package.json",
-      });
+  for (const tier of OPTIONAL_TIERS) {
+    const tierDir = join(OPTIONAL_DIR, tier);
+    if (!existsSync(tierDir)) continue;
+    for (const entry of readdirSync(tierDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const packageDir = join(tierDir, entry.name);
+      if (!existsSync(join(packageDir, "package.json"))) {
+        out.push({
+          file: rel(packageDir),
+          line: 0,
+          message: "optional package has no owning package.json",
+        });
+      }
+      const packageFiles = walk(packageDir).filter(isRuntimeSource);
+      for (const file of packageFiles) checkOptionalPackage(file, packageDir, allow, out);
+      files.push(...packageFiles);
     }
-    const packageFiles = walk(packageDir).filter(isRuntimeSource);
-    for (const file of packageFiles) checkOptionalPackage(file, packageDir, allow, out);
-    files.push(...packageFiles);
   }
   return files;
 }
