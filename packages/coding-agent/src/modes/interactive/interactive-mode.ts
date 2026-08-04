@@ -2288,6 +2288,14 @@ export class InteractiveMode {
     this.editorContainer.clear();
     this.editorContainer.addChild(nextEditor as Component);
     this.ui.setFocus(nextEditor as Component);
+    // A replacement restores only the draft text; re-surface an open slash
+    // palette so the swap never drops it silently mid-interaction.
+    if (
+      previousEditor.isShowingAutocomplete?.() === true &&
+      typeof nextEditor.retriggerAutocomplete === "function"
+    ) {
+      nextEditor.retriggerAutocomplete();
+    }
     if (previousEditor !== nextEditor) previousEditor.dispose?.();
     this.ui.requestRender();
   }

@@ -351,8 +351,11 @@ async function proveWorkspace(
         (screen) => {
           const normalized = screen.toLowerCase();
           return viewport.columns < 80
-            ? normalized.includes("main...") && normalized.includes("review-source")
-            : normalized.includes("comparison  main...review-source");
+            ? normalized.includes("main...") &&
+                normalized.includes("review-source") &&
+                normalized.includes("diff overview")
+            : normalized.includes("comparison  main...review-source") &&
+                normalized.includes("diff overview");
         },
         {
           timeoutMs: 25_000,

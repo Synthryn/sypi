@@ -512,6 +512,9 @@ export class TUI extends Container {
   private previousKittyImageIds = new Set<number>();
   private previousWidth = 0;
   private previousHeight = 0;
+  /** Terminal size of the last application-viewport frame (see renderApplicationViewport). */
+  private previousAppWidth = 0;
+  private previousAppHeight = 0;
   private readonly inputAuthority = new InputAuthority<Component>();
   private readonly cancelResolver = new CancelResolver();
   private cancelKeyMatcher: ((data: string) => boolean) | undefined;
@@ -2207,12 +2210,20 @@ export class TUI extends Container {
       lines.every((line, index) => line === this.altPreviousLines[index])
     )
       return;
-    let buffer = "\x1b[?2026h\x1b[H";
+    // A resize leaves rows from the previous (larger) frame in the alternate
+    // buffer beyond the new height; a plain per-row 2K rewrite cannot reach
+    // them, so the terminal keeps showing stale full-width cells. Clear the
+    // whole screen once whenever the dimensions changed.
+    const sizeChanged = this.previousAppWidth !== width || this.previousAppHeight !== height;
+    let buffer = sizeChanged ? "\x1b[2J" : "";
+    buffer += "\x1b[?2026h\x1b[H";
     for (let row = 0; row < height; row += 1) {
       if (row > 0) buffer += "\r\n";
       buffer += `\x1b[2K${lines[row] ?? ""}`;
     }
     this.terminal.write(buffer + "\x1b[?2026l");
+    this.previousAppWidth = width;
+    this.previousAppHeight = height;
     this.altPreviousLines = lines;
   }
 
@@ -2255,12 +2266,20 @@ export class TUI extends Container {
       lines.every((line, index) => line === this.altPreviousLines[index])
     )
       return;
-    let buffer = "\x1b[?2026h\x1b[H";
+    // A resize leaves rows from the previous (larger) frame in the alternate
+    // buffer beyond the new height; a plain per-row 2K rewrite cannot reach
+    // them, so the terminal keeps showing stale full-width cells. Clear the
+    // whole screen once whenever the dimensions changed.
+    const sizeChanged = this.previousAppWidth !== width || this.previousAppHeight !== height;
+    let buffer = sizeChanged ? "\x1b[2J" : "";
+    buffer += "\x1b[?2026h\x1b[H";
     for (let row = 0; row < height; row += 1) {
       if (row > 0) buffer += "\r\n";
       buffer += `\x1b[2K${lines[row] ?? ""}`;
     }
     this.terminal.write(buffer + "\x1b[?2026l");
+    this.previousAppWidth = width;
+    this.previousAppHeight = height;
     this.altPreviousLines = lines;
   }
 

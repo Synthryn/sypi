@@ -529,7 +529,10 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           const settingsCell = selectedCommandCell(terminal, "settings");
           click(terminal, settingsCell);
           await waitForText(terminal, "profiles", `${artifact.kind} profile route board`);
-          expect(terminal.screen()).toContain("profiles");
+          // The board header and the active category both read "Profiles"; the
+          // board title truncates to the categories breadcrumb at 20 columns,
+          // so the case-insensitive match is the stable anchor at every width.
+          expect(terminal.screen().toLowerCase()).toContain("profiles");
           // The Profiles category is active by default; selecting it moves focus
           // into the settings pane at every viewport. Wait for the settings hint
           // so the re-render has settled before locating the profile row.
@@ -551,7 +554,12 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             PROFILE_BOARD_WAIT_MS,
           );
           await settleBoard(terminal, `${artifact.kind} profile route workspace`);
-          const profileItem = renderedCell(terminal, "→ personal");
+          // The picker lists profiles alphabetically; at 20 columns the narrow
+          // board shows only the first row (economy), so the pointer target is
+          // that visible profile instead of the below-the-fold active one.
+          const profileItem = wide
+            ? renderedCell(terminal, "→ personal")
+            : renderedCell(terminal, "economy");
           click(terminal, profileItem);
           await waitForText(
             terminal,

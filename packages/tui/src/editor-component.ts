@@ -77,6 +77,15 @@ export interface EditorComponent extends Component {
   /** Set the autocomplete provider */
   setAutocompleteProvider?(provider: AutocompleteProvider): void;
 
+  /** Whether an autocomplete surface (e.g. the slash palette) is open. */
+  isShowingAutocomplete?(): boolean;
+
+  /**
+   * Re-run the autocomplete request for the current text context after a
+   * transactional editor replacement, so an open palette survives the swap.
+   */
+  retriggerAutocomplete?(): void;
+
   // =========================================================================
   // Appearance (optional)
   // =========================================================================

@@ -70,11 +70,15 @@ const GIT_UPDATE_CONCURRENCY = 4;
  * `extensions/` kit ships these in the binary/distribution so the CLI loads
  * them without an npm or path install step. Kept in sync with the copy list in
  * `scripts/bundle-extensions.ts` (single source of truth for the shipped set).
+ *
+ * `sypi-editor` is deliberately NOT in the default set: it overrides the
+ * package-owned composer (composer-editor) with a boxed variant that drops the
+ * composer's status header and key legend. The package owns that surface, so
+ * the restyle stays an explicitly installed opt-in.
  */
 export const DEFAULT_CORE_EXTENSION_NAMES: readonly string[] = [
   "sypi-ask",
   "sypi-doctor",
-  "sypi-editor",
   "sypi-effort",
   "sypi-ext",
   "sypi-permissions",

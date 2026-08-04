@@ -2593,6 +2593,21 @@ export class Editor implements Component, Focusable {
     return this.autocompleteState !== null;
   }
 
+  /**
+   * Re-run the autocomplete request for the current text context. A
+   * transactional editor replacement (extension setEditorComponent) restores
+   * only the draft text, so an open slash palette would otherwise drop
+   * silently; the host calls this right after the swap to surface it again.
+   */
+  retriggerAutocomplete(): void {
+    if (!this.autocompleteProvider || this.isDisposed) return;
+    const currentLine = this.state.lines[this.state.cursorLine] ?? "";
+    const beforeCursor = currentLine.slice(0, this.state.cursorCol);
+    if (this.isInSlashCommandContext(beforeCursor) && !beforeCursor.trimStart().includes(" ")) {
+      this.handleSlashCommandCompletion();
+    }
+  }
+
   dispose(): void {
     if (this.isDisposed) return;
     this.isDisposed = true;

@@ -3578,11 +3578,11 @@ export default function(api) { api.registerTool({ name: "test", description: "te
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
-      mkdirSync(join(bundledDir, "sypi-editor"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       mkdirSync(join(bundledDir, "sypi-debug"), { recursive: true });
       mkdirSync(join(bundledDir, "core"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
-      writeFileSync(join(bundledDir, "sypi-editor", "index.ts"), "export default function() {}");
+      writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "sypi-debug", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "core", "width.ts"), "export const width = 80;\n");
       writeFileSync(
@@ -3592,7 +3592,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           version: "0.0.0",
           sypi: {
             extensionApi: ">=0.2 <0.3",
-            extensions: ["sypi-ask/index.ts", "sypi-editor/index.ts", "sypi-debug/index.ts"],
+            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts", "sypi-debug/index.ts"],
           },
         }),
       );
@@ -3615,7 +3615,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         pathEndsWith(r.path, join("bundled", "sypi-ask", "index.ts")),
       );
       const editor = result.extensions.find((r) =>
-        pathEndsWith(r.path, join("bundled", "sypi-editor", "index.ts")),
+        pathEndsWith(r.path, join("bundled", "sypi-sessions", "index.ts")),
       );
       expect(ask?.enabled).toBe(true);
       expect(editor?.enabled).toBe(true);
@@ -3650,7 +3650,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       const enabledPaths = result.extensions.filter((r) => r.enabled).map((r) => r.path);
       expect(enabledPaths).toContain(join(userPkg, "index.ts"));
       expect(enabledPaths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
-      expect(enabledPaths).toContain(join(bundledDir, "sypi-editor", "index.ts"));
+      expect(enabledPaths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
     });
 
     it("honors profile extension toggles for bundled core", async () => {
@@ -3659,7 +3659,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       mkdirSync(profileDir, { recursive: true });
       writeFileSync(
         join(profileDir, "personal.json"),
-        JSON.stringify({ extensions: { disabled: ["sypi-editor"] } }),
+        JSON.stringify({ extensions: { disabled: ["sypi-sessions"] } }),
       );
       writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "personal" }));
       const manager = new DefaultPackageManager({
@@ -3671,7 +3671,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 
       const result = await manager.resolve();
       const editor = result.extensions.find((r) =>
-        pathEndsWith(r.path, join("bundled", "sypi-editor", "index.ts")),
+        pathEndsWith(r.path, join("bundled", "sypi-sessions", "index.ts")),
       );
       const ask = result.extensions.find((r) =>
         pathEndsWith(r.path, join("bundled", "sypi-ask", "index.ts")),
@@ -3691,7 +3691,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         if (typeof source === "string") throw new Error("expected an object package source");
         expect(source.source).toBe(bundledDir);
         expect(source.extensions).toContain("sypi-ask/index.ts");
-        expect(source.extensions).toContain("sypi-editor/index.ts");
+        expect(source.extensions).toContain("sypi-sessions/index.ts");
         expect(source.extensions).not.toContain("sypi-debug/index.ts");
       } finally {
         if (previous === undefined) {

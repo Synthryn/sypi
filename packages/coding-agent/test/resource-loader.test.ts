@@ -1106,9 +1106,9 @@ export default function(pi: ExtensionAPI) {
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
-      mkdirSync(join(bundledDir, "sypi-editor"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
-      writeFileSync(join(bundledDir, "sypi-editor", "index.ts"), "export default function() {}");
+      writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
@@ -1116,7 +1116,7 @@ export default function(pi: ExtensionAPI) {
           version: "0.0.0",
           sypi: {
             extensionApi: ">=0.2 <0.3",
-            extensions: ["sypi-ask/index.ts", "sypi-editor/index.ts"],
+            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
           },
         }),
       );
@@ -1135,7 +1135,7 @@ export default function(pi: ExtensionAPI) {
 
       const paths = loader.getExtensions().extensions.map((extension) => extension.path);
       expect(paths).toContain(join(bundledDir, "sypi-ask", "index.ts"));
-      expect(paths).toContain(join(bundledDir, "sypi-editor", "index.ts"));
+      expect(paths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
     });
 
     it("drops a bundled core copy when an explicit CLI path provides the same extension", async () => {
@@ -1166,7 +1166,7 @@ export default function(pi: ExtensionAPI) {
       const paths = loader.getExtensions().extensions.map((extension) => extension.path);
       expect(paths).toContain(join(cliExtDir, "sypi-ask", "index.ts"));
       expect(paths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
-      expect(paths).toContain(join(bundledDir, "sypi-editor", "index.ts"));
+      expect(paths).toContain(join(bundledDir, "sypi-sessions", "index.ts"));
     });
   });
 });

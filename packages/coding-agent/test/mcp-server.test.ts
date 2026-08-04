@@ -31,12 +31,26 @@ afterEach(async () => {
   }
 });
 
-/** Spawn `sypi mcp-serve` for a temp cwd and handshake over an SDK stdio client. */
+/**
+ * Spawn `sypi mcp-serve` for a temp cwd and handshake over an SDK stdio client.
+ *
+ * The permission policy must be hermetic: a real `~/.sypi` personal ruleset
+ * blanket-allows, which would silently turn the "deny" assertion into an
+ * execution. A temp agent dir carries no rules, so an unapproved mutating
+ * call resolves to the no-prompt denial this suite asserts.
+ */
 async function startMcpClient(cwd: string): Promise<Client> {
+  const agentDir = mkdtempSync(join(tmpdir(), "sypi-mcp-agent-"));
+  tempDirs.push(agentDir);
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["--import", "tsx", cliPath, "mcp-serve", "--cwd", cwd],
     cwd: repoRoot,
+    env: {
+      ...process.env,
+      HOME: agentDir,
+      SYPI_CODING_AGENT_DIR: agentDir,
+    },
   });
   const client = new Client({ name: "mcp-test", version: "1.0.0" });
   clients.push(client);
