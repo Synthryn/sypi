@@ -579,6 +579,10 @@ export class TUI extends Container {
       this.containsComponent(component, this.inputAuthority.owner);
     super.removeChild(component);
     if (detachedOwner) this.setFocus(null);
+    // The detached subtree is still rooted at `component` (its own children
+    // remain attached to it), so its hit regions can be dropped precisely
+    // while every other surface's stay live for the interim frame.
+    this.dropPointerRegionsOwnedBy(component);
     this.refreshRootMount();
   }
 
@@ -588,12 +592,30 @@ export class TUI extends Container {
       owner !== null && this.children.some((child) => this.containsComponent(child, owner));
     super.clear();
     if (detachedOwner) this.setFocus(null);
+    this.pointerRegions = [];
+    this.pointerCoverage = [];
+    this.pointerDragCapture = undefined;
     this.refreshRootMount();
   }
 
-  /** Root mount changes invalidate one frame's hit regions before replacing it. */
+  /** Drop hit regions and coverage owned by a detached subtree; keep the rest. */
+  private dropPointerRegionsOwnedBy(component: Component): void {
+    const owned = (target: Component): boolean =>
+      target === component || this.containsComponent(component, target);
+    this.pointerRegions = this.pointerRegions.filter((region) => !owned(region.owner));
+    this.pointerCoverage = this.pointerCoverage.filter((coverage) => !owned(coverage.owner));
+  }
+
+  /**
+   * Root mount changes (header/footer swaps, surface re-attach) re-layout the
+   * frame but never change terminal geometry. Keep the surviving pointer
+   * regions until the new frame renders: hard-clearing them here drops every
+   * press that lands in the throttled render window, and under CPU load that
+   * window is long enough for a real click to vanish (the stale frame is
+   * still what the user sees, so routing against it is the correct interim).
+   * Geometry-changing events (resize, teardown) still clear explicitly.
+   */
   private refreshRootMount(): void {
-    this.clearPointerRegions();
     this.syncPointerTracking();
     this.requestRender();
   }

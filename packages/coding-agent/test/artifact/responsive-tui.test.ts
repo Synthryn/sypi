@@ -280,6 +280,33 @@ async function settleBoard(terminal: TerminalSession, label: string): Promise<vo
   }
 }
 
+/**
+ * Wait for the frame to stop changing before a palette pointer interaction.
+ * Under load, startup extension churn (footer swaps, diagnostic surfaces)
+ * re-layouts the frame while the harness is mid-interaction, which both clears
+ * the palette's hit regions for a throttled render window and shifts its rows
+ * between the harness's screen read and the click. Two consecutive identical
+ * frames mean the churn has settled; the caller re-locates the target after
+ * this returns so the click lands on the settled layout. Bounded and
+ * non-fatal: a live statusline may never settle, and the interaction proceeds
+ * anyway.
+ */
+async function stabilizeFrame(terminal: TerminalSession, label: string): Promise<void> {
+  let last: string | undefined;
+  try {
+    await terminal.waitFor(
+      (screen) => {
+        if (last === screen) return true;
+        last = screen;
+        return false;
+      },
+      { timeoutMs: 15_000, intervalMs: 120, message: `${label} frame stabilize` },
+    );
+  } catch {
+    // Screen keeps updating; proceed with the interaction.
+  }
+}
+
 function artifactMatrix(
   npmArtifact: RuntimeArtifact,
   binaryArtifact: RuntimeArtifact | undefined,
@@ -304,6 +331,39 @@ function click(
 ): void {
   terminal.mouse(cell.column, cell.row);
   terminal.mouse(cell.column, cell.row, { release: true });
+}
+
+/**
+ * Click a pointer target and prove the outcome. Startup extension churn can
+ * re-layout the frame between the harness's cell read and the click's
+ * processing (the palette row drifts by a couple of rows), so a single click
+ * can land on empty space; re-locate and retry until the expected surface
+ * actually appears. A missed click is side-effect free (no region hit), so
+ * the retry is safe. Bounded: two quick retries, then the real timeout.
+ */
+async function clickUntil(
+  terminal: TerminalSession,
+  locate: () => { readonly column: number; readonly row: number },
+  expected: string,
+  label: string,
+  timeoutMs = 25_000,
+): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const cell = locate();
+    click(terminal, cell);
+    try {
+      await terminal.waitFor((screen) => screen.toLowerCase().includes(expected), {
+        timeoutMs: attempt === 2 ? timeoutMs : 1_500,
+        intervalMs: 50,
+        message: label,
+      });
+      return;
+    } catch (error: unknown) {
+      if (attempt === 2) throw error;
+      // The click missed a settling frame; the palette stays open, so
+      // re-locate against the settled layout and try again.
+    }
+  }
 }
 
 let mock: MockModel;
@@ -358,10 +418,10 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           await openSettingsPalette(terminal, `${artifact.kind} slash palette`);
           await waitForText(terminal, "tab choose", `${artifact.kind} slash palette legend`);
           assertViewport(terminal, viewport.columns);
-          const settingsCell = selectedCommandCell(terminal, "settings");
-          click(terminal, settingsCell);
-          await waitForText(
+          await stabilizeFrame(terminal, `${artifact.kind} pointer-selected palette`);
+          await clickUntil(
             terminal,
+            () => selectedCommandCell(terminal, "settings"),
             "profiles",
             `${artifact.kind} pointer-selected settings board`,
           );
@@ -405,9 +465,13 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           );
 
           await openSettingsPalette(terminal, `${artifact.kind} settings pointer palette`);
-          const settingsCell = selectedCommandCell(terminal, "settings");
-          click(terminal, settingsCell);
-          await waitForText(terminal, "profiles", `${artifact.kind} settings pointer workspace`);
+          await stabilizeFrame(terminal, `${artifact.kind} settings pointer palette`);
+          await clickUntil(
+            terminal,
+            () => selectedCommandCell(terminal, "settings"),
+            "profiles",
+            `${artifact.kind} settings pointer workspace`,
+          );
           assertViewport(terminal, viewport.columns);
           terminal.press("escape");
           await waitForText(terminal, "type a request", `${artifact.kind} settings pointer cancel`);
@@ -422,6 +486,7 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
       await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
         await waitForText(terminal, "input active", `${artifact.kind} pointer fallback composer`);
         await openSettingsPalette(terminal, `${artifact.kind} pointer fallback palette`);
+        await stabilizeFrame(terminal, `${artifact.kind} pointer fallback palette`);
         const settingsCell = selectedCommandCell(terminal, "settings");
         terminal.send(`\x1b[<32;${settingsCell.column};${settingsCell.row}M`);
         terminal.send(`\x1b[<64;${settingsCell.column};${settingsCell.row}M`);
@@ -429,8 +494,12 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
         terminal.send(`\x1b[<4;${settingsCell.column};${settingsCell.row}m`);
         await waitForText(terminal, "→ settings", `${artifact.kind} shift-click selection escape`);
 
-        click(terminal, settingsCell);
-        await waitForText(terminal, "profiles", `${artifact.kind} pointer fallback settings board`);
+        await clickUntil(
+          terminal,
+          () => selectedCommandCell(terminal, "settings"),
+          "profiles",
+          `${artifact.kind} pointer fallback settings board`,
+        );
         expect(terminal.screen().toLowerCase()).toContain("profiles");
         terminal.resize(80, 24);
         await waitForText(terminal, "profiles", `${artifact.kind} expanded settings board`);
@@ -455,9 +524,13 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
         await waitForText(terminal, "input active", `${artifact.kind} palette cancel`);
 
         await openSettingsPalette(terminal, `${artifact.kind} picker palette`);
-        const settingsCell = selectedCommandCell(terminal, "settings");
-        click(terminal, settingsCell);
-        await waitForText(terminal, "profiles", `${artifact.kind} picker open`);
+        await stabilizeFrame(terminal, `${artifact.kind} picker palette`);
+        await clickUntil(
+          terminal,
+          () => selectedCommandCell(terminal, "settings"),
+          "profiles",
+          `${artifact.kind} picker open`,
+        );
         terminal.press("escape");
         await waitForText(terminal, "input active", `${artifact.kind} picker cancel`);
 
@@ -526,9 +599,13 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
         await withRuntime(artifact, viewport, "complete", mock, async (terminal) => {
           await waitForText(terminal, "input active", `${artifact.kind} profile route composer`);
           await openSettingsPalette(terminal, `${artifact.kind} profile route palette`);
-          const settingsCell = selectedCommandCell(terminal, "settings");
-          click(terminal, settingsCell);
-          await waitForText(terminal, "profiles", `${artifact.kind} profile route board`);
+          await stabilizeFrame(terminal, `${artifact.kind} profile route palette`);
+          await clickUntil(
+            terminal,
+            () => selectedCommandCell(terminal, "settings"),
+            "profiles",
+            `${artifact.kind} profile route board`,
+          );
           // The board header and the active category both read "Profiles"; the
           // board title truncates to the categories breadcrumb at 20 columns,
           // so the case-insensitive match is the stable anchor at every width.
@@ -536,10 +613,10 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           // The Profiles category is active by default; selecting it moves focus
           // into the settings pane at every viewport. Wait for the settings hint
           // so the re-render has settled before locating the profile row.
-          const category = renderedCell(terminal, "→ profiles");
-          click(terminal, category);
-          await waitForText(
+          await stabilizeFrame(terminal, `${artifact.kind} profile route category`);
+          await clickUntil(
             terminal,
+            () => renderedCell(terminal, "→ profiles"),
             wide ? "tab or left" : "tab/left",
             `${artifact.kind} profile route pane`,
             PROFILE_BOARD_WAIT_MS,
@@ -557,12 +634,9 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           // The picker lists profiles alphabetically; at 20 columns the narrow
           // board shows only the first row (economy), so the pointer target is
           // that visible profile instead of the below-the-fold active one.
-          const profileItem = wide
-            ? renderedCell(terminal, "→ personal")
-            : renderedCell(terminal, "economy");
-          click(terminal, profileItem);
-          await waitForText(
+          await clickUntil(
             terminal,
+            () => (wide ? renderedCell(terminal, "→ personal") : renderedCell(terminal, "economy")),
             editorHint,
             `${artifact.kind} profile route editor`,
             PROFILE_BOARD_WAIT_MS,
