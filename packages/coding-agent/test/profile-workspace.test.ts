@@ -42,6 +42,10 @@ function renderContext(regions: RenderedRegion[]): RenderContext {
   return current;
 }
 
+/** Drop ANSI color escapes so row content can be asserted on plain text. */
+const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
+const strip = (text: string): string => text.replace(ANSI_ESCAPE, "");
+
 describe("ProfileWorkspaceComponent", () => {
   it.each([20, 80, 160])("keeps the profile route usable at %i columns", (width) => {
     const component = workspace();
@@ -56,7 +60,7 @@ describe("ProfileWorkspaceComponent", () => {
   it("keeps a profile sidebar beside a provenance inspector on wide terminals", () => {
     writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
     const component = workspace();
-    const output = component.render(160).join("\n");
+    const output = strip(component.render(160).join("\n"));
 
     expect(output).toContain("personal");
     expect(output).toContain("effective profile (global or trusted project pin)");
@@ -64,17 +68,17 @@ describe("ProfileWorkspaceComponent", () => {
 
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
-    expect(component.render(160).join("\n")).toContain("new profile");
+    expect(strip(component.render(160).join("\n"))).toContain("new profile");
   });
 
   it("shows only the selected profile's stored facts in the inspector", () => {
     writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
     const component = workspace();
     component.handleInput("\u001b[B");
-    const output = component.render(160).join("\n");
+    const output = strip(component.render(160).join("\n"));
 
     expect(output).toContain("stored global profile");
-    expect(output).toContain("model  provider/work");
+    expect(output).toMatch(/model\s+provider\/work/);
     expect(output).toContain("permissions  work");
   });
 
@@ -266,6 +270,8 @@ describe("ProfileWorkspaceComponent", () => {
 
     expect(readProfileDocument(agentDir, "personal")).toEqual({ model: "provider/personal" });
     expect(onNotice).toHaveBeenCalledWith("profile JSON must be an object", "error");
+    // The draft survives the failed submit so the next Enter can retry.
+    expect(strip(component.render(80).join("\n"))).toContain("[");
   });
 
   it("moves an active profile to a successor when keyboard confirmation deletes it", async () => {

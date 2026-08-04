@@ -10,12 +10,14 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayFactory, OverlayHost, OverlayHostOptions } from "../src/core/tui/overlay.ts";
 import { openSettingsWorkspace } from "../src/core/tui/settings-workspace.ts";
+import { writeProfileDocument } from "../src/core/profile.ts";
 import {
   SettingsSelectorComponent,
   type SettingsCallbacks,
   type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
 import { ThemeGalleryComponent } from "../src/modes/interactive/components/theme-gallery.ts";
+import { settingsCategories } from "../src/modes/interactive/components/settings-catalog.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
@@ -174,11 +176,12 @@ describe("Settings workspace parity", () => {
     const selector = new SettingsSelectorComponent(config(), callbacks([]));
     const regions: RenderedRegion[] = [];
     const lines = selector.render(width, context(regions));
-    // The surface fills the pinned viewport: 2-row header, body, pinned legend.
+    // The surface fills the pinned viewport: 3-row header (title, pane
+    // anchors, breathing row), body, blank row, pinned legend.
     expect(lines.length).toBe(40);
     const category = regions.find((region) => region.id === "select-item-0");
     expect(category).toBeDefined();
-    expect(category?.row).toBe(2);
+    expect(category?.row).toBe(3);
     expect(category?.column).toBe(0);
   });
 
@@ -189,9 +192,10 @@ describe("Settings workspace parity", () => {
       const regions: RenderedRegion[] = [];
       selector.render(width, context(regions));
       const settingsRow = regions.find((region) => region.id === "settings-item-profiles");
-      // The settings pane starts at the sidebar width plus the column separator.
-      expect(settingsRow?.row).toBeGreaterThanOrEqual(2);
-      const sidebarWidth = Math.min(24, Math.max(20, Math.floor(width * 0.28)));
+      // The settings pane starts below the 3-row header, at the sidebar width
+      // plus the column separator.
+      expect(settingsRow?.row).toBeGreaterThanOrEqual(3);
+      const sidebarWidth = Math.min(26, Math.max(20, Math.floor(width * 0.28)));
       expect(settingsRow?.column).toBe(sidebarWidth + 3);
     },
   );
@@ -212,8 +216,9 @@ describe("Settings workspace parity", () => {
       const regions: RenderedRegion[] = [];
       const lines = pointer.render(width, context(regions));
       expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+      const interactionIndex = settingsCategories().indexOf("interaction");
       regions
-        .find((region) => region.id === "select-item-2")
+        .find((region) => region.id === `select-item-${interactionIndex}`)
         ?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
       pointer.render(width, context(settingsRegions));
@@ -231,6 +236,7 @@ describe("Settings workspace parity", () => {
     (width) => {
       const keyboard = new SettingsSelectorComponent(config(), callbacks([]));
       keyboard.handleInput("\u001b[B");
+      keyboard.handleInput("\u001b[B");
       keyboard.handleInput("\r");
       for (const character of "appearance") keyboard.handleInput(character);
       keyboard.handleInput("\r");
@@ -241,7 +247,8 @@ describe("Settings workspace parity", () => {
       const pointer = new SettingsSelectorComponent(config(), callbacks([]));
       const regions: RenderedRegion[] = [];
       pointer.render(width, context(regions));
-      const appearance = regions.find((region) => region.id === "select-item-1");
+      const appearanceIndex = settingsCategories().indexOf("appearance");
+      const appearance = regions.find((region) => region.id === `select-item-${appearanceIndex}`);
       expect(appearance).toBeDefined();
       appearance?.handlePointer({ kind: "activate", column: 0, row: 0 });
       const settingsRegions: RenderedRegion[] = [];
@@ -267,8 +274,9 @@ describe("Settings workspace parity", () => {
     const pointer = new SettingsSelectorComponent(config(), callbacks([]));
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
+    const permissionsIndex = settingsCategories().indexOf("permissions");
     regions
-      .find((region) => region.id === "select-item-6")
+      .find((region) => region.id === `select-item-${permissionsIndex}`)
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     const rendered = pointer.render(80, context(settingsRegions));
@@ -302,8 +310,9 @@ describe("Settings workspace parity", () => {
     const pointer = new SettingsSelectorComponent({ ...config(), usage }, callbacks([]));
     const regions: RenderedRegion[] = [];
     pointer.render(80, context(regions));
+    const integrationsIndex = settingsCategories().indexOf("integrations");
     regions
-      .find((region) => region.id === "select-item-4")
+      .find((region) => region.id === `select-item-${integrationsIndex}`)
       ?.handlePointer({ kind: "activate", column: 0, row: 0 });
     const settingsRegions: RenderedRegion[] = [];
     pointer.render(80, context(settingsRegions));
@@ -395,6 +404,45 @@ describe("Settings workspace parity", () => {
       }
     },
   );
+
+  it("re-arms the faint wash after resets inside an unfocused surface row", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-settings-faint-"));
+    mkdirSync(join(agentDir, "profiles"));
+    writeProfileDocument(agentDir, "personal", { model: "provider/personal" });
+    const profiles = {
+      agentDir,
+      activeProfile: () => "personal",
+      onUse: noop,
+      onNotice: noop,
+    };
+    try {
+      const selector = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
+      // profiles -> workspace -> pick personal -> editor actions -> edit JSON
+      selector.handleInput("\r");
+      selector.handleInput("\r");
+      selector.handleInput("\u001b[B");
+      selector.handleInput("\u001b[B");
+      selector.handleInput("\u001b[B");
+      selector.handleInput("\r");
+      // back to category focus: the editor surface renders faint-wrapped
+      selector.handleInput("\t");
+      const regions: RenderedRegion[] = [];
+      const lines = selector.render(80, context(regions));
+      const faintLines = lines.filter(
+        (line) => line.includes("\x1b[2m") && line.includes("\x1b[0m"),
+      );
+      expect(faintLines.length).toBeGreaterThan(0);
+      for (const line of faintLines) {
+        const tail = line.slice(line.indexOf("\x1b[2m") + 4);
+        const segments = tail.split("\x1b[0m");
+        for (let index = 1; index < segments.length; index += 1) {
+          expect(segments[index]?.startsWith("\x1b[2m")).toBe(true);
+        }
+      }
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
 
   it.each(widths)(
     "opens host contributions through keyboard and pointer at %i columns",

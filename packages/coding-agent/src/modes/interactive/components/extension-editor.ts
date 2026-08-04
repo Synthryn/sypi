@@ -25,8 +25,8 @@ export class ExtensionEditorComponent extends Container implements Focusable {
   private onSubmitCallback: (value: string) => void;
   private onCancelCallback: () => void;
   private tui: TUI;
-  private keybindings: KeybindingsManager;
-  private externalEditorCommand: string;
+  private keybindings: KeybindingsManager | undefined;
+  private externalEditorCommand: string | undefined;
 
   private isFocused = false;
   get focused(): boolean {
@@ -39,7 +39,7 @@ export class ExtensionEditorComponent extends Container implements Focusable {
 
   constructor(
     tui: TUI,
-    keybindings: KeybindingsManager,
+    keybindings: KeybindingsManager | undefined,
     title: string,
     prefill: string | undefined,
     onSubmit: (value: string) => void,
@@ -87,7 +87,9 @@ export class ExtensionEditorComponent extends Container implements Focusable {
       keyHint("tui.input.newLine", "newline") +
       "  " +
       keyHint("tui.select.cancel", "cancel") +
-      `  ${keyHint("app.editor.external", "external editor")}`;
+      (this.keybindings === undefined
+        ? ""
+        : `  ${keyHint("app.editor.external", "external editor")}`);
     this.addChild(new Text(hint, 1, 0));
 
     this.addChild(new Spacer(1));
@@ -104,8 +106,8 @@ export class ExtensionEditorComponent extends Container implements Focusable {
       return;
     }
 
-    // External editor (app keybinding)
-    if (this.keybindings.matches(keyData, "app.editor.external")) {
+    // External editor (app keybinding) — only when the host seam supplies one
+    if (this.keybindings?.matches(keyData, "app.editor.external") === true) {
       void this.handleOpenExternalEditor();
       return;
     }
@@ -114,16 +116,23 @@ export class ExtensionEditorComponent extends Container implements Focusable {
     this.editor.handleInput(keyData);
   }
 
+  /** Replace the whole document; used to restore a draft a failed submit left behind. */
+  setText(text: string): void {
+    this.editor.setText(text);
+  }
+
   override render(width: number, context?: RenderContext): string[] {
     return super.render(width, context).map((line) => theme.surfaceFor("input", line, width));
   }
 
   private async handleOpenExternalEditor(): Promise<void> {
     const content = this.editor.getText();
+    const command = this.externalEditorCommand;
+    if (command === undefined) return;
     this.tui.stop();
     try {
       const result = await editInExternalEditor({
-        command: this.externalEditorCommand,
+        command,
         content,
       });
       if (result.status === "complete") {

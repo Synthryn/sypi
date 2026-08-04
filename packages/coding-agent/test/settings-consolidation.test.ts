@@ -10,6 +10,7 @@ import {
   type SettingsCallbacks,
   type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
+import { settingsCategories } from "../src/modes/interactive/components/settings-catalog.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const widths = [20, 80, 160] as const;
@@ -141,8 +142,9 @@ describe("Settings consolidation", () => {
       const pointer = new SettingsSelectorComponent({ ...config(), ...modelConfig() }, callbacks());
       const categories: RenderedRegion[] = [];
       pointer.render(width, context(categories));
+      const modelsIndex = settingsCategories().indexOf("models");
       categories
-        .find((region) => region.id === "select-item-3")
+        .find((region) => region.id === `select-item-${modelsIndex}`)
         ?.handlePointer({
           kind: "activate",
           column: 0,

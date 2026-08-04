@@ -18,12 +18,12 @@ export interface SettingsDeepLink {
 
 export const SETTINGS_CATEGORY_ORDER: readonly SettingsCategory[] = [
   "profiles",
+  "permissions",
   "appearance",
   "interaction",
   "models",
   "integrations",
   "extensions",
-  "permissions",
   "diagnostics",
   "advanced",
 ];

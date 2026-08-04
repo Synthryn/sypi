@@ -4,8 +4,10 @@ import {
   SelectList,
   type TuiInputEvent,
   type TuiInputLayer,
+  type TUI,
   truncateToWidth,
   visibleWidth,
+  wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import {
   isProfileName,
@@ -15,14 +17,26 @@ import {
   setActiveProfile,
   writeProfileDocument,
 } from "../../../core/profile.ts";
+import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
+import { ExtensionEditorComponent } from "./extension-editor.ts";
 
 const NEW_PROFILE = "__new_profile__";
 const DELETE_PROFILE = "__delete_profile__";
 const CANCEL = "__cancel__";
 const PROFILE_LIST_ROWS = 10;
 const INSPECTOR_COLUMNS = 80;
-const SIDEBAR_COLUMNS = 28;
+const SIDEBAR_COLUMNS = 30;
+
+/**
+ * TUI subset the JSON Editor needs when the host seam has not supplied a real
+ * TUI yet: repaint requests and the terminal height for scroll math. Safe
+ * because no autocomplete provider is ever attached to the profile editor.
+ */
+const EDITOR_TUI_STUB: TUI = {
+  requestRender: () => {},
+  terminal: { rows: process.stdout.rows ?? 40 },
+} as unknown as TUI;
 
 type ProfileScene = "picker" | "editor" | "create" | "edit" | "delete";
 
@@ -43,6 +57,12 @@ export interface ProfileWorkspaceOptions {
   readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
   readonly onClose: () => void;
   readonly now?: () => Date;
+  /** Host seam for the multi-line JSON editor (Ctrl+G external editor). */
+  readonly editor?: {
+    readonly tui: TUI;
+    readonly keybindings: KeybindingsManager;
+    readonly externalEditorCommand: string;
+  };
 }
 
 /**
@@ -59,8 +79,8 @@ export class ProfileWorkspaceComponent implements Component {
   private scene: ProfileScene = "picker";
   private selected: string | undefined;
   private nameInput = "";
-  private profileInput = "";
   private usePending = false;
+  private editor: ExtensionEditorComponent | undefined;
   private list: SelectList;
 
   constructor(options: ProfileWorkspaceOptions) {
@@ -75,27 +95,18 @@ export class ProfileWorkspaceComponent implements Component {
 
   render(width: number, context?: RenderContext): string[] {
     const header = this.header();
-    if (this.scene === "create" || this.scene === "edit") {
-      const title =
-        this.scene === "create"
-          ? "profiles · new"
-          : `profile · ${this.selected ?? "unknown"} · edit`;
-      const hint =
-        this.scene === "create"
-          ? "type a name; enter create; esc back"
-          : "edit JSON object; enter save; esc discard";
+    if (this.scene === "create") {
       return [
-        theme.bold(theme.fg("accent", truncateToWidth(title, width, ""))),
-        theme.fg("muted", truncateToWidth(hint, width, "")),
-        theme.fg(
-          "text",
-          truncateToWidth(
-            `> ${this.scene === "create" ? this.nameInput : this.profileInput}`,
-            width,
-            "",
-          ),
-        ),
+        theme.bold(theme.fg("accent", truncateToWidth("profiles · new", width, ""))),
+        theme.fg("muted", truncateToWidth("type a name; enter create; esc back", width, "")),
+        theme.fg("text", truncateToWidth(`> ${this.nameInput}`, width, "")),
       ];
+    }
+    if (this.scene === "edit") {
+      if (this.editor === undefined) {
+        return [theme.fg("warning", "profile editor unavailable")];
+      }
+      return this.editor.render(width, context);
     }
     const listLines = this.list.render(width, context?.offset(header.length, 0));
     if (width < INSPECTOR_COLUMNS || this.scene === "delete") return [...header, ...listLines];
@@ -108,7 +119,7 @@ export class ProfileWorkspaceComponent implements Component {
       return;
     }
     if (this.scene === "edit") {
-      this.handleProfileInput(data);
+      this.editor?.handleInput(data);
       return;
     }
     this.list.handleInput(data);
@@ -272,8 +283,9 @@ export class ProfileWorkspaceComponent implements Component {
         this.options.onNotice(`profile: ${name} is unreadable`, "error");
         return;
       }
-      this.profileInput = JSON.stringify(body);
       this.scene = "edit";
+      this.editor = this.makeProfileEditor(JSON.stringify(body, null, 2));
+      this.editor.focused = true;
       return;
     }
     if (value === "duplicate") {
@@ -322,29 +334,41 @@ export class ProfileWorkspaceComponent implements Component {
     if (/^[A-Za-z0-9._-]$/u.test(data) && this.nameInput.length < 48) this.nameInput += data;
   }
 
-  private handleProfileInput(data: string): void {
-    if (data === "\u001b") {
+  /**
+   * Multi-line JSON editor for a profile document: pretty-printed, validated on
+   * submit with the profile left untouched on parse errors, and Escape back to
+   * the editor actions. Ctrl+G external editing is wired when the host seam
+   * supplies one.
+   */
+  private makeProfileEditor(prefill: string): ExtensionEditorComponent {
+    const name = this.selected ?? "profile";
+    const editor = this.options.editor;
+    return new ExtensionEditorComponent(
+      editor?.tui ?? EDITOR_TUI_STUB,
+      editor?.keybindings,
+      `profile · ${name} · edit JSON object`,
+      prefill,
+      (value) => this.saveProfileJson(value),
+      () => this.showEditor(),
+      undefined,
+      editor?.externalEditorCommand,
+    );
+  }
+
+  private saveProfileJson(input: string): void {
+    const name = this.selected;
+    if (name === undefined) return;
+    try {
+      const document = parseProfileDocument(input);
+      writeProfileDocument(this.options.agentDir, name, document);
+      this.options.onNotice(`profile: ${name} saved`, "info");
       this.showEditor();
-      return;
+    } catch (error: unknown) {
+      // The editor cleared its buffer on submit; put the draft back so a
+      // parse error never discards the user's edits.
+      this.editor?.setText(input);
+      this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
     }
-    if (data === "\r" || data === "\n") {
-      const name = this.selected;
-      if (name === undefined) return;
-      try {
-        const document = parseProfileDocument(this.profileInput);
-        writeProfileDocument(this.options.agentDir, name, document);
-        this.options.onNotice(`profile: ${name} saved`, "info");
-        this.showEditor();
-      } catch (error: unknown) {
-        this.options.onNotice(error instanceof Error ? error.message : String(error), "error");
-      }
-      return;
-    }
-    if (data === "\u007f" || data === "\b") {
-      this.profileInput = [...this.profileInput].slice(0, -1).join("");
-      return;
-    }
-    if (data.length === 1 && data >= " ") this.profileInput += data;
   }
 
   private async deleteSelected(): Promise<void> {
@@ -389,11 +413,15 @@ export class ProfileWorkspaceComponent implements Component {
 
   private showPicker(): void {
     this.scene = "picker";
+    if (this.editor !== undefined) this.editor.focused = false;
+    this.editor = undefined;
     this.list = this.makePicker();
   }
 
   private showEditor(): void {
     this.scene = "editor";
+    if (this.editor !== undefined) this.editor.focused = false;
+    this.editor = undefined;
     this.list = this.makeEditor();
   }
 
@@ -430,16 +458,47 @@ function profileDescription(body: Readonly<Record<string, unknown>> | undefined)
 
 function profileFields(entries: readonly [string, unknown][], width: number): string[] {
   if (entries.length === 0) return [theme.fg("muted", "inherits all code defaults")];
-  return entries.map(([key, value]) => {
-    const detail = profileFieldValue(value);
-    return truncateToWidth(`${key}  ${detail}`, width, "");
-  });
+  const keyWidth = Math.min(18, Math.max(...entries.map(([key]) => visibleWidth(key))));
+  const valueWidth = Math.max(10, width - keyWidth - 3);
+  const lines: string[] = [];
+  for (const [key, value] of entries) {
+    const label = `${key}${" ".repeat(Math.max(0, keyWidth - visibleWidth(key)))}`;
+    const wrapped = wrapTextWithAnsi(profileFieldValue(value), valueWidth);
+    wrapped.forEach((segment, index) => {
+      const prefix = index === 0 ? `${theme.fg("accent", label)}  ` : " ".repeat(keyWidth + 2);
+      lines.push(`${prefix}${theme.fg("muted", segment)}`);
+    });
+  }
+  return lines;
+}
+
+function compactValue(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.length === 0 ? "[]" : `[${value.length} items]`;
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
 }
 
 function profileFieldValue(value: unknown): string {
   if (value === null) return "null";
-  if (Array.isArray(value)) return value.length === 0 ? "empty list" : `${value.length} values`;
-  if (typeof value === "object") return "configured";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "empty list";
+    return value.map(compactValue).join(", ");
+  }
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length === 0) return "empty object";
+    return entries.map(([innerKey, inner]) => `${innerKey}: ${compactValue(inner)}`).join(", ");
+  }
   return String(value);
 }
 

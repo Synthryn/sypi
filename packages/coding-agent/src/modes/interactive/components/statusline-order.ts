@@ -12,6 +12,14 @@ import {
   STATUSLINE_SEGMENT_LABELS,
   toggleStatuslineSegment,
 } from "../../../core/tui/statusline/statusline-order.ts";
+import {
+  ICONS,
+  paint,
+  renderHud,
+  type HudState,
+  type HudStyle,
+  type UsageReading,
+} from "../../../core/tui/statusline/controller.ts";
 import { theme } from "../theme/theme.ts";
 
 const MAX_VISIBLE = 10;
@@ -23,8 +31,17 @@ export interface StatuslineOrderEditorOptions {
   readonly order: readonly string[];
   /** Persist the whitelist; an empty array restores the built-in default. */
   readonly setOrder: (order: readonly string[]) => void;
-  readonly done: () => void;
+  /** Active model label for the preview's model cell (`provider/id`). */
+  readonly modelName?: string;
+  /** Close the submenu, optionally reporting the new segment summary. */
+  readonly done: (selectedValue?: string) => void;
 }
+
+/** Theme slice the pure HUD renderer needs, bound to the live settings theme. */
+const PREVIEW_HUD_STYLE: HudStyle = {
+  fg: (color, text) => theme.fg(color, text),
+  bg: (bg, text) => theme.bg(bg, text),
+};
 
 /** Row label for the settings list: `default` when every segment shows. */
 export function statuslineOrderSummary(order: readonly string[]): string {
@@ -40,8 +57,9 @@ export function statuslineOrderSummary(order: readonly string[]): string {
  */
 export class StatuslineOrderSubmenu extends Container {
   private readonly profile: string;
+  private readonly modelName: string | undefined;
   private readonly setOrder: (order: readonly string[]) => void;
-  private readonly done: () => void;
+  private readonly done: (selectedValue?: string) => void;
   private order: readonly string[];
   private selectedIndex = 0;
   private scrollTop = 0;
@@ -49,6 +67,7 @@ export class StatuslineOrderSubmenu extends Container {
   constructor(options: StatuslineOrderEditorOptions) {
     super();
     this.profile = options.profile;
+    this.modelName = options.modelName;
     this.order = options.order;
     this.setOrder = options.setOrder;
     this.done = options.done;
@@ -57,7 +76,7 @@ export class StatuslineOrderSubmenu extends Container {
   handleInput(data: string): void {
     const keybindings = getKeybindings();
     if (keybindings.matches(data, "tui.select.cancel")) {
-      this.done();
+      this.close();
       return;
     }
     if (data === " ") {
@@ -100,6 +119,9 @@ export class StatuslineOrderSubmenu extends Container {
           "",
         ),
       ),
+      "",
+      ...this.previewLines(width),
+      "",
     ];
     const end = Math.min(this.scrollTop + MAX_VISIBLE, STATUSLINE_ORDER_IDS.length);
     for (let index = this.scrollTop; index < end; index += 1) {
@@ -137,6 +159,23 @@ export class StatuslineOrderSubmenu extends Container {
   /** The whitelist the HUD renders from; an empty editor order means defaults. */
   private effective(): readonly string[] {
     return effectiveStatuslineOrder(this.order);
+  }
+
+  /**
+   * A live preview of the configured statusline, rendered by the same pure
+   * `renderHud` + `paint` path the footer uses. The real order, profile, and
+   * model flow in; segments that would otherwise sit empty get representative
+   * sample values so every toggle and reorder is immediately visible.
+   */
+  private previewLines(width: number): string[] {
+    const now = Date.now();
+    const state = previewHudState(this.profile, this.modelName, this.effective(), now);
+    const rendered = paint(renderHud(state, now, width), PREVIEW_HUD_STYLE).slice(0, 3);
+    const count = this.effective().length;
+    return [
+      theme.fg("dim", `preview · ${count}/${STATUSLINE_ORDER_IDS.length} shown · sample values`),
+      ...rendered,
+    ];
   }
 
   private persist(next: readonly string[]): void {
@@ -179,7 +218,7 @@ export class StatuslineOrderSubmenu extends Container {
         this.toggle();
         return;
       case "dismiss":
-        this.done();
+        this.close();
         return;
       case "scroll":
         this.moveSelection(intent.delta);
@@ -192,4 +231,63 @@ export class StatuslineOrderSubmenu extends Container {
     const end = this.scrollTop + MAX_VISIBLE;
     if (this.selectedIndex >= end) this.scrollTop = this.selectedIndex - MAX_VISIBLE + 1;
   }
+
+  /** Close and report the current order so the settings row refreshes. */
+  private close(): void {
+    this.done(statuslineOrderSummary(this.order));
+  }
+}
+
+/**
+ * Representative HUD state for the preview: every configurable segment carries
+ * a plausible value so toggling any one of them changes the rendered lines.
+ * Elapsed time derives from `now` so the preview stays deterministic per paint.
+ */
+function previewHudState(
+  profile: string,
+  modelName: string | undefined,
+  order: readonly string[],
+  now: number,
+): HudState {
+  const usage: UsageReading[] = [
+    {
+      label: "Anthropic",
+      icon: ICONS.claude,
+      windows: [
+        { label: "5h", utilization: 42, resetsAt: now + 45 * 60_000 },
+        { label: "7d", utilization: 18 },
+      ],
+      observedAt: now - 4 * 60_000,
+      wasStale: false,
+    },
+  ];
+  return {
+    modelName: modelName ?? "no model selected",
+    modelIcon: ICONS.claude,
+    effort: "medium",
+    contextPercent: 42,
+    contextWindow: 200_000,
+    contextMeter: true,
+    tokensUp: 12_400,
+    tokensDown: 48_100,
+    cacheHitPercent: 87,
+    costUsd: 1.24,
+    tps: 38,
+    subagentTps: 12,
+    tempo: { ttftMs: 420, tps: 38 },
+    profile,
+    dir: "~/work/sypi",
+    branch: "settings-preview",
+    unpushed: 2,
+    diff: { files: 3, insertions: 24, deletions: 6 },
+    sessionStartMs: now - 42 * 60_000,
+    lastTurnMs: 1_850,
+    activeAgent: "frontier",
+    agentsPill: "2 live",
+    usage,
+    usageLimit: true,
+    follow: "src/settings.ts:214",
+    egress: { count: 3, newHost: "api.openai.com" },
+    order,
+  };
 }
