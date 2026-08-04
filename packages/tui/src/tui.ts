@@ -146,11 +146,12 @@ interface PublishedPointerRegion {
   readonly row: number;
   readonly width: number;
   readonly height: number;
+  readonly supportsDrag?: boolean;
   readonly handlePointer: (intent: PointerIntent) => void;
 }
 
 interface PointerDragCapture {
-  readonly owner: Component;
+  readonly owner: Component | null;
   readonly region: PublishedPointerRegion;
 }
 
@@ -230,6 +231,7 @@ class RegionCollector {
       column: columnOffset + region.column,
       width: region.width,
       height: region.height,
+      supportsDrag: region.supportsDrag === true,
       handlePointer: region.handlePointer,
     });
   }
@@ -238,6 +240,10 @@ class RegionCollector {
 const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
 const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
 const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
+// Button-event tracking (1002h): press, release, and motion only while a
+// button is held. This is the minimal lease a drag-to-select surface needs;
+// full any-motion (1003h) would also report unbuttoned hover.
+const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
 
 /** Raised when a permanently disposed TUI is started again. */
 export class TuiDisposedError extends Error {
@@ -515,6 +521,7 @@ export class TUI extends Container {
   private pointerRegionsWidth = 0;
   private pointerRegionsHeight = 0;
   private pointerTrackingPolicy: PointerPolicy = "none";
+  private dragTrackingActive = false;
   private inputListeners = new Set<InputListener>();
   private linePainter: ((line: string, width: number) => string) | undefined;
 
@@ -1020,7 +1027,16 @@ export class TUI extends Container {
   }
 
   private getPointerPolicy(owner: Component | null): PointerPolicy {
-    if (owner === null) return "none";
+    // While a drag is captured on a drag-capable surface, keep motion reports
+    // armed so the selection can be followed to its release, even under an
+    // otherwise click-only owner.
+    if (this.pointerDragCapture?.region.supportsDrag === true) return "full";
+    if (owner === null) {
+      // No focus owner: keep clicks and wheel armed whenever rendered regions
+      // are reachable (e.g. the app scroll surface). Nothing reachable disarms
+      // tracking so the terminal keeps native text selection.
+      return this.hasReachablePointerRegion() ? "click-only" : "none";
+    }
     const visibleOverlay = this.overlayStack.find(
       (entry) =>
         this.isOverlayVisible(entry) &&
@@ -1100,16 +1116,20 @@ export class TUI extends Container {
 
   private syncPointerTracking(): void {
     if (this.lifecycle !== "running") return;
-    const next = this.getPointerPolicy(this.inputAuthority.owner);
-    if (next === this.pointerTrackingPolicy) return;
+    const policy = this.getPointerPolicy(this.inputAuthority.owner);
+    const dragActive = this.pointerDragCapture?.region.supportsDrag === true;
+    if (policy === this.pointerTrackingPolicy && dragActive === this.dragTrackingActive) return;
     const sequence =
-      next === "none"
+      policy === "none"
         ? POINTER_TRACKING_OFF
-        : next === "click-only"
-          ? POINTER_TRACKING_CLICK
-          : POINTER_TRACKING_FULL;
+        : dragActive
+          ? POINTER_TRACKING_DRAG
+          : policy === "click-only"
+            ? POINTER_TRACKING_CLICK
+            : POINTER_TRACKING_FULL;
     this.terminal.write(sequence);
-    this.pointerTrackingPolicy = next;
+    this.pointerTrackingPolicy = policy;
+    this.dragTrackingActive = dragActive;
   }
 
   private restorePointerTracking(failures: unknown[]): void {
@@ -1121,6 +1141,7 @@ export class TUI extends Container {
     try {
       this.terminal.write(POINTER_TRACKING_OFF);
       this.pointerTrackingPolicy = "none";
+      this.dragTrackingActive = false;
     } catch (error: unknown) {
       collectFailure(failures, error);
     }
@@ -1128,15 +1149,20 @@ export class TUI extends Container {
 
   private routePointer(event: TuiPointerInputEvent): InputDispatchResult {
     const owner = this.inputAuthority.owner;
-    if (owner === null) return "unhandled";
-    if (!acceptsPointer(this.getPointerPolicy(owner), event)) {
+    const policy = this.getPointerPolicy(owner);
+    if (!acceptsPointer(policy, event)) {
       // Shift-click is reserved for terminal selection. Its release still
       // ends an earlier application drag, but must not reach the component.
       if (event.action === "release" && event.button === 0) this.pointerDragCapture = undefined;
       return "filtered";
     }
     const dragCapture = this.pointerDragCapture;
-    if (event.action === "release" && event.button === 0 && dragCapture?.owner !== owner) {
+    if (
+      event.action === "release" &&
+      event.button === 0 &&
+      dragCapture !== undefined &&
+      dragCapture.owner !== owner
+    ) {
       this.pointerDragCapture = undefined;
     }
     if (dragCapture !== undefined && dragCapture.owner === owner && this.isDragEvent(event)) {
@@ -1146,20 +1172,24 @@ export class TUI extends Container {
       dragCapture.region.handlePointer(intent);
       return "delivered";
     }
+    // A null focus owner has no input layer to fall back to, so the raw
+    // direct-pointer escape hatch is unavailable; rendered regions alone
+    // keep clicks and wheel alive without a keyboard focus.
+    const directPointer = owner !== null && owner.inputLayer?.directPointer === true;
     if (
       this.pointerRegionsWidth !== this.terminal.columns ||
       this.pointerRegionsHeight !== this.terminal.rows
     ) {
-      if (owner.inputLayer?.directPointer === true) {
-        return this.inputAuthority.dispatchPointer(event, this.getPointerPolicy(owner));
+      if (directPointer) {
+        return this.inputAuthority.dispatchPointer(event, policy);
       }
       return "filtered";
     }
 
     const region = this.findPointerRegion(event.column, event.row);
     if (region === undefined) {
-      if (owner.inputLayer?.directPointer === true) {
-        return this.inputAuthority.dispatchPointer(event, this.getPointerPolicy(owner));
+      if (directPointer) {
+        return this.inputAuthority.dispatchPointer(event, policy);
       }
       return "filtered";
     }
@@ -2164,6 +2194,11 @@ export class TUI extends Container {
       collector.shiftRows(padTop);
     }
     while (lines.length < height) lines.push("");
+    if (this.linePainter !== undefined) {
+      lines = lines.map((line) =>
+        isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),
+      );
+    }
     lines = this.applyLineResets(lines);
     this.publishPointerRegions(collector.snapshot(), composite.coverage, 0);
     this.syncPointerTracking();

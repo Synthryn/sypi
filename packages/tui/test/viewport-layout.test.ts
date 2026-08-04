@@ -112,6 +112,34 @@ class ScrollableTranscript implements Component {
   invalidate(): void {}
 }
 
+class WheelScrollableElastic implements Component {
+  offset = 0;
+  wheelNotches = 0;
+
+  render(): string[] {
+    return ["one", "two", "three", "four", "five", "six", "seven"];
+  }
+
+  hasContent(): boolean {
+    return true;
+  }
+
+  get scrollOffset(): number {
+    return this.offset;
+  }
+
+  setScrollOffset(offset: number): void {
+    this.offset = Math.max(0, Math.floor(offset));
+  }
+
+  scrollBy(delta: -1 | 1): void {
+    this.wheelNotches += 1;
+    this.offset = Math.max(0, this.offset + delta);
+  }
+
+  invalidate(): void {}
+}
+
 class RecordingTerminal extends VirtualTerminal {
   readonly writes: string[] = [];
   supportsAlternate = true;
@@ -219,6 +247,27 @@ void describe("ViewportLayout", () => {
     // Out-of-window offsets clamp to the top and write back.
     assert.deepStrictEqual(terminal.getViewport(), ["context", "one", "two", "compose", "footer"]);
     assert.strictEqual(transcript.offset, 5);
+    tui.stop();
+  });
+
+  void it("routes wheel over leading and trailing chrome to the elastic scroll", async () => {
+    const terminal = new VirtualTerminal(20, 5);
+    const elastic = new WheelScrollableElastic();
+    const tui = new TUI(terminal);
+    tui.setApplicationViewport(true);
+    tui.addChild(
+      new ViewportLayout(new Lines(["context"]), elastic, new Lines(["compose", "footer"])),
+    );
+    tui.start();
+    await terminal.waitForRender();
+    // Footer at the bottom row: wheel there scrolls the elastic transcript.
+    terminal.sendInput("\x1b[<64;1;5M");
+    await terminal.waitForRender();
+    assert.strictEqual(elastic.wheelNotches, 1);
+    // Header at the top row routes the same way.
+    terminal.sendInput("\x1b[<64;1;1M");
+    await terminal.waitForRender();
+    assert.strictEqual(elastic.wheelNotches, 2);
     tui.stop();
   });
 

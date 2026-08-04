@@ -40,6 +40,12 @@ export interface RenderedRegion {
   readonly width: number;
   /** Number of terminal rows covered by this region. */
   readonly height: number;
+  /**
+   * Opts into drag capture: while a drag is captured on this region, pointer
+   * tracking upgrades so motion-while-held reports keep reaching it (used by
+   * text-selection surfaces). Regions without this stay click-only.
+   */
+  readonly supportsDrag?: boolean;
   /** Receives a semantic intent after frame hit testing. */
   handlePointer(intent: PointerIntent): void;
 }

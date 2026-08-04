@@ -12,6 +12,7 @@ import { defaultEditorTheme, defaultSelectListTheme } from "./test-themes.ts";
 const POINTER_TRACKING_OFF = "\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l";
 const POINTER_TRACKING_CLICK = "\x1b[?1003l\x1b[?1002l\x1b[?1000h\x1b[?1006h";
 const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
+const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
 
 class RecordingTerminal implements Terminal {
   columns: number;
@@ -163,6 +164,25 @@ class FocusTransferAction implements Component {
       },
     });
     return ["open settings"];
+  }
+
+  invalidate(): void {}
+}
+
+class SelectableSurface implements Component {
+  readonly intents: PointerIntent[] = [];
+
+  render(width: number, context?: RenderContext): string[] {
+    context?.publish({
+      id: "selectable-surface",
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: 2,
+      supportsDrag: true,
+      handlePointer: (intent) => this.intents.push(intent),
+    });
+    return ["selectable one", "selectable two"];
   }
 
   invalidate(): void {}
@@ -422,6 +442,52 @@ void describe("TUI rendered pointer regions", () => {
       { kind: "hover", column: 19, row: 0 },
     ]);
     handle.hide();
+    tui.stop();
+  });
+
+  void it("upgrades click-only tracking while a selectable surface drag is captured and restores it on release", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const surface = new SelectableSurface();
+    const editor = new Editor(tui, defaultEditorTheme);
+    tui.addChild(surface);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    terminal.sendInput("\x1b[<0;1;1M");
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_DRAG));
+    terminal.sendInput("\x1b[<32;1;2M");
+    terminal.sendInput("\x1b[<0;1;2m");
+    await settleFrame();
+
+    assert.deepStrictEqual(surface.intents, [
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "drag", phase: "move", column: 0, row: 1 },
+      { kind: "drag", phase: "end", column: 0, row: 1 },
+    ]);
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    tui.stop();
+  });
+
+  void it("keeps wheel and click routed to reachable regions without a focus owner", async () => {
+    const terminal = new RecordingTerminal();
+    const tui = new TUI(terminal);
+    const surface = new SelectableSurface();
+    tui.addChild(surface);
+    tui.start();
+    await settleFrame();
+
+    assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    terminal.sendInput("\x1b[<0;1;1M");
+    terminal.sendInput("\x1b[<64;1;1M");
+
+    assert.deepStrictEqual(surface.intents, [
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "scroll", column: 0, row: 0, delta: -1 },
+    ]);
     tui.stop();
   });
 

@@ -127,6 +127,36 @@ void describe("TUI overlay options", () => {
       assert.strictEqual(viewport[7], "");
       tui.stop();
     });
+
+    void it("applies the line painter background to fullscreen overlay rows", async () => {
+      const terminal = new RecordingTerminal(40, 10);
+      const tui = new TUI(terminal);
+      tui.addChild(new EmptyContent());
+      tui.setLinePainter((line, width) => `\x1b[41m${line.padEnd(width)}\x1b[49m`);
+      tui.start();
+      await terminal.waitForRender();
+      tui.showOverlay(new StaticOverlay(["FULLSCREEN"]), { fullscreen: true });
+      await renderAndFlush(tui, terminal);
+      const written = terminal.written();
+      const altStart = written.indexOf("\x1b[?1049h");
+      assert.ok(altStart !== -1, "fullscreen should enter the alternate screen");
+      // Only the alternate-screen buffer belongs to the fullscreen destination
+      // (the pre-fullscreen frame render is also painted when a painter is set).
+      const fullscreenBuffer = written.slice(altStart);
+      const rows = fullscreenBuffer.split("\r\n");
+      const contentRow = rows.find((row) => row.includes("FULLSCREEN"));
+      assert.ok(
+        contentRow?.includes("\x1b[41m") && contentRow?.includes("\x1b[49m"),
+        `fullscreen content row should carry the painted background, got ${JSON.stringify(
+          contentRow,
+        )}`,
+      );
+      assert.ok(
+        fullscreenBuffer.includes(`\x1b[41m${" ".repeat(40)}\x1b[49m`),
+        "fullscreen padding rows should carry the painted background",
+      );
+      tui.stop();
+    });
   });
   void describe("width overflow protection", () => {
     void it("should truncate overlay lines that exceed declared width", async () => {
