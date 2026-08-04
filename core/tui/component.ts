@@ -7,6 +7,27 @@ import type { Component } from "@synthryn/sypi-tui";
 import { clampLines } from "../width.ts";
 import type { LineBuilder } from "../../packages/coding-agent/src/core/tui/layout.ts";
 
+/**
+ * Map a 0-based frame-local row to the item index `SelectList` paints there,
+ * mirroring its visible-window math. Undefined for rows outside the list.
+ */
+export function selectListHitTest(
+  row: number,
+  selectedIndex: number,
+  count: number,
+  maxVisible: number,
+): number | undefined {
+  if (count <= 0 || row < 0) return undefined;
+  const startIndex = Math.max(
+    0,
+    Math.min(selectedIndex - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
+  );
+  const visibleCount = Math.min(maxVisible, count);
+  if (row >= visibleCount) return undefined;
+  const index = startIndex + row;
+  return index < count ? index : undefined;
+}
+
 export interface TuiComponentSpec {
   /** Build the lines for `width` — mounted output is width-clamped after. */
   readonly build: LineBuilder;

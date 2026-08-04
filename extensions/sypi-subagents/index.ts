@@ -98,13 +98,14 @@ import { Input, type SelectItem } from "@synthryn/sypi-tui";
 import { closeTicket, collisionReport, renderCollisionReport } from "@synthryn/sypi-coding-agent";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
+  createAgentSplitPicker,
   createToolsToggle,
   type AgentAction,
+  type AgentPaneFacts,
   type ToolsEditor,
   type ToolsPickResult,
   PICKER_HINT,
 } from "./ui.ts";
-import { createAgentSplitPicker, type AgentPaneFacts } from "./agents-picker.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type AgentSettingsInput, agentSettingsSummary, formatToolList } from "./widget.ts";
 

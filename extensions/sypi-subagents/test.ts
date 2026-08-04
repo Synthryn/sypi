@@ -172,7 +172,7 @@ import extension, {
   type SubagentWiring,
   toolsToggleChrome,
 } from "./index.ts";
-import { createAgentSplitPicker, type AgentPaneFacts } from "./agents-picker.ts";
+import { createAgentSplitPicker, type AgentPaneFacts } from "./ui.ts";
 
 /** Flush the session_start seeding/diagnostics deferred a macrotask past first
  * paint, so their notifications + seeded files are observable. */
