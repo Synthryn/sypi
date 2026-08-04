@@ -34,8 +34,8 @@ import {
 } from "./package-manager.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
 import { loadPromptTemplates } from "./prompt-templates.ts";
-import { createScopedSettingsReader, readExtensionGate } from "./profile.ts";
-import { SettingsManager } from "./settings-manager.ts";
+import { createScopedSettingsReader, extensionGateName, readExtensionGate } from "./profile.ts";
+import { SettingsManager, type PackageSource } from "./settings-manager.ts";
 import type { Skill } from "./skills.ts";
 import { loadSkills } from "./skills.ts";
 import { createSourceInfo, type SourceInfo } from "./source-info.ts";
@@ -215,6 +215,11 @@ export interface DefaultResourceLoaderOptions {
   additionalPromptTemplatePaths?: string[];
   additionalThemePaths?: string[];
   extensionFactories?: InlineExtension[];
+  /**
+   * Bundled core extensions resolved as local package sources (never
+   * npm-installed). Defaults to none; the CLI wires the deployment's kit.
+   */
+  bundledCoreSources?: PackageSource[];
   noExtensions?: boolean;
   noSkills?: boolean;
   noPromptTemplates?: boolean;
@@ -253,6 +258,7 @@ export class DefaultResourceLoader implements ResourceLoader {
   private additionalPromptTemplatePaths: string[];
   private additionalThemePaths: string[];
   private extensionFactories: InlineExtension[];
+  private bundledCoreSources: PackageSource[];
   private noExtensions: boolean;
   private noSkills: boolean;
   private noPromptTemplates: boolean;
@@ -324,12 +330,16 @@ export class DefaultResourceLoader implements ResourceLoader {
       cwd: this.cwd,
       agentDir: this.agentDir,
       settingsManager: this.settingsManager,
+      ...(options.bundledCoreSources === undefined
+        ? {}
+        : { bundledCoreSources: options.bundledCoreSources }),
     });
     this.additionalExtensionPaths = options.additionalExtensionPaths ?? [];
     this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.additionalPromptTemplatePaths = options.additionalPromptTemplatePaths ?? [];
     this.additionalThemePaths = options.additionalThemePaths ?? [];
     this.extensionFactories = options.extensionFactories ?? [];
+    this.bundledCoreSources = options.bundledCoreSources ?? [];
     this.noExtensions = options.noExtensions ?? false;
     this.noSkills = options.noSkills ?? false;
     this.noPromptTemplates = options.noPromptTemplates ?? false;
@@ -500,7 +510,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 
     const getEnabledPaths = (resources: ResolvedResource[]): string[] =>
       getEnabledResources(resources).map((r) => r.path);
-    const enabledExtensions = getEnabledPaths(resolvedPaths.extensions);
+    const enabledResources = getEnabledResources(resolvedPaths.extensions);
     const profileGate = readExtensionGate({
       cwd: this.cwd,
       agentDir: this.agentDir,
@@ -529,7 +539,12 @@ export class DefaultResourceLoader implements ResourceLoader {
       }
     }
 
-    const cliEnabledExtensions = getEnabledPaths(cliExtensionPaths.extensions);
+    const cliEnabledResources = getEnabledResources(cliExtensionPaths.extensions);
+    const cliGateNames = new Set(cliEnabledResources.map((r) => extensionGateName(r.path)));
+    const enabledExtensions = this.suppressBundledDuplicates(enabledResources, cliGateNames).map(
+      (r) => r.path,
+    );
+    const cliEnabledExtensions = cliEnabledResources.map((r) => r.path);
     const cliEnabledSkills = getEnabledPaths(cliExtensionPaths.skills);
     const cliEnabledPrompts = getEnabledPaths(cliExtensionPaths.prompts);
     const cliEnabledThemes = getEnabledPaths(cliExtensionPaths.themes);
@@ -661,6 +676,28 @@ export class DefaultResourceLoader implements ResourceLoader {
     await this.packageManager.installAndPersist(receipt.request.source);
   }
 
+  /**
+   * Explicit CLI-provided extension sources win over the bundled core kit:
+   * when a CLI path provides the same extension name, the bundled copy is
+   * dropped so both do not register the same tools.
+   */
+  private suppressBundledDuplicates(
+    extensions: readonly ResolvedResource[],
+    cliNames: ReadonlySet<string>,
+  ): ResolvedResource[] {
+    return extensions.filter(
+      (resource) =>
+        !this.isBundledCoreResource(resource) || !cliNames.has(extensionGateName(resource.path)),
+    );
+  }
+
+  private isBundledCoreResource(resource: ResolvedResource): boolean {
+    return this.bundledCoreSources.some((source) => {
+      const sourceStr = typeof source === "string" ? source : source.source;
+      return resource.metadata.source === sourceStr;
+    });
+  }
+
   private async loadCurrentExtensionSet(options: {
     includeInlineFactories: boolean;
   }): Promise<LoadExtensionsResult> {
@@ -671,10 +708,13 @@ export class DefaultResourceLoader implements ResourceLoader {
         temporary: true,
       },
     );
-    const enabledExtensions = resolvedPaths.extensions.filter((r) => r.enabled).map((r) => r.path);
-    const cliEnabledExtensions = cliExtensionPaths.extensions
-      .filter((r) => r.enabled)
-      .map((r) => r.path);
+    const cliEnabledResources = cliExtensionPaths.extensions.filter((r) => r.enabled);
+    const cliGateNames = new Set(cliEnabledResources.map((r) => extensionGateName(r.path)));
+    const enabledExtensions = this.suppressBundledDuplicates(
+      resolvedPaths.extensions.filter((r) => r.enabled),
+      cliGateNames,
+    ).map((r) => r.path);
+    const cliEnabledExtensions = cliEnabledResources.map((r) => r.path);
     const extensionPaths = this.noExtensions
       ? cliEnabledExtensions
       : this.mergePaths(cliEnabledExtensions, enabledExtensions);

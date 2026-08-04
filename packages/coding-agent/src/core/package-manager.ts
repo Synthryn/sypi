@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -40,7 +41,7 @@ import { globSync } from "glob";
 import ignore from "ignore";
 import { minimatch } from "minimatch";
 import { maxSatisfying, rcompare, satisfies, valid, validRange } from "semver";
-import { CONFIG_DIR_NAME } from "../config.ts";
+import { CONFIG_DIR_NAME, getPackageDir, isBunBinary } from "../config.ts";
 import { isValidExtensionApiRange } from "../extension-api.ts";
 import { spawnProcess } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
@@ -57,12 +58,167 @@ import {
   type SypiExtensionManifest,
   type SypiPackageManifest,
 } from "./package-manifest.ts";
-import { readExtensionGate } from "./profile.ts";
+import { extensionGateName, readExtensionGate } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 
 const NETWORK_TIMEOUT_MS = 10000;
 const UPDATE_CHECK_CONCURRENCY = 4;
 const GIT_UPDATE_CONCURRENCY = 4;
+
+/**
+ * Legacy core extensions bundled into every build of the product. The
+ * `extensions/` kit ships these in the binary/distribution so the CLI loads
+ * them without an npm or path install step. Kept in sync with the copy list in
+ * `scripts/bundle-extensions.ts` (single source of truth for the shipped set).
+ */
+export const DEFAULT_CORE_EXTENSION_NAMES: readonly string[] = [
+  "sypi-ask",
+  "sypi-doctor",
+  "sypi-editor",
+  "sypi-effort",
+  "sypi-ext",
+  "sypi-permissions",
+  "sypi-report",
+  "sypi-rtk",
+  "sypi-sandbox",
+  "sypi-sessions",
+  "sypi-subagents",
+  "sypi-theme",
+];
+
+/**
+ * Modern core extensions, declared as the intended default core set. They are
+ * NOT bundled yet: they live only in the optional package workspace and import
+ * the product package, so embedding them needs a dedicated mechanism (see the
+ * package-system plan). Declared here so the default list is explicit and each
+ * name is individually toggleable via the profile extension gate once a
+ * mechanism loads them.
+ */
+export const MODERN_CORE_EXTENSION_NAMES: readonly string[] = [
+  "sypi-budget",
+  "sypi-checkpoint",
+  "sypi-compaction",
+  "sypi-context",
+  "sypi-loopguard",
+  "sypi-redact",
+  "sypi-slashguard",
+  "sypi-plan",
+  "sypi-goal",
+  "sypi-hashline",
+  "sypi-notify",
+  "sypi-osc",
+  "sypi-scratch",
+  "sypi-stdin",
+  "sypi-web",
+  "sypi-mcp",
+  "sypi-skills",
+];
+
+/** Directory name for the bundled core extension kit inside dist or agent state. */
+const BUNDLED_EXTENSIONS_DIR_NAME = "bundled-extensions";
+/**
+ * Embedded-asset name prefix for one bundled extension file. The relative path
+ * is encoded with `__` for `/` because Bun keys embedded files by basename.
+ */
+const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
+/** Override for where the bundled extension kit lives (tests and debugging). */
+const BUNDLED_EXTENSIONS_ENV = "SYPI_BUNDLED_EXTENSIONS_DIR";
+
+interface EmbeddedBlob {
+  readonly name: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+function embeddedFiles(): readonly EmbeddedBlob[] | undefined {
+  if (typeof process.versions["bun"] !== "string") return undefined;
+  const candidate = (globalThis as { Bun?: unknown }).Bun;
+  if (candidate === null || typeof candidate !== "object") return undefined;
+  const files = (candidate as { embeddedFiles?: unknown }).embeddedFiles;
+  return Array.isArray(files) ? (files as readonly EmbeddedBlob[]) : undefined;
+}
+
+function bundledExtensionEmbeddedFiles(): readonly EmbeddedBlob[] | undefined {
+  const files = embeddedFiles();
+  return files?.filter((file) => file.name.startsWith(BUNDLED_EXTENSIONS_EMBED_PREFIX));
+}
+
+/**
+ * Materialize the embedded bundled extension kit into the agent state root.
+ * Extraction is write-once and atomic per file (temp file renamed over the
+ * destination), so concurrent processes racing to the same file both win
+ * safely. Returns the kit directory, or undefined when this build embeds none.
+ */
+async function materializeBundledExtensions(agentDir: string): Promise<string | undefined> {
+  const files = bundledExtensionEmbeddedFiles();
+  if (files === undefined || files.length === 0) return undefined;
+  const destinationDir = join(agentDir, BUNDLED_EXTENSIONS_DIR_NAME);
+  mkdirSync(destinationDir, { recursive: true });
+  for (const blob of files) {
+    const relativePath = blob.name
+      .slice(BUNDLED_EXTENSIONS_EMBED_PREFIX.length)
+      .split("__")
+      .join(sep);
+    const target = join(destinationDir, relativePath);
+    if (existsSync(target)) continue;
+    mkdirSync(dirname(target), { recursive: true });
+    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      writeFileSync(temporary, Buffer.from(await blob.arrayBuffer()));
+      renameSync(temporary, target);
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      if (!existsSync(target)) throw error;
+    }
+  }
+  return existsSync(join(destinationDir, "package.json")) ? destinationDir : undefined;
+}
+
+/**
+ * Locate the bundled core extension kit for this deployment. A compiled binary
+ * materializes its embedded copy; a checkout or npm install reads the copy the
+ * package build places under `dist/`.
+ */
+export async function resolveBundledCoreDir(agentDir: string): Promise<string | undefined> {
+  const envDir = process.env[BUNDLED_EXTENSIONS_ENV];
+  if (envDir) {
+    const resolved = resolve(envDir);
+    return existsSync(join(resolved, "package.json")) ? resolved : undefined;
+  }
+  if (isBunBinary) {
+    return materializeBundledExtensions(agentDir);
+  }
+  const packageDir = getPackageDir();
+  for (const candidate of [
+    join(packageDir, "dist", BUNDLED_EXTENSIONS_DIR_NAME),
+    join(packageDir, BUNDLED_EXTENSIONS_DIR_NAME),
+  ]) {
+    if (existsSync(join(candidate, "package.json"))) return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * A package source selecting exactly the bundled core extensions present in
+ * the kit directory, or undefined when the kit is empty. Object form so the
+ * filter machinery selects the core set only.
+ */
+export function bundledCorePackageSource(bundledDir: string): PackageSource | undefined {
+  const entries = DEFAULT_CORE_EXTENSION_NAMES.map((name) => `${name}/index.ts`).filter((entry) =>
+    existsSync(join(bundledDir, entry)),
+  );
+  if (entries.length === 0) return undefined;
+  return { source: bundledDir, extensions: entries };
+}
+
+/**
+ * The bundled core package sources for a deployment. Never npm-installed:
+ * they are local sources resolved in place from the kit directory.
+ */
+export async function resolveBundledCorePackageSources(agentDir: string): Promise<PackageSource[]> {
+  const dir = await resolveBundledCoreDir(agentDir);
+  const source = dir === undefined ? undefined : bundledCorePackageSource(dir);
+  return source === undefined ? [] : [source];
+}
 
 function isOfflineModeEnabled(): boolean {
   const value = process.env["SYPI_OFFLINE"];
@@ -196,6 +352,16 @@ interface PackageManagerOptions {
   cwd: string;
   agentDir: string;
   settingsManager: SettingsManager;
+  /**
+   * Bundled core extensions resolved as local sources (never npm-installed),
+   * loaded after user/project sources so a user-provided package wins.
+   */
+  bundledCoreSources?: PackageSource[];
+  /**
+   * Deterministic npm-to-git fallback resolver for tests; when absent, the
+   * installed copy's package.json `repository` field is used.
+   */
+  npmFallbackResolver?: (source: NpmSource) => GitSource | undefined;
 }
 
 type SourceScope = "user" | "project" | "temporary";
@@ -1090,11 +1256,15 @@ export class DefaultPackageManager implements PackageManager {
   private agentDir: string;
   private settingsManager: SettingsManager;
   private progressCallback: ProgressCallback | undefined;
+  private bundledCoreSources: PackageSource[];
+  private npmFallbackResolver: ((source: NpmSource) => GitSource | undefined) | undefined;
 
   constructor(options: PackageManagerOptions) {
     this.cwd = resolvePath(options.cwd);
     this.agentDir = resolvePath(options.agentDir);
     this.settingsManager = options.settingsManager;
+    this.bundledCoreSources = options.bundledCoreSources ?? [];
+    this.npmFallbackResolver = options.npmFallbackResolver;
   }
 
   setProgressCallback(callback: ProgressCallback | undefined): void {
@@ -1217,6 +1387,7 @@ export class DefaultPackageManager implements PackageManager {
     // Dedupe: project scope wins over global for same package identity
     const packageSources = this.dedupePackages(allPackages);
     await this.resolvePackageSources(packageSources, accumulator, onMaterialization);
+    this.resolveBundledSources(accumulator);
 
     const globalBaseDir = this.agentDir;
     const projectBaseDir = join(this.cwd, CONFIG_DIR_NAME);
@@ -1681,6 +1852,17 @@ export class DefaultPackageManager implements PackageManager {
           );
           if (!installed) continue;
           installedPath = this.getNpmInstallPath(parsed, resolvedScope);
+          // npm failed and the git fallback installed the package instead.
+          if (!existsSync(installedPath)) {
+            const fallback = this.resolveNpmGitFallback(
+              parsed,
+              this.getNpmInstallRoot(resolvedScope, false),
+            );
+            if (fallback !== undefined) {
+              const gitPath = this.getGitInstallPath(fallback, resolvedScope);
+              if (existsSync(gitPath)) installedPath = gitPath;
+            }
+          }
         }
         metadata.baseDir = installedPath;
         this.assertIndexedExtensionApiAgreement(installedPath, pkg);
@@ -1706,6 +1888,59 @@ export class DefaultPackageManager implements PackageManager {
         this.collectPackageResources(installedPath, accumulator, filter, metadata);
       }
     }
+  }
+
+  /**
+   * Resolve the bundled core extensions in place. They are local sources and
+   * are never npm-installed; each extension passes the profile gate exactly
+   * like any other path-based source. A user/project source that provides the
+   * same extension name suppresses the bundled copy.
+   */
+  private resolveBundledSources(accumulator: ResourceAccumulator): void {
+    const provided = new Set<string>();
+    for (const path of accumulator.extensions.keys()) {
+      provided.add(extensionGateName(path));
+    }
+    for (const source of this.bundledCoreSources) {
+      const sourceStr = typeof source === "string" ? source : source.source;
+      const parsed = this.parseSource(sourceStr);
+      if (parsed.type !== "local") continue;
+      const filter = this.suppressedBundledFilter(source, parsed, provided);
+      if (filter === undefined) continue;
+      const metadata: PathMetadata = { source: sourceStr, scope: "user", origin: "package" };
+      this.resolveLocalExtensionSource(
+        parsed,
+        accumulator,
+        filter,
+        metadata,
+        this.getBaseDirForScope("user"),
+        source,
+      );
+    }
+  }
+
+  /**
+   * The resource filter for one bundled source with every extension a user or
+   * project source already provides removed, or undefined when nothing remains.
+   */
+  private suppressedBundledFilter(
+    source: PackageSource,
+    parsed: LocalSource,
+    provided: ReadonlySet<string>,
+  ): PackageFilter | undefined {
+    const resolvedDir = this.resolvePath(parsed.path);
+    const entries =
+      typeof source === "object" && source.extensions !== undefined
+        ? source.extensions.filter(
+            (entry) => !provided.has(extensionGateName(resolve(resolvedDir, entry))),
+          )
+        : DEFAULT_CORE_EXTENSION_NAMES.map((name) => `${name}/index.ts`).filter(
+            (entry) =>
+              existsSync(join(resolvedDir, entry)) &&
+              !provided.has(extensionGateName(join(resolvedDir, entry))),
+          );
+    if (entries.length === 0) return undefined;
+    return { extensions: entries };
   }
 
   private async authorizeMaterialization(
@@ -2319,7 +2554,48 @@ export class DefaultPackageManager implements PackageManager {
     const installRoot = this.getNpmInstallRoot(scope, temporary);
     this.assertManagedInstallPath(installRoot, scope, temporary);
     this.ensureNpmProject(installRoot);
-    await this.runNpmCommand(this.getNpmInstallArgs([source.spec], installRoot));
+    try {
+      await this.runNpmCommand(this.getNpmInstallArgs([source.spec], installRoot));
+    } catch (error) {
+      // npm down or the package is missing from the registry: fall back to the
+      // package's own git repository instead of failing the install outright.
+      if (isOfflineModeEnabled()) throw error;
+      const fallback = this.resolveNpmGitFallback(source, installRoot);
+      if (fallback === undefined) throw error;
+      this.emitProgress({
+        type: "progress",
+        action: "install",
+        source: source.spec,
+        message: `npm install failed; falling back to git ${fallback.repo}`,
+      });
+      await this.installGit(fallback, scope);
+    }
+  }
+
+  /**
+   * A git source to fall back to when npm cannot install a package, or
+   * undefined when none is known. An injected resolver wins (deterministic for
+   * tests); otherwise the repository field of an already-installed copy is
+   * used, which needs no network of its own.
+   */
+  private resolveNpmGitFallback(source: NpmSource, installRoot: string): GitSource | undefined {
+    const injected = this.npmFallbackResolver?.(source);
+    if (injected !== undefined) return injected;
+    const packageJsonPath = join(installRoot, "node_modules", source.name, "package.json");
+    if (!existsSync(packageJsonPath)) return undefined;
+    try {
+      const pkg = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as { repository?: unknown };
+      const repoUrl =
+        typeof pkg.repository === "string"
+          ? pkg.repository
+          : isRecord(pkg.repository) && typeof pkg.repository["url"] === "string"
+            ? pkg.repository["url"]
+            : undefined;
+      if (repoUrl === undefined) return undefined;
+      return parseGitUrl(repoUrl) ?? undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private async uninstallNpm(source: NpmSource, scope: SourceScope): Promise<void> {

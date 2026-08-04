@@ -14,6 +14,8 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DefaultPackageManager,
+  bundledCorePackageSource,
+  resolveBundledCorePackageSources,
   type MaterializationDecision,
   type MaterializationHandler,
   type MaterializationRequest,
@@ -22,6 +24,7 @@ import {
   type ResolvedResource,
 } from "../src/core/package-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+import type { GitSource } from "../src/utils/git.ts";
 
 function acceptMaterialization(
   request: MaterializationRequest,
@@ -101,6 +104,7 @@ interface PackageManagerInternals {
     source: ReturnType<PackageManagerInternals["parseSource"]>,
     scope: "user" | "project" | "temporary",
   ): Promise<void>;
+  installGit(source: GitSource, scope: "user" | "project" | "temporary"): Promise<void>;
   getPackageIdentity(source: string, scope?: "user" | "project"): string;
   getLatestNpmVersion(packageSpec: string, range?: string): Promise<string>;
   gitHasAvailableUpdate(installedPath: string): Promise<boolean>;
@@ -142,6 +146,21 @@ const isDisabled = (
     ? normalizedPath.endsWith(normalizedMatch) && !r.enabled
     : normalizedPath.includes(normalizedMatch) && !r.enabled;
 };
+
+const stageGitInstall = (internals: PackageManagerInternals) =>
+  vi.spyOn(internals, "installGit").mockImplementation(async (source: GitSource) => {
+    const target = internals.getGitInstallPath(source, "user");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(
+      join(target, "package.json"),
+      JSON.stringify({
+        name: "missing-pkg",
+        version: "1.0.0",
+        sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+      }),
+    );
+    writeFileSync(join(target, "index.ts"), "export default function() {}");
+  });
 
 describe("DefaultPackageManager", () => {
   let tempDir: string;
@@ -3550,6 +3569,235 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       child.emit("close", 0, null);
 
       await expect(capturePromise).resolves.toBe("abc123");
+    });
+  });
+
+  describe("bundled core extensions", () => {
+    let bundledDir: string;
+
+    const writeKit = (): void => {
+      bundledDir = join(tempDir, "bundled");
+      mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-editor"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-debug"), { recursive: true });
+      mkdirSync(join(bundledDir, "core"), { recursive: true });
+      writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(join(bundledDir, "sypi-editor", "index.ts"), "export default function() {}");
+      writeFileSync(join(bundledDir, "sypi-debug", "index.ts"), "export default function() {}");
+      writeFileSync(join(bundledDir, "core", "width.ts"), "export const width = 80;\n");
+      writeFileSync(
+        join(bundledDir, "package.json"),
+        JSON.stringify({
+          name: "sypi-bundled-extensions",
+          version: "0.0.0",
+          sypi: {
+            extensionApi: ">=0.2 <0.3",
+            extensions: ["sypi-ask/index.ts", "sypi-editor/index.ts", "sypi-debug/index.ts"],
+          },
+        }),
+      );
+    };
+
+    it("resolves the bundled core kit as local sources without any npm install", async () => {
+      writeKit();
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+      const internals = manager as unknown as PackageManagerInternals;
+      const installSpy = vi.spyOn(internals, "installParsedSource");
+
+      const result = await manager.resolve();
+
+      const ask = result.extensions.find((r) =>
+        pathEndsWith(r.path, join("bundled", "sypi-ask", "index.ts")),
+      );
+      const editor = result.extensions.find((r) =>
+        pathEndsWith(r.path, join("bundled", "sypi-editor", "index.ts")),
+      );
+      expect(ask?.enabled).toBe(true);
+      expect(editor?.enabled).toBe(true);
+      // Non-core entries in the kit stay out of the default set.
+      expect(
+        result.extensions.some((r) => pathEndsWith(r.path, join("bundled", "sypi-debug"))),
+      ).toBe(false);
+      expect(installSpy).not.toHaveBeenCalled();
+    });
+
+    it("suppresses a bundled extension a user source already provides", async () => {
+      writeKit();
+      const userPkg = join(tempDir, "sypi-ask");
+      mkdirSync(userPkg, { recursive: true });
+      writeFileSync(join(userPkg, "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(userPkg, "package.json"),
+        JSON.stringify({
+          name: "user-ask",
+          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+        }),
+      );
+      settingsManager.setPackages([userPkg]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const enabledPaths = result.extensions.filter((r) => r.enabled).map((r) => r.path);
+      expect(enabledPaths).toContain(join(userPkg, "index.ts"));
+      expect(enabledPaths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
+      expect(enabledPaths).toContain(join(bundledDir, "sypi-editor", "index.ts"));
+    });
+
+    it("honors profile extension toggles for bundled core", async () => {
+      writeKit();
+      const profileDir = join(agentDir, "profiles");
+      mkdirSync(profileDir, { recursive: true });
+      writeFileSync(
+        join(profileDir, "personal.json"),
+        JSON.stringify({ extensions: { disabled: ["sypi-editor"] } }),
+      );
+      writeFileSync(join(agentDir, "state.json"), JSON.stringify({ activeProfile: "personal" }));
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        bundledCoreSources: [bundledDir],
+      });
+
+      const result = await manager.resolve();
+      const editor = result.extensions.find((r) =>
+        pathEndsWith(r.path, join("bundled", "sypi-editor", "index.ts")),
+      );
+      const ask = result.extensions.find((r) =>
+        pathEndsWith(r.path, join("bundled", "sypi-ask", "index.ts")),
+      );
+      expect(editor?.enabled).toBe(false);
+      expect(ask?.enabled).toBe(true);
+    });
+
+    it("locates the bundled kit through the deployment override and selects the core set", async () => {
+      writeKit();
+      const previous = process.env.SYPI_BUNDLED_EXTENSIONS_DIR;
+      process.env.SYPI_BUNDLED_EXTENSIONS_DIR = bundledDir;
+      try {
+        const sources = await resolveBundledCorePackageSources(agentDir);
+        expect(sources).toHaveLength(1);
+        const source = sources[0];
+        if (typeof source === "string") throw new Error("expected an object package source");
+        expect(source.source).toBe(bundledDir);
+        expect(source.extensions).toContain("sypi-ask/index.ts");
+        expect(source.extensions).toContain("sypi-editor/index.ts");
+        expect(source.extensions).not.toContain("sypi-debug/index.ts");
+      } finally {
+        if (previous === undefined) {
+          delete process.env.SYPI_BUNDLED_EXTENSIONS_DIR;
+        } else {
+          process.env.SYPI_BUNDLED_EXTENSIONS_DIR = previous;
+        }
+      }
+    });
+
+    it("builds a package source from a kit directory", () => {
+      writeKit();
+      const source = bundledCorePackageSource(bundledDir);
+      expect(source).toBeDefined();
+      if (typeof source === "string" || source === undefined) {
+        throw new Error("expected an object package source");
+      }
+      expect(source.source).toBe(bundledDir);
+      expect(source.extensions).toContain("sypi-ask/index.ts");
+      expect(source.extensions).not.toContain("sypi-debug/index.ts");
+    });
+  });
+
+  describe("npm to git fallback", () => {
+    const gitSource: GitSource = {
+      type: "git",
+      repo: "https://github.com/example/missing-pkg.git",
+      host: "github.com",
+      path: "example/missing-pkg",
+      pinned: false,
+    };
+
+    it("installs from the git fallback when npm install fails", async () => {
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        npmFallbackResolver: (source) => (source.name === "missing-pkg" ? gitSource : undefined),
+      });
+      settingsManager.setPackages(["npm:missing-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      const runCommandSpy = vi
+        .spyOn(internals, "runCommand")
+        .mockRejectedValueOnce(new Error("npm install failed with code 1"));
+      const installGitSpy = stageGitInstall(internals);
+
+      await expect(manager.install("npm:missing-pkg")).resolves.toBeUndefined();
+
+      expect(runCommandSpy).toHaveBeenCalledTimes(1);
+      expect(installGitSpy).toHaveBeenCalledWith(gitSource, "user");
+    });
+
+    it("rethrows the npm failure when no fallback is known", async () => {
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+      });
+      settingsManager.setPackages(["npm:missing-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockRejectedValue(new Error("npm install failed"));
+      const installGitSpy = vi.spyOn(internals, "installGit").mockResolvedValue();
+
+      await expect(manager.install("npm:missing-pkg")).rejects.toThrow("npm install failed");
+      expect(installGitSpy).not.toHaveBeenCalled();
+    });
+
+    it("skips the fallback when offline", async () => {
+      process.env.SYPI_OFFLINE = "1";
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        npmFallbackResolver: (source) => (source.name === "missing-pkg" ? gitSource : undefined),
+      });
+      settingsManager.setPackages(["npm:missing-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockRejectedValue(new Error("npm install failed"));
+      const installGitSpy = vi.spyOn(internals, "installGit").mockResolvedValue();
+
+      await expect(manager.install("npm:missing-pkg")).rejects.toThrow("npm install failed");
+      expect(installGitSpy).not.toHaveBeenCalled();
+    });
+
+    it("resolves an npm package from its git fallback path after a failed install", async () => {
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+        npmFallbackResolver: (source) => (source.name === "missing-pkg" ? gitSource : undefined),
+      });
+      settingsManager.setPackages(["npm:missing-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockRejectedValueOnce(new Error("npm install failed"));
+      stageGitInstall(internals);
+
+      const result = await manager.resolve(async (request: MaterializationRequest) =>
+        acceptMaterialization(request),
+      );
+
+      const gitPath = join(agentDir, "git", "github.com", "example", "missing-pkg", "index.ts");
+      expect(
+        result.extensions.some((r) =>
+          normalizeForMatch(r.path).endsWith(normalizeForMatch(gitPath)),
+        ),
+      ).toBe(true);
     });
   });
 });

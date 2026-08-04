@@ -72,7 +72,8 @@ import {
   type SessionCwdIssue,
 } from "./core/session-cwd.ts";
 import { assertValidSessionId, SessionManager } from "./core/session-manager.ts";
-import { SettingsManager } from "./core/settings-manager.ts";
+import { resolveBundledCorePackageSources } from "./core/package-manager.ts";
+import { SettingsManager, type PackageSource } from "./core/settings-manager.ts";
 import { bootstrapStartupSettings, seedStartupProfiles } from "./core/startup-bootstrap.ts";
 import { printTimings, resetTimings, time } from "./core/timings.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "./core/trust-manager.ts";
@@ -630,6 +631,11 @@ async function promptForMissingSessionCwd(
 
 export interface MainOptions {
   extensionFactories?: InlineExtension[];
+  /**
+   * Bundled core extensions (local package sources, never npm-installed).
+   * Defaults to the deployment's bundled kit when not provided.
+   */
+  bundledCoreSources?: PackageSource[];
   getNativeSelectionStatuses?: NativeSelectionStatusProvider;
   getToolResolutionStatuses?: ToolResolutionStatusProvider;
   spawnServerCommand?: SpawnServerCommand;
@@ -731,6 +737,11 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
 
   const cwd = process.cwd();
   const agentDir = getAgentDir();
+  // Bundled core extensions ship with every deployment; they are local sources
+  // and are never npm-installed. Resolved once here so the whole session uses
+  // the same kit directory (a binary materializes it on first run).
+  const bundledCoreSources =
+    options?.bundledCoreSources ?? (await resolveBundledCorePackageSources(agentDir));
   const bootstrapSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
   applyHttpProxySettings(bootstrapSettingsManager.getGlobalSettings().httpProxy);
   configureHttpDispatcher();
@@ -993,6 +1004,7 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
       ...(resourceLoaderReloadOptions === undefined ? {} : { resourceLoaderReloadOptions }),
       resourceLoaderOptions: {
         extensionFactories,
+        bundledCoreSources,
         ...(resolvedExtensionPaths === undefined
           ? {}
           : { additionalExtensionPaths: resolvedExtensionPaths }),

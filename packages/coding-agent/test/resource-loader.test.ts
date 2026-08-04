@@ -1099,4 +1099,74 @@ export default function(pi: ExtensionAPI) {
       expect(runner.getToolDefinition("duplicate-tool")?.description).toBe("explicit tool");
     });
   });
+
+  describe("bundled core extensions", () => {
+    let bundledDir: string;
+
+    const writeKit = (): void => {
+      bundledDir = join(tempDir, "bundled");
+      mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
+      mkdirSync(join(bundledDir, "sypi-editor"), { recursive: true });
+      writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(join(bundledDir, "sypi-editor", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(bundledDir, "package.json"),
+        JSON.stringify({
+          name: "sypi-bundled-extensions",
+          version: "0.0.0",
+          sypi: {
+            extensionApi: ">=0.2 <0.3",
+            extensions: ["sypi-ask/index.ts", "sypi-editor/index.ts"],
+          },
+        }),
+      );
+    };
+
+    it("loads bundled core extensions when the loader is wired with them", async () => {
+      writeKit();
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager: SettingsManager.inMemory(),
+        bundledCoreSources: [bundledDir],
+      });
+
+      await loader.reload();
+
+      const paths = loader.getExtensions().extensions.map((extension) => extension.path);
+      expect(paths).toContain(join(bundledDir, "sypi-ask", "index.ts"));
+      expect(paths).toContain(join(bundledDir, "sypi-editor", "index.ts"));
+    });
+
+    it("drops a bundled core copy when an explicit CLI path provides the same extension", async () => {
+      writeKit();
+      const cliExtDir = join(tempDir, "cli-ext");
+      mkdirSync(join(cliExtDir, "sypi-ask"), { recursive: true });
+      writeFileSync(join(cliExtDir, "sypi-ask", "index.ts"), "export default function() {}");
+      writeFileSync(
+        join(cliExtDir, "package.json"),
+        JSON.stringify({
+          name: "cli-ext",
+          sypi: {
+            extensionApi: ">=0.2 <0.3",
+            extensions: ["sypi-ask/index.ts"],
+          },
+        }),
+      );
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager: SettingsManager.inMemory(),
+        bundledCoreSources: [bundledDir],
+        additionalExtensionPaths: [cliExtDir],
+      });
+
+      await loader.reload();
+
+      const paths = loader.getExtensions().extensions.map((extension) => extension.path);
+      expect(paths).toContain(join(cliExtDir, "sypi-ask", "index.ts"));
+      expect(paths).not.toContain(join(bundledDir, "sypi-ask", "index.ts"));
+      expect(paths).toContain(join(bundledDir, "sypi-editor", "index.ts"));
+    });
+  });
 });

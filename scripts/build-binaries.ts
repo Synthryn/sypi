@@ -20,7 +20,7 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireSypiProductPackageMetadata } from "../packages/coding-agent/src/core/package-manifest.ts";
 import {
@@ -83,6 +83,14 @@ const INTERACTIVE_IMAGE_ASSETS = [
     source: ["src", "modes", "interactive", "assets", "synthryn-logo.png"],
   },
 ] as const;
+
+/**
+ * The bundled core extension kit staged by copy-assets. Bun keys embedded
+ * files by basename, so each file is staged under a flat name that encodes the
+ * kit-relative path with `__`; the runtime decodes it back when materializing.
+ */
+const BUNDLED_EXTENSIONS_DIR = "bundled-extensions";
+const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
 
 /** Attribution is an executable surface, so it rides inside every binary. */
 const THIRD_PARTY_NOTICES_ASSET = "third-party-notices.asset";
@@ -189,6 +197,35 @@ function thirdPartyNoticesInput(): string {
   return `./${join("dist", "embedded", THIRD_PARTY_NOTICES_ASSET)}`;
 }
 
+/**
+ * Stage the bundled core extension kit under flat names Bun can embed. The kit
+ * ships in the binary so the CLI loads the core extensions without an npm or
+ * path install step; a kit is absent only when the package build has not run.
+ */
+function bundledExtensionInputs(): string[] {
+  const kitDir = join(PACKAGE, "dist", BUNDLED_EXTENSIONS_DIR);
+  if (!existsSync(kitDir) || !statSync(kitDir).isDirectory()) {
+    console.log("binaries: no bundled extension kit staged - compiling without it");
+    return [];
+  }
+  const inputs: string[] = [];
+  const stage = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const source = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stage(source);
+        continue;
+      }
+      const relPath = relative(kitDir, source).split(sep).join("__");
+      const name = `${BUNDLED_EXTENSIONS_EMBED_PREFIX}${relPath}`;
+      copyFileSync(source, join(EMBED_DIR, name));
+      inputs.push(`./${join("dist", "embedded", name)}`);
+    }
+  };
+  stage(kitDir);
+  return inputs;
+}
+
 function librarySuffix(target: Target): string {
   if (target.name.startsWith("darwin-")) return ".dylib";
   return target.name.startsWith("win32-") ? ".dll" : ".so";
@@ -271,6 +308,7 @@ function main(): void {
   const exportAssets = exportHtmlInputs();
   const interactiveImages = interactiveImageInputs();
   const thirdPartyNotices = thirdPartyNoticesInput();
+  const bundledExtensions = bundledExtensionInputs();
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
   // every path it is handed is absolute. Basenames are unchanged, which is what
@@ -285,6 +323,7 @@ function main(): void {
         ...exportAssets,
         ...interactiveImages,
         thirdPartyNotices,
+        ...bundledExtensions,
         ...embeddedInputs(target, release),
         ...libraryInputs(target),
       ];
