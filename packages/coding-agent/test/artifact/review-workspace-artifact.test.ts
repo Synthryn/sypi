@@ -332,6 +332,14 @@ async function proveWorkspace(
       timeoutMs: 25_000,
       message: `${artifact.kind} ${color.name} launch surface`,
     });
+    // The home surface paints its launch hints on the same frame as "type a
+    // request"; under contention a partial paint can leave the hint row as a
+    // lone "/". Wait for the actual hint text so the assertions below read the
+    // fully painted surface, not a mid-paint frame.
+    await terminal.waitForText("/ commands", {
+      timeoutMs: 25_000,
+      message: `${artifact.kind} ${color.name} launch hints`,
+    });
     const launchLines = terminal.viewport();
     expect(
       launchLines.filter((line) => line.trim() === "sypi"),

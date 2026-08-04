@@ -25,6 +25,13 @@ export default mergeConfig(
         TERM: "xterm-256color",
       },
       unstubEnvs: true,
+      // Cap the fork pool (vitest 4 defaults to `forks`, so poolOptions.threads
+      // would be ignored). Unbounded workers oversubscribe the scheduler and
+      // starve the real PTY children and timing-sensitive suites (responsive-tui,
+      // checkpoint lifecycle) that this suite drives. 8 on a 10-core machine
+      // leaves headroom for child processes while still saturating the suite.
+      maxWorkers: 8,
+      minWorkers: 2,
       server: {
         deps: {
           external: [/@silvia-odwyer\/photon-node/],

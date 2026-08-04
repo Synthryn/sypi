@@ -46,7 +46,6 @@ import {
   isRetryableAssistantError,
   modelsAreEqual,
   type RetryCallbacks,
-  resetApiProviders,
   streamSimple,
 } from "@synthryn/sypi-ai/compat";
 import { getAgentDir } from "../config.ts";
@@ -3511,7 +3510,13 @@ export class AgentSession {
     });
     await this.settingsManager.reload();
     this.syncQueueModesFromSettings();
-    resetApiProviders();
+    // Reload deliberately does not call resetApiProviders(): the compat
+    // registry reset wipes every non-builtin provider, including the current
+    // session's own (custom/OAuth/faux). The next prompt then fails with a
+    // missing-provider error that the retry classifier can misfire on (a bare
+    // status-code substring in an arbitrary error id), emitting spurious
+    // turn_starts. Builtin provider instances are stateless wrappers that read
+    // auth from options at call time, so reload gains nothing from the wipe.
     await this.resourceLoaderValue.reload();
     // Quarantine is session-scoped policy, never reload-scoped extension state.
     // Reset before binding the replacement authority so no taint survives reload.

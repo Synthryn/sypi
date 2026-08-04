@@ -216,28 +216,71 @@ function assertViewport(terminal: TerminalSession, columns: number): void {
   for (const line of terminal.viewport()) expect(visibleWidth(line)).toBeLessThanOrEqual(columns);
 }
 
-function renderedCell(
+/**
+ * Settle-then-locate a pointer cell with bounded retry. A cell located from a
+ * stale frame can vanish or shift by the time the caller acts on it (the app
+ * re-renders mid-interaction under load), so drain the emulator and re-read
+ * the grid before giving up. Bounded and non-fatal: the caller's own timeout
+ * still governs the interaction, and the last error surfaces as-is.
+ */
+async function locateCell(
   terminal: TerminalSession,
-  text: string,
-): { readonly column: number; readonly row: number } {
-  const needle = text.toLowerCase();
-  for (const [index, line] of terminal.viewport().entries()) {
-    const column = line.toLowerCase().indexOf(needle);
-    if (column >= 0) return { column: column + 1, row: index + 1 };
+  locate: () => { readonly column: number; readonly row: number },
+  label: string,
+  timeoutMs = 5_000,
+): Promise<{ readonly column: number; readonly row: number }> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      return locate();
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      // Drain the emulator and give the frame a bounded window to settle
+      // before re-reading the grid (mirrors clickUntil's re-locate loop).
+      await terminal
+        .waitFor(() => false, { timeoutMs: 200, intervalMs: 100, message: `${label} settle` })
+        .catch(() => undefined);
+    }
   }
-  throw new Error(`rendered text is missing: ${text}\n${terminal.screen()}`);
 }
 
-function selectedCommandCell(
+async function renderedCell(
+  terminal: TerminalSession,
+  text: string,
+  label = `rendered text ${text}`,
+): Promise<{ readonly column: number; readonly row: number }> {
+  const needle = text.toLowerCase();
+  return locateCell(
+    terminal,
+    () => {
+      for (const [index, line] of terminal.viewport().entries()) {
+        const column = line.toLowerCase().indexOf(needle);
+        if (column >= 0) return { column: column + 1, row: index + 1 };
+      }
+      throw new Error(`rendered text is missing: ${text}\n${terminal.screen()}`);
+    },
+    label,
+  );
+}
+
+async function selectedCommandCell(
   terminal: TerminalSession,
   command: string,
-): { readonly column: number; readonly row: number } {
+  label = `selected command ${command}`,
+): Promise<{ readonly column: number; readonly row: number }> {
   const marker = `→ ${command}`;
-  for (const [index, line] of terminal.viewport().entries()) {
-    const column = line.toLowerCase().indexOf(marker.toLowerCase());
-    if (column >= 0) return { column: column + 3, row: index + 1 };
-  }
-  throw new Error(`selected command is missing: ${command}\n${terminal.screen()}`);
+  const needle = marker.toLowerCase();
+  return locateCell(
+    terminal,
+    () => {
+      for (const [index, line] of terminal.viewport().entries()) {
+        const column = line.toLowerCase().indexOf(needle);
+        if (column >= 0) return { column: column + 3, row: index + 1 };
+      }
+      throw new Error(`selected command is missing: ${command}\n${terminal.screen()}`);
+    },
+    label,
+  );
 }
 
 async function waitForText(
@@ -320,7 +363,32 @@ function repairPrompt(columns: number): string {
   return columns <= 20 ? "exit" : "repair settings and exit";
 }
 
+/**
+ * Wait until no slash palette is open. The composer legend switches to
+ * "tab choose" whenever a palette (autocomplete) is showing, so its absence is
+ * the only reliable close signal — "input active" stays visible while the
+ * palette is open, because the composer keeps focus for filtering.
+ */
+async function waitForPaletteClosed(
+  terminal: TerminalSession,
+  label: string,
+  timeoutMs = 15_000,
+): Promise<void> {
+  await terminal.waitFor((screen) => !screen.toLowerCase().includes("tab choose"), {
+    timeoutMs,
+    intervalMs: 50,
+    message: `${label} palette closed`,
+  });
+}
+
 async function openSettingsPalette(terminal: TerminalSession, label: string): Promise<void> {
+  // Typing into an already-open palette doubles the slash draft: a delayed
+  // Escape close leaves "/settings" in the composer, the retype's leading "/"
+  // folds into the pending ESC as a dropped meta key, and the filter stops
+  // matching ("/settings" + "settings" = "/settingssettings"). Wait for the
+  // palette to be provably gone first so the Escape close is never in flight
+  // when this open lands.
+  await waitForPaletteClosed(terminal, `${label} composer ready`);
   terminal.type("/settings");
   await waitForText(terminal, "→ settings", label);
 }
@@ -343,13 +411,15 @@ function click(
  */
 async function clickUntil(
   terminal: TerminalSession,
-  locate: () => { readonly column: number; readonly row: number },
+  locate: () =>
+    | { readonly column: number; readonly row: number }
+    | Promise<{ readonly column: number; readonly row: number }>,
   expected: string,
   label: string,
   timeoutMs = 25_000,
 ): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const cell = locate();
+    const cell = await locate();
     click(terminal, cell);
     try {
       await terminal.waitFor((screen) => screen.toLowerCase().includes(expected), {
@@ -426,7 +496,7 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
             `${artifact.kind} pointer-selected settings board`,
           );
           terminal.press("escape");
-          await waitForText(terminal, "input active", `${artifact.kind} settings cancel`);
+          await waitForText(terminal, "type a request", `${artifact.kind} settings cancel`);
           await openSettingsPalette(terminal, `${artifact.kind} reopened slash palette`);
           await waitForText(terminal, "tab choose", `${artifact.kind} reopened slash palette`);
           terminal.press("escape");
@@ -487,7 +557,7 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
         await waitForText(terminal, "input active", `${artifact.kind} pointer fallback composer`);
         await openSettingsPalette(terminal, `${artifact.kind} pointer fallback palette`);
         await stabilizeFrame(terminal, `${artifact.kind} pointer fallback palette`);
-        const settingsCell = selectedCommandCell(terminal, "settings");
+        const settingsCell = await selectedCommandCell(terminal, "settings");
         terminal.send(`\x1b[<32;${settingsCell.column};${settingsCell.row}M`);
         terminal.send(`\x1b[<64;${settingsCell.column};${settingsCell.row}M`);
         terminal.send(`\x1b[<4;${settingsCell.column};${settingsCell.row}M`);
@@ -532,7 +602,9 @@ describe("responsive TUI real artifact parity", { timeout: 180_000 }, () => {
           `${artifact.kind} picker open`,
         );
         terminal.press("escape");
-        await waitForText(terminal, "input active", `${artifact.kind} picker cancel`);
+        // The settings board hides the home surface; its return is the only
+        // proof the board closed before the abort run types into the composer.
+        await waitForText(terminal, "type a request", `${artifact.kind} picker cancel`);
 
         terminal.run("abort proof");
         await waitForText(terminal, "working", `${artifact.kind} live operation`);
