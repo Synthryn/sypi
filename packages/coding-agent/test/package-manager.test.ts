@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DefaultPackageManager,
   bundledCorePackageSource,
+  resolveBundledCoreDir,
   resolveBundledCorePackageSources,
   type MaterializationDecision,
   type MaterializationHandler,
@@ -23,8 +24,17 @@ import {
   type ProgressEvent,
   type ResolvedResource,
 } from "../src/core/package-manager.ts";
+import type * as ConfigModule from "../src/config.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 import type { GitSource } from "../src/utils/git.ts";
+
+// The bundled-kit materializer only runs inside a compiled binary, so the
+// config flag that gates it is pinned on for this suite; the deployment
+// override still takes precedence where it is set.
+vi.mock("../src/config.ts", async () => {
+  const actual = await vi.importActual<typeof ConfigModule>("../src/config.ts");
+  return { ...actual, isBunBinary: true };
+});
 
 function acceptMaterialization(
   request: MaterializationRequest,
@@ -46,6 +56,11 @@ function normalizeForMatch(value: string): string {
 
 function pathEndsWith(actualPath: string, suffix: string): boolean {
   return normalizeForMatch(actualPath).endsWith(normalizeForMatch(suffix));
+}
+
+function toArrayBuffer(text: string): ArrayBuffer {
+  const bytes = new TextEncoder().encode(text);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
 class MockSpawnedProcess extends EventEmitter {
@@ -3575,6 +3590,46 @@ export default function(api) { api.registerTool({ name: "test", description: "te
   describe("bundled core extensions", () => {
     let bundledDir: string;
 
+    /**
+     * Run `run` with a fake Bun binary environment: `process.versions.bun` set,
+     * `globalThis.Bun.embeddedFiles` populated from `blobs`, and the kit
+     * deployment override cleared so the materializer path is exercised. The
+     * fake blob names mirror what the binary build stages: the kit-relative
+     * path `__`-encoded under the embed prefix, an `.asset` staging suffix, and
+     * Bun's `-<hash>` content suffix before it.
+     */
+    const withFakeEmbeddedBun = async <T>(
+      blobs: ReadonlyArray<{ readonly name: string; readonly content: string }>,
+      run: () => Promise<T>,
+    ): Promise<T> => {
+      const previousEnv = process.env.SYPI_BUNDLED_EXTENSIONS_DIR;
+      delete process.env.SYPI_BUNDLED_EXTENSIONS_DIR;
+      const originalVersions = Object.getOwnPropertyDescriptor(process, "versions");
+      Object.defineProperty(process, "versions", {
+        value: { ...process.versions, bun: "1.2.0" },
+        configurable: true,
+      });
+      try {
+        (globalThis as { Bun?: unknown }).Bun = {
+          embeddedFiles: blobs.map((blob) => ({
+            name: blob.name,
+            arrayBuffer: () => Promise.resolve(toArrayBuffer(blob.content)),
+          })),
+        };
+        return await run();
+      } finally {
+        delete (globalThis as { Bun?: unknown }).Bun;
+        if (originalVersions !== undefined) {
+          Object.defineProperty(process, "versions", originalVersions);
+        }
+        if (previousEnv === undefined) {
+          delete process.env.SYPI_BUNDLED_EXTENSIONS_DIR;
+        } else {
+          process.env.SYPI_BUNDLED_EXTENSIONS_DIR = previousEnv;
+        }
+      }
+    };
+
     const writeKit = (): void => {
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
@@ -3712,6 +3767,93 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       expect(source.source).toBe(bundledDir);
       expect(source.extensions).toContain("sypi-ask/index.ts");
       expect(source.extensions).not.toContain("sypi-debug/index.ts");
+    });
+
+    it("materializes embedded kit blobs with Bun's content hash stripped", async () => {
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+            content: "export default function() {}\n",
+          },
+          {
+            name: "bundled-extensions__core__tui__diff.ts-b2c3d4e5.asset",
+            content: "export const diff = true;\n",
+          },
+          {
+            name: "bundled-extensions__core__state-paths.ts-c3d4e5f6.asset",
+            content: "export const paths = 1;\n",
+          },
+          {
+            name: "bundled-extensions__package.json-d4e5f6a7.asset",
+            content: JSON.stringify({
+              name: "sypi-bundled-extensions",
+              version: "0.0.0",
+              sypi: {
+                extensionApi: ">=0.2 <0.3",
+                extensions: ["sypi-ask/index.ts"],
+              },
+            }),
+          },
+        ],
+        async () => {
+          const dir = await resolveBundledCoreDir(agentDir);
+          expect(dir).toBe(join(agentDir, "bundled-extensions"));
+          expect(
+            readFileSync(join(agentDir, "bundled-extensions", "sypi-ask", "index.ts"), "utf-8"),
+          ).toBe("export default function() {}\n");
+          expect(
+            readFileSync(join(agentDir, "bundled-extensions", "core", "tui", "diff.ts"), "utf-8"),
+          ).toBe("export const diff = true;\n");
+          expect(
+            readFileSync(join(agentDir, "bundled-extensions", "core", "state-paths.ts"), "utf-8"),
+          ).toBe("export const paths = 1;\n");
+          expect(
+            readFileSync(join(agentDir, "bundled-extensions", "package.json"), "utf-8"),
+          ).toContain("sypi-bundled-extensions");
+        },
+      );
+    });
+
+    it("selects the core set from a materialized embedded kit", async () => {
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+            content: "export default function() {}\n",
+          },
+          {
+            name: "bundled-extensions__sypi-debug__index.ts-b2c3d4e5.asset",
+            content: "export default function() {}\n",
+          },
+          {
+            name: "bundled-extensions__package.json-c3d4e5f6.asset",
+            content: JSON.stringify({
+              name: "sypi-bundled-extensions",
+              version: "0.0.0",
+              sypi: {
+                extensionApi: ">=0.2 <0.3",
+                extensions: ["sypi-ask/index.ts", "sypi-debug/index.ts"],
+              },
+            }),
+          },
+        ],
+        async () => {
+          const sources = await resolveBundledCorePackageSources(agentDir);
+          expect(sources).toHaveLength(1);
+          const source = sources[0];
+          if (typeof source === "string") throw new Error("expected an object package source");
+          expect(source.source).toBe(join(agentDir, "bundled-extensions"));
+          expect(source.extensions).toContain("sypi-ask/index.ts");
+          expect(source.extensions).not.toContain("sypi-debug/index.ts");
+        },
+      );
+    });
+
+    it("returns undefined when the binary embeds no kit blobs", async () => {
+      await withFakeEmbeddedBun([], async () => {
+        await expect(resolveBundledCoreDir(agentDir)).resolves.toBeUndefined();
+      });
     });
   });
 

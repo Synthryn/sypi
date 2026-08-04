@@ -88,9 +88,16 @@ const INTERACTIVE_IMAGE_ASSETS = [
  * The bundled core extension kit staged by copy-assets. Bun keys embedded
  * files by basename, so each file is staged under a flat name that encodes the
  * kit-relative path with `__`; the runtime decodes it back when materializing.
+ *
+ * Every staged file gets an `.asset` suffix so the existing
+ * `--loader=.asset:file` mapping embeds it as a file instead of a code
+ * entrypoint (the kit's `.ts`/`.js`/`.json` sources must not be compiled into
+ * the binary). Bun then exposes it as `<name>-<hash>.asset`; the runtime
+ * materializer strips both the staging suffix and the content hash.
  */
 const BUNDLED_EXTENSIONS_DIR = "bundled-extensions";
 const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
+const BUNDLED_EXTENSIONS_EMBED_SUFFIX = ".asset";
 
 /** Attribution is an executable surface, so it rides inside every binary. */
 const THIRD_PARTY_NOTICES_ASSET = "third-party-notices.asset";
@@ -217,7 +224,7 @@ function bundledExtensionInputs(): string[] {
         continue;
       }
       const relPath = relative(kitDir, source).split(sep).join("__");
-      const name = `${BUNDLED_EXTENSIONS_EMBED_PREFIX}${relPath}`;
+      const name = `${BUNDLED_EXTENSIONS_EMBED_PREFIX}${relPath}${BUNDLED_EXTENSIONS_EMBED_SUFFIX}`;
       copyFileSync(source, join(EMBED_DIR, name));
       inputs.push(`./${join("dist", "embedded", name)}`);
     }

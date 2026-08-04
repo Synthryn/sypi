@@ -125,6 +125,14 @@ const BUNDLED_EXTENSIONS_DIR_NAME = "bundled-extensions";
  * is encoded with `__` for `/` because Bun keys embedded files by basename.
  */
 const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
+/**
+ * Staging suffix added by scripts/build-binaries.ts so the embedded kit files
+ * ride the binary's `--loader=.asset:file` mapping as file assets instead of
+ * code entrypoints. The materializer strips it back off.
+ */
+const BUNDLED_EXTENSIONS_EMBED_SUFFIX = ".asset";
+/** Kit file extensions, longest first so the hash boundary match is exact. */
+const BUNDLED_EXTENSIONS_EMBED_EXTENSIONS = [".json", ".ts", ".js"] as const;
 /** Override for where the bundled extension kit lives (tests and debugging). */
 const BUNDLED_EXTENSIONS_ENV = "SYPI_BUNDLED_EXTENSIONS_DIR";
 
@@ -147,6 +155,39 @@ function bundledExtensionEmbeddedFiles(): readonly EmbeddedBlob[] | undefined {
 }
 
 /**
+ * Strip Bun's `-<hash>` content suffix from one embedded-file segment. The hash
+ * is appended right after the file's own extension, so its start is found by
+ * the fixed `.<ext>-` boundary rather than by guessing the hash's length or
+ * charset (Bun currently emits 8 `[a-z0-9]` characters, but that is not part of
+ * the decode contract).
+ */
+function stripBundledExtensionHash(segment: string): string {
+  for (const extension of BUNDLED_EXTENSIONS_EMBED_EXTENSIONS) {
+    const boundary = `${extension}-`;
+    const index = segment.lastIndexOf(boundary);
+    if (index !== -1) return segment.slice(0, index + extension.length);
+  }
+  return segment;
+}
+
+/**
+ * Decode a Bun embedded-file name back to its kit-relative path. Build-binaries
+ * stages each kit file as `bundled-extensions__<relpath>.<ext>.asset`, and Bun
+ * exposes it as `bundled-extensions__<relpath>.<ext>-<hash>.asset`: drop the
+ * `.asset` staging suffix, restore `__` to the platform separator, and strip
+ * the content hash from the final segment.
+ */
+function decodeBundledExtensionEmbeddedName(blobName: string): string {
+  const staged = blobName.endsWith(BUNDLED_EXTENSIONS_EMBED_SUFFIX)
+    ? blobName.slice(0, -BUNDLED_EXTENSIONS_EMBED_SUFFIX.length)
+    : blobName;
+  const segments = staged.slice(BUNDLED_EXTENSIONS_EMBED_PREFIX.length).split("__");
+  const last = segments.length - 1;
+  segments[last] = stripBundledExtensionHash(segments[last] ?? "");
+  return segments.join(sep);
+}
+
+/**
  * Materialize the embedded bundled extension kit into the agent state root.
  * Extraction is write-once and atomic per file (temp file renamed over the
  * destination), so concurrent processes racing to the same file both win
@@ -158,10 +199,7 @@ async function materializeBundledExtensions(agentDir: string): Promise<string | 
   const destinationDir = join(agentDir, BUNDLED_EXTENSIONS_DIR_NAME);
   mkdirSync(destinationDir, { recursive: true });
   for (const blob of files) {
-    const relativePath = blob.name
-      .slice(BUNDLED_EXTENSIONS_EMBED_PREFIX.length)
-      .split("__")
-      .join(sep);
+    const relativePath = decodeBundledExtensionEmbeddedName(blob.name);
     const target = join(destinationDir, relativePath);
     if (existsSync(target)) continue;
     mkdirSync(dirname(target), { recursive: true });
