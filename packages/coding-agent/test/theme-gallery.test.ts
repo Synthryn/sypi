@@ -12,6 +12,7 @@ import {
   type SettingsCallbacks,
   type SettingsConfig,
 } from "../src/modes/interactive/components/settings-selector.ts";
+import { settingsCategories } from "../src/modes/interactive/components/settings-catalog.ts";
 
 const catalog = parseThemeGalleryCatalog({
   schemaVersion: 1,
@@ -277,7 +278,12 @@ describe("theme gallery", () => {
       settingsConfig(),
       settingsCallbacks(previews, themes),
     );
-    selector.handleInput("\u001b[B");
+    // Walk the sidebar to the appearance category by index (the category
+    // order is approved product state, not a key-press assumption).
+    const categories = settingsCategories();
+    const start = categories.indexOf("profiles");
+    const target = categories.indexOf("appearance");
+    for (let index = start; index < target; index += 1) selector.handleInput("\u001b[B");
     selector.handleInput("\r");
     for (const character of "appearance") selector.handleInput(character);
     selector.handleInput("\r");

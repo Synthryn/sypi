@@ -40,7 +40,7 @@ function proseFiles(directory: string): string[] {
   )) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (!["dist", "node_modules", "test", "tests", "vendor"].includes(entry.name)) {
+      if (!["dist", "node_modules", "test", "tests", "vendor", "site"].includes(entry.name)) {
         files.push(...proseFiles(path));
       }
       continue;
