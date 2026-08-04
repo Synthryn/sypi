@@ -61,10 +61,17 @@ function fail(message: string): never {
   throw new Error(`bundle-extensions: ${message}`);
 }
 
+/** Files not needed at runtime; keep them out of the shipped kit. */
+const RUNTIME_SKIP = /(?:\.md|\.test\.ts)$/u;
+
 function copyDirectory(source: string, target: string): void {
   if (!existsSync(source)) return;
   mkdirSync(dirname(target), { recursive: true });
-  cpSync(source, target, { recursive: true, force: true });
+  if (statSync(source).isDirectory()) {
+    cpSync(source, target, { recursive: true, force: true, filter: (src) => !RUNTIME_SKIP.test(src) });
+  } else if (!RUNTIME_SKIP.test(source)) {
+    cpSync(source, target, { force: true });
+  }
 }
 
 /** Rewrite repo-relative product imports inside one staged core/ subtree. */

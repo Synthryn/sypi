@@ -22,8 +22,8 @@ npm start
 shipped extensions loaded. Pass CLI arguments after `--`, for example
 `npm start -- --model provider/model`.
 
-Use `/profile` to select a working setup and `/permissions` to review the
-authority posture before starting work.
+Use `/profile` to select a working setup and review the authority posture in
+**Settings → Permissions** before starting work.
 
 ## Documentation
 

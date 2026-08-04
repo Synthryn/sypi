@@ -10,7 +10,7 @@ prompt, so actions requiring confirmation are denied.
 
 ## Choose a posture
 
-Use `/permissions` to review and change the active posture.
+Use **Settings → Permissions** to review and change the active posture.
 
 - `suggest` asks before actions that are not already allowed.
 - `copilot` permits ordinary workspace edits while retaining confirmation for
