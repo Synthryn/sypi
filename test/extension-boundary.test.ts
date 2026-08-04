@@ -90,7 +90,9 @@ interface IndexEntry {
   source: { kind: string; path?: string; spec?: string };
 }
 
-const index = JSON.parse(readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8")) as {
+const index = JSON.parse(
+  readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
+) as {
   version: number;
   extensions: IndexEntry[];
 };

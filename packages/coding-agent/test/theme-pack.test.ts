@@ -9,9 +9,7 @@ import { parseSypiPackageManifest } from "../src/core/package-manifest.ts";
 import { loadThemeFromPath } from "../src/modes/interactive/theme/theme.ts";
 
 const PACK_ROOT = fileURLToPath(new URL("../../theme-pack-ember", import.meta.url));
-const CATALOG_PATH = fileURLToPath(
-  new URL("../../../extensions/sypi-ext/index.json", import.meta.url),
-);
+const CATALOG_PATH = fileURLToPath(new URL("../src/core/catalog/index.json", import.meta.url));
 const tempDirs: string[] = [];
 
 function tempDir(): string {

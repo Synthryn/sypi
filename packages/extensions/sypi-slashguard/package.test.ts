@@ -29,7 +29,7 @@ describe("sypi-slashguard package", () => {
     }
     const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
     const catalog: unknown = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     );
     const entries = (catalog as { extensions: unknown[] }).extensions;
     const record = entries.find(

@@ -25,7 +25,7 @@ describe("third-party binary inventory", () => {
     const build = source("scripts/build-binaries.ts");
     const vendor = source("packages/coding-agent/vendor/manifest.json");
     const astScope = source("extensions/sypi-edit/ast-scope.ts");
-    const catalog = source("extensions/sypi-ext/index.json");
+    const catalog = source("packages/coding-agent/src/core/catalog/index.json");
 
     expect(build).toContain('const EMBEDDED_TOOLS = ["fd", "rg"] as const');
     expect(vendor).toContain('"ast-grep"');

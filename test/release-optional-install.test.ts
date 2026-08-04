@@ -44,7 +44,10 @@ interface Registry {
 
 function officialOptional(): CatalogEntry {
   const catalog: unknown = JSON.parse(
-    readFileSync(join(ROOT, "extensions", "sypi-ext", "index.json"), "utf8"),
+    readFileSync(
+      join(ROOT, "packages", "coding-agent", "src", "core", "catalog", "index.json"),
+      "utf8",
+    ),
   );
   if (typeof catalog !== "object" || catalog === null || !("extensions" in catalog)) {
     throw new Error("official optional catalog is invalid");

@@ -45,7 +45,7 @@ function packed(): PackedPackage {
 
 function catalogOpenRouter(): CatalogEntry {
   const parsed: unknown = JSON.parse(
-    readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+    readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
   );
   if (typeof parsed !== "object" || parsed === null || !("extensions" in parsed)) {
     throw new Error("extension catalog is invalid");

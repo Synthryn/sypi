@@ -28,7 +28,7 @@ describe("sypi-scope package", () => {
       throw new Error("scope package did not pack once");
     const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
     const catalog = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     ) as {
       extensions: Array<{ extension?: string; source?: unknown; requirements?: unknown }>;
     };

@@ -3,8 +3,9 @@
 How this interface moves. Motion here is a standard, not a mood: an animation
 either says something a still frame cannot, or it does not ship.
 
-The rules are code, not prose. `core/tui/motion.ts` holds the registry, and
-`test/core/tui-motion.test.ts` asserts the invariants this page states.
+The rules are code, not prose. `packages/coding-agent/src/core/tui/motion.ts`
+holds the registry, and `packages/coding-agent/test/tui-motion.test.ts` asserts
+the invariants this page states.
 
 ## What may animate
 

@@ -63,7 +63,7 @@ describe("sypi-atlassian package", () => {
     expect(existsSync(join(ROOT, "extensions", "sypi-atlassian"))).toBe(false);
 
     const catalog = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     ) as { readonly extensions: readonly Record<string, unknown>[] };
     expect(
       catalog.extensions.find((entry) => entry["extension"] === "@synthryn/sypi-atlassian"),

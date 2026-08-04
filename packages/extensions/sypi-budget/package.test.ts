@@ -28,7 +28,7 @@ describe("sypi-budget package", () => {
       throw new Error("budget package did not pack once");
     const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
     const catalog: unknown = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     );
     const entries = (catalog as { extensions?: unknown }).extensions;
     if (!Array.isArray(entries)) throw new Error("extension catalog has no entries array");

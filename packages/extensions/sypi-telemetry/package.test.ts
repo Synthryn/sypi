@@ -41,7 +41,7 @@ describe("sypi-telemetry package", () => {
   it("ships only package files and matches immutable consent catalog record", () => {
     const archive = packed();
     const parsed: unknown = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     );
     const entries = (parsed as { extensions: readonly unknown[] }).extensions;
     const record = entries.find(

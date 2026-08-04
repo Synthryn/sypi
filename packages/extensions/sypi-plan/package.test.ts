@@ -140,7 +140,7 @@ describe("sypi-plan package", () => {
     expect(files).toContain("package.json");
 
     const catalog: unknown = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     );
     const entries = (catalog as { extensions: Array<Record<string, unknown>> }).extensions;
     for (const name of ["plan", "tasks"]) {

@@ -64,7 +64,7 @@ function packageManifests(directory: string): readonly OptionalPackageManifest[]
 }
 
 function optionalCatalog(): readonly OptionalCatalogEntry[] {
-  const catalog = readObject("extensions/sypi-ext/index.json");
+  const catalog = readObject("packages/coding-agent/src/core/catalog/index.json");
   const entries = catalog["extensions"];
   if (!Array.isArray(entries)) throw new Error("extension catalog has no entries array");
   return entries as OptionalCatalogEntry[];

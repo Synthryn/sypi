@@ -102,7 +102,7 @@ function productExtensions(): string[] {
 
 function catalogEntries(): CatalogEntry[] {
   const parsed: unknown = JSON.parse(
-    readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+    readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
   );
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [];
   const candidates = (parsed as Record<string, unknown>)["extensions"];

@@ -41,7 +41,7 @@ describe("sypi-netpeek package", () => {
       "redact.ts",
     ]);
     const catalog = JSON.parse(
-      readFileSync(join(ROOT, "extensions/sypi-ext/index.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     ) as { extensions: Array<Record<string, unknown>> };
     expect(
       catalog.extensions.find((entry) => entry["extension"] === "@synthryn/sypi-netpeek"),
