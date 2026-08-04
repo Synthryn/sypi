@@ -55,10 +55,11 @@ author can still be told what to add. A declared range that excludes the running
 build is refused later, in the loader, before the module is imported — see
 `spec/extension-api.md` for the range grammar and both diagnostics.
 
-**Surface:** one command, `/ext`, no model-facing tool. Bare `/ext` opens a
-centered board listing each index entry with its state and summary; enter
-installs an available one or removes an installed one. `/ext install
-<name|source>` and `/ext remove <name|source>` are the fast paths.
+**Surface:** one command, `/extensions` (with `/ext` kept as a legacy alias), no
+model-facing tool. Bare `/extensions` opens a centered board listing each index
+entry with its state and summary; enter installs an available one or removes an
+installed one. `/extensions install <name|source>` and `/extensions remove
+<name|source>` are the fast paths.
 
 **Not yet.** The index is bundled and user-editable but is not refreshed over
 the network, and an extension that lives outside this repository still cannot

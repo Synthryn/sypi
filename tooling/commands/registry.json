@@ -376,15 +376,14 @@
     {
       "name": "review",
       "kind": "command",
-      "optional": true,
-      "surface": "packages/extensions/sypi-checkpoint",
+      "surface": "builtin",
       "bar": {
         "b1": true,
         "b2": true,
         "b3": true,
         "b4": true
       },
-      "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person."
+      "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person. Builtin fallback so /review works without the optional checkpoint package; the package overrides it when installed."
     },
     {
       "name": "undo",
@@ -446,6 +445,13 @@
     },
     {
       "name": "ext",
+      "kind": "alias",
+      "aliasOf": "extensions",
+      "surface": "extensions/sypi-ext",
+      "why": "Legacy spelling kept so muscle memory keeps working while /extensions becomes the canonical surface."
+    },
+    {
+      "name": "extensions",
       "kind": "command",
       "surface": "extensions/sypi-ext",
       "bar": {
@@ -468,18 +474,6 @@
         "b4": true
       },
       "why": "The user sets the goal the model then reads; the same word is a tool on the model's side and a command on theirs, deliberately."
-    },
-    {
-      "name": "permissions",
-      "kind": "command",
-      "surface": "extensions/sypi-permissions",
-      "bar": {
-        "b1": true,
-        "b2": true,
-        "b3": true,
-        "b4": true
-      },
-      "why": "The word users arriving from other harnesses already type, and the session-wide bypass folded in as `/permissions off` rather than keeping a second name."
     },
     {
       "name": "plan",
@@ -573,7 +567,7 @@
     {
       "name": "tasks",
       "kind": "command",
-      "surface": "packages/extensions/sypi-tasks",
+      "surface": "packages/extensions/sypi-plan",
       "bar": {
         "b1": true,
         "b2": true,
@@ -855,7 +849,7 @@
     {
       "name": "tasks",
       "domain": "tasks",
-      "surface": "packages/extensions/sypi-tasks",
+      "surface": "packages/extensions/sypi-plan",
       "why": "Same store as the /tasks board, reached the way a model reaches things."
     },
     {

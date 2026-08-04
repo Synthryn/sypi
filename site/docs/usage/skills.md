@@ -1,7 +1,7 @@
 # Skills
 
 Skills are reusable instructions that help guide a session through a recurring
-task. Install this optional package first with `/ext install skills`, then use
+task. Install this optional package first with `/extensions install skills`, then use
 `/skills` to see which skills are available and enable or disable a skill for
 your profile.
 

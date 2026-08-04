@@ -2,7 +2,7 @@
 
 MCP servers add tools from local programs or remote services. Configure the
 servers you trust in the active profile. Install this optional package first
-with `/ext install mcp`, then use `/mcp` to see connection status and available
+with `/extensions install mcp`, then use `/mcp` to see connection status and available
 tools.
 
 With no configured server, MCP adds no tools. A profile can disable a server or

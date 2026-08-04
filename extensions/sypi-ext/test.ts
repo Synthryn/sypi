@@ -25,7 +25,7 @@ import {
 } from "./catalog.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
 
-/** Run `/ext` with a scripted command ctx: `reload` stubbed and counted. */
+/** Run `/extensions` with a scripted command ctx: `reload` stubbed and counted. */
 async function runExt(
   h: Harness,
   args: string,
@@ -708,6 +708,17 @@ describe("sypi-ext declaration", () => {
 });
 
 describe("sypi-ext command", () => {
+  it("registers /extensions as the primary name and keeps /ext as an alias", async () => {
+    const h = createHarness();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    expect([...h.commands.keys()].toSorted()).toEqual(["ext", "extensions"]);
+    await h.runCommand("ext", "frobnicate");
+    expect(h.notifications.at(-1)?.message).toContain("does not know");
+    await h.runCommand("extensions", "frobnicate");
+    expect(h.notifications.at(-1)?.message).toContain("/extensions install");
+  });
+
   it("installs a published index name and reloads so the host picks it up", async () => {
     const h = createHarness();
     writeRemoteIndex();

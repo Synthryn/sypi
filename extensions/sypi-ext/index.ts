@@ -151,7 +151,7 @@ async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<v
   }
   if (all.length === 0) {
     notify(
-      "ext lists no installable optional extensions - install one by source with /ext install <source>",
+      "ext lists no installable optional extensions - install one by source with /extensions install <source>",
       "info",
     );
     return;
@@ -254,7 +254,7 @@ async function runArgument(
   const target = separator < 0 ? "" : trimmed.slice(separator).trim();
   if (verb !== "install" && verb !== "remove") {
     notify(
-      `ext does not know ${verb} - use /ext install <name|source> or /ext remove <name>`,
+      `ext does not know ${verb} - use /extensions install <name|source> or /extensions remove <name>`,
       "warning",
     );
     return;
@@ -314,14 +314,19 @@ async function runArgument(
  */
 export function registerExt(pi: ExtensionAPI): void {
   seedIndex();
-  pi.registerCommand("ext", {
+  const command = {
     description: "Install or remove optional extensions, by name or by source",
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const notify: Notify = (message, level) => ctx.ui.notify(message, level);
       if (args.trim() === "") await runBoard(ctx, notify);
       else await runArgument(ctx, notify, args);
     },
-  });
+  };
+  // `extensions` is the canonical name; `ext` stays registered as the legacy
+  // alias so the muscle memory keeps working. The extension API has no hidden
+  // alias, so both names are live commands.
+  pi.registerCommand("extensions", command);
+  pi.registerCommand("ext", command);
 }
 
 export default function (pi: ExtensionAPI): void {
