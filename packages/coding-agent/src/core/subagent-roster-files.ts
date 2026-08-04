@@ -1,9 +1,16 @@
 /** Package-owned roster tool declarations. */
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
 import { getAgentDir } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
-import type { ToolsSpec } from "./subagent-roster-policy.ts";
+import type {
+  SubagentAgentDef,
+  SubagentEffortLevel,
+  SubagentFallbackStep,
+} from "./subagent-facade.ts";
+import { lintRosterTools, type ToolsSpec } from "./subagent-roster-policy.ts";
 
 const FILE_NAME = /^[a-z0-9][a-z0-9_-]*\.md$/u;
 
@@ -125,4 +132,94 @@ export function rewriteSubagentRosterFile(
   } catch {
     return false;
   }
+}
+
+/** Retired user-agent location, kept only so callers/tests can assert it's no
+ *  longer part of the load path. */
+export function subagentUserAgentsDir(): string {
+  return join(getAgentDir(), "agents");
+}
+
+const SUBAGENT_EFFORTS: readonly string[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+function isEffort(value: string): value is SubagentEffortLevel {
+  return SUBAGENT_EFFORTS.includes(value);
+}
+
+/** Typebox gate for one fallback step from outside. */
+export const SubagentFallbackStepSchema = Type.Object({
+  model: Type.String({ minLength: 1 }),
+  provider: Type.Optional(Type.String({ minLength: 1 })),
+  effort: Type.Optional(Type.Union(SUBAGENT_EFFORTS.map((level) => Type.Literal(level)))),
+});
+
+export function validateSubagentFallbackStep(value: unknown): SubagentFallbackStep | undefined {
+  return Check(SubagentFallbackStepSchema, value) ? value : undefined;
+}
+
+/** Parse one fallback reference: `provider/model[@effort]`, or a bare alias
+ *  like `Terra@medium`. OpenRouter models keep their inner slash. */
+export function parseSubagentFallbackRef(raw: string): SubagentFallbackStep | undefined {
+  let rest = raw.trim();
+  if (rest === "") return undefined;
+  let effort: SubagentEffortLevel | undefined;
+  const at = rest.lastIndexOf("@");
+  if (at > 0) {
+    const suffix = rest.slice(at + 1).trim();
+    if (isEffort(suffix)) {
+      effort = suffix;
+      rest = rest.slice(0, at).trim();
+    }
+  }
+  if (rest === "") return undefined;
+  const slash = rest.indexOf("/");
+  const step: SubagentFallbackStep =
+    slash === -1
+      ? { model: rest }
+      : { provider: rest.slice(0, slash), model: rest.slice(slash + 1) };
+  if (step.model === "" || step.provider === "") return undefined;
+  if (effort !== undefined) step.effort = effort;
+  return step;
+}
+
+const ToolsSpecSchema = Type.Union([
+  Type.Array(Type.String()),
+  Type.Record(Type.String(), Type.Array(Type.String())),
+]);
+
+/** Typebox gate for anything def-shaped from outside (files, stores). */
+export const SubagentAgentDefSchema = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  description: Type.String(),
+  tools: Type.Optional(ToolsSpecSchema),
+  spawns: Type.Optional(Type.Array(Type.String())),
+  delegate: Type.Optional(Type.Boolean()),
+  model: Type.Optional(Type.String()),
+  effort: Type.Optional(Type.Union(SUBAGENT_EFFORTS.map((level) => Type.Literal(level)))),
+  fallback: Type.Optional(Type.Array(SubagentFallbackStepSchema)),
+  prompt: Type.String(),
+});
+
+export function validateSubagentAgentDef(value: unknown): SubagentAgentDef | undefined {
+  return Check(SubagentAgentDefSchema, value) ? value : undefined;
+}
+
+/** Semantic lint of one agent def against the live tool + profile sets (the
+ *  "roster doctor"). Never mutates the def — only warns loudly on a typo. */
+export function lintSubagentDefinition(
+  file: string,
+  def: SubagentAgentDef,
+  knownTools: ReadonlySet<string> | undefined,
+  knownProfiles: ReadonlySet<string>,
+  activeProfile?: string,
+): string[] {
+  return lintRosterTools(file, def.tools, knownTools, knownProfiles, activeProfile);
 }

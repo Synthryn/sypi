@@ -1,27 +1,37 @@
 /** Package-owned runtime policy for the subagent extension runtime. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
-import { resolveProfileName } from "./profile.ts";
+import { readProfileDocument, resolveProfileName } from "./profile.ts";
+import { readExtConfig, type ConfigCoercer } from "./profile-config.ts";
 import {
   confirmSubagentModel,
   isSubagentModelConfirmed,
   readResolvedSubagentRosterPrefs,
   resolveSubagentRoleOverrides,
+  seedSubagentRosterPrefs,
+  SUBAGENT_HARD_ROLES,
   SUBAGENT_ROLE_IDS,
+  type SubagentOverrideResolveOptions,
+  type SubagentRoleOverride,
+  type SubagentRoleOverrideRaw,
   type SubagentRoutingPolicy,
 } from "./subagent-roster-preferences.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
 import {
   readSubagentAuthMap,
   subagentProviderAuthed,
+  subagentStepAvailability,
+  subagentStepKey,
+  walkSubagentFallback,
   type SubagentCooldownRegistry,
   type SubagentQuirkRegistry,
 } from "./subagent-auth-policy.ts";
 import type {
   SubagentAgentDef,
   SubagentAgentDefDiagnostic,
+  SubagentAuthMap,
   SubagentEffortLevel,
   SubagentFallbackStep,
   SubagentRoleId,
@@ -207,28 +217,9 @@ export function loadAllSubagentDefinitions(
   }
   return merged;
 }
-/** Seed missing user roster files; existing bytes are never overwritten. */
-export function seedSubagentRoster(agentDir = getAgentDir()): string[] {
-  const target = subagentRosterDir(agentDir);
-  try {
-    mkdirSync(target, { recursive: true, mode: 0o700 });
-  } catch {
-    return ["subagents: could not create roster directory"];
-  }
-  const notices: string[] = [];
-  for (const role of SUBAGENT_ROLE_IDS) {
-    const destination = join(target, `${role}.md`);
-    if (existsSync(destination)) continue;
-    try {
-      writeFileSync(destination, readFileSync(join(getBundledRosterDir(), `${role}.md`), "utf8"), {
-        mode: 0o600,
-      });
-    } catch {
-      notices.push(`subagents: could not seed ${role}.md`);
-    }
-  }
-  return notices;
-}
+/** Seed missing user roster files through the hash-sidecar lifecycle; existing
+ *  user-edited bytes are never overwritten. */
+export { seedSubagentRoster } from "./subagent-roster-seed.ts";
 
 export {
   createSubagentCooldownRegistry,
@@ -416,4 +407,348 @@ export function noteSubagentExhaustion(
   const provider = definition.model.slice(0, slash);
   registry.noteExhausted(provider);
   return provider;
+}
+
+// ── reviewer rule, spawn resolution, bundled roster defs (roster routing) ──
+
+export function isSubagentEffortLevel(value: string): value is SubagentEffortLevel {
+  return (SUBAGENT_EFFORTS as readonly string[]).includes(value);
+}
+
+/** Vendor family of a SyPi provider (openai-codex is still OpenAI). */
+export function vendorOf(provider: string): string {
+  return provider === "openai-codex" ? "openai" : provider;
+}
+
+/** Clamp + assert the reviewer invariants; throws on a same-vendor pick. */
+export function enforceReviewerRule(
+  step: SubagentFallbackStep,
+  sessionProvider: string,
+): SubagentFallbackStep {
+  if (step.provider !== undefined && vendorOf(step.provider) === vendorOf(sessionProvider)) {
+    throw new Error(
+      `reviewer must be cross-vendor: ${step.provider} reviews ${sessionProvider} output`,
+    );
+  }
+  if (step.effort === "max") return { ...step, effort: "high" };
+  return step;
+}
+
+/** The reviewer rule: cross-vendor always — Sonnet 5 reviews GPT/Grok
+ *  output, Sol reviews Claude output — never same-vendor, never `max` effort. */
+export function pickReviewer(sessionProvider: string): SubagentFallbackStep {
+  const step: SubagentFallbackStep =
+    vendorOf(sessionProvider) === "anthropic"
+      ? alias({ model: "Sol", effort: "high" })
+      : { provider: "anthropic", model: "claude-sonnet-5", effort: "high" };
+  return enforceReviewerRule(step, sessionProvider);
+}
+
+/** With only a Claude sub authed, roster roles collapse to Claude models.
+ *  Reviewer is deliberately absent — cross-vendor is non-negotiable. */
+export const CLAUDE_COLLAPSE: Readonly<Partial<Record<SubagentRoleId, string>>> = {
+  general: "claude-sonnet-5",
+  orchestrator: "claude-sonnet-5",
+  planner: "claude-opus-4-8",
+  execution: "claude-sonnet-5",
+  "deep-frontend": "claude-opus-4-8",
+  "deep-backend": "claude-opus-4-8",
+  quick: "claude-haiku-4-5",
+  bulk: "claude-haiku-4-5",
+  "codebase-search": "claude-haiku-4-5",
+  "repo-analyst": "claude-sonnet-5",
+  "docs-research": "claude-haiku-4-5",
+  "debug-oracle": "claude-opus-4-8",
+  "git-glue": "claude-haiku-4-5",
+};
+
+/** The final resort when a def's whole fallback chain is exhausted with
+ *  nothing authed. Excludes the reviewer — its invariant outranks never-failing. */
+export function openrouterBackstop(def: SubagentAgentDef): SubagentFallbackStep | undefined {
+  if (def.name === "reviewer") return undefined;
+  const hard = isSubagentRole(def.name) && SUBAGENT_HARD_ROLES.has(def.name);
+  const step: SubagentFallbackStep = {
+    provider: "openrouter",
+    model: hard ? "deepseek/deepseek-v4-pro" : "deepseek/deepseek-v4-flash",
+  };
+  if (def.effort !== undefined) step.effort = def.effort;
+  return step;
+}
+
+export interface SubagentResolveSpawnOptions {
+  readonly auth: SubagentAuthMap;
+  readonly routing: SubagentRoutingPolicy;
+  /** Provider of the model running THIS session (drives the reviewer rule). */
+  readonly sessionProvider: string;
+  readonly quirks?: SubagentQuirkRegistry;
+  /** Runtime-exhaustion registry: cooling-down providers are skipped. */
+  readonly cooldowns?: SubagentCooldownRegistry;
+  readonly now?: number;
+}
+
+/** Resolve a def's model at spawn time: resolve aliases, apply the reviewer
+ *  rule, walk primary → fallback. Returns an error string when nothing is available. */
+export function resolveSpawnDef(
+  def: SubagentAgentDef,
+  options: SubagentResolveSpawnOptions,
+): SubagentAgentDef | string {
+  const now = options.now ?? Date.now();
+  const chain: SubagentFallbackStep[] = [];
+  if (def.model !== undefined) {
+    const parsed = fallback(def.model);
+    if (parsed !== undefined) {
+      const step = alias(parsed);
+      if (step.effort === undefined && def.effort !== undefined) step.effort = def.effort;
+      chain.push(step);
+    }
+  }
+  for (const raw of def.fallback ?? []) chain.push(alias(raw));
+  let steps = chain.filter((step) => step.provider !== undefined);
+  if (def.name === "reviewer") {
+    // A provider-less reviewer def must never bypass the cross-vendor gate.
+    // The configured chain keeps only cross-vendor steps (max clamped to
+    // high) and outranks pickReviewer, which is the final fallback.
+    const configured = steps
+      .filter(
+        (step) =>
+          step.provider !== undefined &&
+          vendorOf(step.provider) !== vendorOf(options.sessionProvider),
+      )
+      .map((step) =>
+        step.effort === "max" ? { ...step, effort: "high" as SubagentEffortLevel } : step,
+      );
+    const seen = new Set<string>();
+    steps = [...configured, pickReviewer(options.sessionProvider)].filter((step) => {
+      const key = subagentStepKey(step);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  } else if (steps.length === 0) {
+    return def;
+  }
+  const walked = walkSubagentFallback(steps, {
+    auth: options.auth,
+    routing: options.routing,
+    now,
+    ...(options.quirks !== undefined ? { quirks: options.quirks } : {}),
+    ...(options.cooldowns !== undefined ? { cooldowns: options.cooldowns } : {}),
+  });
+  let chosen = walked?.step;
+  if (chosen === undefined) {
+    // Chain exhausted — collapse roster roles onto the Claude sub if authed.
+    const collapse = isSubagentRole(def.name) ? CLAUDE_COLLAPSE[def.name] : undefined;
+    if (collapse !== undefined) {
+      const step: SubagentFallbackStep = { provider: "anthropic", model: collapse };
+      if (def.effort !== undefined) step.effort = def.effort;
+      if (
+        subagentStepAvailability(step, options.auth, now, options.quirks, options.cooldowns) ===
+        "authed"
+      )
+        chosen = step;
+    }
+  }
+  if (chosen === undefined) {
+    // Preset-level OpenRouter backstop: a work machine with ONLY
+    // OpenRouter authed must still spawn rather than die "not-authed".
+    const backstop = openrouterBackstop(def);
+    if (
+      backstop !== undefined &&
+      subagentStepAvailability(backstop, options.auth, now, options.quirks, options.cooldowns) ===
+        "authed"
+    ) {
+      chosen = backstop;
+    }
+  }
+  if (chosen === undefined) {
+    // Truly nothing authed (OpenRouter included) — the original error stands.
+    const reasons = steps
+      .map(
+        (step) =>
+          `${subagentStepKey(step)}: ${subagentStepAvailability(step, options.auth, now, options.quirks, options.cooldowns)}`,
+      )
+      .join(", ");
+    return `no available provider for agent "${def.name}" — ${reasons}`;
+  }
+  const resolved: SubagentAgentDef = { ...def, model: stepRef(chosen) };
+  if (chosen.effort !== undefined) resolved.effort = chosen.effort;
+  else delete resolved.effort;
+  return resolved;
+}
+
+/** The built-in roster roles, parsed once from the bundled `agents/*.md`. A
+ *  missing or malformed file drops that role; the seeded presets fill the gap. */
+let repoDefsCache: Map<SubagentRoleId, SubagentAgentDef> | undefined;
+function repoBundledDefs(): Map<SubagentRoleId, SubagentAgentDef> {
+  if (repoDefsCache !== undefined) return repoDefsCache;
+  const dir = getBundledRosterDir();
+  const map = new Map<SubagentRoleId, SubagentAgentDef>();
+  for (const id of SUBAGENT_ROLE_IDS) {
+    try {
+      map.set(id, parseSubagentDefinition(readFileSync(join(dir, `${id}.md`), "utf8"), id));
+    } catch {
+      // missing/malformed repo file — role falls back to a safe default below
+    }
+  }
+  repoDefsCache = map;
+  return map;
+}
+
+/** The active preset's roles as built-in agent defs; prompts come from the
+ * bundled `agents/*.md` bodies (the source of truth). */
+export function subagentRosterDefs(cwd?: string, trusted = false): Map<string, SubagentAgentDef> {
+  const prefs = readResolvedSubagentRosterPrefs(
+    resolveProfileName({
+      cwd: cwd ?? process.cwd(),
+      agentDir: getAgentDir(),
+      projectTrusted: trusted,
+    }),
+  );
+  const preset = prefs.presets[prefs.preset] ?? seedSubagentRosterPrefs().presets["personal"];
+  if (preset === undefined) return new Map<string, SubagentAgentDef>();
+  const repo = repoBundledDefs();
+  const defs = new Map<string, SubagentAgentDef>();
+  for (const id of SUBAGENT_ROLE_IDS) {
+    const config = preset.roles[id];
+    const repoDef = repo.get(id);
+    const def: SubagentAgentDef = {
+      name: id,
+      description: config.description,
+      tools: [...config.tools],
+      model: stepRef(config.model),
+      prompt: repoDef?.prompt ?? "",
+    };
+    if (config.model.effort !== undefined) def.effort = config.model.effort;
+    if (config.fallback.length > 0) def.fallback = config.fallback.map((step) => ({ ...step }));
+    // `spawns` and `delegate` are structural, so they stay sourced from the
+    // bundled `.md`, not the per-profile store.
+    if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
+      def.spawns = [...repoDef.spawns];
+    }
+    if (repoDef?.delegate === true) def.delegate = true;
+    // A per-profile tools MAP is structural too — the store only holds a
+    // flat list (its `base`) — so the full shape comes from the bundled `.md`.
+    if (repoDef?.tools !== undefined && !Array.isArray(repoDef.tools)) {
+      def.tools = { ...repoDef.tools };
+    }
+    defs.set(id, def);
+  }
+  return defs;
+}
+
+// Per-role model/effort overrides folded into `profile.subagents`: a block
+// maps a role id to `{ model?, effort? }`, layered on top of the role's
+// bundled `.md` default. A bad override (unknown role key, unavailable
+// model) never crashes — it warns once via onBadKey and falls back.
+
+/** Non-role keys reserved inside `profile.subagents` (never "unknown role"). */
+const SUBAGENTS_RESERVED_KEYS: ReadonlySet<string> = new Set(["widget"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Parse a `provider/model` key into its parts. Kept local to avoid a
+ *  roster<->ui import cycle (ui imports this module). */
+function parseModelRef(key: string): { provider: string; model: string } | undefined {
+  const slash = key.indexOf("/");
+  if (slash <= 0 || slash === key.length - 1) return undefined;
+  return { provider: key.slice(0, slash), model: key.slice(slash + 1) };
+}
+
+/** The `subagents` block of a profile — an extra key the typed profile
+ *  doesn't declare (index read, matching the other folded config blocks). */
+function subagentsProfileBlock(profile: string): unknown {
+  const parsed = readProfileDocument(getAgentDir(), profile);
+  if (parsed === undefined) return undefined;
+  return parsed["subagents"];
+}
+
+/** Accept a `{ model?, effort? }` object, rejecting a present but malformed
+ *  model/effort (readExtConfig then warns + defaults to no override). */
+function roleOverrideCoercer(raw: unknown): SubagentRoleOverrideRaw | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const model = raw["model"];
+  if (model !== undefined && (typeof model !== "string" || parseModelRef(model) === undefined))
+    return undefined;
+  const effortValue = raw["effort"];
+  if (
+    effortValue !== undefined &&
+    (typeof effortValue !== "string" || !isSubagentEffortLevel(effortValue))
+  )
+    return undefined;
+  return {
+    ...(model === undefined ? {} : { model }),
+    ...(effortValue === undefined ? {} : { effort: effortValue }),
+  };
+}
+
+/** Resolve the per-role overrides from an already-read `subagents` block. */
+function resolveOverridesFromBlock(
+  block: unknown,
+  cx: SubagentOverrideResolveOptions,
+): Map<SubagentRoleId, SubagentRoleOverride> {
+  const out = new Map<SubagentRoleId, SubagentRoleOverride>();
+  if (block === undefined) return out;
+  if (!isPlainObject(block)) {
+    cx.onBadKey?.(
+      `profile setting "subagents" is invalid (expected an object) — ignored`,
+      "subagents",
+    );
+    return out;
+  }
+  // A key that names no known role is a mistype — warn, then ignore it.
+  // Reserved non-role keys (the widget block) are config, not mistypes.
+  for (const key of Object.keys(block)) {
+    if (!isSubagentRole(key) && !SUBAGENTS_RESERVED_KEYS.has(key)) {
+      cx.onBadKey?.(`profile setting "subagents.${key}" names an unknown role — ignored`, key);
+    }
+  }
+  const defaults = {} as Record<SubagentRoleId, SubagentRoleOverrideRaw>;
+  const coercers = {} as Record<SubagentRoleId, ConfigCoercer<SubagentRoleOverrideRaw>>;
+  for (const id of SUBAGENT_ROLE_IDS) {
+    defaults[id] = {};
+    coercers[id] = roleOverrideCoercer;
+  }
+  const raw = readExtConfig<Record<SubagentRoleId, SubagentRoleOverrideRaw>>(
+    block,
+    coercers,
+    defaults,
+    {
+      ...(cx.onBadKey !== undefined ? { onBadKey: cx.onBadKey } : {}),
+      scope: "subagents",
+    },
+  );
+  for (const id of SUBAGENT_ROLE_IDS) {
+    const entry = raw[id];
+    let modelStep: { provider: string; model: string } | undefined;
+    let modelAuthed = false;
+    if (entry.model !== undefined) {
+      modelStep = parseModelRef(entry.model);
+      modelAuthed =
+        modelStep !== undefined &&
+        subagentStepAvailability(modelStep, cx.auth, cx.now) === "authed";
+      if (!modelAuthed) {
+        cx.onBadKey?.(
+          `profile setting "subagents.${id}" names an unavailable model "${entry.model}" — using the role default`,
+          id,
+        );
+      }
+    }
+    const resolved: SubagentRoleOverride = {
+      ...(modelStep !== undefined && modelAuthed ? { model: modelStep } : {}),
+      ...(entry.effort === undefined ? {} : { effort: entry.effort }),
+    };
+    if (resolved.model !== undefined || resolved.effort !== undefined) out.set(id, resolved);
+  }
+  return out;
+}
+
+/** Dead-role keys and unavailable/deauthed models warn via `onBadKey` and
+ *  fall back to the role's `.md` default. */
+export function resolveRoleOverrides(
+  profile: string,
+  cx: SubagentOverrideResolveOptions,
+): Map<SubagentRoleId, SubagentRoleOverride> {
+  return resolveOverridesFromBlock(subagentsProfileBlock(profile), cx);
 }

@@ -13,9 +13,9 @@ import {
   validateProviderAuthSpec,
   type ProviderAuthSpec,
   type ProviderCredentials,
-} from "../../../core/provider-auth.ts";
-import { resolveIdentity, withIdentityHeaders } from "../../../core/provider-identity.ts";
-import type { AuthCodePasteReader } from "../../../core/oauth-code.ts";
+} from "../src/core/provider-auth.ts";
+import { resolveIdentity, withIdentityHeaders } from "../src/core/provider-identity.ts";
+import type { AuthCodePasteReader } from "../src/core/oauth-code.ts";
 
 interface ScriptedResponse {
   status: number;

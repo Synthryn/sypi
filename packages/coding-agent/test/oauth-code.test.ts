@@ -3,7 +3,7 @@ import {
   authCodeLogin,
   pastedCallbackWaiter,
   type AuthCodeCallbackResult,
-} from "../../../core/oauth-code.ts";
+} from "../src/core/oauth-code.ts";
 
 const REDIRECT_URI = "http://127.0.0.1:8976/callback";
 

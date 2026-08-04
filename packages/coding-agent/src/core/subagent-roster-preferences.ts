@@ -66,6 +66,8 @@ const EFFORT_LEVELS: readonly SubagentEffortLevel[] = [
   "max",
 ];
 const HARD_ROLES = new Set<SubagentRoleId>(["deep-frontend", "deep-backend", "debug-oracle"]);
+/** Hard-tier roster roles — the work preset upgrades these to DeepSeek v4 Pro. */
+export const SUBAGENT_HARD_ROLES: ReadonlySet<SubagentRoleId> = HARD_ROLES;
 const RESERVED_SUBAGENT_KEYS = new Set(["widget"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

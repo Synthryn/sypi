@@ -187,9 +187,7 @@
     "extensions/sypi-web/tiered.ts::../../core/ssrf.ts": 1
   },
   "oversizeLineCeilings": {
-    "core/markdown.ts": 751,
     "core/natives.ts": 667,
-    "core/subagents/roster.ts": 746,
     "extensions/sypi-ask/index.ts": 977,
     "extensions/sypi-debug/index.ts": 828,
     "extensions/sypi-doctor/probes.ts": 668,

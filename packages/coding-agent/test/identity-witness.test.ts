@@ -6,7 +6,7 @@ import {
   REDACTED_HEADER_VALUE,
   redactCredentialHeaders,
   resetIdentityWitness,
-} from "../../../core/identity-witness.ts";
+} from "../src/core/identity-witness.ts";
 
 beforeEach(() => {
   resetIdentityWitness();

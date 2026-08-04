@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceLogin, OAuthError, refreshTokens } from "../../../core/oauth-device.ts";
+import { deviceLogin, OAuthError, refreshTokens } from "../src/core/oauth-device.ts";
 
 interface ScriptedResponse {
   status: number;

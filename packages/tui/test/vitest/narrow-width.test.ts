@@ -26,7 +26,7 @@ import {
   renderToolCard,
 } from "../../../coding-agent/src/core/tui/tool-card.ts";
 import type { BoundTheme } from "../../../coding-agent/src/core/tui/span.ts";
-import { diffBody } from "../../../../core/tui/diff.ts";
+import { diffBody } from "../../../coding-agent/src/core/tui/diff.ts";
 import { STANDARD_BINDINGS } from "../../../coding-agent/src/core/tui/list-surface-event.ts";
 import { FRAME_GLYPHS, plainFrame, rule } from "../../../coding-agent/src/core/tui/frame.ts";
 import { Intro } from "../../../coding-agent/src/core/tui/intro.ts";

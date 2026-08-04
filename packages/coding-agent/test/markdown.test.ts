@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainFallback, renderMarkdown, wrapSpans } from "../../../core/markdown.ts";
+import { plainFallback, renderMarkdown, wrapSpans } from "../src/core/markdown.ts";
 import { visibleWidth } from "../../../core/width.ts";
 
 const STYLE = {

@@ -1430,3 +1430,56 @@ export { convertToPng } from "./utils/image-convert.ts";
 export { formatDimensionNote, type ResizedImage, resizeImage } from "./utils/image-resize.ts";
 // Shell utilities
 export { getShellConfig } from "./utils/shell.ts";
+
+// ===== P2A-laneC exports =====
+export * from "./core/sandbox/index.ts";
+export * from "./core/cheap-query-readers.ts";
+// ===== P2A-laneB exports =====
+// Root-core absorption (wave A lane B): markdown, identity witness, provider
+// identity, stale-context guard, oauth device/code flows, provider auth, and
+// the tui diff view moved into this package; the root core files re-export
+// through these names. Appended at the end; do not merge into sections above.
+export * from "./core/markdown.ts";
+export * from "./core/identity-witness.ts";
+export * from "./core/provider-identity.ts";
+export * from "./core/stale.ts";
+export * from "./core/oauth-device.ts";
+export * from "./core/oauth-code.ts";
+export * from "./core/provider-auth.ts";
+export * from "./core/tui/diff.ts";
+
+// ===== P2A-laneD exports =====
+// Root-core absorption (wave A lane D): the subagent roster seeding lifecycle,
+// the reviewer rule + spawn resolution, and the agentdefs helpers moved into
+// this package; the root core/subagents files re-export through these names.
+// Appended at the end; do not merge into sections above.
+export {
+  PRIOR_ROSTER_FILE_HASHES,
+  RENAMED_ROLE_SEEDS,
+  SEED_EDITED,
+  markRosterFileEdited,
+  rewriteRosterFileEdited,
+  seedRoster,
+  type SeedRosterOptions,
+} from "./core/subagent-roster-seed.ts";
+export {
+  CLAUDE_COLLAPSE,
+  enforceReviewerRule,
+  isSubagentEffortLevel,
+  openrouterBackstop,
+  pickReviewer,
+  resolveRoleOverrides,
+  resolveSpawnDef,
+  subagentRosterDefs,
+  vendorOf,
+  type SubagentResolveSpawnOptions,
+} from "./core/subagent-host-policy.ts";
+export {
+  lintSubagentDefinition,
+  parseSubagentFallbackRef,
+  SubagentAgentDefSchema,
+  SubagentFallbackStepSchema,
+  subagentUserAgentsDir,
+  validateSubagentAgentDef,
+  validateSubagentFallbackStep,
+} from "./core/subagent-roster-files.ts";

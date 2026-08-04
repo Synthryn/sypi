@@ -5,6 +5,9 @@
  * Two presets ship: `personal` (default; roster table, OpenRouter-last) and
  * `work` (OpenRouter DeepSeek v4 Flash, v4 Pro for hard-tier roles). All of it
  * is editable config persisted under product state.
+ *
+ * The reviewer rule, spawn resolution, override resolution and the roster-defs
+ * presets ship from the coding-agent package (subagent-host-policy).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,8 +40,6 @@ import {
   type SubagentRoutingPolicy as RoutingPolicy,
   readSubagentAuthMap as readAuthMap,
   subagentStepAvailability as stepAvailability,
-  subagentStepKey as stepKey,
-  walkSubagentFallback as walkFallback,
 } from "@synthryn/sypi-coding-agent";
 
 /** Alias → concrete provider model. Terra/Sol/Luna = OpenAI GPT-5.6 tiers via
@@ -429,15 +430,6 @@ function resolveOverridesFromBlock(
   return out;
 }
 
-/** Dead-role keys and unavailable/deauthed models warn via `onBadKey` and
- *  fall back to the role's `.md` default. */
-export function resolveRoleOverrides(
-  profile: string,
-  cx: OverrideResolveCtx,
-): Map<RoleId, RoleOverride> {
-  return resolveOverridesFromBlock(subagentsProfileBlock(profile), cx);
-}
-
 // Widget display prefs folded into `profile.subagents.widget`.
 
 /** Resolved widget display prefs (profile `subagents.widget`). */
@@ -549,95 +541,11 @@ export function confirmModel(profile: string, modelRef: string): void {
   );
 }
 
-/** Vendor family of a SyPi provider (openai-codex is still OpenAI). */
-export function vendorOf(provider: string): string {
-  return provider === "openai-codex" ? "openai" : provider;
-}
-
-/** The reviewer rule: cross-vendor always — Sonnet 5 reviews GPT/Grok
- *  output, Sol reviews Claude output — never same-vendor, never `max` effort. */
-export function pickReviewer(sessionProvider: string): FallbackStep {
-  const step =
-    vendorOf(sessionProvider) === "anthropic"
-      ? resolveAlias({ model: "Sol", effort: "high" })
-      : { provider: "anthropic", model: "claude-sonnet-5", effort: "high" as EffortLevel };
-  return enforceReviewerRule(step, sessionProvider);
-}
-
-/** Clamp + assert the reviewer invariants; throws on a same-vendor pick. */
-export function enforceReviewerRule(step: FallbackStep, sessionProvider: string): FallbackStep {
-  if (step.provider !== undefined && vendorOf(step.provider) === vendorOf(sessionProvider)) {
-    throw new Error(
-      `reviewer must be cross-vendor: ${step.provider} reviews ${sessionProvider} output`,
-    );
-  }
-  if (step.effort === "max") return { ...step, effort: "high" };
-  return step;
-}
-
 /** Routing policy of the active preset for this cwd's profile. */
 export function activeRouting(cwd?: string): RoutingPolicy {
   const prefs = readPrefs(activeProfile(cwd));
   return prefs.presets[prefs.preset]?.routing ?? "openrouter-last";
 }
-
-/** `provider/model` when the provider is known, else the bare model/alias. */
-function stepRef(step: FallbackStep): string {
-  return step.provider === undefined ? step.model : `${step.provider}/${step.model}`;
-}
-
-/** The active preset's roles as built-in agent defs; prompts come from the repo
- * `agents/*.md` bodies (the source of truth). */
-export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
-  const prefs = readPrefs(activeProfile(cwd));
-  const preset = prefs.presets[prefs.preset] ?? seedPersonalPreset();
-  const repo = repoRosterDefs();
-  const defs = new Map<string, AgentDef>();
-  for (const id of ROLE_IDS) {
-    const config = preset.roles[id];
-    const repoDef = repo.get(id);
-    const def: AgentDef = {
-      name: id,
-      description: config.description,
-      tools: [...config.tools],
-      model: stepRef(config.model),
-      prompt: repoDef?.prompt ?? "",
-    };
-    if (config.model.effort !== undefined) def.effort = config.model.effort;
-    if (config.fallback.length > 0) def.fallback = config.fallback.map((step) => ({ ...step }));
-    // `spawns` and `delegate` are structural, so they stay sourced from the
-    // repo `.md`, not the per-profile store.
-    if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
-      def.spawns = [...repoDef.spawns];
-    }
-    if (repoDef?.delegate === true) def.delegate = true;
-    // A per-profile tools MAP is structural too — the store only holds a
-    // flat list (its `base`) — so the full shape comes from the repo `.md`.
-    if (repoDef?.tools !== undefined && !Array.isArray(repoDef.tools)) {
-      def.tools = { ...repoDef.tools };
-    }
-    defs.set(id, def);
-  }
-  return defs;
-}
-
-/** With only a Claude sub authed, roster roles collapse to Claude models.
- *  Reviewer is deliberately absent — cross-vendor is non-negotiable. */
-export const CLAUDE_COLLAPSE: Readonly<Partial<Record<RoleId, string>>> = {
-  general: "claude-sonnet-5",
-  orchestrator: "claude-sonnet-5",
-  planner: "claude-opus-4-8",
-  execution: "claude-sonnet-5",
-  "deep-frontend": "claude-opus-4-8",
-  "deep-backend": "claude-opus-4-8",
-  quick: "claude-haiku-4-5",
-  bulk: "claude-haiku-4-5",
-  "codebase-search": "claude-haiku-4-5",
-  "repo-analyst": "claude-sonnet-5",
-  "docs-research": "claude-haiku-4-5",
-  "debug-oracle": "claude-opus-4-8",
-  "git-glue": "claude-haiku-4-5",
-};
 
 export interface ResolveOptions {
   auth: AuthMap;
@@ -650,96 +558,13 @@ export interface ResolveOptions {
   now?: number;
 }
 
-/** The final resort when a def's whole fallback chain is exhausted with
- *  nothing authed. Excludes the reviewer — its invariant outranks never-failing. */
-export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
-  if (def.name === "reviewer") return undefined;
-  const hard = isRoleId(def.name) && HARD_ROLES.has(def.name);
-  const step: FallbackStep = {
-    provider: "openrouter",
-    model: hard ? "deepseek/deepseek-v4-pro" : "deepseek/deepseek-v4-flash",
-  };
-  if (def.effort !== undefined) step.effort = def.effort;
-  return step;
-}
-
-/** Resolve a def's model at spawn time: resolve aliases, apply the reviewer
- *  rule, walk primary → fallback. Returns an error string when nothing is available. */
-export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDef | string {
-  const now = options.now ?? Date.now();
-  const chain: FallbackStep[] = [];
-  if (def.model !== undefined) {
-    const parsed = parseFallbackRef(def.model);
-    if (parsed !== undefined) {
-      const step = resolveAlias(parsed);
-      if (step.effort === undefined && def.effort !== undefined) step.effort = def.effort;
-      chain.push(step);
-    }
-  }
-  for (const raw of def.fallback ?? []) chain.push(resolveAlias(raw));
-  let steps = chain.filter((step) => step.provider !== undefined);
-  if (def.name === "reviewer") {
-    // A provider-less reviewer def must never bypass the cross-vendor gate.
-    // The configured chain keeps only cross-vendor steps (max clamped to
-    // high) and outranks pickReviewer, which is the final fallback.
-    const configured = steps
-      .filter(
-        (step) =>
-          step.provider !== undefined &&
-          vendorOf(step.provider) !== vendorOf(options.sessionProvider),
-      )
-      .map((step) => (step.effort === "max" ? { ...step, effort: "high" as EffortLevel } : step));
-    const seen = new Set<string>();
-    steps = [...configured, pickReviewer(options.sessionProvider)].filter((step) => {
-      const key = stepKey(step);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  } else if (steps.length === 0) {
-    return def;
-  }
-  const walked = walkFallback(steps, {
-    auth: options.auth,
-    routing: options.routing,
-    now,
-    ...(options.quirks !== undefined ? { quirks: options.quirks } : {}),
-    ...(options.cooldowns !== undefined ? { cooldowns: options.cooldowns } : {}),
-  });
-  let chosen = walked?.step;
-  if (chosen === undefined) {
-    // Chain exhausted — collapse roster roles onto the Claude sub if authed.
-    const collapse = isRoleId(def.name) ? CLAUDE_COLLAPSE[def.name] : undefined;
-    if (collapse !== undefined) {
-      const step: FallbackStep = { provider: "anthropic", model: collapse };
-      if (def.effort !== undefined) step.effort = def.effort;
-      if (stepAvailability(step, options.auth, now, options.quirks, options.cooldowns) === "authed")
-        chosen = step;
-    }
-  }
-  if (chosen === undefined) {
-    // Preset-level OpenRouter backstop: a work machine with ONLY
-    // OpenRouter authed must still spawn rather than die "not-authed".
-    const backstop = openrouterBackstop(def);
-    if (
-      backstop !== undefined &&
-      stepAvailability(backstop, options.auth, now, options.quirks, options.cooldowns) === "authed"
-    ) {
-      chosen = backstop;
-    }
-  }
-  if (chosen === undefined) {
-    // Truly nothing authed (OpenRouter included) — the original error stands.
-    const reasons = steps
-      .map(
-        (step) =>
-          `${stepKey(step)}: ${stepAvailability(step, options.auth, now, options.quirks, options.cooldowns)}`,
-      )
-      .join(", ");
-    return `no available provider for agent "${def.name}" — ${reasons}`;
-  }
-  const resolved: AgentDef = { ...def, model: stepRef(chosen) };
-  if (chosen.effort !== undefined) resolved.effort = chosen.effort;
-  else delete resolved.effort;
-  return resolved;
-}
+export {
+  CLAUDE_COLLAPSE,
+  enforceReviewerRule,
+  openrouterBackstop,
+  pickReviewer,
+  resolveRoleOverrides,
+  resolveSpawnDef,
+  subagentRosterDefs as rosterAgentDefs,
+  vendorOf,
+} from "../../packages/coding-agent/src/core/subagent-host-policy.ts";
