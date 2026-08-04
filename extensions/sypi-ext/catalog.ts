@@ -5,6 +5,12 @@
  * publish, and a source spec typed straight through. The second is what keeps
  * the first honest — an index that starts gatekeeping is one a user routes
  * around, and nothing breaks when they do.
+ *
+ * The index schema is the product catalog's v2 shape (version 2): entries
+ * carry core/tokenCost/category/tags/homepage/docs/repository/author/
+ * license, `source.spec` accepts git sources, and `source.integrity` is an
+ * install-time verified contract. A version 1 state copy is migrated in
+ * place by {@link seedIndex} on the version integer.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
@@ -28,11 +34,22 @@ import {
 } from "../../core/profile.ts";
 import { projectOverrideDir, settingsPath, stateDir } from "@synthryn/sypi-coding-agent";
 
-const SourceSchema = Type.Object({
+/** sha512 tarball integrity (npm) or a 40-hex commit sha (git). */
+const INTEGRITY_PATTERN = "^(?:sha512-[A-Za-z0-9+/]+={0,2}|[0-9a-f]{40})$";
+
+const NpmSourceSchema = Type.Object({
   kind: Type.Literal("remote"),
   spec: Type.String(),
-  integrity: Type.Optional(Type.String({ pattern: "^sha512-[A-Za-z0-9+/]+={0,2}$" })),
+  integrity: Type.Optional(Type.String({ pattern: INTEGRITY_PATTERN })),
 });
+
+/** Code that ships in the product binary; nothing is fetched. */
+const BundledSourceSchema = Type.Object({
+  kind: Type.Literal("bundled"),
+  path: Type.String({ minLength: 1 }),
+});
+
+const SourceSchema = Type.Union([NpmSourceSchema, BundledSourceSchema]);
 
 const RequirementKindSchema = Type.Union([
   Type.Literal("external-account"),
@@ -40,6 +57,7 @@ const RequirementKindSchema = Type.Union([
   Type.Literal("token"),
   Type.Literal("password"),
   Type.Literal("system-tool"),
+  Type.Literal("runtime"),
 ]);
 
 const RequirementSchema = Type.Object({
@@ -55,10 +73,19 @@ const EntrySchema = Type.Object({
   source: SourceSchema,
   requirements: Type.Array(RequirementSchema),
   official: Type.Optional(Type.Literal(true)),
+  core: Type.Optional(Type.Boolean()),
+  tokenCost: Type.Optional(Type.Number({ minimum: 0 })),
+  category: Type.Optional(Type.String()),
+  tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  homepage: Type.Optional(Type.String()),
+  docs: Type.Optional(Type.String()),
+  repository: Type.Optional(Type.String()),
+  author: Type.Optional(Type.String()),
+  license: Type.Optional(Type.String()),
 });
 
 const IndexSchema = Type.Object({
-  version: Type.Literal(1),
+  version: Type.Literal(2),
   extensions: Type.Array(EntrySchema),
 });
 
@@ -68,7 +95,13 @@ export type ExtensionRequirement = Static<typeof RequirementSchema>;
 
 /** Source specs the package layer accepts verbatim; anything else is a path. */
 const SOURCE_SCHEME = /^(?:npm:|git:|https?:\/\/|ssh:\/\/|git:\/\/)/u;
+/** An official entry's npm pin: an exact bare range on the npm source. */
 const EXACT_NPM_SOURCE = /^npm:(?:@[^/@\s]+\/)?[^/@\s]+@\d+\.\d+\.\d+$/u;
+/** An official entry's git pin: host/path with a ref. */
+const GIT_SOURCE = /^git:[^\s@]+@[^\s]+$/u;
+/** The commit sha a git source pins must be a full 40-hex sha. */
+const COMMIT_SHA = /^[0-9a-f]{40}$/u;
+const NPM_INTEGRITY = /^sha512-[A-Za-z0-9+/]+={0,2}$/u;
 
 const INDEX_FILE = "index.json";
 const DOMAIN = "ext";
@@ -84,7 +117,14 @@ function installableIndex(index: ExtensionIndex): ExtensionIndex {
   return { ...index, extensions: index.extensions.filter((entry) => !isUnavailableEntry(entry)) };
 }
 
-const defaultIndexPath = join(import.meta.dirname, INDEX_FILE);
+/**
+ * The product catalog seed, resolved repo-relatively. The package build
+ * stages it into the bundled kit's core mirror and the build rewrites this
+ * specifier to the mirror, so the same path resolves in a checkout, an npm
+ * install, and a binary deployment.
+ */
+const PRODUCT_SEED = "packages/coding-agent/src/core/catalog/index.json";
+const defaultIndexPath = join(import.meta.dirname, "..", "..", PRODUCT_SEED);
 
 function readIndexFile(path: string): ExtensionIndex | undefined {
   try {
@@ -99,8 +139,13 @@ function readIndexFile(path: string): ExtensionIndex | undefined {
 function hasValidOfficialMetadata(index: ExtensionIndex): boolean {
   return index.extensions.every((entry) => {
     if (entry.official !== true) return true;
-    if (entry.source.kind !== "remote" || !EXACT_NPM_SOURCE.test(entry.source.spec)) return false;
-    if (entry.source.integrity === undefined) return false;
+    if (entry.source.kind !== "remote") return false;
+    const spec = entry.source.spec;
+    const integrity = entry.source.integrity;
+    if (integrity === undefined) return false;
+    const npmPin = EXACT_NPM_SOURCE.test(spec) && NPM_INTEGRITY.test(integrity);
+    const gitPin = GIT_SOURCE.test(spec) && COMMIT_SHA.test(integrity);
+    if (!npmPin && !gitPin) return false;
     if (!isValidExtensionApiRange(entry.extensionApi)) return false;
     const terms = entry.extensionApi.trim().split(/\s+/u);
     if (
@@ -109,22 +154,125 @@ function hasValidOfficialMetadata(index: ExtensionIndex): boolean {
     ) {
       return false;
     }
-    return entry.requirements.some(
-      (requirement) => requirement.kind === "system-tool" && requirement.name === "npm",
-    );
+    return entry.requirements.some((requirement) => {
+      if (requirement.kind !== "system-tool") return false;
+      if (npmPin) return requirement.name === "npm";
+      return requirement.name === "git" || requirement.name === "git on PATH";
+    });
+  });
+}
+
+/** The v1 on-disk shape, kept for migration on the version integer. */
+const LegacySourceSchema = Type.Object({
+  kind: Type.Literal("remote"),
+  spec: Type.String(),
+  integrity: Type.Optional(Type.String({ pattern: "^sha512-[A-Za-z0-9+/]+={0,2}$" })),
+});
+
+const LegacyRequirementKindSchema = Type.Union([
+  Type.Literal("external-account"),
+  Type.Literal("api-key"),
+  Type.Literal("token"),
+  Type.Literal("password"),
+  Type.Literal("system-tool"),
+]);
+
+const LegacyRequirementSchema = Type.Object({
+  kind: LegacyRequirementKindSchema,
+  name: Type.String({ minLength: 1, pattern: "\\S" }),
+});
+
+const LegacyEntrySchema = Type.Object({
+  name: Type.String(),
+  extension: Type.String(),
+  summary: Type.String(),
+  extensionApi: Type.String(),
+  source: LegacySourceSchema,
+  requirements: Type.Array(LegacyRequirementSchema),
+  official: Type.Optional(Type.Literal(true)),
+});
+
+const LegacyIndexSchema = Type.Object({
+  version: Type.Literal(1),
+  extensions: Type.Array(LegacyEntrySchema),
+});
+
+/**
+ * Migrate a version 1 index document to the v2 shape, or undefined when the
+ * input is not a valid v1 document. Every v1 field is preserved; the v2
+ * fields default to their absent value (core false, no curated metadata),
+ * so a user's v1 state copy survives the shape bump with its edits intact.
+ */
+export function migrateIndex(legacy: unknown): ExtensionIndex | undefined {
+  if (!Check(LegacyIndexSchema, legacy)) return undefined;
+  return {
+    version: 2,
+    extensions: legacy.extensions.map((entry) => ({
+      name: entry.name,
+      extension: entry.extension,
+      summary: entry.summary,
+      extensionApi: entry.extensionApi,
+      source: entry.source,
+      requirements: entry.requirements,
+      ...(entry.official === undefined ? {} : { official: entry.official }),
+      core: false,
+    })),
+  };
+}
+
+/**
+ * Search entries over the v2 indexable fields — name, summary, category,
+ * and tags. A query matches when every whitespace-separated term appears,
+ * case-insensitively, in at least one of those fields. An empty query
+ * matches everything.
+ */
+export function searchIndex(index: ExtensionIndex, query: string): IndexEntry[] {
+  const terms = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((term) => term !== "");
+  if (terms.length === 0) return index.extensions;
+  return index.extensions.filter((entry) => {
+    const haystack = [entry.name, entry.summary, entry.category ?? "", ...(entry.tags ?? [])]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
   });
 }
 
 /**
  * Seed the global copy of the index from the bundle when absent. Write-only-
  * when-absent, so a user's edits and a future refresh both survive a restart.
+ * A version 1 copy seeded by an earlier product is migrated to v2 in place —
+ * the v2 reader rejects unknown versions, so leaving it would strand the
+ * user's copy behind the bundle. Migration branches on the version integer
+ * and preserves every v1 field.
  */
 export function seedIndex(): void {
   const target = join(stateDir(DOMAIN), INDEX_FILE);
-  if (existsSync(target)) return;
   const defaults = readIndexFile(defaultIndexPath);
   if (defaults === undefined) return;
+  if (existsSync(target)) {
+    const onDisk = readLegacyIndexFile(target);
+    if (onDisk !== undefined) {
+      const migrated = migrateIndex(onDisk);
+      if (migrated !== undefined) {
+        writeFileSync(target, `${JSON.stringify(installableIndex(migrated), null, 2)}\n`);
+      }
+    }
+    return;
+  }
   writeFileSync(target, `${JSON.stringify(installableIndex(defaults), null, 2)}\n`);
+}
+
+/** Read and validate one v1 index file; undefined for absent or malformed. */
+function readLegacyIndexFile(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Load the index later-wins: package defaults, global state, project override. */
@@ -135,7 +283,7 @@ export function readIndex(cwd: string, projectTrusted = false): ExtensionIndex {
     join(stateDir(DOMAIN), INDEX_FILE),
     ...(override === undefined ? [] : [join(override, DOMAIN, INDEX_FILE)]),
   ];
-  let index: ExtensionIndex = { version: 1, extensions: [] };
+  let index: ExtensionIndex = { version: 2, extensions: [] };
   for (const layer of layers) {
     const loaded = readIndexFile(layer);
     if (loaded !== undefined) index = loaded;
@@ -145,7 +293,7 @@ export function readIndex(cwd: string, projectTrusted = false): ExtensionIndex {
 
 /** The package-layer source string an index entry installs as. */
 export function entrySource(entry: IndexEntry): string {
-  return entry.source.spec;
+  return entry.source.kind === "bundled" ? entry.source.path : entry.source.spec;
 }
 
 /** Is this source fetched rather than read from disk where it already sits? */

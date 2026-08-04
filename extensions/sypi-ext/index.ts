@@ -14,6 +14,7 @@
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
+  MaterializationRequirement,
   MaterializationRequirements,
   RequirementDisclosure,
   ToolInfo,
@@ -236,6 +237,27 @@ async function runBoard(
   if (chosen.ok) await ctx.reload();
 }
 
+/**
+ * The package-layer receipt carries only the requirement kinds the
+ * materialization layer models today; a `runtime` requirement is disclosed
+ * in the picker and the argument confirm straight from the catalog, and the
+ * package layer gains the kind when it models runtime prerequisites.
+ */
+function materializableRequirement(
+  requirement: ExtensionRequirement,
+): MaterializationRequirement | undefined {
+  switch (requirement.kind) {
+    case "external-account":
+    case "api-key":
+    case "token":
+    case "password":
+    case "system-tool":
+      return { kind: requirement.kind, name: requirement.name };
+    case "runtime":
+      return undefined;
+  }
+}
+
 function installReceipt(
   source: string,
   requirements: readonly ExtensionRequirement[] | undefined,
@@ -243,7 +265,12 @@ function installReceipt(
   const declared: MaterializationRequirements =
     requirements === undefined
       ? { kind: "unknown" }
-      : requirements.map((requirement) => ({ kind: requirement.kind, name: requirement.name }));
+      : requirements
+          .map(materializableRequirement)
+          .filter(
+            (requirement): requirement is NonNullable<typeof requirement> =>
+              requirement !== undefined,
+          );
   const request = { source, reason: "missing" as const };
   return {
     request,

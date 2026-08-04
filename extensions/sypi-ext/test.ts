@@ -77,7 +77,7 @@ function writeRemoteIndex(): void {
   writeFileSync(
     join(indexDir, "index.json"),
     JSON.stringify({
-      version: 1,
+      version: 2,
       extensions: [
         {
           name: "extra",
@@ -361,12 +361,12 @@ describe("sypi-ext index", () => {
     const target = testStatePath("ext", "index.json");
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toMatchObject({
-      version: 1,
+      version: 2,
       extensions: OFFICIAL_NAMES.map((name) => ({ name, official: true })),
     });
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
     seedIndex();
-    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 1, extensions: [] });
+    expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 2, extensions: [] });
   });
 
   it("lets the global copy win over the bundle", () => {
@@ -375,7 +375,7 @@ describe("sypi-ext index", () => {
     writeFileSync(
       testStatePath("ext", "index.json"),
       JSON.stringify({
-        version: 1,
+        version: 2,
         extensions: [
           {
             name: "local",
@@ -485,7 +485,7 @@ describe("sypi-ext index", () => {
     for (const entry of invalid) {
       writeFileSync(
         join(indexDir, "index.json"),
-        JSON.stringify({ version: 1, extensions: [entry] }),
+        JSON.stringify({ version: 2, extensions: [entry] }),
       );
       expect(readIndex(h.cwd).extensions.map((candidate) => candidate.name)).toEqual(
         OFFICIAL_NAMES,
@@ -499,7 +499,7 @@ describe("sypi-ext index", () => {
     writeFileSync(
       testStatePath("ext", "index.json"),
       JSON.stringify({
-        version: 1,
+        version: 2,
         extensions: [
           {
             name: "requirements",
@@ -513,12 +513,13 @@ describe("sypi-ext index", () => {
               { kind: "token", name: "access token" },
               { kind: "password", name: "database password" },
               { kind: "system-tool", name: "git" },
+              { kind: "runtime", name: "node >=22" },
             ],
           },
         ],
       }),
     );
-    expect(readIndex(h.cwd).extensions[0]?.requirements).toHaveLength(5);
+    expect(readIndex(h.cwd).extensions[0]?.requirements).toHaveLength(6);
   });
 });
 
@@ -542,6 +543,9 @@ describe("sypi-ext source parsing", () => {
     expect(
       requirementDisclosure("npm:example@1", [{ kind: "api-key", name: "EXAMPLE_API_KEY" }]),
     ).toContain("api-key: EXAMPLE_API_KEY");
+    expect(
+      requirementDisclosure("npm:example@1", [{ kind: "runtime", name: "node >=22" }]),
+    ).toContain("runtime: node >=22");
     expect(requirementDisclosure("./local", undefined)).toContain("requirements are unknown");
   });
 });
@@ -770,6 +774,44 @@ describe("sypi-ext command", () => {
     expect(h.notifications.at(-1)?.message).toBe("ext optional install cancelled");
   });
 
+  it("discloses a runtime requirement in the confirm but keeps the receipt materializable", async () => {
+    const h = createHarness();
+    const indexDir = testStatePath("ext");
+    mkdirSync(indexDir, { recursive: true });
+    writeFileSync(
+      join(indexDir, "index.json"),
+      JSON.stringify({
+        version: 2,
+        extensions: [
+          {
+            name: "runtime-extra",
+            extension: "sypi-runtime-extra",
+            summary: "an extension with a runtime prerequisite",
+            extensionApi: ">=0.2 <0.3",
+            source: { kind: "remote", spec: "npm:sypi-runtime-extra@0.2.0" },
+            requirements: [{ kind: "runtime", name: "node >=22" }],
+          },
+        ],
+      }),
+    );
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    const { materializations } = await runExt(h, "install runtime-extra");
+    expect(h.confirmations.at(-1)?.message).toContain("runtime: node >=22");
+    expect(materializations).toEqual([
+      {
+        request: { source: "npm:sypi-runtime-extra@0.2.0", reason: "missing" },
+        requirements: [],
+        acceptance: {
+          type: "accepted",
+          request: { source: "npm:sypi-runtime-extra@0.2.0", reason: "missing" },
+          requirements: [],
+        },
+      },
+    ]);
+    expect(installedSources()).toEqual(["npm:sypi-runtime-extra@0.2.0"]);
+  });
+
   it("refuses the unshipped legacy MySQL names and package sources", async () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
@@ -801,7 +843,7 @@ describe("sypi-ext command", () => {
     writeFileSync(
       join(indexDir, "index.json"),
       JSON.stringify({
-        version: 1,
+        version: 2,
         extensions: [
           {
             name: npmSource,
@@ -842,7 +884,7 @@ describe("sypi-ext command", () => {
     writeFileSync(
       join(indexDir, "index.json"),
       JSON.stringify({
-        version: 1,
+        version: 2,
         extensions: [
           {
             name: source,
@@ -868,7 +910,7 @@ describe("sypi-ext command", () => {
     writeFileSync(
       join(indexDir, "index.json"),
       JSON.stringify({
-        version: 1,
+        version: 2,
         extensions: [
           {
             name: "future",
@@ -1175,6 +1217,84 @@ describe("sypi-ext picker", () => {
     const text = render(40).join("\n");
     expect(text).toContain("extensions · sample");
     expect(text).toContain("no tools registered - commands cost nothing");
+  });
+
+  it("filters the list live as the search query is typed", () => {
+    const { picker, render } = makePicker({
+      rows: [availableRow(), availableRow(pickerEntry({ name: "other", summary: "a web tool" }))],
+    });
+    picker.handleInput("w");
+    let text = render().join("\n");
+    expect(text).toContain("search: w");
+    expect(text).not.toContain("available  sample");
+    expect(text).toContain("available  other");
+    picker.handleInput("z");
+    text = render().join("\n");
+    expect(text).toContain("search: wz");
+    expect(text).not.toContain("available  other");
+    picker.handleInput("\u007f");
+    text = render().join("\n");
+    expect(text).toContain("search: w");
+    expect(text).toContain("available  other");
+  });
+
+  it("esc clears the search before dismissing the board", () => {
+    const { picker, done } = makePicker({
+      rows: [availableRow(), availableRow(pickerEntry({ name: "other" }))],
+    });
+    picker.handleInput("o");
+    expect(done).toHaveLength(0);
+    picker.handleInput("\u001b");
+    expect(done).toHaveLength(0);
+    picker.handleInput("\u001b");
+    expect(done).toEqual([undefined]);
+  });
+
+  it("shows the listing token cost for an available entry and the live cost when installed", () => {
+    const entry = pickerEntry({ tokenCost: 150 });
+    const available = makePicker({ rows: [availableRow(entry)] })
+      .render()
+      .join("\n");
+    expect(available).toContain("~150 tok/request (listing)");
+    expect(available).toContain("catalog estimate from registered tool schemas");
+    const installed = makePicker({
+      rows: [installedRow(entry)],
+      tokenFacts: new Map([[SAMPLE_SOURCE, { tokens: 152, tools: [] }]]),
+    })
+      .render()
+      .join("\n");
+    expect(installed).toContain("~152 tok/request");
+    expect(installed).not.toContain("(listing)");
+  });
+
+  it("badges a core entry and shows its category and docs links", () => {
+    const { render } = makePicker({
+      rows: [
+        availableRow(
+          pickerEntry({
+            core: true,
+            category: "workflow",
+            homepage: "https://example.test/thing",
+            docs: "https://example.test/thing/README.md",
+          }),
+        ),
+      ],
+    });
+    const text = render().join("\n");
+    expect(text).toContain("core sample");
+    expect(text).toContain("core - ships in product");
+    expect(text).toContain("category");
+    expect(text).toContain("https://example.test/thing");
+    expect(text).toContain("https://example.test/thing/README.md");
+  });
+
+  it("discloses runtime requirements in the confirm step", () => {
+    const { picker, render } = makePicker({
+      rows: [availableRow(pickerEntry({ requirements: [{ kind: "runtime", name: "node >=22" }] }))],
+    });
+    picker.handleInput("\r");
+    const text = render().join("\n");
+    expect(text).toContain("runtime: node >=22");
   });
 
   it("measures each installed tool's wire shape and ignores foreign tools", () => {

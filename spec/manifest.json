@@ -29,11 +29,18 @@
       ]
     },
     "extension-index.md": {
-      "revision": 4,
-      "hash": "sha256:9f50210489a5dd4a5d76c559305cc995391a23a60a95c844c203eef656daf449",
-      "compat": "compatible",
+      "revision": 5,
+      "hash": "sha256:feab9c074628a010be246581bffd9cc4a8dbb110e74075a5c00fc70ef6203159",
+      "compat": "breaking",
       "status": "provisional",
-      "editorial": []
+      "editorial": [
+        {
+          "revision": 5,
+          "from": "sha256:64973b851c344b97f43ca3e47dd2eb531641cca97f9d361253a9c580dc72a6e5",
+          "to": "sha256:feab9c074628a010be246581bffd9cc4a8dbb110e74075a5c00fc70ef6203159",
+          "reason": "oxfmt normalization of the v2 format rewrite"
+        }
+      ]
     },
     "packages.md": {
       "revision": 37,

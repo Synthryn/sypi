@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "extensions": [
     {
       "name": "swagger",
@@ -17,7 +17,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 249,
+      "category": "data-query",
+      "tags": ["openapi", "api", "documentation", "query"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-swagger",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-swagger/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "ember",
@@ -35,7 +44,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "theme",
+      "tags": ["theme", "terminal", "colors"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/theme-pack-ember",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/theme-pack-ember/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "verify",
@@ -53,7 +71,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["verification", "gates", "quality"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-verify",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-verify/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "survey",
@@ -75,7 +102,16 @@
           "name": "git on PATH"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["repository", "map", "session-start"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-survey",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-survey/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "plumber",
@@ -93,7 +129,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 502,
+      "category": "data-query",
+      "tags": ["sql", "json", "csv", "query"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-plumber",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-plumber/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "notify",
@@ -123,7 +168,16 @@
           "name": "PowerShell on Windows"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "notifications",
+      "tags": ["notifications", "desktop", "alerts"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-notify",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-notify/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "google-oauth",
@@ -145,7 +199,16 @@
           "name": "Google account for subscription access"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "auth",
+      "tags": ["oauth", "google", "subscription"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-google-oauth",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-google-oauth/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "kimi-oauth",
@@ -167,7 +230,16 @@
           "name": "Kimi account with subscription access"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "auth",
+      "tags": ["oauth", "kimi", "subscription"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-kimi-oauth",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-kimi-oauth/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "atlassian",
@@ -189,7 +261,16 @@
           "name": "Atlassian account"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "integrations",
+      "tags": ["jira", "confluence", "oauth", "mcp"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-atlassian",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-atlassian/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "minimax-provider",
@@ -211,7 +292,16 @@
           "name": "MiniMax account"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "auth",
+      "tags": ["minimax", "oauth", "provider"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-minimax-provider",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-minimax-provider/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "ast-edit",
@@ -233,7 +323,16 @@
           "name": "pinned ast-grep optional binary (explicit consent; PATH remains supported)"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 180,
+      "category": "developer-tools",
+      "tags": ["ast-grep", "search", "rewrite"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-ast-edit",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-ast-edit/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "checkpoint",
@@ -255,7 +354,16 @@
           "name": "git on PATH"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 429,
+      "category": "workflow",
+      "tags": ["checkpoints", "git", "branch", "safety"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-checkpoint",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-checkpoint/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "hashline",
@@ -273,7 +381,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 272,
+      "category": "developer-tools",
+      "tags": ["edit", "anchors", "content-hash"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-hashline",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-hashline/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "code-intel",
@@ -299,7 +416,16 @@
           "name": "configured language server on PATH for other languages"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 544,
+      "category": "developer-tools",
+      "tags": ["lsp", "rename", "diagnostics", "refactor"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-code-intel",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-code-intel/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "context",
@@ -317,7 +443,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 355,
+      "category": "productivity",
+      "tags": ["context", "tokens", "spend", "cache"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-context",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-context/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "budget",
@@ -335,7 +470,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["tokens", "budget", "cache", "spend"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-budget",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-budget/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "compaction",
@@ -353,7 +497,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 115,
+      "category": "productivity",
+      "tags": ["compaction", "context", "summary"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-compaction",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-compaction/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "codegraph",
@@ -371,7 +524,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 305,
+      "category": "developer-tools",
+      "tags": ["code-graph", "typescript", "javascript", "search"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-codegraph",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-codegraph/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "goal",
@@ -389,7 +551,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 133,
+      "category": "workflow",
+      "tags": ["goal", "continuation", "focus"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-goal",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-goal/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "loopguard",
@@ -407,7 +578,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["loops", "guard", "spend"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-loopguard",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-loopguard/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "scope",
@@ -425,7 +605,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "developer-tools",
+      "tags": ["scope", "edits", "guard"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-scope",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-scope/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "redact",
@@ -443,7 +632,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["redaction", "secrets", "privacy"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-redact",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-redact/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "osc",
@@ -461,7 +659,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["terminal", "osc", "hyperlinks", "progress"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-osc",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-osc/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "scratch",
@@ -479,7 +686,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 130,
+      "category": "productivity",
+      "tags": ["scratch", "workspace", "files"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-scratch",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-scratch/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "slashguard",
@@ -497,7 +713,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["slash-commands", "guard", "typos"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-slashguard",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-slashguard/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "playbook",
@@ -515,7 +740,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["playbooks", "guidance", "injection"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-playbook",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-playbook/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "slop",
@@ -537,7 +771,16 @@
           "name": "git on PATH"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 246,
+      "category": "developer-tools",
+      "tags": ["ai-slop", "scan", "review"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-slop",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-slop/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "tasks",
@@ -555,7 +798,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 234,
+      "category": "workflow",
+      "tags": ["tasks", "boards", "markdown"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-plan",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-plan/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "plan",
@@ -573,7 +825,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 234,
+      "category": "workflow",
+      "tags": ["plan", "tasks", "boards"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-plan",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-plan/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "telemetry",
@@ -595,7 +856,16 @@
           "name": "Node.js >=22.5.0 for SQLite recording"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["telemetry", "metrics", "spend"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-telemetry",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-telemetry/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "digest",
@@ -617,7 +887,16 @@
           "name": "git on PATH"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["digest", "git", "session-start"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-digest",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-digest/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "drift",
@@ -635,7 +914,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "workflow",
+      "tags": ["detours", "nudges", "ask-before-assume"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-drift",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-drift/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "stdin",
@@ -653,7 +941,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": true,
+      "tokenCost": 0,
+      "category": "productivity",
+      "tags": ["stdin", "piped", "input"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-stdin",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-stdin/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "tracker",
@@ -679,7 +976,16 @@
           "name": "GitHub account authenticated with gh auth login"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 233,
+      "category": "integrations",
+      "tags": ["github", "issues", "tracker"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-tracker",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-tracker/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "openrouter",
@@ -701,7 +1007,16 @@
           "name": "OpenRouter account for authenticated routing"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 0,
+      "category": "integrations",
+      "tags": ["openrouter", "providers", "routing"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-openrouter",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-openrouter/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "netpeek",
@@ -719,7 +1034,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 363,
+      "category": "integrations",
+      "tags": ["browser", "network", "capture"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-netpeek",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-netpeek/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "scheduler",
@@ -737,7 +1061,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 373,
+      "category": "productivity",
+      "tags": ["scheduler", "cron", "prompts"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-scheduler",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-scheduler/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     },
     {
       "name": "view",
@@ -755,7 +1088,16 @@
           "name": "npm"
         }
       ],
-      "official": true
+      "official": true,
+      "core": false,
+      "tokenCost": 73,
+      "category": "productivity",
+      "tags": ["markdown", "render", "viewer"],
+      "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-view",
+      "docs": "https://github.com/jardo5/sypi/tree/main/packages/extensions/sypi-view/README.md",
+      "repository": "https://github.com/jardo5/sypi",
+      "author": "Synthryn",
+      "license": "MIT"
     }
   ]
 }

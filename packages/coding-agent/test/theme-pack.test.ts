@@ -34,7 +34,7 @@ describe("optional Ember theme pack", () => {
       }>;
     };
     const entry = catalog.extensions.find((candidate) => candidate.name === "ember");
-    expect(entry).toEqual({
+    expect(entry).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
       summary: "optional Ember terminal theme pack",
@@ -47,6 +47,7 @@ describe("optional Ember theme pack", () => {
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
+      core: false,
     });
     const output = execFileSync(
       "npm",

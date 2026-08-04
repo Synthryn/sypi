@@ -98,6 +98,10 @@ const MIRROR_SOURCES = [
   },
   { from: join(PACKAGE_SRC, "config.ts"), to: join(MIRROR_DIR, "config.ts") },
   {
+    from: join(PACKAGE_SRC, "core", "catalog", "index.json"),
+    to: join(MIRROR_DIR, "catalog", "index.json"),
+  },
+  {
     from: join(PACKAGE_SRC, "core", "package-manifest.ts"),
     to: join(MIRROR_DIR, "core", "package-manifest.ts"),
   },
@@ -175,14 +179,18 @@ function main(): void {
   // kit, so the whole helper tree rides along.
   copyDirectory(KIT_CORE_DIR, join(TARGET_DIR, "core"));
   // Product modules the root core imports repo-relatively, staged under the
-  // same shape so the rewritten specifiers resolve in any deployment.
+  // same shape so the rewritten specifiers resolve in any deployment. The
+  // extension catalog seed rides along: sypi-ext resolves it with the same
+  // repo-relative specifier, and the rewrite below points it at the mirror.
   for (const source of MIRROR_SOURCES) {
     if (!existsSync(source.from)) {
       fail(`product core module ${source.from} is missing`);
     }
     copyDirectory(source.from, source.to);
   }
-  rewriteCoreImports(join(TARGET_DIR, "core"));
+  // Rewrite repo-relative product imports in every staged kit module (the
+  // root core fork and the extension dirs) to the core mirror.
+  rewriteCoreImports(TARGET_DIR);
 
   console.log(
     `bundle-extensions: staged ${staged.length} core extensions (${staged.join(", ")}) ` +

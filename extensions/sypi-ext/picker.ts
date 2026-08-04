@@ -43,7 +43,7 @@ import type {
 import { getKeybindings, SelectList } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import type { ExtensionRequirement, IndexEntry } from "./catalog.ts";
-import { isRemoteSource } from "./catalog.ts";
+import { isRemoteSource, searchIndex } from "./catalog.ts";
 
 /** Standard column layout for anchored boards and pickers (board.ts BOARD_LAYOUT). */
 const BOARD_LAYOUT = { minPrimaryColumnWidth: 12, maxPrimaryColumnWidth: 48 };
@@ -265,8 +265,8 @@ export interface ExtensionPickerOptions {
  * browse list.
  */
 export class ExtensionPicker implements Component {
-  private readonly list: SelectList;
-  private readonly items: SelectItem[];
+  private list: SelectList;
+  private items: SelectItem[];
   private readonly rows: readonly PickerRow[];
   private readonly tokenFacts: ReadonlyMap<string, TokenFact>;
   private readonly fg: Fg;
@@ -281,6 +281,8 @@ export class ExtensionPicker implements Component {
   private layout: "wide" | "narrow" = "wide";
   private selectedName: string;
   private listIndex = 0;
+  /** The live search filter; typing filters the list, esc clears it. */
+  private searchQuery = "";
   private confirmAction: 0 | 1 = 0;
   private installStage: InstallStage = "check";
   private installStartedAt = 0;
@@ -310,13 +312,14 @@ export class ExtensionPicker implements Component {
     this.performInstall = options.performInstall;
     this.performRemove = options.performRemove;
     this.now = options.now ?? Date.now;
-    this.items = this.rows.map((row) => ({
-      value: row.entry.name,
-      label: `${row.installed ? "installed" : "available"}  ${row.entry.name}`,
-      description: row.entry.summary,
-    }));
-    this.selectedName = this.items[0]?.value ?? "";
-    this.list = new SelectList(this.items, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
+    this.items = [];
+    this.selectedName = "";
+    this.list = new SelectList([], BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
+    this.attachListHandlers();
+    this.rebuildList();
+  }
+
+  private attachListHandlers(): void {
     this.list.onSelectionChange = (item) => {
       this.selectedName = item.value;
       this.listIndex = Math.max(
@@ -326,6 +329,31 @@ export class ExtensionPicker implements Component {
     };
     this.list.onSelect = (item) => this.activateRow(item.value);
     this.list.onCancel = (): void => this.done(undefined);
+  }
+
+  /**
+   * Rebuild the sidebar items from the rows the current search query leaves.
+   * Search runs over the v2 indexable fields (name, summary, category,
+   * tags) via {@link searchIndex}.
+   */
+  private rebuildList(): void {
+    const query = this.searchQuery.trim();
+    const entries = searchIndex(
+      { version: 2, extensions: this.rows.map((row) => row.entry) },
+      query,
+    );
+    const matches = new Set(entries.map((entry) => entry.name));
+    this.items = this.rows
+      .filter((row) => matches.has(row.entry.name))
+      .map((row) => ({
+        value: row.entry.name,
+        label: `${row.installed ? "installed" : "available"}  ${row.entry.name}`,
+        description: row.entry.summary,
+      }));
+    this.list = new SelectList(this.items, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
+    this.attachListHandlers();
+    this.selectedName = this.items[0]?.value ?? "";
+    this.listIndex = 0;
   }
 
   private handleLayerInput(event: TuiInputEvent): void {
@@ -388,7 +416,9 @@ export class ExtensionPicker implements Component {
   }
 
   handleInput(data: string): void {
-    const key = data === "q" ? "\u001b" : data;
+    // Bare "q" closes the board from an empty search, as it always has; once
+    // a search is active it is an ordinary search character.
+    const key = data === "q" && this.searchQuery === "" ? "\u001b" : data;
     switch (this.mode) {
       case "installing":
         return;
@@ -435,7 +465,27 @@ export class ExtensionPicker implements Component {
         return;
       }
       if (kb.matches(key, "tui.select.cancel")) {
+        if (this.searchQuery !== "") {
+          this.searchQuery = "";
+          this.rebuildList();
+          this.requestRender();
+          return;
+        }
         this.done(undefined);
+        return;
+      }
+      if (key === "\b" || key === "\u007f") {
+        if (this.searchQuery !== "") {
+          this.searchQuery = this.searchQuery.slice(0, -1);
+          this.rebuildList();
+          this.requestRender();
+        }
+        return;
+      }
+      if (this.isSearchCharacter(key)) {
+        this.searchQuery += key;
+        this.rebuildList();
+        this.requestRender();
         return;
       }
       this.list.handleInput(key);
@@ -459,6 +509,13 @@ export class ExtensionPicker implements Component {
         this.focus = "pane";
       }
     }
+  }
+
+  /** A printable character appends to the search; control sequences pass on. */
+  private isSearchCharacter(key: string): boolean {
+    if (key.length !== 1) return false;
+    const code = key.charCodeAt(0);
+    return code > 31 && code !== 127;
   }
 
   private selectListIndex(index: number): void {
@@ -522,10 +579,8 @@ export class ExtensionPicker implements Component {
 
   private renderNarrow(width: number): string[] {
     this.layout = "narrow";
-    const header = [
-      this.fg("accent", truncateToWidth(`extensions · ${this.selectedName}`, width, "")),
-      "",
-    ];
+    const headline = this.searchQuery === "" ? this.selectedName : `search: ${this.searchQuery}`;
+    const header = [this.fg("accent", truncateToWidth(`extensions · ${headline}`, width, "")), ""];
     const footer = this.footer();
     const bodyRows = Math.max(1, viewportRows() - header.length - 2);
     const listLines = this.list.render(width);
@@ -548,9 +603,10 @@ export class ExtensionPicker implements Component {
    */
   private paneLabelsRow(sidebarWidth: number, contentWidth: number, inList: boolean): string {
     const left = inList ? this.fg("accent", "extensions") : this.fg("dim", "extensions");
+    const headline = this.searchQuery === "" ? this.selectedName : `search: ${this.searchQuery}`;
     const right = inList
-      ? this.fg("dim", truncateToWidth(this.selectedName, contentWidth, ""))
-      : this.fg("accent", truncateToWidth(this.selectedName, contentWidth, ""));
+      ? this.fg("dim", truncateToWidth(headline, contentWidth, ""))
+      : this.fg("accent", truncateToWidth(headline, contentWidth, ""));
     return `${padTo(left, sidebarWidth)} ${SQ.v} ${right}`;
   }
 
@@ -586,19 +642,37 @@ export class ExtensionPicker implements Component {
         label: span("dim", "status"),
         value: span("dim", row.installed ? "installed" : "available"),
       },
+      {
+        label: span("dim", "core"),
+        value: span("dim", row.entry.core === true ? "core - ships in product" : "optional"),
+      },
       { label: span("dim", "source"), value: span("dim", row.source) },
       { label: span("dim", "summary"), value: span("dim", row.entry.summary) },
-      { label: span("dim", "context cost"), value: span("dim", this.costText(fact)) },
+      ...(row.entry.category === undefined
+        ? []
+        : [{ label: span("dim", "category"), value: span("dim", row.entry.category) }]),
+      { label: span("dim", "context cost"), value: span("dim", this.costText(fact, row.entry)) },
       { label: span("dim", "extension api"), value: span("dim", row.entry.extensionApi) },
       { label: span("dim", "tools"), value: span("dim", this.toolsText(fact)) },
       {
         label: span("dim", "requirements"),
         value: span("dim", requirementsText(row.entry.requirements)),
       },
+      ...(row.entry.homepage === undefined
+        ? []
+        : [{ label: span("dim", "homepage"), value: span("dim", row.entry.homepage) }]),
+      ...(row.entry.docs === undefined
+        ? []
+        : [{ label: span("dim", "docs"), value: span("dim", row.entry.docs) }]),
     ];
-    const lines = [this.fg("accent", truncateToWidth(row.entry.name, width, ""))];
+    const lines = [
+      this.fg(
+        "accent",
+        truncateToWidth(`${row.entry.core === true ? "core " : ""}${row.entry.name}`, width, ""),
+      ),
+    ];
     lines.push(...keyValue(fields, this.fg, { gap: 2 })(width));
-    lines.push(this.fg("dim", this.costNote(fact)));
+    lines.push(this.fg("dim", this.costNote(fact, row.entry)));
     lines.push("");
     const action = row.installed ? "remove" : "install";
     lines.push(
@@ -622,7 +696,7 @@ export class ExtensionPicker implements Component {
         { gap: 2 },
       )(width),
     );
-    const integrity = row.entry.source.integrity;
+    const integrity = row.entry.source.kind === "remote" ? row.entry.source.integrity : undefined;
     if (integrity !== undefined) lines.push(this.fg("dim", `integrity: ${integrity}`));
     lines.push("");
     lines.push(this.confirmLine("install now", 0));
@@ -651,13 +725,19 @@ export class ExtensionPicker implements Component {
       : this.fg("dim", `  ${label}`);
   }
 
-  private costText(fact: TokenFact | undefined): string {
-    if (fact === undefined || fact.tokens === undefined) return "—";
-    return `~${fact.tokens} tok/request`;
+  private costText(fact: TokenFact | undefined, entry: IndexEntry): string {
+    if (fact !== undefined && fact.tokens !== undefined) return `~${fact.tokens} tok/request`;
+    if (fact === undefined && entry.tokenCost !== undefined)
+      return `~${entry.tokenCost} tok/request (listing)`;
+    return "—";
   }
 
-  private costNote(fact: TokenFact | undefined): string {
-    if (fact === undefined) return "not installed - no code to measure";
+  private costNote(fact: TokenFact | undefined, entry: IndexEntry): string {
+    if (fact === undefined) {
+      return entry.tokenCost === undefined
+        ? "not installed - no code to measure"
+        : "catalog estimate from registered tool schemas; live cost measured when installed";
+    }
     if (fact.tokens === undefined) return "installed but unmeasurable - no attributable tools";
     if (fact.tools.length === 0) return "no tools registered - commands cost nothing";
     return "always-on tool cost per request; cacheable";
@@ -678,15 +758,18 @@ export class ExtensionPicker implements Component {
       case "confirm":
         return this.fg("dim", "↑↓ choose · enter confirms · esc back");
       default:
-        return this.focus === "list"
-          ? this.fg(
-              "dim",
-              "↑↓ move · enter installs or removes · tab or right opens the pane · esc close",
-            )
-          : this.fg(
-              "dim",
-              "enter installs or removes · tab or left returns to the list · esc close",
-            );
+        if (this.focus === "list") {
+          return this.searchQuery !== ""
+            ? this.fg("dim", "type to refine · backspace edits · esc clears search")
+            : this.fg(
+                "dim",
+                "↑↓ move · type to search · enter installs or removes · tab opens the pane · esc close",
+              );
+        }
+        return this.fg(
+          "dim",
+          "enter installs or removes · tab or left returns to the list · esc close",
+        );
     }
   }
 }
