@@ -57,3 +57,6 @@ test/bench/*
 !test/bench/parity.ts
 vitest.bench.config.ts
 Dockerfile.bench
+
+# Magic Context plugin working dir
+.cortexkit/
