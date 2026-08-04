@@ -24,7 +24,7 @@ import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api
 import { projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
-import { createHarness, type Harness } from "../../../test/harness.ts";
+import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
 import { findOrdnaRoot, readConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskMeta } from "./frontmatter.ts";

@@ -541,13 +541,13 @@
     },
     {
       "name": "tasks",
-      "extension": "@synthryn/sypi-tasks",
-      "summary": "local markdown task boards and task tooling",
+      "extension": "@synthryn/sypi-plan",
+      "summary": "local markdown task boards and task tooling (ships with sypi-plan)",
       "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
-        "spec": "npm:@synthryn/sypi-tasks@0.3.0",
-        "integrity": "sha512-hGn2XYG4zQmSq8UibmzS3qcGmELZh1cT7rFz35gjRMxL+2PdakP/i1nzdcyfOsjC6JW6RDJXOk6eqD9iMj3MUg=="
+        "spec": "npm:@synthryn/sypi-plan@0.3.0",
+        "integrity": "sha512-UCkzkNIdu56QJtYcpTPU3d8dTXcDV1LJTW9tumnOILtu1w6IO0vwDy0e1Y2Q4asMb98/4kJu2NPTJWhKqCf5DQ=="
       },
       "requirements": [
         {
@@ -560,12 +560,12 @@
     {
       "name": "plan",
       "extension": "@synthryn/sypi-plan",
-      "summary": "reviewed plans that materialize into optional tasks",
+      "summary": "reviewed plans that seed the task board",
       "extensionApi": ">=0.2 <0.3",
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plan@0.3.0",
-        "integrity": "sha512-DQ1pG1ProC5zJHotF5CHp0HcH/OyVRMxLjjXGuTNrRqGv/V/31NlhGniEvucBBERAfcwYCXxb36ZA+gZaiiCMA=="
+        "integrity": "sha512-UCkzkNIdu56QJtYcpTPU3d8dTXcDV1LJTW9tumnOILtu1w6IO0vwDy0e1Y2Q4asMb98/4kJu2NPTJWhKqCf5DQ=="
       },
       "requirements": [
         {

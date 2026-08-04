@@ -1,15 +1,17 @@
 /**
- * sypi-plan: the surface half of the core plan subsystem.
+ * sypi-plan: the consolidated plan + task-board package.
  *
  * SyPi has no /plan feature. For a multi-step task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline before any
  * file is touched; on approval the steps are materialized into the task
- * store, so an approved plan becomes the todo list. Deterministic — no
+ * store, so an approved plan becomes the task board. Deterministic — no
  * extra LLM call; the only standing hook is the draft tool gate.
  *
- * Task materialization comes from the public sypi-tasks package runtime. This
- * package owns the plan model, command, review UI, persistence, draft gate,
- * and token meter.
+ * The markdown task store, the `/tasks` command, and the `tasks` tool (the
+ * former sypi-tasks package) ship in `tasks/` — this package owns the plan
+ * model, command, review UI, persistence, draft gate, token meter, and the
+ * task board runtime. Extensions never depend on each other, so the runtime
+ * is inlined rather than imported from a sibling package.
  */
 import { type Static, Type } from "typebox";
 import {
@@ -19,7 +21,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
-import { materializeTasks } from "@synthryn/sypi-tasks/runtime";
+import { materializeTasks } from "./tasks/store.ts";
 import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
 
 export interface PlanState {
@@ -227,10 +229,19 @@ export function buildReviewBoard(
   list.onSelect = (item): void => done(item.value);
   list.onCancel = (): void => done(undefined);
   const bodyLines = renderPlan(current).split("\n");
+  // The generated task list is the step list itself: tell the reviewer what
+  // approve does with it before they confirm.
+  const footer =
+    current.approved || current.steps.length === 0
+      ? []
+      : [
+          `— approve writes ${current.steps.length} step${current.steps.length === 1 ? "" : "s"} as task${current.steps.length === 1 ? "" : "s"} on the board —`,
+        ];
   return {
     render: (width: number): string[] => [
       ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
       "",
+      ...footer.map((line) => truncateToWidth(line, width, "…")),
       ...list.render(width),
     ],
     invalidate: (): void => {
@@ -245,10 +256,10 @@ export function buildReviewBoard(
 const DRAFT_HINT =
   "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +
   "blocked until the plan is approved. The user edits/approves this plan inline (/plan). Once " +
-  "the user approves, the steps become the task list.";
+  "the user approves, the steps become the task board.";
 
 const TOOL_DESCRIPTION =
-  "editable plan preview that becomes the task list. prefer a plan for multi-step work " +
+  "editable plan preview that becomes the task board. prefer a plan for multi-step work " +
   "(default: 3+ steps, tunable via profile plan.minSteps). op:draft proposes numbered steps " +
   "and writes NOTHING, op:show shows the plan, op:clear discards it. only the user approves, " +
   "inline through /plan — there is no approve op, so wait for them, and note that " +
@@ -378,7 +389,7 @@ export default function (pi: ExtensionAPI): void {
           const ids = approve(current, ctx.cwd);
           render(ctx);
           ctx.ui.notify(
-            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"}: ${ids.join(", ")}`,
+            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
             "info",
           );
         } catch (error) {
@@ -414,9 +425,9 @@ export default function (pi: ExtensionAPI): void {
   };
 
   const USAGE =
-    "editable plan -> task list. /plan <task…> asks the agent to draft a plan · " +
-    "/plan reviews & edits the draft, then approve to seed tasks · /plan approve · " +
-    "/plan show · /plan clear";
+    "editable plan -> task board. /plan <task…> asks the agent to draft a plan · " +
+    "/plan reviews & edits the draft, then approve to seed tasks on the board · " +
+    "/plan approve · /plan show · /plan clear · /tasks opens the board";
 
   /**
    * Ask the agent (its own turn, no LLM call spawned here) to draft a plan for
@@ -435,7 +446,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("plan", {
     description:
-      "Draft, edit, and approve a plan that becomes the task list: /plan [<task> | show | approve | clear]",
+      "Draft, edit, and approve a plan that becomes the task board: /plan [<task> | show | approve | clear]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const keyword = trimmed.toLowerCase();
@@ -460,7 +471,10 @@ export default function (pi: ExtensionAPI): void {
         try {
           const ids = approve(plan, ctx.cwd);
           render(ctx);
-          ctx.ui.notify(`plan approved — ${ids.length} task(s): ${ids.join(", ")}`, "info");
+          ctx.ui.notify(
+            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} seeded on the board: ${ids.join(", ")}`,
+            "info",
+          );
         } catch (error) {
           ctx.ui.notify((error as Error).message, "warning");
         }

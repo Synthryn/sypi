@@ -6,10 +6,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { materializeTasks, openStore } from "@synthryn/sypi-tasks/runtime";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../../test/harness.ts";
+import { materializeTasks, openStore } from "./tasks/store.ts";
 import extension, { buildReviewBoard, normalizeSteps, renderPlan } from "./index.ts";
 
 /** Task files (`<prefix>-<n>.md`) currently in the store for `cwd`, sorted. */
@@ -153,6 +153,8 @@ describe("sypi-plan", () => {
     expect(text).toContain("Plan: ship v1");
     expect(text).toContain("1. do x");
     expect(text).toContain("2. do y");
+    // The footer tells the reviewer that approve seeds the steps as tasks.
+    expect(text).toContain("approve writes 2 steps as tasks on the board");
     // The review actions are the board's choices.
     expect(text).toContain("approve");
     expect(text).toContain("edit step");

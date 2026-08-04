@@ -65,7 +65,6 @@ the product version and is the number the spec set is checked against.
 | `@synthryn/sypi-swagger`             | `.`                                                              | -             |
 | `@synthryn/sypi-telemetry`           | `.`                                                              | -             |
 | `@synthryn/sypi-verify`              | `.`                                                              | -             |
-| `@synthryn/sypi-tasks`               | `.`, `./runtime`                                                 | -             |
 | `@synthryn/sypi-theme-pack-ember`    | `.`                                                              | -             |
 | `@synthryn/sypi-tracker`             | `.`                                                              | -             |
 | `@synthryn/sypi-view`                | `.`                                                              | -             |

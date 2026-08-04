@@ -32,7 +32,6 @@ export const PUBLISHED_PACKAGES: readonly PublishedPackage[] = [
   { path: "packages/extensions/sypi-openrouter", name: "@synthryn/sypi-openrouter" },
   { path: "packages/extensions/sypi-osc", name: "@synthryn/sypi-osc" },
   { path: "packages/extensions/sypi-playbook", name: "@synthryn/sypi-playbook" },
-  { path: "packages/extensions/sypi-tasks", name: "@synthryn/sypi-tasks" },
   { path: "packages/extensions/sypi-plumber", name: "@synthryn/sypi-plumber" },
   { path: "packages/extensions/sypi-plan", name: "@synthryn/sypi-plan" },
   { path: "packages/extensions/sypi-redact", name: "@synthryn/sypi-redact" },

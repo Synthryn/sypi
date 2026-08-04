@@ -1,25 +1,35 @@
 {
   "name": "@synthryn/sypi-plan",
   "version": "0.3.0",
-  "description": "Optional reviewed planning workflow for SyPi",
+  "description": "Optional reviewed planning workflow and markdown task boards for SyPi",
   "license": "MIT",
   "files": [
     "README.md",
     "gate.ts",
-    "index.ts"
+    "index.ts",
+    "tasks/board.ts",
+    "tasks/command.ts",
+    "tasks/config.ts",
+    "tasks/frontmatter.ts",
+    "tasks/index.ts",
+    "tasks/reconcile.ts",
+    "tasks/store.ts",
+    "tasks/task-id.ts",
+    "tasks/task-operations.ts",
+    "tasks/yaml.ts"
   ],
   "type": "module",
   "main": "./index.ts",
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "0.3.0",
-    "@synthryn/sypi-tasks": "0.3.0",
     "@synthryn/sypi-tui": "0.3.0",
     "typebox": "^1"
   },
   "sypi": {
     "extensionApi": ">=0.2 <0.3",
     "extensions": [
-      "index.ts"
+      "index.ts",
+      "tasks/index.ts"
     ]
   }
 }
