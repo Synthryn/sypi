@@ -68,7 +68,11 @@ function copyDirectory(source: string, target: string): void {
   if (!existsSync(source)) return;
   mkdirSync(dirname(target), { recursive: true });
   if (statSync(source).isDirectory()) {
-    cpSync(source, target, { recursive: true, force: true, filter: (src) => !RUNTIME_SKIP.test(src) });
+    cpSync(source, target, {
+      recursive: true,
+      force: true,
+      filter: (src) => !RUNTIME_SKIP.test(src),
+    });
   } else if (!RUNTIME_SKIP.test(source)) {
     cpSync(source, target, { force: true });
   }
