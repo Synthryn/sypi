@@ -36,21 +36,76 @@ const MIRROR_DIR = join(TARGET_DIR, "core-mirror");
 
 /**
  * Product core modules the root kit imports through `packages/coding-agent/
- * src/core/*`. The whole `tui/` directory rides along so the reachable
- * list-surface closure resolves; unloaded extras are inert.
+ * src/core/*`. The whole `tui/` and `sandbox/` directories ride along so the
+ * reachable list-surface and sandbox closures resolve; unloaded extras are
+ * inert. Each entry lands under the mirror at the same path the staged kit's
+ * rewritten specifier (or a mirrored file's own relative import) needs.
  */
 const MIRROR_SOURCES = [
   { from: join(PACKAGE_SRC, "core", "tui"), to: join(MIRROR_DIR, "tui") },
+  { from: join(PACKAGE_SRC, "core", "sandbox"), to: join(MIRROR_DIR, "sandbox") },
   { from: join(PACKAGE_SRC, "core", "paths.ts"), to: join(MIRROR_DIR, "paths.ts") },
   { from: join(PACKAGE_SRC, "core", "state-paths.ts"), to: join(MIRROR_DIR, "state-paths.ts") },
   { from: join(PACKAGE_SRC, "core", "card.ts"), to: join(MIRROR_DIR, "card.ts") },
   { from: join(PACKAGE_SRC, "core", "abort.ts"), to: join(MIRROR_DIR, "abort.ts") },
+  {
+    from: join(PACKAGE_SRC, "core", "cheap-query-readers.ts"),
+    to: join(MIRROR_DIR, "cheap-query-readers.ts"),
+  },
+  { from: join(PACKAGE_SRC, "core", "sqlite.ts"), to: join(MIRROR_DIR, "sqlite.ts") },
+  { from: join(PACKAGE_SRC, "core", "write-intent.ts"), to: join(MIRROR_DIR, "write-intent.ts") },
+  { from: join(PACKAGE_SRC, "core", "profile.ts"), to: join(MIRROR_DIR, "profile.ts") },
+  {
+    from: join(PACKAGE_SRC, "core", "profile-config.ts"),
+    to: join(MIRROR_DIR, "profile-config.ts"),
+  },
+  { from: join(PACKAGE_SRC, "core", "atomic-state.ts"), to: join(MIRROR_DIR, "atomic-state.ts") },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-facade.ts"),
+    to: join(MIRROR_DIR, "subagent-facade.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-host-policy.ts"),
+    to: join(MIRROR_DIR, "subagent-host-policy.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-roster-files.ts"),
+    to: join(MIRROR_DIR, "subagent-roster-files.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-roster-seed.ts"),
+    to: join(MIRROR_DIR, "subagent-roster-seed.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-roster-preferences.ts"),
+    to: join(MIRROR_DIR, "subagent-roster-preferences.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-roster-policy.ts"),
+    to: join(MIRROR_DIR, "subagent-roster-policy.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-auth-policy.ts"),
+    to: join(MIRROR_DIR, "subagent-auth-policy.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "subagent-handoff.ts"),
+    to: join(MIRROR_DIR, "subagent-handoff.ts"),
+  },
+  {
+    from: join(PACKAGE_SRC, "core", "roster-inspection.ts"),
+    to: join(MIRROR_DIR, "roster-inspection.ts"),
+  },
   { from: join(PACKAGE_SRC, "config.ts"), to: join(MIRROR_DIR, "config.ts") },
   {
     from: join(PACKAGE_SRC, "core", "package-manifest.ts"),
     to: join(MIRROR_DIR, "core", "package-manifest.ts"),
   },
   { from: join(PACKAGE_SRC, "utils", "paths.ts"), to: join(MIRROR_DIR, "utils", "paths.ts") },
+  {
+    from: join(PACKAGE_SRC, "utils", "frontmatter.ts"),
+    to: join(MIRROR_DIR, "utils", "frontmatter.ts"),
+  },
   {
     from: join(PACKAGE_SRC, "utils", "child-process.ts"),
     to: join(MIRROR_DIR, "utils", "child-process.ts"),

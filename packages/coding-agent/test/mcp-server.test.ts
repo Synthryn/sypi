@@ -120,6 +120,30 @@ describe("mcp-serve over an in-process stdio pair", () => {
     expect(toolResultText(after)).toContain("still alive");
   });
 
+  test("schema-mismatched arguments are rejected before execution", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-mcp-args-"));
+    tempDirs.push(cwd);
+    writeFileSync(join(cwd, "sample.txt"), "line one\n", "utf-8");
+    const client = await startMcpClient(cwd);
+
+    const result = await client.callTool({
+      name: "read",
+      arguments: { path: ["sample.txt"] },
+    });
+    expect(result.isError).toBe(true);
+    const text = toolResultText(result);
+    expect(text).toContain('tool "read"');
+    expect(text).toContain("path");
+
+    // The server survives and the next valid call still works.
+    const after = await client.callTool({
+      name: "read",
+      arguments: { path: "sample.txt" },
+    });
+    expect(after.isError).toBeUndefined();
+    expect(toolResultText(after)).toContain("line one");
+  });
+
   test("unapproved mutating calls are denied by permission policy, not executed", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "sypi-mcp-perm-"));
     tempDirs.push(cwd);

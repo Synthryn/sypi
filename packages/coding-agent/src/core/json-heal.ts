@@ -1,5 +1,9 @@
 /** Repair safely double-encoded structural tool arguments before validation. */
 
+import { validateToolArguments } from "@synthryn/sypi-ai";
+import type { Tool, ToolCall } from "@synthryn/sypi-ai";
+import type { TSchema } from "typebox";
+
 export type StructuredJsonType = "array" | "object";
 
 interface Cursor {
@@ -289,4 +293,36 @@ export function healToolArguments(args: unknown, parameters: unknown): unknown {
     healed[key] = repaired;
   }
   return healed ?? args;
+}
+
+export type ToolArgumentsCheckResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Host-side Typebox check on already-healed tool arguments.
+ *
+ * Delegates to `validateToolArguments` (the same predicate the agent loop
+ * applies after preparation) so the host check can never accept or reject a
+ * call the loop would treat differently — including union-member coercion
+ * that a bare `Value.Convert` + `Value.Check` would not reproduce. On
+ * mismatch it returns a message naming the tool and every failing field; the
+ * call sites decide whether to surface it as a tool error result.
+ */
+export function checkToolArguments(
+  toolName: string,
+  args: unknown,
+  parameters: TSchema,
+): ToolArgumentsCheckResult {
+  const tool: Tool = { name: toolName, description: "", parameters };
+  const toolCall: ToolCall = {
+    type: "toolCall",
+    id: "",
+    name: toolName,
+    arguments: (args ?? {}) as ToolCall["arguments"],
+  };
+  try {
+    validateToolArguments(tool, toolCall);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
 }

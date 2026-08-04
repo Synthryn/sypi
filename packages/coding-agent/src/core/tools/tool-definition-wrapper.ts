@@ -1,14 +1,17 @@
 import type { AgentTool } from "@synthryn/sypi-agent-core";
 import type { Static, TSchema } from "typebox";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
-import { healToolArguments } from "../json-heal.ts";
+import { checkToolArguments, healToolArguments } from "../json-heal.ts";
 
 function prepareToolArguments<TParams extends TSchema>(
-  definition: Pick<ToolDefinition<TParams>, "parameters" | "prepareArguments">,
+  definition: Pick<ToolDefinition<TParams>, "name" | "parameters" | "prepareArguments">,
 ): (args: unknown) => Static<TParams> {
   return (args) => {
     const healed = healToolArguments(args, definition.parameters);
-    return definition.prepareArguments?.(healed) ?? (healed as Static<TParams>);
+    const prepared = definition.prepareArguments?.(healed) ?? (healed as Static<TParams>);
+    const check = checkToolArguments(definition.name, prepared, definition.parameters);
+    if (!check.ok) throw new Error(check.message);
+    return prepared;
   };
 }
 

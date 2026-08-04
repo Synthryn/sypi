@@ -36,7 +36,7 @@ import type { ImageContent, TextContent } from "@synthryn/sypi-ai";
 import type { Static } from "typebox";
 import { APP_NAME, VERSION } from "../../config.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
-import { healToolArguments } from "../json-heal.ts";
+import { checkToolArguments, healToolArguments } from "../json-heal.ts";
 import { canAutoApprovePermission } from "../permission-auto-approval.ts";
 import {
   createPermissionApprovalHost,
@@ -210,6 +210,10 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
       const healed = healToolArguments(rawArgs, definition.parameters);
       const prepared =
         definition.prepareArguments?.(healed) ?? (healed as Static<typeof definition.parameters>);
+      const check = checkToolArguments(name, prepared, definition.parameters);
+      if (!check.ok) {
+        return toMcpErrorResult(check.message);
+      }
       const executionArgs =
         (await definition.prepareExecutionArguments?.(prepared, undefined, toolContext)) ??
         prepared;

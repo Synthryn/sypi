@@ -110,11 +110,13 @@ export {
 } from "./profile-state.ts";
 export { abortReachSetting, densitySetting, motionSetting } from "./profile-preferences.ts";
 export {
+  coercersFromSchema,
   readExtConfig,
   resetExtConfigWarnings,
   type ConfigCoercer,
   type ConfigCoercers,
   type ReadExtConfigOptions,
+  type ReadExtConfigSchemaOptions,
 } from "./profile-config.ts";
 export { PROFILE_TAIL_FIELDS } from "./profile-registry-tail.ts";
 export { PROFILE_FIELDS, STRICT_FIELDS, type ToggleGate } from "./profile-registry.ts";
