@@ -3,6 +3,7 @@ import { Input, SelectList } from "@synthryn/sypi-tui";
 import { getSelectListTheme } from "../../modes/interactive/theme/theme.ts";
 import type { ExtensionContext } from "../extensions/types.ts";
 import { card } from "./card.ts";
+import type { LineBuilder } from "./component.ts";
 import { modalOverlayOptions } from "./overlay.ts";
 import { bindTheme, span, type BoundTheme } from "./span.ts";
 
@@ -11,11 +12,26 @@ export type BoardHeight = "anchored" | "full" | "centered";
 export interface BoardHost {
   readonly requestRender: () => void;
   readonly theme: BoundTheme;
+  /** The board's colouring function, already bound — root-board parity accessor. */
+  readonly fg: BoundTheme["fg"];
 }
 
 export interface BoardOptions {
   readonly height?: BoardHeight;
   readonly title?: string;
+  /**
+   * Optional key-legend row. Anchored/full render it below the content;
+   * `"centered"` draws it as the frame's bottom-rule footer. Absent on a
+   * centered board, the frame keeps its default hint.
+   */
+  readonly legend?: LineBuilder;
+  /**
+   * Root Convention-A parity: a centered board opts into click-only mouse
+   * routing. Package overlays route pointer through the host's own layer, so
+   * the option is accepted for signature parity and wired with the board
+   * absorption step.
+   */
+  readonly tapSelect?: boolean;
 }
 
 export type BoardBuild<T> = (done: (value: T) => void, host: BoardHost) => Component;
@@ -24,18 +40,50 @@ function hostFor(
   tui: { requestRender(): void },
   theme: Parameters<typeof bindTheme>[0],
 ): BoardHost {
-  return { requestRender: (): void => tui.requestRender(), theme: bindTheme(theme) };
+  const bound = bindTheme(theme);
+  return { requestRender: (): void => tui.requestRender(), theme: bound, fg: bound.fg };
 }
 
-function frame(inner: Component, title: string, theme: BoundTheme): Component {
+function frame(
+  inner: Component,
+  title: string,
+  theme: BoundTheme,
+  legend: LineBuilder | undefined,
+): Component {
+  const defaultHint = "enter select · q/esc close";
   return {
-    render: (width: number): string[] =>
-      card({
+    render: (width: number): string[] => {
+      const legendText = legend?.(Math.max(1, width - 4))[0];
+      const hint = legendText === undefined ? defaultHint : legendText;
+      return card({
         title: span("accent", title),
         body: inner.render(Math.max(1, width - 6)),
         theme,
-        hint: "enter select · q/esc close",
-      })(width),
+        ...(hint === "" ? {} : { hint }),
+      })(width);
+    },
+    invalidate: (): void => inner.invalidate(),
+    ...(inner.handleInput === undefined
+      ? {}
+      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
+  };
+}
+
+/**
+ * Wrap an anchored/full board in the optional legend row, mirroring the root
+ * board's chrome: legend below the content plus the anchored trailing
+ * separator. No legend — the inner board renders unchanged (back-compat).
+ */
+function boardWithLegend(inner: Component, options: BoardOptions): Component {
+  const legend = options.legend;
+  if (legend === undefined) return inner;
+  const anchored = (options.height ?? "anchored") === "anchored";
+  return {
+    render: (width: number): string[] => [
+      ...inner.render(width),
+      ...legend(width),
+      ...(anchored ? [""] : []),
+    ],
     invalidate: (): void => inner.invalidate(),
     ...(inner.handleInput === undefined
       ? {}
@@ -58,7 +106,9 @@ export function mountBoard<T>(
     (tui, theme, _keybindings, done) => {
       const host = hostFor(tui, theme);
       const inner = build(done, host);
-      return centered ? frame(inner, options.title ?? "sypi", host.theme) : inner;
+      return centered
+        ? frame(inner, options.title ?? "sypi", host.theme, options.legend)
+        : boardWithLegend(inner, options);
     },
     centered
       ? {
