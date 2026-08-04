@@ -27,4 +27,4 @@ export * from "./extension-api/catalog.ts";
 
 // Declared here (not in the module dir) because check-spec mirrors the manifest
 // against this file's literal; version.ts holds the range-grammar checkers.
-export const EXTENSION_API_VERSION = "0.2" as const;
+export const EXTENSION_API_VERSION = "0.3" as const;

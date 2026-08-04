@@ -70,7 +70,7 @@ describe("sypi-telemetry package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-telemetry@0.3.0",
+      spec: "npm:@synthryn/sypi-telemetry@0.4.0",
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([

@@ -53,10 +53,10 @@ describe("sypi-kimi-oauth package artifact", () => {
     expect(
       catalog.extensions.find((entry) => entry["extension"] === "@synthryn/sypi-kimi-oauth"),
     ).toMatchObject({
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-kimi-oauth@0.3.0",
+        spec: "npm:@synthryn/sypi-kimi-oauth@0.4.0",
         integrity: archive.integrity,
       },
       requirements: [

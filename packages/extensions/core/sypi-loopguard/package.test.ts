@@ -45,7 +45,7 @@ describe("sypi-loopguard package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-loopguard@0.3.0",
+      spec: "npm:@synthryn/sypi-loopguard@0.4.0",
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);

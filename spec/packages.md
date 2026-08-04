@@ -112,7 +112,7 @@ extension entry points:
 ```json
 {
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "providerAuth": [
       {
         "provider": "example",

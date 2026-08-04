@@ -22,6 +22,11 @@ import { createJiti } from "jiti/static";
 import * as _bundledTypebox from "typebox";
 import * as _bundledTypeboxCompile from "typebox/compile";
 import * as _bundledTypeboxValue from "typebox/value";
+// unpdf: sypi-web's entry imports it statically; a compiled binary has no
+// node_modules to resolve it from, so it rides in the virtual module map like
+// the other extension-visible packages (the bundle-extensions staging also
+// copies the package beside the kit for node-layout deployments).
+import * as _bundledUnpdf from "unpdf";
 import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 // NOTE: This import works because loader.ts exports are NOT re-exported from index.ts,
 // avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
@@ -87,6 +92,7 @@ const VIRTUAL_MODULES: Record<string, unknown> = {
   "@synthryn/sypi-coding-agent/extension-report": _bundledExtensionReport,
   "@synthryn/sypi-coding-agent/extension-ui": _bundledExtensionUi,
   "@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
+  unpdf: _bundledUnpdf,
 };
 
 const require = createRequire(import.meta.url);

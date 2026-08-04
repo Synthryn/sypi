@@ -76,7 +76,7 @@ describe("sypi-openrouter package", () => {
     ]);
     expect(catalog.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-openrouter@0.3.0",
+      spec: "npm:@synthryn/sypi-openrouter@0.4.0",
       integrity: archive.integrity,
     });
     expect(catalog.requirements).toEqual([

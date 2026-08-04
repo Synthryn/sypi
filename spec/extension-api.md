@@ -143,6 +143,21 @@ host context and require the host's current project-trust decision; an extension
 cannot provide or override that decision. Untrusted and outside-project writes
 are refused before mutation.
 
+The SDK shares the interactive structured-question contract the host's
+`ask_user` tool uses. `askUserParameters` is the model-facing tool schema,
+`normalizeAskQuestion` and `validateAsk` coerce and bound 1-4 questions with
+options each, and `createAskUserToolAdapter` binds a host overlay to the package
+transaction boundary for one ask. A package that prompts with structured
+questions reuses this contract instead of building a parallel question format,
+so validation and outcome shapes stay in one place.
+
+The SDK exports the forced token-killer proxy helpers. `isBypass`,
+`stripBypass`, `wrapBash`, and `logBypass` detect, unwrap, apply, and record the
+rtk proxy over simple commands; the default bypass prefix is host-owned but
+replaceable at the extension boundary. `createLocalBashOperations` builds the
+built-in local shell execution backend a package can delegate `user_bash`
+execution to through the pluggable `BashOperations` contract.
+
 The SDK exposes checkpoint lifecycle, checkpoint-session mapping, bounded
 review preparation, and generic tool-card registration helpers. Optional
 checkpoint surfaces use these host-owned operations through the extension API;
@@ -209,13 +224,74 @@ ignores cancellation. The capability projects only access, refresh, and expiry
 token fields; it does not persist or log tokens. `refreshCode` retains a prior
 refresh token when the provider omits a replacement.
 
+The SDK exports the host's sandbox policy surface. `readSandboxConfig` and
+`resolveConfig` read the profile's sandbox configuration; `sandboxSupport`
+reports whether the platform enforces it; and `decideCommand` runs a command
+through the host policy and returns its decision, which an extension renders
+but never overrides. `isYolo`, `stripYolo`, `logSandboxBypass`, and the seatbelt
+helpers (`buildSeatbeltProfile`, `wrapWithSandbox`, `wrapCommandWithRoots`)
+cover the enforcement and bypass-recording halves. The sandbox stays host-owned:
+an extension reads the decision and may rewrite the command it wraps, but the
+policy and the profile config it applies remain core.
+
+The SDK shares the security helpers behind the host's write and network
+boundaries. `tokenizeCommand`, `isInsideRoots`, and `withSymlinkAliases` expose
+the bounded shell-write classifier pieces `analyzeWriteIntent` composes.
+`withAuthorizedProjectWrites` guards project write mutations behind the host's
+project-trust decision, and `maskContent` redacts secret-shaped values before
+they reach a model-visible surface. `SafeHttpError` and the safe-http request
+and response types are the typed surface of the host's single network
+primitive.
+
+The SDK exposes the product-owned extension catalog machinery. `readSeedCatalog`
+returns the seed a build ships; `readCatalog` loads it later-wins with the
+global state and trust-gated project layers; `readCatalogFile`,
+`hasValidOfficialMetadata`, and `migrateIndex` validate the on-disk contract and
+fail closed; and `verifyIntegrity` and `searchIndex` are the install-time
+verification and picker hooks. An optional surface that lists or installs
+extensions consumes this machinery instead of reading catalog files directly,
+so official-entry rules and the layered load stay in one place.
+
+The SDK exposes the subagent roster facade: the seed lifecycle with hash-sidecar
+edit protection (`seedRoster`, `markRosterFileEdited`,
+`rewriteRosterFileEdited`), the reviewer cross-vendor rule and spawn resolution
+(`enforceReviewerRule`, `pickReviewer`, `resolveSpawnDef`), and definition
+loading, validation, and preference resolution for the roster. An optional
+subagent surface composes these host-owned operations through the extension
+API; it does not read or write roster files itself.
+
+The SDK shares the host's skill loader. `loadSkillsFromDir` loads every standard
+skill under a directory with the host's own loader, `formatSkillsForPrompt`
+renders the `<available_skills>` prompt block, and `stripFrontmatter` removes
+skill frontmatter. A package that surfaces skills reuses this machinery instead
+of running a parallel loader, so skill semantics (name fallback, required
+description, ignore files) stay in one place.
+
+The SDK exports the host `SettingsManager` for global settings toggles. Global
+settings are host-owned state, so extensions read and write them through the
+same manager the product uses rather than editing settings files.
+
+The SDK exports the name-based gate-edit API for the profile `extensions` gate.
+`gateAllows(name, options)` asks whether the active profile's gate runs a name;
+`setGateEntry(name, action, options)` persists one allow, deny, or clear edit to
+the active global profile and returns the new gate; `parseToggleGate` narrows a
+raw gate block. The host resolves the active profile and project trust; callers
+cannot choose a different profile or override the trust decision.
+
+The SDK exposes the centered-board UI contract. `runBoard` routes a board
+through framed TUI, dialog, or headless presentation; `mountBoard` and
+`mountOverlay` mount a focused overlay with cancellation; and the board and
+overlay options carry the full key legend and `tapSelect` surface, so a package
+board presents the same legend, tap selection, and keyboard parity as product
+surfaces.
+
 ## 4. Compatibility range
 
 A package declares the range of extension-API versions its extensions were
 built against, in the `extensionApi` field of its `sypi` manifest:
 
 ```json
-{ "sypi": { "extensionApi": ">=0.2 <0.3", "extensions": ["index.ts"] } }
+{ "sypi": { "extensionApi": ">=0.3 <0.4", "extensions": ["index.ts"] } }
 ```
 
 A range is one or more space-separated comparators over a `major.minor`
@@ -229,7 +305,7 @@ version, all of which must hold. The comparators are `=`, `>=`, `>`, `<=`,
 | `>=0.2 <2.0` | `0.2` up to but excluding `2.0` |
 
 While the API is provisional, SyPi-owned optional packages and index entries
-use a bounded same-family range: `>=0.2 <0.3`. The upper bound refuses the next
+use a bounded same-family range: `>=0.3 <0.4`. The upper bound refuses the next
 minor line because a `0.x` minor revision may break this contract.
 
 The declaration comes from the nearest package manifest at or above the entry

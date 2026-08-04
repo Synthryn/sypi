@@ -73,10 +73,10 @@ describe("sypi-code-intel package", () => {
     const record = catalog.extensions.find((entry) => entry["name"] === "code-intel");
     expect(record).toMatchObject({
       extension: "@synthryn/sypi-code-intel",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-code-intel@0.3.0",
+        spec: "npm:@synthryn/sypi-code-intel@0.4.0",
         integrity: archive.integrity,
       },
       requirements: [

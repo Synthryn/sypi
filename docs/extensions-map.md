@@ -24,7 +24,7 @@ the boundary gate.
   default-exports a single factory `(api: ExtensionAPI) => void | Promise<void>`.
 - **Declaration.** An extension package carries `sypi.extensionApi` - the
   range of extension-API versions it was built against. Official packages use
-  `">=0.2 <0.3"` (the running line is `EXTENSION_API_VERSION = "0.2"`).
+  `">=0.3 <0.4"` (the running line is `EXTENSION_API_VERSION = "0.3"`).
 - **Imports.** An extension imports its host contract from the stable
   `@synthryn/sypi-coding-agent/extension-api` subpath and the documented
   capability subpaths (`extension-report`, `extension-ui`, `session-usage`).

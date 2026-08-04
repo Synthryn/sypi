@@ -12,7 +12,7 @@
     "@anthropic-ai/sandbox-runtime": "0.0.26"
   },
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": [
       "./index.ts"
     ]

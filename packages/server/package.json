@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-server",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "experimental server package for sypi",
   "keywords": [
     "server",
@@ -38,7 +38,7 @@
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0"
+    "@synthryn/sypi-coding-agent": "0.4.0"
   },
   "devDependencies": {
     "shx": "0.4.0"

@@ -23,7 +23,7 @@ describe("extension transpile cache", () => {
     mkdirSync(tmp, { recursive: true });
     writeFileSync(
       join(root, "package.json"),
-      JSON.stringify({ sypi: { extensionApi: "0.2", extensions: ["**/*.ts"] } }),
+      JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["**/*.ts"] } }),
     );
     roots.push(root);
     return { root, cwd, agentDir, tmp };

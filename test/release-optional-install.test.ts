@@ -158,10 +158,10 @@ describe("release optional installation", () => {
     const entry = officialOptional();
     expect(entry.official).toBe(true);
     expect(entry.source.kind).toBe("remote");
-    expect(entry.source.spec).toBe(`npm:${OPTIONAL_NAME}@0.3.0`);
+    expect(entry.source.spec).toBe(`npm:${OPTIONAL_NAME}@0.4.0`);
 
     const packed = packOptional(root);
-    expect(packed.version).toBe("0.3.0");
+    expect(packed.version).toBe("0.4.0");
     registry = await startRegistry(packed.archive, packed.version);
 
     const agentDir = join(root, "state");
@@ -186,7 +186,7 @@ describe("release optional installation", () => {
     if (installed === undefined)
       throw new Error("optional package was not installed in user state");
     expect(installed).toBe(join(agentDir, "npm", "node_modules", "@synthryn", "sypi-goal"));
-    expect(readFileSync(join(installed, "package.json"), "utf8")).toContain('"version": "0.3.0"');
+    expect(readFileSync(join(installed, "package.json"), "utf8")).toContain('"version": "0.4.0"');
 
     const resolved = await manager.resolve();
     expect(resolved.extensions.map((resource) => resource.path)).toEqual([

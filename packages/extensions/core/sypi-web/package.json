@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-web",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Key-free web access for SyPi: URL fetch (HTML/PDF) and chained search",
   "license": "MIT",
   "files": [
@@ -24,11 +24,11 @@
     "unpdf": "^1.6.2"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.4.0",
     "typebox": "^1"
   },
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": [
       "index.ts"
     ]

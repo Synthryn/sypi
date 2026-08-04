@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-mysql",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Optional read-only SQL access to configured MySQL and Postgres connections for SyPi",
   "license": "MIT",
   "files": [
@@ -29,12 +29,12 @@
     "ssh2": "^1.16.0"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0",
-    "@synthryn/sypi-tui": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
     "typebox": "^1"
   },
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": [
       "index.ts"
     ]

@@ -149,7 +149,7 @@ describe("sypi-plan package", () => {
       expect(entry?.["extension"]).toBe("@synthryn/sypi-plan");
       expect(entry?.["source"]).toMatchObject({
         kind: "remote",
-        spec: "npm:@synthryn/sypi-plan@0.3.0",
+        spec: "npm:@synthryn/sypi-plan@0.4.0",
         integrity: record.integrity,
       });
       expect(entry?.["official"]).toBe(true);
@@ -173,9 +173,9 @@ describe("sypi-plan package", () => {
     expect(manifest).toMatchObject({
       name: "@synthryn/sypi-plan",
       main: "./index.ts",
-      sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts", "tasks/index.ts"] },
+      sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts", "tasks/index.ts"] },
     });
-    expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.3.0" } });
+    expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.4.0" } });
 
     process.env["SYPI_CODING_AGENT_DIR"] = root;
     const planHarness = createIsolatedHarness(root);

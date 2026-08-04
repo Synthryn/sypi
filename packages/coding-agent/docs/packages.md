@@ -122,7 +122,7 @@ Add a `sypi` manifest to `package.json` or use conventional directories.
 {
   "name": "my-package",
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": ["./extensions"],
     "skills": ["./skills"],
     "prompts": ["./prompts"],
@@ -161,7 +161,7 @@ Example:
   },
   "bundledDependencies": ["shitty-extensions"],
   "sypi": {
-    "extensionApi": "0.2",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": ["extensions", "node_modules/shitty-extensions/extensions"],
     "skills": ["skills", "node_modules/shitty-extensions/skills"]
   }

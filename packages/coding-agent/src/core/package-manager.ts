@@ -73,71 +73,17 @@ const UPDATE_CHECK_CONCURRENCY = 4;
 const GIT_UPDATE_CONCURRENCY = 4;
 
 /**
- * Legacy core extensions bundled into every build of the product. The
- * `extensions/` kit ships these in the binary/distribution so the CLI loads
- * them without an npm or path install step. Kept in sync with the copy list in
- * `scripts/bundle-extensions.ts` (single source of truth for the shipped set).
+ * The bundled core extension set. There is NO name list: the set IS the
+ * `packages/extensions/core/` tier — the 28 self-contained, npm-shaped
+ * packages staged by `scripts/bundle-extensions.ts` (the 11 legacy ports plus
+ * web/mcp/skills and the 14 modern packages). The tier directory is the
+ * taxonomy, so the shipped set and the tier cannot drift; the kit directory is
+ * scanned at resolve time (see {@link bundledCorePackageSource}) and every
+ * staged package loads in place, subject to the profile extension gate and
+ * suppression by a user/project/CLI source that provides the same name.
  *
- * `sypi-editor` is deliberately NOT in the default set: it overrides the
- * package-owned composer (composer-editor) with a boxed variant that drops the
- * composer's status header and key legend. The package owns that surface, so
- * the restyle stays an explicitly installed opt-in.
- */
-export const DEFAULT_CORE_EXTENSION_NAMES: readonly string[] = [
-  "sypi-ask",
-  "sypi-doctor",
-  "sypi-effort",
-  "sypi-ext",
-  "sypi-permissions",
-  "sypi-report",
-  "sypi-rtk",
-  "sypi-sandbox",
-  "sypi-sessions",
-  "sypi-subagents",
-  "sypi-theme",
-];
-
-/**
- * Modern core extensions, declared as the intended default core set. They are
- * NOT bundled yet: they live only in the optional package workspace and import
- * the product package, so embedding them needs a dedicated mechanism (see the
- * package-system plan). Declared here so the default list is explicit and each
- * name is individually toggleable via the profile extension gate once a
- * mechanism loads them.
- *
- * The operational source of truth for the modern bundled set is the catalog's
- * `core` flag — see {@link defaultCorePackages}. This name list is a stable
- * hand-maintained view of the same set; the catalog decides what actually
- * ships.
- */
-export const MODERN_CORE_EXTENSION_NAMES: readonly string[] = [
-  "sypi-budget",
-  "sypi-checkpoint",
-  "sypi-compaction",
-  "sypi-context",
-  "sypi-loopguard",
-  "sypi-redact",
-  "sypi-slashguard",
-  "sypi-plan",
-  "sypi-goal",
-  "sypi-hashline",
-  "sypi-notify",
-  "sypi-osc",
-  "sypi-scratch",
-  "sypi-stdin",
-  "sypi-web",
-  "sypi-mcp",
-  "sypi-skills",
-];
-
-/**
- * The modern bundled core set, resolved from the catalog seed: every entry
- * flagged `core` is ALWAYS available — the bundling step (Phase 3.5) fetches
- * and embeds each entry's pinned source with its recorded integrity, and the
- * loader resolves the embedded copies in place. Entries without the flag are
- * optional and never auto-install. The catalog seed is the single source of
- * truth; the bundling step hooks in here, so the shipped set and the catalog
- * cannot drift.
+ * The catalog seed's `core` flag remains the view of the MODERN set — see
+ * {@link defaultCorePackages} — but it is not the bundled-set selector.
  */
 export function defaultCorePackages(): readonly IndexEntry[] {
   return readSeedCatalog().extensions.filter((entry) => entry.core === true);
@@ -265,16 +211,65 @@ export async function resolveBundledCoreDir(agentDir: string): Promise<string | 
 }
 
 /**
- * A package source selecting exactly the bundled core extensions present in
- * the kit directory, or undefined when the kit is empty. Object form so the
- * filter machinery selects the core set only.
+ * Packages staged in the bundled kit that are deliberately NOT in the default
+ * bundled set. Both stay installable/opt-in through the package workspace;
+ * neither shipped in the legacy binary bundle either.
+ *
+ * - `sypi-editor` overrides the package-owned composer (composer-editor) with
+ *   a boxed variant that drops the composer's status header and key legend;
+ *   the package owns that surface, so the restyle stays an opt-in.
+ * - `sypi-budget` surfaces cache-accounting receipts (announce) and
+ *   fingerprint-change warnings during request flow; its notify banners
+ *   disrupt the core streamed-transcript surface, so it stays an opt-in until
+ *   that interaction is resolved.
+ */
+const BUNDLED_OPT_IN_EXCLUDED = new Set(["sypi-editor", "sypi-budget"]);
+
+/**
+ * A package source selecting the bundled core extensions staged in the kit
+ * directory, or undefined when the kit is empty. The bundled set IS the core/
+ * tier: every package directory with a declared extension entry is part of
+ * it — except the documented composer-override opt-in (see
+ * {@link BUNDLED_OPT_IN_EXCLUDED}) — and the entry is the package manifest's
+ * own first `sypi.extensions` declaration (an `index.ts`, an `index.js`, or
+ * a nested runtime entry). Object form so the filter machinery selects the
+ * core set only.
  */
 export function bundledCorePackageSource(bundledDir: string): PackageSource | undefined {
-  const entries = DEFAULT_CORE_EXTENSION_NAMES.map((name) => `${name}/index.ts`).filter((entry) =>
-    existsSync(join(bundledDir, entry)),
-  );
+  const entries = bundledCoreEntries(bundledDir);
   if (entries.length === 0) return undefined;
   return { source: bundledDir, extensions: entries };
+}
+
+/**
+ * The declared extension entries of every package in a bundled kit: one entry
+ * per package directory, taken from the package's own manifest so compiled
+ * (index.js) and nested (runtime/index.js) entries resolve. Sorted for
+ * deterministic selection.
+ */
+function bundledCoreEntries(bundledDir: string): string[] {
+  return readdirSync(bundledDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !BUNDLED_OPT_IN_EXCLUDED.has(entry.name))
+    .map((entry) => {
+      const name = entry.name;
+      try {
+        const manifest = JSON.parse(
+          readFileSync(join(bundledDir, name, "package.json"), "utf8"),
+        ) as { sypi?: { extensions?: unknown } };
+        const extensions = manifest.sypi?.extensions;
+        if (!Array.isArray(extensions)) return undefined;
+        const declared = extensions.find(
+          (candidate): candidate is string => typeof candidate === "string",
+        );
+        if (declared === undefined) return undefined;
+        const entryPath = `${name}/${declared}`;
+        return existsSync(join(bundledDir, entryPath)) ? entryPath : undefined;
+      } catch {
+        return undefined;
+      }
+    })
+    .filter((entry): entry is string => entry !== undefined)
+    .toSorted();
 }
 
 /**
@@ -2001,7 +1996,7 @@ export class DefaultPackageManager implements PackageManager {
         ? source.extensions.filter(
             (entry) => !provided.has(extensionGateName(resolve(resolvedDir, entry))),
           )
-        : DEFAULT_CORE_EXTENSION_NAMES.map((name) => `${name}/index.ts`).filter(
+        : bundledCoreEntries(resolvedDir).filter(
             (entry) =>
               existsSync(join(resolvedDir, entry)) &&
               !provided.has(extensionGateName(join(resolvedDir, entry))),

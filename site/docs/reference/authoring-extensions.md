@@ -83,15 +83,15 @@ the extension API range and package-relative entry modules.
 ```json
 {
   "name": "@example/sypi-tally",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "./index.ts",
   "files": ["README.md", "index.ts"],
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0"
+    "@synthryn/sypi-coding-agent": "0.4.0"
   },
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": ["./index.ts"]
   }
 }
@@ -100,7 +100,7 @@ the extension API range and package-relative entry modules.
 `extensionApi` is a space-separated set of `major.minor` comparators. The
 running extension API must satisfy every comparator. While the API is
 provisional, SyPi-owned packages declare a bounded same-family range,
-`>=0.2 <0.3`; the upper bound refuses the next minor line because a `0.x`
+`>=0.3 <0.4`; the upper bound refuses the next minor line because a `0.x`
 minor revision may break the contract.
 
 The loader reads the nearest owning package manifest. A missing, malformed, or
@@ -126,8 +126,8 @@ product version it was built against:
 
 ```json
 "peerDependencies": {
-  "@synthryn/sypi-coding-agent": "0.3.0",
-  "@synthryn/sypi-tui": "0.3.0",
+  "@synthryn/sypi-coding-agent": "0.4.0",
+  "@synthryn/sypi-tui": "0.4.0",
   "typebox": "^1"
 }
 ```
@@ -143,19 +143,19 @@ manifest:
 ```json
 {
   "name": "@synthryn/sypi-sandbox",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Optional kernel filesystem sandbox hook for SyPi (macOS seatbelt)",
   "license": "MIT",
   "files": ["README.md", "index.ts"],
   "type": "module",
   "main": "./index.ts",
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0",
-    "@synthryn/sypi-tui": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.4.0",
+    "@synthryn/sypi-tui": "0.4.0",
     "typebox": "^1"
   },
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": ["index.ts"]
   }
 }

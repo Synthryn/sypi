@@ -1,11 +1,11 @@
 {
-  "specSet": "0.3",
-  "extensionApi": "0.2",
+  "specSet": "0.4",
+  "extensionApi": "0.3",
   "files": {
     "extension-api.md": {
-      "revision": 30,
-      "hash": "sha256:d8a19110c8ef2625278071e719a16dcb447074d9127e7df664fe9bbfcabdb275",
-      "compat": "compatible",
+      "revision": 31,
+      "hash": "sha256:1c64393931e54c075ac38df180c7a348cbcc23990be4fbd2eb09d2ff5b3ca65a",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": [
         {
@@ -29,9 +29,9 @@
       ]
     },
     "extension-index.md": {
-      "revision": 5,
-      "hash": "sha256:feab9c074628a010be246581bffd9cc4a8dbb110e74075a5c00fc70ef6203159",
-      "compat": "breaking",
+      "revision": 6,
+      "hash": "sha256:d4eb4d6ed8362ac115515ff3737bb76056780d2b0867b016f8d9dea4670357b1",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {
@@ -43,8 +43,8 @@
       ]
     },
     "packages.md": {
-      "revision": 38,
-      "hash": "sha256:be2f5eec8a4fe20958ab9962aa400d96f06b1869e5f29c336b6834737a39a99e",
+      "revision": 39,
+      "hash": "sha256:ed5f5edbcc7edfc0e67ae5bf86f8915e915f696bbeebf1a6ce7556c7810a3901",
       "compat": "compatible",
       "status": "provisional",
       "editorial": [

@@ -571,7 +571,7 @@ describe("ExtensionRunner", () => {
           name: "external-session-usage",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
         }),
       );
       fs.writeFileSync(
@@ -600,7 +600,7 @@ describe("ExtensionRunner", () => {
           name: "external-hashline",
           private: true,
           type: "module",
-          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
         }),
       );
       fs.writeFileSync(

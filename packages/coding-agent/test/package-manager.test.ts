@@ -172,7 +172,7 @@ const stageGitInstall = (internals: PackageManagerInternals) =>
       JSON.stringify({
         name: "missing-pkg",
         version: "1.0.0",
-        sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+        sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
       }),
     );
     writeFileSync(join(target, "index.ts"), "export default function() {}");
@@ -193,7 +193,7 @@ const verifyMeEntry = (overrides: Record<string, unknown> = {}) => ({
   name: "verify-me",
   extension: "sypi-verify",
   summary: "an integrity-pinned npm entry",
-  extensionApi: ">=0.2 <0.3",
+  extensionApi: ">=0.3 <0.4",
   source: {
     kind: "remote",
     spec: "npm:verify-me@1.0.0",
@@ -2027,7 +2027,7 @@ Content`,
       writeFileSync(
         join(extensionDir, "package.json"),
         JSON.stringify({
-          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["extensions/index.ts"] },
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["extensions/index.ts"] },
         }),
       );
       writeFileSync(extensionPath, "export default function() {}");
@@ -2087,7 +2087,7 @@ Content`,
       symlinkSync(outside, join(extensionDir, "index.ts"));
       writeFileSync(
         join(extensionDir, "package.json"),
-        JSON.stringify({ sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] } }),
+        JSON.stringify({ sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] } }),
       );
       const persisted = vi.spyOn(settingsManager, "setProjectPackages");
 
@@ -3680,20 +3680,32 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       bundledDir = join(tempDir, "bundled");
       mkdirSync(join(bundledDir, "sypi-ask"), { recursive: true });
       mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
+      // A directory without a package manifest is not a package: it never
+      // joins the bundled set under the tier-directory taxonomy.
       mkdirSync(join(bundledDir, "sypi-debug"), { recursive: true });
       mkdirSync(join(bundledDir, "core"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "sypi-debug", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "core", "width.ts"), "export const width = 80;\n");
+      for (const name of ["sypi-ask", "sypi-sessions"]) {
+        writeFileSync(
+          join(bundledDir, name, "package.json"),
+          JSON.stringify({
+            name: `@synthryn/${name}`,
+            version: "0.3.0",
+            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+          }),
+        );
+      }
       writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
-          name: "sypi-bundled-extensions",
+          name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
-            extensionApi: ">=0.2 <0.3",
-            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts", "sypi-debug/index.ts"],
+            extensionApi: ">=0.3 <0.4",
+            extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
           },
         }),
       );
@@ -3736,7 +3748,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         join(userPkg, "package.json"),
         JSON.stringify({
           name: "user-ask",
-          sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
         }),
       );
       settingsManager.setPackages([userPkg]);
@@ -3823,6 +3835,14 @@ export default function(api) { api.registerTool({ name: "test", description: "te
             content: "export default function() {}\n",
           },
           {
+            name: "bundled-extensions__sypi-ask__package.json-b1c2d3e4.asset",
+            content: JSON.stringify({
+              name: "@synthryn/sypi-ask",
+              version: "0.3.0",
+              sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            }),
+          },
+          {
             name: "bundled-extensions__core__tui__diff.ts-b2c3d4e5.asset",
             content: "export const diff = true;\n",
           },
@@ -3833,10 +3853,10 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           {
             name: "bundled-extensions__package.json-d4e5f6a7.asset",
             content: JSON.stringify({
-              name: "sypi-bundled-extensions",
+              name: "sypi-bundled-core",
               version: "0.0.0",
               sypi: {
-                extensionApi: ">=0.2 <0.3",
+                extensionApi: ">=0.3 <0.4",
                 extensions: ["sypi-ask/index.ts"],
               },
             }),
@@ -3856,7 +3876,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           ).toBe("export const paths = 1;\n");
           expect(
             readFileSync(join(agentDir, "bundled-extensions", "package.json"), "utf-8"),
-          ).toContain("sypi-bundled-extensions");
+          ).toContain("sypi-bundled-core");
         },
       );
     });
@@ -3869,16 +3889,32 @@ export default function(api) { api.registerTool({ name: "test", description: "te
             content: "export default function() {}\n",
           },
           {
+            name: "bundled-extensions__sypi-ask__package.json-b1c2d3e4.asset",
+            content: JSON.stringify({
+              name: "@synthryn/sypi-ask",
+              version: "0.3.0",
+              sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            }),
+          },
+          {
             name: "bundled-extensions__sypi-debug__index.ts-b2c3d4e5.asset",
             content: "export default function() {}\n",
           },
           {
+            name: "bundled-extensions__sypi-debug__package.json-c2d3e4f5.asset",
+            content: JSON.stringify({
+              name: "@synthryn/sypi-debug",
+              version: "0.3.0",
+              sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+            }),
+          },
+          {
             name: "bundled-extensions__package.json-c3d4e5f6.asset",
             content: JSON.stringify({
-              name: "sypi-bundled-extensions",
+              name: "sypi-bundled-core",
               version: "0.0.0",
               sypi: {
-                extensionApi: ">=0.2 <0.3",
+                extensionApi: ">=0.3 <0.4",
                 extensions: ["sypi-ask/index.ts", "sypi-debug/index.ts"],
               },
             }),
@@ -3891,7 +3927,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           if (typeof source === "string") throw new Error("expected an object package source");
           expect(source.source).toBe(join(agentDir, "bundled-extensions"));
           expect(source.extensions).toContain("sypi-ask/index.ts");
-          expect(source.extensions).not.toContain("sypi-debug/index.ts");
+          expect(source.extensions).toContain("sypi-debug/index.ts");
         },
       );
     });
@@ -3910,7 +3946,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       name: "gitthing",
       extension: "sypi-gitthing",
       summary: "an integrity-pinned git entry",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
         spec: `git:example.invalid/user/repo@${COMMIT}`,
@@ -4016,7 +4052,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
               JSON.stringify({
                 name: "repo",
                 version: "1.0.0",
-                sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+                sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
               }),
             );
             writeFileSync(join(targetDir, "index.ts"), "export default function() {}");
@@ -4141,9 +4177,9 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 
   describe("catalog core toggle", () => {
     it("honors profile extension toggles for a catalog core package like any other", async () => {
-      settingsManager.setPackages(["npm:@synthryn/sypi-notify@0.3.0"]);
+      settingsManager.setPackages(["npm:@synthryn/sypi-notify@0.4.0"]);
       const managerWithInternals = packageManager as unknown as PackageManagerInternals;
-      const parsed = managerWithInternals.parseSource("npm:@synthryn/sypi-notify@0.3.0");
+      const parsed = managerWithInternals.parseSource("npm:@synthryn/sypi-notify@0.4.0");
       if (parsed.type !== "npm") throw new Error("Expected npm source");
       const installedPath = managerWithInternals.getNpmInstallPath(parsed, "user");
       vi.spyOn(managerWithInternals, "installParsedSource").mockImplementation(async () => {
@@ -4152,8 +4188,8 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           join(installedPath, "package.json"),
           JSON.stringify({
             name: "@synthryn/sypi-notify",
-            version: "0.3.0",
-            sypi: { extensionApi: ">=0.2 <0.3", extensions: ["index.ts"] },
+            version: "0.4.0",
+            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
           }),
         );
         writeFileSync(join(installedPath, "index.ts"), "export default function() {}");
@@ -4235,7 +4271,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           name: "fallback-pkg",
           extension: "sypi-fallback",
           summary: "an npm entry with a catalog repository",
-          extensionApi: ">=0.2 <0.3",
+          extensionApi: ">=0.3 <0.4",
           source: { kind: "remote", spec: "npm:fallback-pkg@1.0.0" },
           requirements: [],
           repository: "https://example.invalid/fallback/repo",
@@ -4276,7 +4312,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           name: "fallback-pkg",
           extension: "sypi-fallback",
           summary: "an npm entry with a catalog repository",
-          extensionApi: ">=0.2 <0.3",
+          extensionApi: ">=0.3 <0.4",
           source: { kind: "remote", spec: "npm:fallback-pkg@1.0.0" },
           requirements: [],
           repository: "https://example.invalid/catalog-repo",

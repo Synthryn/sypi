@@ -70,10 +70,10 @@ describe("sypi-swagger package artifact", () => {
     ).toMatchObject({
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-swagger@0.3.0",
+        spec: "npm:@synthryn/sypi-swagger@0.4.0",
         integrity: archive.integrity,
       },
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
     });

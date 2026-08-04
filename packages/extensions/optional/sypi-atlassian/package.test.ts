@@ -68,10 +68,10 @@ describe("sypi-atlassian package", () => {
     expect(
       catalog.extensions.find((entry) => entry["extension"] === "@synthryn/sypi-atlassian"),
     ).toMatchObject({
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-atlassian@0.3.0",
+        spec: "npm:@synthryn/sypi-atlassian@0.4.0",
         integrity: archive.integrity,
       },
       requirements: [

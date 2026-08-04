@@ -104,8 +104,8 @@ describe("sypi-checkpoint package artifact", () => {
     );
     expect(imports.some((specifier) => specifier?.startsWith("../") === true)).toBe(false);
     expect(packageManifest.peerDependencies).toMatchObject({
-      "@synthryn/sypi-coding-agent": "0.3.0",
-      "@synthryn/sypi-tui": "0.3.0",
+      "@synthryn/sypi-coding-agent": "0.4.0",
+      "@synthryn/sypi-tui": "0.4.0",
       typebox: "^1",
     });
   });

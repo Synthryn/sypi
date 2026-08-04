@@ -226,7 +226,15 @@ beforeAll(async () => {
         return {
           stopReason: "tool_use",
           toolCalls: [
-            { id: "call-bash", name: "bash", input: { command: "printf packed-bash-ok" } },
+            // The `NORTK ` bypass keeps the smoke deterministic: sypi-rtk
+            // rewrites bash tool calls in place before approval when rtk is
+            // installed, which would change the command the approval rule
+            // must name. The bypass strips to the raw command on every box.
+            {
+              id: "call-bash",
+              name: "bash",
+              input: { command: "NORTK printf packed-bash-ok" },
+            },
           ],
         };
       }

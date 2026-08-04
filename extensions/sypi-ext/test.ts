@@ -83,7 +83,7 @@ function writeRemoteIndex(): void {
           name: "extra",
           extension: "sypi-extra",
           summary: "a packaged optional extension",
-          extensionApi: ">=0.2 <0.3",
+          extensionApi: ">=0.3 <0.4",
           source: { kind: "remote", spec: "npm:sypi-extra@0.2.0" },
           requirements: [],
         },
@@ -166,12 +166,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "ember")).toMatchObject({
       name: "ember",
       extension: "@synthryn/sypi-theme-pack-ember",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-theme-pack-ember@0.3.0",
+        spec: "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
         integrity:
-          "sha512-QvOMZjLD+eG7X4r8GrUk4Y7J2ll0lOOaHIJid5LOxYzlRCi7o8Oqc9GsEIIcAs5HQkuv2PgX6CRgOseITIs9GQ==",
+          "sha512-hhahzP7VmXwMN9083NBlLZiWRv0GoSdNdNDcY+nRMZptc9YYkqCw5R479uMVFO1TXIj0AZu2edVPMND2nMrsFg==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -179,12 +179,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "notify")).toMatchObject({
       name: "notify",
       extension: "@synthryn/sypi-notify",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-notify@0.3.0",
+        spec: "npm:@synthryn/sypi-notify@0.4.0",
         integrity:
-          "sha512-rZZ8MzG2hyOUYatxKN5PFqQ/PHzYMw2DkEsCw70xBjr6FngvvES36cjPe2WZvAJo4ujF5q9tXRmbSevQoye7kw==",
+          "sha512-mTVbUXQp86rhXarvXkLvZZObMZdCM6W0V8mAi1YIJ5r7iroerhsne8GNi/3/56GjojXfcAAJtxQNLXCD68ubqQ==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -197,12 +197,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "hashline")).toMatchObject({
       name: "hashline",
       extension: "@synthryn/sypi-hashline",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-hashline@0.3.0",
+        spec: "npm:@synthryn/sypi-hashline@0.4.0",
         integrity:
-          "sha512-zLCP3LF81r3794ZAXkBknGsg+CuxydNdXfI1nDd97evf882w/c+AX4xoezENmM9e8sBiwVRDGSixXr6pawxT2w==",
+          "sha512-qYhW7bCY7aAsREbJnQ0lZr4VNY/VAZsKQGSrgrXxpj/I+uYv215Vr4eKs3lSodiPNGfcJlugbS9OieviCRg/rQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -210,12 +210,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "code-intel")).toMatchObject({
       name: "code-intel",
       extension: "@synthryn/sypi-code-intel",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-code-intel@0.3.0",
+        spec: "npm:@synthryn/sypi-code-intel@0.4.0",
         integrity:
-          "sha512-hXrxovJU/JoKauamo6lrnjsS7c9Y393zyB4Z6Bum6RH4r10DO+L5FcxuYdrOJHjbnXbvDaM6OsIqaU5PzZwr8A==",
+          "sha512-KzL4FBvDWlSgHVQrtoknXGW6jb0qdhpCdLYUZagyZPUxjtQH12VleaIEGNSsPuhCw+5xEsYvafA8XBIALfyDdQ==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -227,12 +227,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "codegraph")).toMatchObject({
       name: "codegraph",
       extension: "@synthryn/sypi-codegraph",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-codegraph@0.3.0",
+        spec: "npm:@synthryn/sypi-codegraph@0.4.0",
         integrity:
-          "sha512-o2vUZLWOepw6LrKBa167Jzlcp0k7no+LmtgJwh0B0kfZhQNgxtZn5xEqqrxiYNDdfbScR+pYf/mLhJRiHqIyrg==",
+          "sha512-9MvRLXHbJNhxC0TwJt/DzR4iEUCs1mh+9mZ1PHyhW20y7zzlmLAYN4FGT9qbLmXcDINwmPPTSB4sQAmcgqemZg==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -240,12 +240,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "telemetry")).toMatchObject({
       name: "telemetry",
       extension: "@synthryn/sypi-telemetry",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-telemetry@0.3.0",
+        spec: "npm:@synthryn/sypi-telemetry@0.4.0",
         integrity:
-          "sha512-/MstUb+Tj5YRQlP96Al9E9X5ZZv7wgJDDchUjobrwFeyOORQZ61QfjGD+m/1h21gULKShXeziClxyqGifNlQ7A==",
+          "sha512-FQB6P5x7iki63NTtl/HAbuQqEiQoam56YM/JkyUacEII/xtvuNWBsPYgvf4M/g1AhViNBUwXOXm4IEpBL6jyPw==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -256,12 +256,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "digest")).toMatchObject({
       name: "digest",
       extension: "@synthryn/sypi-digest",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-digest@0.3.0",
+        spec: "npm:@synthryn/sypi-digest@0.4.0",
         integrity:
-          "sha512-1VQTroqoBLzB4Ms6mW3Kk6eo1h3MVImDzr1sd+7MHNsPhXUcNzPyRJNmaBP6PqkuuXtxKxEgxQsQS/UiJt8MYg==",
+          "sha512-EcZSVlmyqB+ocyRw12P0A9v16lyUJ1PB3tfryPOh127ujZHmcW0XlyZzC1Od7Y8jlSSbEHmUM2Zp7oPseXcH4w==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -272,12 +272,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "slashguard")).toMatchObject({
       name: "slashguard",
       extension: "@synthryn/sypi-slashguard",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slashguard@0.3.0",
+        spec: "npm:@synthryn/sypi-slashguard@0.4.0",
         integrity:
-          "sha512-Wkp5mUVT7WoDy1lveyv5TJIazxkF/7IyTy/wOdGDWNdcrJMNAiRfgHgQjz7b//tVLnUPbmXG6lChuYnnDw92gA==",
+          "sha512-ZOcqJkvTtwusarP5kWpCl9kg0RN7B4fBKioi1VWFt9pTYk5l5AlQPGrSnkt+s350QGyKMQAv8mVRmUlsSjvQsw==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -285,12 +285,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "stdin")).toMatchObject({
       name: "stdin",
       extension: "@synthryn/sypi-stdin",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-stdin@0.3.0",
+        spec: "npm:@synthryn/sypi-stdin@0.4.0",
         integrity:
-          "sha512-s689g38Hrcj08G2MHTTgcDaPySEiOfqkcxX342AadVhzyBzi/5i7dCxyZKOD2Bc83LJ6InJgi7Zzx1RjQmYFpg==",
+          "sha512-QD0ZeNXvq3381X0s8noATp/htHDXmdg2K1Fjrgzg5JuCnAdK7zkmDx8YLJI2Ba6EKKnmzWM48/bhTR/FkH5dxQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -298,12 +298,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "slop")).toMatchObject({
       name: "slop",
       extension: "@synthryn/sypi-slop",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-slop@0.3.0",
+        spec: "npm:@synthryn/sypi-slop@0.4.0",
         integrity:
-          "sha512-qt1D57DjPiO+9gkV0T94wdndzE/CBBxWN1hD2EeLkvNz1pjnOBoCw1IKWwvBSFjZbyyaorXdz/GVr2yTHA/xfA==",
+          "sha512-JszEy6bjTnWk8/1i7+VZBjtBr15hpaqkaOVsSMJ5GRhenW0tMNfv0WqUlJu/h+ewy6GyJIq+s8EeXNqphr68hA==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -314,12 +314,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "kimi-oauth")).toMatchObject({
       name: "kimi-oauth",
       extension: "@synthryn/sypi-kimi-oauth",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-kimi-oauth@0.3.0",
+        spec: "npm:@synthryn/sypi-kimi-oauth@0.4.0",
         integrity:
-          "sha512-tk3+Qr3oe6mIkw9EYFcMBqhdfMcnnWjE6vydz1UnVDsLBl7k0kQbh5KFBQjL4GdEYJ9NuVn/+xqKI2ZmWXYRug==",
+          "sha512-RVGcTFECq5iLUF1TXvp3rMJFARCQufll4FpmqFKt18NS0PHIAhK/G2SVGy8v9TVfCGxwzZihUbK4MRlR9Lg5xw==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -330,12 +330,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "atlassian")).toMatchObject({
       name: "atlassian",
       extension: "@synthryn/sypi-atlassian",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-atlassian@0.3.0",
+        spec: "npm:@synthryn/sypi-atlassian@0.4.0",
         integrity:
-          "sha512-Zzk38Uj05SJFTn4LBb8GJjyxumalfHbmG0YSOF+0Msqz0sGHagclbTpd3W15SNBLcFfYAZb5zA9voNZR3OFrbg==",
+          "sha512-QLG0kDzXD8fFDqBPd94MzyNMFWuXDMjJbov1dkuVGu+rGLtgWqyz2uNQ5tJ7ybjPJIQlJjYFFDDhh4VtamuY+g==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
@@ -346,12 +346,12 @@ describe("sypi-ext index", () => {
     expect(index.extensions.find((entry) => entry.name === "scheduler")).toMatchObject({
       name: "scheduler",
       extension: "@synthryn/sypi-scheduler",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-scheduler@0.3.0",
+        spec: "npm:@synthryn/sypi-scheduler@0.4.0",
         integrity:
-          "sha512-gc6rwyX1CCKjJNBZCSuSoF+VsDgYE27Z351JYP989W+8U7SLtQnj+MDrichmwpg+Sy9Ju7LvOylw+AoVVZnoSg==",
+          "sha512-YsJJm0ZzL6knD7p6y6dV1OULnUkuUr+ljMgRZovMFoc2QlvKI39QiHvsCFTNTSg1kFLKaLtf/JiMzzmUTZQ47g==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
@@ -481,7 +481,7 @@ describe("sypi-ext index", () => {
       name: "official",
       extension: "@synthryn/official",
       summary: "official optional",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/official@0.1.0",
@@ -609,16 +609,16 @@ describe("sypi-ext install list", () => {
       testStatePath("settings.json"),
       JSON.stringify({ packages: ["npm:indexed@1.0.0"] }),
     );
-    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.2 <0.3")).toBe("updated");
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.3 <0.4")).toBe("updated");
     let settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
       string,
       unknown
     >;
     expect(settings["packages"]).toEqual([
-      { source: "npm:indexed@1.0.0", extensionApi: ">=0.2 <0.3" },
+      { source: "npm:indexed@1.0.0", extensionApi: ">=0.3 <0.4" },
     ]);
 
-    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.2 <0.3")).toBe("unchanged");
+    expect(editInstallList("npm:indexed@1.0.0", true, ">=0.3 <0.4")).toBe("unchanged");
     expect(editInstallList("npm:indexed@1.0.0", true, "0.1")).toBe("updated");
     settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
       string,
@@ -695,7 +695,7 @@ describe("sypi-ext declaration", () => {
       join(dir, "package.json"),
       JSON.stringify({ name: "x", sypi: { extensionApi: ">=99.0", extensions: ["index.ts"] } }),
     );
-    expect(declarationRefusal(dir)).toContain("but this build is 0.2");
+    expect(declarationRefusal(dir)).toContain("but this build is 0.3");
   });
 
   it("refuses disagreement between the index and local package", () => {
@@ -704,9 +704,9 @@ describe("sypi-ext declaration", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ name: "x", sypi: { extensionApi: "0.2", extensions: ["index.ts"] } }),
+      JSON.stringify({ name: "x", sypi: { extensionApi: "0.3", extensions: ["index.ts"] } }),
     );
-    expect(declarationRefusal(dir, ">=0.2 <0.3")).toContain("the index says >=0.2 <0.3");
+    expect(declarationRefusal(dir, ">=0.3 <0.4")).toContain("the index says >=0.3 <0.4");
   });
 
   it("refuses a package that declares no usable extension module", () => {
@@ -802,7 +802,7 @@ describe("sypi-ext command", () => {
             name: "runtime-extra",
             extension: "sypi-runtime-extra",
             summary: "an extension with a runtime prerequisite",
-            extensionApi: ">=0.2 <0.3",
+            extensionApi: ">=0.3 <0.4",
             source: { kind: "remote", spec: "npm:sypi-runtime-extra@0.2.0" },
             requirements: [{ kind: "runtime", name: "node >=22" }],
           },
@@ -965,10 +965,10 @@ describe("sypi-ext command", () => {
 
     expect(h.confirmations).toContainEqual({
       title: "install optional extension",
-      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.3.0"),
+      message: expect.stringContaining("npm:@synthryn/sypi-notify@0.4.0"),
     });
     expect(h.confirmations.at(-1)?.message).toContain("notify-send on Linux");
-    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.3.0"]);
+    expect(installedSources()).toEqual(["npm:@synthryn/sypi-notify@0.4.0"]);
 
     await runExt(h, "remove notify");
 
@@ -989,7 +989,7 @@ describe("sypi-ext command", () => {
             name: "gitthing",
             extension: "sypi-gitthing",
             summary: "a git-pinned extension",
-            extensionApi: ">=0.2 <0.3",
+            extensionApi: ">=0.3 <0.4",
             source: {
               kind: "remote",
               spec: gitSource,
@@ -1111,14 +1111,14 @@ describe("sypi-ext command", () => {
   });
 });
 
-const SAMPLE_SOURCE = "npm:@synthryn/sypi-sample@0.3.0";
+const SAMPLE_SOURCE = "npm:@synthryn/sypi-sample@0.4.0";
 
 function pickerEntry(overrides: Partial<IndexEntry> = {}): IndexEntry {
   return {
     name: "sample",
     extension: "@synthryn/sypi-sample",
     summary: "a sample extension",
-    extensionApi: ">=0.2 <0.3",
+    extensionApi: ">=0.3 <0.4",
     source: { kind: "remote", spec: SAMPLE_SOURCE, integrity: "sha512-AAAA" },
     requirements: [],
     ...overrides,
@@ -1448,7 +1448,7 @@ describe("sypi-ext gate bookkeeping", () => {
             name: "gitthing",
             extension: "sypi-gitthing",
             summary: "a git-pinned extension",
-            extensionApi: ">=0.2 <0.3",
+            extensionApi: ">=0.3 <0.4",
             source: { kind: "remote", spec: gitSource },
             requirements: [],
           },

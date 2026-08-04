@@ -1,6 +1,6 @@
 {
   "name": "@synthryn/sypi-verify",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Optional verification receipts and trusted configured gates for SyPi",
   "license": "MIT",
   "files": [
@@ -13,11 +13,11 @@
     "build": "tsc -p tsconfig.build.json && oxfmt runtime"
   },
   "peerDependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0",
+    "@synthryn/sypi-coding-agent": "0.4.0",
     "typebox": "^1.0.0"
   },
   "sypi": {
-    "extensionApi": ">=0.2 <0.3",
+    "extensionApi": ">=0.3 <0.4",
     "extensions": [
       "runtime/index.js"
     ]

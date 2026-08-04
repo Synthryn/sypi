@@ -9,11 +9,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const temporary: string[] = [];
 
 const BASELINE = {
-  boxDrawing: {},
-  widthMath: {},
-  extensionCoreImportCeiling: 1,
-  extensionCoreImports: { "extensions/allowed.ts::../../core/allowed.ts": 1 },
-  rootRuntimeFiles: ["core/allowed.ts", "extensions/allowed.ts"],
+  oversizeLineCeilings: {},
+  documentedImports: {},
 } as const;
 
 function boundaryTree(): string {
@@ -36,11 +33,16 @@ function boundaryTree(): string {
   return root;
 }
 
-function addOptionalPackage(root: string, source: string): void {
+function addOptionalPackage(root: string, source: string): string {
   const packageDir = join(root, "packages/extensions/optional/provider");
   mkdirSync(packageDir, { recursive: true });
   writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "provider" }));
   writeFileSync(join(packageDir, "index.ts"), source);
+  return packageDir;
+}
+
+function writeAllowlist(root: string, allowlist: object): void {
+  writeFileSync(join(root, "scripts/check-boundaries-allowlist.json"), JSON.stringify(allowlist));
 }
 
 function check(root: string): ReturnType<typeof spawnSync> {
@@ -58,109 +60,17 @@ afterEach(() => {
   }
 });
 
-describe("check-boundaries extension core-import ratchet", () => {
-  it("accepts exactly frozen direct core-import sites", () => {
+describe("check-boundaries extension import surface", () => {
+  it("accepts a baseline tree", () => {
     const root = boundaryTree();
     expect(check(root).status).toBe(0);
   });
 
-  it("refuses a new direct core import with SDK remedy", () => {
-    const root = boundaryTree();
-    writeFileSync(join(root, "extensions/new.ts"), 'import "../../core/new.ts";\n');
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("extension deep-imports product core");
-    expect(result.stderr).toContain("@synthryn/sypi-coding-agent/extension-api");
-  });
-
-  it("refuses a direct core import from an extension contract test", () => {
-    const root = boundaryTree();
-    writeFileSync(join(root, "extensions/new.test.ts"), 'import "../../core/new.ts";\n');
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("extensions/new.test.ts");
-    expect(result.stderr).toContain("extension deep-imports product core");
-  });
-
-  it("refuses a new root runtime file without an import", () => {
+  it("ignores the frozen legacy kit (root core/ + extensions/)", () => {
     const root = boundaryTree();
     writeFileSync(join(root, "core/new.ts"), "export {};\n");
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("root runtime file is new");
-    expect(result.stderr).toContain("packages/extensions/core/");
-  });
-
-  it("refuses a dead allowlist entry", () => {
-    const root = boundaryTree();
-    writeFileSync(join(root, "extensions/allowed.ts"), "export {};\n");
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("stale extension core-import allowlist entry");
-  });
-
-  it("refuses an allowlist that grows without an explicit new ceiling", () => {
-    const root = boundaryTree();
-    writeFileSync(
-      join(root, "scripts/check-boundaries-allowlist.json"),
-      JSON.stringify({
-        boxDrawing: {},
-        widthMath: {},
-        extensionCoreImportCeiling: 1,
-        extensionCoreImports: {
-          "extensions/allowed.ts::../../core/allowed.ts": 1,
-          "extensions/new.ts::../../core/new.ts": 1,
-        },
-        rootRuntimeFiles: BASELINE.rootRuntimeFiles,
-      }),
-    );
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("must equal current allowlist count");
-  });
-
-  it("fails new or increased oversize advisory debt", () => {
-    const root = boundaryTree();
-    writeFileSync(join(root, "core/too-big.ts"), "\n".repeat(601));
-
-    const newDebt = check(root);
-    expect(newDebt.status).toBe(1);
-    expect(newDebt.stderr).toContain("new oversize advisory debt");
-
-    writeFileSync(
-      join(root, "scripts/check-boundaries-allowlist.json"),
-      JSON.stringify({
-        boxDrawing: {},
-        widthMath: {},
-        extensionCoreImportCeiling: 1,
-        extensionCoreImports: { "extensions/allowed.ts::../../core/allowed.ts": 1 },
-        rootRuntimeFiles: [...BASELINE.rootRuntimeFiles, "core/too-big.ts"],
-        oversizeLineCeilings: { "core/too-big.ts": 601 },
-      }),
-    );
-    const increasedDebt = check(root);
-    expect(increasedDebt.status).toBe(1);
-    expect(increasedDebt.stderr).toContain("oversize advisory debt grew");
-  });
-});
-
-describe("check-boundaries optional workspace ownership", () => {
-  it("refuses a missing nested workspace declaration", () => {
-    const root = boundaryTree();
-    writeFileSync(join(root, "package.json"), JSON.stringify({ workspaces: ["packages/*"] }));
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(
-      'optional workspace must declare "packages/extensions/core/*" and "packages/extensions/optional/*"',
-    );
-  });
-
-  it("refuses a package directory without an owning manifest", () => {
-    const root = boundaryTree();
-    mkdirSync(join(root, "packages/extensions/optional/unowned"));
-    const result = check(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("optional package has no owning package.json");
+    writeFileSync(join(root, "extensions/rogue.ts"), 'import "../../core/rogue.ts";\n');
+    expect(check(root).status).toBe(0);
   });
 
   it("refuses a deep import from an optional package into root core", () => {
@@ -186,9 +96,27 @@ describe("check-boundaries optional workspace ownership", () => {
     expect(result.stderr).toContain(specifier);
   });
 
+  it("refuses an extension-to-extension import", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, 'import "@synthryn/sypi-memory";\n');
+
+    const result = check(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("optional package deep-imports product core");
+    expect(result.stderr).toContain("@synthryn/sypi-memory");
+  });
+
   it.each([
     "@synthryn/sypi-coding-agent/extension-api",
     "@synthryn/sypi-coding-agent/extension-ui",
+    "@synthryn/sypi-coding-agent/extension-report",
+    "@synthryn/sypi-tui",
+    "@synthryn/sypi-ai",
+    "@synthryn/sypi-ai/compat",
+    "typebox",
+    "typebox/value",
+    "node:fs",
   ])("accepts supported optional package boundary %s", (specifier) => {
     const root = boundaryTree();
     addOptionalPackage(root, `import ${JSON.stringify(specifier)};\n`);
@@ -204,6 +132,57 @@ describe("check-boundaries optional workspace ownership", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("optional package escapes its owning directory");
+  });
+});
+
+describe("check-boundaries documented import exceptions", () => {
+  it("accepts a live documented import", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, 'import { Entry as Store } from "@napi-rs/keyring";\n');
+    writeAllowlist(root, {
+      ...BASELINE,
+      documentedImports: {
+        "packages/extensions/optional/provider/index.ts::@napi-rs/keyring": "test fixture",
+      },
+    });
+
+    expect(check(root).status).toBe(0);
+  });
+
+  it("refuses a dead documented import entry", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, "export {};\n");
+    writeAllowlist(root, {
+      ...BASELINE,
+      documentedImports: {
+        "packages/extensions/optional/provider/index.ts::@napi-rs/keyring": "no longer live",
+      },
+    });
+
+    const result = check(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("stale documented import allowlist entry");
+  });
+});
+
+describe("check-boundaries optional workspace ownership", () => {
+  it("refuses a missing nested workspace declaration", () => {
+    const root = boundaryTree();
+    writeFileSync(join(root, "package.json"), JSON.stringify({ workspaces: ["packages/*"] }));
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'optional workspace must declare "packages/extensions/core/*" and "packages/extensions/optional/*"',
+    );
+  });
+
+  it("refuses a package directory without an owning manifest", () => {
+    const root = boundaryTree();
+    mkdirSync(join(root, "packages/extensions/optional/unowned"));
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("optional package has no owning package.json");
   });
 });
 
@@ -235,5 +214,25 @@ describe("check-boundaries optional credential ownership", () => {
     const result = check(root);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('OS keyring access: "@napi-rs/keyring"');
+  });
+});
+
+describe("check-boundaries oversize advisory", () => {
+  it("fails new or increased oversize advisory debt", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, "export {};\n");
+    writeFileSync(join(root, "packages/extensions/optional/provider/too-big.ts"), "\n".repeat(601));
+
+    const newDebt = check(root);
+    expect(newDebt.status).toBe(1);
+    expect(newDebt.stderr).toContain("new oversize advisory debt");
+
+    writeAllowlist(root, {
+      ...BASELINE,
+      oversizeLineCeilings: { "packages/extensions/optional/provider/too-big.ts": 601 },
+    });
+    const increasedDebt = check(root);
+    expect(increasedDebt.status).toBe(1);
+    expect(increasedDebt.stderr).toContain("oversize advisory debt grew");
   });
 });

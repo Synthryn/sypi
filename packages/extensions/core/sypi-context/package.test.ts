@@ -45,10 +45,10 @@ describe("sypi-context package", () => {
     ) as { extensions: Array<Record<string, unknown>> };
     expect(catalog.extensions.find((entry) => entry["name"] === "context")).toMatchObject({
       extension: "@synthryn/sypi-context",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
-        spec: "npm:@synthryn/sypi-context@0.3.0",
+        spec: "npm:@synthryn/sypi-context@0.4.0",
         integrity: archive.integrity,
       },
       requirements: [{ kind: "system-tool", name: "npm" }],

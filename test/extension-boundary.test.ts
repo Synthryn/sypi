@@ -25,7 +25,6 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
 import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
-import { DEFAULT_CORE_EXTENSION_NAMES } from "../packages/coding-agent/src/core/package-manager.ts";
 import {
   BUILTIN_SLASH_COMMAND_ALIASES,
   BUILTIN_SLASH_COMMANDS,
@@ -98,8 +97,8 @@ const index = JSON.parse(
   extensions: IndexEntry[];
 };
 
-const BUNDLED_EXTENSION_API_RANGE = ">=0.2 <0.3";
-const NEXT_EXTENSION_API_REVISION = "0.3";
+const BUNDLED_EXTENSION_API_RANGE = ">=0.3 <0.4";
+const NEXT_EXTENSION_API_REVISION = "0.4";
 
 const PUBLIC_OPTIONAL_COMMANDS = [
   ["atlassian", "atlassian"],
@@ -234,7 +233,7 @@ describe("optional example manifests", () => {
       const packageJson = parsed as { pi?: unknown; sypi?: unknown };
       expect(packageJson.pi, relativePath).toBeUndefined();
       expect(packageJson.sypi, relativePath).toEqual({
-        extensionApi: "0.2",
+        extensionApi: ">=0.3 <0.4",
         extensions: ["./index.ts"],
       });
     }
@@ -282,13 +281,13 @@ describe("the extension index", () => {
     if (ember === undefined) return;
     expect(ember.source.kind).toBe("remote");
     expect(ember.source.path).toBeUndefined();
-    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.3.0");
+    expect(ember.source.spec).toBe("npm:@synthryn/sypi-theme-pack-ember@0.4.0");
   });
 });
 
 describe("the extension-api range gate", () => {
   it("exports the active version from the stable package SDK", () => {
-    expect(EXTENSION_API_VERSION).toBe("0.2");
+    expect(EXTENSION_API_VERSION).toBe("0.3");
   });
 
   it("resolves the stable SDK through the extension loader", async () => {
@@ -693,13 +692,20 @@ describe("the compatibility extension manifest", () => {
     const registeredCommands = result.extensions
       .flatMap((extension) => [...extension.commands.keys()])
       .toSorted();
+    // The legacy kit's own names, derived from its manifest: the core-tier
+    // registry commands a legacy kit load must cover are exactly those whose
+    // package the kit also stages (the tier is the set; the kit still stages
+    // the legacy subset).
+    const legacyKitNames = isOptionalManifest(compatibilityManifest)
+      ? (compatibilityManifest.extensions as string[]).map((entry) => entry.split("/")[0] ?? "")
+      : [];
     const declaredCommands = [
       ...registry.commands
         .filter(
           (command) =>
             (command.surface.startsWith("extensions/") ||
               (command.surface.startsWith("packages/extensions/core/") &&
-                DEFAULT_CORE_EXTENSION_NAMES.includes(command.surface.split("/").at(-1) ?? ""))) &&
+                legacyKitNames.includes(command.surface.split("/").at(-1) ?? ""))) &&
             command.optional !== true &&
             command.kind !== "rejected",
         )

@@ -51,7 +51,7 @@ describe("sypi-codegraph package", () => {
     ]);
     expect(record?.source).toEqual({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-codegraph@0.3.0",
+      spec: "npm:@synthryn/sypi-codegraph@0.4.0",
       integrity: archive.integrity,
     });
     expect(record?.requirements).toEqual([{ kind: "system-tool", name: "npm" }]);

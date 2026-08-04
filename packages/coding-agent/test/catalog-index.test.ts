@@ -40,12 +40,12 @@ describe("product extension catalog", () => {
     expect(swagger).toMatchObject({
       extension: "@synthryn/sypi-swagger",
       summary: "bounded OpenAPI document loading and compact endpoint queries",
-      extensionApi: ">=0.2 <0.3",
+      extensionApi: ">=0.3 <0.4",
       official: true,
     });
     expect(swagger.source).toMatchObject({
       kind: "remote",
-      spec: "npm:@synthryn/sypi-swagger@0.3.0",
+      spec: "npm:@synthryn/sypi-swagger@0.4.0",
     });
     if (swagger.source.kind !== "remote") throw new Error("swagger source is not remote");
     expect(swagger.source.integrity).toMatch(/^sha512-[A-Za-z0-9+/]+={0,2}$/);

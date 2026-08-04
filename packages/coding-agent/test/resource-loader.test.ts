@@ -54,7 +54,7 @@ describe("DefaultResourceLoader", () => {
         JSON.stringify({
           name: "provider-package",
           sypi: {
-            extensionApi: ">=0.2 <0.3",
+            extensionApi: ">=0.3 <0.4",
             providerAuth: [
               {
                 provider: "package-example",
@@ -1109,13 +1109,23 @@ export default function(pi: ExtensionAPI) {
       mkdirSync(join(bundledDir, "sypi-sessions"), { recursive: true });
       writeFileSync(join(bundledDir, "sypi-ask", "index.ts"), "export default function() {}");
       writeFileSync(join(bundledDir, "sypi-sessions", "index.ts"), "export default function() {}");
+      for (const name of ["sypi-ask", "sypi-sessions"]) {
+        writeFileSync(
+          join(bundledDir, name, "package.json"),
+          JSON.stringify({
+            name: `@synthryn/${name}`,
+            version: "0.3.0",
+            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts"] },
+          }),
+        );
+      }
       writeFileSync(
         join(bundledDir, "package.json"),
         JSON.stringify({
-          name: "sypi-bundled-extensions",
+          name: "sypi-bundled-core",
           version: "0.0.0",
           sypi: {
-            extensionApi: ">=0.2 <0.3",
+            extensionApi: ">=0.3 <0.4",
             extensions: ["sypi-ask/index.ts", "sypi-sessions/index.ts"],
           },
         }),
@@ -1148,7 +1158,7 @@ export default function(pi: ExtensionAPI) {
         JSON.stringify({
           name: "cli-ext",
           sypi: {
-            extensionApi: ">=0.2 <0.3",
+            extensionApi: ">=0.3 <0.4",
             extensions: ["sypi-ask/index.ts"],
           },
         }),

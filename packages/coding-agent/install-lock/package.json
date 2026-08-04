@@ -4,7 +4,7 @@
   "private": true,
   "description": "Lockfile root used by the sypi installer and updater.",
   "dependencies": {
-    "@synthryn/sypi-coding-agent": "0.3.0"
+    "@synthryn/sypi-coding-agent": "0.4.0"
   },
   "overrides": {
     "gaxios": {
