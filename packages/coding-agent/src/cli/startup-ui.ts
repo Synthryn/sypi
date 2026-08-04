@@ -27,6 +27,7 @@ import {
 	resolveThemeSetting,
 	setRegisteredThemes,
 	setTheme,
+	theme,
 	type Theme,
 } from "../modes/interactive/theme/theme.ts";
 
@@ -170,6 +171,9 @@ export async function createStartupTui(settingsManager: SettingsManager): Promis
 	setKeybindings(KeybindingsManager.create());
 	const ui = new TUI(new ProcessTerminal(), settingsManager.getShowHardwareCursor(), getAgentDir());
 	ui.setClearOnShrink(settingsManager.getClearOnShrink());
+	// Fullscreen startup surfaces (first-run setup) paint the themed canvas
+	// background, matching the main TUI host (interactive-mode.ts).
+	ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
 	return ui;
 }
 
