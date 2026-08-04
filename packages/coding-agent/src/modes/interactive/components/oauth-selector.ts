@@ -8,6 +8,7 @@ import {
   type PointerIntent,
   type RenderContext,
   Spacer,
+  Text,
   type TuiInputEvent,
   type TuiInputLayer,
   TruncatedText,
@@ -22,6 +23,14 @@ export type AuthSelectorProvider = {
   method?: ApiKeyAuth | OAuthAuth;
   status?: AuthCheck;
 };
+
+export interface AuthSelectorOptions {
+  /** Fullscreen catalog mode: taller list and a legend row for the frame-less board. */
+  readonly fullscreen?: boolean;
+}
+
+/** Fullscreen catalog legend — the frame owns no chrome for fullscreen boards. */
+const FULLSCREEN_LEGEND = "↑↓ move · type to filter · enter configure · esc close";
 
 export function formatAuthSelectorProviderType(authType: AuthSelectorProvider["authType"]): string {
   return authType === "oauth" ? "subscription" : "API key";
@@ -48,6 +57,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
   private filteredProviders: AuthSelectorProvider[];
   private selectedIndex: number = 0;
   private mode: "login" | "logout";
+  private fullscreen: boolean = false;
   private onSelectCallback: (
     providerId: string,
     authType: AuthSelectorProvider["authType"],
@@ -65,12 +75,14 @@ export class OAuthSelectorComponent extends Container implements Focusable {
     onSelect: (providerId: string, authType: AuthSelectorProvider["authType"]) => void,
     onCancel: () => void,
     initialSearchInput?: string,
+    options?: AuthSelectorOptions,
   ) {
     super();
 
     this.mode = mode;
     this.allProviders = providers;
     this.filteredProviders = providers;
+    this.fullscreen = options?.fullscreen === true;
     this.showAuthTypeLabels = new Set(providers.map((provider) => provider.authType)).size > 1;
     this.onSelectCallback = onSelect;
     this.onCancelCallback = onCancel;
@@ -105,6 +117,13 @@ export class OAuthSelectorComponent extends Container implements Focusable {
 
     // Add bottom border
     this.addChild(new DynamicBorder());
+
+    // Fullscreen boards own their chrome: the framed overlay draws no legend
+    // for fullscreen, so the key legend lives inside the component.
+    if (this.fullscreen) {
+      this.addChild(new Spacer(1));
+      this.addChild(new Text(theme.fg("muted", FULLSCREEN_LEGEND), 1, 0));
+    }
 
     // Initial render
     this.filterProviders(initialSearchInput ?? "");
@@ -249,7 +268,7 @@ export class OAuthSelectorComponent extends Container implements Focusable {
   }
 
   private visibleProviderRange(): { readonly startIndex: number; readonly endIndex: number } {
-    const maxVisible = 8;
+    const maxVisible = this.fullscreen ? 20 : 8;
     const startIndex = Math.max(
       0,
       Math.min(

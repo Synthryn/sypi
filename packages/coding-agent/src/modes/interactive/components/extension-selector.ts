@@ -21,6 +21,8 @@ export interface ExtensionSelectorOptions {
   tui?: TUI;
   timeout?: number;
   onToggleToolsExpanded?: () => void;
+  /** Suppress the internal rules when the component is framed by a card modal. */
+  framed?: boolean;
 }
 
 export class ExtensionSelectorComponent extends Container {
@@ -59,8 +61,11 @@ export class ExtensionSelectorComponent extends Container {
 
     this.topBorder = new DynamicBorder();
     this.bottomBorder = new DynamicBorder();
-    this.addChild(this.topBorder);
-    this.addChild(new Spacer(1));
+    const framed = opts?.framed === true;
+    if (!framed) {
+      this.addChild(this.topBorder);
+      this.addChild(new Spacer(1));
+    }
 
     this.titleText = new Text(theme.fg("accent", theme.bold(title)), 1, 0);
     this.addChild(this.titleText);
@@ -89,7 +94,9 @@ export class ExtensionSelectorComponent extends Container {
     );
     this.addChild(this.hintText);
     this.addChild(new Spacer(1));
-    this.addChild(this.bottomBorder);
+    if (!framed) {
+      this.addChild(this.bottomBorder);
+    }
 
     this.updateList();
   }

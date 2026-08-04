@@ -31,7 +31,6 @@ import {
   listStoredProfileNames,
   rosterKnownTools,
   resolveActiveProfileName,
-  type LineBuilder,
   type SubagentAgentDef,
   type SubagentAgentDefDiagnostic,
   type SubagentAgentRecord,
@@ -46,6 +45,7 @@ import {
   type SubagentToolDetails,
   type SubagentUsageReporter,
   describeSubagentCatalogMiss,
+  describeSubagentStep,
   resolveSubagentProfile,
   rule,
   mountBoard,
@@ -94,23 +94,19 @@ import {
   validateSubagentRoleOverrides,
   waitForSubagentSettle,
 } from "@synthryn/sypi-coding-agent";
-import type { SelectItem } from "@synthryn/sypi-tui";
+import { Input, type SelectItem } from "@synthryn/sypi-tui";
 import { closeTicket, collisionReport, renderCollisionReport } from "@synthryn/sypi-coding-agent";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import {
-  createAgentPicker,
   createToolsToggle,
   type AgentAction,
   type ToolsEditor,
   type ToolsPickResult,
+  PICKER_HINT,
 } from "./ui.ts";
+import { createAgentSplitPicker, type AgentPaneFacts } from "./agents-picker.ts";
 import { registerUltracode } from "./ultracode.ts";
-import {
-  type AgentSettingsInput,
-  agentSettingsSummary,
-  type Fg,
-  renderAgentSettings,
-} from "./widget.ts";
+import { type AgentSettingsInput, agentSettingsSummary, formatToolList } from "./widget.ts";
 
 export {
   createAgentPicker,
@@ -241,9 +237,6 @@ export const ACTIVE_ENTRY = "sypi.subagents.active";
 /** Default/neutral persona: a plain main session (no prompt injection). */
 export const DEFAULT_AGENT = "general";
 
-/** Dim separator width above the `/agents` board settings pane (matches the drill-in). */
-const SETTINGS_SEP_WIDTH = 48;
-
 /**
  * What a def will ACTUALLY run as, resolved through the same seam a real
  * spawn uses (alias + auth walk + cooldowns + backstop) — not a bare
@@ -310,6 +303,37 @@ export function buildAgentRows(
     rows.push({ value: name, label: name === active ? `${name} *` : name, description: subtitle });
   }
   return rows;
+}
+
+/**
+ * The two-pane picker's right-pane facts for one def: the readable model
+ * value (inherit/ready/degraded), the fallback chain, effort, tool allowlist
+ * and prompt source — the hover-details that the persistent pane replaced.
+ */
+function paneFactsFor(def: SubagentAgentDef, input: AgentSettingsInput): AgentPaneFacts {
+  const fallback =
+    def.fallback === undefined || def.fallback.length === 0
+      ? "(none)"
+      : def.fallback.map(describeSubagentStep).join(" → ");
+  const model =
+    input.modelRef === ""
+      ? "(inherit)"
+      : input.effective === ""
+        ? `${input.modelRef} · ready`
+        : `${input.modelRef} → ${input.effective}`;
+  const tools =
+    input.unknownTools.length === 0
+      ? formatToolList(input.tools)
+      : `${formatToolList(input.tools)} · unknown: ${input.unknownTools.join(", ")}`;
+  return {
+    name: def.name,
+    description: def.description,
+    fallback,
+    model,
+    effort: def.effort ?? "(default)",
+    tools,
+    source: input.source,
+  };
 }
 
 /**
@@ -1061,30 +1085,34 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       const rows = buildAgentRows(ctx.cwd, activeAgent, ctx.isProjectTrusted());
-      // The hovered row drills into a settings pane (model · tools · effort ·
-      // source). `framed` drops the inner hint — the frame draws the legend
-      // on its bottom rule.
-      const action = await runtime.surface.board<AgentAction | undefined>(
-        ctx,
-        (done) => {
-          const defs = loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted());
-          const fg: Fg = bindTheme(ctx.ui.theme).fg;
-          const details = new Map<string, LineBuilder>();
-          for (const row of rows) {
-            const def = defs.get(row.value);
-            if (def === undefined) continue;
-            const input = settingsInputFor(pi, ctx, def);
-            // Width-aware so long values wrap in place rather than being
-            // clipped by the outer clampLines.
-            details.set(row.value, (w) => [
-              fg("dim", rule()(Math.min(SETTINGS_SEP_WIDTH, w))[0] ?? ""),
-              ...renderAgentSettings(def, input, fg, w),
-            ]);
-          }
-          return createAgentPicker(rows, getSelectListTheme(), done, details, true);
+      // Settings-style two-pane board over the transcript: the roster list on
+      // the left, the hovered agent's persistent info pane on the right
+      // (description, fallback, model, effort, tools, source). The list is the
+      // only interactive side; `e` drills into the role editor, alt+a keeps
+      // the live per-agent monitor.
+      const facts = new Map<string, AgentPaneFacts>();
+      for (const [name, def] of loadAllSubagentDefinitions(ctx.cwd, ctx.isProjectTrusted())) {
+        facts.set(name, paneFactsFor(def, settingsInputFor(pi, ctx, def)));
+      }
+      const run = await ctx.ui.runBoard<AgentAction | undefined>({
+        factory: (_tui, _theme, _keybindings, done) =>
+          createAgentSplitPicker({
+            items: rows,
+            listTheme: getSelectListTheme(),
+            fg: bindTheme(ctx.ui.theme).fg,
+            facts,
+            done,
+          }),
+        frame: {
+          title: "agents",
+          size: "large",
+          legend: () => [PICKER_HINT, "right pane: the selected agent's settings"],
+          cancelValue: () => undefined,
         },
-        { height: "centered", title: "agents" },
-      );
+        dialog: async (): Promise<AgentAction | undefined> => undefined,
+        headless: (): AgentAction | undefined => undefined,
+      });
+      const action = run.value;
       if (action === undefined) return;
       if (action.kind === "use") {
         await useAgent(action.name, ctx);
@@ -1105,18 +1133,36 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         }
         return;
       }
-      // Centered (runForm), matching the centered `/agents` board it drills in
-      // from — escape aborts cleanly (no spawn), same as an empty submission.
-      const form = await runtime.surface.form(
-        ctx,
-        [{ kind: "input", key: "task", title: `Background task for ${action.name}` }],
-        undefined,
-        "centered",
-      );
-      if (form.aborted) return;
-      const task = form.values["task"] ?? "";
-      if (task.trim() === "") return;
-      const result = await spawnAgent(action.name, task.trim(), ctx);
+      // The spawn-task prompt is a small card modal, matching the picker it
+      // drills in from — escape aborts cleanly (no spawn), same as an empty
+      // submission.
+      const taskRun = await ctx.ui.runBoard<string | undefined>({
+        factory: (_tui, _theme, _keybindings, done) => {
+          const input = new Input();
+          input.focused = true;
+          input.onSubmit = (value: string): void => done(value);
+          input.onEscape = (): void => done(undefined);
+          return {
+            render: (width: number): string[] => [
+              ...input.render(Math.max(1, Math.floor(width) - 4)),
+            ],
+            invalidate: (): void => input.invalidate(),
+            handleInput: (data: string): void => input.handleInput(data),
+          };
+        },
+        frame: {
+          title: `background task for ${action.name}`,
+          size: "normal",
+          legend: () => ["type the task · enter spawn · esc cancel"],
+          cancelValue: () => undefined,
+        },
+        dialog: async (): Promise<string | undefined> => undefined,
+        headless: (): string | undefined => undefined,
+      });
+      if (taskRun.value === undefined) return;
+      const task = taskRun.value.trim();
+      if (task === "") return;
+      const result = await spawnAgent(action.name, task, ctx);
       if (typeof result === "string") ctx.ui.notify(result, "error");
       else ctx.ui.notify(`spawned ${result.id} (${result.name}) — background`, "info");
     },

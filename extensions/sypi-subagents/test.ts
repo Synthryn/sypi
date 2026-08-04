@@ -172,6 +172,7 @@ import extension, {
   type SubagentWiring,
   toolsToggleChrome,
 } from "./index.ts";
+import { createAgentSplitPicker, type AgentPaneFacts } from "./agents-picker.ts";
 
 /** Flush the session_start seeding/diagnostics deferred a macrotask past first
  * paint, so their notifications + seeded files are observable. */
@@ -3877,16 +3878,31 @@ describe("subagents buildToolsEditor", () => {
 });
 
 describe("subagents centered board geometry", () => {
-  it("opens the centered /agents board fullscreen, sized from the terminal", async () => {
+  it("mounts the centered board as a card modal, never fullscreen", async () => {
     let captured:
-      | { overlay?: boolean; overlayOptions?: () => { width?: number | string } }
+      | {
+          overlay?: boolean;
+          overlayOptions?: () => {
+            width?: number | string;
+            fullscreen?: boolean;
+            pointerPolicy?: string;
+            anchor?: string;
+            maxHeight?: string;
+          };
+        }
       | undefined;
     const ctx = {
       ui: {
         custom: (_factory: unknown, options?: unknown): Promise<unknown> => {
           captured = options as {
             overlay?: boolean;
-            overlayOptions?: () => { width?: number | string };
+            overlayOptions?: () => {
+              width?: number | string;
+              fullscreen?: boolean;
+              pointerPolicy?: string;
+              anchor?: string;
+              maxHeight?: string;
+            };
           };
           return new Promise(() => {});
         },
@@ -3912,13 +3928,16 @@ describe("subagents centered board geometry", () => {
     const geometry = captured?.overlayOptions?.();
     expect(geometry).toMatchObject({
       anchor: "center",
-      fullscreen: true,
-      pointerPolicy: "full",
-      maxHeight: "100%",
+      maxHeight: "80%",
     });
-    // Full width comes from the terminal columns, not a fixed cap, so the
-    // roster board no longer reads as a third of a wide terminal.
-    expect(geometry?.width).toBe(process.stdout.columns ?? "100%");
+    // A centered card — not the fullscreen "normal" misread of the old
+    // implementation, which stretched the role editor and tools toggles.
+    expect(geometry?.fullscreen).toBeUndefined();
+    expect(geometry?.pointerPolicy).toBeUndefined();
+    // A capped modal width (a number for a real terminal, "70%" otherwise) —
+    // never the fullscreen 100%.
+    expect(geometry?.width).toBeDefined();
+    expect(geometry?.width).not.toBe("100%");
   });
 });
 
@@ -4003,27 +4022,30 @@ const FAKE_LIST_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
+/** Identity foreground so pane rows render without an initialized theme. */
+const fakeFg = (_color: string, text: string): string => text;
+
 /**
- * A ctx whose `ui.custom` resolves a fixed picker action on its first call
- * (the `/agents` board mount); any later `ui.custom` falls through to the
+ * A ctx whose `ui.runBoard` resolves a fixed picker action on its first call
+ * (the `/agents` board mount); any later `ui.runBoard` falls through to the
  * harness's own queue, so a follow-on board's resolution is scriptable.
  */
 function pickerCtx(h: Harness, action: AgentAction | undefined): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
-  const passthroughCustom = ui["custom"] as (...args: unknown[]) => Promise<unknown>;
+  const passthroughRunBoard = ui["runBoard"] as (...args: unknown[]) => Promise<unknown>;
   let firstCall = true;
   return {
     ...base,
     modelRegistry: { getAvailable: () => [], find: () => undefined },
     ui: {
       ...ui,
-      custom: (...args: unknown[]): Promise<unknown> => {
+      runBoard: (...args: unknown[]): Promise<unknown> => {
         if (firstCall) {
           firstCall = false;
-          return Promise.resolve(action);
+          return Promise.resolve({ route: "overlay", value: action });
         }
-        return passthroughCustom(...args);
+        return passthroughRunBoard(...args);
       },
     },
   } as unknown as ExtensionContext;
@@ -4105,6 +4127,109 @@ describe("subagents /agents picker", () => {
     expect(lines).toContain("model REV");
     // ...but the picker no longer repeats the legend (the frame draws it).
     expect(lines).not.toContain(PICKER_HINT);
+  });
+
+  describe("createAgentSplitPicker (two-pane /agents board)", () => {
+    const facts = new Map<string, AgentPaneFacts>([
+      [
+        "reviewer",
+        {
+          name: "reviewer",
+          description: "Cross-vendor review gate",
+          fallback: "anthropic/claude-sonnet-5",
+          model: "anthropic/claude-sonnet-5 · ready",
+          effort: "high",
+          tools: "read, grep",
+          source: "built-in",
+        },
+      ],
+      [
+        "quick",
+        {
+          name: "quick",
+          description: "Quick triage",
+          fallback: "(none)",
+          model: "(inherit)",
+          effort: "low",
+          tools: "read",
+          source: "built-in",
+        },
+      ],
+    ]);
+    const items: SelectItem[] = [
+      { value: "reviewer", label: "reviewer", description: "d" },
+      { value: "quick", label: "quick", description: "d" },
+    ];
+
+    it("renders the split with the hovered agent's facts in the right pane", () => {
+      const picker = createAgentSplitPicker({
+        items,
+        listTheme: FAKE_LIST_THEME,
+        fg: fakeFg,
+        facts,
+        done: () => {},
+      });
+      const lines = picker.render(80);
+      const text = lines.join("\n");
+      // Divider + pane label row lead the board.
+      expect(lines[0]).toContain("│");
+      expect(text).toContain("Cross-vendor review gate");
+      expect(text).toContain("fallback");
+      expect(text).toContain("anthropic/claude-sonnet-5 · ready");
+    });
+
+    it("repaints the pane when the selection moves (keyboard and hover alike)", () => {
+      const picker = createAgentSplitPicker({
+        items,
+        listTheme: FAKE_LIST_THEME,
+        fg: fakeFg,
+        facts,
+        done: () => {},
+      });
+      expect(picker.render(80).join("\n")).toContain("Cross-vendor review gate");
+      picker.handleInput?.("\u001b[B"); // arrow down → quick
+      const second = picker.render(80).join("\n");
+      expect(second).toContain("Quick triage");
+      expect(second).not.toContain("Cross-vendor review gate");
+      expect(second).toContain("(inherit)");
+    });
+
+    it("maps enter/b/e/esc to use/task/edit/cancel on the hovered row", () => {
+      const results: Array<AgentAction | undefined> = [];
+      const picker = createAgentSplitPicker({
+        items,
+        listTheme: FAKE_LIST_THEME,
+        fg: fakeFg,
+        facts,
+        done: (r) => results.push(r),
+      });
+      picker.handleInput?.("b");
+      picker.handleInput?.("e");
+      picker.handleInput?.("\r");
+      picker.handleInput?.("\u001b");
+      expect(results).toEqual([
+        { kind: "task", name: "reviewer" },
+        { kind: "edit", name: "reviewer" },
+        { kind: "use", name: "reviewer" },
+        undefined,
+      ]);
+    });
+
+    it("stacks list-then-pane on narrow terminals instead of the split", () => {
+      const picker = createAgentSplitPicker({
+        items,
+        listTheme: FAKE_LIST_THEME,
+        fg: fakeFg,
+        facts,
+        done: () => {},
+      });
+      const lines = picker.render(40);
+      const text = lines.join("\n");
+      // No split divider (the pane rows' own "→" text is the only arrow).
+      expect(text).not.toContain("│");
+      expect(text).toContain("Cross-vendor review gate");
+      expect(text).toContain("read, grep");
+    });
   });
 
   it("agentSource classifies built-in roles, user names, and project overrides", () => {

@@ -126,6 +126,7 @@ import {
   type ScopedSettingsUpdater,
 } from "../../core/profile.ts";
 import {
+  mountFramedOverlay,
   runBoard,
   type OverlayFactory,
   type OverlayHost,
@@ -134,6 +135,10 @@ import {
 import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
+import {
+  readStatuslineSettings,
+  type StatuslineSettings,
+} from "../../core/tui/statusline/statusline-state.ts";
 import { sanitizeStatuslineOrder } from "../../core/tui/statusline/statusline-order.ts";
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
 import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
@@ -143,6 +148,7 @@ import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { preloadSynthrynLogo } from "./assets/synthryn-logo.ts";
 import { ArminComponent } from "./components/armin.ts";
+import { runBuiltinReview } from "./builtin-review.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
@@ -161,6 +167,7 @@ import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
+import { NewSessionComponent } from "./components/new-session-surface.ts";
 import {
   type AuthSelectorProvider,
   formatAuthSelectorProviderType,
@@ -518,7 +525,9 @@ function createSettingsStatuslineSeam(
   cwd: () => string,
   projectTrusted: () => boolean,
   onRefresh?: () => void,
-): NonNullable<SettingsConfig["statusline"]> {
+): NonNullable<SettingsConfig["statusline"]> & {
+  readonly statuslineSettings: () => StatuslineSettings;
+} {
   const options = (): EffectiveProfileOptions => ({
     cwd: cwd(),
     agentDir,
@@ -541,6 +550,9 @@ function createSettingsStatuslineSeam(
       write("statusline", (current) => ({ ...current, order: sanitizeStatuslineOrder(order) }));
       onRefresh?.();
     },
+    // Live settings snapshot for a fidelity-accurate statusline preview. Reads
+    // the same effective block the HUD reads, so the preview matches reality.
+    statuslineSettings: () => readStatuslineSettings(read("statusline")),
   };
 }
 
@@ -2785,6 +2797,17 @@ export class InteractiveMode {
         this.editor.setText("");
         return;
       }
+      // Builtin /review runs only when no extension owns the command (the
+      // optional sypi-checkpoint package registers it when installed). The
+      // fallthrough below lets the extension's handler win.
+      if (text === "/review" || text.startsWith("/review ")) {
+        const reviewArgs = text.startsWith("/review ") ? text.slice(8).trim() : "";
+        if (this.session.extensionRunner.getCommand("review") === undefined) {
+          this.editor.setText("");
+          await this.handleReviewCommand(reviewArgs);
+          return;
+        }
+      }
       if (text === "/new") {
         this.editor.setText("");
         await this.handleClearCommand();
@@ -4289,6 +4312,21 @@ export class InteractiveMode {
   // =========================================================================
 
   /**
+   * A host adapter for the shared framed-overlay machinery. Builtin modal
+   * commands (model, login) mount through the same custom-surface lifecycle as
+   * extension boards, so focus restore and cleanup stay uniform.
+   */
+  private overlayHost(): OverlayHost {
+    return {
+      custom: <T>(
+        factory: OverlayFactory<T>,
+        options?: OverlayHostOptions & { overlay?: boolean },
+      ) => this.showExtensionCustom<T>(factory, options),
+      notify: (message, level) => this.showExtensionNotify(message, level),
+    };
+  }
+
+  /**
    * Shows a selector component in place of the editor.
    * @param create Factory that receives a `done` callback and returns the component and focus target
    */
@@ -4840,34 +4878,43 @@ export class InteractiveMode {
   }
 
   private showModelSelector(initialSearchInput?: string): void {
-    this.showSelector((done) => {
-      const selector = new ModelSelectorComponent(
-        this.ui,
-        this.session.model,
-        this.settingsManager,
-        this.session.modelRuntime,
-        async (model) => {
-          try {
-            await this.session.setModel(model);
-            this.footer.invalidate();
-            this.updateEditorBorderColor();
-            done();
-            this.showStatus(`Model: ${model.id}`);
-            void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
-            this.checkDaxnutsEasterEgg(model);
-          } catch (error) {
-            done();
-            this.showError(error instanceof Error ? error.message : String(error));
-          }
-        },
-        () => {
-          done();
-          this.ui.requestRender();
-        },
-        initialSearchInput,
-      );
-      return { component: selector, focus: selector };
-    });
+    // Centered card modal (like the effort picker): a focused overlay over the
+    // transcript rather than the anchored in-editor swap. Selection and cancel
+    // settle through `done`; the framed overlay owns focus restore.
+    const controller = mountFramedOverlay<undefined>(
+      this.overlayHost(),
+      (_tui, _theme, _keybindings, done) =>
+        new ModelSelectorComponent(
+          this.ui,
+          this.session.model,
+          this.settingsManager,
+          this.session.modelRuntime,
+          async (model) => {
+            try {
+              await this.session.setModel(model);
+              this.footer.invalidate();
+              this.updateEditorBorderColor();
+              done(undefined);
+              this.showStatus(`Model: ${model.id}`);
+              void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
+              this.checkDaxnutsEasterEgg(model);
+            } catch (error) {
+              done(undefined);
+              this.showError(error instanceof Error ? error.message : String(error));
+            }
+          },
+          () => done(undefined),
+          initialSearchInput,
+          true,
+        ),
+      {
+        title: "model",
+        size: "normal",
+        legend: () => ["↑↓ move · enter pick · type to filter · esc close"],
+        cancelValue: () => undefined,
+      },
+    );
+    void controller.result;
   }
 
   private showUserMessageSelector(): void {
@@ -5262,31 +5309,37 @@ export class InteractiveMode {
     const title = providerOptions?.[0]
       ? `Select authentication method for ${providerOptions[0].name}:`
       : "Select authentication method:";
-    this.showSelector((done) => {
-      const selector = new ExtensionSelectorComponent(
-        title,
-        options,
-        (option) => {
-          done();
-          const authType = option === subscriptionLabel ? "oauth" : "api_key";
-          if (providerOptions) {
-            const providerOption = providerOptions.find(
-              (provider) => provider.authType === authType,
-            );
-            if (providerOption) {
-              void this.startProviderLogin(providerOption);
+    const controller = mountFramedOverlay<undefined>(
+      this.overlayHost(),
+      (_tui, _theme, _keybindings, done) =>
+        new ExtensionSelectorComponent(
+          title,
+          options,
+          (option) => {
+            done(undefined);
+            const authType = option === subscriptionLabel ? "oauth" : "api_key";
+            if (providerOptions) {
+              const providerOption = providerOptions.find(
+                (provider) => provider.authType === authType,
+              );
+              if (providerOption) {
+                void this.startProviderLogin(providerOption);
+              }
+              return;
             }
-            return;
-          }
-          this.showLoginProviderSelector(authType);
-        },
-        () => {
-          done();
-          this.ui.requestRender();
-        },
-      );
-      return { component: selector, focus: selector };
-    });
+            this.showLoginProviderSelector(authType);
+          },
+          () => done(undefined),
+          { framed: true },
+        ),
+      {
+        title: "login",
+        size: "normal",
+        legend: () => ["↑↓ move · enter select · esc close"],
+        cancelValue: () => undefined,
+      },
+    );
+    void controller.result;
   }
 
   private showLoginProviderSelector(
@@ -5305,34 +5358,47 @@ export class InteractiveMode {
       return;
     }
 
-    this.showSelector((done) => {
-      const selector = new OAuthSelectorComponent(
-        "login",
-        providerOptions,
-        async (providerId, selectedAuthType) => {
-          done();
+    // Fullscreen catalog over the transcript: every provider/auth-type row with
+    // search, badges and configured markers. Selecting a row starts that
+    // provider's login directly; escape closes back to the editor (or the
+    // auth-type step when this picker was entered from it).
+    const controller = mountFramedOverlay<undefined>(
+      this.overlayHost(),
+      (_tui, _theme, _keybindings, done) =>
+        new OAuthSelectorComponent(
+          "login",
+          providerOptions,
+          async (providerId, selectedAuthType) => {
+            done(undefined);
 
-          const providerOption = providerOptions.find(
-            (provider) => provider.id === providerId && provider.authType === selectedAuthType,
-          );
-          if (!providerOption) {
-            return;
-          }
+            const providerOption = providerOptions.find(
+              (provider) => provider.id === providerId && provider.authType === selectedAuthType,
+            );
+            if (!providerOption) {
+              return;
+            }
 
-          await this.startProviderLogin(providerOption);
-        },
-        () => {
-          done();
-          if (authType) {
-            this.showLoginAuthTypeSelector();
-          } else {
-            this.ui.requestRender();
-          }
-        },
-        initialSearchInput,
-      );
-      return { component: selector, focus: selector };
-    });
+            await this.startProviderLogin(providerOption);
+          },
+          () => {
+            done(undefined);
+            if (authType) {
+              this.showLoginAuthTypeSelector();
+            } else {
+              this.ui.requestRender();
+            }
+          },
+          initialSearchInput,
+          { fullscreen: true },
+        ),
+      {
+        title: "login",
+        size: "fullscreen",
+        legend: () => ["↑↓ move · type to filter · enter configure · esc close"],
+        cancelValue: () => undefined,
+      },
+    );
+    void controller.result;
   }
 
   private async showOAuthSelector(mode: "login" | "logout"): Promise<void> {
@@ -5349,39 +5415,45 @@ export class InteractiveMode {
       return;
     }
 
-    this.showSelector((done) => {
-      const selector = new OAuthSelectorComponent(
-        mode,
-        providerOptions,
-        async (providerId: string) => {
-          done();
+    // Centered card modal, matching the /login picker family.
+    const controller = mountFramedOverlay<undefined>(
+      this.overlayHost(),
+      (_tui, _theme, _keybindings, done) =>
+        new OAuthSelectorComponent(
+          mode,
+          providerOptions,
+          async (providerId: string) => {
+            done(undefined);
 
-          const providerOption = providerOptions.find((provider) => provider.id === providerId);
-          if (!providerOption) {
-            return;
-          }
+            const providerOption = providerOptions.find((provider) => provider.id === providerId);
+            if (!providerOption) {
+              return;
+            }
 
-          try {
-            await this.session.modelRuntime.logout(providerOption.id);
-            await this.updateAvailableProviderCount();
-            const message =
-              providerOption.authType === "oauth"
-                ? `Logged out of ${providerOption.name}`
-                : `Removed stored API key for ${providerOption.name}. Environment variables and models.json config are unchanged.`;
-            this.showStatus(message);
-          } catch (error: unknown) {
-            this.showError(
-              `Logout failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
-        },
-        () => {
-          done();
-          this.ui.requestRender();
-        },
-      );
-      return { component: selector, focus: selector };
-    });
+            try {
+              await this.session.modelRuntime.logout(providerOption.id);
+              await this.updateAvailableProviderCount();
+              const message =
+                providerOption.authType === "oauth"
+                  ? `Logged out of ${providerOption.name}`
+                  : `Removed stored API key for ${providerOption.name}. Environment variables and models.json config are unchanged.`;
+              this.showStatus(message);
+            } catch (error: unknown) {
+              this.showError(
+                `Logout failed: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          },
+          () => done(undefined),
+        ),
+      {
+        title: "logout",
+        size: "normal",
+        legend: () => ["↑↓ move · enter remove · esc close"],
+        cancelValue: () => undefined,
+      },
+    );
+    void controller.result;
   }
 
   private async completeProviderAuthentication(
@@ -5955,6 +6027,22 @@ export class InteractiveMode {
     return keyDisplayText(action);
   }
 
+  private async handleReviewCommand(raw: string): Promise<void> {
+    const handled = await runBuiltinReview(
+      {
+        cwd: this.sessionManager.getCwd(),
+        session: this.session,
+        hasUI: this.ui !== undefined,
+        mode: "tui",
+        overlay: this.overlayHost(),
+        atlassianActive: this.session.extensionRunner.getToolDefinition("atlassian") !== undefined,
+        notify: (message, level) => this.showExtensionNotify(message, level),
+      },
+      raw,
+    );
+    void handled;
+  }
+
   private async handleClearCommand(): Promise<void> {
     this.clearStatusIndicator();
     try {
@@ -5962,8 +6050,18 @@ export class InteractiveMode {
       if (result.cancelled) {
         return;
       }
-      this.chatContainer.addChild(new Spacer(1));
-      this.chatContainer.addChild(new Text(`${theme.fg("accent", "✓ New session started")}`, 1, 1));
+      // Full slate wipe: the fresh session gets exactly ONE brand surface. The
+      // home surface, streamed rows, and pending messages of the old session
+      // all go — otherwise the gem would duplicate and land mid-content
+      // instead of centered on the wiped surface.
+      this.loadedResourcesContainer.clear();
+      this.pendingMessagesContainer.clear();
+      this.chatContainer.clear();
+      this.compactionQueuedMessages = [];
+      this.streamingComponent = undefined;
+      this.streamingMessage = undefined;
+      this.pendingTools.clear();
+      this.chatContainer.addChild(new NewSessionComponent());
       this.ui.requestRender();
     } catch (error: unknown) {
       await this.handleFatalRuntimeError("Failed to create session", error);

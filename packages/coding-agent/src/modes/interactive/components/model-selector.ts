@@ -61,6 +61,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
     onSelect: (model: Model<Api>) => void,
     onCancel: () => void,
     initialSearchInput?: string,
+    framed = false,
   ) {
     super();
 
@@ -71,9 +72,12 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.onSelectCallback = onSelect;
     this.onCancelCallback = onCancel;
 
-    // Add top border
-    this.addChild(new DynamicBorder());
-    this.addChild(new Spacer(1));
+    // Inside a centered card modal the frame owns the chrome, so the internal
+    // rules are suppressed; the anchored in-editor variant keeps them.
+    if (!framed) {
+      this.addChild(new DynamicBorder());
+      this.addChild(new Spacer(1));
+    }
 
     // Add hint about model filtering
     const hintText = "Only showing models from configured providers. Use /login to add providers.";
@@ -101,7 +105,9 @@ export class ModelSelectorComponent extends Container implements Focusable {
     this.addChild(new Spacer(1));
 
     // Add bottom border
-    this.addChild(new DynamicBorder());
+    if (!framed) {
+      this.addChild(new DynamicBorder());
+    }
 
     // Render the current snapshot immediately, then refresh in the background.
     this.loadModelsFromSnapshot();

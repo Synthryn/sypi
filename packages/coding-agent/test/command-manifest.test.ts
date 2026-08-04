@@ -369,6 +369,7 @@ describe("command manifest", () => {
       "reload",
       "exit",
       "changelog",
+      "review",
     ]);
   });
 

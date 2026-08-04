@@ -32,7 +32,9 @@ describe("permission quarantine classification", () => {
   });
 
   it("preserves quarantine remedy wording", () => {
-    expect(quarantineReason("network egress via `curl`", "web")).toContain("/permissions rearm");
+    expect(quarantineReason("network egress via `curl`", "web")).toContain(
+      "/settings → Permissions",
+    );
   });
 
   it("owns session-only taint, reset, rearm, and egress gate state", () => {

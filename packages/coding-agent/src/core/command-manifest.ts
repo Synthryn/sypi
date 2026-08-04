@@ -413,7 +413,16 @@ export const COMMAND_MANIFEST: readonly CommandDefinition[] = [
       dispatch: { kind: "delegate", handler: "mcp", prefix: [] },
     },
   },
-  { id: "interactive.trust", description: "Choose project trust", slash: { name: "trust" } },
+  {
+    id: "review",
+    description: "Review a branch diff",
+    slash: { name: "review", argumentHint: "[<base> against <compare>] [ticket:<KEY>]" },
+  },
+  {
+    id: "interactive.trust",
+    description: "Choose project trust",
+    slash: { name: "trust" },
+  },
   { id: "interactive.compact", description: "Shorten this chat", slash: { name: "compact" } },
   {
     id: "interactive.reload",

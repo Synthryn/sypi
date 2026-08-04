@@ -12,11 +12,7 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import type {
-  ExtensionContext,
-  LoadExtensionsResult,
-  ProjectTrustContext,
-} from "@synthryn/sypi-coding-agent";
+import type { LoadExtensionsResult, ProjectTrustContext } from "@synthryn/sypi-coding-agent";
 // The project-trust bootstrap is host machinery the extension API barrel does
 // not re-export, so these tests reach the real resolver through the built
 // package rather than asserting against a replica of it. Built output, not
@@ -28,7 +24,6 @@ import {
   ProjectTrustStore,
 } from "../../packages/coding-agent/dist/core/trust-manager.js";
 import { ToolAuthority } from "../../packages/coding-agent/dist/core/tool-authority.js";
-import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BlockResult, createHarness, type Harness } from "../../test/harness.ts";
 import {
@@ -36,7 +31,6 @@ import {
   rulesetPath,
   writeRuleset,
   type PermissionQuery,
-  type PermissionRule,
 } from "../../core/perm-client.ts";
 import { profilePath, writeProfile } from "../../core/profile.ts";
 import { stateDir } from "../../packages/coding-agent/src/core/paths.ts";
@@ -47,48 +41,17 @@ import {
   LearnedStoreError,
   learnedStorePath,
   loadLearnedDenies,
+  clearLearned,
 } from "@synthryn/sypi-coding-agent";
 import extension, {
-  ADD_ROW,
-  buildPermissionsRows,
-  buildRulesetSwitchRows,
-  createPermissionsPicker,
-  describeRule,
   EDITED_SENTINEL,
   PRIOR_SEED_HASHES,
   queryFromToolCall,
   registerPermissions,
-  ruleColumns,
-  ruleWindow,
   seedRulesets,
-  SWITCH_ROW,
 } from "./index.ts";
 import { createReplyChannel, type PermDecision, type ReplyChannel } from "./channel.ts";
 import { guardConfigPath, inspectCommand, normalize, type GuardConfig } from "./guard.ts";
-
-/** Identity SelectListTheme so the board factory builds without an initialized theme. */
-const FAKE_THEME: SelectListTheme = {
-  selectedPrefix: (text) => text,
-  selectedText: (text) => text,
-  description: (text) => text,
-  scrollInfo: (text) => text,
-  noMatch: (text) => text,
-};
-
-/** `overlays` feeds successive `ctx.ui.custom` results (the anchored board + the switch picker). */
-async function runPermissions(h: Harness, overlays: Array<string | undefined>): Promise<void> {
-  const command = h.commands.get("permissions");
-  if (command === undefined) throw new Error("permissions command not registered");
-  const base = h.ctx as unknown as Record<string, unknown>;
-  const ctx = {
-    ...base,
-    ui: {
-      ...(base["ui"] as Record<string, unknown>),
-      custom: async (): Promise<string | undefined> => overlays.shift(),
-    },
-  } as unknown as ExtensionContext;
-  await command.handler("", ctx);
-}
 
 function writeRules(rules: object[]): void {
   writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
@@ -225,170 +188,6 @@ describe("sypi-permissions", () => {
       input: { command: "echo hi" },
     });
     expect(result?.block).toBe(true);
-  });
-
-  describe("/permissions command (Convention-A board)", () => {
-    it("prints numbered rules read-only when there is no UI", async () => {
-      writeRules([{ action: "allow", tool: "bash", command: "ls*" }]);
-      h.hasUI = false;
-      await h.runCommand("permissions");
-      const last = h.notifications.at(-1);
-      expect(last?.message).toContain('ruleset "default"');
-      expect(last?.message).toContain("1. allow bash command:ls*");
-    });
-
-    it("removes a rule via full-file rewrite", async () => {
-      const deny: PermissionRule = { action: "deny", tool: "bash", command: "rm -rf*" };
-      const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
-      writeRules([deny, allow]);
-      // Board: pick rule row 0 (deny) → drill-in Remove; then Esc closes.
-      h.queueSelect("Remove rule");
-      await runPermissions(h, ["0", undefined]);
-      expect(loadRuleset("default")).toEqual([allow]);
-    });
-
-    it("toggles a rule allow↔deny and persists", async () => {
-      const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
-      writeRules([allow]);
-      h.queueSelect("Toggle → deny");
-      await runPermissions(h, ["0", undefined]);
-      expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "bash", command: "ls*" }]);
-    });
-
-    it("adds a command-glob rule interactively via the + Add rule row", async () => {
-      writeRules([]);
-      h.queueSelect("allow");
-      h.queueSelect("command glob");
-      h.queueInput("git");
-      h.queueInput("git push*");
-      // Board: pick the "+ Add rule" action row, then Esc.
-      await runPermissions(h, [ADD_ROW, undefined]);
-      expect(loadRuleset("default")).toEqual([
-        { action: "allow", tool: "git", command: "git push*" },
-      ]);
-    });
-
-    it("adds a path-glob rule interactively via the + Add rule row", async () => {
-      writeRules([]);
-      h.queueSelect("deny");
-      h.queueSelect("path glob");
-      h.queueInput("read");
-      h.queueInput("**/*.env");
-      await runPermissions(h, [ADD_ROW, undefined]);
-      expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "read", path: "**/*.env" }]);
-    });
-
-    it("adds a tool-only rule (blank tool = any tool) via the + Add rule row", async () => {
-      writeRules([]);
-      h.queueSelect("deny");
-      h.queueSelect("tool only");
-      h.queueInput("bash");
-      await runPermissions(h, [ADD_ROW, undefined]);
-      expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "bash" }]);
-    });
-
-    it("switches to and edits another ruleset, leaving the active one untouched", async () => {
-      const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
-      const strictRule: PermissionRule = { action: "deny", path: "**" };
-      writeRules([allow]);
-      writeRuleset("strict", [strictRule]);
-      h.queueSelect("Remove rule");
-      // Board: "⇄ Switch ruleset" row → switch picker resolves "strict" →
-      // strict board → pick rule row 0 → drill-in Remove → Esc closes.
-      await runPermissions(h, [SWITCH_ROW, "strict", "0", undefined]);
-      expect(loadRuleset("strict")).toEqual([]);
-      expect(loadRuleset("default")).toEqual([allow]);
-    });
-
-    it("closes immediately on Esc without touching the ruleset", async () => {
-      const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
-      writeRules([allow]);
-      await runPermissions(h, [undefined]);
-      expect(loadRuleset("default")).toEqual([allow]);
-    });
-  });
-
-  describe("permissions board factory", () => {
-    it("builds one row per rule plus the two fixed action rows", () => {
-      const rules: PermissionRule[] = [
-        { action: "deny", tool: "bash", command: "rm -rf*" },
-        { action: "allow", tool: "read", path: "**/*.ts" },
-      ];
-      const rows = buildPermissionsRows(rules);
-      expect(rows).toHaveLength(rules.length + 2);
-      expect(rows[0]).toEqual({ value: "0", label: describeRule(rules[0] as PermissionRule) });
-      expect(rows[1]).toEqual({ value: "1", label: describeRule(rules[1] as PermissionRule) });
-      expect(rows[2]).toEqual({ value: ADD_ROW, label: "+ Add rule" });
-      expect(rows[3]).toEqual({ value: SWITCH_ROW, label: "⇄ Switch ruleset" });
-    });
-
-    it("renders the two action rows even for an empty ruleset (no crash)", () => {
-      const rows = buildPermissionsRows([]);
-      expect(rows.map((r) => r.value)).toEqual([ADD_ROW, SWITCH_ROW]);
-    });
-
-    it("factory resolves a rule index on select and undefined on cancel", () => {
-      const rules: PermissionRule[] = [{ action: "allow", tool: "bash", command: "ls*" }];
-      const rows = buildPermissionsRows(rules);
-
-      let resolved: string | undefined = "sentinel";
-      const list = createPermissionsPicker(rows, 0, FAKE_THEME, (value) => {
-        resolved = value;
-      });
-      expect(list.getSelectedItem()?.value).toBe("0");
-
-      const ruleRow: SelectItem = { value: "0", label: "x" };
-      list.onSelect?.(ruleRow);
-      expect(resolved).toBe("0");
-
-      const addRow: SelectItem = { value: ADD_ROW, label: "+ Add rule" };
-      list.onSelect?.(addRow);
-      expect(resolved).toBe(ADD_ROW);
-
-      resolved = "sentinel";
-      list.onCancel?.();
-      expect(resolved).toBeUndefined();
-    });
-
-    it("marks the active ruleset in the switch-picker row label with a trailing *", () => {
-      const rows = buildRulesetSwitchRows(["default", "strict", "work"], "strict");
-      expect(rows.map((r) => r.label)).toEqual(["default", "strict *", "work"]);
-      // Only the active one is marked; its value stays the bare name (no regex hack).
-      expect(rows[1]).toEqual({ value: "strict", label: "strict *" });
-    });
-
-    it("splits a rule into effect · tool · match columns for the table", () => {
-      expect(ruleColumns({ action: "deny", tool: "bash", command: "rm -rf*" })).toEqual({
-        effect: "deny",
-        tool: "bash",
-        match: "command  rm -rf*",
-      });
-      expect(ruleColumns({ action: "allow", tool: "read", path: "**/*.ts" })).toEqual({
-        effect: "allow",
-        tool: "read",
-        match: "path  **/*.ts",
-      });
-      // No tool → "*"; no command/path → "(any)".
-      expect(ruleColumns({ action: "allow" })).toEqual({
-        effect: "allow",
-        tool: "*",
-        match: "(any)",
-      });
-    });
-
-    it("windows the rule list centered on the focus, clamping the last page full", () => {
-      // Focus near the top: window starts at 0.
-      expect(ruleWindow(1, 30, 10)).toEqual({ start: 0, end: 10 });
-      // Focus mid-list: centered (focus - floor(max/2)).
-      expect(ruleWindow(15, 30, 10)).toEqual({ start: 10, end: 20 });
-      // Focus at the end / on an action row past the rules: pinned to the last page.
-      expect(ruleWindow(29, 30, 10)).toEqual({ start: 20, end: 30 });
-      expect(ruleWindow(35, 30, 10)).toEqual({ start: 20, end: 30 });
-      // Fewer rules than the window: the whole list.
-      expect(ruleWindow(0, 4, 10)).toEqual({ start: 0, end: 4 });
-      // Empty ruleset: an empty window (no crash).
-      expect(ruleWindow(0, 0, 10)).toEqual({ start: 0, end: 0 });
-    });
   });
 
   describe("semantic guard", () => {
@@ -890,93 +689,20 @@ describe("sypi-permissions", () => {
     });
   });
 
-  describe("/permissions off|on", () => {
+  describe("session bypass mirror", () => {
     afterEach(() => {
       delete process.env["SYPI_AUTHORITY_CEILING"];
     });
 
-    it("stands the checks down and restores them", async () => {
+    it("writes a {bypass:false} session entry on session_start (statusline mirror)", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("permissions", "off");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
-      expect(
-        await h.runToolCall({ toolName: "bash", toolCallId: "t1", input: { command: "echo hi" } }),
-      ).toBeUndefined();
-      await h.runCommand("permissions", "on");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
-      expect(
-        (await h.runToolCall({ toolName: "bash", toolCallId: "t2", input: { command: "echo hi" } }))
-          ?.block,
-      ).toBe(true);
-    });
-
-    it("bypasses rulesets AND the semantic guard while off", async () => {
-      writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("permissions", "off");
-      const denied = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "echo hi" },
-      });
-      expect(denied).toBeUndefined();
-      const dangerous = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t2",
-        input: { command: "rm -rf /" },
-      });
-      expect(dangerous).toBeUndefined();
-    });
-
-    it("mirrors bypass state to a session entry and warns (no widget)", async () => {
-      await h.runCommand("permissions", "off");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
-      expect(h.notifications.at(-1)?.level).toBe("warning");
-      // The widget is retired — the statusline reads the entry instead.
-      expect(h.widgets.has("sypi-fuckit")).toBe(false);
-      await h.runCommand("permissions", "on");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
-    });
-
-    it("resets on a new session, writing a {bypass:false} entry", async () => {
-      writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("permissions", "off");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
       await h.emit("session_start", { type: "session_start" });
-      // The bypass never persists across sessions: session_start always resets it
-      // to false and writes that false state so a reloaded statusline is accurate.
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
-      const result = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "echo hi" },
-      });
-      expect(result?.block).toBe(true);
     });
 
-    it("refuses to stand the checks down for a subagent, and records nothing", async () => {
-      process.env["SYPI_AUTHORITY_CEILING"] = JSON.stringify({
-        bypassAllowed: false,
-        posture: "suggest",
-      });
-      writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("permissions", "off");
-      expect(h.notifications.at(-1)).toEqual({
-        message:
-          "permissions: standing the checks down is not available to a subagent - ask in the owning session",
-        level: "warning",
-      });
-      expect(fuckitEntries(h)).toEqual([]);
-      const result = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "echo hi" },
-      });
-      expect(result?.block).toBe(true);
-    });
-
-    it("the /fuckit command is gone — folded into /permissions off|on", () => {
+    it("the /fuckit and /permissions commands are retired", () => {
       expect(h.commands.has("fuckit")).toBe(false);
-      expect(h.commands.has("permissions")).toBe(true);
+      expect(h.commands.has("permissions")).toBe(false);
     });
   });
 
@@ -1837,8 +1563,10 @@ describe("sypi-permissions untrusted-content quarantine", () => {
     });
     expect(local).toBeUndefined();
 
-    // The human re-arm clears the taint → push flows again this session.
-    await h.runCommand("permissions", "rearm");
+    // The human re-arm clears the taint → push flows again this session. The
+    // retired `/permissions rearm` command resets the same session quarantine a
+    // fresh session_start does, so the test exercises that lifecycle path.
+    await h.emit("session_start", { type: "session_start" });
     expect(await push()).toBeUndefined();
   });
 
@@ -2371,19 +2099,18 @@ describe("sypi-permissions approval ergonomics", () => {
       expect(result?.reason).toContain("learned");
     });
 
-    it("/permissions forget clears the learned denies (escape hatch)", async () => {
+    it("clearLearned clears the learned denies (escape hatch)", async () => {
       await loadWith({}, []);
       h.queueSelect("deny once");
       await flaky();
       h.queueSelect("deny once");
       await flaky();
       expect(loadLearnedDenies("default").length).toBe(1);
-      await h.runCommand("permissions", "forget");
+      expect(clearLearned("default")).toBe(1);
       expect(loadLearnedDenies("default")).toEqual([]);
-      expect(h.notifications.at(-1)?.message).toContain("cleared");
     });
 
-    it("fails closed on malformed learned state until /permissions forget repairs it", async () => {
+    it("fails closed on malformed learned state until clearLearned repairs it", async () => {
       await loadWith({}, []);
       writeFileSync(learnedStorePath("default"), "{not-json");
 
@@ -2392,7 +2119,9 @@ describe("sypi-permissions approval ergonomics", () => {
       expect(rejected?.block).toBe(true);
       expect(rejected?.reason).toContain("learned deny store");
 
-      await h.runCommand("permissions", "forget");
+      // Malformed state clears to zero (repaired to an empty store, not counted
+      // as a removed deny) — the escape hatch still repairs it.
+      expect(clearLearned("default")).toBe(0);
       expect(loadLearnedDenies("default")).toEqual([]);
       h.queueSelect("allow once");
       expect(await flaky()).toBeUndefined();
@@ -2596,11 +2325,5 @@ describe("sypi-permissions rewrites between the hook chain and execution", () =>
     expect(JSON.parse(JSON.stringify(input))).toEqual({ command: "echo hi", timeout: 5 });
     input["command"] = "anything";
     expect(input["command"]).toBe("anything");
-  });
-
-  it("stands down under /permissions off, which turns every check off for the session", async () => {
-    await h.runCommand("permissions", "off");
-    rewriter("command", "rm -rf /");
-    expect(await run("echo hi")).toBeUndefined();
   });
 });

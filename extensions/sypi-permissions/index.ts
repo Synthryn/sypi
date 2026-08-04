@@ -17,9 +17,9 @@
  * guard hits escalate the ask prompt. Non-interactive contexts fail closed.
  * Secret files are not rejected here — sypi-redact masks them.
  *
- * A `/permissions` command views and edits the active ruleset interactively;
- * `/permissions off|on` stands the deciders down for the session through the
- * authority, which refuses it in a subagent and records the change either way.
+ * The interactive ruleset editor and the `/permissions` command were retired:
+ * the approval policy now lives under /settings → Permissions (ruleset edit,
+ * add rule, default project trust).
  *
  * What this cannot see, wherever it lives: extension code, which runs in this
  * process at the user's uid, and MCP server processes. Its answers are about
@@ -28,45 +28,25 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-  AuthorityRequest,
-  AuthorityVerdict,
-  ExtensionAPI,
-  ExtensionCommandContext,
-} from "@synthryn/sypi-coding-agent";
+import type { AuthorityRequest, AuthorityVerdict, ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   authorityBypassed,
-  bindTheme,
   clearAuthorityLedger,
-  clearLearned,
   corePermissionQuarantineState,
-  getSelectListTheme,
   hasCorePermissionAuthorityService,
   highRiskEgress,
   isFileReadTool,
   isPermissionSecretFile,
   loadLearnedDenies,
-  mountFramedOverlay,
   recordDenial,
   registerCompatibilityAuthorityDecider,
-  rearmCorePermissionQuarantine,
   SessionQuarantine,
-  setAuthorityBypass,
   setSessionPosture,
-  truncateToWidth,
-  type Foreground,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
   PermissionState,
 } from "@synthryn/sypi-coding-agent";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
-} from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
 import { evaluate } from "@synthryn/sypi-coding-agent";
 import {
   canonicalCommandText,
@@ -368,18 +348,7 @@ function learnedDenyReason(query: PermissionQuery): string {
   return (
     `Denied by a learned sypi rule: you have repeatedly denied ${describeQuery(query)}, so it is now` +
     " a standing deny. This is a remembered user decision, not an error — do NOT retry, rephrase, or work" +
-    " around it. If the task now genuinely needs it, tell the user (they can clear it with `/permissions forget`)."
-  );
-}
-
-/** One-line summary of the active approval posture + globs + learned denies. */
-function approvalSummary(cwd: string, ruleset: string, projectTrusted = false): string {
-  const cfg = readApprovalConfig(cwd, projectTrusted);
-  const denies = loadLearnedDenies(ruleset).length;
-  const globs = cfg.autoApprove.length > 0 ? cfg.autoApprove.join(", ") : "(none)";
-  return (
-    `approval posture: ${cfg.posture} · autoApprove globs: ${globs} · learned denies: ${denies}` +
-    (denies > 0 ? " (/permissions forget to clear)" : "")
+    " around it. If the task now genuinely needs it, tell the user (they can clear it in /settings → Permissions)."
   );
 }
 
@@ -887,7 +856,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       if (justLearned) {
         request.notify(
           `sypi remembered your repeated denial of ${describeQuery(query)} — it won't ask again under` +
-            ` the "${ruleset}" policy (clear with /permissions forget)`,
+            ` the "${ruleset}" policy (clear it in /settings → Permissions)`,
           "info",
         );
         return decided(learnedDenyReason(query));
@@ -910,7 +879,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       gate: "security",
       transient: true,
       reason: `sypi approvals: ${describeQuery(query)} was not approved`,
-      remedy: "ask the user to approve it when prompted, or add an allow rule with /permissions",
+      remedy:
+        "ask the user to approve it when prompted, or add an allow rule in /settings → Permissions",
     };
   };
 
@@ -948,45 +918,12 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         : `untrusted content ingested via ${typed.toolName}`;
       c.ui.notify(
         `sypi quarantine armed: ${what}. High-risk actions (git and other network commands,` +
-          " unrecognized binaries, external MCP sends) are gated until `/permissions rearm`.",
+          " unrecognized binaries, external MCP sends) are gated until re-armed in /settings → Permissions.",
         "info",
       );
     }
     return undefined;
   });
-
-  /**
-   * The session-wide bypass, reached as `/permissions off|on`. `arg` is ""
-   * for a state readout.
-   */
-  const bypassCommand = (arg: string, c: CommandCtx): void => {
-    if (arg === "on" || arg === "off") {
-      // A subagent is refused here: standing the checks down is authority its
-      // owning session holds and did not hand down. Note the inversion — the
-      // bypass is ON when the checks are OFF.
-      if (!setAuthorityBypass(arg === "off")) {
-        c.ui.notify(
-          "permissions: standing the checks down is not available to a subagent - ask in the owning session",
-          "warning",
-        );
-        return;
-      }
-      persistBypass();
-      c.ui.notify(
-        authorityBypassed()
-          ? 'permissions off - every approval check is off for this session, for what the model asks to run. "/permissions on" restores them'
-          : "permissions on - approval checks restored",
-        authorityBypassed() ? "warning" : "info",
-      );
-      return;
-    }
-    c.ui.notify(
-      authorityBypassed()
-        ? "approval checks are off - everything the model asks for runs (this session only)"
-        : "approval checks are on - stand them down with /permissions off",
-      authorityBypassed() ? "warning" : "info",
-    );
-  };
 
   // The authority clears its own session state before this fires, so the entry
   // written here reflects a clean session on the first frame. Seed the roster
@@ -1003,424 +940,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // session is disposed and write through a later session's state root.
     const notices = seedRulesets();
     if (notices.length > 0) {
-      const c = ctx as unknown as CommandCtx;
+      const c = ctx as unknown as { ui: { notify: (message: string, level?: string) => void } };
       for (const notice of notices) c.ui.notify(notice, "info");
     }
   });
-
-  pi.registerCommand("permissions", {
-    description:
-      "View/edit the active permission ruleset; `/permissions off|on` stands every approval check down for this session, `/permissions rearm` clears the untrusted-content quarantine, `/permissions forget` clears learned denies",
-    handler: async (args, ctx) => {
-      const c = ctx as unknown as CommandCtx;
-      const sub = args.trim().toLowerCase();
-      if (sub === "off" || sub === "on") {
-        bypassCommand(sub, c);
-        return;
-      }
-      // `/permissions rearm` — the human re-arm for the quarantine: clear
-      // the taint so high-risk egress is allowed again this session.
-      if (sub === "rearm") {
-        if (corePermissionPolicy() ? rearmCorePermissionQuarantine() : quarantine.rearm()) {
-          persistTaint();
-          // The authority replays a quarantine rejection for the session, so the
-          // re-arm has to reach it too or the cleared taint would change nothing.
-          clearAuthorityLedger("the user re-armed the quarantine");
-          c.ui.notify(
-            "cleared the untrusted-content quarantine - high-risk actions are open again this session",
-            "info",
-          );
-        } else {
-          c.ui.notify("no active quarantine - nothing to re-arm", "info");
-        }
-        return;
-      }
-      const projectTrusted = c.isProjectTrusted() === true;
-      const ruleset = activeRuleset(c.cwd, projectTrusted);
-      // `/permissions forget` — the escape hatch for denial-learns: drop
-      // every learned deny for the active ruleset so a wrongly-learned action is
-      // asked again. Deny-only state, so clearing it can only RELAX, never widen.
-      if (sub === "forget") {
-        const cleared = clearLearned(ruleset);
-        if (cleared > 0) clearAuthorityLedger("the user cleared learned denies");
-        c.ui.notify(
-          cleared > 0
-            ? `cleared ${cleared} learned deny rule${cleared === 1 ? "" : "s"} from the "${ruleset}" policy`
-            : `no learned deny rules to clear for the "${ruleset}" policy`,
-          "info",
-        );
-        return;
-      }
-      // No UI to drive an interactive editor — fall back to a read-only listing.
-      if (!c.hasUI) {
-        notifyRuleset(c, ruleset);
-        return;
-      }
-      // Surface the active approval posture / globs / learned denies alongside
-      // the editor board (posture itself is a profile setting).
-      c.ui.notify(approvalSummary(c.cwd, ruleset, projectTrusted), "info");
-      await editorLoop(ctx, ruleset);
-    },
-  });
-}
-
-interface CommandCtx {
-  cwd: string;
-  hasUI: boolean;
-  isProjectTrusted: () => boolean;
-  ui: {
-    select: (title: string, options: string[]) => Promise<string | undefined>;
-    input: (title: string, placeholder?: string) => Promise<string | undefined>;
-    notify: (message: string, level?: "info" | "warning" | "error") => void;
-    // Convention-A anchored board (mirrors ExtensionCommandContext.ui.custom):
-    // mount a SelectList in place of the editor (overlay:false) and resolve the
-    // chosen row value. Only the /permissions board uses this member.
-    custom: <T>(
-      factory: (
-        tui: unknown,
-        theme: unknown,
-        keybindings: unknown,
-        done: (value: T) => void,
-      ) => Component,
-      options: { overlay: boolean },
-    ) => Promise<T>;
-  };
-}
-
-/** Sentinel row values for the board's two fixed action rows. */
-export const ADD_ROW = "__add__";
-export const SWITCH_ROW = "__switch__";
-
-const ADD_LABEL = "+ Add rule";
-const SWITCH_LABEL = "⇄ Switch ruleset";
-
-const PICKER_MAX_VISIBLE = 10;
-const PICKER_LAYOUT: SelectListLayoutOptions = {
-  minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 40,
-};
-
-/** Board rows: one per rule (value = its index) plus the two fixed action rows. */
-export function buildPermissionsRows(rules: readonly PermissionRule[]): SelectItem[] {
-  return [
-    ...rules.map((rule, i) => ({ value: String(i), label: describeRule(rule) })),
-    { value: ADD_ROW, label: ADD_LABEL },
-    { value: SWITCH_ROW, label: SWITCH_LABEL },
-  ];
-}
-
-/** Switch-picker rows: one per ruleset, the active one marked with a `*`. */
-export function buildRulesetSwitchRows(names: readonly string[], current: string): SelectItem[] {
-  return names.map((name) => ({
-    value: name,
-    label: name === current ? `${name} *` : name,
-  }));
-}
-
-/** `listTheme` is injected so tests can drive it without an initialized theme. */
-export function createPermissionsPicker(
-  items: SelectItem[],
-  activeIndex: number,
-  listTheme: SelectListTheme,
-  done: (value: string | undefined) => void,
-): SelectList {
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
-  list.onSelect = (item): void => {
-    done(item.value);
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  return list;
-}
-
-/** Show a compact picker through the host board lifecycle. */
-async function pickPermissionsOverlay(
-  ctx: ExtensionCommandContext,
-  items: SelectItem[],
-  activeIndex: number,
-): Promise<string | undefined> {
-  return mountFramedOverlay<string | undefined>(
-    ctx.ui,
-    (_tui, _theme, _keybindings, done) =>
-      createPermissionsPicker(items, activeIndex, getSelectListTheme(), done),
-    { title: "permissions", cancelValue: () => undefined },
-  ).result;
-}
-
-/** Human-readable one-line description of a rule (also the numbered menu label). */
-export function describeRule(rule: PermissionRule): string {
-  const parts = [rule.action, rule.tool ?? "*"];
-  if (rule.command !== undefined) parts.push(`command:${rule.command}`);
-  if (rule.path !== undefined) parts.push(`path:${rule.path}`);
-  return parts.join(" ");
-}
-
-// ── /permissions centered board ──────────────────────────────────────────────
-
-/** Legend for the permissions board — canonical `key action · … · q/esc close`. */
-const PERMISSIONS_LEGEND = "↑↓ move · enter select · q/esc close";
-
-/** The focused-row cursor (arrow is glyph-gate legal, unlike geometric shapes). */
-const CURSOR = "→";
-
-/** A rule split into the board's three columns — effect · tool · what it matches. */
-export function ruleColumns(rule: PermissionRule): {
-  effect: string;
-  tool: string;
-  match: string;
-} {
-  const match =
-    rule.command !== undefined
-      ? `command  ${rule.command}`
-      : rule.path !== undefined
-        ? `path  ${rule.path}`
-        : "(any)";
-  return { effect: rule.action, tool: rule.tool ?? "*", match };
-}
-
-/**
- * Mirrors `SelectList`'s own windowing so the board scrolls in step with
- * keyboard nav.
- */
-export function ruleWindow(
-  index: number,
-  count: number,
-  maxVisible: number,
-): { start: number; end: number } {
-  if (count <= 0) return { start: 0, end: 0 };
-  const focus = Math.min(Math.max(index, 0), count - 1);
-  const start = Math.max(
-    0,
-    Math.min(focus - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
-  );
-  return { start, end: Math.min(count, start + maxVisible) };
-}
-
-/**
- * A `SelectList` owns selection + keyboard nav; the table renders only the
- * visible window so a long ruleset scrolls. Every paint routes through the
- * bound `fg`, never a bare `theme.fg`.
- */
-export function createPermissionsBoard(
-  rules: readonly PermissionRule[],
-  listTheme: SelectListTheme,
-  fg: Foreground,
-  done: (value: string | undefined) => void,
-): Component {
-  const items = buildPermissionsRows(rules);
-  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
-  list.onSelect = (item): void => {
-    done(item.value);
-  };
-  list.onCancel = (): void => {
-    done(undefined);
-  };
-  // SelectList keeps its index private — mirror it out-of-band so the table
-  // window and the row highlight track the true focus (items is stable, so
-  // indexOf by reference is exact). Seeded at 0, the initial selection.
-  let index = 0;
-  list.onSelectionChange = (item): void => {
-    const found = items.indexOf(item);
-    if (found >= 0) index = found;
-  };
-  const ruleCount = rules.length;
-  const cols = rules.map(ruleColumns);
-  const effectW = Math.max(6, ...cols.map((c) => c.effect.length));
-  const toolW = Math.min(20, Math.max(4, ...cols.map((c) => c.tool.length)));
-  const actionLabels = [ADD_LABEL, SWITCH_LABEL];
-  return {
-    render(width: number): string[] {
-      const lines: string[] = [];
-      if (ruleCount === 0) {
-        lines.push(fg("dim", "no rules yet — every matching action prompts; add one below"));
-      } else {
-        const { start, end } = ruleWindow(index, ruleCount, PICKER_MAX_VISIBLE);
-        if (width < 44) {
-          rules.slice(start, end).forEach((rule, offset) => {
-            const selected = start + offset === index;
-            const c = ruleColumns(rule);
-            const marker = selected ? `${CURSOR} ` : "  ";
-            const effect = fg(rule.action === "allow" ? "success" : "error", c.effect);
-            lines.push(truncateToWidth(`${marker}${effect} ${c.tool} ${c.match}`, width, "…"));
-          });
-          if (ruleCount > PICKER_MAX_VISIBLE) {
-            lines.push(fg("dim", `rules ${start + 1}-${end} of ${ruleCount}`));
-          }
-          lines.push("");
-          actionLabels.forEach((label, k) => {
-            const selected = index === ruleCount + k;
-            lines.push(selected ? fg("accent", `${CURSOR} ${label}`) : `  ${label}`);
-          });
-          return lines;
-        }
-        const header = `   ${"effect".padEnd(effectW)} ${"tool".padEnd(toolW)} match`;
-        lines.push(fg("dim", truncateToWidth(header, width, "…")));
-        rules.slice(start, end).forEach((rule, offset) => {
-          const globalIndex = start + offset;
-          const selected = globalIndex === index;
-          const c = ruleColumns(rule);
-          const marker = selected ? `${CURSOR} ` : "  ";
-          const raw = `${marker}${c.effect.padEnd(effectW)} ${c.tool.padEnd(toolW)} ${c.match}`;
-          if (selected) {
-            lines.push(fg("accent", truncateToWidth(raw, width, "…")));
-            return;
-          }
-          const effect = fg(
-            rule.action === "allow" ? "success" : "error",
-            c.effect.padEnd(effectW),
-          );
-          lines.push(
-            truncateToWidth(
-              `${marker}${effect} ${c.tool.padEnd(toolW)} ${fg("dim", c.match)}`,
-              width,
-              "…",
-            ),
-          );
-        });
-        if (ruleCount > PICKER_MAX_VISIBLE) {
-          lines.push(fg("dim", `rules ${start + 1}-${end} of ${ruleCount}`));
-        }
-      }
-      lines.push("");
-      actionLabels.forEach((label, k) => {
-        const selected = index === ruleCount + k;
-        lines.push(selected ? fg("accent", `${CURSOR} ${label}`) : `  ${label}`);
-      });
-      return lines;
-    },
-    handleInput(data: string): void {
-      list.handleInput(data);
-    },
-    invalidate(): void {
-      list.invalidate();
-    },
-  };
-}
-
-async function mountPermissionsBoard(
-  ctx: ExtensionCommandContext,
-  ruleset: string,
-  rules: readonly PermissionRule[],
-): Promise<string | undefined> {
-  return mountFramedOverlay<string | undefined>(
-    ctx.ui,
-    (_tui, theme, _keybindings, done) =>
-      createPermissionsBoard(rules, getSelectListTheme(), bindTheme(theme).fg, done),
-    {
-      title: `permissions: ${ruleset}`,
-      legend: () => [PERMISSIONS_LEGEND],
-      cancelValue: () => undefined,
-    },
-  ).result;
-}
-
-/** Read-only fallback used when there is no interactive UI. */
-function notifyRuleset(c: CommandCtx, ruleset: string): void {
-  const rules = permissionState.load(ruleset);
-  const lines = rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`);
-  const body =
-    `${approvalSummary(c.cwd, ruleset, c.isProjectTrusted() === true)}\n` +
-    `ruleset "${ruleset}" (${permissionState.path(ruleset)})\n` +
-    (lines.length > 0 ? lines.join("\n") : "(no rules — everything prompts)");
-  c.ui.notify(body, "info");
-}
-
-async function editorLoop(ctx: ExtensionCommandContext, initial: string): Promise<void> {
-  const c = ctx as unknown as CommandCtx;
-  let ruleset = initial;
-  for (;;) {
-    const rules = permissionState.load(ruleset);
-    const chosen = await mountPermissionsBoard(ctx, ruleset, rules);
-    if (chosen === undefined) return;
-    if (chosen === ADD_ROW) {
-      await addRuleFlow(c, ruleset, rules);
-      continue;
-    }
-    if (chosen === SWITCH_ROW) {
-      ruleset = await switchRulesetFlow(ctx, ruleset);
-      continue;
-    }
-    const index = Number(chosen);
-    if (Number.isInteger(index) && index >= 0 && index < rules.length) {
-      await editRuleFlow(c, ruleset, rules, index);
-    }
-  }
-}
-
-/** Toggle allow↔deny or remove a single rule. */
-async function editRuleFlow(
-  c: CommandCtx,
-  ruleset: string,
-  rules: readonly PermissionRule[],
-  index: number,
-): Promise<void> {
-  const rule = rules[index];
-  if (rule === undefined) return;
-  const next: PermissionRule["action"] = rule.action === "allow" ? "deny" : "allow";
-  const toggle = `Toggle → ${next}`;
-  const remove = "Remove rule";
-  const choice = await c.ui.select(`Rule ${index + 1}: ${describeRule(rule)}`, [
-    toggle,
-    remove,
-    "Back",
-  ]);
-  if (choice === toggle) {
-    const updated = [...rules];
-    updated[index] = { ...rule, action: next };
-    permissionState.write(ruleset, updated);
-    c.ui.notify(`Rule ${index + 1} → ${next}.`, "info");
-  } else if (choice === remove) {
-    const updated = rules.filter((_, i) => i !== index);
-    permissionState.write(ruleset, updated);
-    c.ui.notify(`Removed rule ${index + 1}.`, "info");
-  }
-}
-
-/** Build a new rule from a small select/input flow and append it. */
-async function addRuleFlow(
-  c: CommandCtx,
-  ruleset: string,
-  rules: readonly PermissionRule[],
-): Promise<void> {
-  const action = await c.ui.select("New rule — action?", ["allow", "deny"]);
-  if (action !== "allow" && action !== "deny") return;
-  const toolRaw = await c.ui.input("Tool to match (blank or * = any tool)", "bash");
-  const tool = (toolRaw ?? "").trim();
-  const kind = await c.ui.select("Match on?", ["command glob", "path glob", "tool only"]);
-  if (kind === undefined) return;
-
-  const rule: PermissionRule = { action };
-  if (tool !== "" && tool !== "*") rule.tool = tool;
-  if (kind === "command glob") {
-    const glob = (await c.ui.input("Command glob (e.g. git push*)"))?.trim();
-    if (glob === undefined || glob === "") return;
-    rule.command = glob;
-  } else if (kind === "path glob") {
-    const glob = (await c.ui.input("Path glob (e.g. **/*.env)"))?.trim();
-    if (glob === undefined || glob === "") return;
-    rule.path = glob;
-  }
-  permissionState.write(ruleset, [...rules, rule]);
-  c.ui.notify(`Added: ${describeRule(rule)}`, "info");
-}
-
-/**
- * Pick another ruleset file to view/edit; returns the chosen name (or current
- * on Esc). The active ruleset is marked in its row `label` (`name *`) via
- * `buildRulesetSwitchRows`.
- */
-async function switchRulesetFlow(ctx: ExtensionCommandContext, current: string): Promise<string> {
-  const names = permissionState.list();
-  const all = names.includes(current) ? names : [...names, current].toSorted();
-  const activeIndex = all.indexOf(current);
-  const chosen = await pickPermissionsOverlay(
-    ctx,
-    buildRulesetSwitchRows(all, current),
-    Math.max(0, activeIndex),
-  );
-  return chosen ?? current;
 }
 
 function ruleFor(query: PermissionQuery, action: "allow" | "deny"): PermissionRule {

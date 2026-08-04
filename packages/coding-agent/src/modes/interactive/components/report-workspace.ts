@@ -147,8 +147,11 @@ export class ReportWorkspaceComponent implements Component {
       this.moveFocus(-1);
       return;
     }
+    // Enter advances to the next field (wrapping) so a keystroke never
+    // submits a half-written draft or swallows a line break the user meant
+    // to keep. Saving is explicit: ctrl-s (or the submit action).
     if (data === "\r" || data === "\n") {
-      this.submit();
+      this.moveFocus(1);
       return;
     }
     const field = this.focus;
@@ -229,7 +232,7 @@ export class ReportWorkspaceComponent implements Component {
       ...controls,
       narrow(
         this.options.theme.muted(
-          this.message ?? "tab fields · ctrl-p preview · enter submit · esc cancel",
+          this.message ?? "tab fields · enter next · ctrl-p preview · ctrl-s save · esc cancel",
         ),
         width,
       ),
@@ -266,7 +269,8 @@ export class ReportWorkspaceComponent implements Component {
       ...controls,
       narrow(
         this.options.theme.muted(
-          this.message ?? "tab fields · arrows choose · ctrl-p preview · enter submit · esc cancel",
+          this.message ??
+            "tab fields · enter next · arrows choose · ctrl-p preview · ctrl-s save · esc cancel",
         ),
         width,
       ),
@@ -357,7 +361,7 @@ export class ReportWorkspaceComponent implements Component {
 
   private actionLabel(action: WorkspaceAction, stacked: boolean): string {
     if (!stacked) return action;
-    if (action === "submit") return "submit (enter)";
+    if (action === "submit") return "submit (ctrl-s)";
     if (action === "cancel") return "cancel (esc)";
     return "preview";
   }

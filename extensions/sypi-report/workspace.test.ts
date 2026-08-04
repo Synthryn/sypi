@@ -75,7 +75,7 @@ describe("report workspace", () => {
     keyboard.handleInput("\t");
     keyboard.handleInput("\t");
     keyboard.handleInput(" ");
-    keyboard.handleInput("\r");
+    keyboard.handleInput("\u0013"); // ctrl-s saves (enter moves to the next field)
 
     const pointerResults: unknown[] = [];
     const pointer = new ReportWorkspaceComponent({
@@ -93,12 +93,26 @@ describe("report workspace", () => {
         column: 1,
         row: 1,
       });
-    pointer.handleInput("\r");
+    pointer.handleInput("\u0013");
 
     expect(keyboardResults).toEqual(pointerResults);
     expect(keyboardResults).toEqual([
       expect.objectContaining({ title: "focused editor", context: { platform: "darwin" } }),
     ]);
+  });
+
+  it("enter advances to the next field instead of saving", () => {
+    const results: unknown[] = [];
+    const component = new ReportWorkspaceComponent({
+      context: {},
+      theme,
+      onDone: (draft) => results.push(draft),
+    });
+    component.handleInput("\t"); // title
+    for (const character of "typing a title") component.handleInput(character);
+    component.handleInput("\r"); // enter: next field, never a save
+    expect(results).toEqual([]);
+    expect(component.render(80).join("\n")).toContain("observed:");
   });
 
   it("offers matching keyboard and pointer preview, submit, and cancel paths", () => {
@@ -112,7 +126,7 @@ describe("report workspace", () => {
       ready(keyboard);
       keyboard.handleInput("\u0010");
       expect(keyboard.render(width).join("\n")).toContain("preview is ready");
-      keyboard.handleInput("\r");
+      keyboard.handleInput("\u0013"); // ctrl-s saves; enter moves to the next field
 
       const pointerResults: unknown[] = [];
       const pointer = new ReportWorkspaceComponent({
@@ -221,7 +235,7 @@ describe("report workspace", () => {
       theme,
       onDone: (draft) => results.push(draft),
     });
-    component.handleInput("\r");
+    component.handleInput("\u0013"); // ctrl-s on a blank draft: validation message
     expect(component.render(80).join("\n")).toContain("title: write specific detail");
     ready(component);
     component.handleInput("\t");
@@ -231,7 +245,7 @@ describe("report workspace", () => {
     for (const character of " api_key=abcdefghijklmnop") component.handleInput(character);
     component.handleInput("\u0010");
     expect(component.render(80).join("\n")).toContain("remove likely credential");
-    component.handleInput("\r");
+    component.handleInput("\u0013");
     expect(component.render(80).join("\n")).toContain("remove likely credential");
     expect(results).toEqual([]);
   });

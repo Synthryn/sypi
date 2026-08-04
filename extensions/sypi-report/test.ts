@@ -191,15 +191,16 @@ describe("sypi-report board actions", () => {
     expect(readReports()).toHaveLength(1);
   });
 
-  it("view notifies the full text with its context line", async () => {
+  it("view opens the read-only viewer with the report, then returns to the board", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
     const record = seed(h, "long detailed bug text", { repo: "sypi", branch: "master" });
     h.queueCustom({ kind: "view", id: record.id } satisfies ReportBoardAction);
-    h.queueCustom(undefined);
+    h.queueCustom(undefined); // close the viewer
+    h.queueCustom(undefined); // close the reopened board
     await h.runCommand("report");
-    const viewed = h.notifications.find((n) => n.message.includes("long detailed bug text"));
-    expect(viewed?.message).toContain("sypi@master");
+    expect(h.boardFrames.some((frame) => frame.size === "large")).toBe(true);
+    expect(openReports(readReports())).toHaveLength(1);
   });
 
   it("views and archives a structured draft after a successful copy", async () => {
@@ -219,10 +220,11 @@ describe("sypi-report board actions", () => {
       impact: "degraded",
     });
     h.queueCustom({ kind: "view", id: "structured-1" } satisfies ReportBoardAction);
+    h.queueCustom(undefined); // close the viewer
     h.queueCustom({ kind: "copy" } satisfies ReportBoardAction);
     await h.runCommand("report");
     expect(copied[0]).toContain("# Bug report: editor loses focus");
-    expect(h.notifications.some((item) => item.message.includes("## Observed result"))).toBe(true);
+    expect(h.boardFrames.some((frame) => frame.size === "large")).toBe(true);
     const entries = readStoredReports();
     expect(entries.every((entry) => entry.archivedAt !== undefined)).toBe(true);
   });

@@ -12,6 +12,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
+import { truncateToWidth } from "@synthryn/sypi-tui";
 import {
   buildReportMarkdown,
   ARCHIVED_REPORTS_HINT,
@@ -167,7 +168,7 @@ async function captureStructured(ctx: ExtensionContext, deps: ReportDeps): Promi
       }),
     {
       height: "full",
-      legend: () => ["tab fields  arrows choose  enter save  esc cancel"],
+      legend: () => ["tab fields  arrows choose  ctrl-s save  esc cancel"],
     },
   );
   if (draft === undefined) return;
@@ -179,6 +180,37 @@ async function captureStructured(ctx: ExtensionContext, deps: ReportDeps): Promi
   const record = { ...draft, version: 2 as const, id: randomUUID(), createdAt: Date.now() };
   appendStructuredReport(record);
   ctx.ui.notify("report saved · enter previews · y/c copies and archives", "info");
+}
+
+/** Read-only report viewer; closes back to the reports board (never the chat). */
+async function viewReport(ctx: ExtensionContext, text: string): Promise<void> {
+  if (ctx.mode !== "tui" || !ctx.hasUI) {
+    ctx.ui.notify(text, "info");
+    return;
+  }
+  await ctx.ui.runBoard({
+    factory: (_tui, _theme, _keybindings, done) => ({
+      render: (width: number): string[] => {
+        const contentWidth = Math.max(1, Math.floor(width) - 4);
+        return text
+          .split("\n")
+          .slice(0, 200)
+          .map((line) => (line.length === 0 ? "" : truncateToWidth(line, contentWidth, "")));
+      },
+      invalidate: (): void => {},
+      handleInput: (data: string): void => {
+        if (data === "\u001b" || data === "\r" || data === "\n" || data === "q") done(undefined);
+      },
+    }),
+    frame: {
+      title: "report",
+      size: "large",
+      legend: () => ["esc close"],
+      cancelValue: () => undefined,
+    },
+    dialog: async (): Promise<undefined> => undefined,
+    headless: (): undefined => undefined,
+  });
 }
 
 export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
@@ -252,7 +284,7 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
             const preview = isStructuredReportRecord(row)
               ? buildReportMarkdown(row)
               : `${new Date(row.createdAt).toISOString()} · ${whereOf(row)}\n${row.text}`;
-            ctx.ui.notify(preview, "info");
+            await viewReport(ctx, preview);
           }
           continue;
         }

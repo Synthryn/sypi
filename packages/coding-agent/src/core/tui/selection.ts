@@ -45,8 +45,8 @@ function frame(inner: Component, title: string, theme: BoundTheme): Component {
 
 /**
  * Mount a package-owned interactive surface. Centered boards use the host
- * overlay; anchored/full surfaces replace the editor without duplicating host
- * lifecycle policy in extensions.
+ * overlay as a centered card modal; anchored/full surfaces replace the editor
+ * without duplicating host lifecycle policy in extensions.
  */
 export function mountBoard<T>(
   ctx: Pick<ExtensionContext, "ui">,
@@ -64,7 +64,7 @@ export function mountBoard<T>(
       ? {
           overlay: true,
           overlayOptions: (): ReturnType<typeof modalOverlayOptions> =>
-            modalOverlayOptions("fullscreen", {
+            modalOverlayOptions("normal", {
               columns: process.stdout.columns,
               rows: process.stdout.rows,
             }),
