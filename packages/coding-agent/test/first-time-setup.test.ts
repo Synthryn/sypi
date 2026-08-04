@@ -614,13 +614,16 @@ describe("first-time setup analytics default", () => {
 				},
 			});
 			pointerSetup.handleInput("\x1b");
-			pointerSetup.render(80);
+			const rendered = pointerSetup.render(80);
+			const label = option === 1 ? "skip future setup" : "leave setup pending";
+			const row = rendered.findIndex((line) => plain(line).includes(label));
+			if (row < 0) throw new Error(`exit option row missing: ${label}`);
 			pointerSetup.inputLayer.handleInput({
 				type: "pointer",
 				action: "press",
 				button: 0,
 				column: 1,
-				row: 3 + option,
+				row,
 				rawButton: 0,
 				data: "",
 			});

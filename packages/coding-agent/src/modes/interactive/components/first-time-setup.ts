@@ -96,6 +96,12 @@ type SetupScene =
 	| "exit";
 type ProviderListKind = "available" | "authorization";
 
+/** The choice scenes in flow order; the step indicator tracks position in this sequence. */
+const SETUP_STEPS: readonly SetupScene[] = ["theme", "analytics", "provider", "providers", "models", "auth"];
+
+/** Below this width the step indicator collapses from dots to "n/N". */
+const STEP_DOTS_MIN_COLUMNS = 28;
+
 interface RenderEntry {
 	readonly text: string;
 	readonly option?: number;
@@ -208,10 +214,10 @@ export class FirstTimeSetupComponent implements Component {
 	}
 
 	/**
-	 * Compose one fullscreen frame: scene content at the top, the legend pinned
-	 * to the bottom, and the gap padded so the surface fills the viewport. A
-	 * wrapped detail that would push the legend off a short terminal collapses
-	 * to a single truncated line instead.
+	 * Compose one fullscreen frame: scene content centered in the space above
+	 * the legend, the legend pinned to the bottom, and the gap padded so the
+	 * surface fills the viewport. A wrapped detail that would push the legend
+	 * off a short terminal collapses to a single truncated line instead.
 	 */
 	private layoutScene(body: RenderEntry[], columns: number, viewportRows: number): string[] {
 		this.pointerRows.clear();
@@ -220,8 +226,9 @@ export class FirstTimeSetupComponent implements Component {
 		for (const entry of body) {
 			(entry.footer === true ? footerEntries : contentEntries).push(entry);
 		}
-		// The gem mark leads the intro scene on image-capable terminals and is
-		// absent elsewhere, so text-only setups keep their current frame.
+		// The gem mark leads the intro scene; image-capable terminals draw the
+		// PNG mark, others the ASCII gem, so the brand moment never depends on
+		// image support. Surfaces narrower than the mark keep their text frame.
 		const leading = this.scene === "intro" ? this.logo.render(columns) : [];
 		let content = this.renderEntries(contentEntries, columns, leading);
 		const footer = this.renderEntries(footerEntries, columns);
@@ -234,14 +241,15 @@ export class FirstTimeSetupComponent implements Component {
 			);
 			content = this.renderEntries(compact, columns, leading);
 		}
-		if (this.scene === "intro" && content.length + footer.length < viewportRows) {
-			// The intro hero sits centered in the space above the pinned legend
-			// so the brand moment reads as a splash, not a top strip. The frame
-			// still fills the viewport (legend last), so the full-screen hit
-			// region never shifts off the pointer rows.
+		if (content.length + footer.length < viewportRows) {
+			// Every scene reads as a centered moment above the pinned legend,
+			// the intro splash and the choice scenes alike. The frame still
+			// fills the viewport (legend last), so the full-screen hit region
+			// never shifts off the pointer rows.
 			const available = Math.max(0, viewportRows - footer.length);
 			const padTop = Math.max(0, Math.floor((available - content.length) / 2));
 			const midPad = Math.max(0, viewportRows - padTop - content.length - footer.length);
+			this.shiftPointerRows(padTop);
 			return [
 				...Array.from({ length: padTop }, () => ""),
 				...content,
@@ -249,11 +257,20 @@ export class FirstTimeSetupComponent implements Component {
 				...footer,
 			];
 		}
-		if (content.length + footer.length < viewportRows) {
-			const pad = viewportRows - content.length - footer.length;
-			return [...content, ...Array.from({ length: pad }, () => ""), ...footer];
-		}
 		return [...content, ...footer];
+	}
+
+	/** Move published pointer rows into the padded frame so hits stay on the drawn options. */
+	private shiftPointerRows(offset: number): void {
+		if (offset <= 0) return;
+		const shifted = new Map<number, number>();
+		for (const [row, option] of this.pointerRows) {
+			shifted.set(row + offset, option);
+		}
+		this.pointerRows.clear();
+		for (const [row, option] of shifted) {
+			this.pointerRows.set(row, option);
+		}
 	}
 
 	private renderEntries(entries: RenderEntry[], columns: number, prefix: readonly string[] = []): string[] {
@@ -352,6 +369,15 @@ export class FirstTimeSetupComponent implements Component {
 			return;
 		}
 		if (cancel) {
+			if (this.scene === "providers" || this.scene === "models") {
+				// Sub-lists return to the model-access hub, as their "esc back"
+				// hint promises; only hub scenes open the setup options menu.
+				this.scene = "provider";
+				this.selectionIndex = 0;
+				this.notice = undefined;
+				this.requestRender();
+				return;
+			}
 			this.sceneBeforeExit = this.scene;
 			this.scene = "exit";
 			this.exitIndex = 0;
@@ -442,6 +468,7 @@ export class FirstTimeSetupComponent implements Component {
 				`start with ${this.options.detectedTheme}; change it later in /settings`,
 				THEME_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
+				width,
 			);
 		}
 		if (this.scene === "analytics") {
@@ -450,6 +477,7 @@ export class FirstTimeSetupComponent implements Component {
 				"optional and off by default; change it later in /settings",
 				ANALYTICS_OPTIONS.map((option) => option.label),
 				"up/down move  enter continue  esc setup options",
+				width,
 			);
 		}
 		if (this.scene === "provider") {
@@ -459,6 +487,7 @@ export class FirstTimeSetupComponent implements Component {
 					"choose a provider, a known model, or an offline start; /model and /login stay available",
 				PROVIDER_OPTIONS,
 				"up/down move  enter choose  r retry catalog  o offline  esc setup options",
+				width,
 			);
 		}
 		if (this.scene === "providers") {
@@ -473,6 +502,7 @@ export class FirstTimeSetupComponent implements Component {
 				detail,
 				this.providerCandidates.map((provider) => provider.name),
 				"up/down move  enter choose  esc back",
+				width,
 			);
 		}
 		if (this.scene === "models") {
@@ -481,14 +511,16 @@ export class FirstTimeSetupComponent implements Component {
 				this.notice ?? "select a model to save as the default for new sessions",
 				this.modelCandidates.map((model) => `${model.provider}/${model.model}`),
 				"up/down move  enter choose  esc back",
+				width,
 			);
 		}
-		if (this.scene === "auth") return this.authBody();
+		if (this.scene === "auth") return this.authBody(width);
 		return this.choiceBody(
 			"setup options",
 			"skip saves this choice; leave asks again on the next start",
 			EXIT_OPTIONS,
 			"up/down move  enter choose  esc back",
+			width,
 		);
 	}
 
@@ -497,18 +529,41 @@ export class FirstTimeSetupComponent implements Component {
 		detail: string,
 		labels: readonly string[],
 		hint: string,
+		columns: number,
 	): RenderEntry[] {
-		return [
+		const indicator = this.stepIndicator(columns);
+		const entries: RenderEntry[] = [
 			{ text: theme.bold(theme.fg("accent", title)), fit: true },
 			{ text: "", rule: true },
 			{ text: theme.fg("muted", detail), detail: true },
 			...labels.map((label, index) => ({ text: this.optionLine(label, index), option: index, fit: true })),
-			{ text: theme.fg("dim", hint), footer: true },
 		];
+		// The step indicator pins just above the legend so the position in the
+		// flow is legible without crowding the key hint.
+		if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
+		entries.push({ text: theme.fg("dim", hint), footer: true });
+		return entries;
 	}
 
-	private authBody(): RenderEntry[] {
+	/** Which position in the choice sequence the current scene holds; the exit menu reports the scene it overlays. */
+	private stepIndicator(columns: number): string {
+		const scene = this.scene === "exit" ? this.sceneBeforeExit : this.scene;
+		const index = SETUP_STEPS.indexOf(scene);
+		if (index === -1) return "";
+		const step = index + 1;
+		const total = SETUP_STEPS.length;
+		if (columns < STEP_DOTS_MIN_COLUMNS) {
+			return `${step}/${total}`;
+		}
+		return SETUP_STEPS.map((_, dotIndex) => {
+			if (dotIndex === index) return theme.bold(theme.fg("accent", "●"));
+			return dotIndex < index ? theme.fg("accent", "●") : theme.fg("dim", "○");
+		}).join(" ");
+	}
+
+	private authBody(width: number): RenderEntry[] {
 		const prompt = this.pendingAuthPrompt?.prompt;
+		const indicator = this.stepIndicator(width);
 		const entries: RenderEntry[] = [
 			{
 				text: theme.bold(theme.fg("accent", `setup · connect ${this.activeProvider?.name ?? "provider"}`)),
@@ -528,6 +583,7 @@ export class FirstTimeSetupComponent implements Component {
 					fit: true,
 				})),
 			);
+			if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
 			entries.push({ text: theme.fg("dim", "up/down move  enter choose  esc cancel"), footer: true });
 			return entries;
 		}
@@ -535,9 +591,11 @@ export class FirstTimeSetupComponent implements Component {
 			entries.push({ text: theme.fg("text", prompt.message), detail: true });
 			if (prompt.placeholder) entries.push({ text: theme.fg("muted", prompt.placeholder) });
 			entries.push({ text: theme.fg("accent", `> ${this.authInput}`) });
+			if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
 			entries.push({ text: theme.fg("dim", "ctrl+c copy URL  enter submit  esc cancel"), footer: true });
 			return entries;
 		}
+		if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
 		entries.push({ text: theme.fg("dim", "b open browser  c copy URL  m manual code  esc cancel"), footer: true });
 		return entries;
 	}

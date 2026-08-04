@@ -1,4 +1,9 @@
-import { getImageDimensions, resetCapabilitiesCache, setCapabilities } from "@synthryn/sypi-tui";
+import {
+  getImageDimensions,
+  resetCapabilitiesCache,
+  setCapabilities,
+  visibleWidth,
+} from "@synthryn/sypi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getSynthrynLogoPng,
@@ -42,10 +47,45 @@ describe("synthryn logo asset", () => {
 });
 
 describe("synthryn logo component", () => {
-  it("renders nothing without terminal image support", () => {
+  const ANSI_SGR_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
+
+  it("draws the ASCII gem without terminal image support", () => {
     const component = new SynthrynLogoComponent();
 
-    expect(component.render(80)).toEqual([]);
+    const lines = component.render(80);
+    expect(lines.length).toBe(12);
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(80);
+    const art = lines.map((line) => line.replace(ANSI_SGR_RE, "")).join("\n");
+    expect(art).toContain("████"); // the solid gem silhouette
+    // oxlint-disable-next-line eslint/no-control-regex -- the assertion confirms no image protocol preamble
+    expect(lines[0]).not.toMatch(/^\s*\u001b_G/);
+  });
+
+  it("stays absent when the surface is narrower than the mark", () => {
+    const component = new SynthrynLogoComponent();
+
+    expect(component.render(20)).toEqual([]);
+  });
+
+  it("falls back to uncolored density art when color is disabled", () => {
+    const previous = process.env.NO_COLOR;
+    process.env.NO_COLOR = "1";
+    try {
+      const component = new SynthrynLogoComponent();
+      const lines = component.render(80);
+      const art = lines.join("\n");
+
+      expect(lines.length).toBe(12);
+      expect(art).not.toContain("\u001b[");
+      expect(art).toContain("%+"); // the two top facets share the tip
+      expect(art).toContain("####"); // deep indigo mid facets
+    } finally {
+      if (previous === undefined) {
+        delete process.env.NO_COLOR;
+      } else {
+        process.env.NO_COLOR = previous;
+      }
+    }
   });
 
   it("draws a centered kitty sequence with reserved rows", () => {
