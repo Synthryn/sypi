@@ -23,7 +23,7 @@ import {
   satisfiesExtensionApi,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
-import { kitRootExtensionApiRange } from "../scripts/bundle-extensions.ts";
+import { declaredEntries, kitRootExtensionApiRange } from "../scripts/bundle-extensions.ts";
 import { parseArgs } from "../packages/coding-agent/src/cli/args.ts";
 import { getBuiltinSlashCommandNames } from "../packages/coding-agent/src/core/command-manifest.ts";
 import {
@@ -298,6 +298,38 @@ describe("the extension-api range gate", () => {
     expect(satisfiesExtensionApi(NEXT_EXTENSION_API_REVISION, range)).toBe(false);
   });
 
+  it("stages every declared entry of a tier member", () => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(join(dir, "tasks"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "x", sypi: { extensions: ["index.js", "tasks/index.js"] } }),
+    );
+    writeFileSync(join(dir, "index.js"), "");
+    writeFileSync(join(dir, "tasks", "index.js"), "");
+    expect(declaredEntries(dir)).toEqual(["index.js", "tasks/index.js"]);
+  });
+
+  it.each([
+    ["an entry that is not on disk", { extensions: ["index.js", "gone.js"] }, /gone\.js/u],
+    ["no declared entry", { extensions: [] }, /declares no sypi\.extensions/u],
+    ["no sypi block", undefined, /declares no sypi\.extensions/u],
+    ["a non-string entry", { extensions: [1] }, /non-string/u],
+  ])("refuses to stage a tier member with %s", (_name, sypi, message) => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", sypi }));
+    writeFileSync(join(dir, "index.js"), "");
+    expect(() => declaredEntries(dir)).toThrow(message);
+  });
+
+  it("refuses to stage a tier member whose manifest cannot be read", () => {
+    const dir = join(tempDir(), "pkg");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), "{ not json");
+    expect(() => declaredEntries(dir)).toThrow(/is unreadable/u);
+  });
+
   it("resolves the stable SDK through the extension loader", async () => {
     const dir = packageDeclaring(`>=${EXTENSION_API_VERSION}`, "sdk-version");
     writeFileSync(
@@ -510,21 +542,11 @@ describe("absorbed core ownership", () => {
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/density.ts"))).toBe(true);
   });
 
-  it("keeps scroll-window policy only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/scroll.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/scroll.ts"))).toBe(true);
-  });
-
   it("keeps legend policy only in package core", () => {
     expect(existsSync(join(ROOT, "core/tui/legend.ts"))).toBe(false);
     expect(
       existsSync(join(ROOT, "packages/coding-agent/src/core/tui/list-surface-legend.ts")),
     ).toBe(true);
-  });
-
-  it("keeps styled-text wrapping only in package core", () => {
-    expect(existsSync(join(ROOT, "core/tui/wrap.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/wrap.ts"))).toBe(true);
   });
 
   it("keeps list-surface input binding only in package core", () => {

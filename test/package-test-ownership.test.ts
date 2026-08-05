@@ -35,7 +35,6 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/secrets.test.ts": "packages/coding-agent/test/secrets.test.ts",
   "test/core/session-usage.test.ts": "packages/coding-agent/test/session-usage-core.test.ts",
   "test/core/sqlite-storage.test.ts": "packages/coding-agent/test/sqlite-storage.test.ts",
-  "test/core/state.test.ts": "packages/coding-agent/test/state.test.ts",
   "test/core/subagents-authority.test.ts": "packages/coding-agent/test/subagents-authority.test.ts",
   "test/core/subagents-handoff.test.ts": "packages/coding-agent/test/subagents-handoff.test.ts",
   "test/core/subagents-stream.test.ts": "packages/coding-agent/test/subagents-stream.test.ts",
@@ -46,7 +45,6 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/tui-layout.test.ts": "packages/coding-agent/test/tui-layout.test.ts",
   "test/core/tui-segment.test.ts": "packages/tui/test/vitest/core-tui-segment.test.ts",
   "test/core/tui-span.test.ts": "packages/tui/test/vitest/core-tui-span.test.ts",
-  "test/core/tui-table.test.ts": "packages/coding-agent/test/tui-table.test.ts",
   "test/core/event-pipeline.test.ts": "packages/tui/test/vitest/event-pipeline.test.ts",
   "test/core/narrow-width.test.ts": "packages/tui/test/vitest/narrow-width.test.ts",
   "test/core/shell-overlay.test.ts": "packages/tui/test/vitest/shell-overlay.test.ts",
@@ -69,9 +67,7 @@ const PACKAGE_TESTS: Readonly<Record<string, string>> = {
   "test/core/tui-motion.test.ts": "packages/coding-agent/test/tui-motion.test.ts",
   "test/core/tui-mouse.test.ts": "packages/tui/test/vitest/tui-mouse.test.ts",
   "test/core/tui-progress.test.ts": "packages/coding-agent/test/tui-progress.test.ts",
-  "test/core/tui-scroll.test.ts": "packages/coding-agent/test/tui-scroll.test.ts",
   "test/core/tui-tabs.test.ts": "packages/coding-agent/test/tui-tabs.test.ts",
-  "test/core/tui-wrap.test.ts": "packages/coding-agent/test/tui-wrap.test.ts",
 } as const;
 
 const CROSS_PACKAGE_TESTS = [

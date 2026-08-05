@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  BUNDLED_OPT_IN_EXCLUDED,
+  bundledCoreEntries,
+} from "../packages/coding-agent/src/core/bundled-extensions.ts";
 import {
   type CommandEntry,
   discover,
@@ -16,6 +21,27 @@ import {
 } from "../tooling/commands/schema-budget.ts";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
+const CORE_TIER_DIR = join(ROOT, "packages/extensions/core");
+const BUNDLED_CORE_DIR = join(ROOT, "packages/coding-agent/dist/bundled-extensions");
+
+/**
+ * A core package's own declared extension entries (`sypi.extensions`,
+ * filtered to files that exist) - the same source `bundledCoreEntries`
+ * reads. Kept independent of that function's implementation so a bug in the
+ * runtime resolver cannot also hide from the comparison below.
+ */
+function declaredCoreEntries(packageDir: string): string[] {
+  const manifestPath = join(packageDir, "package.json");
+  if (!existsSync(manifestPath)) return [];
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    sypi?: { extensions?: unknown };
+  };
+  const extensions = manifest.sypi?.extensions;
+  if (!Array.isArray(extensions)) return [];
+  return extensions
+    .filter((candidate): candidate is string => typeof candidate === "string")
+    .filter((entry) => existsSync(join(packageDir, entry)));
+}
 
 function withCommands(base: Registry, commands: CommandEntry[]): Registry {
   return { ...base, commands };
@@ -123,6 +149,77 @@ describe("commands registry", () => {
       expect(entry.instead, entry.name).toBeDefined();
       expect(entry.expires, entry.name).toBeDefined();
     }
+  });
+});
+
+/**
+ * `discover()` above only proves a `registerCommand` call exists somewhere in
+ * a core package's source tree - it says nothing about whether the runtime
+ * bundled-core loader (`bundledCoreEntries`, the function every deployment
+ * actually calls to decide what loads) resolves the file that call lives in.
+ * A package that declares more than one real entry point can pass the
+ * textual scan while the loader silently drops every entry after the first,
+ * which is exactly how `/tasks` (registered in sypi-plan/tasks/index.js)
+ * shipped unreachable while `/plan` (sypi-plan/index.js) worked: both were
+ * "in the registry" per the text scan, only one was ever loaded.
+ *
+ * This requires a built `dist/bundled-extensions` (via `npm run
+ * build:packages`, which `npm run check` runs first) - the same
+ * precondition `test/credential-ingress-boundary.test.ts` already takes on
+ * this directory.
+ */
+describe("bundled core tier reachability", () => {
+  const registry = loadRegistry(ROOT);
+  const found = discover(ROOT);
+  const resolvedEntries = new Set(bundledCoreEntries(BUNDLED_CORE_DIR));
+
+  it("resolves every entry a core package declares, not just its first", () => {
+    const packageNames = readdirSync(CORE_TIER_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !BUNDLED_OPT_IN_EXCLUDED.has(entry.name))
+      .map((entry) => entry.name)
+      .toSorted();
+    expect(packageNames.length).toBeGreaterThan(0);
+
+    const missing: string[] = [];
+    for (const name of packageNames) {
+      const declared = declaredCoreEntries(join(CORE_TIER_DIR, name));
+      for (const entry of declared) {
+        const entryPath = `${name}/${entry}`;
+        if (!resolvedEntries.has(entryPath)) missing.push(entryPath);
+      }
+    }
+    expect(missing, missing.join(", ")).toEqual([]);
+  });
+
+  it("every registry command backed by a bundled core package names a package whose entries all resolve", () => {
+    // Scoped to the registry (rather than repeating the per-package sweep
+    // above over every core package) so a failure names the affected /command
+    // directly, matching how this would actually surface to a user.
+    const corePrefix = "packages/extensions/core/";
+    const unreachable: string[] = [];
+    for (const entry of registry.commands) {
+      if (entry.kind !== "command" && entry.kind !== "scheduled") continue;
+      if (!entry.surface.startsWith(corePrefix)) continue;
+      if (!found.commands.has(entry.name)) continue; // reported separately above
+      const packageName = entry.surface.slice(corePrefix.length);
+      // Bundled but deliberately opt-in (see BUNDLED_OPT_IN_EXCLUDED): never
+      // in the default-loaded set, so it has no runtime entries to check.
+      if (BUNDLED_OPT_IN_EXCLUDED.has(packageName)) continue;
+      const declared = declaredCoreEntries(join(CORE_TIER_DIR, packageName));
+      // Every declared entry must resolve, not merely one: a package whose
+      // first entry loads fine can still drop a later one, which is the
+      // exact shape of the /tasks defect this test exists to catch.
+      const dropped = declared.filter((file) => !resolvedEntries.has(`${packageName}/${file}`));
+      if (dropped.length > 0) {
+        unreachable.push(`/${entry.name} (${entry.surface}): dropped ${dropped.join(", ")}`);
+      }
+    }
+    expect(unreachable).toEqual([]);
+  });
+
+  it("pins the specific regression: /plan and /tasks both resolve from sypi-plan", () => {
+    expect(resolvedEntries.has("sypi-plan/index.js")).toBe(true);
+    expect(resolvedEntries.has("sypi-plan/tasks/index.js")).toBe(true);
   });
 });
 
