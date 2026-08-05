@@ -163,20 +163,37 @@ export function findEnvKeys(provider: string, env?: ProviderEnv): string[] | und
 }
 
 /**
- * Get API key for provider from known environment variables, e.g. OPENAI_API_KEY.
+ * What the environment can offer for a provider.
  *
- * Will not return API keys for providers that require OAuth tokens.
+ * `ambient` means the provider authenticates from credentials outside the
+ * environment — Google Application Default Credentials, an AWS profile or role
+ * — which the provider SDK reads for itself. There is no key to pass along, and
+ * no caller may substitute one.
  */
-export function getEnvApiKey(provider: KnownProvider, env?: ProviderEnv): string | undefined;
-export function getEnvApiKey(provider: string, env?: ProviderEnv): string | undefined;
-export function getEnvApiKey(provider: string, env?: ProviderEnv): string | undefined {
+export type EnvAuth =
+  | { readonly kind: "api-key"; readonly apiKey: string }
+  | { readonly kind: "ambient" }
+  | { readonly kind: "none" };
+
+/**
+ * Resolve how a provider would authenticate from the environment: an API key
+ * read from a known variable, ambient credentials, or nothing.
+ *
+ * Will not resolve API keys for providers that require OAuth tokens.
+ */
+export function resolveEnvAuth(provider: KnownProvider, env?: ProviderEnv): EnvAuth;
+export function resolveEnvAuth(provider: string, env?: ProviderEnv): EnvAuth;
+export function resolveEnvAuth(provider: string, env?: ProviderEnv): EnvAuth {
   const envKeys = findEnvKeys(provider, env);
   if (envKeys?.[0]) {
     const apiKeyEnv =
       provider === "anthropic"
         ? envKeys.find((key) => key !== ANTHROPIC_AUTH_TOKEN_ENV)
         : envKeys[0];
-    if (apiKeyEnv) return getProviderEnvValue(apiKeyEnv, env);
+    if (apiKeyEnv) {
+      const apiKey = getProviderEnvValue(apiKeyEnv, env);
+      return apiKey ? { kind: "api-key", apiKey } : { kind: "none" };
+    }
   }
 
   // Vertex AI supports either an explicit API key or Application Default Credentials.
@@ -189,7 +206,7 @@ export function getEnvApiKey(provider: string, env?: ProviderEnv): string | unde
     const hasLocation = !!getProviderEnvValue("GOOGLE_CLOUD_LOCATION", env);
 
     if (hasCredentials && hasProject && hasLocation) {
-      return "<authenticated>";
+      return { kind: "ambient" };
     }
   }
 
@@ -210,9 +227,23 @@ export function getEnvApiKey(provider: string, env?: ProviderEnv): string | unde
       getProviderEnvValue("AWS_CONTAINER_CREDENTIALS_FULL_URI", env) ||
       getProviderEnvValue("AWS_WEB_IDENTITY_TOKEN_FILE", env)
     ) {
-      return "<authenticated>";
+      return { kind: "ambient" };
     }
   }
 
-  return undefined;
+  return { kind: "none" };
+}
+
+/**
+ * Get API key for provider from known environment variables, e.g. OPENAI_API_KEY.
+ *
+ * Undefined when nothing is configured and when the provider authenticates
+ * ambiently: that case has no key, so it is reported by {@link resolveEnvAuth}
+ * rather than by a string a caller could send as a credential.
+ */
+export function getEnvApiKey(provider: KnownProvider, env?: ProviderEnv): string | undefined;
+export function getEnvApiKey(provider: string, env?: ProviderEnv): string | undefined;
+export function getEnvApiKey(provider: string, env?: ProviderEnv): string | undefined {
+  const auth = resolveEnvAuth(provider, env);
+  return auth.kind === "api-key" ? auth.apiKey : undefined;
 }

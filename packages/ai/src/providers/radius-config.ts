@@ -1,5 +1,6 @@
 import type { OAuthCredential } from "../auth/types.ts";
 import type { Model, ThinkingLevelMap } from "../types.ts";
+import { safeFetchText, type SafeFetchIO } from "../utils/safe-fetch.ts";
 
 export const DEFAULT_RADIUS_GATEWAY = "https://radius.pi.dev";
 
@@ -87,20 +88,44 @@ function truncateHttpBody(body: string): string {
   return trimmed.length > 512 ? `${trimmed.slice(0, 512)}…` : trimmed;
 }
 
+/**
+ * The gateway is provider configuration carrying a bearer token, so the catalog
+ * request goes through the guarded fetch rather than raw `fetch`. The gateway
+ * itself may be self-hosted on loopback or a LAN, so its own address is allowed;
+ * what the guard stops is the request being walked somewhere else - a redirect
+ * into the operator's network is refused, the cloud instance-metadata range is
+ * refused outright, and the token is dropped the moment a hop leaves the gateway
+ * origin that issued it instead of being handed to whoever the gateway names.
+ */
 export async function loadRadiusGatewayConfig(
   gateway: string,
   apiKey?: string,
   signal?: AbortSignal,
+  io?: SafeFetchIO,
 ): Promise<RadiusGatewayConfig> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
-  const response = await fetch(new URL("/v1/config", gateway), { headers, signal });
+  const response = await safeFetchText(
+    {
+      url: new URL("/v1/config", gateway),
+      headers,
+      allowPrivateDestination: true,
+      ...(signal === undefined ? {} : { signal }),
+    },
+    io,
+  );
   if (!response.ok) {
     throw new Error(
-      `Could not load Radius config from ${gateway}: ${response.status}: ${truncateHttpBody(await response.text())}`,
+      `Could not load Radius config from ${gateway}: ${response.status}: ${truncateHttpBody(response.text)}`,
     );
   }
-  const config = sanitizeRadiusGatewayConfig(await response.json());
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(response.text);
+  } catch {
+    throw new Error(`Invalid Radius config from ${gateway}`);
+  }
+  const config = sanitizeRadiusGatewayConfig(parsed);
   if (!config) throw new Error(`Invalid Radius config from ${gateway}`);
   return config;
 }
