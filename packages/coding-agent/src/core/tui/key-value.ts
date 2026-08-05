@@ -38,15 +38,44 @@ function wrap(text: StyledText, width: number, fg: Foreground): string[] {
   if (line !== "") lines.push(line);
   return lines.flatMap((wrappedLine) => {
     if (visibleWidth(wrappedLine) <= width) return [wrappedLine];
-    const pieces: string[] = [];
-    let remaining = wrappedLine;
-    while (remaining !== "") {
-      const piece = truncateToWidth(remaining, width, "");
-      pieces.push(piece);
-      remaining = remaining.slice(piece.length);
-    }
-    return pieces;
+    return hardBreak(wrappedLine, width);
   });
+}
+
+// esc : CSI ...m styling and OSC 8 hyperlink sequences are zero-width.
+const ZERO_WIDTH_SEQUENCE = new RegExp(
+  `^(?:${String.fromCharCode(27)}\\[[0-9;]*m|${String.fromCharCode(27)}\\]8;[^${String.fromCharCode(7)}]*${String.fromCharCode(7)})`,
+  "u",
+);
+
+/**
+ * Split an over-wide word into width-sized pieces without losing characters.
+ * truncateToWidth cannot be used here: it appends a reset sequence to a
+ * styled cut, so advancing the source by the piece's length skips real
+ * characters. Each piece is a true prefix of the remaining source.
+ */
+function hardBreak(source: string, width: number): string[] {
+  const pieces: string[] = [];
+  let remaining = source;
+  while (remaining !== "") {
+    let visible = 0;
+    let index = 0;
+    while (index < remaining.length) {
+      const sequence = ZERO_WIDTH_SEQUENCE.exec(remaining.slice(index));
+      if (sequence !== null) {
+        index += sequence[0].length;
+        continue;
+      }
+      const character = String.fromCodePoint(remaining.codePointAt(index) ?? 32);
+      const characterWidth = visibleWidth(character);
+      if (visible > 0 && visible + characterWidth > width) break;
+      visible += characterWidth;
+      index += character.length;
+    }
+    pieces.push(remaining.slice(0, index));
+    remaining = remaining.slice(index);
+  }
+  return pieces;
 }
 
 /** Render responsive label/value rows with an aligned value column. */

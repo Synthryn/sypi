@@ -43,6 +43,22 @@ describe("key-value pane", () => {
     ]);
   });
 
+  it("hard-breaks an over-wide value without losing characters", () => {
+    const url =
+      "https://github.com/jardo5/sypi/tree/main/packages/extensions/optional/sypi-swagger";
+    const lines = keyValue([{ label: "homepage", value: url }], foreground)(56);
+    const esc = String.fromCharCode(27);
+    const stripped = lines
+      .join("")
+      .replaceAll(new RegExp(`${esc}\\[[0-9;]*m`, "gu"), "")
+      .replace("homepage", "")
+      .replaceAll(/\s+/gu, "");
+    expect(stripped).toBe(url);
+    for (const line of lines) {
+      expect(visibleWidth(line)).toBeLessThanOrEqual(56);
+    }
+  });
+
   it("never exceeds the live viewport", () => {
     const component = tuiComponent({
       render: keyValue(
