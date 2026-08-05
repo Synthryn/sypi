@@ -57,6 +57,29 @@ void describe("findWordBackward", () => {
   void it("cursor at 0 returns 0", () => {
     assert.strictEqual(findWordBackward("hello", 0), 0);
   });
+
+  void it("apostrophe word: it's", () => {
+    const text = "it's";
+    assert.strictEqual(findWordBackward(text, 4), 3);
+    assert.strictEqual(findWordBackward(text, 3), 2);
+    assert.strictEqual(findWordBackward(text, 2), 0);
+  });
+});
+
+// A segmenter that keeps trailing punctuation inside one word-like segment
+// (the injectable options.segment contract allows this).
+const wordLike = (text: string): Intl.SegmentData[] => [
+  { segment: text, index: 0, input: text, isWordLike: true },
+];
+
+void describe("trailing punctuation in word-like segments", () => {
+  void it("crosses a word-like segment ending in punctuation instead of stalling", () => {
+    assert.strictEqual(findWordBackward("its'", 4, { segment: wordLike }), 0);
+  });
+
+  void it("stops after the last interior boundary, ignoring trailing punctuation", () => {
+    assert.strictEqual(findWordBackward("a/b/", 4, { segment: wordLike }), 2);
+  });
 });
 
 void describe("findWordForward", () => {

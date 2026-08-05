@@ -1235,7 +1235,14 @@ export class TUI extends Container {
       return "delivered";
     }
     region.handlePointer(intent);
-    if (intent.kind === "activate" && event.action === "press" && event.button === 0) {
+    // Only regions that opt into drag support capture the press; everything
+    // else stays click-only and never receives drag intents on release.
+    if (
+      intent.kind === "activate" &&
+      event.action === "press" &&
+      event.button === 0 &&
+      region.supportsDrag === true
+    ) {
       this.pointerDragCapture = { owner, region };
     }
     return "delivered";
@@ -1579,17 +1586,17 @@ export class TUI extends Container {
     if (this.consumeTerminalColorSchemeReport(data)) {
       return;
     }
-    // Valid mouse reports are package-owned protocol input. Do not give raw
-    // extension listeners a chance to reinterpret or consume them as text.
+    // Mouse reports are package-owned protocol input. Do not give raw
+    // extension listeners or keyboard handlers a chance to reinterpret or
+    // consume them as text; a malformed report is dropped as pointer noise.
     if (data.startsWith("\x1b[<")) {
       const pointer = decodePointerInput(data);
-      if (pointer !== undefined) {
-        if (this.routePointer(pointer) === "delivered") {
-          this.syncPointerTracking();
-          this.requestRender();
-        }
-        return;
+      if (pointer === undefined) return;
+      if (this.routePointer(pointer) === "delivered") {
+        this.syncPointerTracking();
+        this.requestRender();
       }
+      return;
     }
 
     // Cancellation is host-owned: extension listeners may observe or rewrite

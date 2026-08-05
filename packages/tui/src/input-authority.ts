@@ -154,7 +154,8 @@ export class InputAuthority<Owner extends TuiInputOwner> {
   dispatch(data: string): InputDispatchResult {
     if (data.startsWith(SGR_POINTER_PREFIX)) {
       const event = decodePointerInput(data);
-      if (event === undefined) return this.dispatchKey(data);
+      // A malformed report is pointer noise, never keyboard input: drop it.
+      if (event === undefined) return "filtered";
       return this.dispatchPointer(event);
     }
     return this.dispatchKey(data);

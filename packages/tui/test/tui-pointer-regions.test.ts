@@ -127,6 +127,11 @@ class OversizedOverlayAction implements Component {
 
 class PassiveInteractiveOverlay implements Component {
   readonly intents: PointerIntent[] = [];
+  private readonly supportsDrag: boolean;
+
+  constructor(supportsDrag = false) {
+    this.supportsDrag = supportsDrag;
+  }
 
   render(width: number, context?: RenderContext): string[] {
     context?.publish({
@@ -135,6 +140,7 @@ class PassiveInteractiveOverlay implements Component {
       row: 0,
       width: Math.max(1, width),
       height: 1,
+      supportsDrag: this.supportsDrag,
       handlePointer: (intent) => this.intents.push(intent),
     });
     return ["passive overlay"];
@@ -158,6 +164,7 @@ class FocusTransferAction implements Component {
       row: 0,
       width: Math.max(1, width),
       height: 1,
+      supportsDrag: true,
       handlePointer: (intent) => {
         this.intents.push(intent);
         if (intent.kind === "activate") this.transferFocus();
@@ -362,7 +369,7 @@ void describe("TUI rendered pointer regions", () => {
     const terminal = new RecordingTerminal(20, 8);
     const tui = new TUI(terminal);
     const editor = new Editor(tui, defaultEditorTheme);
-    const overlay = new PassiveInteractiveOverlay();
+    const overlay = new PassiveInteractiveOverlay(true);
     tui.addChild(editor);
     tui.setFocus(editor);
     tui.start();
@@ -408,7 +415,7 @@ void describe("TUI rendered pointer regions", () => {
   void it("cancels an active drag when the terminal resizes", async () => {
     const terminal = new RecordingTerminal(20, 8);
     const tui = new TUI(terminal);
-    const overlay = new PassiveInteractiveOverlay();
+    const overlay = new PassiveInteractiveOverlay(true);
     tui.addChild(new Text("base"));
     tui.start();
     const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
@@ -427,7 +434,7 @@ void describe("TUI rendered pointer regions", () => {
   void it("releases drag capture for terminal shift-click selection without routing it", async () => {
     const terminal = new RecordingTerminal(20, 8);
     const tui = new TUI(terminal);
-    const overlay = new PassiveInteractiveOverlay();
+    const overlay = new PassiveInteractiveOverlay(true);
     tui.addChild(new Text("base"));
     tui.start();
     const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
@@ -469,6 +476,27 @@ void describe("TUI rendered pointer regions", () => {
       { kind: "drag", phase: "end", column: 0, row: 1 },
     ]);
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
+    tui.stop();
+  });
+
+  void it("keeps drag intents away from regions that do not opt into drag support", async () => {
+    const terminal = new RecordingTerminal(20, 8);
+    const tui = new TUI(terminal);
+    const overlay = new PassiveInteractiveOverlay();
+    tui.addChild(new Text("base"));
+    tui.start();
+    const handle = tui.showOverlay(overlay, { fullscreen: true, pointerPolicy: "full" });
+    await settleFrame();
+    // Centered fullscreen board sits at row 4 (1-indexed) in an 8-row terminal.
+    terminal.sendInput("\x1b[<0;1;4M");
+    terminal.sendInput("\x1b[<32;2;4M");
+    terminal.sendInput("\x1b[<0;2;4m");
+
+    assert.deepStrictEqual(overlay.intents, [
+      { kind: "activate", column: 0, row: 0 },
+      { kind: "hover", column: 1, row: 0 },
+    ]);
+    handle.hide();
     tui.stop();
   });
 

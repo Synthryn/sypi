@@ -56,7 +56,16 @@ export function findWordBackward(
     // Skip inside one word-like segment, preserving ASCII punctuation boundaries.
     const segment = lastSegment.segment;
     const matches = [...segment.matchAll(new RegExp(PUNCTUATION_REGEX, "g"))];
-    const lastMatch = matches[matches.length - 1];
+    // Only punctuation strictly inside the segment is a boundary to stop
+    // after: a trailing match would produce a zero-length move and stall.
+    let lastMatch: RegExpExecArray | undefined;
+    for (let index = matches.length - 1; index >= 0; index -= 1) {
+      const match = matches[index];
+      if (match !== undefined && match.index + match[0].length < segment.length) {
+        lastMatch = match;
+        break;
+      }
+    }
     if (lastMatch === undefined) {
       newCursor -= segment.length;
     } else {

@@ -160,7 +160,10 @@ class TreeList implements Component {
 
   /**
    * Find the index of the nearest visible entry, walking up the parent chain if needed.
-   * Returns the index in filteredNodes, or the last index as fallback.
+   * Returns the index in filteredNodes, or the last index as fallback. An empty
+   * list has no valid index; it returns 0 so selectedIndex rests at the same
+   * clamped value applyFilter produces, and every consumer reads
+   * filteredNodes[selectedIndex] behind optional chaining.
    */
   private findNearestVisibleIndex(entryId: string | null): number {
     if (this.filteredNodes.length === 0) return 0;

@@ -713,4 +713,20 @@ describe("TreeSelectorComponent", () => {
       expect(list.getSelectedNode()?.entry.id).toBe("asst-3a");
     });
   });
+
+  describe("empty tree", () => {
+    test("rests at index 0 with no selection and renders without crashing", () => {
+      const selector = new TreeSelectorComponent(
+        [],
+        null,
+        24,
+        () => {},
+        () => {},
+      );
+      const list = selector.getTreeList();
+
+      expect(list.getSelectedNode()).toBeUndefined();
+      expect(() => selector.render(40)).not.toThrow();
+    });
+  });
 });

@@ -176,20 +176,20 @@ void describe("InputAuthority", () => {
     assert.strictEqual(full.events.length, 2);
   });
 
-  void it("keeps malformed pointer-like bytes available to legacy host input", () => {
+  void it("drops malformed pointer-like reports instead of dispatching them as keys", () => {
     const authority = new InputAuthority<LegacyComponent>();
     const legacy = new LegacyComponent();
     authority.setOwner(legacy);
 
     assert.strictEqual(authority.dispatch("text"), "delivered");
     assert.strictEqual(authority.dispatch("\x1b[<0;1;1M"), "filtered");
-    assert.strictEqual(authority.dispatch("\x1b[<broken"), "delivered");
-    assert.deepStrictEqual(legacy.inputs, ["text", "\x1b[<broken"]);
+    assert.strictEqual(authority.dispatch("\x1b[<broken"), "filtered");
+    assert.deepStrictEqual(legacy.inputs, ["text"]);
   });
 });
 
 void describe("TUI input authority", () => {
-  void it("passes malformed pointer-like input to the focused host", () => {
+  void it("drops malformed pointer-like input before it reaches the focused host", () => {
     const terminal = new VirtualTerminal();
     const tui = new TUI(terminal);
     const legacy = new LegacyComponent();
@@ -198,8 +198,9 @@ void describe("TUI input authority", () => {
     tui.start();
 
     terminal.sendInput("\x1b[<broken");
+    terminal.sendInput("x");
 
-    assert.deepStrictEqual(legacy.inputs, ["\x1b[<broken"]);
+    assert.deepStrictEqual(legacy.inputs, ["x"]);
     tui.stop();
   });
 

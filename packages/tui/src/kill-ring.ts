@@ -37,7 +37,7 @@ export class KillRing {
   /** Move last entry to front (for yank-pop cycling). */
   rotate(): void {
     const last = this.ring.pop();
-    if (last !== undefined && this.ring.length > 0) {
+    if (last !== undefined) {
       this.ring.unshift(last);
     }
   }
