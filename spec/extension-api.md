@@ -437,29 +437,13 @@ started as one.
 
 ## 7. What moves
 
-The exact internal module map remains owned by core-absorption work; this
-contract fixes its observable boundary. Transitional product-owned entries in
-the extension loader are implementation debt, not a supported way to compose
-core. They are removed only as their owning package seams land, so the running
-product stays usable throughout the migration. The stable SDK, fail-closed
-package declaration, installation state, and core/optional distinction do not
-depend on that internal sequence.
-
-Until that migration closes, three enumerated implementation exceptions remain:
-
-- the private workspace-root manifest enumerates the in-tree entries not yet
-  absorbed or ported, solely to keep the development product runnable
-- an official optional not yet ported may still live under root `extensions/`
-  and import root `core/`; it is not independently installable under the final
-  contract until the optional-package port moves it and removes those imports
-- the bundled index may resolve those transitional optionals by checkout path;
-  it changes to versioned package sources as each optional becomes publishable
+The absorption migration this section once tracked is closed. The transitional
+loader entries, the private workspace-root manifest, and the checkout-path
+index sources are gone; no implementation exception remains, and extensions
+compose through the contract above or not at all.
 
 Two development-only loading seams remain outside installed state: an explicit
 temporary `--extension` source and an in-process extension factory supplied by
 the embedding SDK. Neither is discovered, persisted, or treated as installed;
 file-backed entries still pass the owning-package compatibility gate. These
 seams exist for package development and host tests, not user configuration.
-
-No new domain may use an exception. None is a public compatibility promise, and
-all three disappear with the root runtime manifest in the final cleanup.

@@ -65,7 +65,7 @@ product survives the bump with its edits intact.
 | `source`       | where the entry installs from, discriminated by its `kind`                                 | yes      |
 | `requirements` | external requirements disclosed before install                                             | yes      |
 | `official`     | the release contract, `true` only                                                          | no       |
-| `core`         | ships in the product binary (bundled)                                                      | no       |
+| `core`         | the entry's extension also ships in the product's bundled default tier                     | no       |
 | `tokenCost`    | measured model-context delta per request; the listing-time value for a not-installed entry | no       |
 | `category`     | one grouping label for search and listing                                                  | no       |
 | `tags`         | keywords for search and grouping                                                           | no       |
@@ -112,10 +112,15 @@ Constraints:
   `tags`; every whitespace-separated query term must appear in at least
   one of those fields, case-insensitively.
 
-Every entry is optional by definition: an extension listed here is not in
-the shipped default set, and the two lists never overlap
-(`extension-api.md` §6). A `core: true` entry is a shipped default that
-also lists here so the product's own set is discoverable.
+Behavior that is core in the `extension-api.md` §6 sense — compiled into a
+product package — never lists here. Extension packages that ship in the
+product's bundled default tier may list: `core: true` marks such an entry
+so the shipped set is discoverable from the same document. The flag is a
+listing annotation, not the selector — the product build stages the
+bundled tier from its own package tier, and that staging alone decides
+what ships and loads. The annotation is one-directional: an entry without
+it makes no claim either way, so a reader must not present a bare entry
+as necessarily requiring an install before it runs.
 
 ## 2. Copies and precedence
 
