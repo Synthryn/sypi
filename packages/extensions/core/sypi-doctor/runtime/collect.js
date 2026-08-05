@@ -15,7 +15,7 @@ import {
   inspectAgentRoster,
   profileDiagnostics,
   projectSlug,
-  readAuthMap,
+  readAuthStore,
   recentCheapQueryFailures,
   resolveActiveProfileName,
   resolveConfig,
@@ -318,9 +318,12 @@ export function realSeams(cwd, toolNames) {
   const profile = readProfileReadOnly(activeProfileName);
   const profileNames = listProfilesReadOnly();
   const extensions = listInstalledExtensions();
+  // One read: health and credentials have to describe the same bytes.
+  const authStore = readAuthStore();
   return {
     now: () => Date.now(),
-    auth: readAuthMap(),
+    auth: authStore.auth,
+    authHealth: authStore.health,
     catalog: DEFAULT_CHEAP_CATALOG,
     cheapFailures: recentCheapQueryFailures(),
     rtkBinary: profile?.rtk?.binary ?? "rtk",

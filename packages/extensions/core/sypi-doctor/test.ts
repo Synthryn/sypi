@@ -89,6 +89,7 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
   return {
     now: () => NOW,
     auth: { "kimi-coding": { type: "oauth", access: "t", expires: NOW + 3_600_000, refresh: "r" } },
+    authHealth: "ok",
     catalog: CATALOG,
     cheapFailures: [],
     rtkBinary: "rtk",
@@ -189,6 +190,27 @@ describe("probeAuth", () => {
   it("notes future OAuth expiry as a duration", () => {
     const rows = authRows({ k: { type: "oauth", access: "t", expires: NOW + 90 * 60_000 } }, NOW);
     expect(rows[0]?.note).toBe("oauth, expires in 1h30");
+  });
+
+  it("reports a corrupt store as corrupt, never as missing credentials", () => {
+    const result = probeAuth({}, NOW, "corrupt");
+    expect(result.health).toBe("fail");
+    expect(result.summary).toContain("CORRUPT");
+    expect(result.summary).not.toContain("no credentials");
+    expect(result.detail.join("\n")).toContain("repair auth.json");
+  });
+
+  it("keeps an absent store reading as no credentials, not as corruption", () => {
+    const result = probeAuth({}, NOW, "absent");
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("no credentials");
+  });
+
+  it("carries the store's health from the seams into the report", () => {
+    const report = buildReport(makeSeams({ auth: {}, authHealth: "corrupt" }));
+    const auth = report.probes.find((probe) => probe.id === "auth");
+    expect(auth?.health).toBe("fail");
+    expect(auth?.summary).toContain("CORRUPT");
   });
 });
 
