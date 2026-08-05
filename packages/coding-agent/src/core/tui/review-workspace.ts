@@ -124,7 +124,7 @@ export class ReviewWorkspaceComponent implements Component {
       return [
         heading,
         this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
-        this.options.theme.muted("arrows, j, k, wheel move · enter or click selects"),
+        this.options.theme.muted("arrows, wheel move · enter or click selects"),
         this.options.theme.muted("esc cancels · ? returns to workspace"),
       ];
     }
@@ -284,7 +284,11 @@ export class ReviewWorkspaceComponent implements Component {
     const lines = [this.options.theme.muted(truncateToWidth(title, width, ""))];
     const shown = selector.rows.slice(0, MAX_BRANCH_ROWS);
     if (shown.length === 0) {
-      lines.push(this.options.theme.warning("  no matching branches"));
+      const empty =
+        selector.query === ""
+          ? "no matching branches"
+          : `no matching branches — backspace to clear "${selector.query}"`;
+      lines.push(this.options.theme.warning(`  ${empty}`));
       return lines;
     }
     for (const [index, branch] of shown.entries()) {

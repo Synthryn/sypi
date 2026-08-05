@@ -43,7 +43,7 @@ class UserMessageList implements Component {
     const lines: string[] = [];
 
     if (this.messages.length === 0) {
-      lines.push(theme.fg("muted", "  No user messages found"));
+      lines.push(theme.fg("muted", "  no user messages"));
       return lines;
     }
 

@@ -44,6 +44,21 @@ describe("tabs chip strip", () => {
     expect(body).toContain("switch");
     expect(body).toContain("esc cancel");
   });
+
+  it("advertises no key the handler does not bind (legend-vs-handler agreement)", () => {
+    const tabs = new Tabs(panes(), { theme });
+    const legend = tabs.render(80).at(-1) ?? "";
+    // "q" used to sit beside esc in the default legend, but handleInput never
+    // bound it: pressing it fell through to "ignored".
+    expect(legend).not.toContain("q/esc");
+    expect(tabs.handleInput("q")).toBe("ignored");
+    // every other advertised key does move or cancel the strip.
+    expect(tabs.handleInput(ESCAPE)).toBe("cancel");
+    expect(new Tabs(panes(), { theme }).handleInput(TAB)).toBe("moved");
+    expect(new Tabs(panes(), { theme }).handleInput(RIGHT)).toBe("moved");
+    expect(new Tabs(panes(), { theme }).handleInput(LEFT)).toBe("moved");
+    expect(new Tabs(panes(), { theme }).handleInput(BACKTAB)).toBe("moved");
+  });
 });
 
 describe("tabs navigation", () => {
@@ -98,7 +113,7 @@ describe("tabs review pane", () => {
   });
 
   it("explains an empty review state", () => {
-    expect(reviewPane([], theme)(80).join("\n")).toContain("nothing to review yet");
+    expect(reviewPane([], theme)(80).join("\n")).toContain("no review rows");
   });
 });
 

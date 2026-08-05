@@ -28,7 +28,7 @@ const WIDE_MAP_MIN = 68;
 /** Map columns in a wide frame (a finer proportional picture than the base). */
 const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
-export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · q/esc close";
+export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · esc close";
 const PREVIEW_HINT = "↑↓ scroll · q/esc back";
 /** Stable theme colour for one top-level category across map and legend. */
 function categoryColor(categoryId) {

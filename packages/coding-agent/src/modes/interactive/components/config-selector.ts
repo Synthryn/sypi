@@ -221,14 +221,13 @@ class ConfigSelectorHeader implements Component {
       this.writeScope === "project" ? "Project Local Resources" : "Global Resources",
     );
     const sep = theme.fg("muted", " · ");
-    const switchHint = this.projectModeAvailable
-      ? keyHint("tui.input.tab", "switch mode") + sep
-      : "";
+    const switchHint = this.projectModeAvailable ? keyHint("tui.input.tab", "switch") + sep : "";
+    const navHint = rawKeyHint("↑↓/pgup/pgdn", "move") + sep;
     const actionHint =
       this.writeScope === "project"
-        ? rawKeyHint("space", "cycle inherit/+/-")
-        : rawKeyHint("space", "toggle");
-    const hint = switchHint + actionHint + sep + rawKeyHint("esc", "close");
+        ? rawKeyHint("space/enter", "cycle inherit/+/-")
+        : rawKeyHint("space/enter", "toggle");
+    const hint = switchHint + navHint + actionHint + sep + rawKeyHint("esc", "close");
     const spacing = Math.max(1, width - visibleWidth(title) - visibleWidth(hint));
     const scopeHint =
       this.writeScope === "project"
@@ -439,7 +438,10 @@ class ResourceList implements Component, Focusable {
     lines.push("");
 
     if (this.filteredItems.length === 0) {
-      lines.push(theme.fg("muted", "  No resources found"));
+      const query = this.searchInput.getValue();
+      const empty =
+        query === "" ? "no resources" : `no resources matching "${query}" — backspace to clear`;
+      lines.push(theme.fg("muted", `  ${empty}`));
       return lines;
     }
 

@@ -88,7 +88,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
 };
-export const BOARD_HINT = "v cycle view · enter/q/esc close";
+export const BOARD_HINT = "v cycle view · enter/esc close";
 
 function stringArgument(args: unknown, key: string): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;

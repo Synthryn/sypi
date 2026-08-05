@@ -38,7 +38,7 @@ function fit(line: string, width: number): string {
 
 export function reviewPane(rows: readonly ReviewRow[], theme: Pick<BoundTheme, "fg">): LineBuilder {
   return (width) => {
-    if (rows.length === 0) return [fit(theme.fg("dim", "nothing to review yet"), width)];
+    if (rows.length === 0) return [fit(theme.fg("dim", "no review rows"), width)];
     return rows.map((row) => {
       const mark = row.valid ? VALID_MARK : PENDING_MARK;
       const value = row.value === "" ? "not set" : row.value;
@@ -59,7 +59,7 @@ export class Tabs {
     this.panes = panes;
     this.options = options;
     this.reviewLabel = options.reviewLabel ?? "review";
-    this.legend = options.legend ?? "←→/tab switch · q/esc cancel";
+    this.legend = options.legend ?? "←→/tab switch · esc cancel";
     this.showLegend = options.showLegend ?? true;
   }
 

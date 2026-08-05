@@ -22,7 +22,7 @@ import contextExtension, {
 } from "./index.ts";
 import { carvePrompt, type PromptOptionsSlice, type ToolSlice } from "./measure.ts";
 import { buildUsageMap, classifyUsage, type UsageSnapshot } from "./usage.ts";
-import { createUsageView, type HintRef, usageHeaderLine } from "./view.ts";
+import { createUsageView, type HintRef, USAGE_HINT, usageHeaderLine } from "./view.ts";
 
 /** anthropic turns bill $0 (subscription); everything else is API-billed. */
 function isAnthropicOAuth(provider: string): boolean {
@@ -618,8 +618,8 @@ describe("sypi-context board (Convention A)", () => {
     );
     // composition render feeds the ref its legend and drops the inline row
     const comp = board.render(80).join("\n");
-    expect(hint.text).toBe("↑↓ move · enter preview · v cycle view · q/esc close");
-    expect(comp).not.toContain("v cycle view · esc close");
+    expect(hint.text).toBe(USAGE_HINT);
+    expect(comp).not.toContain(USAGE_HINT);
     // cycling to a list view swaps the footer legend to the board hint
     board.handleInput?.("v");
     const spend = board.render(80).join("\n");
@@ -627,6 +627,26 @@ describe("sypi-context board (Convention A)", () => {
     expect(spend).not.toContain(BOARD_HINT);
     for (let i = 0; i < 4; i += 1) board.handleInput?.("v");
     expect(board.render(80).join("\\n")).toContain("token routing");
+  });
+
+  it("advertises no key the handlers do not bind (legend-vs-handler agreement)", () => {
+    expect(USAGE_HINT).not.toMatch(/\bq\b/);
+    expect(BOARD_HINT).not.toMatch(/\bq\b/);
+
+    let closed = 0;
+    const board = createContextBoard("composition", report, FAKE_LIST_THEME, FAKE_FG, () => {
+      closed += 1;
+    });
+    // "q" used to sit beside esc in both hints, but neither the composition
+    // view's handleInput nor a list view's cancel binding accepts it.
+    board.handleInput?.("q");
+    expect(closed).toBe(0);
+    board.handleInput?.("v"); // composition -> spend, a SelectList-backed view
+    board.handleInput?.("q");
+    expect(closed).toBe(0);
+    // the key the hints do claim still closes the board.
+    board.handleInput?.("\x1b"); // Esc closes the composition view (and the board)
+    expect(closed).toBe(1);
   });
 
   it("composition lays the map and legend side-by-side in a wide frame", () => {

@@ -121,7 +121,7 @@ export class StatuslineOrderSubmenu extends Container {
       theme.fg(
         "muted",
         truncateToWidth(
-          "enter or click toggles  [ ] move  c restores defaults  esc back",
+          "space/enter or click toggles  [ ] move  c restores defaults  esc back",
           width,
           "",
         ),

@@ -733,7 +733,13 @@ class TreeList implements Component {
     const lines: string[] = [];
 
     if (this.filteredNodes.length === 0) {
-      lines.push(truncateToWidth(theme.fg("muted", "  No entries found"), width));
+      const empty =
+        this.searchQuery !== ""
+          ? `no entries matching "${this.searchQuery}" — esc clears the search`
+          : this.filterMode !== "default"
+            ? `no entries for the ${this.filterMode} filter — reset the filter to see all`
+            : "no entries";
+      lines.push(truncateToWidth(theme.fg("muted", `  ${empty}`), width));
       lines.push(truncateToWidth(theme.fg("muted", `  (0/0)${this.getStatusLabels()}`), width));
       return lines;
     }
