@@ -17,9 +17,13 @@ export async function sendIpcRequest(request: ServerRequest): Promise<ServerResp
     let buffer = "";
     let settled = false;
 
+    // `end` only half-closes: the socket stays readable until the peer closes
+    // too, so a server that stops answering leaves the caller's process with a
+    // live handle it can never settle. Nothing is owed to a settled request.
     const cleanup = () => {
       socket.removeAllListeners();
-      socket.end();
+      socket.setTimeout(0);
+      socket.destroy();
     };
 
     const fail = (error: Error) => {

@@ -265,7 +265,16 @@ export class ServerSupervisor {
       lastSeenAt: recoveredAt,
     }));
     for (const instance of instances) {
-      await radiusPresence.disconnectPi(instance);
+      try {
+        await radiusPresence.disconnectPi(instance);
+      } catch (error) {
+        // Radius is optional and remote. Letting its outage escape here aborts
+        // boot before the recovered records are written, so the server would
+        // stay down for as long as the outage lasts.
+        process.stderr.write(
+          `Failed to disconnect Radius SyPi ${instance.id} during recovery: ${String(error)}\n`,
+        );
+      }
     }
     saveInstances(instances);
   }
@@ -299,7 +308,15 @@ export class ServerSupervisor {
       uiRequestHandlers: new Set(),
     };
     this.liveInstances.set(live.record.id, live);
-    upsertInstance(live.record);
+    try {
+      upsertInstance(live.record);
+    } catch (error) {
+      // Nothing cleans up an entry whose first write never landed: it would be
+      // reported as running and re-registered with Radius for the life of the
+      // process, while no stored record backs it.
+      this.liveInstances.delete(live.record.id);
+      throw error;
+    }
 
     try {
       const rpcProcess = createRpcProcessInstance({ cwd: options.cwd });

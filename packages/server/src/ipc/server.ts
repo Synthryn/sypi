@@ -63,6 +63,14 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
   const server = createServer((socket) => {
     let buffer = "";
 
+    // A client that disappears mid-exchange fails the server's in-flight write
+    // with EPIPE. An `error` event with no listener is thrown as an
+    // uncaughtException, which the serve() handler turns into a shutdown, so
+    // one client crashing would stop every instance this server supervises.
+    socket.on("error", () => {
+      socket.destroy();
+    });
+
     socket.on("data", async (chunk: Buffer | string) => {
       buffer += chunk.toString();
       const newlineIndex = buffer.indexOf("\n");
@@ -117,8 +125,7 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
 
           socket.write(encodeMessage(response));
           let rpcRequestQueue = Promise.resolve();
-          socket.on("data", (rpcChunk: Buffer | string) => {
-            buffer += rpcChunk.toString();
+          const drainRpcFrames = (): void => {
             for (;;) {
               const rpcNewlineIndex = buffer.indexOf("\n");
               if (rpcNewlineIndex === -1) {
@@ -161,7 +168,15 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
                   );
                 });
             }
+          };
+          socket.on("data", (rpcChunk: Buffer | string) => {
+            buffer += rpcChunk.toString();
+            drainRpcFrames();
           });
+          // The handshake and the frames that follow it can arrive in one
+          // chunk. Those bytes are already buffered, and no further `data`
+          // event is owed for them, so they are drained once here.
+          drainRpcFrames();
           socket.once("close", () => rpcStream.close());
           return;
         }
@@ -220,42 +235,47 @@ async function removeStaleSocketIfNeeded(socketPath: string): Promise<void> {
   unlinkSync(socketPath);
 }
 
+/** Connect errors that prove nothing is listening on the path. */
+const DEAD_SOCKET_ERROR_CODES = new Set(["ECONNREFUSED", "ENOENT", "EPIPE", "ECONNRESET"]);
+
 async function isSocketLive(socketPath: string): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
     const socket = createConnection(socketPath);
     let settled = false;
 
-    const finish = (result: boolean) => {
+    const finish = (settle: () => void) => {
       if (settled) {
         return;
       }
       settled = true;
       socket.removeAllListeners();
       socket.destroy();
-      resolve(result);
+      settle();
     };
 
-    // A connect that never completes would otherwise block server start
-    // forever; treat it as stale (fail open) so the socket can be removed.
-    socket.setTimeout(SOCKET_LIVENESS_TIMEOUT_MS, () => finish(false));
+    // A connect that neither completes nor is refused proves nothing about who
+    // owns the path. Reading that as "stale" would unlink a live server's
+    // socket and leave clients split across two servers, so an undecided probe
+    // fails closed and the caller refuses to start.
+    socket.setTimeout(SOCKET_LIVENESS_TIMEOUT_MS, () =>
+      finish(() =>
+        reject(
+          new Error(
+            `cannot determine whether a server already owns ${socketPath}: connect did not settle within ${SOCKET_LIVENESS_TIMEOUT_MS}ms`,
+          ),
+        ),
+      ),
+    );
 
-    socket.on("connect", () => finish(true));
+    socket.on("connect", () => finish(() => resolve(true)));
     socket.on("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "ECONNREFUSED" || error.code === "ENOENT") {
-        finish(false);
-        return;
-      }
-      if (error.code === "EPIPE" || error.code === "ECONNRESET") {
-        finish(false);
-        return;
-      }
-      if (settled) {
-        return;
-      }
-      settled = true;
-      socket.removeAllListeners();
-      socket.destroy();
-      reject(error);
+      finish(() => {
+        if (error.code !== undefined && DEAD_SOCKET_ERROR_CODES.has(error.code)) {
+          resolve(false);
+          return;
+        }
+        reject(error);
+      });
     });
   });
 }

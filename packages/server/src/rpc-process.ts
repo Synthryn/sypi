@@ -18,6 +18,70 @@ interface PendingRequest {
 
 const require = createRequire(import.meta.url);
 
+/** Grace given to SIGTERM before SIGKILL, and again before giving up on it. */
+const TERMINATE_TIMEOUT_MS = 5_000;
+
+/**
+ * The child's stderr is kept only to explain a crash, so a long-lived chatty
+ * instance must not grow it without bound. The newest output is the part that
+ * explains an exit, so that is the end kept.
+ */
+const MAX_STDERR_BUFFER_LENGTH = 64 * 1024;
+
+interface TerminableProcess {
+  kill(signal: NodeJS.Signals): boolean;
+  once(event: "exit" | "error", listener: () => void): unknown;
+  off(event: "exit" | "error", listener: () => void): unknown;
+}
+
+export function capStderrBuffer(buffer: string, chunk: string): string {
+  const combined = buffer + chunk;
+  return combined.length <= MAX_STDERR_BUFFER_LENGTH
+    ? combined
+    : combined.slice(combined.length - MAX_STDERR_BUFFER_LENGTH);
+}
+
+/**
+ * Stop a child and resolve once it is gone or unreachable. A child can trap
+ * SIGTERM, and a child that failed to spawn emits `error` without ever
+ * emitting `exit`, so both events settle the wait and both are attached before
+ * the signal is sent. Nothing here may outlive its timeouts: this is awaited by
+ * `stopInstance`, and through it by server shutdown.
+ */
+export function terminateChildProcess(
+  child: TerminableProcess,
+  timeoutMs: number = TERMINATE_TIMEOUT_MS,
+): Promise<void> {
+  // The executor runs synchronously, so `settle` is assigned before anything
+  // below can reach it.
+  let settle: (() => void) | undefined;
+  const terminated = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+
+  let timer: NodeJS.Timeout | undefined;
+  const finish = (): void => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    child.off("exit", finish);
+    child.off("error", finish);
+    settle?.();
+  };
+
+  child.once("exit", finish);
+  child.once("error", finish);
+  timer = setTimeout(() => {
+    // SIGTERM can be trapped, SIGKILL cannot. A child still running after that
+    // cannot be reaped from here, and waiting on it would pin shutdown open.
+    child.kill("SIGKILL");
+    timer = setTimeout(finish, timeoutMs);
+  }, timeoutMs);
+  child.kill("SIGTERM");
+
+  return terminated;
+}
+
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -83,7 +147,7 @@ export class RpcProcessInstance {
 
     this.process.stderr?.setEncoding("utf8");
     this.process.stderr?.on("data", (chunk: string) => {
-      this.stderrBuffer += chunk;
+      this.stderrBuffer = capStderrBuffer(this.stderrBuffer, chunk);
     });
 
     this.process.once("error", (error) => {
@@ -205,10 +269,8 @@ export class RpcProcessInstance {
     if (this.exited) {
       return;
     }
-    this.process.kill("SIGTERM");
-    await new Promise<void>((resolve) => {
-      this.process.once("exit", () => resolve());
-    });
+    await terminateChildProcess(this.process);
+    this.exited = true;
   }
 }
 

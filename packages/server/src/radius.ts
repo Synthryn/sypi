@@ -47,41 +47,56 @@ class RadiusHttpError extends Error {
   }
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(new URL(path, getRadiusServerBaseUrl()), {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${getRadiusAccessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
+/**
+ * Radius is an optional integration reached over the network, and `fetch`
+ * applies no deadline of its own. Without one, a blackholed endpoint hangs
+ * boot, hangs shutdown, and strands every heartbeat. The deadline covers
+ * reading the body too, which is a second place a stalled peer can hang.
+ */
+export const RADIUS_REQUEST_TIMEOUT_MS = 10_000;
 
-  if (!response.ok) {
-    throw new RadiusHttpError(
-      response.status,
-      `Radius request failed: ${response.status} ${await response.text()}`,
+async function radiusRequest<T>(
+  path: string,
+  body: unknown,
+  readBody: (response: Awaited<ReturnType<typeof fetch>>) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new Error(`Radius request timed out after ${RADIUS_REQUEST_TIMEOUT_MS}ms: ${path}`),
     );
-  }
+  }, RADIUS_REQUEST_TIMEOUT_MS);
 
-  return (await response.json()) as T;
+  try {
+    const response = await fetch(new URL(path, getRadiusServerBaseUrl()), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${getRadiusAccessToken()}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new RadiusHttpError(
+        response.status,
+        `Radius request failed: ${response.status} ${await response.text()}`,
+      );
+    }
+
+    return await readBody(response);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  return await radiusRequest(path, body, async (response) => (await response.json()) as T);
 }
 
 async function maybePost(path: string, body: unknown): Promise<void> {
-  const response = await fetch(new URL(path, getRadiusServerBaseUrl()), {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${getRadiusAccessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw new RadiusHttpError(
-      response.status,
-      `Radius request failed: ${response.status} ${await response.text()}`,
-    );
-  }
+  await radiusRequest(path, body, async () => undefined);
 }
 
 function isNotFoundError(error: unknown): error is RadiusHttpError {
