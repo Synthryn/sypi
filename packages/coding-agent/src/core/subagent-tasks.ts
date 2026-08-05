@@ -532,11 +532,13 @@ export function closeTicket(cwd: string, ticketId: string): CloseResult {
   const displayId = yamlScalar(fm, "id") ?? ticketId;
   const current = yamlScalar(fm, "status");
   if (current === terminal) return { ok: true, note: `ticket ${displayId} already ${terminal}` };
-  const stamped = rewriteFrontmatterScalar(
-    rewriteFrontmatterScalar(text, "status", terminal),
-    "updated_at",
-    utcToday(),
-  );
+  const closed = rewriteFrontmatterScalar(text, "status", terminal);
+  // rewriteFrontmatterScalar no-ops on a missing key; claiming success then
+  // would leave the board stale while reporting the ticket closed.
+  if (closed === text) {
+    return { ok: false, note: `ticket ${displayId} has no status field to rewrite` };
+  }
+  const stamped = rewriteFrontmatterScalar(closed, "updated_at", utcToday());
   try {
     writeFileSync(file, stamped);
   } catch {

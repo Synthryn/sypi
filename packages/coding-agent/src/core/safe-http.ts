@@ -163,6 +163,17 @@ async function readBodyCapped(response: Response, maxBytes: number): Promise<Uin
   return body;
 }
 
+/** Credentials never follow a redirect to another origin (matching the fetch spec). */
+const CROSS_ORIGIN_STRIPPED_HEADERS = new Set(["authorization", "cookie", "proxy-authorization"]);
+
+function withoutCredentialHeaders(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) => !CROSS_ORIGIN_STRIPPED_HEADERS.has(name.toLowerCase()),
+    ),
+  );
+}
+
 /** Fetch one public HTTP resource, revalidating every redirect and bounding its body. */
 export async function safeHttpGet(
   request: SafeHttpRequest,
@@ -174,19 +185,22 @@ export async function safeHttpGet(
   } catch {
     throw new SafeHttpError(`blocked: "${request.url}" is not a valid absolute URL`);
   }
+  let headers = request.headers;
   for (let hop = 0; hop <= MAX_SAFE_HTTP_REDIRECTS; hop += 1) {
     assertUrlAllowed(url);
     await assertResolvedAllowed(url, io.resolve);
     const init: Parameters<SafeHttpTransport>[1] = {
       method: "GET",
-      headers: request.headers,
+      headers,
       redirect: "manual",
     };
     if (request.signal !== undefined) init.signal = request.signal;
     const response = await io.transport(url.toString(), init);
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location !== null) {
-      url = new URL(location, url);
+      const next = new URL(location, url);
+      if (next.origin !== url.origin) headers = withoutCredentialHeaders(headers);
+      url = next;
       continue;
     }
     return {

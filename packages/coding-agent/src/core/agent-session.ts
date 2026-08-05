@@ -508,6 +508,9 @@ export class AgentSession {
   private extensionShutdownHandler?: ShutdownHandler;
   private extensionErrorListener?: ExtensionErrorListener;
   private extensionErrorUnsubscriber?: (() => void) | undefined;
+  /** Provider ids registered through the extension binding, so reload can
+   *  unregister the ones a removed/disabled extension leaves behind. */
+  private readonly extensionProviderIds = new Set<string>();
   private readonly providerAuth: ProviderAuthHost | undefined;
   private readonly contextAppendAdmission: ContextAppendAdmission | undefined;
   private readonly permissionApprovalHost: PermissionApprovalHost | undefined;
@@ -3296,14 +3299,17 @@ export class AgentSession {
       {
         registerProvider: (name, config) => {
           this.modelRuntimeValue.registerProvider(name, config);
+          this.extensionProviderIds.add(name);
           this.refreshCurrentModelFromRegistry();
         },
         registerNativeProvider: (provider) => {
           this.modelRuntimeValue.registerNativeProvider(provider);
+          this.extensionProviderIds.add(provider.id);
           this.refreshCurrentModelFromRegistry();
         },
         unregisterProvider: (name) => {
           this.modelRuntimeValue.unregisterProvider(name);
+          this.extensionProviderIds.delete(name);
           this.refreshCurrentModelFromRegistry();
         },
       },
@@ -3532,11 +3538,22 @@ export class AgentSession {
     // Quarantine is session-scoped policy, never reload-scoped extension state.
     // Reset before binding the replacement authority so no taint survives reload.
     this.permissionAuthorityService?.resetSession();
+    const previousExtensionProviderIds = new Set(this.extensionProviderIds);
+    this.extensionProviderIds.clear();
     this.buildRuntime({
       activeToolNames: this.getActiveToolNames(),
       flagValues: previousFlagValues,
       includeAllExtensionTools: true,
     });
+    // A provider whose extension did not come back after the reload would stay
+    // selectable while holding closures from the invalidated runner.
+    let orphanRemoved = false;
+    for (const providerId of previousExtensionProviderIds) {
+      if (this.extensionProviderIds.has(providerId)) continue;
+      this.modelRuntimeValue.unregisterProvider(providerId);
+      orphanRemoved = true;
+    }
+    if (orphanRemoved) this.refreshCurrentModelFromRegistry();
 
     const hasBindings =
       this.extensionUIContext ||

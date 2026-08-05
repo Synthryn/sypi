@@ -261,11 +261,12 @@ export async function generateBranchSummary(
       timestamp: Date.now(),
     },
   ];
+  const maxTokens = 2048;
   const response = await completeSimpleWithRetries(
     models,
     model,
     { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages },
-    { signal, maxTokens: 2048 },
+    { signal, maxTokens },
     retry,
     callbacks,
   );
@@ -279,6 +280,17 @@ export async function generateBranchSummary(
       new BranchSummaryError(
         "summarization_failed",
         `Branch summary failed: ${response.errorMessage || "Unknown error"}`,
+      ),
+    );
+  }
+  // A "length" stop means the summary hit maxTokens and is cut off mid-thought.
+  // Persisting it would silently corrupt the branch context on every later
+  // resume, so refuse it (mirrors the compaction summarizer's guard).
+  if (response.stopReason === "length") {
+    return err(
+      new BranchSummaryError(
+        "summarization_failed",
+        `Branch summary was truncated at the ${maxTokens}-token output cap; not persisting a partial summary`,
       ),
     );
   }

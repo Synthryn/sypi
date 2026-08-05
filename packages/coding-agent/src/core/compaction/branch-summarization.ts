@@ -360,9 +360,10 @@ export async function generateBranchSummary(
   // without running through agent state/events. Retried via completeSummarization
   // so transient stream drops reuse the configured retry policy.
   const context = { systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages };
+  const maxTokens = 2048;
   const requestOptions: SimpleStreamOptions = {
     signal,
-    maxTokens: 2048,
+    maxTokens,
     ...(apiKey === undefined ? {} : { apiKey }),
     ...(headers === undefined ? {} : { headers }),
     ...(env === undefined ? {} : { env }),
@@ -382,6 +383,14 @@ export async function generateBranchSummary(
   }
   if (response.stopReason === "error") {
     return { error: response.errorMessage || "Summarization failed" };
+  }
+  // A "length" stop means the summary hit maxTokens and is cut off mid-thought.
+  // Persisting it would silently corrupt the branch context on every later
+  // resume, so refuse it (mirrors the compaction summarizer's guard).
+  if (response.stopReason === "length") {
+    return {
+      error: `Branch summary was truncated at the ${maxTokens}-token output cap; not persisting a partial summary`,
+    };
   }
 
   let summary = contentText(response.content);

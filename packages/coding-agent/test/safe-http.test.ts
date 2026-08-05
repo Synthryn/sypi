@@ -66,6 +66,55 @@ describe("safe HTTP extension SDK capability", () => {
     expect(new TextDecoder().decode(result.body)).toBe("ok");
   });
 
+  it("strips credential headers on a cross-origin redirect but keeps the rest", async () => {
+    const sentHeaders: Record<string, string>[] = [];
+    const result = await safeHttpGet(
+      {
+        url: "https://public.example/start",
+        headers: {
+          Authorization: "Bearer host-a-secret",
+          Cookie: "session=host-a",
+          "Proxy-Authorization": "Basic host-a",
+          accept: "text/plain",
+        },
+        maxBytes: 16,
+      },
+      io(async (url, init) => {
+        sentHeaders.push(init.headers);
+        return url.endsWith("/start")
+          ? new Response(null, {
+              status: 302,
+              headers: { location: "https://other.example/final" },
+            })
+          : new Response("ok", { status: 200 });
+      }),
+    );
+    expect(sentHeaders[0]).toMatchObject({ Authorization: "Bearer host-a-secret" });
+    expect(sentHeaders[1]).toEqual({ accept: "text/plain" });
+    expect(new TextDecoder().decode(result.body)).toBe("ok");
+  });
+
+  it("keeps credential headers on a same-origin redirect", async () => {
+    const sentHeaders: Record<string, string>[] = [];
+    await safeHttpGet(
+      {
+        url: "https://public.example/start",
+        headers: { Authorization: "Bearer host-a-secret" },
+        maxBytes: 16,
+      },
+      io(async (url, init) => {
+        sentHeaders.push(init.headers);
+        return url.endsWith("/start")
+          ? new Response(null, {
+              status: 302,
+              headers: { location: "https://public.example/final" },
+            })
+          : new Response("ok", { status: 200 });
+      }),
+    );
+    expect(sentHeaders[1]).toEqual({ Authorization: "Bearer host-a-secret" });
+  });
+
   it("cancels a streamed body that exceeds the declared cap", async () => {
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({

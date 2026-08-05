@@ -26,6 +26,7 @@ import {
   serializeConversation,
   shouldCompact,
 } from "../../src/harness/compaction/compaction.ts";
+import { generateBranchSummary } from "../../src/harness/compaction/branch-summarization.ts";
 import { buildSessionContext } from "../../src/harness/session/session.ts";
 import type {
   BranchSummaryEntry,
@@ -839,6 +840,26 @@ describe("harness compaction", () => {
     expect(result.usage?.totalTokens).toBeGreaterThan(0);
     expect(result.retainedTail?.length).toBeGreaterThan(0);
     expect(result.details).toBeDefined();
+  });
+
+  it("refuses a branch summary cut off at the token cap instead of persisting it", async () => {
+    const truncated: AssistantMessage = {
+      ...createAssistantMessage("## Goal\nCut off mid-wo"),
+      stopReason: "length",
+    };
+    const { model } = createFauxModel(false);
+    const result = await generateBranchSummary(
+      [createMessageEntry(createUserMessage("explore this branch"))],
+      {
+        models: createModelsWithSimpleResponses([truncated]),
+        model,
+        signal: new AbortController().signal,
+      },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.error.code).toBe("summarization_failed");
+    expect(result.error.message).toMatch(/truncated at the \d+-token output cap/);
   });
 });
 

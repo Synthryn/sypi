@@ -1,7 +1,21 @@
-import { describe, expect, it } from "vitest";
+import type * as cryptoModule from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type FileEntry, migrateSessionEntries } from "../../src/core/session-manager.ts";
 
+// Scriptable id source so a test can force generateId draws to collide.
+const uuidQueue: string[] = [];
+vi.mock("crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof cryptoModule>();
+  return {
+    ...actual,
+    randomUUID: () => uuidQueue.shift() ?? actual.randomUUID(),
+  };
+});
+
 describe("migrateSessionEntries", () => {
+  afterEach(() => {
+    uuidQueue.length = 0;
+  });
   it("should add id/parentId to v1 entries", () => {
     const entries: FileEntry[] = [
       { type: "session", id: "sess-1", timestamp: "2025-01-01T00:00:00Z", cwd: "/tmp" },
@@ -42,6 +56,34 @@ describe("migrateSessionEntries", () => {
     expect(msg2.id).toBeDefined();
     expect(msg2.id.length).toBe(8);
     expect(msg2.parentId).toBe(msg1.id);
+  });
+
+  it("rejects a colliding id draw instead of assigning it twice", () => {
+    // First two draws share the 8-char prefix; the collision check must skip
+    // the repeat and take the third draw for the second entry.
+    uuidQueue.push(
+      "aaaaaaaa-1111-1111-1111-111111111111",
+      "aaaaaaaa-2222-2222-2222-222222222222",
+      "bbbbbbbb-3333-3333-3333-333333333333",
+    );
+    const entries: FileEntry[] = [
+      { type: "session", id: "sess-1", timestamp: "2025-01-01T00:00:00Z", cwd: "/tmp" },
+      {
+        type: "message",
+        timestamp: "2025-01-01T00:00:01Z",
+        message: { role: "user", content: "hi", timestamp: 1 },
+      },
+      {
+        type: "message",
+        timestamp: "2025-01-01T00:00:02Z",
+        message: { role: "user", content: "again", timestamp: 2 },
+      },
+    ] as FileEntry[];
+
+    migrateSessionEntries(entries);
+
+    expect(entries[1]).toMatchObject({ id: "aaaaaaaa" });
+    expect(entries[2]).toMatchObject({ id: "bbbbbbbb", parentId: "aaaaaaaa" });
   });
 
   it("should be idempotent (skip already migrated)", () => {

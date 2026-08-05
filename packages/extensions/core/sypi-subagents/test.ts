@@ -6440,6 +6440,21 @@ describe("subagents ticket binding + auto-close", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("closeTicket refuses a ticket without a status field instead of claiming success", () => {
+    // T-1 anchors board discovery; the status-less ticket alone would not.
+    const root = tempBoard({
+      "T-1.md": taskMd("T-1", ["a.ts"]),
+      "T-7.md": taskMd("T-7", ["x.ts"]).replace("status: doing\n", ""),
+    });
+    const before = readFileSync(join(root, "tasks", "T-7.md"), "utf8");
+    const result = closeTicket(root, "T-7");
+    expect(result.ok).toBe(false);
+    expect(result.note).toContain("no status field");
+    // Refusal leaves the file untouched (no lone updated_at stamp).
+    expect(readFileSync(join(root, "tasks", "T-7.md"), "utf8")).toBe(before);
+    rmSync(root, { recursive: true, force: true });
+  });
+
   function bindingWiring(merge: () => Promise<MergeResult>): SubagentWiring {
     return {
       loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),

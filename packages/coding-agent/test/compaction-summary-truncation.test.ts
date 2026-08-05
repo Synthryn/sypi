@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type CompactionPreparation,
   compact,
+  generateBranchSummary,
   generateSummaryWithUsage,
 } from "../src/core/compaction/index.ts";
+import type { SessionEntry } from "../src/core/session-manager.ts";
 
 /**
  * A summary stream that stops with `stopReason: "length"` was cut off at the
@@ -109,5 +111,25 @@ describe("compaction summary truncation (stopReason length)", () => {
         streamFn,
       ),
     ).rejects.toThrow(/Turn prefix summarization failed.*truncated/);
+  });
+
+  it("refuses a branch summary cut off at the token cap instead of persisting it", async () => {
+    const entries: SessionEntry[] = [
+      {
+        type: "message",
+        id: "entry-1",
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        message: { role: "user", content: "Explore this branch.", timestamp: Date.now() },
+      },
+    ];
+    const result = await generateBranchSummary(entries, {
+      model: createModel(),
+      apiKey: "test-key",
+      signal: new AbortController().signal,
+      streamFn: streamOf(response("length", "## Goal\nCut off mid-wo")),
+    });
+    expect(result.summary).toBeUndefined();
+    expect(result.error).toMatch(/truncated at the \d+-token output cap/);
   });
 });
