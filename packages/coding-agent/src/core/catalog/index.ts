@@ -114,12 +114,51 @@ const DEFAULT_INDEX_PATH = join(import.meta.dirname, INDEX_FILE);
  */
 export function readCatalogFile(path: string): ExtensionIndex | undefined {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return Check(IndexSchema, parsed) && hasValidOfficialMetadata(parsed) ? parsed : undefined;
+    return validateIndex(JSON.parse(readFileSync(path, "utf8")));
   } catch {
     return undefined;
   }
 }
+
+function validateIndex(parsed: unknown): ExtensionIndex | undefined {
+  return Check(IndexSchema, parsed) && hasValidOfficialMetadata(parsed) ? parsed : undefined;
+}
+
+/** The slice of Bun's global this module reads, so no runtime type is imported. */
+interface EmbeddedBlob {
+  readonly name: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+function embeddedCatalogBlob(): EmbeddedBlob | undefined {
+  const candidate = (globalThis as { Bun?: unknown }).Bun;
+  if (candidate === null || typeof candidate !== "object") return undefined;
+  const files = (candidate as { embeddedFiles?: unknown }).embeddedFiles;
+  if (!Array.isArray(files)) return undefined;
+  return (files as readonly EmbeddedBlob[]).find((file) =>
+    file.name.startsWith("catalog-index-json-"),
+  );
+}
+
+/**
+ * The seed carried inside a compiled binary. build-binaries.ts stages the
+ * shipped index.json as an embedded asset because {@link DEFAULT_INDEX_PATH}
+ * resolves into the binary's virtual tree, where no seed file exists; without
+ * this a compiled build sees an empty catalog.
+ */
+export async function readEmbeddedSeedCatalog(): Promise<ExtensionIndex | undefined> {
+  const blob = embeddedCatalogBlob();
+  if (blob === undefined) return undefined;
+  try {
+    return validateIndex(JSON.parse(Buffer.from(await blob.arrayBuffer()).toString("utf8")));
+  } catch {
+    return undefined;
+  }
+}
+
+// Resolved once at load: the readers below are synchronous, and the embedded
+// seed never changes within a process.
+const EMBEDDED_SEED = await readEmbeddedSeedCatalog();
 
 /**
  * The product-owned seed alone, without any state layer: exactly what a build
@@ -127,7 +166,7 @@ export function readCatalogFile(path: string): ExtensionIndex | undefined {
  * user's catalog edits never change the set embedded in the binary.
  */
 export function readSeedCatalog(): ExtensionIndex {
-  return readCatalogFile(DEFAULT_INDEX_PATH) ?? { version: 2, extensions: [] };
+  return readCatalogFile(DEFAULT_INDEX_PATH) ?? EMBEDDED_SEED ?? { version: 2, extensions: [] };
 }
 
 /** Does this spec pin a git source with a ref? */
@@ -276,11 +315,12 @@ export function searchIndex(index: ExtensionIndex, query: string): IndexEntry[] 
 export function readCatalog(cwd: string, projectTrusted = false): ExtensionIndex {
   const override = projectTrusted ? projectOverrideDir(cwd) : undefined;
   const layers = [
-    DEFAULT_INDEX_PATH,
     join(stateDir(DOMAIN), INDEX_FILE),
     ...(override === undefined ? [] : [join(override, DOMAIN, INDEX_FILE)]),
   ];
-  let index: ExtensionIndex = { version: 2, extensions: [] };
+  // The seed layer reads through readSeedCatalog so a compiled binary answers
+  // from its embedded copy rather than an absent file.
+  let index: ExtensionIndex = readSeedCatalog();
   for (const layer of layers) {
     const loaded = readCatalogFile(layer);
     if (loaded !== undefined) index = loaded;

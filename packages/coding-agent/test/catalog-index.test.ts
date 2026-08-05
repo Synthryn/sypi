@@ -1,11 +1,13 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, testStatePath, type Harness } from "./harness.ts";
 import {
   migrateIndex,
   readCatalog,
   readCatalogFile,
+  readEmbeddedSeedCatalog,
   searchIndex,
   verifyIntegrity,
   type ExtensionIndex,
@@ -316,5 +318,41 @@ describe("catalog v1 to v2 migration", () => {
     expect(migrateIndex({ version: 2, extensions: [] })).toBeUndefined();
     expect(migrateIndex({ version: 1 })).toBeUndefined();
     expect(migrateIndex("not an index")).toBeUndefined();
+  });
+});
+
+describe("embedded seed fallback", () => {
+  const globalWithBun = globalThis as { Bun?: unknown };
+  const original = globalWithBun.Bun;
+
+  afterEach(() => {
+    if (original === undefined) delete globalWithBun.Bun;
+    else globalWithBun.Bun = original;
+  });
+
+  function stubEmbedded(name: string, payload: string): void {
+    globalWithBun.Bun = {
+      embeddedFiles: [
+        { name, arrayBuffer: () => Promise.resolve(new TextEncoder().encode(payload).buffer) },
+      ],
+    };
+  }
+
+  it("reads the staged seed from Bun.embeddedFiles as a compiled binary does", async () => {
+    const seedPath = fileURLToPath(new URL("../src/core/catalog/index.json", import.meta.url));
+    // The hash suffix mimics how Bun renames an embedded `catalog-index-json.asset`.
+    stubEmbedded("catalog-index-json-ab12cd.asset", readFileSync(seedPath, "utf8"));
+    const index = await readEmbeddedSeedCatalog();
+    expect(index?.version).toBe(2);
+    expect(index?.extensions.length).toBeGreaterThan(0);
+  });
+
+  it("answers nothing outside a binary, for a malformed blob, or a foreign asset", async () => {
+    delete globalWithBun.Bun;
+    expect(await readEmbeddedSeedCatalog()).toBeUndefined();
+    stubEmbedded("catalog-index-json-ab12cd.asset", "{ not json");
+    expect(await readEmbeddedSeedCatalog()).toBeUndefined();
+    stubEmbedded("third-party-notices-ab12cd.asset", '{"version":2,"extensions":[]}');
+    expect(await readEmbeddedSeedCatalog()).toBeUndefined();
   });
 });

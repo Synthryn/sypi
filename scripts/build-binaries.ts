@@ -102,6 +102,14 @@ const BUNDLED_EXTENSIONS_EMBED_SUFFIX = ".asset";
 /** Attribution is an executable surface, so it rides inside every binary. */
 const THIRD_PARTY_NOTICES_ASSET = "third-party-notices.asset";
 
+/**
+ * The extension catalog seed. Inside a binary the runtime cannot read the
+ * file beside its module output, so without this asset a compiled build sees
+ * an empty catalog: no /extensions picker entries, no default core set, no
+ * integrity pins.
+ */
+const CATALOG_INDEX_ASSET = "catalog-index-json.asset";
+
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
 
@@ -202,6 +210,15 @@ function interactiveImageInputs(): string[] {
 function thirdPartyNoticesInput(): string {
   copyFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), join(EMBED_DIR, THIRD_PARTY_NOTICES_ASSET));
   return `./${join("dist", "embedded", THIRD_PARTY_NOTICES_ASSET)}`;
+}
+
+/** Stage the catalog seed the package build copied into dist. */
+function catalogIndexInput(): string {
+  copyFileSync(
+    join(PACKAGE, "dist", "core", "catalog", "index.json"),
+    join(EMBED_DIR, CATALOG_INDEX_ASSET),
+  );
+  return `./${join("dist", "embedded", CATALOG_INDEX_ASSET)}`;
 }
 
 /**
@@ -315,6 +332,7 @@ function main(): void {
   const exportAssets = exportHtmlInputs();
   const interactiveImages = interactiveImageInputs();
   const thirdPartyNotices = thirdPartyNoticesInput();
+  const catalogIndex = catalogIndexInput();
   const bundledExtensions = bundledExtensionInputs();
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
@@ -330,6 +348,7 @@ function main(): void {
         ...exportAssets,
         ...interactiveImages,
         thirdPartyNotices,
+        catalogIndex,
         ...bundledExtensions,
         ...embeddedInputs(target, release),
         ...libraryInputs(target),
