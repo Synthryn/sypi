@@ -21,7 +21,7 @@ const INHERITED_PRODUCT_IDENTITY = /\bpi\b|\.pi\b|earendil-works|mariozechner/iu
 const INHERITED_PRODUCT_PROSE =
   /\bPi\b|(?<!sy)pi-coding-agent|pi-mono|earendil-works\/pi(?:-mono)?|badlogic\/pi|`pi(?:\s|`)|\bpi\s+--/u;
 const PROJECT_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const PROSE_ROOTS = ["core", "extensions", "packages", "site", "scripts"] as const;
+const PROSE_ROOTS = ["packages", "site", "scripts"] as const;
 const PROSE_SUFFIXES = [".ts", ".tsx", ".js", ".mjs", ".md"] as const;
 const ROOT_TEST_CONFIGS = ["vitest.config.ts", "vitest.natives.config.ts"] as const;
 const CONTAINERIZATION_GUIDE = "packages/coding-agent/docs/containerization.md";

@@ -3,6 +3,9 @@
   "ignorePatterns": [
     // Mustache-wire template: {{THEME_VARS}} placeholders are not parseable CSS
     "packages/coding-agent/src/core/export-html/template.css",
+    // Mustache-wire template: {{JS}}/{{MARKED_JS}}/{{HIGHLIGHT_JS}} placeholders
+    // are load-bearing contract bytes; the formatter mangles them to multiline
+    "packages/coding-agent/src/core/export-html/template.html",
     // Generated model data: bytes must match the generator output (hash-checked)
     "packages/ai/src/providers/data",
     // Benchmark fixtures are scored input trees, not project source

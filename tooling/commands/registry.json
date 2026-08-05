@@ -1,6 +1,6 @@
 {
   "budget": {
-    "max": 29,
+    "max": 28,
     "maxUnused": 2,
     "raises": [
       {

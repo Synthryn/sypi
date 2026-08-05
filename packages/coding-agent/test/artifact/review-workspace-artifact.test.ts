@@ -242,7 +242,9 @@ function git(cwd: string, args: readonly string[]): void {
 
 function createWorkspace(): AgentEnv {
   const workspace = seedAgentDir({
-    extensions: [],
+    // The bundled core kit ships sypi-checkpoint; gate it off so the packed
+    // checkpoint the test loads owns the tool (no duplicate registration).
+    extensions: { disabled: ["sypi-checkpoint"] },
     models: mockModels("http://127.0.0.1:1"),
     profile: { name: "personal", model: "mock/mock-model" },
   });

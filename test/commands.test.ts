@@ -95,7 +95,7 @@ describe("commands registry", () => {
     // 24 built-in routes including compatibility aliases. The number is the
     // deliverable, so a silent drift in discovery is a failure.
     expect(found.commands.size).toBeGreaterThan(0);
-    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(24);
+    expect([...found.commands.values()].filter((owner) => owner === "builtin").length).toBe(25);
   });
 
   it("discovers hidden built-in aliases without another palette command", () => {

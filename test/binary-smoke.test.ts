@@ -721,7 +721,9 @@ describe.skipIf(HAS_COMPILED_BINARY)("compiled binary", { timeout: 180_000 }, ()
     const firstRun = await firstRunSession(binary, ["--no-session"]);
     const settings = join(firstRun.home, ".sypi", "settings.json");
     try {
-      expect(existsSync(join(firstRun.home, ".sypi"))).toBe(false);
+      // The bundled core kit materializes into the agent dir on first startup
+      // (product cache, not user state) - no user settings may exist yet.
+      expect(existsSync(settings)).toBe(false);
       await firstRun.terminal.waitForText("welcome to sypi", { timeoutMs: 25_000 });
       firstRun.terminal.press("enter");
       await firstRun.terminal.waitForText("dark terminal palette", { timeoutMs: 25_000 });

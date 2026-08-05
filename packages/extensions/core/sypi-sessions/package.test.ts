@@ -46,17 +46,11 @@ describe("sypi-sessions package", () => {
     }
   });
 
-  it("keeps the frozen legacy copy that still ships /history in the kit", () => {
-    // The split retires /history from the package (the product has the native
-    // session selector); extensions/sypi-sessions stays frozen so the kit keeps
-    // /history working until 3.5.
+  it("ships the only sessions surface now that the legacy kit is deleted", () => {
+    // The split retired /history from the package (the product has the native
+    // session selector) and the legacy kit is gone; the package is the sole
+    // sessions extension surface.
     const legacy = join(ROOT, "extensions", "sypi-sessions");
-    expect(existsSync(legacy)).toBe(true);
-    expect(readdirSync(legacy).toSorted()).toEqual([
-      "README.md",
-      "config.ts",
-      "index.ts",
-      "test.ts",
-    ]);
+    expect(existsSync(legacy)).toBe(false);
   });
 });

@@ -215,7 +215,7 @@ describe("sypi-ext index", () => {
         kind: "remote",
         spec: "npm:@synthryn/sypi-code-intel@0.4.0",
         integrity:
-          "sha512-KzL4FBvDWlSgHVQrtoknXGW6jb0qdhpCdLYUZagyZPUxjtQH12VleaIEGNSsPuhCw+5xEsYvafA8XBIALfyDdQ==",
+          "sha512-pykk3C+QXSw65HWVxtXTAiLamUxCtcrLi//m+eWWWKIpMNe+mPfB8H4AJomhlmw13DMt2yshcP7TevMWhzCOqA==",
       },
       requirements: [
         { kind: "system-tool", name: "npm" },
