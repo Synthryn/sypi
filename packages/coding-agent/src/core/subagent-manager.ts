@@ -290,7 +290,10 @@ export class AgentManager {
           ? "deny"
           : await this.deps.onPermissionRequest(record, message.query);
       this.send(id, permReply(message.id, decision));
-      this.setStatus(id, "running");
+      // The child can settle (killed, or finished on its own) while the owner's
+      // dialog was open; only resume a record still parked in `needs-approval` —
+      // resurrecting an already-terminal one would strand it "running" forever.
+      if (record.status === "needs-approval") this.setStatus(id, "running");
       return;
     }
     if (message.kind === "progress") {

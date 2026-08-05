@@ -7,6 +7,16 @@ import { PERMISSION_RULE_SCHEMA, type PermissionRule } from "./permission-rules.
 
 const NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 
+/**
+ * How far a filesystem timestamp may lag the write that set it. Kernels stamp
+ * from a coarse clock (ext4 rounds to the tick; FAT to two seconds), so a
+ * rewrite landing in the same granule as an earlier one is invisible in mtime
+ * and ctime alike. A cache entry is only trustworthy once its read provably
+ * happened after every write that could share the observed timestamp — until
+ * then the ruleset is re-read, so authorization never runs on stale policy.
+ */
+const TIMESTAMP_GRANULE_MS = 2_000;
+
 export class PermissionRulesetError extends Error {
   override readonly name = "PermissionRulesetError";
 }
@@ -64,7 +74,13 @@ export class PermissionRulesetStore {
   readonly #writeText: (path: string, text: string) => void;
   readonly #cache = new Map<
     string,
-    { readonly mtimeMs: number; readonly ctimeMs: number; readonly rules: PermissionRule[] }
+    {
+      readonly mtimeMs: number;
+      readonly ctimeMs: number;
+      /** The read outran the timestamp's granule, so the stamps identify it. */
+      readonly settled: boolean;
+      readonly rules: PermissionRule[];
+    }
   >();
 
   constructor(options: PermissionRulesetStoreOptions = {}) {
@@ -138,7 +154,12 @@ export class PermissionRulesetStore {
       );
     }
     const cached = this.#cache.get(path);
-    if (cached?.mtimeMs === mtimeMs && cached.ctimeMs === ctimeMs) return [...cached.rules];
+    if (cached?.settled === true && cached.mtimeMs === mtimeMs && cached.ctimeMs === ctimeMs) {
+      return [...cached.rules];
+    }
+    // Taken before the read: a write this read misses cannot carry a timestamp
+    // older than the moment the read began.
+    const readAt = Date.now();
     let rules: PermissionRule[];
     try {
       rules = parse(path, this.#readText(path));
@@ -148,7 +169,8 @@ export class PermissionRulesetStore {
         `permission ruleset "${path}" is unavailable: ${error instanceof Error ? error.message : "unreadable"} - restore or remove the ruleset`,
       );
     }
-    this.#cache.set(path, { mtimeMs, ctimeMs, rules });
+    const settled = readAt - Math.max(mtimeMs, ctimeMs) > TIMESTAMP_GRANULE_MS;
+    this.#cache.set(path, { mtimeMs, ctimeMs, settled, rules });
     return [...rules];
   }
 }

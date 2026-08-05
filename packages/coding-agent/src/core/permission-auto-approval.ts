@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { PermissionApprovalConfig } from "./permission-approval-provider.ts";
 import { canonicalCommandText, type SimpleCommand } from "./permission-command-guard.ts";
 import { globToRegExp, type PermissionQuery } from "./permission-rules.ts";
-import { highRiskEgress } from "./permission-quarantine.ts";
+import { highRiskEgress, type QuarantineState } from "./permission-quarantine.ts";
 
 const AUTO_APPROVE_TOOLS = new Set(["edit", "write"]);
 const SAFE_LOCAL_COMMANDS: ReadonlySet<string> = new Set([
@@ -120,13 +120,23 @@ function isSafeLocalCommand(commands: readonly SimpleCommand[]): boolean {
   });
 }
 
-/** Returns true only for an in-workspace write or local, non-egress command. */
+/**
+ * Returns true only for an in-workspace write or local, non-egress command.
+ *
+ * `quarantine` is the session's taint state, and a tainted session skips every
+ * fast path. Egress is gated once untrusted web/MCP text is in context, but a
+ * silent in-workspace write is the same capability one step removed: injected
+ * text can edit a build script, a hook, or a test the next command runs. Callers
+ * without taint state must pass `{ tainted: true }` and take the prompt.
+ */
 export function canAutoApprovePermission(
   config: PermissionApprovalConfig,
   query: PermissionQuery,
   commands: readonly SimpleCommand[],
   cwd: string,
+  quarantine: QuarantineState,
 ): boolean {
+  if (quarantine.tainted) return false;
   if (query.path !== undefined && AUTO_APPROVE_TOOLS.has(query.tool)) {
     if (!permissionPathWithinCwd(query.path, cwd)) return false;
     return (
