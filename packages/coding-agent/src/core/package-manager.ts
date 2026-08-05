@@ -2,19 +2,15 @@ import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import type { ProviderAuthPackageMode } from "@synthryn/sypi-ai";
 import { createHash } from "node:crypto";
 import {
-  chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { gunzipSync } from "node:zlib";
 
 function getEnv(): NodeJS.ProcessEnv {
@@ -36,13 +32,11 @@ function getEnv(): NodeJS.ProcessEnv {
   }
 }
 
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { globSync } from "glob";
-import ignore from "ignore";
-import { minimatch } from "minimatch";
 import { maxSatisfying, rcompare, satisfies, valid, validRange } from "semver";
-import { CONFIG_DIR_NAME, getPackageDir, isBunBinary } from "../config.ts";
+import { CONFIG_DIR_NAME } from "../config.ts";
 import { isValidExtensionApiRange } from "../extension-api.ts";
 import { spawnProcess } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
@@ -63,11 +57,31 @@ import { extensionGateName, readExtensionGate } from "./profile.ts";
 import type { PackageSource, SettingsManager } from "./settings-manager.ts";
 import {
   readCatalog,
-  readSeedCatalog,
   verifyIntegrity,
   type FetchedIntegrity,
   type IndexEntry,
 } from "./catalog/index.ts";
+import { bundledCoreEntries } from "./bundled-extensions.ts";
+import {
+  applyAutoloadDisabledPatterns,
+  applyPatterns,
+  assertManagedPath,
+  collectAncestorAgentsSkillDirs,
+  collectAutoPromptEntries,
+  collectAutoSkillEntries,
+  collectAutoThemeEntries,
+  collectResourceFiles,
+  getExtensionTempFolder,
+  getHomeDir,
+  hasGlobPattern,
+  isEnabledByOverrides,
+  isOverridePattern,
+  manifestEntries,
+  RESOURCE_TYPES,
+  splitPatterns,
+  type PackageFilter,
+  type ResourceType,
+} from "./package-resources.ts";
 
 const NETWORK_TIMEOUT_MS = 10000;
 // Decompression cap for integrity verification: far above any real extension
@@ -76,268 +90,13 @@ const MAX_VERIFIED_TARBALL_BYTES = 256 * 1024 * 1024;
 const UPDATE_CHECK_CONCURRENCY = 4;
 const GIT_UPDATE_CONCURRENCY = 4;
 
-/**
- * The bundled core extension set. There is NO name list: the set IS the
- * bundled core tier — the 28 self-contained, npm-shaped
- * packages staged by `scripts/bundle-extensions.ts` (the 11 legacy ports plus
- * web/mcp/skills and the 14 modern packages). The tier directory is the
- * taxonomy, so the shipped set and the tier cannot drift; the kit directory is
- * scanned at resolve time (see {@link bundledCorePackageSource}) and every
- * staged package loads in place, subject to the profile extension gate and
- * suppression by a user/project/CLI source that provides the same name.
- *
- * The catalog seed's `core` flag remains the view of the MODERN set — see
- * {@link defaultCorePackages} — but it is not the bundled-set selector.
- */
-export function defaultCorePackages(): readonly IndexEntry[] {
-  return readSeedCatalog().extensions.filter((entry) => entry.core === true);
-}
-
-/** Directory name for the bundled core extension kit inside dist or agent state. */
-const BUNDLED_EXTENSIONS_DIR_NAME = "bundled-extensions";
-/**
- * Embedded-asset name prefix for one bundled extension file. The relative path
- * is encoded with `__` for `/` because Bun keys embedded files by basename.
- */
-const BUNDLED_EXTENSIONS_EMBED_PREFIX = "bundled-extensions__";
-/**
- * Staging suffix added by scripts/build-binaries.ts so the embedded kit files
- * ride the binary's `--loader=.asset:file` mapping as file assets instead of
- * code entrypoints. The materializer strips it back off.
- */
-const BUNDLED_EXTENSIONS_EMBED_SUFFIX = ".asset";
-/** Kit file extensions, longest first so the hash boundary match is exact. */
-const BUNDLED_EXTENSIONS_EMBED_EXTENSIONS = [".json", ".ts", ".js"] as const;
-/** Override for where the bundled extension kit lives (tests and debugging). */
-const BUNDLED_EXTENSIONS_ENV = "SYPI_BUNDLED_EXTENSIONS_DIR";
-
-interface EmbeddedBlob {
-  readonly name: string;
-  arrayBuffer(): Promise<ArrayBuffer>;
-}
-
-function embeddedFiles(): readonly EmbeddedBlob[] | undefined {
-  if (typeof process.versions["bun"] !== "string") return undefined;
-  const candidate = (globalThis as { Bun?: unknown }).Bun;
-  if (candidate === null || typeof candidate !== "object") return undefined;
-  const files = (candidate as { embeddedFiles?: unknown }).embeddedFiles;
-  return Array.isArray(files) ? (files as readonly EmbeddedBlob[]) : undefined;
-}
-
-function bundledExtensionEmbeddedFiles(): readonly EmbeddedBlob[] | undefined {
-  const files = embeddedFiles();
-  return files?.filter((file) => file.name.startsWith(BUNDLED_EXTENSIONS_EMBED_PREFIX));
-}
-
-/**
- * Strip Bun's `-<hash>` content suffix from one embedded-file segment. The hash
- * is appended right after the file's own extension, so its start is found by
- * the fixed `.<ext>-` boundary rather than by guessing the hash's length or
- * charset (Bun currently emits 8 `[a-z0-9]` characters, but that is not part of
- * the decode contract).
- */
-function stripBundledExtensionHash(segment: string): string {
-  for (const extension of BUNDLED_EXTENSIONS_EMBED_EXTENSIONS) {
-    const boundary = `${extension}-`;
-    const index = segment.lastIndexOf(boundary);
-    if (index !== -1) return segment.slice(0, index + extension.length);
-  }
-  return segment;
-}
-
-/**
- * Decode a Bun embedded-file name back to its kit-relative path and embedded
- * content hash. Build-binaries stages each kit file as
- * `bundled-extensions__<relpath>.<ext>.asset`, and Bun exposes it as
- * `bundled-extensions__<relpath>.<ext>-<hash>.asset`: drop the `.asset`
- * staging suffix, restore `__` to the platform separator, and split the
- * content hash off the final segment (undefined when Bun appended none).
- */
-function decodeBundledExtensionEmbeddedName(blobName: string): {
-  readonly relativePath: string;
-  readonly hash: string | undefined;
-} {
-  const staged = blobName.endsWith(BUNDLED_EXTENSIONS_EMBED_SUFFIX)
-    ? blobName.slice(0, -BUNDLED_EXTENSIONS_EMBED_SUFFIX.length)
-    : blobName;
-  const segments = staged.slice(BUNDLED_EXTENSIONS_EMBED_PREFIX.length).split("__");
-  const last = segments.length - 1;
-  const suffixed = segments[last] ?? "";
-  const stripped = stripBundledExtensionHash(suffixed);
-  segments[last] = stripped;
-  const hash = suffixed === stripped ? undefined : suffixed.slice(stripped.length + 1);
-  return { relativePath: segments.join(sep), hash };
-}
-
-/** Sidecar manifest mapping each materialized kit file to its embedded hash. */
-const BUNDLED_EXTENSIONS_HASH_FILE = ".kit-hashes.json";
-
-/**
- * The embedded content hashes recorded when the kit was last materialized.
- * Absent or malformed state reads as empty, which re-materializes every file
- * (this also heals kits written before the manifest existed).
- */
-function readBundledExtensionHashes(destinationDir: string): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(
-      readFileSync(join(destinationDir, BUNDLED_EXTENSIONS_HASH_FILE), "utf-8"),
-    );
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const hashes: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === "string") hashes[key] = value;
-    }
-    return hashes;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Materialize the embedded bundled extension kit into the agent state root.
- * Extraction is atomic per file (temp file renamed over the destination), so
- * concurrent processes racing to the same file both win safely. The sidecar
- * hash manifest keys staleness: files whose embedded hash is unchanged are
- * left alone, files a newer binary embeds differently are replaced, and
- * manifest-tracked files this build no longer embeds are pruned, so a binary
- * upgrade never keeps loading the previous build's kit. Returns the kit
- * directory, or undefined when this build embeds none.
- */
-async function materializeBundledExtensions(agentDir: string): Promise<string | undefined> {
-  const files = bundledExtensionEmbeddedFiles();
-  if (files === undefined || files.length === 0) return undefined;
-  const destinationDir = join(agentDir, BUNDLED_EXTENSIONS_DIR_NAME);
-  mkdirSync(destinationDir, { recursive: true });
-  const resolvedDestination = resolve(destinationDir);
-  const previousHashes = readBundledExtensionHashes(destinationDir);
-  const currentHashes: Record<string, string> = {};
-  for (const blob of files) {
-    const { relativePath, hash } = decodeBundledExtensionEmbeddedName(blob.name);
-    const target = join(destinationDir, relativePath);
-    // Embedded names are trusted build output; containment is defense-in-depth.
-    if (!resolve(target).startsWith(resolvedDestination + sep)) {
-      throw new Error(`embedded kit file escapes the kit directory: ${blob.name}`);
-    }
-    if (hash !== undefined) currentHashes[relativePath] = hash;
-    if (existsSync(target) && hash !== undefined && previousHashes[relativePath] === hash) {
-      continue;
-    }
-    mkdirSync(dirname(target), { recursive: true });
-    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      writeFileSync(temporary, Buffer.from(await blob.arrayBuffer()));
-      renameSync(temporary, target);
-    } catch (error) {
-      rmSync(temporary, { force: true });
-      if (!existsSync(target)) throw error;
-    }
-  }
-  for (const relativePath of Object.keys(previousHashes)) {
-    if (currentHashes[relativePath] !== undefined) continue;
-    const stale = join(destinationDir, relativePath);
-    // The manifest is mutable on-disk state: never prune outside the kit.
-    if (!resolve(stale).startsWith(resolvedDestination + sep)) continue;
-    rmSync(stale, { force: true });
-  }
-  writeFileSync(join(destinationDir, BUNDLED_EXTENSIONS_HASH_FILE), JSON.stringify(currentHashes));
-  return existsSync(join(destinationDir, "package.json")) ? destinationDir : undefined;
-}
-
-/**
- * Locate the bundled core extension kit for this deployment. A compiled binary
- * materializes its embedded copy; a checkout or npm install reads the copy the
- * package build places under `dist/`.
- */
-export async function resolveBundledCoreDir(agentDir: string): Promise<string | undefined> {
-  const envDir = process.env[BUNDLED_EXTENSIONS_ENV];
-  if (envDir) {
-    const resolved = resolve(envDir);
-    return existsSync(join(resolved, "package.json")) ? resolved : undefined;
-  }
-  if (isBunBinary) {
-    return materializeBundledExtensions(agentDir);
-  }
-  const packageDir = getPackageDir();
-  for (const candidate of [
-    join(packageDir, "dist", BUNDLED_EXTENSIONS_DIR_NAME),
-    join(packageDir, BUNDLED_EXTENSIONS_DIR_NAME),
-  ]) {
-    if (existsSync(join(candidate, "package.json"))) return candidate;
-  }
-  return undefined;
-}
-
-/**
- * Packages staged in the bundled kit that are deliberately NOT in the default
- * bundled set. Both stay installable/opt-in through the package workspace;
- * neither shipped in the legacy binary bundle either.
- *
- * - `sypi-editor` overrides the package-owned composer (composer-editor) with
- *   a boxed variant that drops the composer's status header and key legend;
- *   the package owns that surface, so the restyle stays an opt-in.
- * - `sypi-budget` surfaces cache-accounting receipts (announce) and
- *   fingerprint-change warnings during request flow; its notify banners
- *   disrupt the core streamed-transcript surface, so it stays an opt-in until
- *   that interaction is resolved.
- */
-const BUNDLED_OPT_IN_EXCLUDED = new Set(["sypi-editor", "sypi-budget"]);
-
-/**
- * A package source selecting the bundled core extensions staged in the kit
- * directory, or undefined when the kit is empty. The bundled set IS the core/
- * tier: every package directory with a declared extension entry is part of
- * it — except the documented composer-override opt-in (see
- * {@link BUNDLED_OPT_IN_EXCLUDED}) — and the entry is the package manifest's
- * own first `sypi.extensions` declaration (an `index.ts`, an `index.js`, or
- * a nested runtime entry). Object form so the filter machinery selects the
- * core set only.
- */
-export function bundledCorePackageSource(bundledDir: string): PackageSource | undefined {
-  const entries = bundledCoreEntries(bundledDir);
-  if (entries.length === 0) return undefined;
-  return { source: bundledDir, extensions: entries };
-}
-
-/**
- * The declared extension entries of every package in a bundled kit: one entry
- * per package directory, taken from the package's own manifest so compiled
- * (index.js) and nested (runtime/index.js) entries resolve. Sorted for
- * deterministic selection.
- */
-function bundledCoreEntries(bundledDir: string): string[] {
-  return readdirSync(bundledDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !BUNDLED_OPT_IN_EXCLUDED.has(entry.name))
-    .map((entry) => {
-      const name = entry.name;
-      try {
-        const manifest = JSON.parse(
-          readFileSync(join(bundledDir, name, "package.json"), "utf8"),
-        ) as { sypi?: { extensions?: unknown } };
-        const extensions = manifest.sypi?.extensions;
-        if (!Array.isArray(extensions)) return undefined;
-        const declared = extensions.find(
-          (candidate): candidate is string => typeof candidate === "string",
-        );
-        if (declared === undefined) return undefined;
-        const entryPath = `${name}/${declared}`;
-        return existsSync(join(bundledDir, entryPath)) ? entryPath : undefined;
-      } catch {
-        return undefined;
-      }
-    })
-    .filter((entry): entry is string => entry !== undefined)
-    .toSorted();
-}
-
-/**
- * The bundled core package sources for a deployment. Never npm-installed:
- * they are local sources resolved in place from the kit directory.
- */
-export async function resolveBundledCorePackageSources(agentDir: string): Promise<PackageSource[]> {
-  const dir = await resolveBundledCoreDir(agentDir);
-  const source = dir === undefined ? undefined : bundledCorePackageSource(dir);
-  return source === undefined ? [] : [source];
-}
+export {
+  bundledCorePackageSource,
+  defaultCorePackages,
+  resolveBundledCoreDir,
+  resolveBundledCorePackageSources,
+} from "./bundled-extensions.ts";
+export { getExtensionTempFolder } from "./package-resources.ts";
 
 function isOfflineModeEnabled(): boolean {
   const value = process.env["SYPI_OFFLINE"];
@@ -478,7 +237,8 @@ interface PackageManagerOptions {
   bundledCoreSources?: PackageSource[];
   /**
    * Deterministic npm-to-git fallback resolver for tests; when absent, the
-   * installed copy's package.json `repository` field is used.
+   * catalog entry's or installed copy's `repository` field is used, gated on
+   * a pinned git spec the catalog records with integrity.
    */
   npmFallbackResolver?: (source: NpmSource) => GitSource | undefined;
 }
@@ -657,717 +417,6 @@ function resourcePrecedenceRank(m: PathMetadata): number {
   if (m.origin === "package") return 4;
   const scopeBase = m.scope === "project" ? 0 : 2;
   return scopeBase + (m.source === "local" ? 0 : 1);
-}
-
-interface PackageFilter {
-  autoload?: boolean;
-  extensions?: string[];
-  skills?: string[];
-  prompts?: string[];
-  themes?: string[];
-}
-
-type ResourceType = "extensions" | "skills" | "prompts" | "themes";
-
-const RESOURCE_TYPES: ResourceType[] = ["extensions", "skills", "prompts", "themes"];
-
-const FILE_PATTERNS: Record<ResourceType, RegExp> = {
-  extensions: /\.(ts|js)$/,
-  skills: /\.md$/,
-  prompts: /\.md$/,
-  themes: /\.json$/,
-};
-
-const IGNORE_FILE_NAMES = [".gitignore", ".ignore", ".fdignore"];
-
-type IgnoreMatcher = ReturnType<typeof ignore>;
-
-function toPosixPath(p: string): string {
-  return p.split(sep).join("/");
-}
-
-function getHomeDir(): string {
-  return process.env["HOME"] || homedir();
-}
-
-function canonicalizeExistingPath(path: string): string {
-  const resolvedPath = resolve(path);
-  const missingSegments: string[] = [];
-  let candidate = resolvedPath;
-  for (;;) {
-    try {
-      return resolve(realpathSync(candidate), ...missingSegments.toReversed());
-    } catch (error) {
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? (error as { readonly code?: unknown }).code
-          : undefined;
-      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-      try {
-        if (lstatSync(candidate).isSymbolicLink()) {
-          throw new Error(
-            `Refusing to use path outside package install root through unresolved symlink: ${candidate}`,
-            { cause: error },
-          );
-        }
-      } catch (lstatError) {
-        const lstatCode =
-          typeof lstatError === "object" && lstatError !== null && "code" in lstatError
-            ? (lstatError as { readonly code?: unknown }).code
-            : undefined;
-        if (lstatCode !== "ENOENT" && lstatCode !== "ENOTDIR") throw lstatError;
-      }
-      const parent = dirname(candidate);
-      if (parent === candidate) return resolvedPath;
-      missingSegments.push(basename(candidate));
-      candidate = parent;
-    }
-  }
-}
-
-function isContainedPath(root: string, target: string): boolean {
-  const pathFromRoot = relative(root, target);
-  return (
-    pathFromRoot === "" ||
-    (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot))
-  );
-}
-
-function assertManagedPath(root: string, target: string): void {
-  const canonicalRoot = canonicalizeExistingPath(root);
-  const canonicalTarget = canonicalizeExistingPath(target);
-  if (!isContainedPath(canonicalRoot, canonicalTarget)) {
-    throw new Error(`Refusing to use path outside package install root: ${target}`);
-  }
-}
-
-export function getExtensionTempFolder(agentDir: string): string {
-  const tempFolder = join(agentDir, "tmp", "extensions");
-  assertManagedPath(agentDir, tempFolder);
-  mkdirSync(tempFolder, { recursive: true, mode: 0o700 });
-  chmodSync(tempFolder, 0o700);
-  return tempFolder;
-}
-
-function prefixIgnorePattern(line: string, prefix: string): string | null {
-  const trimmed = line.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith("#") && !trimmed.startsWith("\\#")) return null;
-
-  let pattern = line;
-  let negated = false;
-
-  if (pattern.startsWith("!")) {
-    negated = true;
-    pattern = pattern.slice(1);
-  } else if (pattern.startsWith("\\!")) {
-    pattern = pattern.slice(1);
-  }
-
-  if (pattern.startsWith("/")) {
-    pattern = pattern.slice(1);
-  }
-
-  const prefixed = prefix ? `${prefix}${pattern}` : pattern;
-  return negated ? `!${prefixed}` : prefixed;
-}
-
-function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
-  const relativeDir = relative(rootDir, dir);
-  const prefix = relativeDir ? `${toPosixPath(relativeDir)}/` : "";
-
-  for (const filename of IGNORE_FILE_NAMES) {
-    const ignorePath = join(dir, filename);
-    if (!existsSync(ignorePath)) continue;
-    try {
-      const content = readFileSync(ignorePath, "utf-8");
-      const patterns = content
-        .split(/\r?\n/)
-        .map((line) => prefixIgnorePattern(line, prefix))
-        .filter((line): line is string => Boolean(line));
-      if (patterns.length > 0) {
-        ig.add(patterns);
-      }
-    } catch {}
-  }
-}
-
-function isPattern(s: string): boolean {
-  return (
-    s.startsWith("!") ||
-    s.startsWith("+") ||
-    s.startsWith("-") ||
-    s.includes("*") ||
-    s.includes("?")
-  );
-}
-
-function isOverridePattern(s: string): boolean {
-  return s.startsWith("!") || s.startsWith("+") || s.startsWith("-");
-}
-
-function hasGlobPattern(s: string): boolean {
-  return s.includes("*") || s.includes("?");
-}
-
-function splitPatterns(entries: string[]): { plain: string[]; patterns: string[] } {
-  const plain: string[] = [];
-  const patterns: string[] = [];
-  for (const entry of entries) {
-    if (isPattern(entry)) {
-      patterns.push(entry);
-    } else {
-      plain.push(entry);
-    }
-  }
-  return { plain, patterns };
-}
-
-function collectFiles(
-  dir: string,
-  filePattern: RegExp,
-  skipNodeModules = true,
-  ignoreMatcher?: IgnoreMatcher,
-  rootDir?: string,
-): string[] {
-  const files: string[] = [];
-  if (!existsSync(dir)) return files;
-
-  const root = rootDir ?? dir;
-  const ig = ignoreMatcher ?? ignore();
-  addIgnoreRules(ig, dir, root);
-
-  try {
-    const entries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
-      if (skipNodeModules && entry.name === "node_modules") continue;
-
-      const fullPath = join(dir, entry.name);
-      let isDir = entry.isDirectory();
-      let isFile = entry.isFile();
-
-      if (entry.isSymbolicLink()) {
-        try {
-          const stats = statSync(fullPath);
-          isDir = stats.isDirectory();
-          isFile = stats.isFile();
-        } catch {
-          continue;
-        }
-      }
-
-      const relPath = toPosixPath(relative(root, fullPath));
-      const ignorePath = isDir ? `${relPath}/` : relPath;
-      if (ig.ignores(ignorePath)) continue;
-
-      if (isDir) {
-        files.push(...collectFiles(fullPath, filePattern, skipNodeModules, ig, root));
-      } else if (isFile && filePattern.test(entry.name)) {
-        files.push(fullPath);
-      }
-    }
-  } catch {
-    // Ignore errors
-  }
-
-  return files;
-}
-
-type SkillDiscoveryMode = "pi" | "agents";
-
-function collectSkillEntries(
-  dir: string,
-  mode: SkillDiscoveryMode,
-  ignoreMatcher?: IgnoreMatcher,
-  rootDir?: string,
-): string[] {
-  const entries: string[] = [];
-  if (!existsSync(dir)) return entries;
-
-  const root = rootDir ?? dir;
-  const ig = ignoreMatcher ?? ignore();
-  addIgnoreRules(ig, dir, root);
-
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
-
-    for (const entry of dirEntries) {
-      if (entry.name !== "SKILL.md") {
-        continue;
-      }
-
-      const fullPath = join(dir, entry.name);
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        try {
-          isFile = statSync(fullPath).isFile();
-        } catch {
-          continue;
-        }
-      }
-
-      const relPath = toPosixPath(relative(root, fullPath));
-      if (isFile && !ig.ignores(relPath)) {
-        entries.push(fullPath);
-        return entries;
-      }
-    }
-
-    for (const entry of dirEntries) {
-      if (entry.name.startsWith(".")) continue;
-      if (entry.name === "node_modules") continue;
-
-      const fullPath = join(dir, entry.name);
-      let isDir = entry.isDirectory();
-      let isFile = entry.isFile();
-
-      if (entry.isSymbolicLink()) {
-        try {
-          const stats = statSync(fullPath);
-          isDir = stats.isDirectory();
-          isFile = stats.isFile();
-        } catch {
-          continue;
-        }
-      }
-
-      const relPath = toPosixPath(relative(root, fullPath));
-      if (
-        mode === "pi" &&
-        dir === root &&
-        isFile &&
-        entry.name.endsWith(".md") &&
-        !ig.ignores(relPath)
-      ) {
-        entries.push(fullPath);
-        continue;
-      }
-
-      if (!isDir) continue;
-      if (ig.ignores(`${relPath}/`)) continue;
-
-      entries.push(...collectSkillEntries(fullPath, mode, ig, root));
-    }
-  } catch {
-    // Ignore errors
-  }
-
-  return entries;
-}
-
-function collectAutoSkillEntries(dir: string, mode: SkillDiscoveryMode): string[] {
-  return collectSkillEntries(dir, mode);
-}
-
-function findGitRepoRoot(startDir: string): string | null {
-  let dir = resolve(startDir);
-  while (true) {
-    if (existsSync(join(dir, ".git"))) {
-      return dir;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-function collectAncestorAgentsSkillDirs(startDir: string): string[] {
-  const skillDirs: string[] = [];
-  const resolvedStartDir = resolve(startDir);
-  const gitRepoRoot = findGitRepoRoot(resolvedStartDir);
-
-  let dir = resolvedStartDir;
-  while (true) {
-    skillDirs.push(join(dir, ".agents", "skills"));
-    if (gitRepoRoot && dir === gitRepoRoot) {
-      break;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      break;
-    }
-    dir = parent;
-  }
-
-  return skillDirs;
-}
-
-function collectAutoPromptEntries(dir: string): string[] {
-  const entries: string[] = [];
-  if (!existsSync(dir)) return entries;
-
-  const ig = ignore();
-  addIgnoreRules(ig, dir, dir);
-
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of dirEntries) {
-      if (entry.name.startsWith(".")) continue;
-      if (entry.name === "node_modules") continue;
-
-      const fullPath = join(dir, entry.name);
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        try {
-          isFile = statSync(fullPath).isFile();
-        } catch {
-          continue;
-        }
-      }
-
-      const relPath = toPosixPath(relative(dir, fullPath));
-      if (ig.ignores(relPath)) continue;
-
-      if (isFile && entry.name.endsWith(".md")) {
-        entries.push(fullPath);
-      }
-    }
-  } catch {
-    // Ignore errors
-  }
-
-  return entries;
-}
-
-function collectAutoThemeEntries(dir: string): string[] {
-  const entries: string[] = [];
-  if (!existsSync(dir)) return entries;
-
-  const ig = ignore();
-  addIgnoreRules(ig, dir, dir);
-
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of dirEntries) {
-      if (entry.name.startsWith(".")) continue;
-      if (entry.name === "node_modules") continue;
-
-      const fullPath = join(dir, entry.name);
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        try {
-          isFile = statSync(fullPath).isFile();
-        } catch {
-          continue;
-        }
-      }
-
-      const relPath = toPosixPath(relative(dir, fullPath));
-      if (ig.ignores(relPath)) continue;
-
-      if (isFile && entry.name.endsWith(".json")) {
-        entries.push(fullPath);
-      }
-    }
-  } catch {
-    // Ignore errors
-  }
-
-  return entries;
-}
-
-function readSypiManifestFile(packageJsonPath: string): SypiPackageManifest | null {
-  try {
-    const parsed = parseSypiPackageManifest(readFileSync(packageJsonPath, "utf-8"));
-    return parsed.status === "valid" ? parsed.manifest : null;
-  } catch {
-    return null;
-  }
-}
-
-function manifestEntries(
-  manifest: SypiPackageManifest,
-  resourceType: ResourceType,
-): string[] | undefined {
-  if (manifest.kind === "product") return undefined;
-  if (manifest.kind === "extension") {
-    switch (resourceType) {
-      case "extensions":
-        return manifest.extensions;
-      case "skills":
-        return manifest.skills;
-      case "prompts":
-        return manifest.prompts;
-      case "themes":
-        return manifest.themes;
-    }
-  }
-  switch (resourceType) {
-    case "extensions":
-      return undefined;
-    case "skills":
-      return manifest.skills;
-    case "prompts":
-      return manifest.prompts;
-    case "themes":
-      return manifest.themes;
-  }
-}
-
-function resolveExtensionEntries(dir: string): string[] | null {
-  const packageJsonPath = join(dir, "package.json");
-  if (existsSync(packageJsonPath)) {
-    const manifest = readSypiManifestFile(packageJsonPath);
-    const extensions = manifest?.kind === "extension" ? manifest.extensions : undefined;
-    if (extensions !== undefined) {
-      const entries: string[] = [];
-      for (const extPath of extensions) {
-        const resolvedExtPath = resolve(dir, extPath);
-        if (existsSync(resolvedExtPath)) {
-          entries.push(resolvedExtPath);
-        }
-      }
-      if (entries.length > 0) {
-        return entries;
-      }
-    }
-  }
-
-  const indexTs = join(dir, "index.ts");
-  const indexJs = join(dir, "index.js");
-  if (existsSync(indexTs)) {
-    return [indexTs];
-  }
-  if (existsSync(indexJs)) {
-    return [indexJs];
-  }
-
-  return null;
-}
-
-function collectAutoExtensionEntries(dir: string): string[] {
-  const entries: string[] = [];
-  if (!existsSync(dir)) return entries;
-
-  // First check if this directory itself has explicit extension entries (package.json or index)
-  const rootEntries = resolveExtensionEntries(dir);
-  if (rootEntries) {
-    return rootEntries;
-  }
-
-  // Otherwise, discover extensions from directory contents
-  const ig = ignore();
-  addIgnoreRules(ig, dir, dir);
-
-  try {
-    const dirEntries = readdirSync(dir, { withFileTypes: true });
-    for (const entry of dirEntries) {
-      if (entry.name.startsWith(".")) continue;
-      if (entry.name === "node_modules") continue;
-
-      const fullPath = join(dir, entry.name);
-      let isDir = entry.isDirectory();
-      let isFile = entry.isFile();
-
-      if (entry.isSymbolicLink()) {
-        try {
-          const stats = statSync(fullPath);
-          isDir = stats.isDirectory();
-          isFile = stats.isFile();
-        } catch {
-          continue;
-        }
-      }
-
-      const relPath = toPosixPath(relative(dir, fullPath));
-      const ignorePath = isDir ? `${relPath}/` : relPath;
-      if (ig.ignores(ignorePath)) continue;
-
-      if (isFile && (entry.name.endsWith(".ts") || entry.name.endsWith(".js"))) {
-        entries.push(fullPath);
-      } else if (isDir) {
-        const resolvedEntries = resolveExtensionEntries(fullPath);
-        if (resolvedEntries) {
-          entries.push(...resolvedEntries);
-        }
-      }
-    }
-  } catch {
-    // Ignore errors
-  }
-
-  return entries;
-}
-
-/**
- * Collect resource files from a directory based on resource type.
- * Extensions use smart discovery (index.ts in subdirs), others use recursive collection.
- */
-function collectResourceFiles(dir: string, resourceType: ResourceType): string[] {
-  if (resourceType === "skills") {
-    return collectSkillEntries(dir, "pi");
-  }
-  if (resourceType === "extensions") {
-    return collectAutoExtensionEntries(dir);
-  }
-  return collectFiles(dir, FILE_PATTERNS[resourceType]);
-}
-
-function matchesAnyPattern(filePath: string, patterns: string[], baseDir: string): boolean {
-  const rel = toPosixPath(relative(baseDir, filePath));
-  const name = basename(filePath);
-  const filePathPosix = toPosixPath(filePath);
-  const parentDir = name === "SKILL.md" ? dirname(filePath) : undefined;
-
-  return patterns.some((pattern) => {
-    const normalizedPattern = toPosixPath(pattern);
-    if (
-      minimatch(rel, normalizedPattern) ||
-      minimatch(name, normalizedPattern) ||
-      minimatch(filePathPosix, normalizedPattern)
-    ) {
-      return true;
-    }
-    if (parentDir === undefined) return false;
-    const parentRel = toPosixPath(relative(baseDir, parentDir));
-    const parentName = basename(parentDir);
-    const parentDirPosix = toPosixPath(parentDir);
-    return (
-      minimatch(parentRel, normalizedPattern) ||
-      minimatch(parentName, normalizedPattern) ||
-      minimatch(parentDirPosix, normalizedPattern)
-    );
-  });
-}
-
-function normalizeExactPattern(pattern: string): string {
-  const normalized =
-    pattern.startsWith("./") || pattern.startsWith(".\\") ? pattern.slice(2) : pattern;
-  return toPosixPath(normalized);
-}
-
-function matchesAnyExactPattern(filePath: string, patterns: string[], baseDir: string): boolean {
-  if (patterns.length === 0) return false;
-  const rel = toPosixPath(relative(baseDir, filePath));
-  const name = basename(filePath);
-  const filePathPosix = toPosixPath(filePath);
-  const parentDir = name === "SKILL.md" ? dirname(filePath) : undefined;
-
-  return patterns.some((pattern) => {
-    const normalized = normalizeExactPattern(pattern);
-    if (normalized === rel || normalized === filePathPosix) {
-      return true;
-    }
-    if (parentDir === undefined) return false;
-    const parentRel = toPosixPath(relative(baseDir, parentDir));
-    const parentDirPosix = toPosixPath(parentDir);
-    return normalized === parentRel || normalized === parentDirPosix;
-  });
-}
-
-function getOverridePatterns(entries: string[]): string[] {
-  return entries.filter(
-    (pattern) => pattern.startsWith("!") || pattern.startsWith("+") || pattern.startsWith("-"),
-  );
-}
-
-function isEnabledByOverrides(filePath: string, patterns: string[], baseDir: string): boolean {
-  const overrides = getOverridePatterns(patterns);
-  const excludes = overrides
-    .filter((pattern) => pattern.startsWith("!"))
-    .map((pattern) => pattern.slice(1));
-  const forceIncludes = overrides
-    .filter((pattern) => pattern.startsWith("+"))
-    .map((pattern) => pattern.slice(1));
-  const forceExcludes = overrides
-    .filter((pattern) => pattern.startsWith("-"))
-    .map((pattern) => pattern.slice(1));
-
-  let enabled = true;
-  if (excludes.length > 0 && matchesAnyPattern(filePath, excludes, baseDir)) {
-    enabled = false;
-  }
-  if (forceIncludes.length > 0 && matchesAnyExactPattern(filePath, forceIncludes, baseDir)) {
-    enabled = true;
-  }
-  if (forceExcludes.length > 0 && matchesAnyExactPattern(filePath, forceExcludes, baseDir)) {
-    enabled = false;
-  }
-  return enabled;
-}
-
-/**
- * Apply patterns to paths and return a Set of enabled paths.
- * Pattern types:
- * - Plain patterns: include matching paths
- * - `!pattern`: exclude matching paths
- * - `+path`: force-include exact path (overrides exclusions)
- * - `-path`: force-exclude exact path (overrides force-includes)
- */
-function applyPatterns(allPaths: string[], patterns: string[], baseDir: string): Set<string> {
-  const includes: string[] = [];
-  const excludes: string[] = [];
-  const forceIncludes: string[] = [];
-  const forceExcludes: string[] = [];
-
-  for (const p of patterns) {
-    if (p.startsWith("+")) {
-      forceIncludes.push(p.slice(1));
-    } else if (p.startsWith("-")) {
-      forceExcludes.push(p.slice(1));
-    } else if (p.startsWith("!")) {
-      excludes.push(p.slice(1));
-    } else {
-      includes.push(p);
-    }
-  }
-
-  // Step 1: Apply includes (or all if no includes)
-  let result: string[];
-  if (includes.length === 0) {
-    result = [...allPaths];
-  } else {
-    result = allPaths.filter((filePath) => matchesAnyPattern(filePath, includes, baseDir));
-  }
-
-  // Step 2: Apply excludes
-  if (excludes.length > 0) {
-    result = result.filter((filePath) => !matchesAnyPattern(filePath, excludes, baseDir));
-  }
-
-  // Step 3: Force-include (add back from allPaths, overriding exclusions)
-  if (forceIncludes.length > 0) {
-    for (const filePath of allPaths) {
-      if (!result.includes(filePath) && matchesAnyExactPattern(filePath, forceIncludes, baseDir)) {
-        result.push(filePath);
-      }
-    }
-  }
-
-  // Step 4: Force-exclude (remove even if included or force-included)
-  if (forceExcludes.length > 0) {
-    result = result.filter((filePath) => !matchesAnyExactPattern(filePath, forceExcludes, baseDir));
-  }
-
-  return new Set(result);
-}
-
-function applyAutoloadDisabledPatterns(
-  allPaths: string[],
-  patterns: string[],
-  baseDir: string,
-): Map<string, boolean> {
-  const result = new Map<string, boolean>();
-  for (const pattern of patterns) {
-    const target = pattern.slice(
-      pattern.startsWith("+") || pattern.startsWith("-") || pattern.startsWith("!") ? 1 : 0,
-    );
-    const enabled = !pattern.startsWith("-") && !pattern.startsWith("!");
-    const exact = pattern.startsWith("+") || pattern.startsWith("-");
-    for (const filePath of allPaths) {
-      if (
-        exact
-          ? matchesAnyExactPattern(filePath, [target], baseDir)
-          : matchesAnyPattern(filePath, [target], baseDir)
-      ) {
-        result.set(filePath, enabled);
-      }
-    }
-  }
-  return result;
 }
 
 export class DefaultPackageManager implements PackageManager {
@@ -2297,13 +1346,11 @@ export class DefaultPackageManager implements PackageManager {
       return gitParsed;
     }
 
-    // An explicit git: spec the parser rejected (unsafe ref, traversal,
-    // control characters) must not get a second life as a local install path.
-    if (source.trim().startsWith("git:")) {
-      throw new Error(`invalid git source: ${source}`);
-    }
-
-    return { type: "local", path: source };
+    // Only non-local-looking specs (git:, github:, http(s):, ssh:) reach this
+    // point, so a spec the parser rejected (unsupported shorthand, unsafe ref,
+    // traversal, control characters) must not get a second life as a local
+    // install path.
+    throw new Error(`invalid git source: ${source}`);
   }
 
   private async installedNpmMatchesConfiguredVersion(
@@ -2750,12 +1797,22 @@ export class DefaultPackageManager implements PackageManager {
       // (macOS /tmp -> /private/tmp), so fall back to a suffix match. Only a
       // top-level copy qualifies: a key with more than one node_modules
       // segment is a nested dependency's copy, whose integrity must never
-      // vouch for the install-root package.
+      // vouch for the install-root package, and the key resolved against the
+      // lockfile's directory must land on the install root's own copy —
+      // realpathed, because the traversal shape exists exactly when the root
+      // is reached through a symlink — never elsewhere on disk.
+      const ownCopies = new Set([join(resolve(installRoot), "node_modules", name)]);
+      try {
+        ownCopies.add(join(realpathSync(installRoot), "node_modules", name));
+      } catch {
+        // Unreadable install root: the lexical location is the only valid copy.
+      }
       for (const [key, value] of Object.entries(lock.packages ?? {})) {
         if (
           key.endsWith(`node_modules/${name}`) &&
           key.split("node_modules/").length === 2 &&
-          typeof value.integrity === "string"
+          typeof value.integrity === "string" &&
+          ownCopies.has(resolve(installRoot, key))
         ) {
           return value.integrity;
         }
@@ -2880,7 +1937,9 @@ export class DefaultPackageManager implements PackageManager {
    * undefined when none is known. An injected resolver wins (deterministic for
    * tests); otherwise the catalog entry's `repository` field answers first
    * (deterministic, no extra network), and the repository field of an
-   * already-installed copy is the last resort.
+   * already-installed copy is the last resort. Both repository fields pass
+   * through {@link verifiableRepositoryFallback}, so an unpinned or
+   * catalog-unverifiable repository is refused rather than cloned.
    */
   private resolveNpmGitFallback(source: NpmSource, installRoot: string): GitSource | undefined {
     const injected = this.npmFallbackResolver?.(source);
@@ -2898,24 +1957,34 @@ export class DefaultPackageManager implements PackageManager {
             ? pkg.repository["url"]
             : undefined;
       if (repoUrl === undefined) return undefined;
-      return parseGitUrl(repoUrl) ?? undefined;
+      return this.verifiableRepositoryFallback(repoUrl);
     } catch {
       return undefined;
     }
   }
 
   /**
-   * The catalog entry's repository as a git source, or undefined. Only a
-   * pinned repository whose git spec the catalog itself records with
-   * integrity may answer: anything else (today every official entry's
-   * repository is the unpinned monorepo root) would clone a tree
-   * {@link verifyInstalledGitIntegrity} cannot check, so the fallback
-   * refuses instead.
+   * The catalog entry's repository as a git source, or undefined. Subject to
+   * the pin-and-verify gate of {@link verifiableRepositoryFallback} like every
+   * repository fallback.
    */
   private catalogRepositoryFallback(source: NpmSource): GitSource | undefined {
     const entry = this.catalogEntryForSpec(`npm:${source.spec}`);
     if (entry?.repository === undefined) return undefined;
-    const parsed = parseGitUrl(entry.repository);
+    return this.verifiableRepositoryFallback(entry.repository);
+  }
+
+  /**
+   * A repository URL as a git fallback source, or undefined. Only a pinned
+   * repository whose git spec the catalog itself records with integrity may
+   * answer: anything else (today every official entry's repository is the
+   * unpinned monorepo root, and an installed copy's own `repository` field is
+   * untrusted package metadata) would clone a tree
+   * {@link verifyInstalledGitIntegrity} cannot check, so the fallback
+   * refuses instead.
+   */
+  private verifiableRepositoryFallback(repoUrl: string): GitSource | undefined {
+    const parsed = parseGitUrl(repoUrl);
     if (parsed === null || parsed.ref === undefined) return undefined;
     const spec = `git:${parsed.host}/${parsed.path}@${parsed.ref}`;
     const gitEntry = this.catalogEntryForSpec(spec);

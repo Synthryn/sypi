@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -1812,6 +1813,19 @@ Content`,
       expect(() => internals.parseSource("git:github.com/user/repo@../../escape")).toThrow(
         "invalid git source",
       );
+    });
+
+    it("throws on a rejected non-git-prefix spec instead of treating it as local", () => {
+      const internals = packageManager as unknown as PackageManagerInternals;
+      // github: shorthand is not a supported source form; it must not fall
+      // through to a local install path.
+      expect(() => internals.parseSource("github:user/repo")).toThrow("invalid git source");
+      expect(() =>
+        internals.parseSource("https://github.com/user/repo@--upload-pack=evil"),
+      ).toThrow("invalid git source");
+      expect(() =>
+        internals.parseSource("ssh://git@github.com/user/repo@--upload-pack=evil"),
+      ).toThrow("invalid git source");
     });
 
     it("should never parse dot-relative paths as git", () => {
@@ -3676,7 +3690,11 @@ export default function(api) { api.registerTool({ name: "test", description: "te
      * Bun's `-<hash>` content suffix before it.
      */
     const withFakeEmbeddedBun = async <T>(
-      blobs: ReadonlyArray<{ readonly name: string; readonly content: string }>,
+      blobs: ReadonlyArray<{
+        readonly name: string;
+        readonly content: string;
+        readonly arrayBuffer?: () => Promise<ArrayBuffer>;
+      }>,
       run: () => Promise<T>,
     ): Promise<T> => {
       const previousEnv = process.env.SYPI_BUNDLED_EXTENSIONS_DIR;
@@ -3690,7 +3708,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         (globalThis as { Bun?: unknown }).Bun = {
           embeddedFiles: blobs.map((blob) => ({
             name: blob.name,
-            arrayBuffer: () => Promise.resolve(toArrayBuffer(blob.content)),
+            arrayBuffer: blob.arrayBuffer ?? (() => Promise.resolve(toArrayBuffer(blob.content))),
           })),
         };
         return await run();
@@ -3989,11 +4007,174 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         ],
         async () => {
           await expect(resolveBundledCoreDir(agentDir)).rejects.toThrow(
-            "escapes the kit directory",
+            "escapes the bundled extensions directory",
           );
         },
       );
       expect(existsSync(join(tempDir, "evil.ts"))).toBe(false);
+    });
+
+    it("keeps the previous hash when a stale file survives a failed replace", async () => {
+      const packageBlob = {
+        name: "bundled-extensions__package.json-d4e5f6a7.asset",
+        content: JSON.stringify({
+          name: "sypi-bundled-core",
+          version: "0.0.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["sypi-ask/index.ts"] },
+        }),
+      };
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+            content: "export default function() {}\n",
+          },
+          packageBlob,
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      const kitDir = join(agentDir, "bundled-extensions");
+
+      // The upgraded binary embeds new content, but the file cannot be
+      // replaced; the stale copy must not be recorded under the new hash.
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-e5f6a7b8.asset",
+            content: "export default function upgraded() {}\n",
+            arrayBuffer: () => Promise.reject(new Error("EPERM: operation not permitted")),
+          },
+          packageBlob,
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      expect(readFileSync(join(kitDir, "sypi-ask", "index.ts"), "utf-8")).toBe(
+        "export default function() {}\n",
+      );
+      const hashes = JSON.parse(readFileSync(join(kitDir, ".kit-hashes.json"), "utf-8")) as Record<
+        string,
+        string
+      >;
+      expect(hashes["sypi-ask/index.ts"]).toBe("a1b2c3d4");
+
+      // With the stale hash kept, the next start retries and replaces the file.
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-e5f6a7b8.asset",
+            content: "export default function upgraded() {}\n",
+          },
+          packageBlob,
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      expect(readFileSync(join(kitDir, "sypi-ask", "index.ts"), "utf-8")).toBe(
+        "export default function upgraded() {}\n",
+      );
+    });
+
+    it("re-materializes every file when the hash sidecar is corrupted", async () => {
+      const blobs = [
+        {
+          name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+          content: "export default function() {}\n",
+        },
+        {
+          name: "bundled-extensions__package.json-d4e5f6a7.asset",
+          content: JSON.stringify({
+            name: "sypi-bundled-core",
+            version: "0.0.0",
+            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["sypi-ask/index.ts"] },
+          }),
+        },
+      ];
+      await withFakeEmbeddedBun(blobs, () => resolveBundledCoreDir(agentDir));
+      const kitDir = join(agentDir, "bundled-extensions");
+      const materialized = join(kitDir, "sypi-ask", "index.ts");
+      writeFileSync(materialized, "// locally patched\n");
+      writeFileSync(join(kitDir, ".kit-hashes.json"), "{not json");
+
+      await expect(withFakeEmbeddedBun(blobs, () => resolveBundledCoreDir(agentDir))).resolves.toBe(
+        kitDir,
+      );
+      expect(readFileSync(materialized, "utf-8")).toBe("export default function() {}\n");
+      const hashes = JSON.parse(readFileSync(join(kitDir, ".kit-hashes.json"), "utf-8")) as Record<
+        string,
+        string
+      >;
+      expect(hashes["sypi-ask/index.ts"]).toBe("a1b2c3d4");
+    });
+
+    it("refuses a write redirected outside through a symlinked subdirectory", async () => {
+      const packageBlob = {
+        name: "bundled-extensions__package.json-d4e5f6a7.asset",
+        content: JSON.stringify({
+          name: "sypi-bundled-core",
+          version: "0.0.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["sypi-ask/index.ts"] },
+        }),
+      };
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+            content: "export default function() {}\n",
+          },
+          packageBlob,
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      const kitDir = join(agentDir, "bundled-extensions");
+      const outside = join(tempDir, "outside");
+      mkdirSync(outside, { recursive: true });
+      rmSync(join(kitDir, "sypi-ask"), { recursive: true, force: true });
+      symlinkSync(outside, join(kitDir, "sypi-ask"));
+
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-e5f6a7b8.asset",
+            content: "export default function upgraded() {}\n",
+          },
+          packageBlob,
+        ],
+        async () => {
+          await expect(resolveBundledCoreDir(agentDir)).rejects.toThrow(
+            "escapes the bundled extensions directory",
+          );
+        },
+      );
+      expect(existsSync(join(outside, "index.ts"))).toBe(false);
+    });
+
+    it("never prunes through a symlinked subdirectory", async () => {
+      const kitDir = join(agentDir, "bundled-extensions");
+      const outside = join(tempDir, "outside-prune");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "victim.txt"), "keep me\n");
+      mkdirSync(kitDir, { recursive: true });
+      symlinkSync(outside, join(kitDir, "linked"));
+      // The sidecar claims a file this build no longer embeds, reached
+      // through the symlinked subdirectory.
+      writeFileSync(
+        join(kitDir, ".kit-hashes.json"),
+        JSON.stringify({ "linked/victim.txt": "deadbeef" }),
+      );
+
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__package.json-d4e5f6a7.asset",
+            content: JSON.stringify({
+              name: "sypi-bundled-core",
+              version: "0.0.0",
+              sypi: { extensionApi: ">=0.3 <0.4", extensions: [] },
+            }),
+          },
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      expect(readFileSync(join(outside, "victim.txt"), "utf-8")).toBe("keep me\n");
     });
 
     it("selects the core set from a materialized embedded kit", async () => {
@@ -4194,6 +4375,50 @@ export default function(api) { api.registerTool({ name: "test", description: "te
     });
 
     it("reads the lockfile hash from a traversal-keyed top-level entry", async () => {
+      // Reproduce npm's traversal-key shape: the install root is reached
+      // through a symlinked parent, so the lockfile keys the package by the
+      // relative path from the symlinked root to the real copy.
+      const realAgent = join(tempDir, "real-agent");
+      mkdirSync(realAgent, { recursive: true });
+      const linkedAgent = join(tempDir, "agent-link");
+      symlinkSync(realAgent, linkedAgent);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir: linkedAgent,
+        settingsManager,
+      });
+      writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const cacheDir = join(tempDir, "npm-cache");
+      stageCachedTarball(cacheDir, LOCKFILE_INTEGRITY, TGZ_BYTES);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const installRoot = join(linkedAgent, "npm");
+        mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
+        writeFileSync(
+          join(installRoot, "node_modules", "verify-me", "package.json"),
+          JSON.stringify({ name: "verify-me", version: "1.0.0" }),
+        );
+        const traversalKey = relative(
+          installRoot,
+          join(realpathSync(installRoot), "node_modules", "verify-me"),
+        ).replaceAll("\\", "/");
+        expect(traversalKey).toContain("..");
+        writeFileSync(
+          join(installRoot, "package-lock.json"),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              [traversalKey]: { version: "1.0.0", integrity: LOCKFILE_INTEGRITY },
+            },
+          }),
+        );
+      });
+
+      await expect(manager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
+    });
+
+    it("refuses a lockfile key that resolves outside the install root", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
       const cacheDir = join(tempDir, "npm-cache");
       stageCachedTarball(cacheDir, LOCKFILE_INTEGRITY, TGZ_BYTES);
@@ -4203,15 +4428,11 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         const installRoot = join(agentDir, "npm");
         mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
         writeFileSync(
-          join(installRoot, "node_modules", "verify-me", "package.json"),
-          JSON.stringify({ name: "verify-me", version: "1.0.0" }),
-        );
-        writeFileSync(
           join(installRoot, "package-lock.json"),
           JSON.stringify({
             lockfileVersion: 3,
             packages: {
-              "../../private/state/npm/node_modules/verify-me": {
+              "../evil/node_modules/verify-me": {
                 version: "1.0.0",
                 integrity: LOCKFILE_INTEGRITY,
               },
@@ -4220,7 +4441,10 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         );
       });
 
-      await expect(packageManager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
+      await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
+        "no verifiable npm tarball for verify-me reachable through package-lock.json",
+      );
+      expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
     });
 
     it("refuses when only a nested dependency's copy carries the pinned hash", async () => {
@@ -4484,25 +4708,38 @@ export default function(api) { api.registerTool({ name: "test", description: "te
   });
 
   describe("default core packages", () => {
-    it("resolves the modern bundled core set from the catalog seed's core flag", () => {
+    it("resolves the bundled tier set from the catalog seed's core flag", () => {
       const core = defaultCorePackages();
-      expect(core.map((entry) => entry.name)).toEqual([
-        "notify",
-        "checkpoint",
-        "hashline",
-        "context",
+      // The seed's core annotation covers exactly the 28-package bundled
+      // tier; the tier directory, not this flag, selects what ships.
+      expect(core.map((entry) => entry.name).toSorted()).toEqual([
+        "ask",
         "budget",
+        "checkpoint",
         "compaction",
+        "context",
+        "doctor",
+        "editor",
+        "ext",
         "goal",
+        "hashline",
         "loopguard",
-        "redact",
-        "osc",
-        "scratch",
-        "slashguard",
-        "plan",
-        "stdin",
         "mcp",
+        "notify",
+        "osc",
+        "permissions",
+        "plan",
+        "redact",
+        "report",
+        "rtk",
+        "sandbox",
+        "scratch",
+        "sessions",
         "skills",
+        "slashguard",
+        "stdin",
+        "subagents",
+        "theme",
         "web",
       ]);
       expect(core.every((entry) => entry.core === true)).toBe(true);
@@ -4668,6 +4905,85 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           type: "git",
           host: "example.invalid",
           path: "fallback/repo",
+          ref: sha,
+        }),
+        "user",
+      );
+    });
+
+    it("refuses the installed copy's repository field when it is not a pinned verified git spec", async () => {
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+      });
+      settingsManager.setPackages(["npm:missing-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        // Leave an installed copy advertising its own repository, then fail
+        // the install: the unpinned self-declared repository must not answer.
+        const pkgDir = join(agentDir, "npm", "node_modules", "missing-pkg");
+        mkdirSync(pkgDir, { recursive: true });
+        writeFileSync(
+          join(pkgDir, "package.json"),
+          JSON.stringify({
+            name: "missing-pkg",
+            version: "1.0.0",
+            repository: "https://example.invalid/unpinned/repo",
+          }),
+        );
+        throw new Error("npm install failed");
+      });
+      const installGitSpy = vi.spyOn(internals, "installGit").mockResolvedValue();
+
+      await expect(manager.install("npm:missing-pkg")).rejects.toThrow("npm install failed");
+      expect(installGitSpy).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the installed copy's pinned repository whose git spec the catalog verifies", async () => {
+      const sha = "0123456789abcdef0123456789abcdef01234567";
+      writeProjectCatalog(tempDir, [
+        {
+          name: "missing-pkg-git",
+          extension: "sypi-missing",
+          summary: "the pinned git source backing the installed copy's repository",
+          extensionApi: ">=0.3 <0.4",
+          source: {
+            kind: "remote",
+            spec: `git:example.invalid/pinned/repo@${sha}`,
+            integrity: sha,
+          },
+          requirements: [],
+        },
+      ]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+      });
+      settingsManager.setPackages(["npm:missing-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const pkgDir = join(agentDir, "npm", "node_modules", "missing-pkg");
+        mkdirSync(pkgDir, { recursive: true });
+        writeFileSync(
+          join(pkgDir, "package.json"),
+          JSON.stringify({
+            name: "missing-pkg",
+            version: "1.0.0",
+            repository: `https://example.invalid/pinned/repo@${sha}`,
+          }),
+        );
+        throw new Error("npm install failed");
+      });
+      const installGitSpy = vi.spyOn(internals, "installGit").mockResolvedValue();
+
+      await expect(manager.install("npm:missing-pkg")).resolves.toBeUndefined();
+      expect(installGitSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "git",
+          host: "example.invalid",
+          path: "pinned/repo",
           ref: sha,
         }),
         "user",

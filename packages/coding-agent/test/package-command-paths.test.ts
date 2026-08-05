@@ -512,7 +512,6 @@ describe("package commands", () => {
       agentDir,
       () => {},
       () => {},
-      () => {},
       24,
       "project",
     );
