@@ -306,6 +306,143 @@ describe("first-run provider route", () => {
     expect(pointerResults).toEqual(keyboardResults);
   });
 
+  it("masks secret prompt input while text prompt input stays visible", async () => {
+    const submitted: string[] = [];
+    const secretSetup = component(
+      route(async (_provider, interaction) => {
+        submitted.push(await interaction.prompt({ type: "secret", message: "enter api key" }));
+      }),
+      () => undefined,
+    );
+    await enterProvider(secretSetup);
+    secretSetup.handleInput(DOWN);
+    secretSetup.handleInput(CONFIRM);
+    secretSetup.handleInput(CONFIRM);
+    await settle();
+    secretSetup.handleInput("sk-secret");
+    const masked = plain(secretSetup.render(60).join("\n"));
+    expect(masked).not.toContain("sk-secret");
+    expect(masked).toContain(`> ${"•".repeat("sk-secret".length)}`);
+    secretSetup.handleInput(CONFIRM);
+    await settle();
+    expect(submitted).toEqual(["sk-secret"]);
+
+    const textSetup = component(
+      route(async (_provider, interaction) => {
+        await interaction.prompt({ type: "text", message: "enter account id" });
+      }),
+      () => undefined,
+    );
+    await enterProvider(textSetup);
+    textSetup.handleInput(DOWN);
+    textSetup.handleInput(CONFIRM);
+    textSetup.handleInput(CONFIRM);
+    await settle();
+    textSetup.handleInput("acct-42");
+    expect(plain(textSetup.render(60).join("\n"))).toContain("> acct-42");
+  });
+
+  it("offers the copy-URL legend only when an authorization URL is on screen", async () => {
+    const noUrl = component(
+      route(async (_provider, interaction) => {
+        await interaction.prompt({ type: "secret", message: "enter api key" });
+      }),
+      () => undefined,
+    );
+    await enterProvider(noUrl);
+    noUrl.handleInput(DOWN);
+    noUrl.handleInput(CONFIRM);
+    noUrl.handleInput(CONFIRM);
+    await settle();
+    const withoutUrl = plain(noUrl.render(60).join("\n"));
+    expect(withoutUrl).toContain("enter submit  esc cancel");
+    expect(withoutUrl).not.toContain("copy URL");
+
+    const withUrl = component(
+      route(async (_provider, interaction) => {
+        interaction.notify({ type: "auth_url", url: "https://login.example.test/authorize" });
+        await interaction.prompt({ type: "manual_code", message: "paste authorization code" });
+      }),
+      () => undefined,
+    );
+    await enterProvider(withUrl);
+    withUrl.handleInput(DOWN);
+    withUrl.handleInput(CONFIRM);
+    withUrl.handleInput(CONFIRM);
+    await settle();
+    expect(plain(withUrl.render(60).join("\n"))).toContain(
+      "ctrl+c copy URL  enter submit  esc cancel",
+    );
+  });
+
+  it("windows a long provider list and keeps the legend within a short viewport", async () => {
+    const bigCatalog: FirstRunProviderCatalog = {
+      providers: Array.from({ length: 32 }, (_, index) => ({
+        id: `p${index + 1}`,
+        name: `provider ${String(index + 1).padStart(2, "0")}`,
+        configured: true,
+        models: [{ provider: `p${index + 1}`, model: "m" }],
+      })),
+    };
+    const setup = component(
+      route(
+        async () => {},
+        async () => bigCatalog,
+      ),
+      () => undefined,
+    );
+    await enterProvider(setup);
+    setup.handleInput(CONFIRM);
+    const originalRows = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    Object.defineProperty(process.stdout, "rows", { value: 20, configurable: true });
+    try {
+      let lines = setup.render(40);
+      expect(lines.length).toBeLessThanOrEqual(20);
+      let text = plain(lines.join("\n"));
+      expect(text).toContain("provider 01");
+      expect(text).toContain("(1/32)");
+      expect(plain(lines.at(-1) ?? "")).toContain("esc back");
+      expect(plain(lines.at(-2) ?? "")).toContain("●");
+
+      for (let press = 0; press < 30; press += 1) setup.handleInput(DOWN);
+      lines = setup.render(40);
+      expect(lines.length).toBeLessThanOrEqual(20);
+      text = plain(lines.join("\n"));
+      expect(text).toContain("provider 31");
+      expect(text).not.toContain("provider 01");
+      expect(text).toContain("(31/32)");
+      expect(plain(lines.at(-1) ?? "")).toContain("esc back");
+    } finally {
+      if (originalRows === undefined) {
+        delete (process.stdout as { rows?: number }).rows;
+      } else {
+        Object.defineProperty(process.stdout, "rows", originalRows);
+      }
+    }
+  });
+
+  it("fills the step indicator monotonically through authorization", async () => {
+    const setup = component(
+      route(async (_provider, interaction) => {
+        const code = await interaction.prompt({ type: "manual_code", message: "paste code" });
+        if (code !== "ok") throw new Error("invalid code");
+      }),
+      () => undefined,
+    );
+    await enterProvider(setup);
+    expect(plain(setup.render(20).join("\n"))).toContain("3/6");
+    setup.handleInput(DOWN);
+    setup.handleInput(CONFIRM);
+    expect(plain(setup.render(20).join("\n"))).toContain("4/6");
+    setup.handleInput(CONFIRM);
+    await settle();
+    expect(plain(setup.render(20).join("\n"))).toContain("5/6");
+    setup.handleInput("ok");
+    setup.handleInput(CONFIRM);
+    await settle();
+    expect(plain(setup.render(20).join("\n"))).toContain("6/6");
+  });
+
   it("keeps product copy and every provider route within twenty columns", async () => {
     const setup = component(route(), () => undefined);
 

@@ -109,8 +109,8 @@ const SETUP_STEPS: readonly SetupScene[] = [
   "analytics",
   "provider",
   "providers",
-  "models",
   "auth",
+  "models",
 ];
 
 /** Below this width the step indicator collapses from dots to "n/N". */
@@ -161,6 +161,7 @@ export class FirstTimeSetupComponent implements Component {
   private readonly providerRouteEnabled: boolean;
   private scene: SetupScene = "intro";
   private sceneBeforeExit: Exclude<SetupScene, "exit"> = "intro";
+  private selectionBeforeExit = 0;
   private themeIndex: number;
   private analyticsIndex = 0;
   private selectionIndex = 0;
@@ -235,7 +236,7 @@ export class FirstTimeSetupComponent implements Component {
    */
   private layoutScene(body: RenderEntry[], columns: number, viewportRows: number): string[] {
     this.pointerRows.clear();
-    const contentEntries: RenderEntry[] = [];
+    let contentEntries: RenderEntry[] = [];
     const footerEntries: RenderEntry[] = [];
     for (const entry of body) {
       (entry.footer === true ? footerEntries : contentEntries).push(entry);
@@ -251,12 +252,23 @@ export class FirstTimeSetupComponent implements Component {
       contentEntries.some((entry) => entry.detail === true)
     ) {
       this.pointerRows.clear();
-      const compact = contentEntries.map((entry) =>
+      contentEntries = contentEntries.map((entry) =>
         entry.detail === true
           ? { text: theme.fg("muted", truncateToWidth(entry.text, columns - 2, "…")) }
           : entry,
       );
-      content = this.renderEntries(compact, columns, leading);
+      content = this.renderEntries(contentEntries, columns, leading);
+    }
+    if (content.length + footer.length > viewportRows) {
+      const windowed = this.windowOptionEntries(
+        contentEntries,
+        content.length,
+        viewportRows - footer.length,
+      );
+      if (windowed !== undefined) {
+        this.pointerRows.clear();
+        content = this.renderEntries(windowed, columns, leading);
+      }
     }
     if (content.length + footer.length < viewportRows) {
       // Every scene reads as a centered moment above the pinned legend,
@@ -275,6 +287,41 @@ export class FirstTimeSetupComponent implements Component {
       ];
     }
     return [...content, ...footer];
+  }
+
+  /**
+   * A choice list too tall for the viewport windows around the selection so
+   * the legend and step indicator stay on screen; a scroll indicator marks
+   * the hidden remainder. Option entries render one row each (fit), so the
+   * surrounding chrome is contentRows minus the option count. Returns
+   * undefined when windowing cannot help (no list, or the chrome alone
+   * overflows).
+   */
+  private windowOptionEntries(
+    entries: readonly RenderEntry[],
+    contentRows: number,
+    availableRows: number,
+  ): RenderEntry[] | undefined {
+    const optionCount = entries.reduce(
+      (count, entry) => (entry.option === undefined ? count : count + 1),
+      0,
+    );
+    // One row is reserved for the scroll indicator.
+    const maxVisible = Math.max(1, availableRows - (contentRows - optionCount) - 1);
+    if (optionCount <= maxVisible) return undefined;
+    const start = Math.max(
+      0,
+      Math.min(this.selectionIndex - Math.floor(maxVisible / 2), optionCount - maxVisible),
+    );
+    const end = start + maxVisible;
+    const windowed = entries.filter(
+      (entry) => entry.option === undefined || (entry.option >= start && entry.option < end),
+    );
+    windowed.push({
+      text: theme.fg("dim", `  (${this.selectionIndex + 1}/${optionCount})`),
+      fit: true,
+    });
+    return windowed;
   }
 
   /** Move published pointer rows into the padded frame so hits stay on the drawn options. */
@@ -401,8 +448,10 @@ export class FirstTimeSetupComponent implements Component {
         return;
       }
       this.sceneBeforeExit = this.scene;
+      this.selectionBeforeExit = this.selectionIndex;
       this.scene = "exit";
       this.exitIndex = 0;
+      this.selectionIndex = 0;
       this.requestRender();
       return;
     }
@@ -625,10 +674,19 @@ export class FirstTimeSetupComponent implements Component {
     if (prompt !== undefined) {
       entries.push({ text: theme.fg("text", prompt.message), detail: true });
       if (prompt.placeholder) entries.push({ text: theme.fg("muted", prompt.placeholder) });
-      entries.push({ text: theme.fg("accent", `> ${this.authInput}`) });
+      // Secrets (API keys) never reach the frame verbatim; scrollback and
+      // captures would retain them.
+      const shown =
+        prompt.type === "secret" ? "•".repeat([...this.authInput].length) : this.authInput;
+      entries.push({ text: theme.fg("accent", `> ${shown}`) });
       if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
       entries.push({
-        text: theme.fg("dim", "ctrl+c copy URL  enter submit  esc cancel"),
+        text: theme.fg(
+          "dim",
+          this.authUrl === undefined
+            ? "enter submit  esc cancel"
+            : "ctrl+c copy URL  enter submit  esc cancel",
+        ),
         footer: true,
       });
       return entries;
@@ -1033,6 +1091,7 @@ export class FirstTimeSetupComponent implements Component {
   private handleExitInput(keyData: string, cancel: boolean): void {
     if (cancel) {
       this.scene = this.sceneBeforeExit;
+      this.selectionIndex = this.selectionBeforeExit;
       this.requestRender();
       return;
     }
@@ -1047,6 +1106,7 @@ export class FirstTimeSetupComponent implements Component {
     if (!keybindings.matches(keyData, "tui.select.confirm") && keyData !== "\n") return;
     if (this.exitIndex === 0) {
       this.scene = this.sceneBeforeExit;
+      this.selectionIndex = this.selectionBeforeExit;
       this.requestRender();
     } else if (this.exitIndex === 1) {
       this.options.onSubmit({ kind: "skipped" });

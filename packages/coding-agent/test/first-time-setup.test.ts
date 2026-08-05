@@ -611,6 +611,30 @@ describe("first-time setup analytics default", () => {
     expect(canceled).toBe(true);
   });
 
+  it("aligns the exit menu highlight with the option enter activates", () => {
+    const component = new FirstTimeSetupComponent({
+      detectedTheme: "dark",
+      motionLevel: "none",
+      onThemePreview: () => undefined,
+      onSubmit: () => undefined,
+      onCancel: () => undefined,
+    });
+    component.handleInput(CONFIRM);
+    component.handleInput(DOWN);
+    component.handleInput("\x1b");
+
+    const exitLines = component.render(80).map(plain);
+    const highlighted = exitLines.find((line) => line.trimStart().startsWith("> "));
+    expect(highlighted).toContain("resume setup");
+
+    component.handleInput(CONFIRM);
+    const resumed = component.render(80).map(plain);
+    expect(resumed.join("\n")).toContain("appearance");
+    expect(resumed.find((line) => line.trimStart().startsWith("> "))).toContain(
+      "light terminal palette",
+    );
+  });
+
   it("gives exit options identical pointer and keyboard outcomes", () => {
     for (const [option, expected] of [
       [1, { result: { kind: "skipped" }, cancelled: false }],
