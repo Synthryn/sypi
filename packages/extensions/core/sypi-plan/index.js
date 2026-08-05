@@ -14,7 +14,7 @@
  * is inlined rather than imported from a sibling package.
  */
 import { Type } from "typebox";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent/extension-api";
+import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
 import { Input, SelectList, truncateToWidth } from "@synthryn/sypi-tui";
 import { materializeTasks } from "./tasks/store.js";
 import { gateDraftToolCall } from "./gate.js";
@@ -48,22 +48,6 @@ function estimateTokens(text) {
 function planMinSteps(ctx) {
   const raw = ctx.readScopedSettings("plan")?.["minSteps"];
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
-}
-async function mountBoard(ctx, build, options) {
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (_tui, _theme, _keybindings, done) => build(done),
-      frame: {
-        title: options.title,
-        ...(options.legend === undefined ? {} : { legend: options.legend }),
-        cancelValue: options.cancelValue,
-      },
-      dialog: options.dialog ?? (async () => options.cancelValue()),
-      headless: options.cancelValue,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
 }
 async function promptInput(ctx, title, placeholder, validate) {
   return mountBoard(

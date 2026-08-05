@@ -1,4 +1,4 @@
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { clampLines, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 const ROW_BUDGET_FLOOR = 3;
 const ROW_BUDGET_MAX = 12;
 const CENTERED_CHROME_ROWS = 5;
@@ -8,10 +8,6 @@ function rowBudget(rows = process.stdout.rows) {
     ROW_BUDGET_MAX,
     Math.max(ROW_BUDGET_FLOOR, Math.floor(rows) - CENTERED_CHROME_ROWS),
   );
-}
-function clampLines(lines, width) {
-  const max = Math.max(1, width);
-  return lines.map((line) => (visibleWidth(line) <= max ? line : truncateToWidth(line, max, "…")));
 }
 /** Identity style for the non-TUI dump and headless tests. */
 export const PLAIN_STYLE = { fg: (_color, text) => text, bold: (text) => text };

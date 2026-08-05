@@ -16,6 +16,7 @@
 import { type Static, Type } from "typebox";
 import {
   getSelectListTheme,
+  mountBoard,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@synthryn/sypi-coding-agent/extension-api";
@@ -29,13 +30,6 @@ export interface PlanState {
   steps: string[];
   approved: boolean;
   taskIds?: string[];
-}
-
-interface MountOptions<T> {
-  readonly title: string;
-  readonly legend?: (width: number) => string[];
-  readonly cancelValue: () => T;
-  readonly dialog?: () => Promise<T>;
 }
 
 const BOARD_MAX_VISIBLE = 12;
@@ -73,27 +67,6 @@ function estimateTokens(text: string): number {
 function planMinSteps(ctx: ExtensionContext): number {
   const raw = ctx.readScopedSettings("plan")?.["minSteps"];
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
-}
-
-async function mountBoard<T>(
-  ctx: ExtensionContext,
-  build: (done: (value: T) => void) => Component,
-  options: MountOptions<T>,
-): Promise<T> {
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (_tui, _theme, _keybindings, done) => build(done),
-      frame: {
-        title: options.title,
-        ...(options.legend === undefined ? {} : { legend: options.legend }),
-        cancelValue: options.cancelValue,
-      },
-      dialog: options.dialog ?? (async (): Promise<T> => options.cancelValue()),
-      headless: options.cancelValue,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
 }
 
 async function promptInput(

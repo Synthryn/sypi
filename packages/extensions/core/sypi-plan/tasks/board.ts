@@ -5,7 +5,7 @@
  * pure (theme injected), so it tests headless with an identity style.
  */
 import type { ThemeColor } from "@synthryn/sypi-coding-agent/extension-api";
-import { type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { clampLines, type Component, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import type { TaskDoc } from "./frontmatter.ts";
 import type { BoardData } from "./store.ts";
 
@@ -19,11 +19,6 @@ function rowBudget(rows: number | undefined = process.stdout.rows): number {
     ROW_BUDGET_MAX,
     Math.max(ROW_BUDGET_FLOOR, Math.floor(rows) - CENTERED_CHROME_ROWS),
   );
-}
-
-function clampLines(lines: readonly string[], width: number): string[] {
-  const max = Math.max(1, width);
-  return lines.map((line) => (visibleWidth(line) <= max ? line : truncateToWidth(line, max, "…")));
 }
 
 /** The slice of SyPi's `Theme` the board paints with (Theme satisfies it structurally). */

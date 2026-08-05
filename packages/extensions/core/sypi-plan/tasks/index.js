@@ -6,8 +6,8 @@
  * state under `~/.sypi`. Ids are prefix-agnostic (T-/MEM-/J-…); `depends_on`
  * edges hide blocked tasks until their dependencies clear.
  */
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent/extension-api";
-import { Input, SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { getSelectListTheme, mountBoard } from "@synthryn/sypi-coding-agent/extension-api";
+import { clampLines, Input, SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import { createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.js";
 import { parseTaskArgs, taskCommandParams, taskParameters, TASKS_USAGE } from "./command.js";
 import { runTaskOperation, showTask, taskLine } from "./task-operations.js";
@@ -28,45 +28,6 @@ const BOARD_LAYOUT = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 48,
 };
-function clampLines(lines, width) {
-  const limit = Math.max(1, width);
-  return lines.map((line) =>
-    visibleWidth(line) <= limit ? line : truncateToWidth(line, limit, "…"),
-  );
-}
-async function mountBoard(ctx, build, options) {
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (tui, theme, _keybindings, done) =>
-        build(done, {
-          requestRender: () => {
-            tui.requestRender();
-          },
-          fg: (color, text) => theme.fg(color, text),
-          bold: (text) => theme.bold(text),
-        }),
-      frame: {
-        title: options.title,
-        ...(options.legend === undefined ? {} : { legend: options.legend }),
-        cancelValue: options.cancelValue,
-      },
-      dialog: options.dialog ?? (async () => options.cancelValue()),
-      headless: options.headless ?? options.cancelValue,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom(
-    (tui, theme, _keybindings, done) =>
-      build(done, {
-        requestRender: () => {
-          tui.requestRender();
-        },
-        fg: (color, text) => theme.fg(color, text),
-        bold: (text) => theme.bold(text),
-      }),
-    { overlay: true },
-  );
-}
 async function pickValue(ctx, items, listTheme = getSelectListTheme(), title = "select") {
   return mountBoard(
     ctx,

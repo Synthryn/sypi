@@ -8,6 +8,7 @@
  */
 import {
   getSelectListTheme,
+  mountBoard,
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ThemeColor,
@@ -18,7 +19,7 @@ import type {
   SelectListLayoutOptions,
   SelectListTheme,
 } from "@synthryn/sypi-tui";
-import { Input, SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { clampLines, Input, SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 import {
   type BoardStyle,
   createTaskKanban,
@@ -46,70 +47,11 @@ import {
 type Fg = (color: ThemeColor, text: string) => string;
 type LineBuilder = (width: number) => string[];
 
-interface BoardHost {
-  readonly requestRender: () => void;
-  readonly fg: Fg;
-  readonly bold: (text: string) => string;
-}
-
-interface MountOptions<T> {
-  readonly title: string;
-  readonly legend?: LineBuilder;
-  readonly cancelValue: () => T;
-  readonly dialog?: () => Promise<T>;
-  readonly headless?: () => T | Promise<T>;
-}
-
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 48,
 };
-
-function clampLines(lines: readonly string[], width: number): string[] {
-  const limit = Math.max(1, width);
-  return lines.map((line) =>
-    visibleWidth(line) <= limit ? line : truncateToWidth(line, limit, "…"),
-  );
-}
-
-async function mountBoard<T>(
-  ctx: ExtensionCommandContext,
-  build: (done: (value: T) => void, host: BoardHost) => Component,
-  options: MountOptions<T>,
-): Promise<T> {
-  if (typeof ctx.ui.runBoard === "function") {
-    const result = await ctx.ui.runBoard({
-      factory: (tui, theme, _keybindings, done) =>
-        build(done, {
-          requestRender: (): void => {
-            tui.requestRender();
-          },
-          fg: (color, text): string => theme.fg(color, text),
-          bold: (text): string => theme.bold(text),
-        }),
-      frame: {
-        title: options.title,
-        ...(options.legend === undefined ? {} : { legend: options.legend }),
-        cancelValue: options.cancelValue,
-      },
-      dialog: options.dialog ?? (async (): Promise<T> => options.cancelValue()),
-      headless: options.headless ?? options.cancelValue,
-    });
-    return result.value;
-  }
-  return ctx.ui.custom(
-    (tui, theme, _keybindings, done) =>
-      build(done, {
-        requestRender: (): void => {
-          tui.requestRender();
-        },
-        fg: (color, text): string => theme.fg(color, text),
-        bold: (text): string => theme.bold(text),
-      }),
-    { overlay: true },
-  );
-}
 
 async function pickValue(
   ctx: ExtensionCommandContext,
