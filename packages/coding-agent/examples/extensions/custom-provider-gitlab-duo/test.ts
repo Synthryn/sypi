@@ -16,7 +16,7 @@ import {
   streamSimple,
 } from "@synthryn/sypi-ai/compat";
 import { readFileSync } from "fs";
-import { getAgentDir } from "packages/coding-agent/src/config.js";
+import { getAgentDir } from "@synthryn/sypi-coding-agent";
 import { join } from "path";
 import { MODELS, streamGitLabDuo } from "./index.ts";
 
