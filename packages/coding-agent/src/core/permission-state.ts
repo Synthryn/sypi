@@ -27,7 +27,14 @@ const SECRET_FILE_PATTERNS: readonly RegExp[] = [
   /^secrets\./,
   /^\.htpasswd$/,
 ];
-const SECRET_PATH_PATTERNS: readonly RegExp[] = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/];
+// `.git/config` holds credentials whenever a remote is an https url with a token
+// in it, which is the normal shape after `gh auth` or a CI checkout.
+// Keep in sync with the identical list in core/secrets.ts.
+const SECRET_PATH_PATTERNS: readonly RegExp[] = [
+  /\.aws\/credentials$/,
+  /\.ssh\/[^/]+$/,
+  /\.git\/config$/,
+];
 
 type ProfileResolver = (options: EffectiveProfileOptions) => EffectiveProfile;
 

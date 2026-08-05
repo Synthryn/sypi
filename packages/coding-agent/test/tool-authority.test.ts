@@ -251,13 +251,129 @@ describe("tool-call authority", () => {
     expect(prompted.at(-1)).toContain("run this anyway?");
     expect(state.calls).toBe(1);
     expect(gateRecords().map((r) => r.verdict)).toEqual(["reject", "replay"]);
+  });
 
-    // Refusing once settles it: repeating gets the recorded answer, not another prompt.
+  /** Answer the escalation prompt with one of its own options. */
+  function answering(choice: string): AuthorityRequest {
+    return {
+      ...request("bash", { command: "vitest" }),
+      prompt: async (title: string): Promise<string | undefined> => {
+        prompted.push(title);
+        return choice;
+      },
+    };
+  }
+
+  it("keeps asking after a dismissed prompt, because dismissing decided nothing", async () => {
+    counting("convention", convention);
+    // The stock prompt dismisses every time. The first call is the rejection itself; the two after
+    // it each escalate, and each must ask, because a dismissal left nothing to answer them from.
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    const dismissed = prompted.length;
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect(prompted).toHaveLength(dismissed + 2);
+
+    // And an explicit no still settles it: the next call gets the record, not a prompt.
+    expect((await authorizeToolCall(answering("keep the rejection"))).authorized).toBe(false);
     const asked = prompted.length;
     expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
       false,
     );
     expect(prompted).toHaveLength(asked);
+  });
+
+  it("treats a failed escalation prompt as unanswered, not as a refusal", async () => {
+    counting("convention", convention);
+    const failing: AuthorityRequest = {
+      ...request("bash", { command: "vitest" }),
+      prompt: async () => {
+        throw new Error("the approval surface went away");
+      },
+    };
+    // The first call is the rejection itself; only the second escalates it.
+    expect((await authorizeToolCall(failing)).authorized).toBe(false);
+    expect((await authorizeToolCall(failing)).authorized).toBe(false);
+    // The failure recorded nothing, so a working prompt is still consulted.
+    expect((await authorizeToolCall(answering("run it anyway"))).authorized).toBe(true);
+  });
+
+  it("puts one question to the user when the same call arrives twice at once", async () => {
+    const state = counting("convention", convention);
+    // Both spellings take their first rejection here, so the parallel batch below is entirely
+    // escalation: nothing in it is a fresh decision.
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect((await authorizeToolCall(request("bash", { command: "vitest " }))).authorized).toBe(
+      false,
+    );
+    expect(state.calls).toBe(2);
+
+    // Identical calls in one assistant message run in parallel. A duplicate must inherit the one
+    // answer rather than raising a second prompt whose answer could erase the first.
+    let releaseRefusal: (() => void) | undefined;
+    const refused = new Promise<void>((resolve) => {
+      releaseRefusal = resolve;
+    });
+    let asks = 0;
+    const concurrent: AuthorityRequest = {
+      ...request("bash", { command: "vitest" }),
+      prompt: async () => {
+        asks += 1;
+        await refused;
+        return "keep the rejection";
+      },
+    };
+    // The third is the same action respaced, which is the cheapest way to ask a settled question
+    // again - so it has to join the same prompt, not open its own.
+    const respaced: AuthorityRequest = { ...concurrent, args: { command: "vitest " } };
+    const all = Promise.all([
+      authorizeToolCall(concurrent),
+      authorizeToolCall(concurrent),
+      authorizeToolCall(respaced),
+    ]);
+    // Every call is now past the point where it either owns the prompt or joined it.
+    expect(releaseRefusal).toBeDefined();
+    releaseRefusal?.();
+    expect((await all).map((decision) => decision.authorized)).toEqual([false, false, false]);
+    expect(asks).toBe(1);
+
+    // The refusal stands afterwards, so a later duplicate is answered from the ledger.
+    const asked = prompted.length;
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect(prompted).toHaveLength(asked);
+  });
+
+  it("makes a refusal cover the same call dressed differently", async () => {
+    const state = counting("convention", convention);
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect((await authorizeToolCall(answering("keep the rejection"))).authorized).toBe(false);
+
+    // Respaced, and carrying a field the tool ignores: the same action, so the same answer.
+    const asked = prompted.length;
+    const varied = await authorizeToolCall(
+      request("bash", { command: " vitest  ", timeout: 5000 }),
+    );
+    expect(varied.authorized).toBe(false);
+    expect(prompted).toHaveLength(asked);
+    expect(state.calls).toBe(1);
+
+    // A genuinely different command is still a fresh question.
+    expect((await authorizeToolCall(request("bash", { command: "vitest run" }))).authorized).toBe(
+      false,
+    );
+    expect(state.calls).toBe(2);
   });
 
   it("lifts a policy rejection once the user says so, and only for that call", async () => {

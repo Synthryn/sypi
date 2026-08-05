@@ -21,7 +21,10 @@ const SECRET_FILE_PATTERNS: RegExp[] = [
   /^\.htpasswd$/,
 ];
 
-const SECRET_PATH_PATTERNS: RegExp[] = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/];
+// `.git/config` holds credentials whenever a remote is an https url with a token
+// in it, which is the normal shape after `gh auth` or a CI checkout.
+// Keep in sync with the identical list in core/permission-state.ts.
+const SECRET_PATH_PATTERNS: RegExp[] = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/, /\.git\/config$/];
 
 export function isSecretFile(path: string): boolean {
   const name = basename(path);

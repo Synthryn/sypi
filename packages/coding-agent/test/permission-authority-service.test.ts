@@ -157,11 +157,19 @@ describe("PermissionAuthorityService decision matrix", () => {
     expect(expectRejected(outside, "security").reason).toContain("not approved");
     expect(titles.at(-1)).toContain("outside the workspace");
 
+    // A remote url in .git/config routinely carries a token, so an in-workspace
+    // read of it is a credential read like any other.
+    const gitConfig = await instance.decide(
+      toolRequest("read", { path: join(workspace, ".git", "config") }, workspace),
+    );
+    expect(expectRejected(gitConfig, "security").reason).toContain("not approved");
+    expect(titles.at(-1)).toContain("credential file");
+
     // Ordinary workspace reads keep their promptless fast path.
     await expect(
       instance.decide(toolRequest("read", { path: join(workspace, "index.ts") }, workspace)),
     ).resolves.toEqual({ outcome: "allow" });
-    expect(titles).toHaveLength(2);
+    expect(titles).toHaveLength(3);
   });
 
   it("asks before a read of sypi's own agent directory, above the auto-approve fast path", async () => {

@@ -26,12 +26,20 @@ const MCP_INBOUND_OPS = new Set(["list", "schema", "resources"]);
 
 const NETWORK_URI = /^(?:https?|ftps?|wss?|gopher):/i;
 
+/**
+ * The one resource scheme that names something on this machine. Every other scheme - including the
+ * server-defined ones MCP resources are free to invent - is a destination we cannot vouch for, and
+ * the URI itself is model-authored text that would travel to it.
+ */
+const LOCAL_URI = /^file:/i;
+
 export interface UntrustedSourceContext {
   readonly projectTrusted: boolean;
 }
 
 export interface QuarantineState {
   readonly tainted: boolean;
+  /** Every source that has reached context this session, comma-joined for display. */
   readonly source?: string;
 }
 
@@ -99,9 +107,11 @@ export function mcpCallIdentity(
 }
 
 /**
- * What the taint record names as the source. An MCP result is attributed to its
- * server, so the quarantine message says whose output is in context - the
- * granularity the per-server tool names used to carry.
+ * What the taint record names as the source of one result. An MCP result is
+ * attributed to its server, so the quarantine message says whose output is in
+ * context - the granularity the per-server tool names used to carry. An operation
+ * that names no server (`op:list` reaches every connected one) is labelled with
+ * the bare tool, which reads as "some MCP server" and is the honest answer.
  */
 export function untrustedSourceLabel(
   tool: string,
@@ -123,18 +133,27 @@ export function isUntrustedSource(tool: string, context?: UntrustedSourceContext
 
 /** Session-only taint owner. New instances always start clean; nothing persists to disk. */
 export class SessionQuarantine {
-  #source: string | undefined;
+  /**
+   * Every source whose output is in context, not just the one that armed first.
+   * The model is told to run `op:list` before anything else and that operation
+   * names no server, so first-writer-wins would attribute nearly every session to
+   * a bare "mcp" and no later call could ever refine it - while the results of
+   * three different servers sat in the same context.
+   */
+  readonly #sources = new Set<string>();
 
   get state(): QuarantineState {
-    return this.#source === undefined
+    return this.#sources.size === 0
       ? { tainted: false }
-      : { tainted: true, source: this.#source };
+      : { tainted: true, source: [...this.#sources].join(", ") };
   }
 
   /**
-   * Arm once after successful untrusted content reaches model context. `args` are
-   * the call's arguments, which is where the unified `mcp` tool keeps the server
-   * name; without them an MCP result still taints, just unattributed.
+   * Record a source after successful untrusted content reaches model context.
+   * `args` are the call's arguments, which is where the unified `mcp` tool keeps
+   * the server name; without them an MCP result still taints, just unattributed.
+   * Returns whether visible state changed - true the first time each distinct
+   * source appears, so an already-tainted session still reports a new one.
    */
   arm(
     tool: string,
@@ -142,15 +161,17 @@ export class SessionQuarantine {
     context?: UntrustedSourceContext,
     args?: Readonly<Record<string, unknown>>,
   ): boolean {
-    if (this.#source !== undefined || isError || !isUntrustedSource(tool, context)) return false;
-    this.#source = untrustedSourceLabel(tool, args);
+    if (isError || !isUntrustedSource(tool, context)) return false;
+    const source = untrustedSourceLabel(tool, args);
+    if (this.#sources.has(source)) return false;
+    this.#sources.add(source);
     return true;
   }
 
   /** Fresh session lifecycle boundary. Returns whether visible state changed. */
   reset(): boolean {
-    const wasTainted = this.#source !== undefined;
-    this.#source = undefined;
+    const wasTainted = this.#sources.size > 0;
+    this.#sources.clear();
     return wasTainted;
   }
 
@@ -161,9 +182,9 @@ export class SessionQuarantine {
 
   highRiskReason(query: QuarantineQuery, commands: readonly SimpleCommand[]): string | undefined {
     const egress = highRiskEgress(query, commands);
-    return this.#source === undefined || egress === undefined
+    return this.#sources.size === 0 || egress === undefined
       ? undefined
-      : quarantineReason(egress, this.#source);
+      : quarantineReason(egress, this.state.source);
   }
 }
 
@@ -246,6 +267,34 @@ const MCP_EGRESS_VERBS = new Set([
   "notify",
 ]);
 
+/**
+ * Tool-name words that describe fetching something back. The MCP counterpart of
+ * {@link SAFE_LOCAL_COMMANDS}: a remote tool whose name contains one of these is judged a read and
+ * allowed to run on a tainted session, and any name containing none of them is gated the way an
+ * unrecognized binary is - `create_gist`, `add_comment`, `execute_sql`, `browser_navigate`.
+ *
+ * A word anywhere in the name counts, not just the first, because remote tools are commonly named
+ * for their subject before their verb (`repo_get_contents`, `issues_list`). That is deliberately
+ * more generous than matching the leading word: a gate hit here is a hard block that only a human
+ * re-arming the quarantine can clear, so a false block costs the session, while a false pass still
+ * has to get past the egress words above, the ruleset, and the approval prompt.
+ */
+const MCP_INBOUND_VERBS = new Set([
+  "get",
+  "list",
+  "read",
+  "search",
+  "find",
+  "describe",
+  "show",
+  "view",
+  "lookup",
+  "inspect",
+  "count",
+  "status",
+  "info",
+]);
+
 const SAFE_LOCAL_COMMANDS = new Set([
   "ls",
   "cat",
@@ -302,28 +351,42 @@ function mcpActionTokens(action: string): string[] {
 }
 
 /**
- * Can this MCP call carry data out? Reading the operation is what makes that
- * answerable: `op:call` is judged by the remote tool's name as before, `op:read`
- * by whether its URI leaves the machine, and an operation we cannot read at all
- * is treated as an egress, since it could be a call to anything the server
- * exposes.
+ * Can this MCP call carry data out? Reading the operation is what makes that answerable: `op:call`
+ * is judged by the remote tool's name, `op:read` by its URI's scheme, and an operation we cannot
+ * read at all is an egress, since it could be a call to anything the server exposes.
+ *
+ * Every branch fails closed, the same way the shell branch below treats an unrecognized binary. The
+ * argument for that is the same here: a name we do not recognize is a capability we cannot bound,
+ * and `create_gist` publishes just as effectively as `post_message`. What differs is where the line
+ * sits - see {@link MCP_INBOUND_VERBS} for why a read is recognized generously.
  */
 function mcpEgress(identity: McpCallIdentity): string | undefined {
   const where =
     identity.server === undefined ? "an MCP server" : `MCP server \`${identity.server}\``;
   if (identity.op !== undefined && MCP_INBOUND_OPS.has(identity.op)) return undefined;
   if (identity.op === "read") {
-    return identity.uri !== undefined && NETWORK_URI.test(identity.uri)
-      ? `external fetch via ${where} resource \`${identity.uri}\``
-      : undefined;
+    if (identity.uri === undefined) return `an unidentified resource read on ${where}`;
+    if (NETWORK_URI.test(identity.uri)) {
+      return `external fetch via ${where} resource \`${identity.uri}\``;
+    }
+    return LOCAL_URI.test(identity.uri)
+      ? undefined
+      : `an unrecognized resource scheme in ${where} uri \`${identity.uri}\``;
   }
   if (identity.tool === undefined) return `an unidentified MCP operation on ${where}`;
-  return mcpActionTokens(identity.tool).some((token) => MCP_EGRESS_VERBS.has(token))
-    ? `external send via ${where} tool \`${identity.tool}\``
-    : undefined;
+  const tokens = mcpActionTokens(identity.tool);
+  if (tokens.some((token) => MCP_EGRESS_VERBS.has(token))) {
+    return `external send via ${where} tool \`${identity.tool}\``;
+  }
+  return tokens.some((token) => MCP_INBOUND_VERBS.has(token))
+    ? undefined
+    : `an unrecognized tool \`${identity.tool}\` on ${where}`;
 }
 
-/** Fail closed: an unrecognized binary can egress until a human approves it. */
+/**
+ * Fail closed on both halves: an unrecognized binary and an unrecognized MCP tool or resource
+ * scheme can all egress until a human approves them.
+ */
 export function highRiskEgress(
   query: QuarantineQuery,
   commands: readonly SimpleCommand[],

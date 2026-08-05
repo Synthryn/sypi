@@ -69,7 +69,10 @@ describe("permission state", () => {
     expect(state.activeRuleset("/project", false)).toBe("personal");
     expect(() => state.path("../escape")).toThrow("invalid permission ruleset name");
     expect(isPermissionSecretFile("/project/.env.local")).toBe(true);
+    // A remote url in .git/config routinely carries a token.
+    expect(isPermissionSecretFile("/project/.git/config")).toBe(true);
     expect(isPermissionSecretFile("/project/src/index.ts")).toBe(false);
+    expect(isPermissionSecretFile("/project/config")).toBe(false);
     expect(
       existsSync(new URL("../../../extensions/sypi-permissions/state.ts", import.meta.url)),
     ).toBe(false);

@@ -44,9 +44,11 @@ import {
   type CorrectnessRejection,
 } from "./tool-authority-contract.ts";
 import {
+  askToLiftRejection,
   auditDetail,
+  coarseLedgerKey,
   ledgerKey,
-  userLiftsRejection,
+  type EscalationOutcome,
   type LedgerEntry,
 } from "./tool-authority-ledger.ts";
 
@@ -79,6 +81,18 @@ interface AuthorityState {
   readonly mandatoryFloor: AuthorityDecider[];
   readonly deciders: AuthorityDecider[];
   readonly ledger: Map<string, LedgerEntry>;
+  /**
+   * Refusals indexed by what the call does rather than by its exact arguments, so respacing a
+   * command or adding a field the tool ignores replays the refusal instead of asking again.
+   */
+  readonly coarseRefusals: Map<string, LedgerEntry>;
+  /**
+   * The escalation currently open for one action, keyed as {@link escalateOnce} describes. Tool
+   * calls run in parallel, so an assistant message holding the same call twice would otherwise put
+   * the same question twice and let whichever answer settled last stand - erasing a refusal with a
+   * duplicate's yes.
+   */
+  readonly openEscalations: Map<string, Promise<EscalationOutcome>>;
   bypass: boolean;
   ceiling: AuthorityCeiling | undefined;
   sessionPosture: string;
@@ -106,6 +120,8 @@ export class ToolAuthority {
       mandatoryFloor: [...mandatoryFloor],
       deciders: [],
       ledger: new Map(),
+      coarseRefusals: new Map(),
+      openEscalations: new Map(),
       bypass: false,
       ceiling: undefined,
       sessionPosture: "suggest",
@@ -127,6 +143,8 @@ export class ToolAuthority {
     state.deciders.length = 0;
     state.compatibilityDeciders.clear();
     state.ledger.clear();
+    state.coarseRefusals.clear();
+    state.openEscalations.clear();
     state.bypass = false;
     state.ceiling = undefined;
     state.sessionPosture = "suggest";
@@ -142,6 +160,8 @@ export class ToolAuthority {
       }
     }
     state.ledger.clear();
+    state.coarseRefusals.clear();
+    state.openEscalations.clear();
     state.bypass = false;
     state.sessionPosture = "suggest";
     state.permissionAuthorityService?.resetSession();
@@ -188,10 +208,11 @@ export class ToolAuthority {
   }
 
   clearLedger(reason: string): void {
-    const ledger = stateOf(this).ledger;
-    if (ledger.size === 0) return;
-    const cleared = ledger.size;
-    ledger.clear();
+    const state = stateOf(this);
+    const cleared = state.ledger.size;
+    if (cleared === 0 && state.coarseRefusals.size === 0) return;
+    state.ledger.clear();
+    state.coarseRefusals.clear();
     auditPostureChange("ledger", `${cleared} recorded`, `cleared: ${reason}`);
   }
 
@@ -369,6 +390,42 @@ function ceilingRejection(
 }
 
 /**
+ * Ask about one rejection at a time, and apply the answer where it was asked. A call that arrives
+ * while the same question is already open joins that answer instead of raising a second prompt: one
+ * action is one question, and one question gets one decision, so a duplicate cannot overwrite a
+ * refusal by settling after it. Recording inside the shared promise closes the same door for a
+ * duplicate arriving just after the answer, which finds the ledger updated rather than a stale gap.
+ *
+ * Waiting is keyed on the coarse identity where there is one, so a caller that emits the same
+ * action a dozen ways in one parallel batch gets one prompt rather than a dozen. Recording still
+ * uses both keys: the exact one answers a byte-identical repeat, the coarse one a dressed-up repeat.
+ */
+function escalateOnce(
+  state: AuthorityState,
+  keys: { readonly exact: string; readonly coarse: string | undefined },
+  request: AuthorityRequest,
+  recorded: LedgerEntry,
+): Promise<EscalationOutcome> {
+  const asked = keys.coarse ?? keys.exact;
+  const open = state.openEscalations.get(asked);
+  if (open !== undefined) return open;
+  const asking = askToLiftRejection(request, recorded).then((outcome) => {
+    if (outcome === "lifted") {
+      state.ledger.delete(keys.exact);
+      if (keys.coarse !== undefined) state.coarseRefusals.delete(keys.coarse);
+    } else if (outcome === "refused") {
+      const refusal: LedgerEntry = { ...recorded, escalationRefused: true };
+      state.ledger.set(keys.exact, refusal);
+      if (keys.coarse !== undefined) state.coarseRefusals.set(keys.coarse, refusal);
+    }
+    state.openEscalations.delete(asked);
+    return outcome;
+  });
+  state.openEscalations.set(asked, asking);
+  return asking;
+}
+
+/**
  * Authorize one tool call. Called by the agent loop after the `tool_call` chain, on the arguments
  * that will execute.
  */
@@ -428,7 +485,10 @@ async function authorizeWith(
   }
 
   const key = ledgerKey(request);
-  const recorded = state.ledger.get(key);
+  const coarseKey = coarseLedgerKey(request);
+  const recorded =
+    state.ledger.get(key) ??
+    (coarseKey === undefined ? undefined : state.coarseRefusals.get(coarseKey));
   if (recorded !== undefined) {
     if (GATE_CLASS_CONTRACT[recorded.gate].retryStable || recorded.escalationRefused === true) {
       auditGateDecision({
@@ -445,9 +505,15 @@ async function authorizeWith(
     if (GATE_CLASS_CONTRACT[recorded.gate].advisoryAfterRejection) {
       // A yes is spent on this one call - the entry goes, so the next identical call is
       // decided from scratch instead of inheriting this answer. A no is recorded and
-      // replayed from here on, so refusing once ends the question for the session.
-      if (await userLiftsRejection(request, recorded)) {
-        state.ledger.delete(key);
+      // replayed from here on, so refusing once ends the question for the session. A
+      // prompt nobody answered records neither, and the next call asks again.
+      const outcome = await escalateOnce(
+        state,
+        { exact: key, coarse: coarseKey },
+        request,
+        recorded,
+      );
+      if (outcome === "lifted") {
         auditGateDecision({
           tool: request.tool,
           call: request.toolCallId,
@@ -459,7 +525,6 @@ async function authorizeWith(
         });
         return { authorized: true };
       }
-      state.ledger.set(key, { ...recorded, escalationRefused: true });
       auditGateDecision({
         tool: request.tool,
         call: request.toolCallId,

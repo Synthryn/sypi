@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PermissionRulesetError,
   PermissionRulesetStore,
@@ -46,5 +46,51 @@ describe("permission ruleset store", () => {
       },
     });
     expect(() => unreadable.list()).toThrow(PermissionRulesetError);
+  });
+
+  describe("same-granule rewrite", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("does not serve a same-granule rewrite from the stale cache", () => {
+      // A freshly-written file: its mtime is "now", so a read this instant
+      // lands in the same coarse timestamp granule as the write.
+      const mtime = Date.now();
+      let raw = '{"action":"allow","tool":"bash"}\n';
+      const store = new PermissionRulesetStore({
+        directory: () => "/state/permissions",
+        readText: () => raw,
+        mtimeMs: () => mtime,
+      });
+
+      expect(store.load("personal")).toEqual([{ action: "allow", tool: "bash" }]);
+
+      // A second write lands within the same granule, so its mtime ties the
+      // cached entry's — a naive mtime-only cache would keep serving "allow".
+      raw = '{"action":"deny","tool":"bash"}\n';
+      expect(store.load("personal")).toEqual([{ action: "deny", tool: "bash" }]);
+    });
+
+    it("trusts the cache once a read has genuinely outrun the granule", () => {
+      const mtime = Date.now();
+      let raw = '{"action":"allow","tool":"bash"}\n';
+      const store = new PermissionRulesetStore({
+        directory: () => "/state/permissions",
+        readText: () => raw,
+        mtimeMs: () => mtime,
+      });
+
+      // Advance well past the granule before the first read, so this entry is
+      // marked settled and later same-mtime reads may trust it.
+      vi.advanceTimersByTime(3_000);
+      expect(store.load("personal")).toEqual([{ action: "allow", tool: "bash" }]);
+
+      raw = '{"action":"deny","tool":"bash"}\n';
+      expect(store.load("personal")).toEqual([{ action: "allow", tool: "bash" }]);
+    });
   });
 });
