@@ -25,7 +25,6 @@ export const THIRD_PARTY_BINARY_CONTRACTS: readonly ThirdPartyBinaryContract[] =
     ownerDecision:
       "choose core embedding or a checksummed optional target-asset installer before enabling",
   },
-  { binary: "js-debug-adapter", owner: "debug extension", delivery: "path-remedy" },
   { binary: "gh", owner: "skills install", delivery: "fallback" },
   { binary: "gh", owner: "tracker extension", delivery: "path-remedy" },
 ];

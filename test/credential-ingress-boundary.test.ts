@@ -92,7 +92,7 @@ function surfaceNames(group: SurfaceGroup): string[] {
 
 function productExtensions(): string[] {
   const manifest = JSON.parse(
-    readFileSync(join(ROOT, "extensions/package.json"), "utf8"),
+    readFileSync(join(ROOT, "packages/coding-agent/dist/bundled-extensions/package.json"), "utf8"),
   ) as ProductManifest;
   const extensions = manifest.sypi?.extensions;
   return Array.isArray(extensions)

@@ -113,7 +113,10 @@ describe("setup surface", () => {
   });
 
   it("keeps startup free of the retired extension trigger", () => {
-    const manifestPath = new URL("../../../extensions/package.json", import.meta.url);
+    const manifestPath = new URL(
+      "../../../dist/bundled-extensions/package.json",
+      import.meta.url,
+    );
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       readonly sypi: { readonly extensions: readonly string[] };
     };

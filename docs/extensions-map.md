@@ -214,17 +214,15 @@ an install, removal, or edit takes effect on the next load (or `/reload`).
 
 ## Migration status
 
-The repository-root `extensions/` and `core/` trees are **frozen transitional
-shims**, slated for deletion. They exist only to keep the development product
-runnable while the package ports land; the product ships (and the binary
-embeds) the root kit today via `DEFAULT_CORE_EXTENSION_NAMES` and
-`scripts/bundle-extensions.ts`. Two development-only seams reference them:
-`npm run dev:install` (`scripts/dev-install.ts`) registers the root
-`extensions/` package into a local harness, and `npm start` runs the dist CLI
-with `-e ./extensions`. Neither is a supported composition path - see
-`spec/extension-api.md` section 7 for the enumerated transition exceptions. New
-extensions use packages only, and the gate rejects new root runtime files
-("place optional behavior under `packages/extensions/*`").
+The repository-root `extensions/` and `core/` trees are **gone** (deleted in the
+unified-system landing). The product ships, and the binary embeds, the bundled
+core tier staged by `scripts/bundle-extensions.ts` from `packages/extensions/core/`
+(28 self-contained packages; `sypi-editor` and `sypi-budget` are staged but
+opt-in-excluded from the default set, `BUNDLED_OPT_IN_EXCLUDED`). There are no
+root seams left: `npm start` runs the dist CLI plain, `scripts/dev-install.ts`
+and `scripts/dev-link.sh` were removed, and `spec/extension-api.md` section 7
+no longer enumerates transition exceptions. Extensions use packages only, and
+the boundary gate rejects anything outside the public API surface.
 
 Each legacy directory maps to a package under `packages/extensions/`, split
 into the `core/` and `optional/` subdirectories. The split is in flight: the
