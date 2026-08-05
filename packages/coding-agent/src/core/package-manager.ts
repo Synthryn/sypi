@@ -1687,12 +1687,24 @@ export class DefaultPackageManager implements PackageManager {
     await this.runCommand(npmCommand.command, [...npmCommand.args, ...args], options);
   }
 
-  private getGitDependencyInstallArgs(): string[] {
+  /**
+   * Package-manager arguments for a git checkout's dependency install.
+   *
+   * A git source names a host and path directly — `git:`, `ssh://`, `http://`
+   * and `https://` URLs plus the `git@host:path` shorthand are all accepted,
+   * against any host — so the tree is attacker-choosable whenever the catalog
+   * does not pin it. Only a checkout {@link verifyInstalledGitIntegrity}
+   * actually verified may run lifecycle scripts; every other checkout installs
+   * with `--ignore-scripts`, which npm, pnpm and bun all understand.
+   */
+  private getGitDependencyInstallArgs(verified: boolean): string[] {
     const configuredCommand = this.settingsManager.getNpmCommand();
-    if (configuredCommand && configuredCommand.length > 0) {
-      return ["install"];
+    const args =
+      configuredCommand && configuredCommand.length > 0 ? ["install"] : ["install", "--omit=dev"];
+    if (!verified) {
+      args.push("--ignore-scripts");
     }
-    return ["install", "--omit=dev"];
+    return args;
   }
 
   private getNpmInstallArgs(specs: string[], installRoot: string): string[] {
@@ -1746,6 +1758,9 @@ export class DefaultPackageManager implements PackageManager {
     this.assertVerifiableNpmIntegritySource(source);
     const installRoot = this.getNpmInstallRoot(scope, temporary);
     this.assertManagedInstallPath(installRoot, scope, temporary);
+    // Refuse a name that would land outside node_modules before the package
+    // manager ever runs, not only when the install path is next computed.
+    this.resolveNpmPackagePath(installRoot, source.name);
     this.ensureNpmProject(installRoot);
     try {
       await this.runNpmCommand(this.getNpmInstallArgs([source.spec], installRoot));
@@ -1916,7 +1931,7 @@ export class DefaultPackageManager implements PackageManager {
    * so it runs in offline mode too.
    */
   private async verifyInstalledGitIntegrity(source: GitSource, targetDir: string): Promise<void> {
-    const spec = `git:${source.host}/${source.path}${source.ref === undefined ? "" : `@${source.ref}`}`;
+    const spec = this.gitCatalogSpec(source);
     const entry = this.catalogEntryForSpec(spec);
     if (entry === undefined || entry.source.kind !== "remote") return;
     const recorded = entry.source.integrity;
@@ -1930,6 +1945,24 @@ export class DefaultPackageManager implements PackageManager {
     throw new Error(
       `integrity verification failed for ${spec}: checked out ${commitSha} does not match catalog ${recorded} - refusing install`,
     );
+  }
+
+  /** The catalog spec a git source is recorded under. */
+  private gitCatalogSpec(source: GitSource): string {
+    const ref = source.ref === undefined ? "" : `@${source.ref}`;
+    return `git:${source.host}/${source.path}${ref}`;
+  }
+
+  /**
+   * Whether a git source is pinned to a ref the catalog records an integrity
+   * for — the only state in which {@link verifyInstalledGitIntegrity} checks
+   * anything, and so the only state in which the checked-out tree is known
+   * content rather than whatever the remote served.
+   */
+  private isCatalogVerifiedGitSource(source: GitSource): boolean {
+    if (source.ref === undefined) return false;
+    const entry = this.catalogEntryForSpec(this.gitCatalogSpec(source));
+    return entry?.source.kind === "remote" && entry.source.integrity !== undefined;
   }
 
   /**
@@ -1946,7 +1979,10 @@ export class DefaultPackageManager implements PackageManager {
     if (injected !== undefined) return injected;
     const catalogFallback = this.catalogRepositoryFallback(source);
     if (catalogFallback !== undefined) return catalogFallback;
-    const packageJsonPath = join(installRoot, "node_modules", source.name, "package.json");
+    const packageJsonPath = join(
+      this.resolveNpmPackagePath(installRoot, source.name),
+      "package.json",
+    );
     if (!existsSync(packageJsonPath)) return undefined;
     try {
       const pkg = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as { repository?: unknown };
@@ -2032,7 +2068,7 @@ export class DefaultPackageManager implements PackageManager {
         await this.runCommand("git", ["checkout", source.ref], { cwd: targetDir });
       }
       await this.verifyInstalledGitIntegrity(source, targetDir);
-      await this.installGitDependencies(targetDir);
+      await this.installGitDependencies(source, targetDir);
     } catch (error) {
       rmSync(targetDir, { recursive: true, force: true });
       this.pruneEmptyGitParents(targetDir, gitRoot);
@@ -2074,7 +2110,7 @@ export class DefaultPackageManager implements PackageManager {
       throw error;
     }
     if (moved) {
-      await this.installGitDependencies(targetDir);
+      await this.installGitDependencies(source, targetDir);
     }
   }
 
@@ -2112,11 +2148,14 @@ export class DefaultPackageManager implements PackageManager {
     return true;
   }
 
-  private async installGitDependencies(targetDir: string): Promise<void> {
+  private async installGitDependencies(source: GitSource, targetDir: string): Promise<void> {
     const packageJsonPath = join(targetDir, "package.json");
     if (!existsSync(packageJsonPath)) return;
     this.assertManagedGitDependencyPaths(targetDir);
-    await this.runNpmCommand(this.getGitDependencyInstallArgs(), { cwd: targetDir });
+    await this.runNpmCommand(
+      this.getGitDependencyInstallArgs(this.isCatalogVerifiedGitSource(source)),
+      { cwd: targetDir },
+    );
   }
 
   private assertManagedGitDependencyPaths(targetDir: string): void {
@@ -2219,15 +2258,22 @@ export class DefaultPackageManager implements PackageManager {
     assertManagedPath(root, path);
   }
 
+  /**
+   * The managed node_modules path of one npm package, refused when the name
+   * escapes the install root. {@link parseNpmSpec}'s name grammar admits dots,
+   * so `npm:../..` parses as a package named `../..`; joined blindly that
+   * addresses a tree outside the root, which the install reads from and a
+   * failed integrity check removes.
+   */
+  private resolveNpmPackagePath(installRoot: string, name: string): string {
+    return this.resolveManagedPath(join(installRoot, "node_modules"), name);
+  }
+
   private getManagedNpmInstallPath(source: NpmSource, scope: SourceScope): string {
-    if (scope === "temporary") {
-      return join(this.getTemporaryDir("npm"), "node_modules", source.name);
-    }
-    if (scope === "project") {
-      this.assertProjectTrustedForScope(scope);
-      return join(this.cwd, CONFIG_DIR_NAME, "npm", "node_modules", source.name);
-    }
-    return join(this.agentDir, "npm", "node_modules", source.name);
+    return this.resolveNpmPackagePath(
+      this.getNpmInstallRoot(scope, scope === "temporary"),
+      source.name,
+    );
   }
 
   private getNpmInstallPath(source: NpmSource, scope: SourceScope): string {

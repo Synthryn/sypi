@@ -141,6 +141,7 @@ export class ProcessTerminal implements Terminal {
     }
     return env;
   })();
+  private writeLogSecured = false;
 
   get kittyProtocolActive(): boolean {
     return this.kittyProtocolActiveState;
@@ -482,7 +483,15 @@ export class ProcessTerminal implements Terminal {
     process.stdout.write(data);
     if (this.writeLogPath) {
       try {
-        fs.appendFileSync(this.writeLogPath, data, { encoding: "utf8" });
+        // The log replays everything the terminal rendered, which includes any
+        // secret the user typed at a prompt, so it stays owner-only. `mode`
+        // only applies when the file is created; a log left behind by an
+        // earlier run is narrowed once per process instead.
+        fs.appendFileSync(this.writeLogPath, data, { encoding: "utf8", mode: 0o600 });
+        if (!this.writeLogSecured) {
+          this.writeLogSecured = true;
+          fs.chmodSync(this.writeLogPath, 0o600);
+        }
       } catch {
         // Ignore logging errors
       }

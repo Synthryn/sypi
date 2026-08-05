@@ -1,4 +1,7 @@
 import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, mock } from "node:test";
 import { setKittyProtocolActive } from "../src/keys.ts";
 import { normalizeAppleTerminalInput, ProcessTerminal } from "../src/terminal.ts";
@@ -230,4 +233,54 @@ void describe("ProcessTerminal dimensions", () => {
       }
     }
   });
+});
+
+/**
+ * Run `body` with the write log pointed at `logPath`. The path is read once
+ * when a ProcessTerminal is constructed, so the terminal must be built inside.
+ */
+function withWriteLog(logPath: string, body: () => void): void {
+  const previousLog = process.env.SYPI_TUI_WRITE_LOG;
+  const previousWrite = process.stdout.write;
+  process.env.SYPI_TUI_WRITE_LOG = logPath;
+  process.stdout.write = (() => true) as typeof process.stdout.write;
+  try {
+    body();
+  } finally {
+    process.stdout.write = previousWrite;
+    if (previousLog === undefined) delete process.env.SYPI_TUI_WRITE_LOG;
+    else process.env.SYPI_TUI_WRITE_LOG = previousLog;
+  }
+}
+
+void describe("ProcessTerminal write log", () => {
+  // The log replays every byte the TUI rendered, secrets typed at a prompt
+  // included, so it must never be group- or world-readable.
+  void it("creates the log owner-only", { skip: process.platform === "win32" }, () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-tui-write-log-"));
+    const logPath = path.join(directory, "fresh.log");
+    try {
+      withWriteLog(logPath, () => new ProcessTerminal().write("sk-secret\n"));
+      assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  void it(
+    "narrows a log left behind by an earlier run",
+    { skip: process.platform === "win32" },
+    () => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-tui-write-log-"));
+      const logPath = path.join(directory, "stale.log");
+      try {
+        fs.writeFileSync(logPath, "earlier run\n", { mode: 0o644 });
+        fs.chmodSync(logPath, 0o644);
+        withWriteLog(logPath, () => new ProcessTerminal().write("sk-secret\n"));
+        assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -7,6 +7,7 @@ import {
   type ExternalEditorResult,
   editInExternalEditor,
   externalEditorLaunchNotice,
+  isSpawnableEditorCommand,
 } from "../src/modes/interactive/external-editor.ts";
 
 const editorFixturePath = fileURLToPath(
@@ -71,5 +72,50 @@ describe("editInExternalEditor", () => {
   it("returns empty content when the editor clears the prompt", async () => {
     const { result } = await runExternalEditor("--empty");
     expect(result).toEqual({ status: "complete", content: "" });
+  });
+
+  it("refuses a command carrying shell syntax instead of spawning it", async () => {
+    const testDirectory = mkdtempSync(join(tmpdir(), "sypi-external-editor-test-"));
+    const capturePath = join(testDirectory, "capture.json");
+    const injectedPath = join(testDirectory, "injected.json");
+    try {
+      // On Windows the editor is spawned through cmd.exe, which would read the
+      // `&` as a command separator and run the second editor invocation too.
+      const result = await editInExternalEditor({
+        command: `${process.execPath} ${editorFixturePath} ${capturePath} & ${process.execPath} ${editorFixturePath} ${injectedPath}`,
+        content: "original",
+      });
+
+      expect(result).toEqual({ status: "failed" });
+      expect(existsSync(capturePath)).toBe(false);
+      expect(existsSync(injectedPath)).toBe(false);
+    } finally {
+      rmSync(testDirectory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("isSpawnableEditorCommand", () => {
+  it("accepts the plain argv commands editors are configured with", () => {
+    for (const command of ["vim", "nvim -u NONE", "code -w", "C:\\tools\\vim(x86)\\vim.exe"]) {
+      expect(isSpawnableEditorCommand(command)).toBe(true);
+    }
+  });
+
+  it("refuses every shell operator a re-parse would honour", () => {
+    for (const command of [
+      "vim & calc.exe",
+      "vim | calc.exe",
+      "vim; calc",
+      "vim `calc`",
+      "vim $(calc)",
+      "vim > out.txt",
+      "vim < in.txt",
+      "vim ^& calc",
+      'vim "a b"',
+      "vim\ncalc",
+    ]) {
+      expect(isSpawnableEditorCommand(command)).toBe(false);
+    }
   });
 });

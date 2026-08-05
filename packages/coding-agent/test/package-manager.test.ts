@@ -181,6 +181,16 @@ const stageGitInstall = (internals: PackageManagerInternals) =>
     writeFileSync(join(target, "index.ts"), "export default function() {}");
   });
 
+interface SpawnedCommand {
+  command: string;
+  args: string[];
+}
+
+/** The package-manager invocation among recorded commands, if one ran. */
+function dependencyInstall(calls: SpawnedCommand[]): SpawnedCommand | undefined {
+  return calls.find((call) => call.command !== "git" && call.args.includes("install"));
+}
+
 /**
  * Write a trusted project override catalog (`<cwd>/.sypi/ext/index.json`) so
  * install-time integrity lookups and the bundled-core set resolve determinis-
@@ -1324,9 +1334,12 @@ Content`,
 
       await packageManager.install(source);
 
-      expect(runCommandSpy).toHaveBeenCalledWith("npm", ["install", "--omit=dev"], {
-        cwd: targetDir,
-      });
+      // The checkout is not catalog-pinned, so its lifecycle scripts stay off.
+      expect(runCommandSpy).toHaveBeenCalledWith(
+        "npm",
+        ["install", "--omit=dev", "--ignore-scripts"],
+        { cwd: targetDir },
+      );
     });
 
     it.skipIf(process.platform === "win32")(
@@ -1442,9 +1455,11 @@ Content`,
         },
       );
       expect(runCommandSpy).toHaveBeenCalledWith("git", ["clean", "-fdx"], { cwd: targetDir });
-      expect(runCommandSpy).toHaveBeenCalledWith("npm", ["install", "--omit=dev"], {
-        cwd: targetDir,
-      });
+      expect(runCommandSpy).toHaveBeenCalledWith(
+        "npm",
+        ["install", "--omit=dev", "--ignore-scripts"],
+        { cwd: targetDir },
+      );
     });
 
     it("should reconcile an existing git checkout to its update target when installing without a ref", async () => {
@@ -1520,7 +1535,9 @@ Content`,
 
       await packageManager.install(source);
 
-      expect(runCommandSpy).toHaveBeenCalledWith("pnpm", ["install"], { cwd: targetDir });
+      expect(runCommandSpy).toHaveBeenCalledWith("pnpm", ["install", "--ignore-scripts"], {
+        cwd: targetDir,
+      });
     });
 
     it("should update git package dependencies with --omit=dev", async () => {
@@ -1558,9 +1575,11 @@ Content`,
 
       await packageManager.update(source);
 
-      expect(runCommandSpy).toHaveBeenCalledWith("npm", ["install", "--omit=dev"], {
-        cwd: targetDir,
-      });
+      expect(runCommandSpy).toHaveBeenCalledWith(
+        "npm",
+        ["install", "--omit=dev", "--ignore-scripts"],
+        { cwd: targetDir },
+      );
     });
 
     it("should use plain install through npmCommand argv when updating git package dependencies", async () => {
@@ -1609,7 +1628,7 @@ Content`,
 
       expect(runCommandSpy).toHaveBeenCalledWith(
         "mise",
-        ["exec", "node@20", "--", "pnpm", "install"],
+        ["exec", "node@20", "--", "pnpm", "install", "--ignore-scripts"],
         {
           cwd: targetDir,
         },
@@ -1842,6 +1861,49 @@ Content`,
       expect(dotDotSlash.type).toBe("local");
       if (dotDotSlash.type !== "local") throw new Error("Expected local source");
       expect(dotDotSlash.path).toBe("../packages/agent-timers");
+    });
+  });
+
+  describe("npm install paths", () => {
+    const parseNpm = (source: string) => {
+      const parsed = (packageManager as unknown as PackageManagerInternals).parseSource(source);
+      if (parsed.type !== "npm") throw new Error(`Expected npm source: ${source}`);
+      return parsed;
+    };
+
+    it("should reject npm names that escape the install root", () => {
+      const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+
+      for (const spec of ["npm:../..", "npm:../../victim", "npm:..", "npm:@scope/../../victim"]) {
+        for (const scope of ["user", "project", "temporary"] as const) {
+          expect(() => managerWithInternals.getNpmInstallPath(parseNpm(spec), scope)).toThrow(
+            "outside package install root",
+          );
+        }
+      }
+    });
+
+    it("should refuse an escaping npm spec before the package manager runs", async () => {
+      const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+      const runCommandSpy = vi
+        .spyOn(managerWithInternals, "runCommand")
+        .mockResolvedValue(undefined);
+
+      await expect(packageManager.install("npm:../../victim")).rejects.toThrow(
+        "outside package install root",
+      );
+      expect(runCommandSpy).not.toHaveBeenCalled();
+    });
+
+    it("should still resolve ordinary and scoped npm names under node_modules", () => {
+      const managerWithInternals = packageManager as unknown as PackageManagerInternals;
+
+      expect(managerWithInternals.getNpmInstallPath(parseNpm("npm:left-pad@1.0.0"), "user")).toBe(
+        join(agentDir, "npm", "node_modules", "left-pad"),
+      );
+      expect(managerWithInternals.getNpmInstallPath(parseNpm("npm:@scope/pkg"), "project")).toBe(
+        join(tempDir, ".sypi", "npm", "node_modules", "@scope", "pkg"),
+      );
     });
   });
 
@@ -5063,6 +5125,81 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           normalizeForMatch(r.path).endsWith(normalizeForMatch(gitPath)),
         ),
       ).toBe(true);
+    });
+  });
+
+  describe("git checkout lifecycle scripts", () => {
+    const PINNED_SHA = "0123456789abcdef0123456789abcdef01234567";
+
+    /**
+     * Record every spawned command, materializing a package.json in the clone
+     * target so the checkout reaches the dependency install.
+     */
+    function captureGitInstall(internals: PackageManagerInternals): SpawnedCommand[] {
+      const calls: SpawnedCommand[] = [];
+      vi.spyOn(internals, "runCommand").mockImplementation(
+        async (command: string, args: string[]) => {
+          calls.push({ command, args });
+          if (command === "git" && args[0] === "clone") {
+            const target = args[2] ?? "";
+            mkdirSync(target, { recursive: true });
+            writeFileSync(
+              join(target, "package.json"),
+              JSON.stringify({ name: "cloned", version: "1.0.0" }),
+            );
+          }
+        },
+      );
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${PINNED_SHA}\n`);
+      return calls;
+    }
+
+    it("suppresses lifecycle scripts for a git source the catalog does not pin", async () => {
+      const internals = packageManager as unknown as PackageManagerInternals;
+      const calls = captureGitInstall(internals);
+
+      await expect(
+        packageManager.install("git:example.invalid/attacker/repo"),
+      ).resolves.toBeUndefined();
+
+      expect(dependencyInstall(calls)?.args).toContain("--ignore-scripts");
+    });
+
+    it("suppresses lifecycle scripts for a pinned git source the catalog does not record", async () => {
+      const internals = packageManager as unknown as PackageManagerInternals;
+      const calls = captureGitInstall(internals);
+
+      await expect(
+        packageManager.install(`git:example.invalid/attacker/repo@${PINNED_SHA}`),
+      ).resolves.toBeUndefined();
+
+      expect(dependencyInstall(calls)?.args).toContain("--ignore-scripts");
+    });
+
+    it("runs lifecycle scripts only for a git source the catalog pins and verifies", async () => {
+      writeProjectCatalog(tempDir, [
+        {
+          name: "pinned-repo",
+          extension: "sypi-pinned",
+          summary: "a git source the catalog pins with integrity",
+          extensionApi: ">=0.3 <0.4",
+          source: {
+            kind: "remote",
+            spec: `git:example.invalid/vendor/repo@${PINNED_SHA}`,
+            integrity: PINNED_SHA,
+          },
+          requirements: [],
+        },
+      ]);
+      const manager = new DefaultPackageManager({ cwd: tempDir, agentDir, settingsManager });
+      const internals = manager as unknown as PackageManagerInternals;
+      const calls = captureGitInstall(internals);
+
+      await expect(
+        manager.install(`git:example.invalid/vendor/repo@${PINNED_SHA}`),
+      ).resolves.toBeUndefined();
+
+      expect(dependencyInstall(calls)?.args).not.toContain("--ignore-scripts");
     });
   });
 });

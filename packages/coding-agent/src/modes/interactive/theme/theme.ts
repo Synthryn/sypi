@@ -723,6 +723,21 @@ function getCustomThemeInfos(): ThemeInfo[] {
   return result;
 }
 
+/**
+ * The custom theme file backing `name`, refused when the name does not stay a
+ * direct child of the themes directory. Theme names arrive from settings,
+ * profiles and CLI arguments, so joining one in unchecked (`../../id_rsa` and
+ * friends) turns a theme lookup into an arbitrary .json read.
+ */
+function resolveCustomThemePath(name: string): string {
+  const customThemesDir = path.resolve(getCustomThemesDir());
+  const themePath = path.resolve(customThemesDir, `${name}.json`);
+  if (path.dirname(themePath) !== customThemesDir) {
+    throw new Error(`Invalid theme name "${name}": theme names cannot address a path`);
+  }
+  return themePath;
+}
+
 function assertThemeNameIsValid(name: string): void {
   if (name.includes("/")) {
     throw new Error(
@@ -820,8 +835,7 @@ function loadThemeJson(name: string): ThemeJson {
   if (registeredTheme) {
     throw new Error(`Theme "${name}" does not have a source path for export`);
   }
-  const customThemesDir = getCustomThemesDir();
-  const themePath = path.join(customThemesDir, `${name}.json`);
+  const themePath = resolveCustomThemePath(name);
   if (!fs.existsSync(themePath)) {
     throw new Error(`Theme not found: ${name}`);
   }
@@ -1257,7 +1271,14 @@ function startThemeWatcher(): void {
   const customThemesDir = getCustomThemesDir();
   const watchedThemeName = currentThemeName;
   const watchedFileName = `${watchedThemeName}.json`;
-  const themeFile = path.join(customThemesDir, watchedFileName);
+  // A registered theme reaches here without passing through loadThemeJson, so
+  // the name is contained here too; an uncontainable one is simply not watched.
+  let themeFile: string;
+  try {
+    themeFile = resolveCustomThemePath(watchedThemeName);
+  } catch {
+    return;
+  }
 
   // Only watch if the file exists
   if (!fs.existsSync(themeFile)) {

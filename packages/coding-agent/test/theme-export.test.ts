@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getThemeExportColors } from "../src/modes/interactive/theme/theme.ts";
+import {
+  getResolvedThemeColors,
+  getThemeExportColors,
+} from "../src/modes/interactive/theme/theme.ts";
 
 type ThemeFile = {
   name: string;
@@ -104,5 +107,22 @@ describe("getThemeExportColors", () => {
       cardBg: "#005f87",
       infoBg: undefined,
     });
+  });
+
+  it("refuses a theme name that escapes the custom themes directory", () => {
+    const darkTheme = JSON.parse(
+      readFileSync(new URL("../src/modes/interactive/theme/dark.json", import.meta.url), "utf-8"),
+    ) as ThemeFile;
+
+    // A perfectly loadable theme file placed one level above the themes
+    // directory: only the name check keeps it out of reach.
+    writeFileSync(
+      join(tempRoot, "outside.json"),
+      JSON.stringify({ ...darkTheme, name: "outside" }, null, 2),
+    );
+
+    for (const name of ["../../outside", join("..", "..", "outside")]) {
+      expect(() => getResolvedThemeColors(name)).toThrow("cannot address a path");
+    }
   });
 });

@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { getInstancesPath, getMachinePath } from "../src/config.ts";
 import {
   deleteMachine,
   getInstance,
@@ -68,5 +69,22 @@ describe("server storage", () => {
     removeInstance("instance-1");
     expect(getInstance("instance-1")).toBeUndefined();
     expect(loadInstances()).toEqual([second]);
+  });
+
+  it.skipIf(process.platform === "win32")("writes machine and instance state owner-only", () => {
+    useTempServerDir();
+    saveMachine({ id: "machine-1", createdAt: "2026-01-01T00:00:00.000Z", label: "test machine" });
+    saveInstances([
+      {
+        id: "instance-1",
+        status: "online",
+        cwd: "/tmp/project",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        label: "first",
+      },
+    ]);
+
+    expect(statSync(getMachinePath()).mode & 0o777).toBe(0o600);
+    expect(statSync(getInstancesPath()).mode & 0o777).toBe(0o600);
   });
 });

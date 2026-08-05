@@ -10,14 +10,43 @@ export interface ExternalEditorOptions {
 
 export type ExternalEditorResult = { status: "complete"; content: string } | { status: "failed" };
 
+/**
+ * Characters a shell reads as syntax rather than as part of a file name:
+ * cmd.exe's operators and escapes (`&`, `|`, `<`, `>`, `^`, `!`) plus the
+ * POSIX ones (`;`, `$`, backtick, quotes, newline). Parentheses are left out
+ * because Windows install paths legitimately contain them and neither shell
+ * can chain a command with them alone.
+ */
+const SHELL_METACHARACTER = /[&|;<>^`$"'!\r\n]/u;
+
 /** Terminal notice shown while the editor owns the session input. */
 export function externalEditorLaunchNotice(command: string): string {
   return `Launching external editor: ${command}\nSyPi will resume when the editor exits.\n`;
 }
 
+/**
+ * Whether an `externalEditorCommand` is safe to launch.
+ *
+ * The command is split on spaces into an argv array, so shell syntax in it was
+ * never honoured as the user intended anyway — but on Windows the editor is
+ * spawned through cmd.exe (the only way a `.cmd`/`.bat` shim such as `code`
+ * resolves), and cmd.exe re-reads that argv as a command line. A setting
+ * carrying `&`, `|` or a backtick would run a second command there, so such a
+ * value is refused on every platform instead.
+ */
+export function isSpawnableEditorCommand(command: string): boolean {
+  return !SHELL_METACHARACTER.test(command);
+}
+
 export async function editInExternalEditor(
   options: ExternalEditorOptions,
 ): Promise<ExternalEditorResult> {
+  if (!isSpawnableEditorCommand(options.command)) {
+    process.stdout.write(
+      `Refusing to launch external editor: ${options.command} contains shell syntax\n`,
+    );
+    return { status: "failed" };
+  }
   const directory = mkdtempSync(join(tmpdir(), "sypi-editor-"));
   const filePath = join(directory, "prompt.md");
   try {

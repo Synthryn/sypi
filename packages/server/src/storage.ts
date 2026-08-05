@@ -1,17 +1,31 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { getInstancesPath, getMachinePath, getServerDir } from "./config.ts";
 import type { InstanceRecord, MachineRecord } from "./types.ts";
+
+/** Machine and instance records describe this host; only its owner may read them. */
+const STATE_FILE_MODE = 0o600;
 
 function ensureServerDir(): void {
   const serverDir = getServerDir();
   if (!existsSync(serverDir)) {
-    mkdirSync(serverDir, { recursive: true });
+    mkdirSync(serverDir, { recursive: true, mode: 0o700 });
   }
 }
 
 function writeFileAtomic(path: string, data: string): void {
   const tmpPath = `${path}.tmp`;
-  writeFileSync(tmpPath, data);
+  writeFileSync(tmpPath, data, { mode: STATE_FILE_MODE });
+  // umask can clear bits the create mode asked for, and the rename carries the
+  // temporary file's mode onto the destination, so it is set before the swap.
+  chmodSync(tmpPath, STATE_FILE_MODE);
   renameSync(tmpPath, path);
 }
 
