@@ -7,19 +7,26 @@ import { createHarness, type Harness } from "../../../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";
 import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
+import { DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type {
+  JSONRPCErrorResponse,
+  JSONRPCMessage,
+  JSONRPCResultResponse,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   createHttpTransport,
+  describeMcpError,
   McpClient,
-  parseSseData,
   PROTOCOL_VERSION,
   resolveSpawnEnv,
   spawnStdioTransport,
+  SUPPORTED_PROTOCOL_VERSIONS,
 } from "./client.ts";
 import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
 import { activate, buildServerRows, classifyServers, resolveServers } from "./index.ts";
-import { encodeMessage, MessageDecoder } from "./rpc.ts";
-import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
 import { outputSchemaDrift } from "./validate.ts";
+
+type JsonRpcReply = JSONRPCResultResponse | JSONRPCErrorResponse;
 
 it("uses the public package tool-card helpers", () => {
   const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
@@ -27,8 +34,12 @@ it("uses the public package tool-card helpers", () => {
   expect(source).not.toContain("core/toolcard.ts");
 });
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 /** Answer the MCP subset with canned results; drives the fake server below. */
-function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
+function respond(message: JSONRPCMessage): JsonRpcReply | undefined {
   if (!("id" in message) || typeof message.id !== "number") return undefined; // notification
   const id = message.id;
   if (!("method" in message)) return undefined;
@@ -108,15 +119,12 @@ function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
     };
   }
   if (message.method === "tools/call") {
-    const params = message.params;
-    const args =
-      typeof params === "object" && params !== null && "arguments" in params
-        ? (params as { name?: unknown; arguments?: { text?: unknown } })
-        : {};
-    if (args.name === "boom") {
+    const params = isRecord(message.params) ? message.params : {};
+    if (params["name"] === "boom") {
       return { jsonrpc: "2.0", id, error: { code: -32000, message: "tool blew up" } };
     }
-    const text = typeof args.arguments?.text === "string" ? args.arguments.text : "";
+    const args = isRecord(params["arguments"]) ? params["arguments"] : {};
+    const text = typeof args["text"] === "string" ? args["text"] : "";
     return {
       jsonrpc: "2.0",
       id,
@@ -131,27 +139,21 @@ function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
 }
 
 /**
- * In-memory MCP server: decodes frames with the real codec and replies via
- * `respond`. No subprocess, no timers — responses are delivered synchronously
- * through the same NDJSON path a real server uses.
+ * In-memory MCP server as an SDK transport: every outgoing message is answered
+ * on the spot by `respond`. No subprocess, no socket, no timers — the client
+ * under test is the real one, only the wire is imaginary.
  */
 function makeFakeServer(): McpTransport {
-  const decoder = new MessageDecoder();
-  let dataListener: ((chunk: string) => void) | undefined;
   const transport: McpTransport = {
-    send(frame: string): void {
-      for (const message of decoder.push(frame)) {
-        const reply = respond(message);
-        if (reply !== undefined && dataListener !== undefined) dataListener(encodeMessage(reply));
-      }
+    async start(): Promise<void> {},
+    async send(message: JSONRPCMessage): Promise<void> {
+      const reply = respond(message);
+      if (reply !== undefined) transport.onmessage?.(reply);
     },
-    onData(listener: (chunk: string) => void): void {
-      dataListener = listener;
+    async close(): Promise<void> {
+      transport.onclose?.();
     },
-    onClose(): void {},
-    close(): void {},
   };
-
   return transport;
 }
 
@@ -177,45 +179,48 @@ function failingSpawn(): never {
   throw new Error("spawn nope ENOENT");
 }
 
+/** A server that accepts every frame and never answers — the startup-gate case. */
 function silentServer(): McpTransport {
-  return { send(): void {}, onData(): void {}, onClose(): void {}, close(): void {} };
+  return {
+    async start(): Promise<void> {},
+    async send(): Promise<void> {},
+    async close(): Promise<void> {},
+  };
 }
 
-describe("sypi-mcp rpc codec", () => {
-  it("encodes a message as a single newline-terminated frame", () => {
-    const frame = encodeMessage({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "ping",
-      params: { note: "a\nb" },
-    });
-    expect(frame.endsWith("\n")).toBe(true);
-    // The embedded newline in the param value must be escaped, not literal.
-    expect(frame.slice(0, -1).includes("\n")).toBe(false);
-  });
-
-  it("round-trips a framed message across arbitrary chunk boundaries", () => {
-    const original: JsonRpcMessage = {
-      jsonrpc: "2.0",
-      id: 7,
-      method: "tools/call",
-      params: { name: "echo", arguments: { text: "hi\nthere" } },
-    };
-    const frame = encodeMessage(original);
-    const decoder = new MessageDecoder();
-    const decoded: JsonRpcMessage[] = [];
-    for (const char of frame) decoded.push(...decoder.push(char)); // one char at a time
-    expect(decoded).toEqual([original]);
-  });
-
-  it("decodes several messages from one chunk and skips non-JSON noise", () => {
-    const a = encodeMessage({ jsonrpc: "2.0", id: 1, method: "a" });
-    const b = encodeMessage({ jsonrpc: "2.0", id: 2, method: "b" });
-    const decoder = new MessageDecoder();
-    const decoded = decoder.push(`server log line\n${a}${b}`);
-    expect(decoded.map((m) => ("method" in m ? m.method : undefined))).toEqual(["a", "b"]);
-  });
-});
+/**
+ * A server that answers `initialize` with the given protocol version and
+ * records every method it was sent. Nothing else is answered.
+ */
+function versionServer(version: unknown): {
+  transport: McpTransport;
+  methods: string[];
+  closed: () => boolean;
+} {
+  const methods: string[] = [];
+  let closed = false;
+  const transport: McpTransport = {
+    async start(): Promise<void> {},
+    async send(message: JSONRPCMessage): Promise<void> {
+      if ("method" in message) methods.push(message.method);
+      if (!("id" in message) || typeof message.id !== "number") return;
+      transport.onmessage?.({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          protocolVersion: version,
+          capabilities: {},
+          serverInfo: { name: "v", version: "1" },
+        },
+      });
+    },
+    async close(): Promise<void> {
+      closed = true;
+      transport.onclose?.();
+    },
+  };
+  return { transport, methods, closed: () => closed };
+}
 
 describe("sypi-mcp McpClient", () => {
   it("handshakes, lists tools, and routes a call through the fake transport", async () => {
@@ -235,57 +240,103 @@ describe("sypi-mcp McpClient", () => {
   });
 
   it("rejects an unsupported protocol version before initialized notification", async () => {
-    const decoder = new MessageDecoder();
-    let onData: ((chunk: string) => void) | undefined;
-    let closed = false;
-    const methods: string[] = [];
+    const server = versionServer("2099-01-01");
+    const client = new McpClient(server.transport, { timeoutMs: 1000 });
+    await expect(client.initialize()).rejects.toThrow(
+      "Server's protocol version is not supported: 2099-01-01",
+    );
+    expect(server.methods).toEqual(["initialize"]);
+    expect(server.closed()).toBe(true);
+  });
+
+  it("treats -32601 on the optional list endpoints as an empty list, not a failure", async () => {
+    // A server may advertise prompts/resources and still answer MethodNotFound
+    // for the list calls. That must cost the list, not the connection.
     const transport: McpTransport = {
-      send(frame: string): void {
-        const message = decoder.push(frame)[0];
-        if (message === undefined) return;
-        if ("method" in message && typeof message.method === "string") methods.push(message.method);
-        if (!("id" in message) || typeof message.id !== "number") return;
-        onData?.(
-          encodeMessage({
-            jsonrpc: "2.0",
-            id: message.id,
-            result: { protocolVersion: "2099-01-01" },
-          }),
+      async start(): Promise<void> {},
+      async send(message: JSONRPCMessage): Promise<void> {
+        if (!("id" in message) || typeof message.id !== "number" || !("method" in message)) return;
+        const id = message.id;
+        transport.onmessage?.(
+          message.method === "initialize"
+            ? {
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  protocolVersion: "2024-11-05",
+                  capabilities: { tools: {}, prompts: {}, resources: {} },
+                  serverInfo: { name: "partial", version: "1.0.0" },
+                },
+              }
+            : { jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } },
         );
       },
-      onData(listener): void {
-        onData = listener;
-      },
-      onClose(): void {},
-      close(): void {
-        closed = true;
+      async close(): Promise<void> {
+        transport.onclose?.();
       },
     };
     const client = new McpClient(transport, { timeoutMs: 1000 });
-    await expect(client.initialize()).rejects.toThrow(
-      `unsupported protocol version "2099-01-01" (client supports "${PROTOCOL_VERSION}")`,
-    );
-    expect(methods).toEqual(["initialize"]);
-    expect(closed).toBe(true);
+    await client.initialize();
+    expect(client.supportsPrompts).toBe(true);
+    expect(client.supportsResources).toBe(true);
+    await expect(client.listPrompts()).resolves.toEqual([]);
+    await expect(client.listResources()).resolves.toEqual([]);
+    await expect(client.listResourceTemplates()).resolves.toEqual([]);
+    // The tolerance is scoped to those three: tools/list has no such excuse.
+    await expect(client.listTools()).rejects.toThrow("method not found");
+  });
+
+  it("times out a silent server at the configured timeout, not the SDK's default", async () => {
+    const client = new McpClient(silentServer(), { timeoutMs: 25 });
+    expect(describeMcpError(await rejection(client.initialize()))).toContain("Request timed out");
+  });
+
+  it("negotiates every protocol revision the SDK supports, oldest included", async () => {
+    // The old hand-rolled client pinned 2024-11-05 with strict equality and
+    // hung up on anything else. Each of these must now handshake.
+    expect(SUPPORTED_PROTOCOL_VERSIONS).toContain("2024-11-05");
+    expect(SUPPORTED_PROTOCOL_VERSIONS).toContain(PROTOCOL_VERSION);
+    for (const version of SUPPORTED_PROTOCOL_VERSIONS) {
+      const server = versionServer(version);
+      const client = new McpClient(server.transport, { timeoutMs: 1000 });
+      await expect(client.initialize()).resolves.toBeUndefined();
+      expect(server.methods).toEqual(["initialize", "notifications/initialized"]);
+      client.close();
+    }
   });
 });
 
+/** Header names are case-insensitive on the wire; compare them that way. */
+function headerRecord(
+  headers: NonNullable<Parameters<typeof fetch>[1]>["headers"],
+): Record<string, string> {
+  const record: Record<string, string> = {};
+  new Headers(headers).forEach((value, name) => {
+    record[name.toLowerCase()] = value;
+  });
+  return record;
+}
+
 /**
- * Fake streamable-http MCP server: decodes each POSTed frame and answers via
- * `respond`, as plain JSON or SSE frames, optionally issuing a session id or
- * failing every request with a fixed HTTP status.
+ * Fake streamable-http MCP server: answers each POSTed frame via `respond`, as
+ * plain JSON or an SSE event, optionally issuing a session id or failing every
+ * request with a fixed HTTP status. Anything that is not a POST — the SDK's
+ * standalone GET SSE stream, a session-terminating DELETE — gets a 405, which
+ * is how a server declines those optional features.
+ *
+ * `posts` records only the POSTs, so the optional GET cannot shift its indices.
  */
 function makeHttpFetch(options?: { sse?: boolean; sessionId?: string; failWith?: number }): {
   fetchImpl: typeof fetch;
-  requests: Array<{ headers: Record<string, string>; body: string }>;
+  posts: Array<{ headers: Record<string, string>; body: string }>;
 } {
-  const requests: Array<{ headers: Record<string, string>; body: string }> = [];
+  const posts: Array<{ headers: Record<string, string>; body: string }> = [];
   const fetchImpl: typeof fetch = async (_input, init) => {
-    const body = typeof init?.body === "string" ? init.body : "";
-    requests.push({ headers: (init?.headers as Record<string, string> | undefined) ?? {}, body });
+    if (init?.method !== "POST") return new Response(null, { status: 405 });
+    const body = typeof init.body === "string" ? init.body : "";
+    posts.push({ headers: headerRecord(init.headers), body });
     if (options?.failWith !== undefined) return new Response("nope", { status: options.failWith });
-    const message = JSON.parse(body) as JsonRpcMessage;
-    const reply = respond(message);
+    const reply = respond(JSON.parse(body) as JSONRPCMessage);
     const resHeaders: Record<string, string> = {};
     if (options?.sessionId !== undefined) resHeaders["mcp-session-id"] = options.sessionId;
     if (reply === undefined) return new Response(null, { status: 202, headers: resHeaders });
@@ -300,14 +351,24 @@ function makeHttpFetch(options?: { sse?: boolean; sessionId?: string; failWith?:
       headers: { ...resHeaders, "content-type": "application/json" },
     });
   };
-  return { fetchImpl, requests };
+  return { fetchImpl, posts };
 }
 
 const HTTP_URL = "https://mcp.example.com/v1/mcp";
 
+/** The error a promise rejected with, for asserting on how it is worded. */
+async function rejection(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a rejection");
+}
+
 describe("sypi-mcp streamable-http transport", () => {
   it("handshakes, lists, and calls over HTTP POST with JSON replies", async () => {
-    const { fetchImpl, requests } = makeHttpFetch();
+    const { fetchImpl, posts } = makeHttpFetch();
     const client = new McpClient(
       createHttpTransport({ url: HTTP_URL, fetchImpl, getToken: () => "tok-1" }),
       { timeoutMs: 1000 },
@@ -318,10 +379,10 @@ describe("sypi-mcp streamable-http transport", () => {
     const result = await client.callTool("echo", { text: "hi" });
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe("echo: hi");
-    expect(requests[0]?.headers["Authorization"]).toBe("Bearer tok-1");
-    expect(requests[0]?.headers["Content-Type"]).toBe("application/json");
-    expect(requests[0]?.headers["Accept"]).toContain("application/json");
-    expect(requests[0]?.headers["Accept"]).toContain("text/event-stream");
+    expect(posts[0]?.headers["authorization"]).toBe("Bearer tok-1");
+    expect(posts[0]?.headers["content-type"]).toBe("application/json");
+    expect(posts[0]?.headers["accept"]).toContain("application/json");
+    expect(posts[0]?.headers["accept"]).toContain("text/event-stream");
   });
 
   it("parses SSE-framed replies (data: events, comments skipped)", async () => {
@@ -334,21 +395,33 @@ describe("sypi-mcp streamable-http transport", () => {
     expect(result.content[0]?.text).toBe("echo: streamed");
   });
 
-  it("echoes a server-issued Mcp-Session-Id on subsequent requests", async () => {
-    const { fetchImpl, requests } = makeHttpFetch({ sessionId: "sess-9" });
+  it("echoes a server-issued mcp-session-id on subsequent requests", async () => {
+    const { fetchImpl, posts } = makeHttpFetch({ sessionId: "sess-9" });
     const client = new McpClient(createHttpTransport({ url: HTTP_URL, fetchImpl }), {
       timeoutMs: 1000,
     });
     await client.initialize();
     await client.listTools();
-    expect(requests[0]?.headers["Mcp-Session-Id"]).toBeUndefined();
-    expect(requests[1]?.headers["Mcp-Session-Id"]).toBe("sess-9");
-    expect(requests[2]?.headers["Mcp-Session-Id"]).toBe("sess-9");
+    expect(posts[0]?.headers["mcp-session-id"]).toBeUndefined();
+    expect(posts[1]?.headers["mcp-session-id"]).toBe("sess-9");
+    expect(posts[2]?.headers["mcp-session-id"]).toBe("sess-9");
+  });
+
+  it("sends the negotiated protocol version once the handshake settles it", async () => {
+    const { fetchImpl, posts } = makeHttpFetch();
+    const client = new McpClient(createHttpTransport({ url: HTTP_URL, fetchImpl }), {
+      timeoutMs: 1000,
+    });
+    await client.initialize();
+    await client.listTools();
+    // The stub server picks 2024-11-05; every post after the handshake says so.
+    expect(posts[0]?.headers["mcp-protocol-version"]).toBeUndefined();
+    expect(posts[2]?.headers["mcp-protocol-version"]).toBe("2024-11-05");
   });
 
   it("reads the bearer fresh per request, so a rotated token is picked up", async () => {
     let token = "tok-1";
-    const { fetchImpl, requests } = makeHttpFetch();
+    const { fetchImpl, posts } = makeHttpFetch();
     const client = new McpClient(
       createHttpTransport({ url: HTTP_URL, fetchImpl, getToken: () => token }),
       { timeoutMs: 1000 },
@@ -356,8 +429,8 @@ describe("sypi-mcp streamable-http transport", () => {
     await client.initialize();
     token = "tok-2";
     await client.listTools();
-    expect(requests[0]?.headers["Authorization"]).toBe("Bearer tok-1");
-    expect(requests[2]?.headers["Authorization"]).toBe("Bearer tok-2");
+    expect(posts[0]?.headers["authorization"]).toBe("Bearer tok-1");
+    expect(posts[2]?.headers["authorization"]).toBe("Bearer tok-2");
   });
 
   it("rejects the pending request with the HTTP status on failure", async () => {
@@ -365,14 +438,17 @@ describe("sypi-mcp streamable-http transport", () => {
     const client = new McpClient(createHttpTransport({ url: HTTP_URL, fetchImpl }), {
       timeoutMs: 1000,
     });
-    await expect(client.initialize()).rejects.toThrow("MCP HTTP 401");
+    expect(describeMcpError(await rejection(client.initialize()))).toBe("MCP HTTP 401");
   });
 
-  it("parseSseData joins multi-line data fields and ignores non-data lines", () => {
-    const events = parseSseData(
-      ': ping\nevent: message\ndata: {"a":\ndata: 1}\nid: 3\n\ndata: last',
+  it("merges configured static headers into every request", async () => {
+    const { fetchImpl, posts } = makeHttpFetch();
+    const client = new McpClient(
+      createHttpTransport({ url: HTTP_URL, fetchImpl, headers: { "X-Tenant": "acme" } }),
+      { timeoutMs: 1000 },
     );
-    expect(events).toEqual(['{"a":\n1}', "last"]);
+    await client.initialize();
+    expect(posts[0]?.headers["x-tenant"]).toBe("acme");
   });
 });
 
@@ -593,6 +669,20 @@ describe("sypi-mcp extension", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("failed to start (1):");
     expect(message).toContain("broken: spawn nope ENOENT");
+  });
+
+  it("names the HTTP status when a remote server rejects the handshake", async () => {
+    h.scopedSettings.set("mcp", { remote: { url: "https://host/mcp" } });
+    const { fetchImpl } = makeHttpFetch({ failWith: 401 });
+    activate(h.pi, {
+      spawn: makeFakeSpawn().spawn,
+      spawnHttp: (config) => createHttpTransport({ ...config, fetchImpl }),
+      timeoutMs: 1000,
+    });
+    await startSession(h);
+
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain("remote: unavailable — MCP HTTP 401");
   });
 
   it("distinguishes active, inactive, and failed servers in one report", async () => {
@@ -1126,29 +1216,59 @@ describe("sypi-mcp spawnStdioTransport", () => {
   it("a server that dies with writes in flight degrades to a clean disconnect, not an uncaught crash", async () => {
     // The child never reads its stdin and exits shortly, so queued writes
     // complete with EPIPE on child.stdin. Without an 'error' listener that
-    // crashes the whole test run; the fix swallows it as a disconnect.
+    // crashes the whole test run; it must degrade to a disconnect instead.
     const transport = spawnStdioTransport({
       command: process.execPath,
       args: ["-e", "setTimeout(() => process.exit(0), 150);"],
     });
     const disconnected = new Promise<void>((resolve) => {
-      transport.onClose(resolve);
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Transport exposes onclose as a plain property, not an EventTarget
+      transport.onclose = resolve;
     });
-    const frame = `${"x".repeat(64 * 1024)}\n`;
+    await transport.start();
+    // One write already exceeds the pipe buffer, so each send is still in
+    // flight when the child exits; a slow pump keeps the queue short.
+    const payload = "x".repeat(256 * 1024);
     const pump = setInterval(() => {
-      transport.send(frame);
-    }, 15);
-    // The swallowed EPIPE surfaces as onClose; if this resolves, the host survived.
+      void transport
+        .send({ jsonrpc: "2.0", id: 1, method: "ping", params: { payload } })
+        .catch(() => {});
+    }, 50);
+    // The swallowed EPIPE surfaces as onclose; if this resolves, the host survived.
     await expect(disconnected).resolves.toBeUndefined();
     clearInterval(pump);
-    transport.close();
+    await transport.close();
   });
 
-  it("writing after the transport is closed does not throw uncaught", () => {
+  it("keeps reading past a diagnostic line a server leaks onto stdout", async () => {
+    // Servers that log to stdout are common and have always worked here; a
+    // non-JSON line must cost that line, not the connection.
+    const transport = spawnStdioTransport({
+      command: process.execPath,
+      args: [
+        "-e",
+        'process.stdout.write("server started, listening\\n" + JSON.stringify({jsonrpc:"2.0",method:"ready"}) + "\\n")',
+      ],
+    });
+    const ready = new Promise<string>((resolve) => {
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Transport exposes onmessage as a plain property, not an EventTarget
+      transport.onmessage = (message): void => {
+        if ("method" in message) resolve(message.method);
+      };
+    });
+    await transport.start();
+    await expect(ready).resolves.toBe("ready");
+    await transport.close();
+  });
+
+  it("writing after the transport is closed rejects instead of crashing the host", async () => {
     const transport = spawnStdioTransport({ command: process.execPath, args: ["-e", ""] });
-    transport.close(); // kill the child; its stdin is no longer writable
-    expect(() => transport.send('{"jsonrpc":"2.0","method":"ping"}\n')).not.toThrow();
-    transport.close(); // idempotent
+    await transport.start();
+    await transport.close(); // reap the child; its stdin is no longer writable
+    await expect(transport.send({ jsonrpc: "2.0", method: "ping" })).rejects.toThrow(
+      "Not connected",
+    );
+    await transport.close(); // idempotent
   });
 });
 
@@ -1226,21 +1346,38 @@ describe("sypi-mcp resolveSpawnEnv", () => {
     }
   });
 
-  it("a spawned child sees the scoped env, not the host secrets", async () => {
+  it("a spawned child sees exactly the scoped env, not the host secrets", async () => {
+    // The child reports its own env as a JSON-RPC notification, the one frame
+    // shape the transport will hand back through `onmessage`.
     const transport = spawnStdioTransport({
       command: process.execPath,
-      args: ["-e", "process.stdout.write(JSON.stringify(process.env));"],
+      args: [
+        "-e",
+        'process.stdout.write(JSON.stringify({jsonrpc:"2.0",method:"env",params:process.env})+"\\n")',
+      ],
     });
-    let output = "";
-    transport.onData((chunk) => {
-      output += chunk;
+    const reported = new Promise<Record<string, unknown>>((resolve) => {
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Transport exposes onmessage as a plain property, not an EventTarget
+      transport.onmessage = (message): void => {
+        if ("params" in message && isRecord(message.params)) resolve(message.params);
+      };
     });
-    await new Promise<void>((resolve) => {
-      transport.onClose(resolve);
-    });
-    const childEnv = JSON.parse(output) as Record<string, string>;
+    await transport.start();
+    const childEnv = await reported;
+    await transport.close();
+
     expect(childEnv[SECRET]).toBeUndefined();
     expect(childEnv["PATH"]).toBe(process.env["PATH"]);
+    // The SDK merges its own default inherited vars UNDERNEATH the env it is
+    // handed; the grant spawn-env decided must still be the whole of it. Only
+    // names sypi can reach are compared — the OS adds its own (macOS injects
+    // __CF_USER_TEXT_ENCODING into every child it spawns).
+    const granted = resolveSpawnEnv({ command: "node", args: [] });
+    for (const [name, value] of Object.entries(granted)) expect(childEnv[name]).toBe(value);
+    const widened = DEFAULT_INHERITED_ENV_VARS.filter(
+      (name) => granted[name] === undefined && childEnv[name] !== undefined,
+    );
+    expect(widened).toEqual([]);
   });
 });
 
@@ -1285,61 +1422,58 @@ describe("sypi-mcp result pass-through", () => {
 // ── outputSchema validation (warn-only) ──────────────────────────────
 
 /** A fake server declaring an `outputSchema` and returning fixed structuredContent. */
-function typedServer(opts: { outputSchema: unknown; structuredContent: unknown }): McpTransport {
-  const decoder = new MessageDecoder();
-  let dataListener: ((chunk: string) => void) | undefined;
-  return {
-    send(frame: string): void {
-      for (const message of decoder.push(frame)) {
-        if (!("id" in message) || typeof message.id !== "number" || !("method" in message))
-          continue;
-        const id = message.id;
-        let reply: JsonRpcResponse | undefined;
-        if (message.method === "initialize") {
-          reply = {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              protocolVersion: "2024-11-05",
-              capabilities: { tools: {} },
-              serverInfo: { name: "typed", version: "1.0.0" },
-            },
-          };
-        } else if (message.method === "tools/list") {
-          reply = {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              tools: [
-                {
-                  name: "shape",
-                  description: "typed tool",
-                  inputSchema: { type: "object" },
-                  outputSchema: opts.outputSchema,
-                },
-              ],
-            },
-          };
-        } else if (message.method === "tools/call") {
-          reply = {
-            jsonrpc: "2.0",
-            id,
-            result: {
-              content: [{ type: "text", text: "ok" }],
-              structuredContent: opts.structuredContent,
-              isError: false,
-            },
-          };
-        }
-        if (reply !== undefined && dataListener !== undefined) dataListener(encodeMessage(reply));
+function typedServer(opts: { outputSchema: unknown; structuredContent?: unknown }): McpTransport {
+  const transport: McpTransport = {
+    async start(): Promise<void> {},
+    async send(message: JSONRPCMessage): Promise<void> {
+      if (!("id" in message) || typeof message.id !== "number" || !("method" in message)) return;
+      const id = message.id;
+      let reply: JsonRpcReply | undefined;
+      if (message.method === "initialize") {
+        reply = {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion: "2024-11-05",
+            capabilities: { tools: {} },
+            serverInfo: { name: "typed", version: "1.0.0" },
+          },
+        };
+      } else if (message.method === "tools/list") {
+        reply = {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            tools: [
+              {
+                name: "shape",
+                description: "typed tool",
+                inputSchema: { type: "object" },
+                outputSchema: opts.outputSchema,
+              },
+            ],
+          },
+        };
+      } else if (message.method === "tools/call") {
+        reply = {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: "ok" }],
+            ...(opts.structuredContent !== undefined
+              ? { structuredContent: opts.structuredContent }
+              : {}),
+            isError: false,
+          },
+        };
       }
+      if (reply !== undefined) transport.onmessage?.(reply);
     },
-    onData(listener: (chunk: string) => void): void {
-      dataListener = listener;
+    async close(): Promise<void> {
+      transport.onclose?.();
     },
-    onClose(): void {},
-    close(): void {},
   };
+  return transport;
 }
 
 const SHAPE_SCHEMA = {
@@ -1392,6 +1526,21 @@ describe("sypi-mcp outputSchema validation", () => {
     expect(result.content[0]?.text).toBe("ok");
     expect(h.notifications.some((n) => n.message.includes("outputSchema"))).toBe(false);
   });
+
+  it("still returns a result when a tool declares outputSchema and sends no structuredContent", async () => {
+    // The SDK's own `Client.callTool` hard-throws InvalidRequest here. sypi's
+    // policy is warn-never-fail, so this server stays usable.
+    const h = createHarness();
+    h.scopedSettings.set("mcp", { svc: { command: "node", args: [] } });
+    const spawn = (): McpTransport => typedServer({ outputSchema: SHAPE_SCHEMA });
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const result = await h.callTool("mcp", { op: "call", server: "svc", tool: "shape" });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe("ok");
+    expect(h.notifications.some((n) => n.message.includes("outputSchema"))).toBe(false);
+  });
 });
 
 // ── RFC 8707 audience binding (confused-deputy) ───────────────────────
@@ -1399,24 +1548,25 @@ describe("sypi-mcp outputSchema validation", () => {
 /** A fake HTTP MCP server that 401s unless the exact bearer is presented. */
 function makeAuthedHttpFetch(acceptToken: string): {
   fetchImpl: typeof fetch;
-  requests: Array<{ headers: Record<string, string>; body: string }>;
+  posts: Array<{ headers: Record<string, string>; body: string }>;
 } {
-  const requests: Array<{ headers: Record<string, string>; body: string }> = [];
+  const posts: Array<{ headers: Record<string, string>; body: string }> = [];
   const fetchImpl: typeof fetch = async (_input, init) => {
-    const headers = (init?.headers as Record<string, string> | undefined) ?? {};
-    const body = typeof init?.body === "string" ? init.body : "";
-    requests.push({ headers, body });
-    if (headers["Authorization"] !== `Bearer ${acceptToken}`) {
+    const headers = headerRecord(init?.headers);
+    if (headers["authorization"] !== `Bearer ${acceptToken}`) {
       return new Response("unauthorized", { status: 401 });
     }
-    const reply = respond(JSON.parse(body) as JsonRpcMessage);
+    if (init?.method !== "POST") return new Response(null, { status: 405 });
+    const body = typeof init.body === "string" ? init.body : "";
+    posts.push({ headers, body });
+    const reply = respond(JSON.parse(body) as JSONRPCMessage);
     if (reply === undefined) return new Response(null, { status: 202 });
     return new Response(JSON.stringify(reply), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
   };
-  return { fetchImpl, requests };
+  return { fetchImpl, posts };
 }
 
 describe("sypi-mcp audience binding", () => {
@@ -1452,7 +1602,7 @@ describe("sypi-mcp audience binding", () => {
       { timeoutMs: 1000 },
     );
     await cA.initialize();
-    expect(serverA.requests[0]?.headers["Authorization"]).toBe("Bearer tok-a");
+    expect(serverA.posts[0]?.headers["authorization"]).toBe("Bearer tok-a");
 
     const serverB = makeHttpFetch();
     const cB = new McpClient(
@@ -1464,7 +1614,7 @@ describe("sypi-mcp audience binding", () => {
       { timeoutMs: 1000 },
     );
     await cB.initialize();
-    expect(serverB.requests[0]?.headers["Authorization"]).toBeUndefined(); // withheld
+    expect(serverB.posts[0]?.headers["authorization"]).toBeUndefined(); // withheld
   });
 
   it("a token issued for server A is rejected by server B (401)", async () => {
@@ -1490,6 +1640,6 @@ describe("sypi-mcp audience binding", () => {
       }),
       { timeoutMs: 1000 },
     );
-    await expect(cB.initialize()).rejects.toThrow("MCP HTTP 401");
+    expect(describeMcpError(await rejection(cB.initialize()))).toBe("MCP HTTP 401");
   });
 });

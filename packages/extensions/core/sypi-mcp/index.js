@@ -23,7 +23,7 @@ import {
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { BOARD_HINT, createMcpBoard } from "./board.js";
-import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.js";
+import { createHttpTransport, describeMcpError, McpClient, spawnStdioTransport } from "./client.js";
 import { stdioSpawnConfig } from "./spawn-env.js";
 import { classifyServers } from "./validate.js";
 export { classifyServers } from "./validate.js";
@@ -54,9 +54,6 @@ function toToolResult(result) {
     details: result,
     isError: result.isError,
   };
-}
-function describeError(error) {
-  return error instanceof Error ? error.message : String(error);
 }
 /**
  * Warn-only outputSchema validation. If the server declared an
@@ -178,7 +175,7 @@ async function runOp(state, params, ctx) {
     try {
       return ok(JSON.stringify(await connection.client.readResource(params.uri), null, 2));
     } catch (error) {
-      return fail(`mcp ${serverName} resource read failed: ${describeError(error)}`);
+      return fail(`mcp ${serverName} resource read failed: ${describeMcpError(error)}`);
     }
   }
   const toolName = params.tool ?? "";
@@ -210,7 +207,7 @@ async function runOp(state, params, ctx) {
     // extension transforms and spills the true original to a recovery file.
     return toToolResult(callResult);
   } catch (error) {
-    return fail(`mcp ${serverName}/${toolName} failed: ${describeError(error)}`);
+    return fail(`mcp ${serverName}/${toolName} failed: ${describeMcpError(error)}`);
   }
 }
 function promptCommandName(server, prompt) {
@@ -270,7 +267,7 @@ function registerPromptCommands(pi, state, registered, server, prompts) {
           pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
         } catch (error) {
           ctx.ui.notify(
-            `mcp: prompt ${server}/${prompt.name} failed: ${describeError(error)}`,
+            `mcp: prompt ${server}/${prompt.name} failed: ${describeMcpError(error)}`,
             "warning",
           );
         }
@@ -342,7 +339,7 @@ async function connectOneServer(ctx, deps, state, server, onPrompts) {
     });
     onPrompts(server.name, prompts);
   } catch (error) {
-    const message = describeError(error);
+    const message = describeMcpError(error);
     state.failed.push({
       server: server.name,
       error: message,

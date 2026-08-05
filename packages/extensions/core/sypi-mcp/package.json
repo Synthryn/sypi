@@ -13,8 +13,6 @@
     "client.js",
     "index.ts",
     "index.js",
-    "rpc.ts",
-    "rpc.js",
     "spawn-env.ts",
     "spawn-env.js",
     "validate.ts",
@@ -24,6 +22,9 @@
   "main": "./index.js",
   "scripts": {
     "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0"
   },
   "peerDependencies": {
     "@synthryn/sypi-ai": "0.4.0",

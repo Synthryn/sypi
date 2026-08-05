@@ -28,7 +28,7 @@ import {
 import type { SelectItem } from "@synthryn/sypi-tui";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { BOARD_HINT, createMcpBoard } from "./board.ts";
-import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";
+import { createHttpTransport, describeMcpError, McpClient, spawnStdioTransport } from "./client.ts";
 import { stdioSpawnConfig } from "./spawn-env.ts";
 import {
   classifyServers,
@@ -138,10 +138,6 @@ function toToolResult(result: McpToolCallResult): ToolResult {
     details: result,
     isError: result.isError,
   };
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -294,7 +290,7 @@ async function runOp(
     try {
       return ok(JSON.stringify(await connection.client.readResource(params.uri), null, 2));
     } catch (error) {
-      return fail(`mcp ${serverName} resource read failed: ${describeError(error)}`);
+      return fail(`mcp ${serverName} resource read failed: ${describeMcpError(error)}`);
     }
   }
   const toolName = params.tool ?? "";
@@ -326,7 +322,7 @@ async function runOp(
     // extension transforms and spills the true original to a recovery file.
     return toToolResult(callResult);
   } catch (error) {
-    return fail(`mcp ${serverName}/${toolName} failed: ${describeError(error)}`);
+    return fail(`mcp ${serverName}/${toolName} failed: ${describeMcpError(error)}`);
   }
 }
 
@@ -399,7 +395,7 @@ function registerPromptCommands(
           pi.sendUserMessage(text, ctx.isIdle() ? undefined : { deliverAs: "steer" });
         } catch (error) {
           ctx.ui.notify(
-            `mcp: prompt ${server}/${prompt.name} failed: ${describeError(error)}`,
+            `mcp: prompt ${server}/${prompt.name} failed: ${describeMcpError(error)}`,
             "warning",
           );
         }
@@ -480,7 +476,7 @@ async function connectOneServer(
     });
     onPrompts(server.name, prompts);
   } catch (error) {
-    const message = describeError(error);
+    const message = describeMcpError(error);
     state.failed.push({
       server: server.name,
       error: message,

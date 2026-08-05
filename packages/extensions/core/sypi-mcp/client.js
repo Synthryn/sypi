@@ -1,34 +1,75 @@
 /**
- * sypi-mcp/client — a minimal MCP client over an injectable transport.
+ * sypi-mcp/client — sypi's MCP client, built on the official
+ * `@modelcontextprotocol/sdk` `Client` and its stdio / streamable-http
+ * transports (the same package the repo's own MCP *server* already speaks).
  *
- * Speaks the small slice of MCP sypi needs: `initialize` (+ the
- * `notifications/initialized` handshake), `tools/list`, and `tools/call`.
- * All I/O goes through the `McpTransport` seam, so tests drive it with an
- * in-memory fake server and no real subprocess. Two production transports:
- * `spawnStdioTransport` speaks to a local MCP server over its stdin/stdout
- * using the NDJSON codec in `./rpc.ts`; `createHttpTransport` speaks MCP's
- * streamable-http transport to a remote server (each JSON-RPC frame is an
- * HTTP POST; the response is JSON or an SSE stream re-framed to NDJSON).
+ * The SDK owns everything that is protocol: JSON-RPC framing, the `initialize`
+ * handshake, version negotiation across every revision it supports,
+ * cancellation, per-request timeouts, and connection-closed semantics. What
+ * stays here is the part that is sypi policy rather than protocol:
+ *
+ * - env scoping for spawned servers (`./spawn-env.ts`), handed over as the
+ *   child's ENTIRE environment so a server sees only what its config granted;
+ * - the RFC 8707 audience-bound bearer (`./audience.ts`), injected fresh per
+ *   request through a wrapped `fetch`;
+ * - lenient result reading: every call is parsed with the SDK's permissive
+ *   `ResultSchema` and narrowed by the extractors below, so one malformed entry
+ *   costs that entry instead of the whole server. That is also what keeps
+ *   `outputSchema` drift a warning (`./validate.ts`) rather than the hard
+ *   rejection `Client.callTool` raises;
+ * - `-32601 MethodNotFound` tolerance on the optional list endpoints.
+ *
+ * Transports stay injectable — `McpTransport` IS the SDK's `Transport` — so the
+ * whole flow tests against an in-memory server with no subprocess.
  */
-import { spawn } from "node:child_process";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import {
+  DEFAULT_INHERITED_ENV_VARS,
+  StdioClientTransport,
+} from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  ErrorCode,
+  LATEST_PROTOCOL_VERSION,
+  McpError,
+  ResultSchema,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from "@modelcontextprotocol/sdk/types.js";
 import { bearerForResource } from "./audience.js";
-import { encodeMessage, isFailure, isResponse, MessageDecoder } from "./rpc.js";
 import { resolveSpawnEnv } from "./spawn-env.js";
-export { resolveSpawnEnv };
+export { McpError, resolveSpawnEnv, SUPPORTED_PROTOCOL_VERSIONS };
 /** MCP protocol revision this client advertises during `initialize`. */
-export const PROTOCOL_VERSION = "2024-11-05";
+export const PROTOCOL_VERSION = LATEST_PROTOCOL_VERSION;
 const DEFAULT_TIMEOUT_MS = 15_000;
-/** Error carrying a JSON-RPC error code from an MCP server. */
-export class McpError extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.name = "McpError";
-    this.code = code;
-  }
-}
 function isRecord(value) {
   return typeof value === "object" && value !== null;
+}
+/**
+ * User-facing text for a failure from the client or one of its transports. The
+ * SDK words an HTTP failure `Streamable HTTP error: Error POSTing to endpoint:
+ * <body>`; the `/mcp` board and `op:list` have always named the status instead,
+ * so that copy is preserved (the body can be a whole error page).
+ */
+export function describeMcpError(error) {
+  if (error instanceof StreamableHTTPError && error.code !== undefined && error.code > 0) {
+    return `MCP HTTP ${error.code}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+/**
+ * `McpError.code` is a plain `number` by design — it carries whatever the peer
+ * put on the wire, including server-defined codes outside `ErrorCode`. `Number`
+ * widens the enum member to match, keeping the SDK as the single source of truth
+ * for the value while making the comparison the numeric one it always was. It
+ * has to be a runtime conversion rather than a type annotation: the committed
+ * `.js` is linted too, and an annotation erases on the way out.
+ */
+const METHOD_NOT_FOUND = Number(ErrorCode.MethodNotFound);
+function isMethodNotFound(error) {
+  return error instanceof McpError && error.code === METHOD_NOT_FOUND;
 }
 function extractTools(result) {
   if (!isRecord(result) || !Array.isArray(result["tools"])) return [];
@@ -147,45 +188,33 @@ function extractCallResult(result) {
   return out;
 }
 export class McpClient {
+  client;
   transport;
-  decoder = new MessageDecoder();
-  pending = new Map();
-  clientName;
-  clientVersion;
-  timeoutMs;
-  nextId = 1;
-  closed = false;
+  requestOptions;
   serverCapabilities = {};
+  closed = false;
   constructor(transport, options) {
     this.transport = transport;
-    this.clientName = options?.clientName ?? "sypi-mcp";
-    this.clientVersion = options?.clientVersion ?? "0.1.0";
-    this.timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    transport.onData((chunk) => {
-      this.receive(chunk);
-    });
-    transport.onClose(() => {
-      this.failAll(new Error("MCP transport closed"));
-    });
+    this.requestOptions = { timeout: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS };
+    this.client = new Client(
+      {
+        name: options?.clientName ?? "sypi-mcp",
+        version: options?.clientVersion ?? "0.1.0",
+      },
+      { capabilities: {} },
+    );
+    // Out-of-band transport errors — a diagnostic line leaked onto a server's
+    // stdout, a stream that errors after the peer is gone — are not fatal: the
+    // SDK skips the frame and keeps reading. Swallow them rather than letting
+    // them surface; a genuinely dead server still rejects through onclose.
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Protocol exposes onerror as a plain property, not an EventTarget
+    this.client.onerror = () => {};
   }
-  /** Run the `initialize` handshake, then send `notifications/initialized`. */
+  /** Connect the transport and run the `initialize` handshake. */
   async initialize() {
-    const result = await this.request("initialize", {
-      protocolVersion: PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: this.clientName, version: this.clientVersion },
-    });
-    const version = isRecord(result) ? result["protocolVersion"] : undefined;
-    if (version !== PROTOCOL_VERSION) {
-      const selected = typeof version === "string" ? `"${version}"` : "missing";
-      this.close();
-      throw new Error(
-        `MCP server selected unsupported protocol version ${selected} (client supports "${PROTOCOL_VERSION}")`,
-      );
-    }
-    this.serverCapabilities =
-      isRecord(result) && isRecord(result["capabilities"]) ? result["capabilities"] : {};
-    this.notify("notifications/initialized", {});
+    await this.client.connect(this.transport, this.requestOptions);
+    const capabilities = this.client.getServerCapabilities();
+    this.serverCapabilities = isRecord(capabilities) ? capabilities : {};
   }
   get supportsPrompts() {
     return isRecord(this.serverCapabilities["prompts"]);
@@ -194,307 +223,130 @@ export class McpClient {
     return isRecord(this.serverCapabilities["resources"]);
   }
   async listTools() {
-    return extractTools(await this.request("tools/list", {}));
+    return extractTools(await this.call("tools/list", {}));
   }
   async listPrompts() {
     try {
-      return extractPrompts(await this.request("prompts/list", {}));
+      return extractPrompts(await this.call("prompts/list", {}));
     } catch (error) {
-      if (error instanceof McpError && error.code === -32601) return [];
+      if (isMethodNotFound(error)) return [];
       throw error;
     }
   }
   async getPrompt(name, args) {
-    return extractPrompt(await this.request("prompts/get", { name, arguments: args }));
+    return extractPrompt(await this.call("prompts/get", { name, arguments: args }));
   }
   async listResources() {
     try {
-      return extractResources(await this.request("resources/list", {}));
+      return extractResources(await this.call("resources/list", {}));
     } catch (error) {
-      if (error instanceof McpError && error.code === -32601) return [];
+      if (isMethodNotFound(error)) return [];
       throw error;
     }
   }
   async listResourceTemplates() {
     try {
-      return extractResourceTemplates(await this.request("resources/templates/list", {}));
+      return extractResourceTemplates(await this.call("resources/templates/list", {}));
     } catch (error) {
-      if (error instanceof McpError && error.code === -32601) return [];
+      if (isMethodNotFound(error)) return [];
       throw error;
     }
   }
   async readResource(uri) {
-    return extractResourceRead(await this.request("resources/read", { uri }));
+    return extractResourceRead(await this.call("resources/read", { uri }));
   }
   async callTool(name, args) {
-    return extractCallResult(await this.request("tools/call", { name, arguments: args ?? {} }));
+    return extractCallResult(await this.call("tools/call", { name, arguments: args ?? {} }));
   }
   /** Reject all in-flight requests and terminate the transport. */
   close() {
     if (this.closed) return;
     this.closed = true;
-    this.failAll(new Error("MCP client closed"));
-    this.transport.close();
+    // The SDK's close is async (stdio drains and reaps the child). Every caller
+    // is a synchronous teardown path, so fire and forget — a transport that is
+    // already gone must not surface as an unhandled rejection.
+    void this.client.close().catch(() => {});
   }
-  receive(chunk) {
-    for (const message of this.decoder.push(chunk)) {
-      this.dispatch(message);
-    }
-  }
-  dispatch(message) {
-    if (!isResponse(message)) return; // notifications / server requests: unused
-    if (typeof message.id !== "number") return;
-    const waiter = this.pending.get(message.id);
-    if (waiter === undefined) return;
-    this.pending.delete(message.id);
-    if (isFailure(message)) {
-      waiter.reject(new McpError(message.error.code, message.error.message));
-    } else {
-      waiter.resolve(message.result);
-    }
-  }
-  request(method, params) {
-    if (this.closed) return Promise.reject(new Error("MCP client closed"));
-    const id = this.nextId;
-    this.nextId += 1;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) reject(new Error(`MCP request "${method}" timed out`));
-      }, this.timeoutMs);
-      if (typeof timer.unref === "function") timer.unref();
-      this.pending.set(id, {
-        resolve: (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        reject: (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      this.transport.send(encodeMessage({ jsonrpc: "2.0", id, method, params }));
-    });
-  }
-  notify(method, params) {
-    if (this.closed) return;
-    this.transport.send(encodeMessage({ jsonrpc: "2.0", method, params }));
-  }
-  failAll(error) {
-    for (const waiter of this.pending.values()) waiter.reject(error);
-    this.pending.clear();
+  /**
+   * One request, read with the SDK's permissive `ResultSchema` rather than the
+   * per-method schema. The extractors above own the narrowing, which is what
+   * keeps a server that ships one malformed tool entry usable.
+   */
+  async call(method, params) {
+    if (this.closed) throw new Error("MCP client closed");
+    return this.client.request({ method, params }, ResultSchema, this.requestOptions);
   }
 }
 /**
- * Production transport: spawn an MCP server subprocess and pipe JSON-RPC over
- * its stdin/stdout. A spawn failure surfaces as an `onClose` so the client
- * rejects its pending handshake instead of hanging.
+ * The env a stdio server child receives: exactly what `spawn-env` resolved.
+ * The SDK merges its own default inherited vars UNDERNEATH whatever is passed,
+ * which would widen the grant past what `resolveSpawnEnv` decided (on Windows
+ * its default list reaches vars sypi's safe set deliberately omits), so every
+ * default key that was not granted is pinned to `undefined` — a value
+ * `child_process.spawn` drops instead of exporting.
+ */
+function childEnv(config) {
+  const env = {};
+  for (const name of DEFAULT_INHERITED_ENV_VARS) env[name] = undefined;
+  for (const [name, value] of Object.entries(resolveSpawnEnv(config))) {
+    if (value !== undefined) env[name] = value;
+  }
+  return env;
+}
+/**
+ * Production transport: spawn an MCP server subprocess and speak JSON-RPC over
+ * its stdin/stdout. A spawn failure rejects `start()`, so the client rejects
+ * its pending handshake instead of hanging.
+ *
+ * `stderr: "ignore"` because sypi owns the terminal: the SDK's default
+ * (`inherit`) would let an arbitrary third-party server write over the TUI,
+ * and piping without a reader lets a chatty server backpressure itself to a
+ * halt on a full pipe.
  */
 export function spawnStdioTransport(config) {
-  const child = spawn(config.command, config.args, {
-    stdio: ["pipe", "pipe", "pipe"],
-    env: resolveSpawnEnv(config),
+  return new StdioClientTransport({
+    command: config.command,
+    args: config.args,
+    env: childEnv(config),
+    stderr: "ignore",
   });
-  const dataListeners = [];
-  const closeListeners = [];
-  let disconnected = false;
-  const emitClose = () => {
-    if (disconnected) return; // idempotent: error + close may both fire
-    disconnected = true;
-    for (const listener of closeListeners) listener();
-  };
-  child.stdout?.on("data", (chunk) => {
-    const text = chunk.toString("utf8");
-    for (const listener of dataListeners) listener(text);
-  });
-  // A crashed server breaks these pipes. Without an 'error' listener the write-
-  // end EPIPE (or an ERR_STREAM_DESTROYED) surfaces as an unhandled 'error'
-  // event and takes the whole host down. Swallow it: a dead server is a clean
-  // disconnect, not a crash. Pending requests then reject via onClose.
-  child.stdin?.on("error", emitClose);
-  child.stdout?.on("error", emitClose);
-  child.stderr?.on("error", emitClose);
-  child.on("close", emitClose);
-  child.on("error", emitClose);
-  return {
-    send(frame) {
-      const stdin = child.stdin;
-      if (stdin === null || stdin.destroyed) return; // server gone: no-op, request will time out
-      try {
-        stdin.write(frame);
-      } catch {
-        // A synchronous throw (write-after-destroy race) is the same signal:
-        // the server is gone. Degrade to a disconnect, never propagate.
-        emitClose();
-      }
-    },
-    onData(listener) {
-      dataListeners.push(listener);
-    },
-    onClose(listener) {
-      closeListeners.push(listener);
-    },
-    close() {
-      child.kill();
-    },
-  };
 }
-function parseOutgoing(frame) {
-  let message;
-  try {
-    message = JSON.parse(frame);
-  } catch {
-    message = {};
+/** The `Authorization` value for one request, or undefined to send none. */
+function authorization(config) {
+  // Prefer an audience-bound bearer (RFC 8707). A configured `getBoundToken`
+  // fully owns auth, with no fallback to unbound `getToken` on a mismatch
+  // (the binding would be pointless); without it, the legacy path stands.
+  if (config.getBoundToken !== undefined) {
+    // The `?? config.url` fallback is path-preserving and thus strict: an
+    // origin-audienced token is withheld (401) unless `resource` is set to the
+    // token's real audience. Fail-closed by design — see the `resource` field.
+    return bearerForResource(config.getBoundToken(), config.resource ?? config.url);
   }
-  const id = isRecord(message) && typeof message["id"] === "number" ? message["id"] : undefined;
-  return { message, id };
-}
-function httpErrorResponse(id, code, message) {
-  return { jsonrpc: "2.0", id, error: { code, message } };
-}
-function errorMessage(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-/** Best-effort JSON parse; undefined for non-JSON (dropped, not thrown). */
-function safeParse(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
+  const token = config.getToken?.();
+  return token === undefined || token === "" ? undefined : `Bearer ${token}`;
 }
 /**
- * Parse an SSE body into its `data` payloads. Fields are grouped per event
- * (blank-line separated); multi-line `data:` fields rejoin with `\n`. Comment
- * lines (`:` prefix) and non-data fields are ignored.
- */
-export function parseSseData(text) {
-  const events = [];
-  let dataLines = [];
-  const flush = () => {
-    if (dataLines.length > 0) {
-      events.push(dataLines.join("\n"));
-      dataLines = [];
-    }
-  };
-  for (const rawLine of text.split(/\r?\n/)) {
-    if (rawLine === "") {
-      flush();
-      continue;
-    }
-    if (rawLine.startsWith(":")) continue;
-    const colon = rawLine.indexOf(":");
-    const field = colon === -1 ? rawLine : rawLine.slice(0, colon);
-    if (field !== "data") continue;
-    let value = colon === -1 ? "" : rawLine.slice(colon + 1);
-    if (value.startsWith(" ")) value = value.slice(1);
-    dataLines.push(value);
-  }
-  flush();
-  return events;
-}
-/**
- * MCP streamable-http transport: each JSON-RPC frame is one HTTP POST, parsed
- * back from a JSON or `text/event-stream` reply into JSON-RPC frames. Session
- * id and bearer are both read/echoed fresh per request (rotation-safe).
+ * MCP streamable-http transport: the SDK's, wrapped so the bearer is resolved
+ * fresh for every request (POST, the standalone SSE GET, and session DELETE)
+ * rather than frozen into static headers at construction — that is what makes a
+ * rotated token, and the audience check above, work at all.
  */
 export function createHttpTransport(config) {
-  const fetchImpl = config.fetchImpl ?? fetch;
-  const dataListeners = [];
-  const closeListeners = [];
-  let sessionId;
-  let closed = false;
-  const emit = (chunk) => {
-    for (const listener of dataListeners) listener(chunk);
+  const baseFetch = config.fetchImpl ?? fetch;
+  const authedFetch = async (url, init) => {
+    const headers = new Headers(init?.headers);
+    const auth = authorization(config);
+    if (auth !== undefined) headers.set("Authorization", auth);
+    return baseFetch(url, { ...init, headers });
   };
-  const post = async (outgoing) => {
-    const headers = {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      "MCP-Protocol-Version": PROTOCOL_VERSION,
-      ...config.headers,
-    };
-    // Prefer an audience-bound bearer (RFC 8707). A configured `getBoundToken`
-    // fully owns auth, with no fallback to unbound `getToken` on a mismatch
-    // (the binding would be pointless); without it, the legacy path stands.
-    if (config.getBoundToken !== undefined) {
-      // The `?? config.url` fallback is path-preserving and thus strict: an
-      // origin-audienced token is withheld (401) unless `resource` is set to the
-      // token's real audience. Fail-closed by design — see the `resource` field.
-      const boundAuth = bearerForResource(config.getBoundToken(), config.resource ?? config.url);
-      if (boundAuth !== undefined) headers["Authorization"] = boundAuth;
-    } else {
-      const token = config.getToken?.();
-      if (token !== undefined && token !== "") headers["Authorization"] = `Bearer ${token}`;
-    }
-    if (sessionId !== undefined) headers["Mcp-Session-Id"] = sessionId;
-    const response = await fetchImpl(config.url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(outgoing.message),
-    });
-    const issued = response.headers.get("mcp-session-id");
-    if (issued !== null && issued !== "") sessionId = issued;
-    // Notifications carry no id: the server replies 202 with no body.
-    if (outgoing.id === undefined) return;
-    if (!response.ok) {
-      emit(encodeMessage(httpErrorResponse(outgoing.id, -32001, `MCP HTTP ${response.status}`)));
-      return;
-    }
-    const deliver = (payload) => {
-      const parsed = safeParse(payload);
-      if (parsed !== undefined) emit(`${JSON.stringify(parsed)}\n`);
-    };
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("text/event-stream")) {
-      deliver(await response.text());
-      return;
-    }
-    // Stream SSE events as they arrive: the spec says a server SHOULD close
-    // the stream after the response, but one that holds it open (keep-alives)
-    // must not stall the reply behind the connection's eventual close.
-    const body = response.body;
-    if (body === null) {
-      for (const payload of parseSseData(await response.text())) deliver(payload);
-      return;
-    }
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (;;) {
-        const boundary = /\r?\n\r?\n/.exec(buffer);
-        if (boundary === null) break;
-        const block = buffer.slice(0, boundary.index);
-        buffer = buffer.slice(boundary.index + boundary[0].length);
-        for (const payload of parseSseData(`${block}\n`)) deliver(payload);
-      }
-    }
-    buffer += decoder.decode();
-    for (const payload of parseSseData(buffer)) deliver(payload);
-  };
-  return {
-    send(frame) {
-      if (closed) return;
-      const outgoing = parseOutgoing(frame);
-      post(outgoing).catch((error) => {
-        if (outgoing.id !== undefined) {
-          emit(encodeMessage(httpErrorResponse(outgoing.id, -32000, errorMessage(error))));
-        }
-      });
-    },
-    onData(listener) {
-      dataListeners.push(listener);
-    },
-    onClose(listener) {
-      closeListeners.push(listener);
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      for (const listener of closeListeners) listener();
-    },
-  };
+  const transport = new StreamableHTTPClientTransport(new URL(config.url), {
+    fetch: authedFetch,
+    ...(config.headers !== undefined ? { requestInit: { headers: config.headers } } : {}),
+  });
+  // The SDK's transport declares `sessionId: string | undefined` where its own
+  // `Transport` interface has that property optional. Under sypi's
+  // `exactOptionalPropertyTypes` the two stop being assignable, even though the
+  // SDK hands this very object to `Client.connect`. The gap is the compiler
+  // setting, not the shape.
+  return transport;
 }
