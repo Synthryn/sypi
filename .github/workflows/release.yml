@@ -55,6 +55,9 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
+      # See ci.yml: primes the registry packuments the offline binary-smoke
+      # artifact replay needs; npm ci caches only tarballs.
+      - run: node scripts/prime-offline-cache.mjs
       - run: npm run check
       - run: npm run acceptance:clean-start
       - env:
@@ -105,7 +108,7 @@ jobs:
       - run: npm --prefix packages/coding-agent run test -- test/artifact/responsive-tui.test.ts test/artifact/cli-mode-smoke.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
-      - run: npx vitest run test/binary-smoke.test.ts test/install-script.test.ts
+      - run: npx vitest run test/binary-smoke.test.ts test/install-script.test.ts test/catalog-freshness.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
 
