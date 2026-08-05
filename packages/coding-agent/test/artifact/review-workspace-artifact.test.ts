@@ -242,12 +242,26 @@ function git(cwd: string, args: readonly string[]): void {
 
 function createWorkspace(): AgentEnv {
   const workspace = seedAgentDir({
-    // The bundled core kit ships sypi-checkpoint; gate it off so the packed
-    // checkpoint the test loads owns the tool (no duplicate registration).
-    extensions: { disabled: ["sypi-checkpoint"] },
+    extensions: [],
     models: mockModels("http://127.0.0.1:1"),
     profile: { name: "personal", model: "mock/mock-model" },
   });
+  // The bundled core kit ships sypi-checkpoint; gate it off in the profile so
+  // the packed checkpoint the test loads owns the tool (no duplicate
+  // registration).
+  writeFileSync(
+    join(workspace.agentDir, "profiles", "personal.json"),
+    `${JSON.stringify(
+      {
+        name: "personal",
+        model: "mock/mock-model",
+        extensions: { disabled: ["sypi-checkpoint"] },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
   try {
     writeFileSync(
       join(workspace.agentDir, "settings.json"),

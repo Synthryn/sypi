@@ -42,10 +42,15 @@
         "date": "2026-08-02",
         "max": 29,
         "reason": "Folded Clone into Fork as a compatibility alias so session branching has one canonical picker."
+      },
+      {
+        "date": "2026-08-04",
+        "max": 28,
+        "reason": "Removed the effort command after folding it into core as a builtin (extension registry row retired)."
       }
     ],
     "tools": {
-      "max": 17,
+      "max": 16,
       "maxBytes": 5330,
       "raises": [
         {
@@ -59,6 +64,12 @@
           "max": 17,
           "maxBytes": 5330,
           "reason": "Moved Plumber out of the default tool set after its optional-package cutover."
+        },
+        {
+          "date": "2026-08-04",
+          "max": 16,
+          "maxBytes": 5330,
+          "reason": "Retired the debug tool with the legacy sypi-debug extension (no modern port; the package-core tool roster is now 16)."
         }
       ]
     }
