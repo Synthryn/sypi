@@ -27,12 +27,12 @@ import { normalizeRadiusGatewayUrl } from "../../providers/radius-config.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError, OAuthError } from "./error.ts";
+import { isLoopbackRequestHost } from "./loopback.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
 const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PATH = "/oauth/callback";
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 const TOKEN_EXPIRY_SKEW_MS = 60_000;
 const LOGIN_METHOD_BROWSER = "browser";
 const LOGIN_METHOD_DEVICE_CODE = "device-code";
@@ -135,15 +135,6 @@ async function requestOAuthToken(
     expires: Date.now() + data.expires_in * 1000 - TOKEN_EXPIRY_SKEW_MS,
     scope: data.scope,
   };
-}
-
-function isLoopbackRequestHost(requestHost: string | undefined): boolean {
-  if (!requestHost) return false;
-  try {
-    return LOOPBACK_HOSTS.has(new URL(`http://${requestHost}`).hostname.replace(/^\[|\]$/g, ""));
-  } catch {
-    return false;
-  }
 }
 
 type OAuthCallbackServer = {

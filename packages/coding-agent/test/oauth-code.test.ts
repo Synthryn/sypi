@@ -19,6 +19,11 @@ function waitPasted(answer: string, expectedState: string): Promise<AuthCodeCall
   return pastedCallbackWaiter(() => answer)(REDIRECT_URI, expectedState);
 }
 
+/** Headers land immediately, but the body stream never yields, so only the
+ *  request deadline can settle the json() read. */
+const stalledBodyFetch: typeof fetch = async () =>
+  new Response(new ReadableStream({ start: () => {} }), { status: 200 });
+
 /** Yields far more microtask turns than the paste path needs to settle, with no
  *  timer involved, so "still pending" is a fact rather than a race. */
 async function drainMicrotasks(): Promise<void> {
@@ -116,5 +121,18 @@ describe("core/oauth-code paste fallback", () => {
       }),
     ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("times out when the token body stalls after headers arrive", async () => {
+    await expect(
+      refreshAuthCodeTokens({
+        tokenUrl: "https://provider.example/token",
+        clientId: "first-party-client",
+        refreshToken: "old-ref",
+        fetchImpl: stalledBodyFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
   });
 });

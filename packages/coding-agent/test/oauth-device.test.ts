@@ -15,6 +15,11 @@ function scriptedFetch(script: ScriptedResponse[], seen: string[]): typeof fetch
   };
 }
 
+/** Headers land immediately, but the body stream never yields, so only the
+ *  request deadline can settle the json() read. */
+const stalledBodyFetch: typeof fetch = async () =>
+  new Response(new ReadableStream({ start: () => {} }), { status: 200 });
+
 const START: ScriptedResponse = {
   status: 200,
   body: {
@@ -120,6 +125,19 @@ describe("core/oauth-device", () => {
       }),
     ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("times out when the token body stalls after headers arrive", async () => {
+    await expect(
+      refreshTokens({
+        tokenUrl: "https://x.ai/token",
+        clientId: "grok-cli",
+        refreshToken: "old-ref",
+        fetchImpl: stalledBodyFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
   });
 
   it("refreshes tokens, keeping the old refresh token when omitted", async () => {

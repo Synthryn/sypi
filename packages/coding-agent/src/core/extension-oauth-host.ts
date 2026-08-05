@@ -130,9 +130,8 @@ async function postToken(
       reject(new Error(`extension-oauth: token request timed out after ${timeoutMs / 1_000}s`));
     }, timeoutMs);
   });
-  let response: Response;
   try {
-    response = await Promise.race([
+    const response = await Promise.race([
       fetchImpl(url, {
         method: "POST",
         headers: {
@@ -145,17 +144,19 @@ async function postToken(
       }),
       timeout,
     ]);
+    // The body read races the same deadline: headers arriving on time must not
+    // exempt a body that then trickles or stalls.
+    const body = asRecord(await Promise.race([response.json().catch(() => undefined), timeout]));
+    if (response.status !== 200) {
+      const detail = tokenString(body, "error_description") ?? tokenString(body, "error");
+      throw new Error(
+        `extension-oauth: token endpoint returned HTTP ${response.status}${detail === undefined ? "" : ` (${detail})`}`,
+      );
+    }
+    return tokensFrom(body, now);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
-  const body = asRecord(await response.json().catch(() => undefined));
-  if (response.status !== 200) {
-    const detail = tokenString(body, "error_description") ?? tokenString(body, "error");
-    throw new Error(
-      `extension-oauth: token endpoint returned HTTP ${response.status}${detail === undefined ? "" : ` (${detail})`}`,
-    );
-  }
-  return tokensFrom(body, now);
 }
 
 async function postForm(
@@ -201,7 +202,10 @@ async function postForm(
     ]);
     return {
       status: response.status,
-      body: asRecord(await response.json().catch(() => undefined)),
+      // The body read races the same deadline and cancellation as the headers.
+      body: asRecord(
+        await Promise.race([response.json().catch(() => undefined), timeout, cancelled]),
+      ),
     };
   } finally {
     if (timer !== undefined) clearTimeout(timer);

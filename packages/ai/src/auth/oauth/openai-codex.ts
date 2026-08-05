@@ -29,10 +29,10 @@ if (typeof process !== "undefined" && (process.versions?.node || process.version
     });
 }
 
-import { getProviderEnvValue } from "../../utils/provider-env.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
 import { oauthError } from "./error.ts";
+import { getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 import { SYPI_PROVIDER_USER_AGENT } from "../../provider-identity.ts";
@@ -54,27 +54,6 @@ const JWT_CLAIM_PATH = "https://api.openai.com/auth";
 
 type OAuthToken = { access: string; refresh: string; expires: number };
 type TokenOperation = "exchange" | "refresh";
-
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
-
-function getCallbackHost(): string {
-  const host = getProviderEnvValue("SYPI_OAUTH_CALLBACK_HOST") || "127.0.0.1";
-  if (!LOOPBACK_HOSTS.has(host)) {
-    throw new Error(
-      `Unsupported OAuth callback host "${host}"; only loopback hosts (127.0.0.1, ::1, localhost) are allowed`,
-    );
-  }
-  return host;
-}
-
-function isLoopbackRequestHost(requestHost: string | undefined): boolean {
-  if (!requestHost) return false;
-  try {
-    return LOOPBACK_HOSTS.has(new URL(`http://${requestHost}`).hostname.replace(/^\[|\]$/g, ""));
-  } catch {
-    return false;
-  }
-}
 
 type DeviceAuthInfo = {
   deviceAuthId: string;

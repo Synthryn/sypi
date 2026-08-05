@@ -2,7 +2,7 @@ import { type RenderContext, type RenderedRegion, setKeybindings } from "@synthr
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { OAuthSelectorComponent } from "../src/modes/interactive/components/oauth-selector.ts";
-import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
+import { LoginFlow, type LoginFlowHost } from "../src/modes/interactive/login-flow.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
 
@@ -28,21 +28,6 @@ describe("OAuthSelectorComponent", () => {
   });
 
   it("projects provider-owned auth options without provider-specific filtering", () => {
-    const getLoginProviderOptions = (
-      InteractiveMode as unknown as {
-        prototype: {
-          getLoginProviderOptions(
-            this: object,
-            authType?: "oauth" | "api_key",
-          ): Array<{
-            id: string;
-            name: string;
-            authType: string;
-            method?: { name: string; login?: unknown };
-          }>;
-        };
-      }
-    ).prototype.getLoginProviderOptions;
     const providers = [
       {
         id: "anthropic",
@@ -58,17 +43,16 @@ describe("OAuthSelectorComponent", () => {
         auth: { apiKey: { name: "Google Cloud credentials" } },
       },
     ];
-    const fakeThis = {
-      session: {
-        modelRuntime: {
-          getProviders: () => providers,
-          getProviderAuthStatus: () => ({ configured: false }),
-          isUsingOAuth: () => false,
-        },
-      },
+    const modelRuntime = {
+      getProviders: () => providers,
+      getProviderAuthStatus: () => ({ configured: false }),
+      isUsingOAuth: () => false,
     };
+    const loginFlow = new LoginFlow({
+      modelRuntime: () => modelRuntime,
+    } as unknown as LoginFlowHost);
 
-    const apiKeyOptions = getLoginProviderOptions.call(fakeThis, "api_key");
+    const apiKeyOptions = loginFlow.getLoginProviderOptions("api_key");
     expect(apiKeyOptions).toMatchObject([
       {
         id: "anthropic",
@@ -83,7 +67,7 @@ describe("OAuthSelectorComponent", () => {
         method: { name: "Google Cloud credentials" },
       },
     ]);
-    expect(getLoginProviderOptions.call(fakeThis, "oauth")).toMatchObject([
+    expect(loginFlow.getLoginProviderOptions("oauth")).toMatchObject([
       { id: "anthropic", name: "Anthropic", authType: "oauth" },
     ]);
   });

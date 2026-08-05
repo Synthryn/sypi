@@ -12,9 +12,9 @@
  */
 
 import { createServer, type Server, type ServerResponse } from "node:http";
-import { getProviderEnvValue } from "../../utils/provider-env.ts";
 import type { AuthInteraction, OAuthAuth, OAuthCredential } from "../types.ts";
 import { oauthError, OAuthError } from "./error.ts";
+import { getCallbackHost, isLoopbackRequestHost } from "./loopback.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "./oauth-page.ts";
 import { generatePKCE } from "./pkce.ts";
 
@@ -23,30 +23,9 @@ const TOKEN_URL = "https://openrouter.ai/api/v1/auth/keys";
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const TOKEN_EXCHANGE_TIMEOUT_MS = 30_000;
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
-
-function getCallbackHost(): string {
-  const host = getProviderEnvValue("SYPI_OAUTH_CALLBACK_HOST") || "127.0.0.1";
-  if (!LOOPBACK_HOSTS.has(host)) {
-    throw new Error(
-      `Unsupported OAuth callback host "${host}"; only loopback hosts (127.0.0.1, ::1, localhost) are allowed`,
-    );
-  }
-  return host;
-}
-
 /** Wrap IPv6 hosts in brackets so host:port embeds cleanly in a URL. */
 function formatCallbackHost(host: string): string {
   return host.includes(":") ? `[${host}]` : host;
-}
-
-function isLoopbackRequestHost(requestHost: string | undefined): boolean {
-  if (!requestHost) return false;
-  try {
-    return LOOPBACK_HOSTS.has(new URL(`http://${requestHost}`).hostname.replace(/^\[|\]$/g, ""));
-  } catch {
-    return false;
-  }
 }
 
 type JsonObject = Record<string, unknown>;

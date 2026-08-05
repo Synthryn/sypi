@@ -189,4 +189,54 @@ describe("extension OAuth host", () => {
       vi.useRealTimers();
     }
   });
+
+  it("bounds the token body read, not just the headers", async () => {
+    vi.useFakeTimers();
+    try {
+      const host = createExtensionOAuthHost({
+        credentials,
+        fetch: async () =>
+          ({ status: 200, json: () => new Promise<never>(() => undefined) }) as unknown as Response,
+      });
+      const pending = host.refreshCode({
+        tokenUrl: "https://auth.example/token",
+        clientId: "public-client",
+        refreshToken: "refresh-secret",
+        timeoutMs: 1_000,
+      });
+      const refusal = pending.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await refusal).toMatchObject({
+        message: expect.stringContaining("token request timed out after 1s"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds the device endpoint body read under the same deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const host = createExtensionOAuthHost({
+        credentials,
+        fetch: async () =>
+          ({ status: 200, json: () => new Promise<never>(() => undefined) }) as unknown as Response,
+        sleep: async () => {},
+      });
+      const pending = host.authorizeDevice({
+        deviceAuthUrl: "https://auth.example/device",
+        tokenUrl: "https://auth.example/token",
+        clientId: "public-client",
+        onDeviceCode: () => {},
+        timeoutMs: 1_000,
+      });
+      const refusal = pending.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await refusal).toMatchObject({
+        message: expect.stringContaining("request timed out after 1s"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

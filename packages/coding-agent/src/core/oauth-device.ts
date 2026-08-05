@@ -2,16 +2,9 @@
  * sypi-core/oauth-device — RFC-8628 device-authorization flow. Prints the
  * user code + verification URL via callback so it works headless/SSH.
  */
+import { num, OAuthError, postForm, str, TOKEN_REQUEST_TIMEOUT_MS } from "./oauth-http.ts";
 
-export class OAuthError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "OAuthError";
-    this.code = code;
-  }
-}
+export { OAuthError };
 
 export interface OAuthTokens {
   access: string;
@@ -50,56 +43,6 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolveSleep) => {
     setTimeout(resolveSleep, ms);
   });
-}
-
-/** Bound on every token-endpoint request, matching the extension-oauth-host
- *  precedent. A refresh runs under the per-provider credential modify lock, so
- *  an unbounded stall here would freeze every request for that provider. */
-const TOKEN_REQUEST_TIMEOUT_MS = 30_000;
-
-async function postForm(
-  fetchImpl: typeof fetch,
-  url: string,
-  form: Record<string, string>,
-  timeoutMs: number,
-): Promise<{ status: number; body: Record<string, unknown> }> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new OAuthError("timeout", `token request timed out after ${timeoutMs / 1000}s`));
-    }, timeoutMs);
-  });
-  let response: Response;
-  try {
-    response = await Promise.race([
-      fetchImpl(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(form).toString(),
-        signal: controller.signal,
-      }),
-      timeout,
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-  const body: unknown = await response.json().catch(() => ({}));
-  return {
-    status: response.status,
-    body: typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {},
-  };
-}
-
-function str(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key];
-  return typeof value === "string" ? value : undefined;
-}
-
-function num(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  return typeof value === "number" ? value : undefined;
 }
 
 function toTokens(body: Record<string, unknown>, config: TokenEndpointConfig): OAuthTokens {
