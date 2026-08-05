@@ -11,6 +11,7 @@
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import {
   FRAME_GLYPHS,
+  modalBodyRows,
   padTo,
   rowBudget,
   spinnerFrame,
@@ -180,11 +181,13 @@ export function requirementsText(
   return requirements.map(({ kind, name }) => `${kind}: ${name}`).join(", ");
 }
 
-export function viewportRows(): number {
-  const rows = process.stdout.rows;
-  if (typeof rows === "number" && Number.isFinite(rows) && rows > 0)
-    return Math.max(8, Math.floor(rows));
-  return 40;
+/**
+ * Rows the picker may fill inside the centered card. The overlay caps the
+ * card below the viewport and the frame adds chrome rows, so sizing to the
+ * raw viewport pushes the bottom border and legend off screen.
+ */
+export function boardBodyRows(): number {
+  return Math.max(8, modalBodyRows());
 }
 
 /** Pass regions through only for rows below `limit` (context-local rows). */

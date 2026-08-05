@@ -48,18 +48,24 @@ const BOARD_LAYOUT = {
 const BOARD_SEP_WIDTH = 64;
 /** One-line key hint (the centered frame's footer legend, or the in-body row). */
 export const BOARD_HINT = "enter reconnect · a add · d remove · q/esc close";
-/** The secondary column beside the name: `<transport> · <status>` (transport dropped when unknown). */
-export function rowSummary(row) {
-  return row.transport === undefined
-    ? statusLabel(row.status)
-    : `${row.transport} · ${statusLabel(row.status)}`;
+/**
+ * The secondary column beside the name: `<transport> · <status>` (transport
+ * dropped when unknown), and the env grant when the server inherits the full
+ * host env — a silent credential exposure otherwise invisible on the board.
+ */
+function rowSummary(row) {
+  const base =
+    row.transport === undefined
+      ? statusLabel(row.status)
+      : `${row.transport} · ${statusLabel(row.status)}`;
+  return row.inheritEnv === true ? `${base} · inherits host env` : base;
 }
 /**
  * The hovered row's detail panel: a coloured name head, then a label/value
  * pane (status · transport · detail) that uses the frame's width — the wide
  * `name · transport · status` columns the centered `/mcp` board earns.
  */
-export function renderRowDetail(row, fg, width) {
+function renderRowDetail(row, fg, width) {
   const color = statusColor(row.status);
   const rows = [
     {
@@ -70,12 +76,15 @@ export function renderRowDetail(row, fg, width) {
   if (row.transport !== undefined) {
     rows.push({ label: span("dim", "transport"), value: span("dim", row.transport) });
   }
+  if (row.inheritEnv === true) {
+    rows.push({ label: span("dim", "env"), value: span("warning", "inherits host env") });
+  }
   rows.push({ label: span("dim", "detail"), value: span("dim", row.detail) });
   const head = fg(color, `${statusGlyph(row.status)} ${row.name}`);
   return [head, ...keyValue(rows, fg, { gap: 2 })(width)];
 }
 /** Plain (uncoloured) `SelectItem`s from board rows — colour lives only in the detail panel. */
-export function rowsToItems(rows) {
+function rowsToItems(rows) {
   return rows.map((row) => ({
     value: row.name,
     label: `${statusGlyph(row.status)} ${row.name}`,

@@ -73,6 +73,8 @@ interface Connection {
   client: McpClient;
   /** Transport kind of the connected server (surfaced as a `/mcp` column). */
   transport?: ServerConfig["transport"];
+  /** True when the config opts into the full host env (marked on the board). */
+  inheritEnv?: boolean;
 }
 
 /** A server that was spawnable but errored during spawn/handshake. */
@@ -81,6 +83,8 @@ interface FailedServer {
   error: string;
   /** Transport kind of the server that failed (surfaced as a `/mcp` column). */
   transport?: ServerConfig["transport"];
+  /** True when the config opts into the full host env (marked on the board). */
+  inheritEnv?: boolean;
 }
 
 interface McpState {
@@ -472,11 +476,17 @@ async function connectOneServer(
       resourceTemplates,
       client,
       transport: server.transport,
+      ...(server.transport === "stdio" && server.inheritEnv === true ? { inheritEnv: true } : {}),
     });
     onPrompts(server.name, prompts);
   } catch (error) {
     const message = describeError(error);
-    state.failed.push({ server: server.name, error: message, transport: server.transport });
+    state.failed.push({
+      server: server.name,
+      error: message,
+      transport: server.transport,
+      ...(server.transport === "stdio" && server.inheritEnv === true ? { inheritEnv: true } : {}),
+    });
     ctx.ui.notify(`mcp: server "${server.name}" unavailable — ${message}`, "warning");
   } finally {
     state.deferred = state.deferred.filter((name) => name !== server.name);
@@ -571,6 +581,7 @@ export function buildServerRows(state: McpState): McpRow[] {
       subtitle: detail,
       detail,
       ...(conn.transport !== undefined ? { transport: conn.transport } : {}),
+      ...(conn.inheritEnv === true ? { inheritEnv: true } : {}),
     });
   }
   for (const server of state.failed) {
@@ -580,6 +591,7 @@ export function buildServerRows(state: McpState): McpRow[] {
       subtitle: server.error,
       detail: server.error,
       ...(server.transport !== undefined ? { transport: server.transport } : {}),
+      ...(server.inheritEnv === true ? { inheritEnv: true } : {}),
     });
   }
   for (const server of state.inactive) {

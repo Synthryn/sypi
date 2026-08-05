@@ -873,6 +873,31 @@ describe("sypi-mcp buildServerRows", () => {
     expect(zeta?.status).toBe("active");
     expect(zeta?.detail).toBe("3 tool(s)");
   });
+
+  it("carries the inheritEnv grant onto connected and failed rows", () => {
+    const client = new McpClient(makeFakeServer());
+    const state = {
+      profileName: "personal",
+      connections: [
+        {
+          server: "granted",
+          tools: [],
+          prompts: [],
+          resources: [],
+          resourceTemplates: [],
+          client,
+          transport: "stdio" as const,
+          inheritEnv: true,
+        },
+      ],
+      inactive: [],
+      failed: [{ server: "broken", error: "boom", transport: "stdio" as const, inheritEnv: true }],
+      deferred: [],
+    };
+    const rows = buildServerRows(state);
+    expect(rows.find((r) => r.name === "granted")?.inheritEnv).toBe(true);
+    expect(rows.find((r) => r.name === "broken")?.inheritEnv).toBe(true);
+  });
 });
 
 describe("sypi-mcp board component", () => {
@@ -902,6 +927,26 @@ describe("sypi-mcp board component", () => {
     const colors = new Set([statusColor("active"), statusColor("inactive"), statusColor("failed")]);
     expect(glyphs.size).toBe(3);
     expect(colors.size).toBe(3);
+  });
+
+  it("marks a row whose server inherits the full host env", () => {
+    const rows = [
+      {
+        name: "granted",
+        status: "active" as const,
+        transport: "stdio" as const,
+        inheritEnv: true,
+        subtitle: "1 tool(s)",
+        detail: "1 tool(s)",
+      },
+    ];
+    const board = createMcpBoard({
+      rows,
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: () => {},
+    });
+    expect(board.render(100).join("\n")).toContain("inherits host env");
   });
 
   it("'a' requests add; 'd' requests removal of the hovered row", () => {
@@ -1145,6 +1190,39 @@ describe("sypi-mcp resolveSpawnEnv", () => {
       expect(env["SYPI_MCP_TEST_OVERRIDE"]).toBe("declared");
     } finally {
       delete process.env["SYPI_MCP_TEST_OVERRIDE"];
+    }
+  });
+
+  it("keeps proxy configuration by default, in either spelling", () => {
+    const saved = { HTTPS_PROXY: process.env["HTTPS_PROXY"], no_proxy: process.env["no_proxy"] };
+    process.env["HTTPS_PROXY"] = "http://proxy.corp.example:8080";
+    process.env["no_proxy"] = "localhost,.corp.example";
+    try {
+      const env = resolveSpawnEnv({ command: "node", args: [] });
+      expect(env["HTTPS_PROXY"]).toBe("http://proxy.corp.example:8080");
+      expect(env["no_proxy"]).toBe("localhost,.corp.example");
+      expect(env[SECRET]).toBeUndefined();
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it("matches the win32 mixed-case spellings, keeping their original casing", () => {
+    const saved = { Path: process.env["Path"], ComSpec: process.env["ComSpec"] };
+    process.env["Path"] = String.raw`C:\Windows\System32`;
+    process.env["ComSpec"] = String.raw`C:\Windows\System32\cmd.exe`;
+    try {
+      const env = resolveSpawnEnv({ command: "node", args: [] });
+      expect(env["Path"]).toBe(String.raw`C:\Windows\System32`);
+      expect(env["ComSpec"]).toBe(String.raw`C:\Windows\System32\cmd.exe`);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 

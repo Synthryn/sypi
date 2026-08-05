@@ -38,6 +38,8 @@ export interface McpRow {
   status: McpRowStatus;
   /** Transport kind, when known (connected/failed servers); a `/mcp` column. */
   transport?: McpTransportKind;
+  /** True when the server config opts into the full host env (`inheritEnv`). */
+  inheritEnv?: boolean;
   /** One-line summary shown beside the name in the list. */
   subtitle: string;
   /** Full detail text (never truncated) shown in the hovered-row panel. */
@@ -96,11 +98,17 @@ const BOARD_SEP_WIDTH = 64;
 /** One-line key hint (the centered frame's footer legend, or the in-body row). */
 export const BOARD_HINT = "enter reconnect · a add · d remove · q/esc close";
 
-/** The secondary column beside the name: `<transport> · <status>` (transport dropped when unknown). */
-export function rowSummary(row: McpRow): string {
-  return row.transport === undefined
-    ? statusLabel(row.status)
-    : `${row.transport} · ${statusLabel(row.status)}`;
+/**
+ * The secondary column beside the name: `<transport> · <status>` (transport
+ * dropped when unknown), and the env grant when the server inherits the full
+ * host env — a silent credential exposure otherwise invisible on the board.
+ */
+function rowSummary(row: McpRow): string {
+  const base =
+    row.transport === undefined
+      ? statusLabel(row.status)
+      : `${row.transport} · ${statusLabel(row.status)}`;
+  return row.inheritEnv === true ? `${base} · inherits host env` : base;
 }
 
 /**
@@ -108,7 +116,7 @@ export function rowSummary(row: McpRow): string {
  * pane (status · transport · detail) that uses the frame's width — the wide
  * `name · transport · status` columns the centered `/mcp` board earns.
  */
-export function renderRowDetail(row: McpRow, fg: Fg, width: number): string[] {
+function renderRowDetail(row: McpRow, fg: Fg, width: number): string[] {
   const color = statusColor(row.status);
   const rows: KeyValueRow[] = [
     {
@@ -119,13 +127,16 @@ export function renderRowDetail(row: McpRow, fg: Fg, width: number): string[] {
   if (row.transport !== undefined) {
     rows.push({ label: span("dim", "transport"), value: span("dim", row.transport) });
   }
+  if (row.inheritEnv === true) {
+    rows.push({ label: span("dim", "env"), value: span("warning", "inherits host env") });
+  }
   rows.push({ label: span("dim", "detail"), value: span("dim", row.detail) });
   const head = fg(color, `${statusGlyph(row.status)} ${row.name}`);
   return [head, ...keyValue(rows, fg, { gap: 2 })(width)];
 }
 
 /** Plain (uncoloured) `SelectItem`s from board rows — colour lives only in the detail panel. */
-export function rowsToItems(rows: readonly McpRow[]): SelectItem[] {
+function rowsToItems(rows: readonly McpRow[]): SelectItem[] {
   return rows.map((row) => ({
     value: row.name,
     label: `${statusGlyph(row.status)} ${row.name}`,

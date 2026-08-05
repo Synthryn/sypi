@@ -58,6 +58,18 @@ function hostFor(
   };
 }
 
+/** Forward the wrapped component's optional interaction surface unchanged. */
+function forwardComponent(inner: Component): Partial<Component> {
+  return {
+    ...(inner.handleInput === undefined
+      ? {}
+      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
+    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
+    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
+  };
+}
+
 function frame(
   inner: Component,
   title: string,
@@ -79,12 +91,7 @@ function frame(
       })(width);
     },
     invalidate: (): void => inner.invalidate(),
-    ...(inner.handleInput === undefined
-      ? {}
-      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
-    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
+    ...forwardComponent(inner),
   };
 }
 
@@ -104,12 +111,7 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
       ...(anchored ? [""] : []),
     ],
     invalidate: (): void => inner.invalidate(),
-    ...(inner.handleInput === undefined
-      ? {}
-      : { handleInput: (data: string): void => inner.handleInput?.(data) }),
-    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
-    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
-    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
+    ...forwardComponent(inner),
   };
 }
 

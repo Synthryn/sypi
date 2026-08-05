@@ -9,8 +9,9 @@
 /**
  * Vars a stdio server child keeps without opting into inheritance: enough
  * platform context to execute at all (binary resolution, HOME, temp, locale),
- * and nothing that could carry host secrets. Matched case-insensitively so the
- * Windows spellings resolve too.
+ * plus the proxy trio — without it a server behind a corporate proxy silently
+ * loses networking — and nothing that could carry host provider credentials.
+ * Matched case-insensitively so the Windows and lowercase spellings resolve too.
  */
 const SAFE_SPAWN_ENV_VARS = new Set([
   "PATH",
@@ -25,6 +26,9 @@ const SAFE_SPAWN_ENV_VARS = new Set([
   "LANG",
   "LC_ALL",
   "LC_CTYPE",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
   "SYSTEMROOT",
   "SYSTEMDRIVE",
   "COMSPEC",

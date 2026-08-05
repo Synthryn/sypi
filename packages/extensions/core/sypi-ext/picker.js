@@ -37,7 +37,7 @@ import {
   SQ,
   spinnerFrame,
   TOOL_NAMES_SHOWN,
-  viewportRows,
+  boardBodyRows,
   WIDE_MIN_COLUMNS,
 } from "./picker-support.js";
 export { measureTokenFacts, requirementDisclosure, toolWireTokens } from "./picker-support.js";
@@ -285,8 +285,6 @@ export class ExtensionPicker {
    * The sidebar list, or the picker-owned empty state when a search leaves
    * nothing. The context reaches the list only while browsing, so its rows
    * publish pointer regions exactly when a click on them is meaningful.
-   * Regions surface once the centered frame forwards its render context
-   * (core/tui/selection.ts `frame` drops it today); keyboard is unaffected.
    */
   renderList(width, context) {
     if (this.items.length === 0) {
@@ -308,7 +306,7 @@ export class ExtensionPicker {
     const contentWidth = Math.max(16, width - sidebarWidth - 3);
     const inList = this.focus === "list";
     const header = [this.paneLabelsRow(sidebarWidth, contentWidth, inList), ""];
-    const bodyRows = Math.max(1, viewportRows() - header.length - 2);
+    const bodyRows = Math.max(1, boardBodyRows() - header.length - 2);
     const listLines = this.renderList(sidebarWidth, context?.offset(HEADER_ROWS));
     const paneLines = this.renderPane(contentWidth);
     const body = [];
@@ -323,7 +321,7 @@ export class ExtensionPicker {
     const headline = this.searchQuery === "" ? this.selectedName : `search: ${this.searchQuery}`;
     const header = [this.fg("accent", truncateToWidth(`extensions · ${headline}`, width, "")), ""];
     const footer = this.footer();
-    const bodyRows = Math.max(1, viewportRows() - header.length - 2);
+    const bodyRows = Math.max(1, boardBodyRows() - header.length - 2);
     const paneLines = this.renderPane(width);
     const listRows = Math.max(3, bodyRows - paneLines.length - 1);
     // The stacked layout slices the list, so rows the pane covers must not

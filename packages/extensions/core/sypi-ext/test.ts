@@ -6,7 +6,11 @@ import type {
   ToolInfo,
 } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
-import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  modalBodyRows,
+  mountBoard,
+  readSeedCatalog,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component, RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
 import {
   getKeybindings,
@@ -1198,6 +1202,28 @@ describe("sypi-ext picker", () => {
   // never initializes it, so headless component tests do (as sypi-memory does).
   beforeAll(() => {
     initTheme();
+  });
+
+  it("fits the centered card in the viewport at 35 and 45 rows, legend and border included", () => {
+    const CARD_CHROME_ROWS = 4; // title border + two padding rows + bottom border/legend
+    const descriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    try {
+      for (const rows of [35, 45]) {
+        Object.defineProperty(process.stdout, "rows", { configurable: true, value: rows });
+        for (const width of [100, 40]) {
+          const { picker } = makePicker({ rows: [installedRow(), availableRow()] });
+          const rendered = picker.render(width);
+          expect(rendered.length, `body at ${rows} rows, width ${width}`).toBeLessThanOrEqual(
+            modalBodyRows(),
+          );
+          expect(rendered.length + CARD_CHROME_ROWS).toBeLessThanOrEqual(rows);
+          expect(rendered.at(-1)).toContain("q/esc close");
+        }
+      }
+    } finally {
+      if (descriptor === undefined) delete (process.stdout as { rows?: number }).rows;
+      else Object.defineProperty(process.stdout, "rows", descriptor);
+    }
   });
 
   it("renders the two-pane layout with the selected extension's details", () => {

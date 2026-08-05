@@ -106,6 +106,21 @@ export function rowBudget(rows: number | undefined = process.stdout.rows): numbe
   return Math.min(ROW_BUDGET_MAX, Math.max(ROW_BUDGET_FLOOR, derived));
 }
 
+/**
+ * Rows a normal centered modal's inner component may render before the
+ * overlay clips the card's bottom border: the overlay caps the whole card at
+ * `modalOverlayMaxHeight`, and the frame spends the chrome rows around the
+ * body. A component that sizes itself to the raw viewport always overflows.
+ */
+export function modalBodyRows(rows: number | undefined = process.stdout.rows): number {
+  const viewport =
+    typeof rows === "number" && Number.isFinite(rows) && rows > 0 ? Math.floor(rows) : 40;
+  const cap = modalOverlayMaxHeight("normal", viewport);
+  const capRows =
+    typeof cap === "number" ? cap : Math.floor((viewport * Number.parseInt(cap, 10)) / 100);
+  return Math.max(ROW_BUDGET_FLOOR, capRows - CENTERED_CHROME_ROWS);
+}
+
 /** Resolve shared modal width without leaking terminal-capability variants to callers. */
 export function modalOverlayWidth(size: ModalSize, columns: number | undefined): SizeValue {
   if (size === "fullscreen") {
