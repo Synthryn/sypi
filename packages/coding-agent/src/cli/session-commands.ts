@@ -33,6 +33,8 @@ export interface SessionCommandIo {
 export interface RunSessionCommandOptions {
   cwd: string;
   sessionDir?: string;
+  /** Settings-configured fallback; --session-dir and ENV_SESSION_DIR take precedence. */
+  settingsSessionDir?: string;
   io?: SessionCommandIo;
 }
 
@@ -58,18 +60,33 @@ type SessionDetails = SessionSummary & {
   entryCount: number;
 };
 
+/** Resolve false when stdin closes without an answer so noninteractive runs cannot hang. */
+export async function confirmViaStdin(
+  message: string,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+): Promise<boolean> {
+  return await new Promise<boolean>((resolve) => {
+    const readline = createInterface({ input, output });
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    readline.on("close", () => finish(false));
+    readline.question(`${message} [y/N] `, (answer) => {
+      finish(answer.toLowerCase() === "y" || answer.toLowerCase() === "yes");
+      readline.close();
+    });
+  });
+}
+
 function defaultIo(): SessionCommandIo {
   return {
     writeStdout: (value) => process.stdout.write(value),
     writeStderr: (value) => process.stderr.write(value),
-    confirm: async (message) =>
-      await new Promise<boolean>((resolve) => {
-        const readline = createInterface({ input: process.stdin, output: process.stdout });
-        readline.question(`${message} [y/N] `, (answer) => {
-          readline.close();
-          resolve(answer.toLowerCase() === "y" || answer.toLowerCase() === "yes");
-        });
-      }),
+    confirm: (message) => confirmViaStdin(message),
   };
 }
 
@@ -106,21 +123,18 @@ function parseSessionCommand(
       parsed.yes = true;
       continue;
     }
-    if (value === "--mode=json") {
-      parsed.mode = "json";
-      continue;
-    }
-    if (value === "--mode") {
-      const mode = args[++index];
+    if (value === "--mode" || value.startsWith("--mode=")) {
+      const mode = value === "--mode" ? args[++index] : value.slice("--mode=".length);
       if (mode === "json" || mode === "text") {
         parsed.mode = mode;
         continue;
       }
       return { message: "--mode must be text or json" };
     }
-    if (value === "--session-dir") {
-      const sessionDir = args[++index];
-      if (sessionDir === undefined || sessionDir.startsWith("-"))
+    if (value === "--session-dir" || value.startsWith("--session-dir=")) {
+      const sessionDir =
+        value === "--session-dir" ? args[++index] : value.slice("--session-dir=".length);
+      if (sessionDir === undefined || sessionDir.length === 0 || sessionDir.startsWith("-"))
         return { message: "--session-dir requires a path" };
       parsed.sessionDir = normalizePath(sessionDir);
       continue;
@@ -147,7 +161,16 @@ function toSummary(session: SessionInfo): SessionSummary {
   };
 }
 
+/** SessionManager.open() initializes empty files; read-only commands must never mutate the target. */
+async function assertNonEmptySessionFile(path: string): Promise<void> {
+  const fileStat = await stat(path);
+  if (fileStat.size === 0) {
+    throw new Error(`Session file is not a valid SyPi session: ${path}`);
+  }
+}
+
 async function detailsFromPath(path: string): Promise<SessionDetails> {
+  await assertNonEmptySessionFile(path);
   const manager = SessionManager.open(path);
   const header = manager.getHeader();
   const sessionFile = manager.getSessionFile();
@@ -265,7 +288,8 @@ export async function runSessionCommand(
   const sessionDir =
     parsed.sessionDir ??
     options.sessionDir ??
-    (process.env[ENV_SESSION_DIR] ? expandTildePath(process.env[ENV_SESSION_DIR]) : undefined);
+    (process.env[ENV_SESSION_DIR] ? expandTildePath(process.env[ENV_SESSION_DIR]) : undefined) ??
+    options.settingsSessionDir;
   try {
     const optionError = validateOptions(parsed);
     if (optionError !== undefined) throw new Error(optionError);
@@ -356,6 +380,7 @@ export async function runSessionCommand(
         if (positionError) throw new Error(positionError);
         const inputPath = resolvePath(requiredPosition(parsed, 0), options.cwd);
         if (!existsSync(inputPath)) throw new Error(`Session file not found: ${inputPath}`);
+        await assertNonEmptySessionFile(inputPath);
         SessionManager.open(inputPath);
         const targetDir = sessionDir ?? getDefaultSessionDir(options.cwd);
         await mkdir(targetDir, { recursive: true });

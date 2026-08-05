@@ -327,6 +327,36 @@ export function isValidThinkingLevel(level: string): level is ThinkingLevel {
   return VALID_THINKING_LEVELS.includes(level as ThinkingLevel);
 }
 
+/** A repeat may not overwrite a captured value; the earlier token would be silently lost. */
+function setUnknownFlag(result: Args, name: string, value: boolean | string): void {
+  if (typeof result.unknownFlags.get(name) === "string") {
+    result.diagnostics.push({ type: "error", message: `--${name} can only be used once` });
+    return;
+  }
+  result.unknownFlags.set(name, value);
+}
+
+/**
+ * parseArgs cannot see extension flag registrations, so an unknown flag
+ * captures the following token as a tentative value. Once registered flag
+ * types are known, tokens captured by boolean flags are messages.
+ */
+export function restoreBooleanExtensionFlagTokens(
+  result: Args,
+  extensionFlags: Iterable<ExtensionFlag>,
+): void {
+  const booleanFlags = new Set<string>();
+  for (const flag of extensionFlags) {
+    if (flag.type === "boolean") booleanFlags.add(flag.name);
+  }
+  for (const [name, value] of result.unknownFlags) {
+    if (typeof value === "string" && booleanFlags.has(name)) {
+      result.messages.push(value);
+      result.unknownFlags.set(name, true);
+    }
+  }
+}
+
 export function parseArgs(args: string[]): Args {
   const normalizedArgs = normalizeLongOptionAssignments(args);
   const result: Args = {
@@ -442,15 +472,15 @@ export function parseArgs(args: string[]): Args {
     } else if (arg.startsWith("--")) {
       const eqIndex = arg.indexOf("=");
       if (eqIndex !== -1) {
-        result.unknownFlags.set(arg.slice(2, eqIndex), arg.slice(eqIndex + 1));
+        setUnknownFlag(result, arg.slice(2, eqIndex), arg.slice(eqIndex + 1));
       } else {
         const flagName = arg.slice(2);
         const next = normalizedArgs[i + 1];
         if (next !== undefined && !next.startsWith("-") && !next.startsWith("@")) {
-          result.unknownFlags.set(flagName, next);
+          setUnknownFlag(result, flagName, next);
           i++;
         } else {
-          result.unknownFlags.set(flagName, true);
+          setUnknownFlag(result, flagName, true);
         }
       }
     } else if (arg.startsWith("-") && !arg.startsWith("--")) {
@@ -497,7 +527,7 @@ ${chalk.bold("Options:")}
   --print, -p                    Non-interactive mode: process prompt and exit
   --continue, -c                 Continue previous session
   --resume, -r                   Select a session to resume
-	  --setup                       Run setup; completed setup asks before replaying choices
+  --setup                        Run setup; completed setup asks before replaying choices
   --session <path|id>            Use specific session file or partial UUID
   --session-id <id>              Use exact project session ID, creating it if missing
   --fork <path|id>               Fork specific session file or partial UUID into a new session

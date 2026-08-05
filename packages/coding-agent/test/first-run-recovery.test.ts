@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   firstRunStartupAction,
   repairFirstRunFromStartup,
+  resumeStartupAfterRepairRetry,
   shouldRunFirstTimeSetup,
   showFirstTimeSetup,
 } from "../src/cli/startup-ui.ts";
@@ -154,6 +155,36 @@ describe("first-run receipt recovery", () => {
     );
     expect(storage.global).toBe(malformed);
     expect(storage.writes).toEqual([]);
+  });
+
+  it("keeps a --setup replay request across a repair retry", async () => {
+    const manager = SettingsManager.inMemory({
+      defaultProvider: "bundled",
+      defaultModel: "local-small",
+      firstRun: {
+        completedAt: 123,
+        sceneRevision: FIRST_RUN_SCENE_REVISION,
+        outcome: "completed",
+        answers: {
+          theme: "dark",
+          shareAnalytics: false,
+          modelSelection: { provider: "bundled", model: "local-small" },
+        },
+      },
+    });
+    let confirmations = 0;
+
+    await expect(
+      resumeStartupAfterRepairRetry(manager, {
+        launch: "replay",
+        confirmReplay: async () => {
+          confirmations += 1;
+          return false;
+        },
+      }),
+    ).resolves.toBe("continue");
+
+    expect(confirmations).toBe(1);
   });
 
   it("repairs a receipt only after the startup repair action and preserves valid choices", async () => {

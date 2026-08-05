@@ -1,6 +1,7 @@
 import { InMemoryModelsStore, type OAuthCredential } from "@synthryn/sypi-ai";
 import { describe, expect, test, vi } from "vitest";
 import { parseArgs } from "../src/cli/args.ts";
+import { parseAuthCommand, runAuthCommand } from "../src/cli/auth.ts";
 import {
   CredentialPrintError,
   isCredentialPrintHelp,
@@ -18,6 +19,22 @@ async function createRuntime(credentials: AuthStorage): Promise<ModelRuntime> {
     allowModelNetwork: false,
   });
 }
+
+describe("auth command dispatch", () => {
+  test("the auth parser defers print commands to the credential-print dispatcher", async () => {
+    expect(parseAuthCommand(["auth", "print-api-key", "--model", "gpt-5.5"])).toBeUndefined();
+    expect(parseAuthCommand(["auth", "print-bearer-token", "--min-expiry", "30m"])).toBeUndefined();
+    await expect(runAuthCommand(["auth", "print-api-key", "--model", "gpt-5.5"])).resolves.toBe(
+      false,
+    );
+  });
+
+  test("unknown auth commands list every available subcommand", () => {
+    expect(() => parseAuthCommand(["auth", "frobnicate"])).toThrow(
+      'Unknown auth command "frobnicate". Use login, list, logout, print-api-key, or print-bearer-token.',
+    );
+  });
+});
 
 describe("credential print commands", () => {
   test("prints a resolved API key", async () => {

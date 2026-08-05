@@ -67,6 +67,15 @@ function createRoot(): string {
 }
 
 describe("scriptable auth and model commands", () => {
+  it("routes auth print commands to the credential-print handler", async () => {
+    const root = createRoot();
+    const printed = await runCli(["auth", "print-api-key", "--model", "gpt-5.5"], root);
+
+    expect(printed.code).toBe(1);
+    expect(printed.stderr).not.toContain("Unknown auth command");
+    expect(printed.stderr).toContain('Model "gpt-5.5" not found');
+  });
+
   it("keeps credentialless list and provider-filtered models noninteractive", async () => {
     const root = createRoot();
     const auth = await runCli(["auth", "list", "--mode", "json"], root);

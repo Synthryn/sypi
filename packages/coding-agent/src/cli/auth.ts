@@ -66,11 +66,17 @@ export function printAuthHelp(): void {
   process.stdout.write(`sypi auth login <provider> --api-key <key> [--mode text|json]\n`);
   process.stdout.write(`sypi auth list [--mode text|json]\n`);
   process.stdout.write(`sypi auth logout <provider> [--mode text|json]\n`);
+  process.stdout.write(`sypi auth print-api-key --model <model> [--provider <provider>]\n`);
+  process.stdout.write(
+    `sypi auth print-bearer-token --model <model> [--provider <provider>] [--min-expiry <duration>]\n`,
+  );
 }
 
 export function parseAuthCommand(args: readonly string[]): AuthCommand | undefined {
   if (args[0] !== "auth" || isAuthHelp(args)) return undefined;
   const action = args[1];
+  // Credential printing has its own dispatcher; defer before parsing options.
+  if (action === "print-api-key" || action === "print-bearer-token") return undefined;
   const { output, remaining } = parseOutput(args.slice(2));
   if (action === "list") {
     if (remaining.length !== 0) throw new AuthCommandError("auth list accepts no arguments");
@@ -86,7 +92,7 @@ export function parseAuthCommand(args: readonly string[]): AuthCommand | undefin
   }
   if (action !== "login") {
     throw new AuthCommandError(
-      `Unknown auth command "${action ?? ""}". Use login, list, or logout.`,
+      `Unknown auth command "${action ?? ""}". Use login, list, logout, print-api-key, or print-bearer-token.`,
     );
   }
 

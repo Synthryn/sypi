@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { parseArgs } from "../src/cli/args.ts";
+import { parseArgs, restoreBooleanExtensionFlagTokens } from "../src/cli/args.ts";
+import type { ExtensionFlag } from "../src/core/extensions/types.ts";
+
+const flag = (name: string, type: "boolean" | "string"): ExtensionFlag => ({
+  name,
+  type,
+  extensionPath: "/extensions/test.ts",
+});
 
 describe("parseArgs", () => {
   describe("--version flag", () => {
@@ -444,6 +451,41 @@ describe("parseArgs", () => {
     test("captures unknown long flags with equals syntax", () => {
       const result = parseArgs(["--unknown-flag=value"]);
       expect(result.unknownFlags.get("unknown-flag")).toBe("value");
+    });
+
+    test("rejects repeating an unknown flag once it captured a value", () => {
+      const result = parseArgs(["--unknown-flag", "first", "--unknown-flag", "second"]);
+      expect(result.unknownFlags.get("unknown-flag")).toBe("first");
+      expect(result.diagnostics).toEqual([
+        { type: "error", message: "--unknown-flag can only be used once" },
+      ]);
+    });
+
+    test("allows repeating an unknown flag while no value was captured", () => {
+      const result = parseArgs(["--unknown-flag", "--unknown-flag", "value"]);
+      expect(result.unknownFlags.get("unknown-flag")).toBe("value");
+      expect(result.diagnostics).toEqual([]);
+    });
+  });
+
+  describe("boolean extension flag token restoration", () => {
+    test("returns a token captured by a registered boolean flag to messages", () => {
+      const result = parseArgs(["--plan", "make a plan"]);
+      expect(result.messages).toEqual([]);
+
+      restoreBooleanExtensionFlagTokens(result, [flag("plan", "boolean")]);
+
+      expect(result.messages).toEqual(["make a plan"]);
+      expect(result.unknownFlags.get("plan")).toBe(true);
+    });
+
+    test("keeps captured values for registered string flags", () => {
+      const result = parseArgs(["--label", "release"]);
+
+      restoreBooleanExtensionFlagTokens(result, [flag("label", "string")]);
+
+      expect(result.messages).toEqual([]);
+      expect(result.unknownFlags.get("label")).toBe("release");
     });
   });
 

@@ -89,6 +89,10 @@ export async function listModels(
   }
 
   if (filteredModels.length === 0) {
+    if (output === "json") {
+      process.stdout.write(`${JSON.stringify({ schemaVersion: 1, models: [] })}\n`);
+      return;
+    }
     process.stdout.write(`No models matching "${searchPattern}"\n`);
     return;
   }

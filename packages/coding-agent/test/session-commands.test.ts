@@ -1,8 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runSessionCommand, type SessionCommandIo } from "../src/cli/session-commands.ts";
+import {
+  confirmViaStdin,
+  runSessionCommand,
+  type SessionCommandIo,
+} from "../src/cli/session-commands.ts";
 
 type Capture = {
   stdout: string;
@@ -90,6 +95,79 @@ describe("session CLI service", () => {
     });
   });
 
+  it("accepts equals forms for --mode and --session-dir", async () => {
+    const capture = createCapture();
+    await expect(
+      runSessionCommand(["session", "list", `--session-dir=${sessionDir}`, "--mode=text"], {
+        cwd: projectDir,
+        io: capture.io,
+      }),
+    ).resolves.toEqual({ handled: true });
+    expect(capture.stderr).toBe("");
+    expect(capture.stdout).toContain("saved-session");
+  });
+
+  it("falls back to the settings-configured session dir and lets --session-dir win", async () => {
+    const settingsDir = join(tempDir, "settings-sessions");
+    mkdirSync(settingsDir);
+    writeSession(join(settingsDir, "configured.jsonl"), "settings-session", projectDir);
+
+    const fallback = createCapture();
+    await runSessionCommand(["session", "list", "--mode=json"], {
+      cwd: projectDir,
+      settingsSessionDir: settingsDir,
+      io: fallback.io,
+    });
+    expect(JSON.parse(fallback.stdout)).toMatchObject({
+      sessions: [{ id: "settings-session" }],
+    });
+
+    const overridden = createCapture();
+    await runSessionCommand(["session", "list", "--session-dir", sessionDir, "--mode=json"], {
+      cwd: projectDir,
+      settingsSessionDir: settingsDir,
+      io: overridden.io,
+    });
+    expect(JSON.parse(overridden.stdout)).toMatchObject({
+      sessions: [{ id: "saved-session" }],
+    });
+  });
+
+  it("rejects empty and headerless session files without mutating them", async () => {
+    const emptyPath = join(sourceDir, "empty.jsonl");
+    writeFileSync(emptyPath, "");
+    const empty = createCapture();
+    await expect(
+      runSessionCommand(["session", "show", emptyPath], { cwd: projectDir, io: empty.io }),
+    ).resolves.toEqual({ handled: true, exitCode: 1 });
+    expect(empty.stderr).toContain("not a valid SyPi session");
+    expect(readFileSync(emptyPath)).toEqual(Buffer.alloc(0));
+
+    const headerlessPath = join(sourceDir, "headerless.jsonl");
+    const headerlessBytes = '{"type":"message","role":"user"}\n';
+    writeFileSync(headerlessPath, headerlessBytes);
+    const headerless = createCapture();
+    await expect(
+      runSessionCommand(["session", "show", headerlessPath], {
+        cwd: projectDir,
+        io: headerless.io,
+      }),
+    ).resolves.toEqual({ handled: true, exitCode: 1 });
+    expect(headerless.stderr).toContain("not a valid SyPi session");
+    expect(readFileSync(headerlessPath, "utf8")).toBe(headerlessBytes);
+
+    const importTarget = join(tempDir, "import-target");
+    const importCapture = createCapture();
+    await expect(
+      runSessionCommand(["session", "import", emptyPath, "--session-dir", importTarget], {
+        cwd: projectDir,
+        io: importCapture.io,
+      }),
+    ).resolves.toEqual({ handled: true, exitCode: 1 });
+    expect(readFileSync(emptyPath)).toEqual(Buffer.alloc(0));
+    expect(existsSync(importTarget)).toBe(false);
+  });
+
   it("requires confirmation before deleting and accepts explicit confirmation", async () => {
     const cancelled = createCapture(false);
     await runSessionCommand(["session", "delete", "saved-session", "--mode=json"], {
@@ -164,5 +242,23 @@ describe("session CLI service", () => {
       command: "session.import",
       error: { code: "session_command_failed" },
     });
+  });
+});
+
+describe("confirmViaStdin", () => {
+  it("resolves false when stdin closes before an answer", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const pending = confirmViaStdin("Delete session?", input, output);
+    input.end();
+    await expect(pending).resolves.toBe(false);
+  });
+
+  it("resolves the typed answer", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const pending = confirmViaStdin("Delete session?", input, output);
+    input.write("y\n");
+    await expect(pending).resolves.toBe(true);
   });
 });

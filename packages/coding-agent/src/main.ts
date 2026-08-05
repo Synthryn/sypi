@@ -10,7 +10,13 @@ import { createInterface } from "node:readline";
 import { ReadStream as TtyReadStream } from "node:tty";
 import type { ImageContent } from "@synthryn/sypi-ai";
 import chalk from "chalk";
-import { type Args, type Mode, parseArgs, printHelp } from "./cli/args.ts";
+import {
+  type Args,
+  type Mode,
+  parseArgs,
+  printHelp,
+  restoreBooleanExtensionFlagTokens,
+} from "./cli/args.ts";
 import { runAuthCommand } from "./cli/auth.ts";
 import {
   type CredentialPrintCommand,
@@ -676,7 +682,14 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   }
   if (invocation.kind === "delegate") {
     if (invocation.handler === "session") {
-      const result = await runSessionCommand(invocation.args, { cwd: process.cwd() });
+      // Match startup session lookup precedence: --session-dir > env > settings.
+      const settingsSessionDir = SettingsManager.create(process.cwd(), getAgentDir(), {
+        projectTrusted: false,
+      }).getSessionDir();
+      const result = await runSessionCommand(invocation.args, {
+        cwd: process.cwd(),
+        ...(settingsSessionDir === undefined ? {} : { settingsSessionDir }),
+      });
       process.exitCode = result.exitCode ?? 0;
       return;
     }
@@ -1109,6 +1122,10 @@ export async function main(args: string[], options?: MainOptions): Promise<void>
   const { settingsManager, modelRuntime, resourceLoader } = services;
   applyHttpProxySettings(settingsManager.getGlobalSettings().httpProxy);
   configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
+  restoreBooleanExtensionFlagTokens(
+    parsed,
+    resourceLoader.getExtensions().extensions.flatMap((extension) => [...extension.flags.values()]),
+  );
 
   if (parsed.help) {
     const extensionFlags = resourceLoader

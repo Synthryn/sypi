@@ -344,11 +344,19 @@ async function showFirstRunRepair(
     return "exit";
   }
   if (action !== "retry") return "exit";
+  return resumeStartupAfterRepairRetry(settingsManager, options);
+}
+
+/** Re-evaluate startup after a repair retry so a --setup replay request survives. */
+export async function resumeStartupAfterRepairRetry(
+  settingsManager: SettingsManager,
+  options: ShowFirstTimeSetupOptions,
+): Promise<FirstTimeSetupExit> {
   await settingsManager.reload();
-  const next = firstRunStartupAction(settingsManager, "fresh");
-  if (next.kind === "setup") return showFirstTimeSetup(settingsManager, options);
+  const next = firstRunStartupAction(settingsManager, options.launch ?? "fresh");
   if (next.kind === "repair") return showFirstRunRepair(settingsManager, next.error, options);
-  return "continue";
+  if (next.kind === "defer") return "continue";
+  return showFirstTimeSetup(settingsManager, options);
 }
 
 /** Apply an explicitly selected receipt repair without reopening the malformed file as settings. */
