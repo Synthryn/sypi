@@ -15,7 +15,7 @@
     "packages/coding-agent/src/core/compaction/compaction.ts": 1094,
     "packages/coding-agent/src/core/extensions/loader.ts": 845,
     "packages/coding-agent/src/core/extensions/runner.ts": 2055,
-    "packages/coding-agent/src/core/extensions/types.ts": 2005,
+    "packages/coding-agent/src/core/extensions/types.ts": 2009,
     "packages/coding-agent/src/core/markdown.ts": 751,
     "packages/coding-agent/src/core/model-resolver.ts": 626,
     "packages/coding-agent/src/core/model-runtime.ts": 852,
