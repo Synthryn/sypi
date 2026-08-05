@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,6 +13,14 @@ import { createSyntheticSourceInfo } from "../src/core/source-info.ts";
 
 const fixturesDir = resolve(__dirname, "fixtures/skills");
 const collisionFixturesDir = resolve(__dirname, "fixtures/skills-collision");
+
+function writeTestSkill(dir: string, name: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    `---\nname: ${name}\ndescription: The ${name} skill.\n---\n`,
+  );
+}
 
 function createTestSkill(options: {
   name: string;
@@ -238,6 +246,43 @@ describe("skills", () => {
 
       expect(skills).toHaveLength(1);
       expect(skills[0].disableModelInvocation).toBe(false);
+    });
+  });
+
+  describe("symlinked skill directories", () => {
+    let linksDir: string;
+
+    beforeAll(() => {
+      linksDir = mkdtempSync(join(tmpdir(), "sypi-skill-links-"));
+    });
+
+    afterAll(() => {
+      rmSync(linksDir, { recursive: true, force: true });
+    });
+
+    it("terminates on a symlink cycle and loads each reachable skill once", () => {
+      const root = join(linksDir, "cycle");
+      writeTestSkill(join(root, "alpha"), "alpha");
+      // A link back to an ancestor: without visited-realpath tracking the scan
+      // recurses through it forever.
+      symlinkSync(root, join(root, "loop"), "dir");
+
+      const { skills } = loadSkillsFromDir({ dir: root, source: "test" });
+
+      expect(skills.map((skill) => skill.name)).toEqual(["alpha"]);
+    });
+
+    it("loads a skill through a symlinked dir and scans a dir reached twice only once", () => {
+      const root = join(linksDir, "alias");
+      mkdirSync(root, { recursive: true });
+      const target = join(linksDir, "alias-target");
+      writeTestSkill(join(target, "shared"), "shared");
+      symlinkSync(target, join(root, "first-link"), "dir");
+      symlinkSync(target, join(root, "second-link"), "dir");
+
+      const { skills } = loadSkillsFromDir({ dir: root, source: "test" });
+
+      expect(skills.map((skill) => skill.name)).toEqual(["shared"]);
     });
   });
 

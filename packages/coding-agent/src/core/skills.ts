@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "fs";
 import ignore from "ignore";
 import { basename, dirname, join, relative, resolve, sep } from "path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
@@ -176,6 +176,7 @@ function loadSkillsFromDirInternal(
   includeRootFiles: boolean,
   ignoreMatcher?: IgnoreMatcher,
   rootDir?: string,
+  visitedDirs?: Set<string>,
 ): LoadSkillsResult {
   const skills: Skill[] = [];
   const diagnostics: ResourceDiagnostic[] = [];
@@ -183,6 +184,21 @@ function loadSkillsFromDirInternal(
   if (!existsSync(dir)) {
     return { skills, diagnostics };
   }
+
+  // Symlinked dirs are followed, so a cycle (a link back to an ancestor) would
+  // recurse forever. Track visited realpaths and scan each real dir once —
+  // first visit wins, which also dedups two links to the same dir.
+  let realDir: string;
+  try {
+    realDir = realpathSync(dir);
+  } catch {
+    return { skills, diagnostics };
+  }
+  const visited = visitedDirs ?? new Set<string>();
+  if (visited.has(realDir)) {
+    return { skills, diagnostics };
+  }
+  visited.add(realDir);
 
   const root = rootDir ?? dir;
   const ig = ignoreMatcher ?? ignore();
@@ -253,7 +269,7 @@ function loadSkillsFromDirInternal(
       }
 
       if (isDirectory) {
-        const subResult = loadSkillsFromDirInternal(fullPath, source, false, ig, root);
+        const subResult = loadSkillsFromDirInternal(fullPath, source, false, ig, root, visited);
         skills.push(...subResult.skills);
         diagnostics.push(...subResult.diagnostics);
         continue;
