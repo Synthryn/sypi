@@ -78,4 +78,11 @@ describe("node HTTP proxy resolution", () => {
       resolveHttpProxyUrlForTarget("https://bedrock-runtime.us-east-1.amazonaws.com"),
     ).toThrow(UNSUPPORTED_PROXY_PROTOCOL_MESSAGE);
   });
+
+  it("throws on a malformed target URL instead of silently bypassing the proxy", () => {
+    resetProxyEnv();
+    process.env.HTTPS_PROXY = "http://proxy.example:8080";
+
+    expect(() => resolveHttpProxyUrlForTarget("not-a-url")).toThrow("Invalid proxy target URL");
+  });
 });

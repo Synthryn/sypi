@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   clearConfigValueCache,
+  ConfigValueCommandError,
   resolveConfigValue,
   resolveConfigValueUncached,
 } from "../src/core/resolve-config-value.ts";
@@ -59,14 +60,23 @@ describe("resolveConfigValue", () => {
     expect(resolveConfigValue("!echo 'hello world' | tr ' ' '-'")).toBe("hello-world");
   });
 
-  test.each(["!exit 1", "!nonexistent-command-12345", "!printf ''"])(
-    "returns undefined when command resolution fails: %s",
+  test.each(["!exit 1", "!nonexistent-command-12345"])(
+    "throws when command resolution fails: %s",
     (command) => {
-      expect(resolveConfigValue(command)).toBeUndefined();
+      expect(() => resolveConfigValue(command)).toThrow(ConfigValueCommandError);
     },
   );
 
-  test("caches successful and failed commands until explicitly cleared", () => {
+  test("reports the exit code and stderr of a failing command", () => {
+    expect(() => resolveConfigValue("!echo boom >&2; exit 3")).toThrow(/\(exit 3\)/);
+    expect(() => resolveConfigValue("!echo boom >&2; exit 3")).toThrow(/boom/);
+  });
+
+  test("resolves a successful command with empty output to undefined", () => {
+    expect(resolveConfigValue("!printf ''")).toBeUndefined();
+  });
+
+  test("caches successful commands until explicitly cleared and never caches failures", () => {
     const counterFile = join(tempDir, "counter");
     writeFileSync(counterFile, "0");
     const escapedPath = counterFile.replace(/\\/g, "/").replace(/"/g, '\\"');
@@ -81,9 +91,9 @@ describe("resolveConfigValue", () => {
     expect(readFileSync(counterFile, "utf-8").trim()).toBe("2");
 
     const failure = `!sh -c 'count=$(cat "${escapedPath}"); echo $((count + 1)) > "${escapedPath}"; exit 1'`;
-    expect(resolveConfigValue(failure)).toBeUndefined();
-    expect(resolveConfigValue(failure)).toBeUndefined();
-    expect(readFileSync(counterFile, "utf-8").trim()).toBe("3");
+    expect(() => resolveConfigValue(failure)).toThrow(ConfigValueCommandError);
+    expect(() => resolveConfigValue(failure)).toThrow(ConfigValueCommandError);
+    expect(readFileSync(counterFile, "utf-8").trim()).toBe("4");
   });
 
   test("does not cache environment values", () => {

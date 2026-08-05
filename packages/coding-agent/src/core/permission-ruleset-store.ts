@@ -93,17 +93,27 @@ export class PermissionRulesetStore {
     this.reset();
   }
 
-  /** List valid ruleset file names without exposing malformed state entries. */
+  /**
+   * List valid ruleset file names without exposing malformed state entries.
+   * A missing directory means no rulesets; any other read error rejects so an
+   * unreadable registry never presents as an empty policy list.
+   */
   list(): string[] {
+    let entries: readonly string[];
     try {
-      return this.#listEntries(this.#directory())
-        .filter((entry) => entry.endsWith(".jsonl"))
-        .map((entry) => entry.slice(0, -".jsonl".length))
-        .filter((name) => NAME.test(name))
-        .toSorted();
-    } catch {
-      return [];
+      entries = this.#listEntries(this.#directory());
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
+        return [];
+      throw new PermissionRulesetError(
+        `permission ruleset directory "${this.#directory()}" is unavailable: ${error instanceof Error ? error.message : "unreadable"} - restore access to the directory`,
+      );
     }
+    return entries
+      .filter((entry) => entry.endsWith(".jsonl"))
+      .map((entry) => entry.slice(0, -".jsonl".length))
+      .filter((name) => NAME.test(name))
+      .toSorted();
   }
 
   /** Replace one ruleset and invalidate cached authorization state. */

@@ -113,4 +113,22 @@ describe("validateToolArguments", () => {
       expect(() => validateToolArguments(tool, toolCall)).toThrow("Validation failed");
     }
   });
+
+  it("rejects a coerced root value that fails validation instead of returning the raw arguments", () => {
+    const tool: Tool = {
+      name: "echo",
+      description: "Echo tool",
+      parameters: { type: "integer", minimum: 5 } as Tool["parameters"],
+    };
+    const toolCall: ToolCall = {
+      type: "toolCall",
+      id: "tool-1",
+      name: "echo",
+      // Root-level primitive arguments model the untrusted LLM boundary; the
+      // static Record type does not constrain what providers actually send.
+      arguments: "3" as unknown as ToolCall["arguments"],
+    };
+
+    expect(() => validateToolArguments(tool, toolCall)).toThrow("Validation failed");
+  });
 });

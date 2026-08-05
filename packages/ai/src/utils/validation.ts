@@ -295,9 +295,11 @@ export function validateToolArguments(tool: Tool, toolCall: ToolCall): unknown {
           delete args[key];
         }
         Object.assign(args, coerced);
-      } else {
-        return validator.Check(coerced) ? coerced : args;
+      } else if (validator.Check(coerced)) {
+        return coerced;
       }
+      // An invalid coerced root falls through to the shared Check/throw below;
+      // never return the unvalidated original arguments.
     }
   }
 

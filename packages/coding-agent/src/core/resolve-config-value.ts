@@ -6,10 +6,31 @@
 import { execSync, spawnSync } from "child_process";
 import { getShellConfig } from "../utils/shell.ts";
 
-// Cache for shell command results (persists for process lifetime)
+// Cache for successful shell command results (persists for process lifetime).
+// Failures throw and are never cached, so a broken command is retried and
+// stays distinguishable from a genuinely absent value.
 const commandResultCache = new Map<string, string | undefined>();
 const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENV_VAR_NAME_PREFIX_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
+
+/** A configured shell command could not run or exited non-zero. */
+export class ConfigValueCommandError extends Error {
+  override readonly name = "ConfigValueCommandError";
+}
+
+function commandFailure(
+  command: string,
+  status: number | null | undefined,
+  stderr: string | null | undefined,
+  error?: unknown,
+): ConfigValueCommandError {
+  const detail = stderr?.trim() || (error instanceof Error ? error.message : "");
+  const exit = typeof status === "number" ? ` (exit ${status})` : "";
+  return new ConfigValueCommandError(
+    `Config value command failed${exit}: ${command}${detail ? `\n${detail}` : ""}`,
+    ...(error === undefined ? [] : [{ cause: error }]),
+  );
+}
 
 type TemplatePart = { type: "literal"; value: string } | { type: "env"; name: string };
 
@@ -147,6 +168,8 @@ export function isConfigValueConfigured(config: string, env?: Record<string, str
 /**
  * Resolve a config value (API key, header value, etc.) to an actual value.
  * - If starts with "!", executes the rest as a shell command and uses stdout (cached)
+ * - A command that cannot run or exits non-zero throws ConfigValueCommandError with its
+ *   stderr; only a successful command with empty stdout resolves to undefined (absent)
  * - Interpolates "$ENV_VAR" or "${ENV_VAR}" references with the named environment variable
  * - In non-command values, "$$" escapes a literal "$" and "$!" escapes a literal "!"
  * - Otherwise treats the value as a literal
@@ -173,7 +196,7 @@ function executeWithConfiguredShell(command: string): {
       encoding: "utf-8",
       input: commandFromStdin ? command : undefined,
       timeout: 10000,
-      stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "ignore"],
+      stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
       shell: false,
       windowsHide: true,
     });
@@ -183,16 +206,17 @@ function executeWithConfiguredShell(command: string): {
       if (error.code === "ENOENT") {
         return { executed: false, value: undefined };
       }
-      return { executed: true, value: undefined };
+      throw commandFailure(command, result.status, result.stderr, error);
     }
 
     if (result.status !== 0) {
-      return { executed: true, value: undefined };
+      throw commandFailure(command, result.status, result.stderr);
     }
 
     const value = (result.stdout ?? "").trim();
     return { executed: true, value: value || undefined };
-  } catch {
+  } catch (error) {
+    if (error instanceof ConfigValueCommandError) throw error;
     return { executed: false, value: undefined };
   }
 }
@@ -202,11 +226,12 @@ function executeWithDefaultShell(command: string): string | undefined {
     const output = execSync(command, {
       encoding: "utf-8",
       timeout: 10000,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     return output.trim() || undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException & { status?: number | null; stderr?: string };
+    throw commandFailure(command, failure.status, failure.stderr, error);
   }
 }
 
@@ -251,7 +276,15 @@ export function resolveConfigValueOrThrow(
   description: string,
   env?: Record<string, string>,
 ): string {
-  const resolvedValue = resolveConfigValueUncached(config, env);
+  let resolvedValue: string | undefined;
+  try {
+    resolvedValue = resolveConfigValueUncached(config, env);
+  } catch (error) {
+    if (error instanceof ConfigValueCommandError) {
+      throw new Error(`Failed to resolve ${description}: ${error.message}`, { cause: error });
+    }
+    throw error;
+  }
   if (resolvedValue !== undefined) {
     return resolvedValue;
   }

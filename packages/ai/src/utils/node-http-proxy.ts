@@ -22,15 +22,19 @@ function getProxyEnv(key: string, env?: ProviderEnv): string {
   );
 }
 
-function parseProxyTargetUrl(targetUrl: string | URL): URL | undefined {
+function parseProxyTargetUrl(targetUrl: string | URL): URL {
   if (targetUrl instanceof URL) {
     return targetUrl;
   }
 
   try {
     return new URL(targetUrl);
-  } catch {
-    return undefined;
+  } catch (error) {
+    // An unparseable target must not silently bypass a configured proxy (egress fail-open).
+    throw new Error(
+      `Invalid proxy target URL ${JSON.stringify(targetUrl)}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
   }
 }
 
@@ -68,7 +72,7 @@ function shouldProxyHostname(hostname: string, port: number, env?: ProviderEnv):
 
 function getProxyForUrl(targetUrl: string | URL, env?: ProviderEnv): string {
   const parsedUrl = parseProxyTargetUrl(targetUrl);
-  if (!parsedUrl?.protocol || !parsedUrl.host) {
+  if (!parsedUrl.protocol || !parsedUrl.host) {
     return "";
   }
 

@@ -23,4 +23,28 @@ describe("permission ruleset store", () => {
     mtime = 3;
     expect(() => store.load("personal")).toThrow(PermissionRulesetError);
   });
+
+  it("lists names, treats a missing directory as empty, and fails closed when unreadable", () => {
+    const store = new PermissionRulesetStore({
+      directory: () => "/state/permissions",
+      listEntries: () => ["b.jsonl", "a.jsonl", "notes.txt", "..bad.jsonl"],
+    });
+    expect(store.list()).toEqual(["a", "b"]);
+
+    const missing = new PermissionRulesetStore({
+      directory: () => "/state/permissions",
+      listEntries: () => {
+        throw Object.assign(new Error("no such directory"), { code: "ENOENT" });
+      },
+    });
+    expect(missing.list()).toEqual([]);
+
+    const unreadable = new PermissionRulesetStore({
+      directory: () => "/state/permissions",
+      listEntries: () => {
+        throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+      },
+    });
+    expect(() => unreadable.list()).toThrow(PermissionRulesetError);
+  });
 });
