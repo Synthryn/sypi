@@ -8,7 +8,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
-import type { AuthEvent, AuthPrompt } from "@synthryn/sypi-ai";
 import type { Api, AssistantMessage, ImageContent, Message, Model } from "@synthryn/sypi-ai/compat";
 import type {
   AutocompleteItem,
@@ -35,7 +34,6 @@ import {
   Text,
   TruncatedText,
   TUI,
-  visibleWidth,
   ViewportLayout,
 } from "@synthryn/sypi-tui";
 import chalk from "chalk";
@@ -45,8 +43,6 @@ import {
   APP_TITLE,
   CONFIG_DIR_NAME,
   getAgentDir,
-  getAuthPath,
-  getDebugLogPath,
   RELEASE_NOTES_URL,
   VERSION,
 } from "../../config.ts";
@@ -55,15 +51,11 @@ import {
   type AgentSessionEvent,
   parseSkillBlock,
 } from "../../core/agent-session.ts";
-import {
-  type AgentSessionRuntime,
-  SessionImportFileNotFoundError,
-} from "../../core/agent-session-runtime.ts";
+import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import {
   CACHE_TTL_MS,
   type CacheMiss,
   collectCacheMisses,
-  computeCacheWaste,
   detectCacheMiss,
 } from "../../core/cache-stats.ts";
 import type {
@@ -89,10 +81,7 @@ import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.t
 import { expandFileMentions } from "../../cli/file-processor.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { execCommand } from "../../core/exec.ts";
-import {
-  defaultModelPerProvider,
-  findExactModelReferenceMatch,
-} from "../../core/model-resolver.ts";
+import { findExactModelReferenceMatch } from "../../core/model-resolver.ts";
 import type { ResourceDiagnostic } from "../../core/resource-loader.ts";
 import { formatMissingSessionCwdPrompt, MissingSessionCwdError } from "../../core/session-cwd.ts";
 import {
@@ -110,7 +99,6 @@ import {
 import type { SourceInfo } from "../../core/source-info.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../core/trust-manager.ts";
-import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import {
   CORE_USAGE_PROVIDER_IDS,
   createRuntimeUsageSnapshotReader,
@@ -147,9 +135,8 @@ import { parseGitUrl } from "../../utils/git.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { preloadSynthrynLogo } from "./assets/synthryn-logo.ts";
-import { ArminComponent } from "./components/armin.ts";
-import { runBuiltinReview } from "./builtin-review.ts";
-import { effortArgumentCompletions, runBuiltinEffort } from "../../core/effort-command.ts";
+import { CommandHandlers } from "./command-handlers.ts";
+import { effortArgumentCompletions } from "../../core/effort-command.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
 import { BranchSummaryMessageComponent } from "./components/branch-summary-message.ts";
@@ -157,7 +144,6 @@ import { CompactionSummaryMessageComponent } from "./components/compaction-summa
 import { ComposerEditor } from "./components/composer-editor.ts";
 import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
-import { DaxnutsComponent } from "./components/daxnuts.ts";
 import { LOADER_MOTION, MotionRuntime } from "./motion-runtime.ts";
 import { DynamicBorder } from "./components/dynamic-border.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
@@ -166,13 +152,11 @@ import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { FooterComponent, formatTokens } from "./components/footer.ts";
 import { HomeSurfaceComponent, type HomeSurfaceAction } from "./components/home-surface.ts";
 import { keyDisplayText, keyText } from "./components/keybinding-hints.ts";
-import { LoginDialogComponent } from "./components/login-dialog.ts";
 import { ModelSelectorComponent } from "./components/model-selector.ts";
 import { NewSessionComponent } from "./components/new-session-surface.ts";
 import {
   type AuthSelectorProvider,
   formatAuthSelectorProviderType,
-  OAuthSelectorComponent,
 } from "./components/oauth-selector.ts";
 import { PendingQueueHintsComponent } from "./components/pending-queue-hints.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
@@ -198,13 +182,13 @@ import { TranscriptComponent, type TranscriptOutcome } from "./components/transc
 import { UserMessageComponent } from "./components/user-message.ts";
 import { UserMessageSelectorComponent } from "./components/user-message-selector.ts";
 import { editInExternalEditor } from "./external-editor.ts";
+import { isUnknownModel, LoginFlow } from "./login-flow.ts";
 import { getModelSearchText } from "./model-search.ts";
 import {
   getAvailableThemes,
   getAvailableThemesWithPaths,
   getEditorTheme,
   getMarkdownTheme,
-  getSelectListTheme,
   getThemeByName,
   onThemeChange,
   setRegisteredThemes,
@@ -320,7 +304,11 @@ function appendTranscriptLateResult(
 }
 
 type CompactionQueuedMessage = {
+  /** Pinned text sent to the session; @file mentions already expanded. */
   text: string;
+  /** Pre-expansion composer text; history/dequeue/restore hand this back so a
+   *  resend pins mentions exactly once. */
+  originalText: string;
   images: ImageContent[];
   mode: "steer" | "followUp";
 };
@@ -404,12 +392,6 @@ function isAnthropicSubscriptionAuthKey(apiKey: string | undefined): boolean {
   return typeof apiKey === "string" && apiKey.startsWith("sk-ant-oat");
 }
 
-function isUnknownModel(model: Model<Api> | undefined): boolean {
-  return (
-    !!model && model.provider === "unknown" && model.id === "unknown" && model.api === "unknown"
-  );
-}
-
 function quoteIfNeeded(value: string): string {
   if (value.length > 0 && !/[^a-zA-Z0-9_\-./~:@]/.test(value)) {
     return value;
@@ -430,12 +412,6 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
   }
   args.push("--session", sessionManager.getSessionId());
   return args.join(" ");
-}
-
-function hasDefaultModelProvider(
-  providerId: string,
-): providerId is keyof typeof defaultModelPerProvider {
-  return providerId in defaultModelPerProvider;
 }
 
 type LoginProviderCompletionOption = {
@@ -767,7 +743,6 @@ export class InteractiveMode {
   private isBashMode = false;
 
   // Track current bash execution component
-  private bashComponent: BashExecutionComponent | undefined = undefined;
 
   // Track pending bash components (shown in pending area, moved to chat on submit)
   private pendingBashComponents: BashExecutionComponent[] = [];
@@ -812,6 +787,8 @@ export class InteractiveMode {
   private options: InteractiveModeOptions;
   private autoTrustOnReloadCwd: string | undefined;
   private themeController: InteractiveThemeController;
+  private loginFlow: LoginFlow;
+  private commandHandlers: CommandHandlers;
   private readonly motion: MotionRuntime;
   private readonly now: () => number;
 
@@ -922,6 +899,57 @@ export class InteractiveMode {
       () => this.updateEditorBorderColor(),
     );
     this.ui.setLinePainter((line, width) => theme.surface("canvasBg", line, width));
+
+    this.loginFlow = new LoginFlow({
+      ui: this.ui,
+      modelRuntime: () => this.session.modelRuntime,
+      currentModel: () => this.session.model,
+      setModel: (model) => this.session.setModel(model),
+      overlay: () => this.overlayHost(),
+      showStatus: (message) => this.showStatus(message),
+      showError: (message) => this.showError(message),
+      mountEditorSurface: (component) => {
+        this.editorContainer.clear();
+        this.editorContainer.addChild(component);
+        this.ui.setFocus(component);
+        this.ui.requestRender();
+      },
+      restoreEditor: () => {
+        this.editorContainer.clear();
+        this.editorContainer.addChild(this.editor);
+        this.ui.setFocus(this.editor);
+        this.ui.requestRender();
+      },
+      invalidateFooter: () => this.footer.invalidate(),
+      updateEditorBorderColor: () => this.updateEditorBorderColor(),
+      updateAvailableProviderCount: async () => this.updateAvailableProviderCount(),
+      warnAboutAnthropicSubscriptionAuth: (model) =>
+        this.maybeWarnAboutAnthropicSubscriptionAuth(model),
+      checkDaxnutsEasterEgg: (model) => this.commandHandlers.checkDaxnutsEasterEgg(model),
+    });
+    this.commandHandlers = new CommandHandlers({
+      ui: this.ui,
+      session: () => this.session,
+      sessionManager: () => this.sessionManager,
+      overlay: () => this.overlayHost(),
+      chat: () => this.chatContainer,
+      showStatus: (message) => this.showStatus(message),
+      showError: (message) => this.showError(message),
+      showWarning: (message) => this.showWarning(message),
+      clearStatusIndicator: () => this.clearStatusIndicator(),
+      showExtensionConfirm: (title, message) => this.showExtensionConfirm(title, message),
+      showExtensionNotify: (message, type) => this.showExtensionNotify(message, type),
+      promptForMissingSessionCwd: (error) => this.promptForMissingSessionCwd(error),
+      handleFatalRuntimeError: (prefix, error) => this.handleFatalRuntimeError(prefix, error),
+      importFromJsonl: (inputPath, cwdOverride) =>
+        this.runtimeHost.importFromJsonl(inputPath, cwdOverride),
+      newSession: () => this.runtimeHost.newSession(),
+      resetSessionSlate: () => this.resetSessionSlate(),
+      mountPendingBash: (component) => {
+        this.pendingMessagesContainer.addChild(component);
+        this.pendingBashComponents.push(component);
+      },
+    });
   }
 
   private configureCancellation(): void {
@@ -1045,7 +1073,9 @@ export class InteractiveMode {
     );
     if (loginCommand) {
       loginCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
-        const providers = getLoginProviderCompletionOptions(this.getLoginProviderOptions());
+        const providers = getLoginProviderCompletionOptions(
+          this.loginFlow.getLoginProviderOptions(),
+        );
         return createFuzzyAutocompleteItems(
           providers,
           prefix,
@@ -1671,6 +1701,22 @@ export class InteractiveMode {
     this.streamingMessage = undefined;
     this.pendingTools.clear();
     this.renderInitialMessages();
+  }
+
+  // Full slate wipe: the fresh session gets exactly ONE brand surface. The
+  // home surface, streamed rows, and pending messages of the old session
+  // all go — otherwise the gem would duplicate and land mid-content
+  // instead of centered on the wiped surface.
+  private resetSessionSlate(): void {
+    this.loadedResourcesContainer.clear();
+    this.pendingMessagesContainer.clear();
+    this.chatContainer.clear();
+    this.compactionQueuedMessages = [];
+    this.streamingComponent = undefined;
+    this.streamingMessage = undefined;
+    this.pendingTools.clear();
+    this.chatContainer.addChild(new NewSessionComponent());
+    this.ui.requestRender();
   }
 
   /**
@@ -2667,16 +2713,19 @@ export class InteractiveMode {
     this.defaultEditor.onAction("app.model.cycleBackward", () => this.cycleModel("backward"));
 
     // Global debug handler on TUI (works regardless of focus)
-    this.ui.onDebug = () => this.handleDebugCommand();
+    this.ui.onDebug = () => this.commandHandlers.handleDebugCommand();
     this.defaultEditor.onAction("app.model.select", () => this.showModelSelector());
     this.defaultEditor.onAction("app.tools.expand", () => this.toggleToolOutputExpansion());
     this.defaultEditor.onAction("app.thinking.toggle", () => this.toggleThinkingBlockVisibility());
     this.defaultEditor.onAction("app.editor.external", () => void this.handleOpenExternalEditor());
-    this.defaultEditor.onAction("app.message.copy", () => void this.handleCopyCommand());
+    this.defaultEditor.onAction(
+      "app.message.copy",
+      () => void this.commandHandlers.handleCopyCommand(),
+    );
     this.defaultEditor.onAction("app.message.followUp", () => this.handleFollowUp());
     this.defaultEditor.onAction("app.message.dequeue", () => this.handleDequeue());
     this.defaultEditor.onAction("app.message.discardQueued", () => this.handleDiscardQueued());
-    this.defaultEditor.onAction("app.session.new", () => this.handleClearCommand());
+    this.defaultEditor.onAction("app.session.new", () => this.commandHandlers.handleClearCommand());
     this.defaultEditor.onAction("app.session.tree", () => this.showTreeSelector());
     this.defaultEditor.onAction("app.session.fork", () => this.showUserMessageSelector());
     this.defaultEditor.onAction("app.session.resume", () => this.showSessionSelector());
@@ -2771,22 +2820,22 @@ export class InteractiveMode {
         return;
       }
       if (text === "/export" || text.startsWith("/export ")) {
-        await this.handleExportCommand(text);
+        await this.commandHandlers.handleExportCommand(text);
         this.editor.setText("");
         return;
       }
       if (text === "/import" || text.startsWith("/import ")) {
-        await this.handleImportCommand(text);
+        await this.commandHandlers.handleImportCommand(text);
         this.editor.setText("");
         return;
       }
       if (text === "/name" || text.startsWith("/name ")) {
-        this.handleNameCommand(text);
+        this.commandHandlers.handleNameCommand(text);
         this.editor.setText("");
         return;
       }
       if (text === "/session") {
-        this.handleSessionCommand();
+        this.commandHandlers.handleSessionCommand();
         this.editor.setText("");
         return;
       }
@@ -2808,11 +2857,11 @@ export class InteractiveMode {
       if (text === "/login" || text.startsWith("/login ")) {
         const providerRef = text.startsWith("/login ") ? text.slice(7).trim() : undefined;
         this.editor.setText("");
-        await this.handleLoginCommand(providerRef);
+        await this.loginFlow.handleLoginCommand(providerRef);
         return;
       }
       if (text === "/logout") {
-        void this.showOAuthSelector("logout");
+        void this.loginFlow.showOAuthSelector("logout");
         this.editor.setText("");
         return;
       }
@@ -2823,7 +2872,7 @@ export class InteractiveMode {
         const reviewArgs = text.startsWith("/review ") ? text.slice(8).trim() : "";
         if (this.session.extensionRunner.getCommand("review") === undefined) {
           this.editor.setText("");
-          await this.handleReviewCommand(reviewArgs);
+          await this.commandHandlers.handleReviewCommand(reviewArgs);
           return;
         }
       }
@@ -2834,19 +2883,19 @@ export class InteractiveMode {
         const effortArgs = text.startsWith("/effort ") ? text.slice(8).trim() : "";
         if (this.session.extensionRunner.getCommand("effort") === undefined) {
           this.editor.setText("");
-          await this.handleEffortCommand(effortArgs);
+          await this.commandHandlers.handleEffortCommand(effortArgs);
           return;
         }
       }
       if (text === "/new") {
         this.editor.setText("");
-        await this.handleClearCommand();
+        await this.commandHandlers.handleClearCommand();
         return;
       }
       if (text === "/compact" || text.startsWith("/compact ")) {
         const customInstructions = text.startsWith("/compact ") ? text.slice(9).trim() : undefined;
         this.editor.setText("");
-        await this.handleCompactCommand(customInstructions);
+        await this.commandHandlers.handleCompactCommand(customInstructions);
         return;
       }
       if (text === "/reload") {
@@ -2855,12 +2904,12 @@ export class InteractiveMode {
         return;
       }
       if (text === "/debug") {
-        this.handleDebugCommand();
+        this.commandHandlers.handleDebugCommand();
         this.editor.setText("");
         return;
       }
       if (text === "/arminsayshi") {
-        this.handleArminSaysHi();
+        this.commandHandlers.handleArminSaysHi();
         this.editor.setText("");
         return;
       }
@@ -2886,7 +2935,7 @@ export class InteractiveMode {
             return;
           }
           this.editor.addToHistory?.(text);
-          await this.handleBashCommand(command, isExcluded);
+          await this.commandHandlers.handleBashCommand(command, isExcluded);
           this.isBashMode = false;
           this.updateEditorBorderColor();
           return;
@@ -2913,7 +2962,7 @@ export class InteractiveMode {
           this.editor.setText("");
           await this.session.prompt(pinned.text);
         } else {
-          this.queueCompactionMessage(pinned, "steer");
+          this.queueCompactionMessage(pinned, text, "steer");
         }
         return;
       }
@@ -3900,13 +3949,14 @@ export class InteractiveMode {
     process.on("SIGINT", ignoreSigint);
 
     // Set up handler to restore TUI when resumed
-    process.once("SIGCONT", () => {
+    const onSigcont = (): void => {
       clearInterval(suspendKeepAlive);
       process.removeListener("SIGINT", ignoreSigint);
       this.sigintSuspended = false;
       this.ui.start();
       this.ui.requestRender(true);
-    });
+    };
+    process.once("SIGCONT", onSigcont);
 
     try {
       // Stop the TUI (restore terminal to normal mode)
@@ -3917,6 +3967,9 @@ export class InteractiveMode {
     } catch (error) {
       clearInterval(suspendKeepAlive);
       process.removeListener("SIGINT", ignoreSigint);
+      // Suspend never happened, so SIGCONT never fires; a stale once()
+      // handler would double-start the UI on a later resume.
+      process.removeListener("SIGCONT", onSigcont);
       this.sigintSuspended = false;
       throw error;
     }
@@ -3945,7 +3998,7 @@ export class InteractiveMode {
         this.editor.setText(text);
         return;
       }
-      this.queueCompactionMessage(pinned, "followUp");
+      this.queueCompactionMessage(pinned, text, "followUp");
       return;
     }
 
@@ -4160,13 +4213,13 @@ export class InteractiveMode {
         ...this.session.getSteeringMessages(),
         ...this.compactionQueuedMessages
           .filter((msg) => msg.mode === "steer")
-          .map((msg) => msg.text),
+          .map((msg) => msg.originalText),
       ],
       followUp: [
         ...this.session.getFollowUpMessages(),
         ...this.compactionQueuedMessages
           .filter((msg) => msg.mode === "followUp")
-          .map((msg) => msg.text),
+          .map((msg) => msg.originalText),
       ],
     };
   }
@@ -4179,10 +4232,10 @@ export class InteractiveMode {
     const { steering, followUp } = this.session.clearQueue();
     const compactionSteering = this.compactionQueuedMessages
       .filter((msg) => msg.mode === "steer")
-      .map((msg) => msg.text);
+      .map((msg) => msg.originalText);
     const compactionFollowUp = this.compactionQueuedMessages
       .filter((msg) => msg.mode === "followUp")
-      .map((msg) => msg.text);
+      .map((msg) => msg.originalText);
     this.compactionQueuedMessages = [];
     return {
       steering: [...steering, ...compactionSteering],
@@ -4218,7 +4271,7 @@ export class InteractiveMode {
 
   private takeLatestQueuedMessage(): { mode: "steer" | "followUp"; text: string } | undefined {
     const compacting = this.compactionQueuedMessages.pop();
-    if (compacting !== undefined) return compacting;
+    if (compacting !== undefined) return { mode: compacting.mode, text: compacting.originalText };
     const queued = this.session.removeLastQueuedMessage();
     if (queued === undefined) return undefined;
     return { mode: queued.lane, text: queued.text };
@@ -4248,9 +4301,18 @@ export class InteractiveMode {
     return allQueued.length;
   }
 
-  private queueCompactionMessage(prompt: PendingUserPrompt, mode: "steer" | "followUp"): void {
-    this.compactionQueuedMessages.push({ text: prompt.text, images: prompt.images, mode });
-    this.editor.addToHistory?.(prompt.text);
+  private queueCompactionMessage(
+    prompt: PendingUserPrompt,
+    originalText: string,
+    mode: "steer" | "followUp",
+  ): void {
+    this.compactionQueuedMessages.push({
+      text: prompt.text,
+      originalText,
+      images: prompt.images,
+      mode,
+    });
+    this.editor.addToHistory?.(originalText);
     this.editor.setText("");
     this.updatePendingMessagesDisplay();
     this.showStatus("Queued message for after compaction");
@@ -4275,12 +4337,34 @@ export class InteractiveMode {
     this.compactionQueuedMessages = [];
     this.updatePendingMessagesDisplay();
 
+    // Messages not yet successfully handed to the session, in queue order.
+    // Failure recovery restores exactly these: never a pre-command that
+    // already executed, and never a message the session already queued.
+    const undispatched = [...queuedMessages];
+    const markDispatched = (message: CompactionQueuedMessage): void => {
+      const index = undispatched.indexOf(message);
+      if (index !== -1) undispatched.splice(index, 1);
+    };
+
+    // The first prompt settles asynchronously; if it fails while the dispatch
+    // loop below is still running, defer the restore until the loop settles so
+    // restored messages are not also sent by the remaining iterations.
+    let dispatchSettled = false;
+    let deferredError: unknown;
+    let hasDeferredError = false;
+
     const restoreQueue = (error: unknown) => {
-      this.session.clearQueue();
-      this.compactionQueuedMessages = queuedMessages;
+      if (!dispatchSettled) {
+        deferredError = error;
+        hasDeferredError = true;
+        return;
+      }
+      const restored = undispatched.splice(0);
+      // Prepend so messages queued while the flush was running survive after.
+      this.compactionQueuedMessages = [...restored, ...this.compactionQueuedMessages];
       this.updatePendingMessagesDisplay();
       this.showError(
-        `Failed to send queued message${queuedMessages.length > 1 ? "s" : ""}: ${
+        `Failed to send queued message${restored.length > 1 ? "s" : ""}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
@@ -4297,6 +4381,7 @@ export class InteractiveMode {
           } else {
             await this.session.steer(message.text, message.images);
           }
+          markDispatched(message);
         }
         this.updatePendingMessagesDisplay();
         return;
@@ -4310,6 +4395,7 @@ export class InteractiveMode {
         // All extension commands - execute them all
         for (const message of queuedMessages) {
           await this.session.prompt(message.text);
+          markDispatched(message);
         }
         return;
       }
@@ -4322,15 +4408,20 @@ export class InteractiveMode {
 
       for (const message of preCommands) {
         await this.session.prompt(message.text);
+        markDispatched(message);
       }
 
-      // Start a prompt when idle, or queue it into a run still finishing compaction.
+      // Start a prompt when idle, or queue it into a run still finishing
+      // compaction. Handed off now; re-added to the restore set only if its
+      // turn later fails.
+      markDispatched(firstPrompt);
       const promptPromise = this.session
         .prompt(firstPrompt.text, {
           streamingBehavior: firstPrompt.mode,
           ...(firstPrompt.images.length > 0 ? { images: firstPrompt.images } : {}),
         })
         .catch((error) => {
+          undispatched.unshift(firstPrompt);
           restoreQueue(error);
         });
 
@@ -4343,11 +4434,19 @@ export class InteractiveMode {
         } else {
           await this.session.steer(message.text, message.images);
         }
+        markDispatched(message);
       }
       this.updatePendingMessagesDisplay();
       void promptPromise;
     } catch (error) {
+      dispatchSettled = true;
       restoreQueue(error);
+      return;
+    }
+    dispatchSettled = true;
+    if (hasDeferredError) {
+      hasDeferredError = false;
+      restoreQueue(deferredError);
     }
   }
 
@@ -4806,7 +4905,7 @@ export class InteractiveMode {
         this.updateEditorBorderColor();
         this.showStatus(`Model: ${model.id}`);
         void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
-        this.checkDaxnutsEasterEgg(model);
+        this.commandHandlers.checkDaxnutsEasterEgg(model);
       } catch (error) {
         this.showError(error instanceof Error ? error.message : String(error));
       }
@@ -4950,7 +5049,7 @@ export class InteractiveMode {
               done(undefined);
               this.showStatus(`Model: ${model.id}`);
               void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
-              this.checkDaxnutsEasterEgg(model);
+              this.commandHandlers.checkDaxnutsEasterEgg(model);
             } catch (error) {
               done(undefined);
               this.showError(error instanceof Error ? error.message : String(error));
@@ -5233,532 +5332,6 @@ export class InteractiveMode {
     }
   }
 
-  private getLoginProviderOptions(authType?: "oauth" | "api_key"): AuthSelectorProvider[] {
-    const options: AuthSelectorProvider[] = [];
-    for (const provider of this.session.modelRuntime.getProviders()) {
-      const authStatus = this.session.modelRuntime.getProviderAuthStatus(provider.id);
-      const statusSource = authStatus.label ?? authStatus.source;
-      const status = authStatus.configured
-        ? {
-            type: this.session.modelRuntime.isUsingOAuth(provider.id)
-              ? ("oauth" as const)
-              : ("api_key" as const),
-            ...(statusSource === undefined ? {} : { source: statusSource }),
-          }
-        : undefined;
-      if ((!authType || authType === "oauth") && provider.auth.oauth) {
-        options.push({
-          id: provider.id,
-          name: provider.name,
-          authType: "oauth",
-          method: provider.auth.oauth,
-          ...(status === undefined ? {} : { status }),
-        });
-      }
-      if ((!authType || authType === "api_key") && provider.auth.apiKey) {
-        options.push({
-          id: provider.id,
-          name: provider.name,
-          authType: "api_key",
-          method: provider.auth.apiKey,
-          ...(status === undefined ? {} : { status }),
-        });
-      }
-    }
-    return options.toSorted((a, b) => a.name.localeCompare(b.name));
-  }
-
-  private async getLogoutProviderOptions(): Promise<AuthSelectorProvider[]> {
-    return (await this.session.modelRuntime.listCredentials())
-      .map(({ providerId, type }) => ({
-        id: providerId,
-        name: this.session.modelRuntime.getProvider(providerId)?.name ?? providerId,
-        authType: type,
-        status: { type, source: "stored credential" },
-      }))
-      .toSorted((a, b) => a.name.localeCompare(b.name));
-  }
-
-  private findLoginProviderOptions(providerRef: string): AuthSelectorProvider[] {
-    const normalizedProviderRef = providerRef.trim().toLowerCase();
-    if (!normalizedProviderRef) {
-      return [];
-    }
-
-    return this.getLoginProviderOptions().filter(
-      (provider) =>
-        provider.id.toLowerCase() === normalizedProviderRef ||
-        provider.name.toLowerCase() === normalizedProviderRef,
-    );
-  }
-
-  private async handleLoginCommand(providerRef?: string): Promise<void> {
-    await this.session.modelRuntime.getAvailable();
-    if (!providerRef) {
-      this.showLoginAuthTypeSelector();
-      return;
-    }
-
-    const providerOptions = this.findLoginProviderOptions(providerRef);
-    if (providerOptions.length === 1) {
-      const providerOption = providerOptions[0];
-      if (providerOption !== undefined) {
-        await this.startProviderLogin(providerOption);
-      }
-      return;
-    }
-
-    if (providerOptions.length > 1) {
-      const providerIds = new Set(providerOptions.map((provider) => provider.id));
-      if (providerIds.size === 1) {
-        this.showLoginAuthTypeSelector(providerOptions);
-        return;
-      }
-    }
-
-    this.showLoginProviderSelector(undefined, providerRef);
-  }
-
-  private async startProviderLogin(providerOption: AuthSelectorProvider): Promise<void> {
-    if (providerOption.authType === "oauth") {
-      await this.showLoginDialog(providerOption.id, providerOption.name);
-    } else if (providerOption.method?.login) {
-      await this.showApiKeyLoginDialog(providerOption.id, providerOption.name);
-    } else {
-      this.showAmbientAuthDialog(providerOption);
-    }
-  }
-
-  private showLoginAuthTypeSelector(providerOptions?: AuthSelectorProvider[]): void {
-    const oauthProvider = providerOptions?.find((provider) => provider.authType === "oauth");
-    const oauthLoginLabel =
-      oauthProvider?.method && "loginLabel" in oauthProvider.method
-        ? oauthProvider.method.loginLabel
-        : undefined;
-    const subscriptionLabel = oauthLoginLabel ?? "Sign in with an account";
-    const apiKeyLabel = "Sign in with an API key";
-    const availableAuthTypes = providerOptions
-      ? new Set(providerOptions.map((provider) => provider.authType))
-      : new Set<AuthSelectorProvider["authType"]>(["oauth", "api_key"]);
-    const options: string[] = [];
-    if (availableAuthTypes.has("oauth")) {
-      options.push(subscriptionLabel);
-    }
-    if (availableAuthTypes.has("api_key")) {
-      options.push(apiKeyLabel);
-    }
-
-    if (options.length === 0) {
-      this.showStatus("No login methods available.");
-      return;
-    }
-
-    if (providerOptions && options.length === 1) {
-      const providerOption = providerOptions[0];
-      if (providerOption) {
-        void this.startProviderLogin(providerOption);
-      }
-      return;
-    }
-
-    const title = providerOptions?.[0]
-      ? `Select authentication method for ${providerOptions[0].name}:`
-      : "Select authentication method:";
-    const controller = mountFramedOverlay<undefined>(
-      this.overlayHost(),
-      (_tui, _theme, _keybindings, done) =>
-        new ExtensionSelectorComponent(
-          title,
-          options,
-          (option) => {
-            done(undefined);
-            const authType = option === subscriptionLabel ? "oauth" : "api_key";
-            if (providerOptions) {
-              const providerOption = providerOptions.find(
-                (provider) => provider.authType === authType,
-              );
-              if (providerOption) {
-                void this.startProviderLogin(providerOption);
-              }
-              return;
-            }
-            this.showLoginProviderSelector(authType);
-          },
-          () => done(undefined),
-          { framed: true },
-        ),
-      {
-        title: "login",
-        size: "normal",
-        legend: () => ["↑↓ move · enter select · esc close"],
-        cancelValue: () => undefined,
-      },
-    );
-    void controller.result.catch((error: unknown) => {
-      this.showError(error instanceof Error ? error.message : String(error));
-    });
-  }
-
-  private showLoginProviderSelector(
-    authType?: AuthSelectorProvider["authType"],
-    initialSearchInput?: string,
-  ): void {
-    const providerOptions = this.getLoginProviderOptions(authType);
-    if (providerOptions.length === 0) {
-      const message =
-        authType === "oauth"
-          ? "No subscription providers available."
-          : authType === "api_key"
-            ? "No API key providers available."
-            : "No login providers available.";
-      this.showStatus(message);
-      return;
-    }
-
-    // Fullscreen catalog over the transcript: every provider/auth-type row with
-    // search, badges and configured markers. Selecting a row starts that
-    // provider's login directly; escape closes back to the editor (or the
-    // auth-type step when this picker was entered from it).
-    const controller = mountFramedOverlay<undefined>(
-      this.overlayHost(),
-      (_tui, _theme, _keybindings, done) =>
-        new OAuthSelectorComponent(
-          "login",
-          providerOptions,
-          async (providerId, selectedAuthType) => {
-            done(undefined);
-
-            const providerOption = providerOptions.find(
-              (provider) => provider.id === providerId && provider.authType === selectedAuthType,
-            );
-            if (!providerOption) {
-              return;
-            }
-
-            await this.startProviderLogin(providerOption);
-          },
-          () => {
-            done(undefined);
-            if (authType) {
-              this.showLoginAuthTypeSelector();
-            } else {
-              this.ui.requestRender();
-            }
-          },
-          initialSearchInput,
-          { fullscreen: true },
-        ),
-      {
-        title: "login",
-        size: "fullscreen",
-        legend: () => ["↑↓ move · type to filter · enter configure · esc close"],
-        cancelValue: () => undefined,
-      },
-    );
-    void controller.result.catch((error: unknown) => {
-      this.showError(error instanceof Error ? error.message : String(error));
-    });
-  }
-
-  private async showOAuthSelector(mode: "login" | "logout"): Promise<void> {
-    if (mode === "login") {
-      this.showLoginAuthTypeSelector();
-      return;
-    }
-
-    const providerOptions = await this.getLogoutProviderOptions();
-    if (providerOptions.length === 0) {
-      this.showStatus(
-        "No stored credentials to remove. /logout only removes credentials saved by /login; environment variables and models.json config are unchanged.",
-      );
-      return;
-    }
-
-    // Centered card modal, matching the /login picker family.
-    const controller = mountFramedOverlay<undefined>(
-      this.overlayHost(),
-      (_tui, _theme, _keybindings, done) =>
-        new OAuthSelectorComponent(
-          mode,
-          providerOptions,
-          async (providerId: string) => {
-            done(undefined);
-
-            const providerOption = providerOptions.find((provider) => provider.id === providerId);
-            if (!providerOption) {
-              return;
-            }
-
-            try {
-              await this.session.modelRuntime.logout(providerOption.id);
-              await this.updateAvailableProviderCount();
-              const message =
-                providerOption.authType === "oauth"
-                  ? `Logged out of ${providerOption.name}`
-                  : `Removed stored API key for ${providerOption.name}. Environment variables and models.json config are unchanged.`;
-              this.showStatus(message);
-            } catch (error: unknown) {
-              this.showError(
-                `Logout failed: ${error instanceof Error ? error.message : String(error)}`,
-              );
-            }
-          },
-          () => done(undefined),
-        ),
-      {
-        title: "logout",
-        size: "normal",
-        legend: () => ["↑↓ move · enter remove · esc close"],
-        cancelValue: () => undefined,
-      },
-    );
-    void controller.result.catch((error: unknown) => {
-      this.showError(error instanceof Error ? error.message : String(error));
-    });
-  }
-
-  private async completeProviderAuthentication(
-    providerId: string,
-    providerName: string,
-    authType: "oauth" | "api_key",
-    previousModel: Model<Api> | undefined,
-  ): Promise<void> {
-    await this.session.modelRuntime.getAvailable();
-
-    const actionLabel =
-      authType === "oauth" ? `Logged in to ${providerName}` : `Saved API key for ${providerName}`;
-
-    let selectedModel: Model<Api> | undefined;
-    let selectionError: string | undefined;
-    if (isUnknownModel(previousModel)) {
-      const availableModels = await this.session.modelRuntime.getAvailable();
-      const providerModels = availableModels.filter((model) => model.provider === providerId);
-      if (!hasDefaultModelProvider(providerId)) {
-        selectionError = `${actionLabel}, but no default model is configured for provider "${providerId}". Use /model to select a model.`;
-      } else if (providerModels.length === 0) {
-        selectionError = `${actionLabel}, but no models are available for that provider. Use /model to select a model.`;
-      } else {
-        const defaultModelId = defaultModelPerProvider[providerId];
-        selectedModel = providerModels.find((model) => model.id === defaultModelId);
-        if (!selectedModel) {
-          selectionError = `${actionLabel}, but its default model "${defaultModelId}" is not available. Use /model to select a model.`;
-        } else {
-          try {
-            await this.session.setModel(selectedModel);
-          } catch (error: unknown) {
-            selectedModel = undefined;
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            selectionError = `${actionLabel}, but selecting its default model failed: ${errorMessage}. Use /model to select a model.`;
-          }
-        }
-      }
-    }
-
-    await this.updateAvailableProviderCount();
-    this.footer.invalidate();
-    this.updateEditorBorderColor();
-    if (selectedModel) {
-      this.showStatus(
-        `${actionLabel}. Selected ${selectedModel.id}. Credentials saved to ${getAuthPath()}`,
-      );
-      void this.maybeWarnAboutAnthropicSubscriptionAuth(selectedModel);
-      this.checkDaxnutsEasterEgg(selectedModel);
-    } else {
-      this.showStatus(`${actionLabel}. Credentials saved to ${getAuthPath()}`);
-      if (selectionError) {
-        this.showError(selectionError);
-      } else {
-        void this.maybeWarnAboutAnthropicSubscriptionAuth();
-      }
-    }
-  }
-
-  private showAmbientAuthDialog(providerOption: AuthSelectorProvider): void {
-    const restoreEditor = () => {
-      this.editorContainer.clear();
-      this.editorContainer.addChild(this.editor);
-      this.ui.setFocus(this.editor);
-      this.ui.requestRender();
-    };
-
-    const dialog = new LoginDialogComponent(
-      this.ui,
-      providerOption.id,
-      () => restoreEditor(),
-      providerOption.name,
-      `${providerOption.name} setup`,
-    );
-    dialog.showInfo(
-      `${providerOption.method?.name ?? "Authentication"} is configured outside SyPi.`,
-      [],
-      true,
-    );
-
-    this.editorContainer.clear();
-    this.editorContainer.addChild(dialog);
-    this.ui.setFocus(dialog);
-    this.ui.requestRender();
-  }
-
-  private async showApiKeyLoginDialog(providerId: string, providerName: string): Promise<void> {
-    const previousModel = this.session.model;
-
-    const dialog = new LoginDialogComponent(
-      this.ui,
-      providerId,
-      (_success, _message) => {
-        // Completion handled below
-      },
-      providerName,
-    );
-
-    if (providerId === "amazon-bedrock") {
-      dialog.showDetails([
-        theme.fg("text", "You can also use an AWS profile, IAM keys, or role-based credentials."),
-        theme.fg("muted", "Use /login to configure credentials."),
-      ]);
-    }
-
-    this.editorContainer.clear();
-    this.editorContainer.addChild(dialog);
-    this.ui.setFocus(dialog);
-    this.ui.requestRender();
-
-    const restoreEditor = () => {
-      this.editorContainer.clear();
-      this.editorContainer.addChild(this.editor);
-      this.ui.setFocus(this.editor);
-      this.ui.requestRender();
-    };
-
-    try {
-      await this.loginProvider(dialog, providerId, "api_key");
-      restoreEditor();
-      await this.completeProviderAuthentication(providerId, providerName, "api_key", previousModel);
-    } catch (error: unknown) {
-      restoreEditor();
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      if (errorMsg !== "Login cancelled") {
-        this.showError(`Failed to save API key for ${providerName}: ${errorMsg}`);
-      }
-    }
-  }
-
-  private showAuthSelect(
-    dialog: LoginDialogComponent,
-    prompt: Extract<AuthPrompt, { type: "select" }>,
-  ): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const restoreDialog = () => {
-        this.editorContainer.clear();
-        this.editorContainer.addChild(dialog);
-        this.ui.setFocus(dialog);
-        this.ui.requestRender();
-      };
-      const labels = prompt.options.map((option) => option.label);
-      const selector = new ExtensionSelectorComponent(
-        prompt.message,
-        labels,
-        (optionLabel) => {
-          restoreDialog();
-          const id = prompt.options.find((option) => option.label === optionLabel)?.id;
-          if (id) resolve(id);
-          else reject(new Error("Login cancelled"));
-        },
-        () => {
-          restoreDialog();
-          reject(new Error("Login cancelled"));
-        },
-      );
-      this.editorContainer.clear();
-      this.editorContainer.addChild(selector);
-      this.ui.setFocus(selector);
-      this.ui.requestRender();
-    });
-  }
-
-  private async showAuthPrompt(dialog: LoginDialogComponent, prompt: AuthPrompt): Promise<string> {
-    let response: Promise<string>;
-    if (prompt.type === "select") {
-      response = this.showAuthSelect(dialog, prompt);
-    } else if (prompt.type === "manual_code") {
-      response = dialog.showManualInput(prompt.message);
-    } else {
-      response = dialog.showPrompt(prompt.message, prompt.placeholder);
-    }
-    if (!prompt.signal) return response;
-    if (prompt.signal.aborted) throw new Error("Login cancelled");
-    const signal = prompt.signal;
-    let onAbort: (() => void) | undefined;
-    const aborted = new Promise<string>((_resolve, reject) => {
-      onAbort = () => reject(new Error("Login cancelled"));
-      signal.addEventListener("abort", onAbort, { once: true });
-    });
-    try {
-      return await Promise.race([response, aborted]);
-    } finally {
-      if (onAbort) signal.removeEventListener("abort", onAbort);
-    }
-  }
-
-  private notifyAuthDialog(dialog: LoginDialogComponent, event: AuthEvent): void {
-    if (event.type === "auth_url") {
-      dialog.showAuth(event.url, event.instructions);
-    } else if (event.type === "device_code") {
-      dialog.showDeviceCode(event);
-      dialog.showWaiting("Waiting for authentication...");
-    } else if (event.type === "info") {
-      dialog.showInfo(event.message, event.links);
-    } else {
-      dialog.showProgress(event.message);
-    }
-  }
-
-  private async loginProvider(
-    dialog: LoginDialogComponent,
-    providerId: string,
-    method: "api_key" | "oauth",
-  ): Promise<void> {
-    await this.session.modelRuntime.login(providerId, method, {
-      signal: dialog.signal,
-      prompt: (prompt) => this.showAuthPrompt(dialog, prompt),
-      notify: (event) => this.notifyAuthDialog(dialog, event),
-    });
-  }
-
-  private async showLoginDialog(providerId: string, providerName: string): Promise<void> {
-    const previousModel = this.session.model;
-    const dialog = new LoginDialogComponent(
-      this.ui,
-      providerId,
-      (_success, _message) => {},
-      providerName,
-    );
-    this.editorContainer.clear();
-    this.editorContainer.addChild(dialog);
-    this.ui.setFocus(dialog);
-    this.ui.requestRender();
-
-    const restoreEditor = () => {
-      this.editorContainer.clear();
-      this.editorContainer.addChild(this.editor);
-      this.ui.setFocus(this.editor);
-      this.ui.requestRender();
-    };
-
-    try {
-      await this.loginProvider(dialog, providerId, "oauth");
-      restoreEditor();
-      await this.completeProviderAuthentication(providerId, providerName, "oauth", previousModel);
-    } catch (error: unknown) {
-      restoreEditor();
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      if (errorMsg !== "Login cancelled") {
-        this.showError(`Failed to login to ${providerName}: ${errorMsg}`);
-      }
-    }
-  }
-
   // =========================================================================
   // Command handlers
   // =========================================================================
@@ -5877,433 +5450,11 @@ export class InteractiveMode {
     }
   }
 
-  private async handleExportCommand(text: string): Promise<void> {
-    const outputPath = this.getPathCommandArgument(text, "/export");
-
-    try {
-      if (outputPath?.endsWith(".jsonl")) {
-        const filePath = this.session.exportToJsonl(outputPath);
-        this.showStatus(`Session exported to: ${filePath}`);
-      } else {
-        const filePath = await this.session.exportToHtml(outputPath);
-        this.showStatus(`Session exported to: ${filePath}`);
-      }
-    } catch (error: unknown) {
-      this.showError(
-        `Failed to export session: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  }
-
-  private getPathCommandArgument(text: string, command: "/export" | "/import"): string | undefined {
-    if (text === command) {
-      return undefined;
-    }
-    if (!text.startsWith(`${command} `)) {
-      return undefined;
-    }
-
-    const argsString = text.slice(command.length + 1).trimStart();
-    if (!argsString) {
-      return undefined;
-    }
-
-    const firstChar = argsString[0];
-    if (firstChar === '"' || firstChar === "'") {
-      const closingQuoteIndex = argsString.indexOf(firstChar, 1);
-      if (closingQuoteIndex < 0) {
-        return undefined;
-      }
-      return argsString.slice(1, closingQuoteIndex);
-    }
-
-    const firstWhitespaceIndex = argsString.search(/\s/);
-    if (firstWhitespaceIndex < 0) {
-      return argsString;
-    }
-    return argsString.slice(0, firstWhitespaceIndex);
-  }
-
-  private async handleImportCommand(text: string): Promise<void> {
-    const inputPath = this.getPathCommandArgument(text, "/import");
-    if (!inputPath) {
-      this.showError("Usage: /import <path.jsonl>");
-      return;
-    }
-
-    const confirmed = await this.showExtensionConfirm(
-      "Import session",
-      `Replace current session with ${inputPath}?`,
-    );
-    if (!confirmed) {
-      this.showStatus("Import cancelled");
-      return;
-    }
-
-    try {
-      this.clearStatusIndicator();
-      const result = await this.runtimeHost.importFromJsonl(inputPath);
-      if (result.cancelled) {
-        this.showStatus("Import cancelled");
-        return;
-      }
-      this.showStatus(`Session imported from: ${inputPath}`);
-    } catch (error: unknown) {
-      if (error instanceof MissingSessionCwdError) {
-        const selectedCwd = await this.promptForMissingSessionCwd(error);
-        if (!selectedCwd) {
-          this.showStatus("Import cancelled");
-          return;
-        }
-        const result = await this.runtimeHost.importFromJsonl(inputPath, selectedCwd);
-        if (result.cancelled) {
-          this.showStatus("Import cancelled");
-          return;
-        }
-        this.showStatus(`Session imported from: ${inputPath}`);
-        return;
-      }
-      if (error instanceof SessionImportFileNotFoundError) {
-        this.showError(`Failed to import session: ${error.message}`);
-        return;
-      }
-      await this.handleFatalRuntimeError("Failed to import session", error);
-    }
-  }
-
-  private async handleCopyCommand(): Promise<void> {
-    const text = this.session.getLastAssistantText();
-    if (!text) {
-      this.showError("No agent messages to copy yet.");
-      return;
-    }
-
-    try {
-      await copyToClipboard(text);
-      this.showStatus("Copied last agent message to clipboard");
-    } catch (error) {
-      this.showError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  private handleNameCommand(text: string): void {
-    const name = text.replace(/^\/name\s*/, "").trim();
-    if (!name) {
-      const currentName = this.sessionManager.getSessionName();
-      if (currentName) {
-        this.chatContainer.addChild(new Spacer(1));
-        this.chatContainer.addChild(
-          new Text(theme.fg("dim", `Session name: ${currentName}`), 1, 0),
-        );
-      } else {
-        this.showWarning("Usage: /name <name>");
-      }
-      this.ui.requestRender();
-      return;
-    }
-
-    this.session.setSessionName(name);
-    const sessionName = this.sessionManager.getSessionName();
-    if (sessionName !== name) {
-      this.showWarning(
-        `Session name was normalized from ${JSON.stringify(name)} to ${JSON.stringify(sessionName)}`,
-      );
-    }
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(
-      new Text(theme.fg("dim", `Session name set: ${sessionName ?? name}`), 1, 0),
-    );
-    this.ui.requestRender();
-  }
-
-  private handleSessionCommand(): void {
-    const stats = this.session.getSessionStats();
-    const sessionName = this.sessionManager.getSessionName();
-    const entries = this.sessionManager.getEntries();
-    const cacheWaste = computeCacheWaste(entries, this.session.modelRuntime);
-
-    // Cost/token totals per provider/model actually used (e.g. OpenRouter `auto`
-    // resolves to a concrete responseModel). Usage without model attribution is
-    // grouped separately so the breakdown reconciles with the session total.
-    const usageBreakdown = getUsageCostBreakdown(entries);
-
-    let info = `${theme.bold("Session Info")}\n\n`;
-    if (sessionName) {
-      info += `${theme.fg("dim", "Name:")} ${sessionName}\n`;
-    }
-    info += `${theme.fg("dim", "File:")} ${stats.sessionFile ?? "In-memory"}\n`;
-    info += `${theme.fg("dim", "ID:")} ${stats.sessionId}\n\n`;
-    info += `${theme.bold("Messages")}\n`;
-    info += `${theme.fg("dim", "Total:")} ${stats.totalMessages}\n`;
-    info += `${theme.fg("dim", "User:")} ${stats.userMessages}\n`;
-    info += `${theme.fg("dim", "Assistant:")} ${stats.assistantMessages}\n`;
-    info += `${theme.fg("dim", "Tools:")} ${stats.toolCalls} calls, ${stats.toolResults} results\n\n`;
-    info += `${theme.bold("Tokens")}\n`;
-    // "Input" is the full prompt volume. With cache activity, split it into
-    // cached (served from cache) vs uncached (everything else) - the only
-    // provider-independent split. Cache writes, where reported, are a detail
-    // of the uncached portion.
-    const { input, cacheRead, cacheWrite } = stats.tokens;
-    const promptTokens = input + cacheRead + cacheWrite;
-    info += `${theme.fg("dim", "Input:")} ${promptTokens.toLocaleString()}\n`;
-    if (promptTokens > 0 && (cacheRead > 0 || cacheWrite > 0)) {
-      const hitRate = theme.fg("dim", `(${((cacheRead / promptTokens) * 100).toFixed(1)}%)`);
-      info += `  ${theme.fg("dim", "Cached:")} ${cacheRead.toLocaleString()} ${hitRate}\n`;
-      const written =
-        cacheWrite > 0
-          ? ` ${theme.fg("dim", `(${cacheWrite.toLocaleString()} written to cache)`)}`
-          : "";
-      info += `  ${theme.fg("dim", "Uncached:")} ${(input + cacheWrite).toLocaleString()}${written}\n`;
-    }
-    info += `${theme.fg("dim", "Output:")} ${stats.tokens.output.toLocaleString()}\n`;
-    info += `${theme.fg("dim", "Total:")} ${stats.tokens.total.toLocaleString()}\n`;
-
-    if (stats.cost > 0 || cacheWaste.missedTokens > 0) {
-      info += `\n${theme.bold("Cost")}\n`;
-      info += `${theme.fg("dim", "Total:")} $${stats.cost.toFixed(3)}`;
-      if (usageBreakdown.length > 1) {
-        for (const entry of usageBreakdown) {
-          info += `\n  ${theme.fg("dim", `${entry.key}:`)} $${entry.cost.toFixed(3)} ${theme.fg("dim", `(${formatTokens(entry.tokens)} tokens)`)}`;
-        }
-      }
-      if (cacheWaste.missedTokens > 0) {
-        const missLabel = cacheWaste.missCount === 1 ? "1 miss" : `${cacheWaste.missCount} misses`;
-        const detail = `${cacheWaste.missedTokens.toLocaleString()} tokens, ${missLabel}`;
-        info +=
-          cacheWaste.missedCost >= 0.0001
-            ? `\n${theme.fg("dim", "Cache Re-billed:")} $${cacheWaste.missedCost.toFixed(3)} ${theme.fg("dim", `(${detail})`)}`
-            : `\n${theme.fg("dim", "Cache Re-billed:")} ${detail}`;
-      }
-    }
-
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new Text(info, 1, 0));
-    this.ui.requestRender();
-  }
-
   /**
    * Get capitalized display string for an app keybinding action.
    */
   private getAppKeyDisplay(action: AppKeybinding): string {
     return keyDisplayText(action);
-  }
-
-  private async handleReviewCommand(raw: string): Promise<void> {
-    await runBuiltinReview(
-      {
-        cwd: this.sessionManager.getCwd(),
-        session: this.session,
-        hasUI: this.ui !== undefined,
-        mode: "tui",
-        overlay: this.overlayHost(),
-        atlassianActive: this.session.extensionRunner.getToolDefinition("atlassian") !== undefined,
-        notify: (message, level) => this.showExtensionNotify(message, level),
-      },
-      raw,
-    );
-  }
-
-  private async handleEffortCommand(raw: string): Promise<void> {
-    await runBuiltinEffort(
-      {
-        hasUI: this.ui !== undefined,
-        overlay: this.overlayHost(),
-        notify: (message, level) => this.showExtensionNotify(message, level),
-        getCurrentLevel: () => this.session.thinkingLevel,
-        getDefaultLevel: () => this.session.resolveEffortDefault(),
-        getModel: () => this.session.model,
-        getProfileName: () => this.session.getActiveProfileName(),
-        setPreferredLevel: (level) => this.session.setPreferredThinkingLevel(level),
-        getListTheme: () => getSelectListTheme(),
-      },
-      raw,
-    );
-  }
-
-  private async handleClearCommand(): Promise<void> {
-    this.clearStatusIndicator();
-    try {
-      const result = await this.runtimeHost.newSession();
-      if (result.cancelled) {
-        return;
-      }
-      // Full slate wipe: the fresh session gets exactly ONE brand surface. The
-      // home surface, streamed rows, and pending messages of the old session
-      // all go — otherwise the gem would duplicate and land mid-content
-      // instead of centered on the wiped surface.
-      this.loadedResourcesContainer.clear();
-      this.pendingMessagesContainer.clear();
-      this.chatContainer.clear();
-      this.compactionQueuedMessages = [];
-      this.streamingComponent = undefined;
-      this.streamingMessage = undefined;
-      this.pendingTools.clear();
-      this.chatContainer.addChild(new NewSessionComponent());
-      this.ui.requestRender();
-    } catch (error: unknown) {
-      await this.handleFatalRuntimeError("Failed to create session", error);
-    }
-  }
-
-  private handleDebugCommand(): void {
-    const width = this.ui.terminal.columns;
-    const height = this.ui.terminal.rows;
-    const allLines = this.ui.render(width);
-
-    const debugLogPath = getDebugLogPath();
-    const debugData = [
-      `Debug output at ${new Date().toISOString()}`,
-      `Terminal: ${width}x${height}`,
-      `Total lines: ${allLines.length}`,
-      "",
-      "=== All rendered lines with visible widths ===",
-      ...allLines.map((line, idx) => {
-        const vw = visibleWidth(line);
-        const escaped = JSON.stringify(line);
-        return `[${idx}] (w=${vw}) ${escaped}`;
-      }),
-      "",
-      "=== Agent messages (JSONL) ===",
-      ...this.session.messages.map((msg) => JSON.stringify(msg)),
-      "",
-    ].join("\n");
-
-    fs.mkdirSync(path.dirname(debugLogPath), { recursive: true });
-    fs.writeFileSync(debugLogPath, debugData);
-
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(
-      new Text(
-        `${theme.fg("accent", "✓ Debug log written")}\n${theme.fg("muted", debugLogPath)}`,
-        1,
-        1,
-      ),
-    );
-    this.ui.requestRender();
-  }
-
-  private handleArminSaysHi(): void {
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new ArminComponent(this.ui));
-    this.ui.requestRender();
-  }
-
-  private handleDaxnuts(): void {
-    this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new DaxnutsComponent(this.ui));
-    this.ui.requestRender();
-  }
-
-  private checkDaxnutsEasterEgg(model: { provider: string; id: string }): void {
-    if (model.provider === "opencode" && model.id.toLowerCase().includes("kimi-k2.5")) {
-      this.handleDaxnuts();
-    }
-  }
-
-  private async handleBashCommand(command: string, excludeFromContext = false): Promise<void> {
-    const extensionRunner = this.session.extensionRunner;
-
-    // Emit user_bash event to let extensions intercept
-    const eventResult = await extensionRunner.emitUserBash({
-      type: "user_bash",
-      command,
-      excludeFromContext,
-      cwd: this.sessionManager.getCwd(),
-    });
-
-    // If extension returned a full result, use it directly
-    if (eventResult?.result) {
-      const result = eventResult.result;
-
-      // Create UI component for display
-      this.bashComponent = new BashExecutionComponent(command, this.ui, excludeFromContext);
-      if (this.session.isStreaming) {
-        this.pendingMessagesContainer.addChild(this.bashComponent);
-        this.pendingBashComponents.push(this.bashComponent);
-      } else {
-        this.chatContainer.addChild(this.bashComponent);
-      }
-
-      // Show output and complete
-      if (result.output) {
-        this.bashComponent.appendOutput(result.output);
-      }
-      this.bashComponent.setComplete(
-        result.exitCode,
-        result.cancelled,
-        result.truncated
-          ? ({ truncated: true, content: result.output } as TruncationResult)
-          : undefined,
-        result.fullOutputPath,
-      );
-
-      // Record the result in session
-      this.session.recordBashResult(command, result, { excludeFromContext });
-      this.bashComponent = undefined;
-      this.ui.requestRender();
-      return;
-    }
-
-    // Normal execution path (possibly with custom operations)
-    const isDeferred = this.session.isStreaming;
-    this.bashComponent = new BashExecutionComponent(command, this.ui, excludeFromContext);
-
-    if (isDeferred) {
-      // Show in pending area when agent is streaming
-      this.pendingMessagesContainer.addChild(this.bashComponent);
-      this.pendingBashComponents.push(this.bashComponent);
-    } else {
-      // Show in chat immediately when agent is idle
-      this.chatContainer.addChild(this.bashComponent);
-    }
-    this.ui.requestRender();
-
-    try {
-      const result = await this.session.executeBash(
-        command,
-        (chunk) => {
-          if (this.bashComponent) {
-            this.bashComponent.appendOutput(chunk);
-            this.ui.requestRender();
-          }
-        },
-        {
-          excludeFromContext,
-          ...(eventResult?.operations === undefined ? {} : { operations: eventResult.operations }),
-        },
-      );
-
-      if (this.bashComponent) {
-        this.bashComponent.setComplete(
-          result.exitCode,
-          result.cancelled,
-          result.truncated
-            ? ({ truncated: true, content: result.output } as TruncationResult)
-            : undefined,
-          result.fullOutputPath,
-        );
-      }
-    } catch (error) {
-      if (this.bashComponent) {
-        this.bashComponent.setComplete(undefined, false);
-      }
-      this.showError(
-        `Bash command failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-
-    this.bashComponent = undefined;
-    this.ui.requestRender();
-  }
-
-  private async handleCompactCommand(customInstructions?: string): Promise<void> {
-    this.clearStatusIndicator();
-
-    try {
-      await this.session.compact(customInstructions);
-    } catch {
-      // Ignore, will be emitted as an event
-    }
   }
 
   stop(): void {

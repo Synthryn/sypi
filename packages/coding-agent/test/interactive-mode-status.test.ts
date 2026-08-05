@@ -831,7 +831,7 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
       skillCommands: Map<string, string>;
       sessionManager: { getCwd: () => string };
       fdPath: null;
-      getLoginProviderOptions: () => AuthSelectorProvider[];
+      loginFlow: { getLoginProviderOptions: () => AuthSelectorProvider[] };
     };
 
     const createBaseAutocompleteProvider = (
@@ -852,11 +852,13 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
       skillCommands: new Map(),
       sessionManager: { getCwd: () => "/tmp" },
       fdPath: null,
-      getLoginProviderOptions: () => [
-        { id: "anthropic", name: "Anthropic", authType: "oauth" },
-        { id: "anthropic", name: "Anthropic", authType: "api_key" },
-        { id: "openai", name: "OpenAI", authType: "api_key" },
-      ],
+      loginFlow: {
+        getLoginProviderOptions: () => [
+          { id: "anthropic", name: "Anthropic", authType: "oauth" },
+          { id: "anthropic", name: "Anthropic", authType: "api_key" },
+          { id: "openai", name: "OpenAI", authType: "api_key" },
+        ],
+      },
     };
 
     const provider = createBaseAutocompleteProvider.call(fakeThis);

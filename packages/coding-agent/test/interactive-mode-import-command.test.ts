@@ -1,63 +1,50 @@
 import { describe, expect, it, vi } from "vitest";
 import { SessionImportFileNotFoundError } from "../src/core/agent-session-runtime.ts";
-import { InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
+import {
+  CommandHandlers,
+  type CommandHandlersHost,
+  getPathCommandArgument,
+} from "../src/modes/interactive/command-handlers.ts";
 
-type PathCommand = "/export" | "/import";
-
-type InteractiveModePrototype = {
-  getPathCommandArgument(this: unknown, text: string, command: PathCommand): string | undefined;
-  handleImportCommand(this: ImportCommandContext, text: string): Promise<void>;
-};
-
-type ImportCommandContext = {
+type ImportHostMocks = {
   clearStatusIndicator: () => void;
-  runtimeHost: {
-    importFromJsonl: (inputPath: string, cwdOverride?: string) => Promise<{ cancelled: boolean }>;
-  };
+  importFromJsonl: (inputPath: string, cwdOverride?: string) => Promise<{ cancelled: boolean }>;
   showError: (message: string) => void;
   showStatus: (message: string) => void;
   showExtensionConfirm: (title: string, message: string) => Promise<boolean>;
-  handleRuntimeSessionChange: () => Promise<void>;
-  renderCurrentSessionState: () => void;
   handleFatalRuntimeError: (prefix: string, error: unknown) => Promise<never>;
   promptForMissingSessionCwd: (error: unknown) => Promise<string | undefined>;
-  getPathCommandArgument: (text: string, command: PathCommand) => string | undefined;
 };
 
-const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
+function createHandlers(host: ImportHostMocks): CommandHandlers {
+  return new CommandHandlers(host as unknown as CommandHandlersHost);
+}
 
-describe("InteractiveMode /import parsing", () => {
+describe("CommandHandlers /import parsing", () => {
   it("strips quotes from /import path arguments", () => {
-    expect(
-      interactiveModePrototype.getPathCommandArgument('/import "path/to/session.jsonl"', "/import"),
-    ).toBe("path/to/session.jsonl");
-    expect(
-      interactiveModePrototype.getPathCommandArgument(
-        '/import "path with spaces/session.jsonl"',
-        "/import",
-      ),
-    ).toBe("path with spaces/session.jsonl");
+    expect(getPathCommandArgument('/import "path/to/session.jsonl"', "/import")).toBe(
+      "path/to/session.jsonl",
+    );
+    expect(getPathCommandArgument('/import "path with spaces/session.jsonl"', "/import")).toBe(
+      "path with spaces/session.jsonl",
+    );
   });
 
   it("preserves apostrophes in unquoted /import path arguments", () => {
-    expect(
-      interactiveModePrototype.getPathCommandArgument("/import john's/session.jsonl", "/import"),
-    ).toBe("john's/session.jsonl");
+    expect(getPathCommandArgument("/import john's/session.jsonl", "/import")).toBe(
+      "john's/session.jsonl",
+    );
   });
 
   it("enforces command token boundaries", () => {
-    expect(
-      interactiveModePrototype.getPathCommandArgument("/important /tmp/session.jsonl", "/import"),
-    ).toBe(undefined);
-    expect(interactiveModePrototype.getPathCommandArgument("/exporter out.html", "/export")).toBe(
-      undefined,
+    expect(getPathCommandArgument("/important /tmp/session.jsonl", "/import")).toBe(undefined);
+    expect(getPathCommandArgument("/exporter out.html", "/export")).toBe(undefined);
+    expect(getPathCommandArgument("/import /tmp/session.jsonl", "/import")).toBe(
+      "/tmp/session.jsonl",
     );
-    expect(
-      interactiveModePrototype.getPathCommandArgument("/import /tmp/session.jsonl", "/import"),
-    ).toBe("/tmp/session.jsonl");
   });
 
-  it("passes unquoted path to runtimeHost.importFromJsonl", async () => {
+  it("passes unquoted path to host.importFromJsonl", async () => {
     const importFromJsonl = vi.fn<
       (inputPath: string, cwdOverride?: string) => Promise<{ cancelled: boolean }>
     >(async () => ({ cancelled: false }));
@@ -67,14 +54,12 @@ describe("InteractiveMode /import parsing", () => {
     const showStatus = vi.fn<(message: string) => void>();
     const showError = vi.fn<(message: string) => void>();
 
-    const context: ImportCommandContext = {
+    const handlers = createHandlers({
       clearStatusIndicator: vi.fn<() => void>(),
-      runtimeHost: { importFromJsonl },
+      importFromJsonl,
       showError,
       showStatus,
       showExtensionConfirm,
-      handleRuntimeSessionChange: vi.fn<() => Promise<void>>(async () => {}),
-      renderCurrentSessionState: vi.fn<() => void>(),
       handleFatalRuntimeError: vi.fn<(prefix: string, error: unknown) => Promise<never>>(
         async () => {
           throw new Error("unexpected fatal error");
@@ -83,13 +68,9 @@ describe("InteractiveMode /import parsing", () => {
       promptForMissingSessionCwd: vi.fn<(error: unknown) => Promise<string | undefined>>(
         async () => undefined,
       ),
-      getPathCommandArgument: interactiveModePrototype.getPathCommandArgument,
-    };
+    });
 
-    await interactiveModePrototype.handleImportCommand.call(
-      context,
-      '/import "path/to/session.jsonl"',
-    );
+    await handlers.handleImportCommand('/import "path/to/session.jsonl"');
 
     expect(showExtensionConfirm).toHaveBeenCalledWith(
       "Import session",
@@ -100,7 +81,7 @@ describe("InteractiveMode /import parsing", () => {
     expect(showStatus).toHaveBeenCalledWith("Session imported from: path/to/session.jsonl");
   });
 
-  it("passes unquoted apostrophe path to runtimeHost.importFromJsonl unchanged", async () => {
+  it("passes unquoted apostrophe path to host.importFromJsonl unchanged", async () => {
     const importFromJsonl = vi.fn<
       (inputPath: string, cwdOverride?: string) => Promise<{ cancelled: boolean }>
     >(async () => ({ cancelled: false }));
@@ -110,14 +91,12 @@ describe("InteractiveMode /import parsing", () => {
     const showStatus = vi.fn<(message: string) => void>();
     const showError = vi.fn<(message: string) => void>();
 
-    const context: ImportCommandContext = {
+    const handlers = createHandlers({
       clearStatusIndicator: vi.fn<() => void>(),
-      runtimeHost: { importFromJsonl },
+      importFromJsonl,
       showError,
       showStatus,
       showExtensionConfirm,
-      handleRuntimeSessionChange: vi.fn<() => Promise<void>>(async () => {}),
-      renderCurrentSessionState: vi.fn<() => void>(),
       handleFatalRuntimeError: vi.fn<(prefix: string, error: unknown) => Promise<never>>(
         async () => {
           throw new Error("unexpected fatal error");
@@ -126,13 +105,9 @@ describe("InteractiveMode /import parsing", () => {
       promptForMissingSessionCwd: vi.fn<(error: unknown) => Promise<string | undefined>>(
         async () => undefined,
       ),
-      getPathCommandArgument: interactiveModePrototype.getPathCommandArgument,
-    };
+    });
 
-    await interactiveModePrototype.handleImportCommand.call(
-      context,
-      "/import john's/session.jsonl",
-    );
+    await handlers.handleImportCommand("/import john's/session.jsonl");
 
     expect(importFromJsonl).toHaveBeenCalledWith("john's/session.jsonl");
     expect(showError).not.toHaveBeenCalled();
@@ -156,25 +131,19 @@ describe("InteractiveMode /import parsing", () => {
       },
     );
 
-    const context: ImportCommandContext = {
+    const handlers = createHandlers({
       clearStatusIndicator: vi.fn<() => void>(),
-      runtimeHost: { importFromJsonl },
+      importFromJsonl,
       showError,
       showStatus,
       showExtensionConfirm,
-      handleRuntimeSessionChange: vi.fn<() => Promise<void>>(async () => {}),
-      renderCurrentSessionState: vi.fn<() => void>(),
       handleFatalRuntimeError,
       promptForMissingSessionCwd: vi.fn<(error: unknown) => Promise<string | undefined>>(
         async () => undefined,
       ),
-      getPathCommandArgument: interactiveModePrototype.getPathCommandArgument,
-    };
+    });
 
-    await interactiveModePrototype.handleImportCommand.call(
-      context,
-      "/import /tmp/missing-session.jsonl",
-    );
+    await handlers.handleImportCommand("/import /tmp/missing-session.jsonl");
 
     expect(showError).toHaveBeenCalledWith(
       "Failed to import session: File not found: /tmp/missing-session.jsonl",
