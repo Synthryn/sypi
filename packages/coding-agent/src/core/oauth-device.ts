@@ -4,7 +4,7 @@
  */
 import { num, OAuthError, postForm, str, TOKEN_REQUEST_TIMEOUT_MS } from "./oauth-http.ts";
 
-export { OAuthError };
+export { OAuthError } from "./oauth-http.ts";
 
 export interface OAuthTokens {
   access: string;
