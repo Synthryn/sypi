@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";
 import { JsonlSessionRepo } from "../../src/harness/session/jsonl-repo.ts";
@@ -105,5 +106,26 @@ describe("JsonlSessionRepo", () => {
       metadata: { profile: "writer" },
     });
     expect((await overridden.getMetadata()).metadata).toEqual({ profile: "writer" });
+  });
+
+  it("surfaces a truncated session file as damaged instead of dropping it from the listing", async () => {
+    const root = createTempDir();
+    const env = new NodeExecutionEnv({ cwd: root });
+    const cwd = "/tmp/damaged-project";
+    const repo = new JsonlSessionRepo({ fs: env, sessionsRoot: root });
+    const session = await repo.create({ cwd, id: "readable-session" });
+    const sessionDir = dirname((await session.getMetadata()).path);
+    const truncatedPath = join(sessionDir, "2024-01-01T00-00-00-000Z_truncated-session.jsonl");
+    writeFileSync(truncatedPath, '{"type":"sess');
+
+    const listed = await repo.list({ cwd });
+    expect(listed.map((entry) => entry.id).toSorted()).toEqual(
+      ["readable-session", "truncated-session"].toSorted(),
+    );
+    const readable = listed.find((entry) => entry.id === "readable-session");
+    expect(readable?.damaged).toBeUndefined();
+    const damaged = listed.find((entry) => entry.id === "truncated-session");
+    expect(damaged?.damaged).toBeDefined();
+    expect(damaged?.path).toBe(truncatedPath);
   });
 });

@@ -1,4 +1,5 @@
 import type {
+  FileInfo,
   FileSystem,
   JsonlSessionCreateOptions,
   JsonlSessionListOptions,
@@ -33,6 +34,27 @@ type JsonlSessionRepoFileSystem = Pick<
 
 function encodeCwd(cwd: string): string {
   return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
+/** Best-effort placeholder for a session file whose header can't be parsed.
+ *  `id` is recovered from the `<timestamp>_<id>.jsonl` filename convention
+ *  (the timestamp segment never contains `_`); `createdAt` falls back to the
+ *  file's mtime since the real header is unreadable. */
+function damagedSessionMetadata(
+  file: FileInfo,
+  cwd: string | undefined,
+  reason: string,
+): JsonlSessionMetadata {
+  const stem = file.name.replace(/\.jsonl$/, "");
+  const separator = stem.indexOf("_");
+  const id = separator === -1 ? stem : stem.slice(separator + 1);
+  return {
+    id: id || file.name,
+    createdAt: new Date(file.mtimeMs).toISOString(),
+    cwd: cwd ?? "",
+    path: file.path,
+    damaged: reason,
+  };
 }
 
 export class JsonlSessionRepo implements JsonlSessionRepoApi {
@@ -131,6 +153,10 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
         } catch (error) {
           const cause = toError(error);
           if (!(cause instanceof SessionError) || cause.code !== "invalid_session") throw cause;
+          // Corrupt/truncated header: surface the session as damaged instead
+          // of dropping it silently — the user needs to know it exists but
+          // can't be read, not believe it's gone.
+          sessions.push(damagedSessionMetadata(file, options.cwd, cause.message));
         }
       }
     }

@@ -93,6 +93,41 @@ describe("loadEntriesFromFile", () => {
     expect(entries).toHaveLength(2);
   });
 
+  it("resumes a session whose message entries have unusable payloads", () => {
+    const file = join(tempDir, "corrupt-message.jsonl");
+    writeFileSync(
+      file,
+      '{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
+        '{"type":"message","id":"1","parentId":null,"timestamp":"2025-01-01T00:00:01Z","message":null}\n' +
+        '{"type":"message","id":"2","parentId":"1","timestamp":"2025-01-01T00:00:02Z","message":"hi"}\n' +
+        '{"type":"message","id":"3","parentId":"2","timestamp":"2025-01-01T00:00:03Z","message":{"content":"hi"}}\n' +
+        '"a bare string line"\n' +
+        '{"type":"message","id":"4","parentId":"3","timestamp":"2025-01-01T00:00:04Z","message":{"role":"user","content":"hi","timestamp":1}}\n',
+    );
+
+    const sessionManager = SessionManager.open(file, tempDir);
+    expect(sessionManager.getEntries().map((entry) => entry.id)).toEqual(["4"]);
+    expect(sessionManager.buildSessionContext().messages).toEqual([
+      { role: "user", content: "hi", timestamp: 1 },
+    ]);
+  });
+
+  it("keeps the previous model when an assistant entry has no provider", () => {
+    const file = join(tempDir, "assistant-no-provider.jsonl");
+    writeFileSync(
+      file,
+      '{"type":"session","version":3,"id":"abc","timestamp":"2025-01-01T00:00:00Z","cwd":"/tmp"}\n' +
+        '{"type":"model_change","id":"1","parentId":null,"timestamp":"2025-01-01T00:00:01Z","provider":"anthropic","modelId":"claude-opus-4-8"}\n' +
+        '{"type":"message","id":"2","parentId":"1","timestamp":"2025-01-01T00:00:02Z","message":{"role":"assistant","content":[],"timestamp":1}}\n',
+    );
+
+    const sessionManager = SessionManager.open(file, tempDir);
+    expect(sessionManager.buildSessionContext().model).toEqual({
+      provider: "anthropic",
+      modelId: "claude-opus-4-8",
+    });
+  });
+
   it.each([
     ["leading blank lines", "\n  \n", "leading-blank"],
     ["leading malformed lines", "not json\n{broken json\n", "leading-malformed"],

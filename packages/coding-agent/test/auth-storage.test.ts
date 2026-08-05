@@ -269,6 +269,83 @@ describe("AuthStorage", () => {
     });
   });
 
+  test("reports a null auth file instead of serving it as credentials", async () => {
+    writeFileSync(authJsonPath, "null", "utf8");
+    const corrupt: string[] = [];
+    const storage = AuthStorage.create(authJsonPath, { onCorrupt: (m) => corrupt.push(m) });
+
+    expect(corrupt).toEqual([expect.stringContaining("auth.json is unreadable")]);
+    await expect(storage.read("anthropic")).resolves.toBeUndefined();
+    await expect(storage.list()).resolves.toEqual([]);
+  });
+
+  test("reports an array auth file instead of serving it as credentials", async () => {
+    writeFileSync(authJsonPath, "[]", "utf8");
+    const corrupt: string[] = [];
+    const storage = AuthStorage.create(authJsonPath, { onCorrupt: (m) => corrupt.push(m) });
+
+    expect(corrupt).toEqual([expect.stringContaining("auth.json is unreadable")]);
+    await expect(storage.read("anthropic")).resolves.toBeUndefined();
+    await expect(storage.list()).resolves.toEqual([]);
+  });
+
+  test("does not modify or delete against an unreadable auth file", async () => {
+    writeFileSync(authJsonPath, "null", "utf8");
+    const storage = AuthStorage.create(authJsonPath);
+
+    await expect(
+      storage.modify("anthropic", async () => ({ type: "api_key", key: "new" })),
+    ).rejects.toThrow(/does not contain a JSON object/);
+    await expect(storage.delete("anthropic")).rejects.toThrow(/does not contain a JSON object/);
+    expect(readFileSync(authJsonPath, "utf8")).toBe("null");
+  });
+
+  test("rejects entries that are not credential-shaped", async () => {
+    writeAuthJson({
+      openai: "sk-not-a-credential",
+      google: ["api_key"],
+      mistral: { type: "api_key", key: 42 },
+      cohere: { type: "oauth", access: "token" },
+      anthropic: { type: "api_key", key: "kept" },
+    });
+    const corrupt: string[] = [];
+    const storage = AuthStorage.create(authJsonPath, { onCorrupt: (m) => corrupt.push(m) });
+
+    await expect(storage.read("openai")).resolves.toBeUndefined();
+    await expect(storage.read("google")).resolves.toBeUndefined();
+    await expect(storage.read("mistral")).resolves.toBeUndefined();
+    await expect(storage.read("cohere")).resolves.toBeUndefined();
+    await expect(storage.read("anthropic")).resolves.toEqual({ type: "api_key", key: "kept" });
+    await expect(storage.list()).resolves.toEqual([{ providerId: "anthropic", type: "api_key" }]);
+    expect(corrupt).toEqual([expect.stringContaining("openai, google, mistral, cohere")]);
+  });
+
+  test("writes preserve entries this version cannot interpret", async () => {
+    writeAuthJson({ openai: "sk-not-a-credential", anthropic: { type: "api_key", key: "old" } });
+    const storage = AuthStorage.create(authJsonPath);
+
+    await storage.modify("anthropic", async () => ({ type: "api_key", key: "new" }));
+    expect(JSON.parse(readFileSync(authJsonPath, "utf8"))).toEqual({
+      openai: "sk-not-a-credential",
+      anthropic: { type: "api_key", key: "new" },
+    });
+
+    await storage.delete("anthropic");
+    expect(JSON.parse(readFileSync(authJsonPath, "utf8"))).toEqual({
+      openai: "sk-not-a-credential",
+    });
+  });
+
+  test("write-if-absent replaces an entry that is not credential-shaped", async () => {
+    writeAuthJson({ anthropic: "sk-not-a-credential" });
+    const credential = { type: "oauth" as const, access: "a", refresh: "r", expires: 1 };
+
+    await expect(
+      writeStoredCredentialIfAbsent("anthropic", credential, authJsonPath),
+    ).resolves.toBe(true);
+    expect(JSON.parse(readFileSync(authJsonPath, "utf8"))).toEqual({ anthropic: credential });
+  });
+
   test("does not overwrite malformed auth files", async () => {
     writeAuthJson({ anthropic: { type: "api_key", key: "stored" } });
     const storage = AuthStorage.create(authJsonPath);

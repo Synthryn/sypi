@@ -274,6 +274,37 @@ describe("JsonlSessionStorage", () => {
     });
   });
 
+  it.each([
+    ["null", null],
+    ["a string", "user: hello"],
+    ["an object without a role", { content: [] }],
+    ["a role that is not a string", { role: 7, content: [] }],
+  ])("rejects a message entry whose payload is %s", async (_label, message) => {
+    const dir = createTempDir();
+    const env = new NodeExecutionEnv({ cwd: dir });
+    const filePath = join(dir, "session.jsonl");
+    const header = {
+      type: "session",
+      version: 3,
+      id: "session-1",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      cwd: dir,
+    };
+    const corrupt = {
+      type: "message",
+      id: "entry-1",
+      parentId: null,
+      timestamp: "2026-01-01T00:00:00.000Z",
+      message,
+    };
+    writeFileSync(filePath, `${JSON.stringify(header)}\n${JSON.stringify(corrupt)}\n`);
+
+    await expect(JsonlSessionStorage.open(env, filePath)).rejects.toMatchObject({
+      code: "invalid_entry",
+      message: expect.stringContaining("invalid message payload"),
+    });
+  });
+
   it("creates and reads session metadata from the header", async () => {
     const dir = createTempDir();
     const env = new NodeExecutionEnv({ cwd: dir });

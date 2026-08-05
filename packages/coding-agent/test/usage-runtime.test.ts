@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,5 +76,36 @@ describe("createRuntimeUsageSnapshotReader", () => {
 
     expect((await reader({ refresh: true })).providers).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("warns on a corrupt ledger instead of reporting it as zero usage", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "usage-ledger.json"), "{ not json", "utf-8");
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: { getAuth: async () => undefined },
+    });
+
+    const snapshot = await reader();
+
+    expect(snapshot.providers).toEqual([]);
+    expect(snapshot.warning).toBeDefined();
+    expect(snapshot.warning).toContain(join(root, "usage-ledger.json"));
+  });
+
+  it("keeps a genuinely fresh ledger warning-free", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-usage-runtime-"));
+    roots.push(root);
+    const reader = createRuntimeUsageSnapshotReader({
+      agentDir: root,
+      modelRuntime: { getAuth: async () => undefined },
+    });
+
+    const snapshot = await reader();
+
+    expect(snapshot.providers).toEqual([]);
+    expect(snapshot.warning).toBeUndefined();
   });
 });

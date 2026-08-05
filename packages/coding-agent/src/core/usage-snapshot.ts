@@ -40,6 +40,9 @@ export interface UsageSnapshot {
   readonly warnAt: number;
   readonly criticalAt: number;
   readonly freshnessMs: number;
+  /** Set when the ledger could not be read (corrupt/unreadable), distinguishing
+   *  that case from a genuinely empty `providers` list. */
+  readonly warning?: string;
 }
 
 export interface UsageSnapshotOptions {

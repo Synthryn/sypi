@@ -73,11 +73,15 @@ function ensureLedger(path: string): void {
 }
 
 function snapshotFromLedger(agentDir: string, now: () => number): UsageSnapshot {
-  let stored: Readonly<Record<string, StoredProvider>>;
+  // A missing ledger (undefined, no throw) is a genuinely fresh install: zero
+  // usage, no warning. A throw (corrupt JSON, unreadable file) must not collapse
+  // into that same empty shape, else the board can't tell "no usage" from "can't read".
+  let stored: Readonly<Record<string, StoredProvider>> = {};
+  let warning: string | undefined;
   try {
     stored = parseLedger(readAtomicStateObject(ledgerPath(agentDir)));
-  } catch {
-    stored = {};
+  } catch (error) {
+    warning = error instanceof Error ? error.message : String(error);
   }
   const at = now();
   return {
@@ -102,6 +106,7 @@ function snapshotFromLedger(agentDir: string, now: () => number): UsageSnapshot 
     warnAt: 75,
     criticalAt: 90,
     freshnessMs: FRESHNESS_MS,
+    ...(warning === undefined ? {} : { warning }),
   };
 }
 

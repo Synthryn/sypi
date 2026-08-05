@@ -23,6 +23,8 @@ import { readFile, readdir, stat } from "fs/promises";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
 import { StringDecoder } from "string_decoder";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
 import { getAgentDir as getDefaultAgentDir, getSessionsDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
 import {
@@ -354,6 +356,25 @@ export function migrateSessionEntries(entries: FileEntry[]): void {
   migrateToCurrentVersion(entries);
 }
 
+/** The message fields consumers dereference without a guard. */
+const MESSAGE_PAYLOAD_SCHEMA = Type.Object({ role: Type.String() });
+const ASSISTANT_MODEL_SCHEMA = Type.Object({
+  role: Type.Literal("assistant"),
+  provider: Type.String(),
+  model: Type.String(),
+});
+
+/**
+ * Reject only entries no consumer can use. Tree fields are absent from v1 files
+ * and added by migration, so they cannot be required here; a message payload
+ * that is not role-tagged has no such excuse and would crash context building.
+ */
+function isUsableFileEntry(value: unknown): value is FileEntry {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const entry = value as { type?: unknown; message?: unknown };
+  return entry.type !== "message" || Check(MESSAGE_PAYLOAD_SCHEMA, entry.message);
+}
+
 /** Exported for compaction.test.ts */
 export function parseSessionEntries(content: string): FileEntry[] {
   const entries: FileEntry[] = [];
@@ -361,12 +382,8 @@ export function parseSessionEntries(content: string): FileEntry[] {
 
   for (const line of lines) {
     if (!line.trim()) continue;
-    try {
-      const entry = JSON.parse(line) as FileEntry;
-      entries.push(entry);
-    } catch {
-      // Skip malformed lines
-    }
+    const entry = parseSessionEntryLine(line);
+    if (entry) entries.push(entry);
   }
 
   return entries;
@@ -503,7 +520,9 @@ function getSessionContextSettings(
       thinkingLevel = entry.thinkingLevel;
     } else if (entry.type === "model_change") {
       model = { provider: entry.provider, modelId: entry.modelId };
-    } else if (entry.type === "message" && entry.message.role === "assistant") {
+    } else if (entry.type === "message" && Check(ASSISTANT_MODEL_SCHEMA, entry.message)) {
+      // Pre-v3 assistant entries can lack provider/model; keeping the previous
+      // selection beats resuming onto `undefined`.
       model = { provider: entry.message.provider, modelId: entry.message.model };
     }
   }
@@ -518,7 +537,7 @@ function getSessionContextSettings(
 export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage[] {
   if (entry.type === "message") {
     const message = entry.message;
-    // Session files are parsed without validation; old versions, forks, or
+    // Loading validates the role but not the body; old versions, forks, or
     // hand-edited files can contain messages with null/missing content.
     if (
       (message.role === "user" || message.role === "assistant" || message.role === "toolResult") &&
@@ -646,12 +665,14 @@ class SessionHeaderScanLimitError extends Error {
 
 function parseSessionEntryLine(line: string): FileEntry | null {
   if (!line.trim()) return null;
+  let parsed: unknown;
   try {
-    return JSON.parse(line) as FileEntry;
+    parsed = JSON.parse(line);
   } catch {
     // Skip malformed lines
     return null;
   }
+  return isUsableFileEntry(parsed) ? parsed : null;
 }
 
 /** Exported for testing */

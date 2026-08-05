@@ -1,4 +1,6 @@
 import { uuidv7 } from "@synthryn/sypi-ai";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
 import type {
   FileSystem,
   JsonlSessionMetadata,
@@ -14,6 +16,9 @@ type JsonlSessionStorageFileSystem = Pick<
   FileSystem,
   "readTextFile" | "readTextLines" | "writeFile" | "appendFile"
 >;
+
+/** The only part of a stored message every consumer dereferences unconditionally. */
+const MESSAGE_PAYLOAD_SCHEMA = Type.Object({ role: Type.String() });
 
 interface SessionHeader {
   type: "session";
@@ -133,6 +138,7 @@ function parseEntryLine(line: string, filePath: string, lineNumber: number): Ses
     parentId?: unknown;
     timestamp?: unknown;
     targetId?: unknown;
+    message?: unknown;
   };
   if (typeof entry.type !== "string")
     throw invalidEntry(filePath, lineNumber, "is missing entry type");
@@ -146,6 +152,11 @@ function parseEntryLine(line: string, filePath: string, lineNumber: number): Ses
   }
   if (entry.type === "leaf" && entry.targetId !== null && typeof entry.targetId !== "string") {
     throw invalidEntry(filePath, lineNumber, "has invalid targetId");
+  }
+  // Consumers read message.role (and, for assistants, usage) without a guard, so
+  // a payload that is not a role-tagged object cannot be handed on as an entry.
+  if (entry.type === "message" && !Check(MESSAGE_PAYLOAD_SCHEMA, entry.message)) {
+    throw invalidEntry(filePath, lineNumber, "has an invalid message payload");
   }
   return entry as SessionTreeEntry;
 }

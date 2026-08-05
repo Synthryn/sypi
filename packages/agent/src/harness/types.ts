@@ -505,6 +505,11 @@ export interface JsonlSessionMetadata extends SessionMetadata {
   path: string;
   parentSessionPath?: string;
   metadata?: Record<string, unknown>;
+  /** Set when the session file exists but its header couldn't be read
+   *  (corrupt/truncated JSONL) — the diagnostic message, so a listing can
+   *  surface the session as damaged instead of silently dropping it. `id`
+   *  and `createdAt` are then best-effort, recovered from the filename/mtime. */
+  damaged?: string;
 }
 
 export interface SessionEntryCursorOptions {

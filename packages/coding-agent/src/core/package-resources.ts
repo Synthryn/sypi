@@ -127,7 +127,15 @@ function prefixIgnorePattern(line: string, prefix: string): string | null {
   return negated ? `!${prefixed}` : prefixed;
 }
 
-function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
+/** A `onWarning` receiver for an ignore file that exists but could not be read. */
+export type IgnoreFileWarning = (message: string) => void;
+
+function addIgnoreRules(
+  ig: IgnoreMatcher,
+  dir: string,
+  rootDir: string,
+  onWarning?: IgnoreFileWarning,
+): void {
   const relativeDir = relative(rootDir, dir);
   const prefix = relativeDir ? `${toPosixPath(relativeDir)}/` : "";
 
@@ -143,7 +151,14 @@ function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
       if (patterns.length > 0) {
         ig.add(patterns);
       }
-    } catch {}
+    } catch (error) {
+      // Its patterns are unknown, so what it would have excluded can't be
+      // verified — fail closed on the whole directory instead of scanning it
+      // as if no rules applied.
+      const message = error instanceof Error ? error.message : String(error);
+      onWarning?.(`package-resources: unreadable ignore file ${ignorePath}: ${message}`);
+      ig.add(`${prefix}**`);
+    }
   }
 }
 
@@ -184,13 +199,14 @@ function collectFiles(
   skipNodeModules = true,
   ignoreMatcher?: IgnoreMatcher,
   rootDir?: string,
+  onWarning?: IgnoreFileWarning,
 ): string[] {
   const files: string[] = [];
   if (!existsSync(dir)) return files;
 
   const root = rootDir ?? dir;
   const ig = ignoreMatcher ?? ignore();
-  addIgnoreRules(ig, dir, root);
+  addIgnoreRules(ig, dir, root, onWarning);
 
   try {
     const entries = readdirSync(dir, { withFileTypes: true });
@@ -217,7 +233,7 @@ function collectFiles(
       if (ig.ignores(ignorePath)) continue;
 
       if (isDir) {
-        files.push(...collectFiles(fullPath, filePattern, skipNodeModules, ig, root));
+        files.push(...collectFiles(fullPath, filePattern, skipNodeModules, ig, root, onWarning));
       } else if (isFile && filePattern.test(entry.name)) {
         files.push(fullPath);
       }
@@ -236,13 +252,14 @@ function collectSkillEntries(
   mode: SkillDiscoveryMode,
   ignoreMatcher?: IgnoreMatcher,
   rootDir?: string,
+  onWarning?: IgnoreFileWarning,
 ): string[] {
   const entries: string[] = [];
   if (!existsSync(dir)) return entries;
 
   const root = rootDir ?? dir;
   const ig = ignoreMatcher ?? ignore();
-  addIgnoreRules(ig, dir, root);
+  addIgnoreRules(ig, dir, root, onWarning);
 
   try {
     const dirEntries = readdirSync(dir, { withFileTypes: true });
@@ -302,7 +319,7 @@ function collectSkillEntries(
       if (!isDir) continue;
       if (ig.ignores(`${relPath}/`)) continue;
 
-      entries.push(...collectSkillEntries(fullPath, mode, ig, root));
+      entries.push(...collectSkillEntries(fullPath, mode, ig, root, onWarning));
     }
   } catch {
     // Ignore errors
@@ -311,8 +328,12 @@ function collectSkillEntries(
   return entries;
 }
 
-export function collectAutoSkillEntries(dir: string, mode: SkillDiscoveryMode): string[] {
-  return collectSkillEntries(dir, mode);
+export function collectAutoSkillEntries(
+  dir: string,
+  mode: SkillDiscoveryMode,
+  onWarning?: IgnoreFileWarning,
+): string[] {
+  return collectSkillEntries(dir, mode, undefined, undefined, onWarning);
 }
 
 function findGitRepoRoot(startDir: string): string | null {
@@ -350,12 +371,12 @@ export function collectAncestorAgentsSkillDirs(startDir: string): string[] {
   return skillDirs;
 }
 
-export function collectAutoPromptEntries(dir: string): string[] {
+export function collectAutoPromptEntries(dir: string, onWarning?: IgnoreFileWarning): string[] {
   const entries: string[] = [];
   if (!existsSync(dir)) return entries;
 
   const ig = ignore();
-  addIgnoreRules(ig, dir, dir);
+  addIgnoreRules(ig, dir, dir, onWarning);
 
   try {
     const dirEntries = readdirSync(dir, { withFileTypes: true });
@@ -387,12 +408,12 @@ export function collectAutoPromptEntries(dir: string): string[] {
   return entries;
 }
 
-export function collectAutoThemeEntries(dir: string): string[] {
+export function collectAutoThemeEntries(dir: string, onWarning?: IgnoreFileWarning): string[] {
   const entries: string[] = [];
   if (!existsSync(dir)) return entries;
 
   const ig = ignore();
-  addIgnoreRules(ig, dir, dir);
+  addIgnoreRules(ig, dir, dir, onWarning);
 
   try {
     const dirEntries = readdirSync(dir, { withFileTypes: true });
@@ -493,7 +514,7 @@ function resolveExtensionEntries(dir: string): string[] | null {
   return null;
 }
 
-function collectAutoExtensionEntries(dir: string): string[] {
+function collectAutoExtensionEntries(dir: string, onWarning?: IgnoreFileWarning): string[] {
   const entries: string[] = [];
   if (!existsSync(dir)) return entries;
 
@@ -505,7 +526,7 @@ function collectAutoExtensionEntries(dir: string): string[] {
 
   // Otherwise, discover extensions from directory contents
   const ig = ignore();
-  addIgnoreRules(ig, dir, dir);
+  addIgnoreRules(ig, dir, dir, onWarning);
 
   try {
     const dirEntries = readdirSync(dir, { withFileTypes: true });
@@ -551,14 +572,18 @@ function collectAutoExtensionEntries(dir: string): string[] {
  * Collect resource files from a directory based on resource type.
  * Extensions use smart discovery (index.ts in subdirs), others use recursive collection.
  */
-export function collectResourceFiles(dir: string, resourceType: ResourceType): string[] {
+export function collectResourceFiles(
+  dir: string,
+  resourceType: ResourceType,
+  onWarning?: IgnoreFileWarning,
+): string[] {
   if (resourceType === "skills") {
-    return collectSkillEntries(dir, "pi");
+    return collectSkillEntries(dir, "pi", undefined, undefined, onWarning);
   }
   if (resourceType === "extensions") {
-    return collectAutoExtensionEntries(dir);
+    return collectAutoExtensionEntries(dir, onWarning);
   }
-  return collectFiles(dir, FILE_PATTERNS[resourceType]);
+  return collectFiles(dir, FILE_PATTERNS[resourceType], true, undefined, undefined, onWarning);
 }
 
 function matchesAnyPattern(filePath: string, patterns: string[], baseDir: string): boolean {

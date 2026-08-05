@@ -214,13 +214,25 @@ function findTaskFile(dir: string, id: string): string | undefined {
   return undefined;
 }
 
-/** Read + parse every task file in `dir` (id from frontmatter, filename fallback). */
-export function listTasks(dir: string): RawTask[] {
+/** Tasks parsed from a board directory, plus any non-fatal read failures. */
+export interface ListTasksResult {
+  tasks: RawTask[];
+  /** Directory- or file-level read failures; empty on a genuinely empty board. */
+  errors: string[];
+}
+
+/** Read + parse every task file in `dir` (id from frontmatter, filename fallback).
+ *  A directory or per-file read failure is reported in `errors`, not swallowed
+ *  into an indistinguishable empty board. */
+export function listTasks(dir: string): ListTasksResult {
+  const errors: string[] = [];
   let names: string[];
   try {
     names = readdirSync(dir);
-  } catch {
-    return [];
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "failed to read task directory";
+    errors.push(`tasks: ${message}`);
+    return { tasks: [], errors };
   }
   const tasks: RawTask[] = [];
   for (const name of [...names].toSorted()) {
@@ -228,7 +240,9 @@ export function listTasks(dir: string): RawTask[] {
     let text: string;
     try {
       text = readFileSync(join(dir, name), "utf8");
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "failed to read task file";
+      errors.push(`tasks: ${name}: ${message}`);
       continue;
     }
     const { fm, body } = splitFrontmatter(text);
@@ -240,7 +254,7 @@ export function listTasks(dir: string): RawTask[] {
     });
   }
   tasks.sort((a, b) => compareIds(a.id, b.id));
-  return tasks;
+  return { tasks, errors };
 }
 
 // ── file-scope derivation + collision analysis ──────────────────────────────────
@@ -377,6 +391,8 @@ export interface CollisionReport {
   serialize: string[][];
   /** Unknown-scope tickets — cannot be proven disjoint, so serialize to be safe. */
   unknown: string[];
+  /** Board read failures (directory or per-file); empty on a genuinely empty board. */
+  errors: string[];
 }
 
 /**
@@ -431,13 +447,13 @@ export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionRepo
   parallel.sort(compareIds);
   serialize.sort((x, y) => compareIds(x[0] ?? "", y[0] ?? ""));
 
-  return { scopes: [...scopes], pairs, parallel, serialize, unknown };
+  return { scopes: [...scopes], pairs, parallel, serialize, unknown, errors: [] };
 }
 
 /** Build the collision preview for a cwd's board, optionally scoped to `ids`. */
 export function collisionReport(cwd: string, ids?: readonly string[]): CollisionReport {
   const source = resolveTaskSource(cwd);
-  const tasks = listTasks(source.dir);
+  const { tasks, errors } = listTasks(source.dir);
   const byKey = new Map<string, RawTask>();
   for (const task of tasks) {
     const key = idKey(task.id);
@@ -454,13 +470,16 @@ export function collisionReport(cwd: string, ids?: readonly string[]): Collision
             : ticketScope(task.id, task.fm, task.body);
         })
       : tasks.map((task) => ticketScope(task.id, task.fm, task.body));
-  return analyzeCollisions(selected);
+  return { ...analyzeCollisions(selected), errors };
 }
 
 /** Render the collision preview as terminal text for the tool result. */
 export function renderCollisionReport(report: CollisionReport): string {
-  if (report.scopes.length === 0) return "no tasks found to analyze";
+  if (report.scopes.length === 0) {
+    return report.errors.length > 0 ? report.errors.join("\n") : "no tasks found to analyze";
+  }
   const lines: string[] = [`collision preview — ${report.scopes.length} ticket(s)`];
+  if (report.errors.length > 0) lines.push(...report.errors);
   if (report.parallel.length > 0) {
     lines.push(`parallel (disjoint, fire together): ${report.parallel.join(", ")}`);
   }

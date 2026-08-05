@@ -23,6 +23,8 @@ export interface UsageSurface {
   readonly rows: readonly UsageSurfaceRow[];
   readonly thresholds: UsageThresholds;
   readonly freshnessMs: number;
+  /** Set when the source ledger could not be read; distinct from an empty `rows`. */
+  readonly warning?: string;
 }
 
 /** Adapt a host snapshot once so boards and summaries share one storage-neutral model. */
@@ -38,6 +40,7 @@ export function usageSurfaceFromSnapshot(snapshot: UsageSnapshot): UsageSurface 
     })),
     thresholds: { warn: snapshot.warnAt, critical: snapshot.criticalAt },
     freshnessMs: snapshot.freshnessMs,
+    ...(snapshot.warning === undefined ? {} : { warning: snapshot.warning }),
   };
 }
 
