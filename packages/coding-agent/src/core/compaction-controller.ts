@@ -1,13 +1,13 @@
 /**
- * Compaction subsystem for AgentSession: manual compaction, auto-compaction
- * (threshold and overflow recovery), opt-in recovery segments, context-window
- * model promotion, and per-model compaction rules. Extracted from
- * agent-session.ts; talks back through CompactionHost.
+ * Compaction subsystem for AgentSession: manual compaction and auto-compaction
+ * (threshold and overflow recovery). Extracted from agent-session.ts; talks
+ * back through CompactionHost. The host contract and the stateless host-level
+ * operations (recovery segments, model promotion, rule seeding) live in
+ * compaction-host.ts.
  */
 
-import type { Agent, AgentMessage, ThinkingLevel } from "@synthryn/sypi-agent-core";
-import type { Api, AssistantMessage, Model, Usage } from "@synthryn/sypi-ai/compat";
-import { isContextOverflow, type RetryCallbacks, streamSimple } from "@synthryn/sypi-ai/compat";
+import type { AssistantMessage, Usage } from "@synthryn/sypi-ai/compat";
+import { isContextOverflow, streamSimple } from "@synthryn/sypi-ai/compat";
 import { getAgentDir } from "../config.ts";
 import { formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import {
@@ -15,91 +15,22 @@ import {
   calculateContextTokens,
   compact,
   estimateContextTokens,
-  estimateTokens,
   prepareCompaction,
   readCompactionCut,
-  readCompactionRules,
-  seedCompactionRules,
   shouldCompact,
 } from "./compaction/index.ts";
 import {
-  COMPACTION_SEGMENTS_TYPE,
-  compactionSessionId,
-  writeCompactionSegments,
-} from "./compaction-segments.ts";
-import type { ExtensionRunner, SessionBeforeCompactResult } from "./extensions/index.ts";
-import type { ModelRuntime } from "./model-runtime.ts";
-import { readProfileBlock } from "./profile.ts";
-import type { CompactionEntry, SessionManager } from "./session-manager.ts";
+  type CompactionHost,
+  appendCompactionSegments,
+  estimateMessagesTokens,
+  initializeCompactionRules,
+  promoteForCompaction,
+} from "./compaction-host.ts";
+import type { SessionBeforeCompactResult } from "./extensions/index.ts";
+import type { CompactionEntry } from "./session-manager.ts";
 import { getLatestCompactionEntry } from "./session-manager.ts";
-import type { SettingsManager } from "./settings-manager.ts";
 
-/** Session events emitted by compaction. Folded into AgentSessionEvent. */
-export type CompactionEvent =
-  | { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
-  | {
-      type: "compaction_promotion";
-      reason: "threshold" | "overflow";
-      previousModel: Model<Api>;
-      model: Model<Api>;
-    }
-  | {
-      type: "compaction_end";
-      reason: "manual" | "threshold" | "overflow";
-      result: CompactionResult | undefined;
-      aborted: boolean;
-      willRetry: boolean;
-      errorMessage?: string;
-    };
-
-/** Request auth resolved by the session for summarization calls. */
-export interface CompactionRequestAuth {
-  apiKey?: string;
-  headers?: Record<string, string>;
-  env?: Record<string, string>;
-}
-
-/** What compaction needs from AgentSession. All accessors are live. */
-export interface CompactionHost {
-  readonly agent: Agent;
-  readonly sessionManager: SessionManager;
-  readonly settingsManager: SettingsManager;
-  cwd(): string;
-  agentDir(): string;
-  currentModel(): Model<Api> | undefined;
-  thinkingLevel(): ThinkingLevel;
-  modelRuntime(): ModelRuntime;
-  extensionRunner(): ExtensionRunner;
-  emit(event: CompactionEvent): void;
-  /** Abort the current agent operation and wait for it to become idle. */
-  abort(): Promise<void>;
-  /** Pause session event processing while compaction rewrites agent state. */
-  disconnectFromAgent(): void;
-  reconnectToAgent(): void;
-  setModel(model: Model<Api>): Promise<void>;
-  getRequiredRequestAuth(model: Model<Api>): Promise<CompactionRequestAuth>;
-  getSummarizationRequestAuth(model: Model<Api>): Promise<CompactionRequestAuth>;
-  summarizationRetryCallbacks(source: {
-    source: "compaction";
-    reason: "manual" | "threshold" | "overflow";
-  }): RetryCallbacks;
-  sendCustomMessage(message: {
-    customType: string;
-    content: string;
-    display: boolean;
-    details: undefined;
-  }): Promise<void>;
-  /** Surface a warning through the bound extension UI, if any. */
-  notify(message: string, type: "warning"): void;
-}
-
-function estimateMessagesTokens(messages: AgentMessage[]): number {
-  let tokens = 0;
-  for (const message of messages) {
-    tokens += estimateTokens(message);
-  }
-  return tokens;
-}
+export type { CompactionEvent, CompactionHost, CompactionRequestAuth } from "./compaction-host.ts";
 
 /** Manual and automatic context compaction for one AgentSession. */
 export class CompactionController {
@@ -232,7 +163,7 @@ export class CompactionController {
       const sessionContext = this.host.sessionManager.buildSessionContext();
       this.host.agent.state.messages = sessionContext.messages;
       const estimatedTokensAfter = estimateMessagesTokens(sessionContext.messages);
-      await this.appendCompactionSegments(preparation, this.compactionAbortController.signal);
+      await appendCompactionSegments(this.host, preparation, this.compactionAbortController.signal);
 
       // Get the saved compaction entry for the extension event
       const savedCompactionEntry = newEntries.find(
@@ -553,7 +484,11 @@ export class CompactionController {
       const sessionContext = this.host.sessionManager.buildSessionContext();
       this.host.agent.state.messages = sessionContext.messages;
       const estimatedTokensAfter = estimateMessagesTokens(sessionContext.messages);
-      await this.appendCompactionSegments(preparation, this.autoCompactionAbortController.signal);
+      await appendCompactionSegments(
+        this.host,
+        preparation,
+        this.autoCompactionAbortController.signal,
+      );
 
       // Get the saved compaction entry for the extension event
       const savedCompactionEntry = newEntries.find(
@@ -613,78 +548,12 @@ export class CompactionController {
     }
   }
 
-  /** Persist opt-in recovery segments only after compaction crosses its boundary. */
-  private async appendCompactionSegments(
-    preparation: {
-      readonly messagesToSummarize: readonly {
-        readonly role?: unknown;
-        readonly content?: unknown;
-      }[];
-    },
-    signal: AbortSignal,
-  ): Promise<void> {
-    if (signal.aborted) return;
-    const profile = readProfileBlock(
-      {
-        cwd: this.host.cwd(),
-        agentDir: this.host.agentDir(),
-        projectTrusted: this.host.settingsManager.isProjectTrusted(),
-      },
-      "compaction",
-    );
-    if (profile?.["segments"] !== true) return;
-    const result = writeCompactionSegments(
-      this.host.agentDir(),
-      compactionSessionId(this.host.sessionManager.getSessionFile()),
-      preparation.messagesToSummarize.map((message) => ({
-        role: typeof message.role === "string" ? message.role : "message",
-        content: message.content,
-      })),
-    );
-    if (signal.aborted || result.pointerText === "") return;
-    await this.host.sendCustomMessage({
-      customType: COMPACTION_SEGMENTS_TYPE,
-      content: result.pointerText,
-      display: false,
-      details: undefined,
-    });
-  }
-
   /** Switch to the smallest authenticated model with a strictly larger context window. */
   private async promoteForCompaction(reason: "overflow" | "threshold"): Promise<boolean> {
-    const current = this.host.currentModel();
-    if (!current) return false;
-    const cut = readCompactionCut(
-      this.host.cwd(),
-      getAgentDir(),
-      this.host.settingsManager.isProjectTrusted(),
-    );
-    if (!cut.promote) return false;
-    const candidates = (await this.host.modelRuntime().getAvailable()).filter(
-      (model) => (model.contextWindow ?? 0) > (current.contextWindow ?? 0),
-    );
-    candidates.sort(
-      (left, right) =>
-        (left.contextWindow ?? 0) - (right.contextWindow ?? 0) ||
-        left.provider.localeCompare(right.provider) ||
-        left.id.localeCompare(right.id),
-    );
-    for (const model of candidates) {
-      if (!(await this.host.modelRuntime().checkAuth(model.provider))) continue;
-      await this.host.setModel(model);
-      this.host.emit({ type: "compaction_promotion", reason, previousModel: current, model });
-      return true;
-    }
-    return false;
+    return await promoteForCompaction(this.host, reason);
   }
 
   initializeCompactionRules(): void {
-    seedCompactionRules(this.host.agentDir());
-    if (readCompactionRules(this.host.agentDir()).invalid) {
-      this.host.notify(
-        "sypi-compaction: compaction.json is malformed — using no per-model rules",
-        "warning",
-      );
-    }
+    initializeCompactionRules(this.host);
   }
 }
