@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import {
   existsSync,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { PassThrough } from "node:stream";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DefaultPackageManager,
@@ -189,6 +191,35 @@ function writeProjectCatalog(cwd: string, extensions: unknown[]): void {
   writeFileSync(join(dir, "index.json"), JSON.stringify({ version: 2, extensions }));
 }
 
+// A real gzip envelope, because verification hashes both layers: the
+// lockfile hash (over the compressed bytes) addresses the tarball in npm's
+// cache, the catalog pin covers the decompressed tar stream.
+const TAR_BYTES = Buffer.from("verify-me tar stream");
+const TGZ_BYTES = gzipSync(TAR_BYTES);
+const LOCKFILE_INTEGRITY = `sha512-${createHash("sha512").update(TGZ_BYTES).digest("base64")}`;
+const TAR_INTEGRITY = `sha512-${createHash("sha512").update(TAR_BYTES).digest("base64")}`;
+const TAMPERED_TAR_BYTES = Buffer.from("tampered tar stream");
+const TAMPERED_TGZ_BYTES = gzipSync(TAMPERED_TAR_BYTES);
+const TAMPERED_LOCKFILE_INTEGRITY = `sha512-${createHash("sha512")
+  .update(TAMPERED_TGZ_BYTES)
+  .digest("base64")}`;
+
+/** Place tarball bytes at an integrity's address in a fake npm cache. */
+function stageCachedTarball(cacheDir: string, integrity: string, bytes: Buffer): void {
+  const hex = Buffer.from(integrity.slice("sha512-".length), "base64").toString("hex");
+  const path = join(
+    cacheDir,
+    "_cacache",
+    "content-v2",
+    "sha512",
+    hex.slice(0, 2),
+    hex.slice(2, 4),
+    hex.slice(4),
+  );
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, bytes);
+}
+
 const verifyMeEntry = (overrides: Record<string, unknown> = {}) => ({
   name: "verify-me",
   extension: "sypi-verify",
@@ -197,7 +228,7 @@ const verifyMeEntry = (overrides: Record<string, unknown> = {}) => ({
   source: {
     kind: "remote",
     spec: "npm:verify-me@1.0.0",
-    integrity: "sha512-AAAA",
+    integrity: TAR_INTEGRITY,
   },
   requirements: [{ kind: "system-tool", name: "npm" }],
   ...overrides,
@@ -4040,9 +4071,12 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       ...overrides,
     });
 
-    it("installs an npm catalog entry whose lockfile sha512 matches", async () => {
+    it("installs an npm catalog entry whose cached tarball content matches", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const cacheDir = join(tempDir, "npm-cache");
+      stageCachedTarball(cacheDir, LOCKFILE_INTEGRITY, TGZ_BYTES);
       const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
       vi.spyOn(internals, "runCommand").mockImplementation(async () => {
         const installRoot = join(agentDir, "npm");
         mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
@@ -4054,7 +4088,9 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           join(installRoot, "package-lock.json"),
           JSON.stringify({
             lockfileVersion: 3,
-            packages: { "node_modules/verify-me": { version: "1.0.0", integrity: "sha512-AAAA" } },
+            packages: {
+              "node_modules/verify-me": { version: "1.0.0", integrity: LOCKFILE_INTEGRITY },
+            },
           }),
         );
       });
@@ -4065,9 +4101,12 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       );
     });
 
-    it("refuses an npm catalog entry whose tarball hash does not match and drops the copy", async () => {
+    it("refuses an npm catalog entry whose tarball content does not match and drops the copy", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const cacheDir = join(tempDir, "npm-cache");
+      stageCachedTarball(cacheDir, TAMPERED_LOCKFILE_INTEGRITY, TAMPERED_TGZ_BYTES);
       const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
       vi.spyOn(internals, "runCommand").mockImplementation(async () => {
         const installRoot = join(agentDir, "npm");
         mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
@@ -4075,7 +4114,12 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           join(installRoot, "package-lock.json"),
           JSON.stringify({
             lockfileVersion: 3,
-            packages: { "node_modules/verify-me": { version: "1.0.0", integrity: "sha512-BBBB" } },
+            packages: {
+              "node_modules/verify-me": {
+                version: "1.0.0",
+                integrity: TAMPERED_LOCKFILE_INTEGRITY,
+              },
+            },
           }),
         );
       });
@@ -4089,17 +4133,72 @@ export default function(api) { api.registerTool({ name: "test", description: "te
     it("refuses an npm catalog entry when no tarball hash is obtainable", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
       const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${join(tempDir, "npm-cache")}\n`);
       vi.spyOn(internals, "runCommand").mockResolvedValue();
 
       await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
-        "no npm tarball hash for verify-me in package-lock.json",
+        "no verifiable npm tarball for verify-me reachable through package-lock.json",
+      );
+      expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
+    });
+
+    it("refuses an npm catalog entry whose tarball is absent from the package manager cache", async () => {
+      writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${join(tempDir, "npm-cache")}\n`);
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const installRoot = join(agentDir, "npm");
+        mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
+        writeFileSync(
+          join(installRoot, "package-lock.json"),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              "node_modules/verify-me": { version: "1.0.0", integrity: LOCKFILE_INTEGRITY },
+            },
+          }),
+        );
+      });
+
+      await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
+        "no verifiable npm tarball for verify-me reachable through package-lock.json",
+      );
+      expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
+    });
+
+    it("refuses an npm catalog entry whose cached bytes do not match the lockfile hash", async () => {
+      writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const cacheDir = join(tempDir, "npm-cache");
+      // The cache lies: bytes at the lockfile hash's address hash differently.
+      stageCachedTarball(cacheDir, LOCKFILE_INTEGRITY, TAMPERED_TGZ_BYTES);
+      const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const installRoot = join(agentDir, "npm");
+        mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
+        writeFileSync(
+          join(installRoot, "package-lock.json"),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              "node_modules/verify-me": { version: "1.0.0", integrity: LOCKFILE_INTEGRITY },
+            },
+          }),
+        );
+      });
+
+      await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
+        "no verifiable npm tarball for verify-me reachable through package-lock.json",
       );
       expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
     });
 
     it("reads the lockfile hash from a traversal-keyed top-level entry", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const cacheDir = join(tempDir, "npm-cache");
+      stageCachedTarball(cacheDir, LOCKFILE_INTEGRITY, TGZ_BYTES);
       const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
       vi.spyOn(internals, "runCommand").mockImplementation(async () => {
         const installRoot = join(agentDir, "npm");
         mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
@@ -4114,7 +4213,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
             packages: {
               "../../private/state/npm/node_modules/verify-me": {
                 version: "1.0.0",
-                integrity: "sha512-AAAA",
+                integrity: LOCKFILE_INTEGRITY,
               },
             },
           }),
@@ -4126,7 +4225,10 @@ export default function(api) { api.registerTool({ name: "test", description: "te
 
     it("refuses when only a nested dependency's copy carries the pinned hash", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const cacheDir = join(tempDir, "npm-cache");
+      stageCachedTarball(cacheDir, LOCKFILE_INTEGRITY, TGZ_BYTES);
       const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
       vi.spyOn(internals, "runCommand").mockImplementation(async () => {
         const installRoot = join(agentDir, "npm");
         mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
@@ -4137,7 +4239,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
             packages: {
               "node_modules/intermediary/node_modules/verify-me": {
                 version: "1.0.0",
-                integrity: "sha512-AAAA",
+                integrity: LOCKFILE_INTEGRITY,
               },
             },
           }),
@@ -4145,7 +4247,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       });
 
       await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
-        "no npm tarball hash for verify-me in package-lock.json",
+        "no verifiable npm tarball for verify-me reachable through package-lock.json",
       );
       expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
     });
@@ -4162,10 +4264,13 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       await expect(packageManager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
     });
 
-    it("verifies npm integrity offline from the local lockfile", async () => {
+    it("verifies npm integrity offline from the local lockfile and cache", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
       process.env.SYPI_OFFLINE = "1";
+      const cacheDir = join(tempDir, "npm-cache");
+      stageCachedTarball(cacheDir, TAMPERED_LOCKFILE_INTEGRITY, TAMPERED_TGZ_BYTES);
       const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(`${cacheDir}\n`);
       vi.spyOn(internals, "runCommand").mockImplementation(async () => {
         const installRoot = join(agentDir, "npm");
         mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
@@ -4173,7 +4278,12 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           join(installRoot, "package-lock.json"),
           JSON.stringify({
             lockfileVersion: 3,
-            packages: { "node_modules/verify-me": { version: "1.0.0", integrity: "sha512-BBBB" } },
+            packages: {
+              "node_modules/verify-me": {
+                version: "1.0.0",
+                integrity: TAMPERED_LOCKFILE_INTEGRITY,
+              },
+            },
           }),
         );
       });

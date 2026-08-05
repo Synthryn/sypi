@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -29,11 +31,11 @@ function packed(): PackedPackage {
   caches.push(cache);
   const stdout = execFileSync(
     "npm",
-    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
+    ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", cache],
     {
       cwd: PACKAGE_DIR,
       encoding: "utf8",
-      env: { ...process.env, npm_config_cache: cache },
+      env: { ...process.env, npm_config_cache: join(cache, "npm-cache") },
     },
   );
   const parsed: unknown = JSON.parse(stdout);
@@ -41,7 +43,15 @@ function packed(): PackedPackage {
     throw new Error("notify package did not pack once");
   const entry = parsed[0];
   if (typeof entry !== "object" || entry === null) throw new Error("notify pack result is invalid");
-  return entry as PackedPackage;
+  const report = entry as { filename: string; files: readonly { readonly path: string }[] };
+  // The catalog pins the decompressed tar stream: identical on every
+  // platform, unlike the gzip wrapper npm's own integrity hashes.
+  return {
+    integrity: `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(cache, report.filename))))
+      .digest("base64")}`,
+    files: report.files,
+  };
 }
 
 function catalogNotify(): CatalogEntry {

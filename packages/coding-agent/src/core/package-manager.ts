@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { gunzipSync } from "node:zlib";
 
 function getEnv(): NodeJS.ProcessEnv {
   if (process.platform !== "linux" || Object.keys(process.env).length > 0) {
@@ -69,6 +70,9 @@ import {
 } from "./catalog/index.ts";
 
 const NETWORK_TIMEOUT_MS = 10000;
+// Decompression cap for integrity verification: far above any real extension
+// artifact, low enough that a hostile tarball cannot balloon memory.
+const MAX_VERIFIED_TARBALL_BYTES = 256 * 1024 * 1024;
 const UPDATE_CHECK_CONCURRENCY = 4;
 const GIT_UPDATE_CONCURRENCY = 4;
 
@@ -2765,11 +2769,65 @@ export class DefaultPackageManager implements PackageManager {
   }
 
   /**
-   * Verify a catalog-managed npm install against the entry's recorded sha512.
-   * Fail-closed: a mismatch or an unobtainable tarball hash refuses the
-   * install and drops the unverified copy, so a later resolve re-fetches
-   * loudly instead of silently loading it. The check reads only the local
-   * lockfile, so it runs in offline mode too.
+   * The catalog-comparable integrity of one installed npm package: the
+   * sha512 of its decompressed tarball (the tar stream). The lockfile's own
+   * hash covers the gzip wrapper, whose bytes are not stable across
+   * platforms (zlib builds compress identically-ordered tar bytes
+   * differently), so the catalog pins the tar stream instead — identical
+   * wherever the artifact is packed or downloaded. The lockfile hash serves
+   * as the tarball's address in npm's content-addressed cache and is
+   * re-verified against the bytes before they are trusted.
+   */
+  private async readInstalledTarballTarSha512(
+    installRoot: string,
+    name: string,
+  ): Promise<string | undefined> {
+    const lockfileIntegrity = this.readNpmLockfileIntegrity(installRoot, name);
+    const sri = lockfileIntegrity?.split(/\s+/u).find((part) => part.startsWith("sha512-"));
+    if (sri === undefined) return undefined;
+    const digest = sri.slice("sha512-".length);
+    const hex = Buffer.from(digest, "base64").toString("hex");
+    if (hex.length !== 128) return undefined;
+    const npmCommand = this.getNpmCommand();
+    let cacheDir: string;
+    try {
+      cacheDir = (
+        await this.runCommandCapture(
+          npmCommand.command,
+          [...npmCommand.args, "config", "get", "cache"],
+          { cwd: this.cwd, timeoutMs: NETWORK_TIMEOUT_MS },
+        )
+      ).trim();
+    } catch {
+      return undefined;
+    }
+    try {
+      const archive = readFileSync(
+        join(
+          cacheDir,
+          "_cacache",
+          "content-v2",
+          "sha512",
+          hex.slice(0, 2),
+          hex.slice(2, 4),
+          hex.slice(4),
+        ),
+      );
+      if (createHash("sha512").update(archive).digest("base64") !== digest) return undefined;
+      const tar = gunzipSync(archive, { maxOutputLength: MAX_VERIFIED_TARBALL_BYTES });
+      return `sha512-${createHash("sha512").update(tar).digest("base64")}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Verify a catalog-managed npm install against the entry's recorded sha512
+   * of the decompressed tarball. Fail-closed: a mismatch or an unobtainable
+   * tarball refuses the install and drops the unverified copy, so a later
+   * resolve re-fetches loudly instead of silently loading it. The check
+   * reads only the local lockfile and npm's own cache, so it runs in
+   * offline mode too.
    */
   private async verifyInstalledNpmIntegrity(
     source: NpmSource,
@@ -2780,15 +2838,15 @@ export class DefaultPackageManager implements PackageManager {
     if (entry === undefined || entry.source.kind !== "remote") return;
     const recorded = entry.source.integrity;
     if (recorded === undefined) return;
-    const sha512 = this.readNpmLockfileIntegrity(installRoot, source.name);
+    const sha512 = await this.readInstalledTarballTarSha512(installRoot, source.name);
     const fetched: FetchedIntegrity = sha512 === undefined ? {} : { sha512 };
     if (verifyIntegrity(entry, fetched)) return;
     rmSync(this.getManagedNpmInstallPath(source, scope), { recursive: true, force: true });
     const actual = fetched.sha512;
     const detail =
       actual === undefined
-        ? `no npm tarball hash for ${source.name} in package-lock.json`
-        : `installed tarball ${actual} does not match catalog ${recorded}`;
+        ? `no verifiable npm tarball for ${source.name} reachable through package-lock.json`
+        : `installed tarball content ${actual} does not match catalog ${recorded}`;
     throw new Error(
       `integrity verification failed for npm:${source.spec}: ${detail} - refusing install`,
     );

@@ -1,10 +1,11 @@
 /**
  * Catalog freshness gate: every entry in the bundled catalog index pins an
- * exact npm version and sha512 of a workspace package. A drifted pin makes
- * verified installs fail closed; a drifted version ships silently. Version
- * equality is gated on every run; tarball-hash verification packs all 54
- * workspace packages, so it runs only under the release smoke flag
- * (SYPI_RELEASE_SMOKE=1), matching the other release-only suites.
+ * exact npm version and the sha512 of a workspace package's decompressed
+ * tarball. A drifted pin makes verified installs fail closed; a drifted
+ * version ships silently. Version equality is gated on every run;
+ * tarball-hash verification packs all 54 workspace packages, so it runs
+ * only under the release smoke flag (SYPI_RELEASE_SMOKE=1), matching the
+ * other release-only suites.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -12,6 +13,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -101,7 +103,12 @@ function collectWorkspacePackages(): Map<string, WorkspacePackage> {
   return packages;
 }
 
-function packSha512(packageDir: string, destination: string): string {
+/**
+ * The catalog pin for one packed workspace: the sha512 of the decompressed
+ * tarball. The tar stream is byte-identical on every platform; the gzip
+ * wrapper npm's own integrity hashes is not.
+ */
+function packTarSha512(packageDir: string, destination: string): string {
   const packed = spawnSync(
     "npm",
     ["pack", "--ignore-scripts", "--json", "--pack-destination", destination],
@@ -119,7 +126,7 @@ function packSha512(packageDir: string, destination: string): string {
   const artifact = asRecord(Array.isArray(report) ? report[0] : undefined);
   if (Array.isArray(report) && report.length === 1 && typeof artifact?.["filename"] === "string") {
     const archive = readFileSync(join(destination, artifact["filename"]));
-    return `sha512-${createHash("sha512").update(archive).digest("base64")}`;
+    return `sha512-${createHash("sha512").update(gunzipSync(archive)).digest("base64")}`;
   }
   throw new Error(`npm pack did not report one artifact for ${packageDir}`);
 }
@@ -159,7 +166,7 @@ describe("catalog pin freshness", () => {
         );
         expect
           .soft(pin.integrity, `${pin.entryName}: stale sha512 pin for ${pin.packageName}`)
-          .toBe(packSha512(pkg.dir, destination));
+          .toBe(packTarSha512(pkg.dir, destination));
       }
     });
   });

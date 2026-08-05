@@ -97,9 +97,11 @@ Constraints:
     a source string handed to the package layer, in any form the
     direct-source path accepts (`extension-api.md` §5). `spec` is either
     `npm:<name>@<exact>` or `git:<host>/<path>@<ref>`. `integrity`
-    records the sha512 tarball hash for an npm source or the 40-hex
-    commit sha a git ref must resolve to, and is verified at install:
-    the fetch result must match, failing closed on any mismatch.
+    records, for an npm source, the sha512 of the decompressed tarball —
+    the tar stream, whose bytes are platform-stable where the gzip
+    wrapper is not — or the 40-hex commit sha a git ref must resolve
+    to, and is verified at install: the fetch result must match,
+    failing closed on any mismatch.
 - **`requirements[]`** entries are `{ "kind", "name" }`. Kinds:
   `external-account`, `api-key`, `token`, `password`, `system-tool`, and
   `runtime` — the last covers a node version, a native binary, or an MCP

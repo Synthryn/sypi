@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -65,7 +67,12 @@ function catalogMinimaxProvider(): CatalogEntry {
 
 describe("sypi-minimax-provider package", () => {
   it("ships only runnable public-SDK files with immutable install metadata", () => {
-    const { archive } = packed();
+    const { archive, cache } = packed(false);
+    // The catalog pins the decompressed tar stream: identical on every
+    // platform, unlike the gzip wrapper npm's own integrity hashes.
+    const integrity = `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(cache, "pack", archive.filename))))
+      .digest("base64")}`;
     const catalog = catalogMinimaxProvider();
 
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
@@ -77,7 +84,7 @@ describe("sypi-minimax-provider package", () => {
     expect(catalog.source).toEqual({
       kind: "remote",
       spec: "npm:@synthryn/sypi-minimax-provider@0.4.0",
-      integrity: archive.integrity,
+      integrity,
     });
     expect(catalog.requirements).toContainEqual({ kind: "system-tool", name: "npm" });
     expect(catalog.requirements).toContainEqual({

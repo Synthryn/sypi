@@ -29,9 +29,9 @@
       ]
     },
     "extension-index.md": {
-      "revision": 7,
-      "hash": "sha256:9ac3ca9ac640f375b8157ce8a7d312b39d1242e7c9f2e13730fe2ee25a573998",
-      "compat": "breaking",
+      "revision": 8,
+      "hash": "sha256:240857b3472aafd07973e1c8af935198388896a372a643b6f686984b3fadffe0",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": [
         {

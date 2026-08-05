@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,12 +37,16 @@ describe("sypi-verify package", () => {
     const cache = mkdtempSync(join(tmpdir(), "sypi-verify-npm-"));
     temporaryRoots.push(cache);
     const packed = JSON.parse(
-      execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"], {
-        cwd: PACKAGE_DIR,
-        encoding: "utf8",
-        env: { ...process.env, npm_config_cache: cache },
-      }),
-    ) as Array<{ integrity: string; files: Array<{ path: string }> }>;
+      execFileSync(
+        "npm",
+        ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", cache],
+        {
+          cwd: PACKAGE_DIR,
+          encoding: "utf8",
+          env: { ...process.env, npm_config_cache: join(cache, "npm-cache") },
+        },
+      ),
+    ) as Array<{ filename: string; files: Array<{ path: string }> }>;
     const catalog = JSON.parse(
       readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     ) as {
@@ -50,6 +56,11 @@ describe("sypi-verify package", () => {
     expect(packed).toHaveLength(1);
     const archive = packed[0];
     if (archive === undefined) throw new Error("verify package did not pack once");
+    // The catalog pins the decompressed tar stream: identical on every
+    // platform, unlike the gzip wrapper npm's own integrity hashes.
+    const integrity = `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(cache, archive.filename))))
+      .digest("base64")}`;
     const runtimeFiles = readdirSync(join(PACKAGE_DIR, "runtime"))
       .filter((path) => path.endsWith(".js"))
       .map((path) => `runtime/${path}`)
@@ -71,7 +82,7 @@ describe("sypi-verify package", () => {
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-verify@0.4.0",
-        integrity: archive.integrity,
+        integrity,
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,

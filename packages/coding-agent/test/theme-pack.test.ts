@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverAndLoadExtensions } from "../src/core/extensions/loader.ts";
 import { parseSypiPackageManifest } from "../src/core/package-manifest.ts";
@@ -43,24 +45,25 @@ describe("optional Ember theme pack", () => {
         kind: "remote",
         spec: "npm:@synthryn/sypi-theme-pack-ember@0.4.0",
         integrity:
-          "sha512-hhahzP7VmXwMN9083NBlLZiWRv0GoSdNdNDcY+nRMZptc9YYkqCw5R479uMVFO1TXIj0AZu2edVPMND2nMrsFg==",
+          "sha512-Pr3eKxVO8MgQBtcdyWoEjAKIbjfqec+MgFM0mxzqw7qSM7UOUav4rKCbPhnBNW1bf4eZ31rQMexRinn9ZuuNFQ==",
       },
       requirements: [{ kind: "system-tool", name: "npm" }],
       official: true,
       core: false,
     });
+    const packDir = tempDir();
     const output = execFileSync(
       "npm",
-      ["pack", "--json", "--dry-run", "--ignore-scripts", "--offline"],
+      ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", packDir],
       {
         cwd: PACK_ROOT,
         encoding: "utf8",
-        env: { ...process.env, npm_config_cache: join(tempDir(), "npm-cache") },
+        env: { ...process.env, npm_config_cache: join(packDir, "npm-cache") },
       },
     );
     const packed = JSON.parse(output) as Array<{
       files: Array<{ path: string }>;
-      integrity: string;
+      filename: string;
     }>;
     expect(packed[0]?.files.map((file) => file.path).toSorted()).toEqual([
       "gallery.json",
@@ -68,7 +71,14 @@ describe("optional Ember theme pack", () => {
       "package.json",
       "themes/ember.json",
     ]);
-    expect(packed[0]?.integrity).toBe(entry?.source.integrity);
+    const filename = packed[0]?.filename;
+    if (filename === undefined) throw new Error("theme pack did not pack once");
+    // The catalog pins the decompressed tar stream: identical on every
+    // platform, unlike the gzip wrapper npm's own integrity hashes.
+    const integrity = `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(packDir, filename))))
+      .digest("base64")}`;
+    expect(integrity).toBe(entry?.source.integrity);
     expect(readFileSync(join(PACK_ROOT, "index.js"), "utf8")).not.toContain("core/");
   });
 

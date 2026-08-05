@@ -269,7 +269,11 @@ export function migrateIndex(legacy: unknown): ExtensionIndex | undefined {
 
 /** The fetched-verification values the package layer exposes after a fetch. */
 export interface FetchedIntegrity {
-  /** sha512 tarball integrity an npm fetch produced, with the sha512- prefix. */
+  /**
+   * sha512 of the decompressed tarball (its tar stream) an npm fetch
+   * produced, with the sha512- prefix. The tar bytes are what the catalog
+   * pins: the gzip wrapper differs between platforms for identical content.
+   */
   readonly sha512?: string;
   /** The full commit sha a git fetch resolved its ref to (40 hex). */
   readonly commitSha?: string;

@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -27,15 +29,27 @@ afterEach(() => {
 function packed(): PackedPackage {
   const cache = mkdtempSync(join(tmpdir(), "sypi-ast-edit-npm-"));
   caches.push(cache);
-  const stdout = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-    cwd: PACKAGE_DIR,
-    encoding: "utf8",
-    env: { ...process.env, npm_config_cache: cache },
-  });
+  const stdout = execFileSync(
+    "npm",
+    ["pack", "--json", "--ignore-scripts", "--pack-destination", cache],
+    {
+      cwd: PACKAGE_DIR,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_cache: join(cache, "npm-cache") },
+    },
+  );
   const parsed: unknown = JSON.parse(stdout);
   if (!Array.isArray(parsed) || parsed.length !== 1)
     throw new Error("ast-edit package did not pack once");
-  return parsed[0] as PackedPackage;
+  const report = parsed[0] as { filename: string; files: readonly { readonly path: string }[] };
+  // The catalog pins the decompressed tar stream: identical on every
+  // platform, unlike the gzip wrapper npm's own integrity hashes.
+  return {
+    integrity: `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(cache, report.filename))))
+      .digest("base64")}`,
+    files: report.files,
+  };
 }
 
 function catalogAstEdit(): CatalogEntry {

@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -18,15 +20,24 @@ describe("sypi-digest package", () => {
     const cache = mkdtempSync(join(tmpdir(), "sypi-digest-npm-"));
     caches.push(cache);
     const packed: unknown = JSON.parse(
-      execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"], {
-        cwd: PACKAGE_DIR,
-        encoding: "utf8",
-        env: { ...process.env, npm_config_cache: cache },
-      }),
+      execFileSync(
+        "npm",
+        ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", cache],
+        {
+          cwd: PACKAGE_DIR,
+          encoding: "utf8",
+          env: { ...process.env, npm_config_cache: join(cache, "npm-cache") },
+        },
+      ),
     );
     if (!Array.isArray(packed) || packed.length !== 1)
       throw new Error("digest package did not pack once");
-    const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
+    const archive = packed[0] as { filename: string; files: Array<{ path: string }> };
+    // The catalog pins the decompressed tar stream: identical on every
+    // platform, unlike the gzip wrapper npm's own integrity hashes.
+    const integrity = `sha512-${createHash("sha512")
+      .update(gunzipSync(readFileSync(join(cache, archive.filename))))
+      .digest("base64")}`;
     const catalog: unknown = JSON.parse(
       readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
     );
@@ -46,7 +57,7 @@ describe("sypi-digest package", () => {
     expect(record?.source).toEqual({
       kind: "remote",
       spec: "npm:@synthryn/sypi-digest@0.4.0",
-      integrity: archive.integrity,
+      integrity,
     });
     expect(record?.requirements).toEqual([
       { kind: "system-tool", name: "npm" },
