@@ -150,10 +150,16 @@ interface GitStatus {
 
 const GIT_STATUS_TTL_MS = 5_000;
 let statusCache: { fetchedAt: number; cwd: string; status: GitStatus } | undefined;
+// Coalesces overlapping callers onto the one fetch in flight for `cwd`, so a
+// second probe that lands while the first hasn't resolved yet awaits the same
+// result instead of spawning a duplicate git child; whichever were-two writes
+// becomes one, so there's no last-completer-wins race on statusCache either.
+let statusInFlight: { cwd: string; promise: Promise<GitStatus> } | undefined;
 
 /** Drop the cached git status (tests). */
 export function clearGitStatusCache(): void {
   statusCache = undefined;
+  statusInFlight = undefined;
 }
 
 /** Branch + unpushed count, cached with the same 5s TTL as {@link gitDiffStat}. */
@@ -166,27 +172,37 @@ export async function gitStatus(
   if (cached !== undefined && cached.cwd === cwd && now - cached.fetchedAt < GIT_STATUS_TTL_MS) {
     return cached.status;
   }
-  let status: GitStatus;
-  try {
-    const branchResult = await pi.exec("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], {
-      timeout: 2000,
-    });
-    if (branchResult.code !== 0) {
-      status = {};
-    } else {
-      const branch = branchResult.stdout.trim();
-      const countResult = await pi.exec("git", ["-C", cwd, "rev-list", "--count", "@{u}..HEAD"], {
+  const pending = statusInFlight;
+  if (pending !== undefined && pending.cwd === cwd) return pending.promise;
+  const promise = (async (): Promise<GitStatus> => {
+    let status: GitStatus;
+    try {
+      const branchResult = await pi.exec("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], {
         timeout: 2000,
       });
-      const unpushed =
-        countResult.code === 0 ? Number.parseInt(countResult.stdout.trim(), 10) : Number.NaN;
-      status = Number.isNaN(unpushed) ? { branch } : { branch, unpushed };
+      if (branchResult.code !== 0) {
+        status = {};
+      } else {
+        const branch = branchResult.stdout.trim();
+        const countResult = await pi.exec("git", ["-C", cwd, "rev-list", "--count", "@{u}..HEAD"], {
+          timeout: 2000,
+        });
+        const unpushed =
+          countResult.code === 0 ? Number.parseInt(countResult.stdout.trim(), 10) : Number.NaN;
+        status = Number.isNaN(unpushed) ? { branch } : { branch, unpushed };
+      }
+    } catch {
+      status = {};
     }
-  } catch {
-    status = {};
+    statusCache = { fetchedAt: now, cwd, status };
+    return status;
+  })();
+  statusInFlight = { cwd, promise };
+  try {
+    return await promise;
+  } finally {
+    if (statusInFlight?.promise === promise) statusInFlight = undefined;
   }
-  statusCache = { fetchedAt: now, cwd, status };
-  return status;
 }
 
 /** Parse `git diff --shortstat` output. Undefined when there are no changes. */
@@ -204,10 +220,13 @@ export function parseShortstat(out: string): DiffStat | undefined {
 
 const DIFF_TTL_MS = 5_000;
 let diffCache: { fetchedAt: number; cwd: string; diff: DiffStat | undefined } | undefined;
+// Same in-flight coalescing as statusInFlight above, for the diff probe's git child.
+let diffInFlight: { cwd: string; promise: Promise<DiffStat | undefined> } | undefined;
 
 /** Drop the cached diff (tests). */
 export function clearDiffCache(): void {
   diffCache = undefined;
+  diffInFlight = undefined;
 }
 
 export async function gitDiffStat(
@@ -219,17 +238,27 @@ export async function gitDiffStat(
   if (cached !== undefined && cached.cwd === cwd && now - cached.fetchedAt < DIFF_TTL_MS) {
     return cached.diff;
   }
-  let diff: DiffStat | undefined;
+  const pending = diffInFlight;
+  if (pending !== undefined && pending.cwd === cwd) return pending.promise;
+  const promise = (async (): Promise<DiffStat | undefined> => {
+    let diff: DiffStat | undefined;
+    try {
+      const result = await pi.exec("git", ["-C", cwd, "diff", "--shortstat", "HEAD"], {
+        timeout: 2000,
+      });
+      diff = result.code === 0 ? parseShortstat(result.stdout) : undefined;
+    } catch {
+      diff = undefined;
+    }
+    diffCache = { fetchedAt: now, cwd, diff };
+    return diff;
+  })();
+  diffInFlight = { cwd, promise };
   try {
-    const result = await pi.exec("git", ["-C", cwd, "diff", "--shortstat", "HEAD"], {
-      timeout: 2000,
-    });
-    diff = result.code === 0 ? parseShortstat(result.stdout) : undefined;
-  } catch {
-    diff = undefined;
+    return await promise;
+  } finally {
+    if (diffInFlight?.promise === promise) diffInFlight = undefined;
   }
-  diffCache = { fetchedAt: now, cwd, diff };
-  return diff;
 }
 
 interface LiveInputs {

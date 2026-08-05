@@ -131,6 +131,11 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
   private currentLeafId: string | null;
   private activeBranchId: string | null;
   private materializedState: SessionMaterializedState;
+  // Serializes appendEntry calls: each append snapshots pre-mutation state and restores it
+  // on failure, so two appends must never overlap. Otherwise a later-failing append's
+  // rollback would stomp an earlier-succeeding append's already-committed in-memory state
+  // (the DB row would stay, but byId/currentLeafId/materializedState would regress).
+  private appendQueue: Promise<void> = Promise.resolve();
 
   private async getPathToRootOrCompactionEntries(
     leafId: string | null,
@@ -312,6 +317,15 @@ export class SqliteSessionStorage implements SessionStorage<SqliteSessionMetadat
   }
 
   async appendEntry(entry: SessionTreeEntry): Promise<void> {
+    const queued = this.appendQueue.then(() => this.appendEntryLocked(entry));
+    this.appendQueue = queued.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queued;
+  }
+
+  private async appendEntryLocked(entry: SessionTreeEntry): Promise<void> {
     const encoded = encodeEntry(entry);
     const previousMaterializedState: SessionMaterializedState = {
       ...this.materializedState,
