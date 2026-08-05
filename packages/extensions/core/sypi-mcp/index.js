@@ -24,6 +24,7 @@ import {
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { BOARD_HINT, createMcpBoard } from "./board.js";
 import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.js";
+import { stdioSpawnConfig } from "./spawn-env.js";
 import { classifyServers } from "./validate.js";
 export { classifyServers } from "./validate.js";
 import { outputSchemaDrift } from "./validate.js";
@@ -309,11 +310,8 @@ function registerMcpTool(pi, state) {
 }
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps, server) {
-  if (server.transport === "http") {
-    const spawnHttp = deps.spawnHttp ?? createHttpTransport;
-    return spawnHttp({ url: server.url });
-  }
-  return deps.spawn({ command: server.command, args: server.args });
+  if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
+  return (deps.spawnHttp ?? createHttpTransport)({ url: server.url });
 }
 /**
  * Spawn one classified-active server, registering its tools on success or

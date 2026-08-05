@@ -11,7 +11,16 @@ import type { TSchema } from "typebox";
 import { Check } from "typebox/value";
 
 export type ServerConfig =
-  | { transport: "stdio"; name: string; command: string; args: string[] }
+  | {
+      transport: "stdio";
+      name: string;
+      command: string;
+      args: string[];
+      /** Extra vars for the server child, layered over the minimal safe base env. */
+      env?: Record<string, string>;
+      /** Opt into inheriting the full host process.env (default: minimal safe env only). */
+      inheritEnv?: boolean;
+    }
   | { transport: "http"; name: string; url: string };
 
 export type InactiveReason =
@@ -37,6 +46,10 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
 }
 
 /**
@@ -65,11 +78,29 @@ export function classifyServers(
       continue;
     }
     if (typeof raw["command"] === "string" && raw["command"] !== "") {
+      const env = raw["env"];
+      if (env !== undefined && !isStringRecord(env)) {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"env" must map variable names to strings' },
+        });
+        continue;
+      }
+      const inheritEnv = raw["inheritEnv"];
+      if (inheritEnv !== undefined && typeof inheritEnv !== "boolean") {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"inheritEnv" must be a boolean' },
+        });
+        continue;
+      }
       active.push({
         transport: "stdio",
         name,
         command: raw["command"],
         args: stringArray(raw["args"]),
+        ...(env !== undefined ? { env } : {}),
+        ...(inheritEnv === true ? { inheritEnv: true } : {}),
       });
       continue;
     }

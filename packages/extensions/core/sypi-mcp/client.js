@@ -13,6 +13,8 @@
 import { spawn } from "node:child_process";
 import { bearerForResource } from "./audience.js";
 import { encodeMessage, isFailure, isResponse, MessageDecoder } from "./rpc.js";
+import { resolveSpawnEnv } from "./spawn-env.js";
+export { resolveSpawnEnv };
 /** MCP protocol revision this client advertises during `initialize`. */
 export const PROTOCOL_VERSION = "2024-11-05";
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -290,7 +292,7 @@ export class McpClient {
 export function spawnStdioTransport(config) {
   const child = spawn(config.command, config.args, {
     stdio: ["pipe", "pipe", "pipe"],
-    env: config.env === undefined ? process.env : { ...process.env, ...config.env },
+    env: resolveSpawnEnv(config),
   });
   const dataListeners = [];
   const closeListeners = [];

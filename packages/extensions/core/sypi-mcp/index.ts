@@ -29,6 +29,7 @@ import type { SelectItem } from "@synthryn/sypi-tui";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { BOARD_HINT, createMcpBoard } from "./board.ts";
 import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";
+import { stdioSpawnConfig } from "./spawn-env.ts";
 import {
   classifyServers,
   type InactiveReason,
@@ -436,11 +437,8 @@ function registerMcpTool(pi: ExtensionAPI, state: McpState): void {
 
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
-  if (server.transport === "http") {
-    const spawnHttp = deps.spawnHttp ?? createHttpTransport;
-    return spawnHttp({ url: server.url });
-  }
-  return deps.spawn({ command: server.command, args: server.args });
+  if (server.transport === "stdio") return deps.spawn(stdioSpawnConfig(server));
+  return (deps.spawnHttp ?? createHttpTransport)({ url: server.url });
 }
 
 /**

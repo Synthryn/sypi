@@ -15,6 +15,9 @@ import { bearerForResource } from "./audience.ts";
 import type { BoundToken } from "./audience.ts";
 import { encodeMessage, isFailure, isResponse, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcFailure, JsonRpcMessage } from "./rpc.ts";
+import { resolveSpawnEnv, type SpawnConfig } from "./spawn-env.ts";
+
+export { resolveSpawnEnv, type SpawnConfig };
 
 /** MCP protocol revision this client advertises during `initialize`. */
 export const PROTOCOL_VERSION = "2024-11-05";
@@ -31,13 +34,6 @@ export interface McpTransport {
   onData(listener: (chunk: string) => void): void;
   onClose(listener: () => void): void;
   close(): void;
-}
-
-/** Config for spawning a stdio MCP server subprocess. */
-export interface SpawnConfig {
-  command: string;
-  args: string[];
-  env?: Record<string, string>;
 }
 
 /** One tool as reported by an MCP server's `tools/list`. */
@@ -410,7 +406,7 @@ export class McpClient {
 export function spawnStdioTransport(config: SpawnConfig): McpTransport {
   const child = spawn(config.command, config.args, {
     stdio: ["pipe", "pipe", "pipe"],
-    env: config.env === undefined ? process.env : { ...process.env, ...config.env },
+    env: resolveSpawnEnv(config),
   });
   const dataListeners: Array<(chunk: string) => void> = [];
   const closeListeners: Array<() => void> = [];

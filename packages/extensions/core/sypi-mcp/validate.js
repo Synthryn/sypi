@@ -5,6 +5,9 @@ function isRecord(value) {
 function stringArray(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
+function isStringRecord(value) {
+  return isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+}
 /**
  * Validate and classify configured MCP servers before any transport is opened.
  * `mcp` is the raw `mcp` block of the active profile (the host's effective
@@ -28,11 +31,29 @@ export function classifyServers(mcp, activeName) {
       continue;
     }
     if (typeof raw["command"] === "string" && raw["command"] !== "") {
+      const env = raw["env"];
+      if (env !== undefined && !isStringRecord(env)) {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"env" must map variable names to strings' },
+        });
+        continue;
+      }
+      const inheritEnv = raw["inheritEnv"];
+      if (inheritEnv !== undefined && typeof inheritEnv !== "boolean") {
+        inactive.push({
+          name,
+          reason: { kind: "malformed", detail: '"inheritEnv" must be a boolean' },
+        });
+        continue;
+      }
       active.push({
         transport: "stdio",
         name,
         command: raw["command"],
         args: stringArray(raw["args"]),
+        ...(env !== undefined ? { env } : {}),
+        ...(inheritEnv === true ? { inheritEnv: true } : {}),
       });
       continue;
     }

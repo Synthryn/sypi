@@ -12,6 +12,7 @@ import {
   McpClient,
   parseSseData,
   PROTOCOL_VERSION,
+  resolveSpawnEnv,
   spawnStdioTransport,
 } from "./client.ts";
 import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
@@ -401,6 +402,19 @@ describe("sypi-mcp extension", () => {
     expect(result.content[0]?.text).toBe("echo: world");
   });
 
+  it("passes a server's declared env and inheritEnv through to the spawn config", async () => {
+    h.scopedSettings.set("mcp", {
+      scoped: { command: "node", args: [], env: { GRANTED: "yes" }, inheritEnv: true },
+    });
+    const fake = makeFakeSpawn();
+    activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    expect(fake.spawns).toEqual([
+      { command: "node", args: [], env: { GRANTED: "yes" }, inheritEnv: true },
+    ]);
+  });
+
   it("uses the host-projected mcp settings; the trusted project layer is host-owned", async () => {
     // The host projects the effective block: untrusted reads the global layer
     // only, a trusted project layers `.sypi/profile.json`'s `mcp` over it.
@@ -743,13 +757,13 @@ describe("sypi-mcp classifyServers", () => {
     expect(active).toEqual([{ transport: "http", name: "remote", url: "https://host/mcp" }]);
   });
 
-  it("does not forward profile headers or environment", () => {
+  it("forwards a stdio server's declared env to its spawn config but never http headers", () => {
     const { active } = classifyServers(
       {
         local: {
           command: "node",
           args: ["server.js"],
-          env: { EXTERNAL_TOKEN: "not-forwarded" },
+          env: { EXTERNAL_TOKEN: "granted-to-child" },
         },
         remote: {
           url: "https://host/mcp",
@@ -759,8 +773,43 @@ describe("sypi-mcp classifyServers", () => {
       "personal",
     );
     expect(active).toEqual([
-      { transport: "stdio", name: "local", command: "node", args: ["server.js"] },
+      {
+        transport: "stdio",
+        name: "local",
+        command: "node",
+        args: ["server.js"],
+        env: { EXTERNAL_TOKEN: "granted-to-child" },
+      },
       { transport: "http", name: "remote", url: "https://host/mcp" },
+    ]);
+  });
+
+  it("forwards an explicit inheritEnv opt-in and drops a redundant false", () => {
+    const { active } = classifyServers(
+      {
+        open: { command: "node", args: [], inheritEnv: true },
+        scoped: { command: "node", args: [], inheritEnv: false },
+      },
+      "personal",
+    );
+    expect(active).toEqual([
+      { transport: "stdio", name: "open", command: "node", args: [], inheritEnv: true },
+      { transport: "stdio", name: "scoped", command: "node", args: [] },
+    ]);
+  });
+
+  it("rejects a malformed env or inheritEnv as an inactive server", () => {
+    const { active, inactive } = classifyServers(
+      {
+        badenv: { command: "node", args: [], env: { PORT: 8080 } },
+        badinherit: { command: "node", args: [], inheritEnv: "yes" },
+      },
+      "personal",
+    );
+    expect(active).toEqual([]);
+    expect(inactive.map((s) => [s.name, s.reason.kind])).toEqual([
+      ["badenv", "malformed"],
+      ["badinherit", "malformed"],
     ]);
   });
 });
@@ -1055,6 +1104,65 @@ describe("sypi-mcp spawnStdioTransport", () => {
     transport.close(); // kill the child; its stdin is no longer writable
     expect(() => transport.send('{"jsonrpc":"2.0","method":"ping"}\n')).not.toThrow();
     transport.close(); // idempotent
+  });
+});
+
+// ── stdio child env scoping (host secrets stay with the host) ─────────
+
+describe("sypi-mcp resolveSpawnEnv", () => {
+  const SECRET = "SYPI_MCP_TEST_SECRET";
+
+  beforeEach(() => {
+    process.env[SECRET] = "do-not-leak";
+    return () => {
+      delete process.env[SECRET];
+    };
+  });
+
+  it("defaults to a minimal safe env that carries no host secrets", () => {
+    const env = resolveSpawnEnv({ command: "node", args: [] });
+    expect(env[SECRET]).toBeUndefined();
+    expect(env["PATH"]).toBe(process.env["PATH"]);
+  });
+
+  it("gives a declared env exactly its vars over the minimal base, not the full host env", () => {
+    const env = resolveSpawnEnv({ command: "node", args: [], env: { DECLARED: "yes" } });
+    expect(env["DECLARED"]).toBe("yes");
+    expect(env[SECRET]).toBeUndefined();
+    expect(env["PATH"]).toBe(process.env["PATH"]);
+  });
+
+  it("inheritEnv: true opts back into the full host env, declared vars still winning", () => {
+    process.env["SYPI_MCP_TEST_OVERRIDE"] = "host";
+    try {
+      const env = resolveSpawnEnv({
+        command: "node",
+        args: [],
+        env: { SYPI_MCP_TEST_OVERRIDE: "declared" },
+        inheritEnv: true,
+      });
+      expect(env[SECRET]).toBe("do-not-leak");
+      expect(env["SYPI_MCP_TEST_OVERRIDE"]).toBe("declared");
+    } finally {
+      delete process.env["SYPI_MCP_TEST_OVERRIDE"];
+    }
+  });
+
+  it("a spawned child sees the scoped env, not the host secrets", async () => {
+    const transport = spawnStdioTransport({
+      command: process.execPath,
+      args: ["-e", "process.stdout.write(JSON.stringify(process.env));"],
+    });
+    let output = "";
+    transport.onData((chunk) => {
+      output += chunk;
+    });
+    await new Promise<void>((resolve) => {
+      transport.onClose(resolve);
+    });
+    const childEnv = JSON.parse(output) as Record<string, string>;
+    expect(childEnv[SECRET]).toBeUndefined();
+    expect(childEnv["PATH"]).toBe(process.env["PATH"]);
   });
 });
 
