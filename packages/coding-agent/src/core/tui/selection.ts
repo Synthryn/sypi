@@ -1,4 +1,4 @@
-import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import type { Component, RenderContext, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { Input, SelectList } from "@synthryn/sypi-tui";
 import { getSelectListTheme } from "../../modes/interactive/theme/theme.ts";
 import type { ExtensionContext } from "../extensions/types.ts";
@@ -14,6 +14,8 @@ export interface BoardHost {
   readonly theme: BoundTheme;
   /** The board's colouring function, already bound — root-board parity accessor. */
   readonly fg: BoundTheme["fg"];
+  /** Bold styling, already bound — pairs with `fg` for board styles. */
+  readonly bold: BoundTheme["bold"];
 }
 
 export interface BoardOptions {
@@ -25,23 +27,35 @@ export interface BoardOptions {
    * centered board, the frame keeps its default hint.
    */
   readonly legend?: LineBuilder;
-  /**
-   * Root Convention-A parity: a centered board opts into click-only mouse
-   * routing. Package overlays route pointer through the host's own layer, so
-   * the option is accepted for signature parity and wired with the board
-   * absorption step.
-   */
-  readonly tapSelect?: boolean;
 }
 
 export type BoardBuild<T> = (done: (value: T) => void, host: BoardHost) => Component;
+
+/**
+ * Host-routing options: providing `cancelValue` routes the board through the
+ * host's `runBoard` lifecycle (framed TUI, dialog, or headless) when the host
+ * exposes it; absent, the board mounts through `ui.custom` unchanged.
+ */
+export interface BoardRouteOptions<T> {
+  /** Value a cancelled board resolves; also the default dialog/headless result. */
+  readonly cancelValue?: () => T;
+  /** Non-TUI dialog fallback (defaults to resolving `cancelValue`). */
+  readonly dialog?: () => Promise<T>;
+  /** Headless fallback (defaults to `cancelValue`). */
+  readonly headless?: () => T | Promise<T>;
+}
 
 function hostFor(
   tui: { requestRender(): void },
   theme: Parameters<typeof bindTheme>[0],
 ): BoardHost {
   const bound = bindTheme(theme);
-  return { requestRender: (): void => tui.requestRender(), theme: bound, fg: bound.fg };
+  return {
+    requestRender: (): void => tui.requestRender(),
+    theme: bound,
+    fg: bound.fg,
+    bold: bound.bold,
+  };
 }
 
 function frame(
@@ -52,12 +66,14 @@ function frame(
 ): Component {
   const defaultHint = "enter select · q/esc close";
   return {
-    render: (width: number): string[] => {
+    // Card body rows start at row 1 (title border is row 0) and column 2
+    // (the `│ ` prefix), so pointer regions shift by that frame chrome.
+    render: (width: number, context?: RenderContext): string[] => {
       const legendText = legend?.(Math.max(1, width - 4))[0];
       const hint = legendText === undefined ? defaultHint : legendText;
       return card({
         title: span("accent", title),
-        body: inner.render(Math.max(1, width - 6)),
+        body: inner.render(Math.max(1, width - 6), context?.offset(1, 2)),
         theme,
         ...(hint === "" ? {} : { hint }),
       })(width);
@@ -66,6 +82,9 @@ function frame(
     ...(inner.handleInput === undefined
       ? {}
       : { handleInput: (data: string): void => inner.handleInput?.(data) }),
+    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
+    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
   };
 }
 
@@ -79,8 +98,8 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
   if (legend === undefined) return inner;
   const anchored = (options.height ?? "anchored") === "anchored";
   return {
-    render: (width: number): string[] => [
-      ...inner.render(width),
+    render: (width: number, context?: RenderContext): string[] => [
+      ...inner.render(width, context),
       ...legend(width),
       ...(anchored ? [""] : []),
     ],
@@ -88,19 +107,39 @@ function boardWithLegend(inner: Component, options: BoardOptions): Component {
     ...(inner.handleInput === undefined
       ? {}
       : { handleInput: (data: string): void => inner.handleInput?.(data) }),
+    ...(inner.cancelClaim === undefined ? {} : { cancelClaim: inner.cancelClaim }),
+    ...(inner.inputLayer === undefined ? {} : { inputLayer: inner.inputLayer }),
+    ...(inner.pointerPolicy === undefined ? {} : { pointerPolicy: inner.pointerPolicy }),
   };
 }
 
 /**
  * Mount a package-owned interactive surface. Centered boards use the host
  * overlay as a centered card modal; anchored/full surfaces replace the editor
- * without duplicating host lifecycle policy in extensions.
+ * without duplicating host lifecycle policy in extensions. With `cancelValue`
+ * set, a host that exposes `runBoard` routes the board through its framed
+ * TUI/dialog/headless lifecycle instead.
  */
 export function mountBoard<T>(
   ctx: Pick<ExtensionContext, "ui">,
   build: BoardBuild<T>,
-  options: BoardOptions = {},
+  options: BoardOptions & BoardRouteOptions<T> = {},
 ): Promise<T> {
+  const { cancelValue } = options;
+  if (cancelValue !== undefined && typeof ctx.ui.runBoard === "function") {
+    return ctx.ui
+      .runBoard<T>({
+        factory: (tui, theme, _keybindings, done) => build(done, hostFor(tui, theme)),
+        frame: {
+          title: options.title ?? "sypi",
+          ...(options.legend === undefined ? {} : { legend: options.legend }),
+          cancelValue,
+        },
+        dialog: options.dialog ?? (async (): Promise<T> => cancelValue()),
+        headless: options.headless ?? cancelValue,
+      })
+      .then((run) => run.value);
+  }
   const centered = options.height === "centered";
   return ctx.ui.custom<T>(
     (tui, theme, _keybindings, done) => {

@@ -32,6 +32,8 @@ export type {
 export type { BoardHeight } from "../core/tui/selection.ts";
 /** Board host with render, theme, and foreground accessors. */
 export type { BoardHost, BoardOptions, BoardBuild } from "../core/tui/selection.ts";
+/** Host-routing fallbacks that opt a board into the `runBoard` lifecycle. */
+export type { BoardRouteOptions } from "../core/tui/selection.ts";
 /** Mount a package-owned interactive board through the host overlay lifecycle. */
 export { mountBoard } from "../core/tui/selection.ts";
 /** Select one item with the same semantics for mouse and keyboard. */

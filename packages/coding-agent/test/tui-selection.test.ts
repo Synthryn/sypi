@@ -1,4 +1,10 @@
-import type { Component, KeybindingsManager, TUI } from "@synthryn/sypi-tui";
+import type {
+  Component,
+  KeybindingsManager,
+  RenderContext,
+  RenderedRegion,
+  TUI,
+} from "@synthryn/sypi-tui";
 import { describe, expect, it, vi } from "vitest";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import { mountBoard, type BoardHost } from "../src/core/tui/selection.ts";
@@ -44,6 +50,36 @@ function boardCtx(drive: (component: Component) => void): Pick<ExtensionContext,
       drive(component);
     });
   return { ui: { custom } } as unknown as Pick<ExtensionContext, "ui">;
+}
+
+/** A capturing RenderContext: appends published regions, offsets resolved to absolute. */
+function regionsInto(regions: RenderedRegion[], rows = 0, columns = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({ ...region, row: region.row + rows, column: region.column + columns });
+    },
+    offset: (moreRows: number, moreColumns = 0): RenderContext =>
+      regionsInto(regions, rows + moreRows, columns + moreColumns),
+  };
+}
+
+/** Inner board that publishes one pointer region at its local origin. */
+function pointerBoard(done: (value: string | undefined) => void): Component {
+  return {
+    render: (width: number, context?: RenderContext): string[] => {
+      context?.publish({
+        id: "row-0",
+        column: 0,
+        row: 0,
+        width: Math.max(1, width),
+        height: 1,
+        handlePointer: (): void => done("clicked"),
+      });
+      return [`row @ ${width}`];
+    },
+    invalidate: (): void => {},
+    pointerPolicy: "click-only",
+  };
 }
 
 describe("core/tui selection mountBoard", () => {
@@ -118,6 +154,110 @@ describe("core/tui selection mountBoard", () => {
     expect(host?.fg("accent", "text")).toBe("text");
     expect(host?.theme.fg("accent", "text")).toBe("text");
     expect(() => host?.requestRender()).not.toThrow();
+  });
+
+  it("forwards the render context into a centered frame shifted by the card chrome", async () => {
+    const regions: RenderedRegion[] = [];
+    const value = await mountBoard<string | undefined>(
+      boardCtx((component) => {
+        component.render(60, regionsInto(regions));
+        expect(component.pointerPolicy).toBe("click-only");
+        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+      }),
+      (done) => pointerBoard(done),
+      { height: "centered", title: "extensions" },
+    );
+    expect(value).toBe("clicked");
+    // Body row 0 lands at frame row 1 (below the title border), column 2 (`│ `).
+    expect(regions.map((region) => [region.row, region.column])).toEqual([[1, 2]]);
+  });
+
+  it("passes the render context through the legend wrapper unshifted", async () => {
+    const regions: RenderedRegion[] = [];
+    await mountBoard<string | undefined>(
+      boardCtx((component) => {
+        component.render(60, regionsInto(regions));
+        expect(component.pointerPolicy).toBe("click-only");
+        regions[0]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+      }),
+      (done) => pointerBoard(done),
+      { height: "anchored", legend: () => ["esc close"] },
+    );
+    expect(regions.map((region) => [region.row, region.column])).toEqual([[0, 0]]);
+  });
+
+  it("routes through the host runBoard lifecycle when cancelValue is set", async () => {
+    interface CapturedBoard {
+      factory: (
+        tui: TUI,
+        theme: BoundTheme,
+        keybindings: KeybindingsManager,
+        done: (value: string) => void,
+      ) => Component;
+      frame: {
+        title: string;
+        legend?: (width: number) => string[];
+        cancelValue: () => string;
+      };
+      dialog: () => Promise<string>;
+      headless: () => string | Promise<string>;
+    }
+    let captured: CapturedBoard | undefined;
+    let host: BoardHost | undefined;
+    const runBoard = (options: CapturedBoard): Promise<{ route: "overlay"; value: string }> =>
+      new Promise((resolve) => {
+        captured = options;
+        const component = options.factory(tui, identityTheme, {} as KeybindingsManager, (value) =>
+          resolve({ route: "overlay", value }),
+        );
+        component.handleInput?.("\r");
+      });
+    const value = await mountBoard<string>(
+      { ui: { runBoard } } as unknown as Pick<ExtensionContext, "ui">,
+      (done, buildHost) => {
+        host = buildHost;
+        return {
+          render: (width: number): string[] => [`row @ ${width}`],
+          invalidate: (): void => {},
+          handleInput: (data: string): void => {
+            if (data === "\r") done("picked");
+          },
+        };
+      },
+      { title: "tasks", legend: () => ["esc close"], cancelValue: (): string => "cancelled" },
+    );
+    expect(value).toBe("picked");
+    expect(captured?.frame.title).toBe("tasks");
+    expect(captured?.frame.legend?.(60)).toEqual(["esc close"]);
+    expect(await captured?.dialog()).toBe("cancelled");
+    expect(await captured?.headless()).toBe("cancelled");
+    expect(host?.fg("accent", "text")).toBe("text");
+    expect(host?.bold("text")).toBe("text");
+  });
+
+  it("stays on the ui.custom mount without cancelValue even when runBoard exists", async () => {
+    const runBoard = vi.fn<() => void>();
+    let mounted = false;
+    const custom = (
+      factory: (
+        tui: TUI,
+        theme: BoundTheme,
+        keybindings: KeybindingsManager,
+        done: (result: string | undefined) => void,
+      ) => Component,
+    ): Promise<string | undefined> =>
+      new Promise((resolve) => {
+        mounted = true;
+        const component = factory(tui, identityTheme, {} as KeybindingsManager, resolve);
+        component.handleInput?.("\x1b");
+      });
+    await mountBoard<string | undefined>(
+      { ui: { custom, runBoard } } as unknown as Pick<ExtensionContext, "ui">,
+      (done) => board(done),
+      { height: "anchored" },
+    );
+    expect(mounted).toBe(true);
+    expect(runBoard).not.toHaveBeenCalled();
   });
 
   it("keeps the centered overlay mount when a legend is passed", async () => {
