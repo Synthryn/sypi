@@ -146,7 +146,12 @@ class RuntimeDatabaseAdapter implements SqliteDatabase {
   }
 
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
-    this.database.exec("begin");
+    // IMMEDIATE, not deferred: a deferred BEGIN lets two connections both read
+    // pre-write state (e.g. session_sequences.next_seq) on the same snapshot, then
+    // race to write it. IMMEDIATE takes the write lock up front, so a second writer
+    // blocks (per busy_timeout) until the first commits and only then reads current
+    // state, instead of writing a stale read and failing on commit.
+    this.database.exec("begin immediate");
     try {
       const result = await fn();
       this.database.exec("commit");

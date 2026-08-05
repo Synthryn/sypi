@@ -111,7 +111,12 @@ describe("runtime sqlite storage adapter", () => {
         throw failure;
       }),
     ).rejects.toBe(failure);
-    expect(database.executions).toEqual(["begin", "commit", "begin", "rollback"]);
+    expect(database.executions).toEqual([
+      "begin immediate",
+      "commit",
+      "begin immediate",
+      "rollback",
+    ]);
   });
 
   it("retains both the transaction and rollback failures", async () => {

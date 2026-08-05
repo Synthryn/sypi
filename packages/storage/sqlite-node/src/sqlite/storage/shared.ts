@@ -4,9 +4,12 @@ import { uuidv7 } from "@synthryn/sypi-ai";
 
 export function generateEntryId(byId: { has(id: string): boolean }): string {
   for (let i = 0; i < 100; i++) {
-    // The uuidv7 prefix is timestamp-derived and nearly constant between calls,
-    // so short ids must come from the random tail.
-    const id = uuidv7().slice(0, 8);
+    // The uuidv7 prefix is timestamp-derived and nearly constant between calls
+    // (msec resolution, so unchanged across most calls within the same session),
+    // so short ids must come from the random tail (last 4 bytes) instead, or two
+    // ids minted moments apart - including by two racing connections - would
+    // collide deterministically rather than by chance.
+    const id = uuidv7().slice(-8);
     if (!byId.has(id)) return id;
   }
   return uuidv7();

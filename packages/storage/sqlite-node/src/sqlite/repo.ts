@@ -144,23 +144,48 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
               "SELECT id, created_at, metadata, cwd, parent_session_id, active_leaf_id FROM sessions ORDER BY created_at DESC",
             )
             .all<SessionRow>();
-      return rows.map((row) => rowToMetadata(row, path));
+      return rows.flatMap((row) => {
+        try {
+          return [rowToMetadata(row, path)];
+        } catch {
+          // Keep JSONL-like permissive resume behavior: one session with corrupt
+          // metadata JSON must not hide every other session from list().
+          return [];
+        }
+      });
     } finally {
       await db.close();
     }
   }
 
+  /** Deletes every row for a session across all tables. Returns the `sessions` row's own delete count. */
+  private async deleteSessionRows(db: SqliteDatabase, sessionId: string): Promise<number> {
+    await db.prepare("DELETE FROM branch_entries WHERE session_id = ?").run(sessionId);
+    await db.prepare("DELETE FROM session_entries WHERE session_id = ?").run(sessionId);
+    await db.prepare("DELETE FROM entry_materialized WHERE session_id = ?").run(sessionId);
+    await db.prepare("DELETE FROM session_materialized WHERE session_id = ?").run(sessionId);
+    await db.prepare("DELETE FROM session_sequences WHERE session_id = ?").run(sessionId);
+    const result = await db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+    return result.changes;
+  }
+
   async delete(metadata: SqliteSessionMetadata): Promise<void> {
+    // Mirrors open()/list(): a missing database file has no session to delete, and
+    // opening it (which creates the file plus the migrations schema) would leave
+    // that empty file behind as a side effect of an operation that should be a no-op.
+    if (
+      !getFileSystemResultOrThrow(
+        await this.env.exists(metadata.path),
+        `Failed to check database ${metadata.path}`,
+      )
+    ) {
+      throw new SessionError("not_found", `Session not found: ${metadata.id}`);
+    }
     const db = await this.openDatabase();
     try {
       await db.transaction(async () => {
-        await db.prepare("DELETE FROM branch_entries WHERE session_id = ?").run(metadata.id);
-        await db.prepare("DELETE FROM session_entries WHERE session_id = ?").run(metadata.id);
-        await db.prepare("DELETE FROM entry_materialized WHERE session_id = ?").run(metadata.id);
-        await db.prepare("DELETE FROM session_materialized WHERE session_id = ?").run(metadata.id);
-        await db.prepare("DELETE FROM session_sequences WHERE session_id = ?").run(metadata.id);
-        const result = await db.prepare("DELETE FROM sessions WHERE id = ?").run(metadata.id);
-        if (result.changes === 0) {
+        const changes = await this.deleteSessionRows(db, metadata.id);
+        if (changes === 0) {
           throw new SessionError("not_found", `Session not found: ${metadata.id}`);
         }
       });
@@ -185,8 +210,8 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       await cleanupSessionStorage(source.getStorage());
     }
     const db = await this.openDatabase();
+    const id = options.id ?? createSessionId();
     try {
-      const id = options.id ?? createSessionId();
       const storage = await SqliteSessionStorage.create(db, await this.getDatabasePath(), {
         cwd: options.cwd,
         sessionId: id,
@@ -198,6 +223,16 @@ export class SqliteSessionRepo implements SqliteSessionRepoApi {
       }
       return toSession(storage);
     } catch (error) {
+      // create() and each appendEntry commit separately (SQLite has no true nested
+      // transactions here, since appendEntry opens its own), so a failure partway
+      // through can leave the new session id, its sequence/materialized rows, or
+      // some but not all forked entries committed. Roll all of it back so the id
+      // is free to retry instead of failing forever on a primary-key conflict.
+      try {
+        await db.transaction(() => this.deleteSessionRows(db, id));
+      } catch {
+        // Best-effort rollback; the original fork failure below is what matters.
+      }
       await db.close();
       throw error;
     }
