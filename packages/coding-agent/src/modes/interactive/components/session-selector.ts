@@ -177,7 +177,7 @@ class SessionSelectorHeader implements Component {
     let hintLine1: string;
     let hintLine2: string;
     if (this.confirmingDeletePath !== null) {
-      const confirmHint = `delete session? ${keyHint("tui.select.confirm", "confirm")} · ${keyHint("tui.select.cancel", "cancel")}`;
+      const confirmHint = `delete session? ${keyHint("tui.select.confirm", "confirm")} · ${keyHint("tui.select.cancel", "close")}`;
       hintLine1 = theme.fg("error", truncateToWidth(confirmHint, width, "…"));
       hintLine2 = "";
     } else if (this.statusMessage) {
@@ -210,7 +210,7 @@ class SessionSelectorHeader implements Component {
 }
 
 /** A session tree node for hierarchical display */
-interface SessionTreeNode {
+export interface SessionTreeNode {
   session: SessionInfo;
   children: SessionTreeNode[];
   latestActivity: number;
@@ -243,9 +243,11 @@ function sortNodes(nodes: SessionTreeNode[]): void {
 
 /**
  * Build a tree structure from sessions based on parentSessionPath.
- * Returns root nodes sorted by modified date (descending).
+ * Roots and children are sorted by the latest modified date anywhere in their
+ * own subtree (descending), so a thread stays where its most recent work is: a
+ * root whose child was just used outranks a root modified longer ago.
  */
-function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
+export function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
   const byPath = new Map<string, SessionTreeNode>();
 
   for (const session of sessions) {
@@ -288,7 +290,6 @@ function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
     updateLatestActivity(root);
   }
 
-  // Sort children and roots by latest activity in each subtree (descending)
   sortNodes(roots);
 
   return roots;
@@ -987,7 +988,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
       new Text(
         theme.fg(
           "muted",
-          `${keyText("tui.select.confirm")} to save · ${keyText("tui.select.cancel")} to cancel`,
+          `${keyText("tui.select.confirm")} save · ${keyText("tui.select.cancel")} close`,
         ),
         1,
         0,

@@ -54,7 +54,7 @@ export class ShowImagesSelectorComponent extends Container {
 
     // Add bottom border
     this.addChild(
-      new TruncatedText(theme.fg("dim", "up/down select  enter apply  esc cancel"), 1, 0),
+      new TruncatedText(theme.fg("dim", "up/down move  enter select  esc close"), 1, 0),
     );
     this.addChild(new DynamicBorder());
   }

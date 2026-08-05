@@ -18,6 +18,26 @@
  *   - the selection cursor glyph is "→" (never ">" or "›").
  * The settings, profiles, doctor, and footer surfaces follow it; this module's
  * " · " separator and other surfaces' legends are the pending follow-up.
+ *
+ * House legend verbs (PR #11 cycle 2, T-1071) — one word per role, bare (no
+ * "to " prefix), fleet-wide:
+ *   - dismiss (esc, optionally with "q/" when q is also bound — see
+ *     {@link DISMISS_BINDING}) is always "close", even where esc pops one
+ *     level of a multi-depth surface rather than exiting it outright;
+ *   - a keyboard-only dismiss binding advertises "q/esc" whenever q is bound
+ *     as its alternate, matching every sibling surface;
+ *   - committing the highlighted row (enter, optionally with click — see
+ *     {@link COMMIT_BINDING}) is "select";
+ *   - saving an edited value through a dedicated confirm key (`tui.select.confirm`,
+ *     often paired with ctrl-s) is "save";
+ *   - confirming a yes/no destructive prompt (e.g. a delete confirmation) is
+ *     "confirm" — a distinct role from "save", which always implies an edit
+ *     being persisted.
+ * A surface may still use a more specific verb than these anchors where the
+ * key does something genuinely distinct from the role above (documented in
+ * place, e.g. first-time-setup.ts's "esc back"/"esc setup options", which
+ * name two different destinations in a multi-step wizard) — the anchors exist
+ * to end unlabelled synonym drift, not to erase real distinctions.
  */
 import type { Foreground } from "./span.ts";
 import { truncateToWidth, visibleWidth } from "./width.ts";

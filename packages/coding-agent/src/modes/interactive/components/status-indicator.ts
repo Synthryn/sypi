@@ -60,7 +60,7 @@ export class RetryStatusIndicator extends StatusIndicator {
     motion?: MotionRuntime,
   ) {
     const retryMessage = (seconds: number) =>
-      `Retrying (${attempt}/${maxAttempts}) in ${seconds}s... (${keyText("app.interrupt")} to cancel)`;
+      `retrying (${attempt}/${maxAttempts}) in ${seconds}s … (${keyText("app.interrupt")} to cancel)`;
     super(
       "retry",
       ui,
@@ -98,8 +98,8 @@ export class CompactionStatusIndicator extends StatusIndicator {
     const cancelHint = `(${keyText("app.interrupt")} to cancel)`;
     const label =
       reason === "manual"
-        ? `Compacting context... ${cancelHint}`
-        : `${reason === "overflow" ? "Context overflow detected, " : ""}Auto-compacting... ${cancelHint}`;
+        ? `compacting context … ${cancelHint}`
+        : `${reason === "overflow" ? "context overflow detected, " : ""}auto-compacting … ${cancelHint}`;
     super(
       "compaction",
       ui,
@@ -119,7 +119,7 @@ export class BranchSummaryStatusIndicator extends StatusIndicator {
       ui,
       (spinner) => theme.fg("accent", spinner),
       (text) => theme.fg("muted", text),
-      `Summarizing branch... (${keyText("app.interrupt")} to cancel)`,
+      `summarizing branch … (${keyText("app.interrupt")} to cancel)`,
       undefined,
       motion,
     );

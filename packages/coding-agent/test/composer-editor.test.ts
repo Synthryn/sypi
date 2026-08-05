@@ -89,6 +89,24 @@ type InteractiveQueuePrivate = {
 
 const interactiveQueuePrototype = InteractiveMode.prototype as unknown as InteractiveQueuePrivate;
 
+/** Border assertions need the glyphs, not the colour codes wrapped around them. */
+function stripSgr(value: string): string {
+  let result = "";
+  let inEscape = false;
+  for (const character of value) {
+    if (inEscape) {
+      if (character === "m") inEscape = false;
+      continue;
+    }
+    if (character === "\x1b") {
+      inEscape = true;
+      continue;
+    }
+    result += character;
+  }
+  return result;
+}
+
 describe("package composer", () => {
   it("renders a semantic, width-safe composer at 20 columns", () => {
     initTheme("dark");
@@ -105,6 +123,34 @@ describe("package composer", () => {
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
+  it("draws a bordered field at every width without spending narrow columns on rails", () => {
+    initTheme("dark");
+    const composer = new ComposerEditor(
+      new TUI(new VirtualTerminal(160, 24)),
+      getEditorTheme(),
+      KeybindingsManager.create(),
+    );
+    composer.focused = true;
+
+    for (const width of [20, 80, 160]) {
+      const lines = composer.render(width);
+      const bare = lines.map(stripSgr);
+      const top = bare[0] ?? "";
+      const bottom = bare[bare.length - 1] ?? "";
+      expect(top.startsWith("╭"), `top corner at ${width}`).toBe(true);
+      expect(top.endsWith("╮"), `top corner at ${width}`).toBe(true);
+      expect(bottom.startsWith("╰"), `bottom corner at ${width}`).toBe(true);
+      expect(bottom.endsWith("╯"), `bottom corner at ${width}`).toBe(true);
+      expect(top, `status at ${width}`).toContain("input active");
+      expect(bottom, `legend at ${width}`).toContain("enter send");
+      expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+    }
+
+    // 20 columns keeps every column for typing; 80 pays 4 for the side rails.
+    expect(stripSgr(composer.render(20)[1] ?? "").startsWith("│")).toBe(false);
+    expect(stripSgr(composer.render(80)[1] ?? "").startsWith("│")).toBe(true);
+  });
+
   it("shows explicit steer and follow-up actions while work owns the composer", () => {
     initTheme("dark");
     const composer = new ComposerEditor(
@@ -119,6 +165,9 @@ describe("package composer", () => {
     const narrowLines = composer.render(20);
     expect(lines.some((line) => line.includes("enter steer"))).toBe(true);
     expect(lines.some((line) => line.includes("alt+enter follow-up"))).toBe(true);
+    // The bottom edge truncates the legend rather than dropping it: the
+    // narrow-viewport suites read the leading keys straight off the screen.
+    expect(narrowLines.some((line) => line.includes("enter steer"))).toBe(true);
     expect(narrowLines.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
@@ -136,7 +185,9 @@ describe("package composer", () => {
     const planLines = composer.render(80);
     expect(planLines.some((line) => line.includes("plan: read-only"))).toBe(true);
     expect(planLines.some((line) => line.includes("shift+tab normal"))).toBe(true);
-    expect(composer.render(20).every((line) => visibleWidth(line) <= 20)).toBe(true);
+    const narrowPlan = composer.render(20);
+    expect(narrowPlan.some((line) => line.includes("plan: read-only"))).toBe(true);
+    expect(narrowPlan.every((line) => visibleWidth(line) <= 20)).toBe(true);
   });
 
   it("restores only the newest queued item without replacing the current draft", () => {

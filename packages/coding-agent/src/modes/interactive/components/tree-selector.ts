@@ -1269,12 +1269,12 @@ class SearchLine implements Component {
     if (query) {
       return [
         truncateToWidth(
-          `  ${theme.fg("muted", "Type to search:")} ${theme.fg("accent", query)}`,
+          `  ${theme.fg("muted", "type to search:")} ${theme.fg("accent", query)}`,
           width,
         ),
       ];
     }
-    return [truncateToWidth(`  ${theme.fg("muted", "Type to search:")}`, width)];
+    return [truncateToWidth(`  ${theme.fg("muted", "type to search:")}`, width)];
   }
 
   handleInput(_keyData: string): void {}
@@ -1408,7 +1408,7 @@ class LabelInput implements Component, Focusable {
     const lines: string[] = [];
     const indent = "  ";
     const availableWidth = width - indent.length;
-    lines.push(truncateToWidth(`${indent}${theme.fg("muted", "Label (empty to remove):")}`, width));
+    lines.push(truncateToWidth(`${indent}${theme.fg("muted", "label (empty to remove):")}`, width));
     lines.push(
       ...this.input
         .render(availableWidth)
@@ -1416,7 +1416,7 @@ class LabelInput implements Component, Focusable {
     );
     lines.push(
       truncateToWidth(
-        `${indent}${keyHint("tui.select.confirm", "save")}  ${keyHint("tui.select.cancel", "cancel")}`,
+        `${indent}${keyHint("tui.select.confirm", "save")}  ${keyHint("tui.select.cancel", "close")}`,
         width,
       ),
     );

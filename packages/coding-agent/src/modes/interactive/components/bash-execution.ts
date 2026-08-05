@@ -56,7 +56,7 @@ export class BashExecutionComponent extends Container {
       ui,
       (spinner) => theme.fg(colorKey, spinner),
       (text) => theme.fg("muted", text),
-      `Running... (${keyText("tui.select.cancel")} to cancel)`, // Plain text for loader
+      `running … (${keyText("tui.select.cancel")} to cancel)`, // Plain text for loader
     );
     this.contentContainer.addChild(this.loader);
 
@@ -199,7 +199,7 @@ export class BashExecutionComponent extends Container {
       const wasTruncated = this.truncationResult?.truncated || contextTruncation.truncated;
       if (wasTruncated && this.fullOutputPath) {
         statusParts.push(
-          theme.fg("warning", `Output truncated. Full output: ${this.fullOutputPath}`),
+          theme.fg("warning", `output truncated; full output: ${this.fullOutputPath}`),
         );
       }
 

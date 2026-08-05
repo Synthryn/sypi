@@ -54,14 +54,14 @@ export class TrustSelectorComponent extends Container {
 
     this.addChild(new DynamicBorder());
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("accent", theme.bold("Project trust")), 1, 0));
+    this.addChild(new Text(theme.fg("accent", theme.bold("project trust")), 1, 0));
     this.addChild(new Text(theme.fg("muted", options.cwd), 1, 0));
     this.addChild(new Spacer(1));
     this.addChild(
       new Text(
         theme.fg(
           "muted",
-          `Saved decision: ${formatDecision(this.trustOptions[0]?.savedPath, options.savedDecision)}`,
+          `saved decision: ${formatDecision(this.trustOptions[0]?.savedPath, options.savedDecision)}`,
         ),
         1,
         0,
@@ -69,7 +69,7 @@ export class TrustSelectorComponent extends Container {
     );
     this.addChild(
       new Text(
-        theme.fg("muted", `Current session: ${options.projectTrusted ? "trusted" : "untrusted"}`),
+        theme.fg("muted", `current session: ${options.projectTrusted ? "trusted" : "untrusted"}`),
         1,
         0,
       ),
@@ -85,7 +85,7 @@ export class TrustSelectorComponent extends Container {
           "  " +
           keyHint("tui.select.confirm", "save") +
           "  " +
-          keyHint("tui.select.cancel", "cancel"),
+          keyHint("tui.select.cancel", "close"),
         1,
         0,
       ),

@@ -80,7 +80,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
     }
 
     // Add hint about model filtering
-    const hintText = "Only showing models from configured providers. Use /login to add providers.";
+    const hintText = "only showing models from configured providers; use /login to add providers";
     this.addChild(new Text(theme.fg("warning", hintText), 0, 0));
     this.addChild(new Spacer(1));
 
@@ -148,15 +148,15 @@ export class ModelSelectorComponent extends Container implements Focusable {
       if (this.closed) return;
       this.refreshStatusMessage = "";
       if (result.aborted && timedOut) {
-        this.errorMessage = "Model refresh timed out; showing cached models.";
+        this.errorMessage = "model refresh timed out; showing cached models";
       } else if (result.errors.size === 1) {
-        this.errorMessage = `Could not refresh ${result.errors.keys().next().value}; showing cached models.`;
+        this.errorMessage = `could not refresh ${result.errors.keys().next().value}; showing cached models`;
       } else if (result.errors.size > 1) {
-        this.errorMessage = `Could not refresh ${result.errors.size} model catalogs; showing cached models.`;
+        this.errorMessage = `could not refresh ${result.errors.size} model catalogs; showing cached models`;
       } else {
         this.errorMessage = this.modelRuntime.getError();
         if (!this.errorMessage) {
-          this.refreshStatusMessage = "Model catalogs refreshed.";
+          this.refreshStatusMessage = "model catalogs refreshed";
           this.refreshStatusSuccess = true;
         }
       }
@@ -266,7 +266,7 @@ export class ModelSelectorComponent extends Container implements Focusable {
       if (selected === undefined) return;
       this.listContainer.addChild(new Spacer(1));
       this.listContainer.addChild(
-        new Text(theme.fg("muted", `  Model Name: ${selected.model.name}`), 0, 0),
+        new Text(theme.fg("muted", `  model: ${selected.model.name}`), 0, 0),
       );
     }
     if (this.refreshStatusMessage) {

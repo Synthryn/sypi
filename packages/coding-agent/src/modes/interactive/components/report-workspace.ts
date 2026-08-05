@@ -14,6 +14,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import { clampLines, truncateToWidth } from "@synthryn/sypi-tui";
 import { hstack } from "../../../core/tui/layout.ts";
+import { modalBodyRows } from "../../../core/tui/overlay.ts";
 import {
   REPORT_IMPACTS,
   REPORT_KINDS,
@@ -29,6 +30,11 @@ import {
 
 const COMPACT_COLUMNS = 80;
 const WIDE_COLUMNS = 160;
+/** Rows the two-pane layouts always need: heading, the seven fields, actions, status. */
+const COMPACT_ROWS = 11;
+/** Rows the drill-down never sheds: the focused field, its three actions, the status line. */
+const DRILL_DOWN_FIXED_ROWS = 5;
+const PREVIEW_ROWS = 4;
 const FIELDS = ["kind", "title", "observed", "expected", "steps", "impact", "context"] as const;
 type WorkspaceField = (typeof FIELDS)[number];
 const ACTIONS = ["preview", "submit", "cancel"] as const;
@@ -117,8 +123,12 @@ export class ReportWorkspaceComponent implements Component {
 
   render(width: number, context?: RenderContext): string[] {
     const available = Math.max(1, Math.floor(width));
-    if (available < COMPACT_COLUMNS) {
-      return clampLines(this.renderDrillDown(available, context), available);
+    // The workspace mounts as a modal, so height is budgeted too: a short
+    // viewport takes the drill-down even when it has the columns for a
+    // two-pane layout, because a taller card loses its bottom border.
+    const rows = modalBodyRows();
+    if (available < COMPACT_COLUMNS || rows < COMPACT_ROWS) {
+      return clampLines(this.renderDrillDown(available, context, rows), available);
     }
     if (available < WIDE_COLUMNS) {
       return clampLines(this.renderCompact(available, context), available);
@@ -184,23 +194,37 @@ export class ReportWorkspaceComponent implements Component {
     if (event.type === "key") this.handleInput(event.data);
   }
 
-  private renderDrillDown(width: number, context: RenderContext | undefined): string[] {
+  private renderDrillDown(
+    width: number,
+    context: RenderContext | undefined,
+    rows: number,
+  ): string[] {
     const field = this.focus;
-    const line = this.fieldLine(field, width);
+    const heading = [
+      narrow(this.options.theme.accent(`report / ${fieldLabel(field)}`), width),
+      narrow(this.options.theme.muted(`${fieldQuestion(field)} · ctrl-p preview`), width),
+    ];
+    // Shed the heading before the preview only after the preview is gone: the
+    // pointer rows below are keyed off how many survive, never a fixed offset.
+    const spare = Math.max(0, rows - DRILL_DOWN_FIXED_ROWS);
+    const shownHeading = heading.slice(0, Math.min(heading.length, spare));
+    const preview = this.previewLines(width).slice(
+      0,
+      Math.min(PREVIEW_ROWS, spare - shownHeading.length),
+    );
+    const fieldRow = shownHeading.length;
     context?.publish({
       id: `report-field:${field}`,
       column: 0,
-      row: 2,
+      row: fieldRow,
       width,
       height: 1,
       handlePointer: (intent) => this.handleFieldPointer(field, intent),
     });
-    const preview = this.previewLines(width).slice(0, 4);
-    const controls = this.controlLines(width, context?.offset(preview.length + 3), true);
+    const controls = this.controlLines(width, context?.offset(fieldRow + 1 + preview.length), true);
     return [
-      narrow(this.options.theme.accent(`report / ${fieldLabel(field)}`), width),
-      narrow(this.options.theme.muted(`${fieldQuestion(field)} · ctrl-p preview`), width),
-      line,
+      ...shownHeading,
+      this.fieldLine(field, width),
       ...preview,
       ...controls,
       narrow(this.options.theme.muted(this.message ?? "draft stays local until saved"), width),
@@ -232,7 +256,7 @@ export class ReportWorkspaceComponent implements Component {
       ...controls,
       narrow(
         this.options.theme.muted(
-          this.message ?? "tab fields · enter next · ctrl-p preview · ctrl-s save · esc cancel",
+          this.message ?? "tab fields · enter next · ctrl-p preview · ctrl-s save · esc close",
         ),
         width,
       ),
@@ -270,7 +294,7 @@ export class ReportWorkspaceComponent implements Component {
       narrow(
         this.options.theme.muted(
           this.message ??
-            "tab fields · enter next · arrows choose · ctrl-p preview · ctrl-s save · esc cancel",
+            "tab fields · enter next · arrows choose · ctrl-p preview · ctrl-s save · esc close",
         ),
         width,
       ),

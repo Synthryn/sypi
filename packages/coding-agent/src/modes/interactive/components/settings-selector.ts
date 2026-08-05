@@ -1125,6 +1125,7 @@ export class SettingsSelectorComponent extends Container {
               id: "statusline-order",
               label: "Statusline segments",
               description: "Which HUD segments show and in what order, for the active profile",
+              searchTerms: "hud footer statusline segments order model context cost git session",
               currentValue: statuslineOrderSummary(statusline.order()),
               submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
                 new StatuslineOrderSubmenu({

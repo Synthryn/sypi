@@ -36,7 +36,7 @@ export class NewSessionComponent implements Component {
     const confirmation = center(theme.fg("success", "✓ new session started"), columns);
     const hint = center(theme.fg("muted", "type a request to start"), columns);
     const extras = center(
-      theme.fg("muted", "Use /settings to configure, /resume to reopen a session."),
+      theme.fg("muted", "use /settings to configure, /resume to reopen a session"),
       columns,
     );
     const logoRowCount = centeredLogo.length;

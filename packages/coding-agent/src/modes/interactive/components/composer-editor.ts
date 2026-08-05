@@ -7,8 +7,22 @@ import {
   type TUI,
 } from "@synthryn/sypi-tui";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import { FRAME_GLYPHS } from "../../../core/tui/frame.ts";
 import { theme } from "../theme/theme.ts";
 import { CustomEditor } from "./custom-editor.ts";
+
+const { tl: TL, tr: TR, bl: BL, br: BR, h: H, v: V } = FRAME_GLYPHS.rounded;
+
+/**
+ * Narrowest width that still carries side rails. Below it the box keeps its
+ * top and bottom edges but drops the verticals, so a 20-column terminal spends
+ * none of its columns on chrome and the status and legend stay readable.
+ */
+const RAIL_MIN_COLUMNS = 40;
+/** Columns a railed row spends on `"│ "` and `" │"`. */
+const RAIL_COLUMNS = 4;
+/** Columns between the rail and the text — also the indent for trailing rows. */
+const RAIL_PAD = 2;
 
 function stripEscapeSequences(value: string): string {
   let result = "";
@@ -71,16 +85,27 @@ export class ComposerEditor extends CustomEditor {
   }
 
   override render(width: number, context?: RenderContext): string[] {
-    const lines = super.render(width, context);
+    const railed = width >= RAIL_MIN_COLUMNS;
+    const inner = railed ? Math.max(1, width - RAIL_COLUMNS) : width;
+    const lines = super.render(inner, railed ? context?.offset(0, RAIL_PAD) : context);
+    if (lines.length === 0) return [];
+
+    // The base editor's own rules become the box edges, which carry the status
+    // and the legend. A rule replaced by a scroll indicator is content, not an
+    // edge: it stays inside the box so the hidden-line count survives.
+    const first = lines[0];
+    const start = first !== undefined && isEditorRule(first) ? 1 : 0;
     const bottomRule = this.findBottomRule(lines);
-    if (bottomRule === -1) return lines.map((line) => this.paint(line, width));
+    const body = lines.slice(start, bottomRule === -1 ? lines.length : bottomRule);
+    const trailing = bottomRule === -1 ? [] : lines.slice(bottomRule + 1);
 
     const state = this.focused ? "active" : "inactive";
-    const header = this.renderHeader(width, state);
-    const legend = this.renderLegend(width);
-    return [header, ...lines.slice(1, bottomRule), legend, ...lines.slice(bottomRule + 1)].map(
-      (line) => this.paint(line, width),
-    );
+    return [
+      this.renderTopEdge(width, state),
+      ...body.map((line) => (railed ? this.rail(line, inner) : line)),
+      this.renderBottomEdge(width),
+      ...trailing.map((line) => (railed ? " ".repeat(RAIL_PAD) + line : line)),
+    ].map((line) => this.paint(line, width));
   }
 
   private findBottomRule(lines: readonly string[]): number {
@@ -91,22 +116,54 @@ export class ComposerEditor extends CustomEditor {
     return -1;
   }
 
-  private renderHeader(width: number, state: "active" | "inactive"): string {
+  private renderTopEdge(width: number, state: "active" | "inactive"): string {
     const status = state === "active" ? "input active" : "input inactive";
-    const prefix = this.composerTheme.label("sypi");
-    const suffix = this.composerTheme.hint(` ${status}`);
-    return this.composerTheme.frame(padToWidth(prefix + suffix, width));
+    // The brand yields before the status does: on the narrowest terminals
+    // "input inactive" plus corners outruns the row, and which state the
+    // composer is in matters more than repeating the app's name.
+    const span = Math.max(0, Math.floor(width) - 2);
+    const label =
+      visibleWidth(`sypi ${status}`) <= span
+        ? this.composerTheme.label("sypi") + this.composerTheme.hint(` ${status}`)
+        : this.composerTheme.hint(status);
+    return this.edge(label, width, TL, TR);
   }
 
-  private renderLegend(width: number): string {
+  private renderBottomEdge(width: number): string {
     const text = this.isShowingAutocomplete()
-      ? "tab choose  enter use  esc cancel"
+      ? "tab choose  enter select  esc close"
       : this.queueActive
         ? "enter steer  alt+enter follow-up"
         : this.planMode
           ? "plan: read-only  shift+tab normal"
           : "enter send  / palette  tab complete  shift+tab plan";
-    return this.composerTheme.hint(padToWidth(text, width));
+    return this.edge(this.composerTheme.hint(text), width, BL, BR);
+  }
+
+  /**
+   * One horizontal edge carrying `label`. Padded with a rule when the label
+   * fits with breathing room, butted against the corners when it only just
+   * fits, truncated when it does not — the label never loses columns to
+   * decoration.
+   */
+  private edge(label: string, width: number, left: string, right: string): string {
+    const frame = this.composerTheme.frame;
+    const span = Math.max(0, Math.floor(width) - 2);
+    if (span === 0) return frame(truncateToWidth(left + right, Math.max(0, width), ""));
+    const labelWidth = visibleWidth(label);
+    if (labelWidth + 3 <= span) {
+      const fill = H.repeat(span - labelWidth - 3);
+      return `${frame(`${left}${H} `)}${label} ${frame(`${fill}${right}`)}`;
+    }
+    if (labelWidth <= span) {
+      return `${frame(left)}${label}${frame(`${H.repeat(span - labelWidth)}${right}`)}`;
+    }
+    return `${frame(left)}${truncateToWidth(label, span, "")}${frame(right)}`;
+  }
+
+  private rail(line: string, inner: number): string {
+    const frame = this.composerTheme.frame;
+    return `${frame(`${V} `)}${padToWidth(line, inner)}${frame(` ${V}`)}`;
   }
 
   private paint(line: string, width: number): string {

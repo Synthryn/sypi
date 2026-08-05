@@ -125,7 +125,7 @@ export class ReviewWorkspaceComponent implements Component {
         heading,
         this.options.theme.muted("tab or shift+tab focus · type filters branch selectors"),
         this.options.theme.muted("arrows, wheel move · enter or click selects"),
-        this.options.theme.muted("esc cancels · ? returns to workspace"),
+        this.options.theme.muted("esc close · ? returns to workspace"),
       ];
     }
     const bodyContext = context?.offset(summary.length + 2);
@@ -141,8 +141,8 @@ export class ReviewWorkspaceComponent implements Component {
     const layout = available >= WIDE_COLUMNS ? "wide" : "compact";
     const footer = this.options.theme.muted(
       layout === "wide"
-        ? "tab focus  type filter  arrows move  enter choose/review  esc cancel"
-        : "tab focus  type filter  enter choose  esc cancel",
+        ? "tab focus  type filter  arrows move  enter select  esc close"
+        : "tab focus  type filter  enter select  esc close",
     );
     return [heading, ...summary, "", ...body, "", ...overview, "", footer];
   }
@@ -373,7 +373,7 @@ export class ReviewWorkspaceComponent implements Component {
     if (this.overviewLoading) {
       return [
         this.options.theme.accent("diff overview"),
-        this.options.theme.muted("updating selected comparison..."),
+        this.options.theme.muted("updating selected comparison …"),
         this.options.theme.muted(truncateToWidth(ticket, width, "")),
       ];
     }
@@ -458,12 +458,19 @@ export class ReviewWorkspaceComponent implements Component {
   private async refreshOverview(): Promise<void> {
     const comparison = this.comparison();
     const loadOverview = this.options.loadOverview;
-    if (
-      comparison === undefined ||
-      loadOverview === undefined ||
-      comparison === this.overviewComparison
-    )
+    if (comparison === undefined || loadOverview === undefined) return;
+    if (comparison === this.overviewComparison) {
+      // Re-selecting an already-loaded comparison while a stale load for a
+      // DIFFERENT comparison is still in flight: that load's `finally` checks
+      // against its own captured comparison, which no longer matches, so it
+      // will never clear the loading state it set. Clear it here instead.
+      if (this.overviewLoading || this.overviewError !== undefined) {
+        this.overviewLoading = false;
+        this.overviewError = undefined;
+        this.options.requestRender?.();
+      }
       return;
+    }
     const [destination, source] = comparison.split("...");
     if (destination === undefined || source === undefined) return;
     this.overviewLoading = true;

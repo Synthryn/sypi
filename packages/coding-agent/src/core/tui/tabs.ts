@@ -59,7 +59,7 @@ export class Tabs {
     this.panes = panes;
     this.options = options;
     this.reviewLabel = options.reviewLabel ?? "review";
-    this.legend = options.legend ?? "←→/tab switch · esc cancel";
+    this.legend = options.legend ?? "←→/tab switch · esc close";
     this.showLegend = options.showLegend ?? true;
   }
 

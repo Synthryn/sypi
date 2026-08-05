@@ -20,6 +20,8 @@ import {
 import { getSelectListTheme } from "../theme/theme.ts";
 
 const BOARD_LEGEND = "↑↓/wheel move  enter/click inspect  esc close";
+// In detail view enter/esc unwind to the list rather than closing the board,
+// so the legend has to say "back" — "close" would advertise the wrong outcome.
 const DETAIL_LEGEND = "↑↓ pgup/pgdn or wheel scroll  enter or esc back";
 const RECHECK_ID = "recheck";
 const EMPTY_ITEM_ID = "empty";
@@ -107,14 +109,14 @@ export function createDiagnosticsBoard(
     const entries: SelectItem[] = [
       {
         value: RECHECK_ID,
-        label: "Recheck diagnostics",
+        label: "recheck diagnostics",
         description: "read current runtime facts again; no configuration is changed",
       },
     ];
     if (items.length === 0) {
       entries.push({
         value: EMPTY_ITEM_ID,
-        label: "No checks reported",
+        label: "no checks reported",
         description: "recheck to read the current runtime facts",
         disabled: true,
       });

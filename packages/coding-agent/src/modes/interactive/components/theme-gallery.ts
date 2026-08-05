@@ -452,7 +452,7 @@ export class ThemeGalleryComponent extends Container {
           ]
         : [theme.fg("warning", "no themes match search")];
     const previewLines = hasMatches ? this.previewLines(safeWidth) : [];
-    const footer = theme.fg("dim", "type search  up/down preview  enter apply  esc restore");
+    const footer = theme.fg("dim", "type search  up/down preview  enter apply  esc close");
     const lines = [...header, ...listLines, ...facts, ...previewLines, footer].map((line) =>
       displayed(line, safeWidth),
     );

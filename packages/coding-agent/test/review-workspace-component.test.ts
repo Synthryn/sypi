@@ -93,7 +93,7 @@ describe("review workspace component", () => {
     const view = component.render(20).join("\n");
     expect(view).toContain("choose a destination branch");
     expect(view).toContain("no matching branches");
-    expect(view).toContain("esc cancel");
+    expect(view).toContain("esc close");
   });
 
   it("tells the user how to clear a query that filtered every branch out", () => {
@@ -202,6 +202,37 @@ describe("review workspace component", () => {
       expect(wide).toContain("main...release/next");
       expect(wide).toContain("7 additions");
     }
+  });
+
+  it("clears the stuck loading state when re-selecting an already-committed comparison while a different load is in flight", () => {
+    const component = new ReviewWorkspaceComponent({
+      branches,
+      overview: { files: [], capped: false },
+      // Never resolves — the fix must clear loading synchronously on the
+      // re-select path, not by waiting out this (or any) load.
+      loadOverview: () => new Promise(() => {}),
+      theme,
+      onDone: () => {},
+    });
+
+    // Initial comparison main...feature/review is already "committed" (synced
+    // from the constructor's overview prop, no load needed).
+    component.handleInput("\t"); // focus: destination -> source
+    component.handleInput("\u001b[B"); // cursor -> feature/review
+    component.handleInput("\u001b[B"); // cursor -> release/next
+    component.handleInput("\r"); // select release/next: main...release/next (in flight, never settles)
+    expect(component.render(20).join("\n")).toContain("updating selected comparison");
+
+    // Re-select the original, already-committed comparison while that load
+    // is still pending.
+    component.handleInput("\u001b[Z"); // focus back: overview -> source
+    component.handleInput("\u001b[A"); // cursor -> feature/review
+    component.handleInput("\r"); // select feature/review again: main...feature/review
+
+    // Before the fix this stayed stuck on "updating selected comparison..."
+    // forever — the stale in-flight load's `finally` never matches once the
+    // comparison changes back, so nothing else ever clears it.
+    expect(component.render(20).join("\n")).not.toContain("updating selected comparison");
   });
 
   it("renders a bounded per-file diff preview without clipping narrow controls", () => {

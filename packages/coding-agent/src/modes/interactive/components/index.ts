@@ -26,10 +26,10 @@ export {
   type FirstTimeSetupOptions,
   type FirstTimeSetupResult,
 } from "./first-time-setup.ts";
-export { FooterComponent } from "./footer.ts";
 export { keyHint, keyText, rawKeyHint } from "./keybinding-hints.ts";
 export { LoginDialogComponent } from "./login-dialog.ts";
 export { ModelSelectorComponent } from "./model-selector.ts";
+export { NoticesComponent } from "./notices.ts";
 export { OAuthSelectorComponent } from "./oauth-selector.ts";
 export { ProfileWorkspaceComponent, type ProfileWorkspaceOptions } from "./profile-workspace.ts";
 export {

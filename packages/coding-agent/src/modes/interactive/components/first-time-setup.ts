@@ -666,7 +666,7 @@ export class FirstTimeSetupComponent implements Component {
       );
       if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
       entries.push({
-        text: theme.fg("dim", "up/down move  enter choose  esc cancel"),
+        text: theme.fg("dim", "up/down move  enter choose  esc close"),
         footer: true,
       });
       return entries;
@@ -684,8 +684,8 @@ export class FirstTimeSetupComponent implements Component {
         text: theme.fg(
           "dim",
           this.authUrl === undefined
-            ? "enter submit  esc cancel"
-            : "ctrl+c copy URL  enter submit  esc cancel",
+            ? "enter submit  esc close"
+            : "ctrl+c copy URL  enter submit  esc close",
         ),
         footer: true,
       });
@@ -693,7 +693,7 @@ export class FirstTimeSetupComponent implements Component {
     }
     if (indicator !== "") entries.push({ text: theme.fg("dim", indicator), footer: true });
     entries.push({
-      text: theme.fg("dim", "b open browser  c copy URL  m manual code  esc cancel"),
+      text: theme.fg("dim", "b open browser  c copy URL  m manual code  esc close"),
       footer: true,
     });
     return entries;

@@ -92,7 +92,7 @@ export class HomeSurfaceComponent implements Component {
         ]
       : [
           center(theme.bold(theme.fg("accent", "sypi")), columns),
-          center(theme.fg("muted", `personal coding agent · v${facts.version}`), columns),
+          center(theme.fg("muted", `v${facts.version}`), columns),
           "",
           center(theme.fg("text", "type a request to start"), columns),
           center(theme.fg("muted", status), columns),
