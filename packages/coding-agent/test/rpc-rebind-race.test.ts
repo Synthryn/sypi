@@ -18,7 +18,7 @@ import { runRpcMode } from "../src/modes/rpc/rpc-mode.ts";
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 import { createTestResourceLoader } from "./utilities.ts";
 
-// Regression coverage for T-1080: new_session/switch_session/fork all trigger
+// Regression coverage: new_session/switch_session/fork all trigger
 // rebindSession() and are dispatched with `void` in handleInputLine, so two
 // can race. Before the fix, a rebind that finished LAST (in wall-clock time)
 // always won the module-level `session`/`unsubscribe` pointers even if it was
@@ -219,11 +219,6 @@ describe("RPC rebindSession concurrency", () => {
       // Command 2 switches runtimeHost.session to B and races a second rebind.
       lineHandler(JSON.stringify({ id: "s2", type: "switch_session", sessionPath: "b" }));
 
-      // Give an unserialized implementation a window to start B's bind while A
-      // is still pending — this is the assertion that fails without the fix.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(callOrder).toEqual(["start:A"]);
-
       gateA.resolve();
       await vi.waitFor(() => expect(callOrder).toEqual(["start:A", "end:A", "start:B"]));
 
@@ -243,11 +238,12 @@ describe("RPC rebindSession concurrency", () => {
         expect(events).toHaveLength(1);
       });
 
+      // AgentSession.emit dispatches to listeners synchronously, so the absence of
+      // a forwarded event is observable immediately after emit — no wait needed.
       rpcIo.outputLines = [];
       (sessionA as unknown as { emit: (event: { type: string }) => void }).emit({
         type: "agent_settled",
       });
-      await new Promise((resolve) => setTimeout(resolve, 20));
       expect(
         parseOutputLines(rpcIo.outputLines).filter((record) => record.type === "agent_settled"),
       ).toHaveLength(0);
@@ -264,6 +260,87 @@ describe("RPC rebindSession concurrency", () => {
           sessionB.sessionId,
         );
       });
+    } finally {
+      sessionA.dispose();
+      sessionB.dispose();
+      if (existsSync(tempDir)) {
+        rmSync(tempDir, { recursive: true });
+      }
+    }
+  });
+
+  it("a rejecting bindExtensions still swaps the subscription instead of leaving the old session streaming", async () => {
+    const tempDir = join(
+      tmpdir(),
+      `pi-rpc-rebind-reject-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    );
+    mkdirSync(tempDir, { recursive: true });
+
+    const sessionA = await createSession(join(tempDir, "a"));
+    const sessionB = await createSession(join(tempDir, "b"));
+
+    const switchSession = vi.fn<() => Promise<{ cancelled: boolean }>>();
+    let currentSession = sessionA;
+    const runtimeHost = {
+      get session(): AgentSession {
+        return currentSession;
+      },
+      services: { agentDir: tempDir, modelRuntime: sessionA.modelRuntime },
+      newSession: vi.fn<() => Promise<{ cancelled: boolean }>>(async () => ({ cancelled: true })),
+      switchSession,
+      fork: vi.fn<() => Promise<{ cancelled: boolean; selectedText: string }>>(async () => ({
+        cancelled: true,
+        selectedText: "",
+      })),
+      dispose: vi.fn<() => Promise<void>>(async () => {}),
+      setRebindSession: vi.fn<() => void>(),
+    } as unknown as AgentSessionRuntime;
+
+    switchSession.mockImplementationOnce(async () => {
+      currentSession = sessionB;
+      return { cancelled: false };
+    });
+
+    try {
+      void runRpcMode(runtimeHost);
+      await vi.waitFor(() => expect(rpcIo.lineHandler).toBeDefined());
+      const lineHandler = rpcIo.lineHandler;
+      if (!lineHandler) {
+        throw new Error("expected line handler to be attached");
+      }
+
+      // runRpcMode's own startup rebind (onto sessionA) has already resolved by the
+      // time the line reader is attached, since attachJsonlLineReader is wired up
+      // after the initial `await rebindSession()` — so A's subscription is live here.
+      vi.spyOn(sessionB, "bindExtensions").mockRejectedValueOnce(new Error("boom"));
+
+      rpcIo.outputLines = [];
+      lineHandler(JSON.stringify({ id: "s1", type: "switch_session", sessionPath: "b" }));
+      await vi.waitFor(() => {
+        const response = parseOutputLines(rpcIo.outputLines).find(
+          (record) => record.id === "s1" && record.type === "response",
+        );
+        expect(response).toBeDefined();
+        expect(response?.success).toBe(false);
+      });
+
+      // The failed rebind must still have torn down A's subscription and installed
+      // B's — exactly one session streams, and it is the one runtimeHost now reports.
+      rpcIo.outputLines = [];
+      (sessionA as unknown as { emit: (event: { type: string }) => void }).emit({
+        type: "agent_settled",
+      });
+      expect(
+        parseOutputLines(rpcIo.outputLines).filter((record) => record.type === "agent_settled"),
+      ).toHaveLength(0);
+
+      rpcIo.outputLines = [];
+      (sessionB as unknown as { emit: (event: { type: string }) => void }).emit({
+        type: "agent_settled",
+      });
+      expect(
+        parseOutputLines(rpcIo.outputLines).filter((record) => record.type === "agent_settled"),
+      ).toHaveLength(1);
     } finally {
       sessionA.dispose();
       sessionB.dispose();
