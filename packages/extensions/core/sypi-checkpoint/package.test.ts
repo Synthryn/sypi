@@ -110,7 +110,10 @@ describe("sypi-checkpoint package artifact", () => {
   it("ships a self-contained optional entrypoint rather than a root compatibility path", () => {
     const packageManifest = manifestAt(new URL("package.json", import.meta.url));
     const rootManifest = manifestAt(
-      new URL("../../../../packages/coding-agent/dist/bundled-extensions/package.json", import.meta.url),
+      new URL(
+        "../../../../packages/coding-agent/dist/bundled-extensions/package.json",
+        import.meta.url,
+      ),
     );
 
     expect(packageManifest.files).toEqual(MANIFEST_FILES);
