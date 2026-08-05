@@ -7,7 +7,6 @@ import {
   type TuiInputLayer,
   type TUI,
   truncateToWidth,
-  visibleWidth,
   wrapTextWithAnsi,
 } from "@synthryn/sypi-tui";
 import {
@@ -21,6 +20,14 @@ import {
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import { getSelectListTheme, theme } from "../theme/theme.ts";
 import { ExtensionEditorComponent } from "./extension-editor.ts";
+import {
+  padVisible,
+  profileDescription,
+  profileFacetLines,
+  profileFacets,
+  profilePurpose,
+  rawDocumentHint,
+} from "./profile-inspector.ts";
 
 const NEW_PROFILE = "__new_profile__";
 const DELETE_PROFILE = "__delete_profile__";
@@ -213,18 +220,22 @@ export class ProfileWorkspaceComponent implements Component {
         theme.fg("warning", "profile document is unreadable"),
       ];
     }
-    const entries = Object.entries(body);
     const active = name === this.options.activeProfile();
     const provenance = active
       ? "effective profile (global or trusted project pin)"
       : "stored global profile";
     const rows = [
       theme.bold(theme.fg("accent", truncateToWidth(name, width, ""))),
-      theme.fg("muted", truncateToWidth(provenance, width, "")),
+      ...wrapTextWithAnsi(profilePurpose(body), width).map((line) => theme.fg("text", line)),
+      // Wrapped, not clipped: at 80 columns the inspector is 45 wide and this
+      // line is 48, so truncating it would silently drop where the profile
+      // came from — the one fact the pane exists to report.
+      ...wrapTextWithAnsi(provenance, width).map((line) => theme.fg("muted", line)),
       theme.fg("muted", active ? "active in this session" : "select use to apply to this session"),
       "",
-      ...profileFields(entries, width),
+      ...profileFacetLines(profileFacets(body), width),
       "",
+      theme.fg("dim", truncateToWidth(rawDocumentHint(body), width, "…")),
       theme.fg("muted", "↑↓ choose  enter/click open actions"),
     ];
     return rows;
@@ -475,64 +486,6 @@ export class ProfileWorkspaceComponent implements Component {
       this.usePending = false;
     }
   }
-}
-
-function profileDescription(body: Readonly<Record<string, unknown>> | undefined): string {
-  if (body === undefined) return "unreadable";
-  const description = body["description"];
-  if (typeof description === "string" && description !== "") return description;
-  const model = body["model"];
-  return typeof model === "string" && model !== "" ? model : "profile settings";
-}
-
-function profileFields(entries: readonly [string, unknown][], width: number): string[] {
-  if (entries.length === 0) return [theme.fg("muted", "inherits all code defaults")];
-  const keyWidth = Math.min(18, Math.max(...entries.map(([key]) => visibleWidth(key))));
-  const valueWidth = Math.max(10, width - keyWidth - 3);
-  const lines: string[] = [];
-  for (const [key, value] of entries) {
-    const label = `${key}${" ".repeat(Math.max(0, keyWidth - visibleWidth(key)))}`;
-    const wrapped = wrapTextWithAnsi(profileFieldValue(value), valueWidth);
-    wrapped.forEach((segment, index) => {
-      const prefix = index === 0 ? `${theme.fg("accent", label)}  ` : " ".repeat(keyWidth + 2);
-      lines.push(`${prefix}${theme.fg("muted", segment)}`);
-    });
-  }
-  return lines;
-}
-
-function compactValue(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.length === 0 ? "[]" : `[${value.length} items]`;
-  if (typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return String(value);
-    }
-  }
-  return String(value);
-}
-
-function profileFieldValue(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "empty list";
-    return value.map(compactValue).join(", ");
-  }
-  if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>);
-    if (entries.length === 0) return "empty object";
-    return entries.map(([innerKey, inner]) => `${innerKey}: ${compactValue(inner)}`).join(", ");
-  }
-  return String(value);
-}
-
-function padVisible(value: string, width: number): string {
-  return `${value}${" ".repeat(Math.max(0, width - visibleWidth(value)))}`;
 }
 
 function nextProfileName(base: string, names: readonly string[]): string {

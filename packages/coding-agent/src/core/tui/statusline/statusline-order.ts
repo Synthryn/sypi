@@ -28,6 +28,46 @@ export const STATUSLINE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   plan: "plan (read-only) mode",
 };
 
+/** One editor category: segments bucketed by what they report. */
+export interface StatuslineSegmentGroup {
+  /** Stable key, used by pointer region ids and tests. */
+  readonly id: string;
+  /** Heading shown above the group's rows. */
+  readonly label: string;
+  /** Member segment ids, in the order the group lists them. */
+  readonly ids: readonly string[];
+}
+
+/** Editor categories, by what each segment reports rather than by id order.
+ *  Grouping is presentation only: the persisted whitelist stays a flat id list,
+ *  and a segment's category never constrains where it sits in that list. */
+const SEGMENT_GROUPS: readonly StatuslineSegmentGroup[] = [
+  { id: "model", label: "model & speed", ids: ["model", "tps", "tempo", "latency"] },
+  { id: "context", label: "context & tokens", ids: ["context", "tokens", "cache"] },
+  { id: "cost", label: "cost & limits", ids: ["cost", "usage", "usageLimit", "blocked"] },
+  { id: "workspace", label: "workspace & git", ids: ["dir", "branch", "follow"] },
+  {
+    id: "session",
+    label: "session & agents",
+    ids: ["profile", "elapsed", "goal", "plan", "agent", "agentsPill", "egress"],
+  },
+];
+
+/** The categories the editor lists, covering every configurable segment exactly
+ *  once. A segment added to the HUD without a category lands in a trailing
+ *  `other` group rather than disappearing from the editor. */
+export function statuslineSegmentGroups(): readonly StatuslineSegmentGroup[] {
+  const grouped = new Set(SEGMENT_GROUPS.flatMap((group) => group.ids));
+  const ungrouped = STATUSLINE_SEGMENT_IDS.filter((id) => !grouped.has(id));
+  const known = SEGMENT_GROUPS.map((group) => ({
+    ...group,
+    ids: group.ids.filter((id) => STATUSLINE_SEGMENT_IDS.includes(id)),
+  })).filter((group) => group.ids.length > 0);
+  return ungrouped.length === 0
+    ? known
+    : [...known, { id: "other", label: "other", ids: ungrouped }];
+}
+
 /** The order the HUD actually renders: the profile whitelist when it lists any
  *  known segment, else the built-in default (T-887: empty/absent = default).
  *  Unknown ids and duplicates are dropped (first occurrence wins), so an editor

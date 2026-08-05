@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
+import { type RenderContext, type RenderedRegion, visibleWidth } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { ProfileWorkspaceComponent } from "../src/modes/interactive/components/profile-workspace.ts";
@@ -46,6 +46,21 @@ function renderContext(regions: RenderedRegion[]): RenderContext {
 const ANSI_ESCAPE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
 const strip = (text: string): string => text.replace(ANSI_ESCAPE, "");
 
+/** Every facet the inspector summarizes, plus keys it must leave to the raw editor. */
+const RICH_PROFILE = {
+  $schema: "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json",
+  description: "your own machine - loose permissions, memory learns as you go",
+  model: "provider/frontier",
+  effort: "high",
+  permissions: "personal",
+  approval: { posture: "suggest" },
+  sandbox: { mode: "shadow" },
+  memory: { autoCapture: true, reSearch: true },
+  scope: { maxFiles: 12, maxLines: 600 },
+  statusline: { contextMeter: true },
+  verify: { doneGate: true },
+} as const;
+
 describe("ProfileWorkspaceComponent", () => {
   it.each([20, 80, 160])("keeps the profile route usable at %i columns", (width) => {
     const component = workspace();
@@ -64,7 +79,7 @@ describe("ProfileWorkspaceComponent", () => {
 
     expect(output).toContain("personal");
     expect(output).toContain("effective profile (global or trusted project pin)");
-    expect(output).toContain("model  provider/personal");
+    expect(output).toMatch(/model\s+provider\/personal/);
 
     component.handleInput("\u001b[B");
     component.handleInput("\u001b[B");
@@ -85,6 +100,52 @@ describe("ProfileWorkspaceComponent", () => {
     for (const line of bodyLines) {
       expect(line.indexOf("│")).toBe(41);
     }
+  });
+
+  it("leads the inspector with what a person picks a profile on", () => {
+    writeProfileDocument(agentDir, "personal", RICH_PROFILE);
+    const output = strip(workspace().render(160).join("\n"));
+
+    expect(output).toContain("your own machine - loose permissions, memory learns as you go");
+    expect(output).toMatch(/model\s+provider\/frontier · high effort/u);
+    expect(output).toMatch(/permissions\s+personal rules · suggest approvals · shadow sandbox/u);
+    expect(output).toMatch(/memory\s+captures as you go · re-searches after compaction/u);
+    expect(output).toMatch(/changes\s+up to 12 files, 600 lines per change/u);
+  });
+
+  it.each([80, 160])(
+    "drops machine-only profile fields at %i columns and keeps the raw document one action away",
+    (width) => {
+      writeProfileDocument(agentDir, "personal", RICH_PROFILE);
+      const lines = workspace().render(width).map(strip);
+      const output = lines.join("\n");
+
+      expect(output).toContain("your own machine");
+      expect(output).toContain("edit profile shows the raw JSON");
+      // Two stored keys (statusline, verify) are not summarized; $schema is not
+      // a setting and never counts toward the tally.
+      expect(output).toContain("+2 more");
+      expect(output).not.toContain("$schema");
+      expect(output).not.toContain("raw.githubusercontent.com");
+
+      const separator = width < 100 ? 33 : 57;
+      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      for (const line of lines.filter((entry) => entry.includes("│")))
+        expect(line.indexOf("│")).toBe(separator);
+    },
+  );
+
+  it("names a deliberately closed posture rather than reporting a session default", () => {
+    writeProfileDocument(agentDir, "personal", {
+      description: "someone else's codebase",
+      memory: { autoCapture: false, dream: false, reSearch: false },
+    });
+    const output = strip(workspace().render(160).join("\n"));
+
+    expect(output).toMatch(/memory\s+off - nothing captured/u);
+    expect(output).toMatch(/model\s+session default/u);
+    expect(output).toMatch(/permissions\s+session default/u);
+    expect(output).not.toContain("changes");
   });
 
   it("shows only the selected profile's stored facts in the inspector", () => {

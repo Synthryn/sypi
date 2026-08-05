@@ -9,6 +9,7 @@ import {
   effectiveStatuslineOrder,
   moveStatuslineSegment,
   sanitizeStatuslineOrder,
+  statuslineSegmentGroups,
   STATUSLINE_ORDER_IDS,
   toggleStatuslineSegment,
 } from "../src/core/tui/statusline/statusline-order.ts";
@@ -132,9 +133,61 @@ function openEditor(seam: NonNullable<SettingsConfig["statusline"]>): SettingsSe
   );
 }
 
-/** Move the submenu selection to the segment at `index` in canonical order. */
-function selectSegment(selector: SettingsSelectorComponent, index: number): void {
-  for (let step = 0; step < index; step += 1) selector.handleInput("\u001b[B");
+const ESC = String.fromCharCode(27);
+const NEWLINE = String.fromCharCode(10);
+const KEY_DOWN = `${ESC}[B`;
+const KEY_SHIFT_UP = `${ESC}[1;2A`;
+const KEY_SHIFT_DOWN = `${ESC}[1;2B`;
+
+/** Rendered submenu rows, ANSI stripped and lifted out of the settings pane's
+ *  sidebar gutter, so assertions read the editor's own columns. */
+function editorLines(selector: SettingsSelectorComponent, width = 80): readonly string[] {
+  return strip(selector.render(width).join(NEWLINE))
+    .split(NEWLINE)
+    .map((line) => line.split("│ ").at(-1) ?? line);
+}
+
+/** Segment id on the editor's cursor row, as the user sees it. */
+function selectedSegment(selector: SettingsSelectorComponent): string | undefined {
+  const row = editorLines(selector).find((line) => line.startsWith("→ "));
+  return row === undefined ? undefined : row.split(" ").filter((part) => part !== "")[2];
+}
+
+/** Move the submenu selection onto `id`, whatever grouping is on screen. */
+function selectSegment(selector: SettingsSelectorComponent, id: string): void {
+  for (let step = 0; step <= STATUSLINE_ORDER_IDS.length; step += 1) {
+    if (selectedSegment(selector) === id) return;
+    selector.handleInput(KEY_DOWN);
+  }
+  throw new Error(`statusline editor never selected ${id}`);
+}
+
+/** Step through every segment row once, collecting ids and every rendered row. */
+function walkEditor(selector: SettingsSelectorComponent): {
+  readonly ids: readonly string[];
+  readonly lines: readonly string[];
+} {
+  const ids: string[] = [];
+  const lines = new Set<string>();
+  for (let step = 0; step < STATUSLINE_ORDER_IDS.length; step += 1) {
+    for (const line of editorLines(selector)) lines.add(line.trimEnd());
+    const id = selectedSegment(selector);
+    if (id !== undefined) ids.push(id);
+    selector.handleInput(KEY_DOWN);
+  }
+  return { ids, lines: [...lines] };
+}
+
+const SEGMENT_ROW = /^(?:→|\s) (\d{2}|--) (\S+)/u;
+
+/** Segment ids the editor shows with a display position, top to bottom. */
+function positionedRows(selector: SettingsSelectorComponent): readonly string[] {
+  const ids: string[] = [];
+  for (const line of editorLines(selector)) {
+    const match = SEGMENT_ROW.exec(line);
+    if (match?.[2] !== undefined && match[1] !== "--") ids.push(match[2]);
+  }
+  return ids;
 }
 
 describe("statusline order helpers", () => {
@@ -162,6 +215,15 @@ describe("statusline order helpers", () => {
     expect(moveStatuslineSegment(base, "blocked", -1)).toEqual(base);
     expect(moveStatuslineSegment(base, "dir", 1)).toEqual([...base.slice(0, 19), "plan", "dir"]);
     expect(moveStatuslineSegment(base, "bogus", 1)).toEqual(base);
+  });
+
+  it("buckets every segment into exactly one editor category", () => {
+    const groups = statuslineSegmentGroups();
+    const ids = groups.flatMap((group) => group.ids);
+    expect(ids.toSorted()).toEqual(STATUSLINE_ORDER_IDS.toSorted());
+    expect(new Set(ids).size).toBe(STATUSLINE_ORDER_IDS.length);
+    expect(new Set(groups.map((group) => group.id)).size).toBe(groups.length);
+    for (const group of groups) expect(group.label).not.toBe("");
   });
 
   it("sanitizes unknown ids and duplicates before a write", () => {
@@ -213,33 +275,58 @@ describe("statusline order persistence through the profile store", () => {
 describe("statusline segment order editor", () => {
   beforeEach(() => initTheme("dark"));
 
+  it("groups every segment under a category heading, each listed exactly once", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const { ids, lines } = walkEditor(selector);
+    expect(ids.toSorted()).toEqual(STATUSLINE_ORDER_IDS.toSorted());
+    expect(new Set(ids).size).toBe(STATUSLINE_ORDER_IDS.length);
+    for (const group of statuslineSegmentGroups()) {
+      expect(lines).toContain(`  ${group.label}`);
+    }
+  });
+
+  it("keeps every segment reachable in the order view, split shown from hidden", () => {
+    const { seam } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("v");
+    const { ids, lines } = walkEditor(selector);
+    expect(ids.toSorted()).toEqual(STATUSLINE_ORDER_IDS.toSorted());
+    expect(lines).toContain("  shown · 2");
+    expect(lines).toContain(`  hidden · ${STATUSLINE_ORDER_IDS.length - 2}`);
+  });
+
   it("shows the built-in default order when the profile order is empty", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    const text = strip(selector.render(80).join("\n"));
-    expect(text).toContain("statusline · personal");
-    expect(text).toContain("01 blocked");
-    selectSegment(selector, 19);
-    expect(strip(selector.render(80).join("\n"))).toContain("20 dir");
+    expect(editorLines(selector).join(NEWLINE)).toContain("statusline · personal");
+    selectSegment(selector, "blocked");
+    expect(editorLines(selector).join(NEWLINE)).toContain("01 blocked");
+    selectSegment(selector, "dir");
+    expect(editorLines(selector).join(NEWLINE)).toContain("20 dir");
   });
 
   it("lists every configured segment with its enabled state", () => {
     const { seam } = fakeStatusline(["model", "context"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    expect(strip(selector.render(80).join("\n"))).toContain("01 model");
-    expect(strip(selector.render(80).join("\n"))).toContain("02 context");
-    expect(strip(selector.render(80).join("\n"))).toContain("-- blocked");
-    selectSegment(selector, 10); // cost
-    expect(strip(selector.render(80).join("\n"))).toContain("-- cost");
+    selectSegment(selector, "model");
+    expect(editorLines(selector).join(NEWLINE)).toContain("01 model");
+    expect(editorLines(selector).join(NEWLINE)).toContain("02 context");
+    selectSegment(selector, "blocked");
+    expect(editorLines(selector).join(NEWLINE)).toContain("-- blocked");
+    selectSegment(selector, "cost");
+    expect(editorLines(selector).join(NEWLINE)).toContain("-- cost");
   });
 
   it("toggles membership and writes the whitelist", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    selectSegment(selector, 10); // cost
+    selectSegment(selector, "cost");
     selector.handleInput(" ");
     expect(writes).toEqual([STATUSLINE_ORDER_IDS.filter((id) => id !== "cost")]);
 
@@ -251,21 +338,31 @@ describe("statusline segment order editor", () => {
     ]);
   });
 
-  it("advertises the keys the handler already binds (legend-vs-handler agreement)", () => {
+  it("advertises exactly the keys the handler binds, with no checkbox-shaped move", () => {
     const { seam } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    const text = strip(selector.render(80).join("\n"));
-    // The legend used to say "enter or click toggles", omitting space even
-    // though the handler has always bound it too.
-    expect(text).toContain("space/enter or click toggles");
+    const wide = editorLines(selector, 200).join(NEWLINE);
+    expect(wide).toContain("space/enter or click toggles");
+    expect(wide).toContain("shift+↑/↓ or [/] moves the selected segment");
+    expect(wide).toContain("v switches category/order view");
+    expect(wide).toContain("c restores defaults");
+    expect(wide).toContain("esc back");
+    // The legend used to spell move as "[ ] move", which reads as an unchecked
+    // box the user cannot check rather than as the two keys that move a row.
+    expect(wide).not.toContain("[ ] move");
+    // The pane is narrower than the terminal: the legend must shorten rather
+    // than be cut off mid-key.
+    const narrow = editorLines(selector).join(NEWLINE);
+    expect(narrow).toContain("shift+↑↓ or [/] moves");
+    expect(narrow).toContain("v view · c defaults · esc back");
   });
 
   it("toggles on enter as well as space", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    selectSegment(selector, 10); // cost
+    selectSegment(selector, "cost");
     selector.handleInput("\r");
     expect(writes).toEqual([STATUSLINE_ORDER_IDS.filter((id) => id !== "cost")]);
   });
@@ -274,7 +371,7 @@ describe("statusline segment order editor", () => {
     const keyboardFake = fakeStatusline([]);
     const keyboard = openEditor(keyboardFake.seam);
     keyboard.handleInput("\r");
-    selectSegment(keyboard, 2); // context
+    selectSegment(keyboard, "context");
     keyboard.handleInput(" ");
 
     const { seam, writes } = fakeStatusline([]);
@@ -295,16 +392,73 @@ describe("statusline segment order editor", () => {
     expect(writes).toEqual(keyboardFake.writes);
   });
 
-  it("reorders a segment and persists the new whitelist", () => {
+  it("reorders a segment with the bracket keys and persists the new whitelist", () => {
     const { seam, writes } = fakeStatusline([]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    selectSegment(selector, 10); // cost
+    selectSegment(selector, "cost");
     selector.handleInput("]");
     // cost (index 10) swaps with cache (index 11) in the canonical order.
     expect(writes).toEqual([
       [...STATUSLINE_ORDER_IDS.slice(0, 10), "cache", "cost", ...STATUSLINE_ORDER_IDS.slice(12)],
     ]);
+  });
+
+  it("reorders with shift+arrows, the keys the legend leads with", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, "cost");
+    selector.handleInput(KEY_SHIFT_DOWN);
+    expect(writes).toEqual([
+      [...STATUSLINE_ORDER_IDS.slice(0, 10), "cache", "cost", ...STATUSLINE_ORDER_IDS.slice(12)],
+    ]);
+    selector.handleInput(KEY_SHIFT_UP);
+    expect(writes.at(-1)).toEqual([...STATUSLINE_ORDER_IDS]);
+  });
+
+  it("reorders from the pointer move buttons", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, "cost");
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    regions
+      .find((region) => region.id === "statusline-move-down")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(writes).toEqual([
+      [...STATUSLINE_ORDER_IDS.slice(0, 10), "cache", "cost", ...STATUSLINE_ORDER_IDS.slice(12)],
+    ]);
+  });
+
+  it("leaves a hidden segment and an edge segment where they are", () => {
+    const { seam, writes } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, "cost"); // hidden: no slot to move within
+    selector.handleInput("]");
+    selector.handleInput(KEY_SHIFT_UP);
+    expect(writes).toEqual([]);
+
+    selectSegment(selector, "model"); // first shown: already at the top
+    selector.handleInput(KEY_SHIFT_UP);
+    expect(writes).toEqual([]);
+  });
+
+  it("moves the row in the order view and persists exactly the order shown", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("v");
+    selectSegment(selector, "cost");
+    expect(positionedRows(selector)).toContain("cost");
+
+    selector.handleInput(KEY_SHIFT_DOWN);
+    const after = positionedRows(selector);
+    expect(after.indexOf("cache")).toBeLessThan(after.indexOf("cost"));
+    // What the rows show is a window onto exactly what was written.
+    expect(writes.at(-1)?.join(" ")).toContain(after.join(" "));
   });
 
   it("clears back to defaults with an empty whitelist", () => {
@@ -315,14 +469,41 @@ describe("statusline segment order editor", () => {
     expect(writes).toEqual([[]]);
   });
 
+  it("restores defaults from the pointer button too", () => {
+    const { seam, writes } = fakeStatusline(["model", "context"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const regions: RenderedRegion[] = [];
+    selector.render(200, context(regions));
+    regions
+      .find((region) => region.id === "statusline-defaults")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(writes).toEqual([[]]);
+  });
+
+  it("keeps the move buttons when the pane is too narrow for every button", () => {
+    const { seam } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    const narrow: RenderedRegion[] = [];
+    selector.render(80, context(narrow));
+    const ids = narrow.map((region) => region.id);
+    expect(ids).toContain("statusline-move-up");
+    expect(ids).toContain("statusline-move-down");
+    // Buttons are dropped whole rather than drawn half-clickable.
+    const row = editorLines(selector).find((line) => line.includes("move up")) ?? "";
+    for (const label of ["↑ move up", "↓ move down"]) expect(row).toContain(label);
+    expect(row.endsWith("…")).toBe(false);
+  });
+
   it("never lets unknown ids reach the written whitelist", () => {
     const { seam, writes } = fakeStatusline(["model", "bogus", "model"]);
     const selector = openEditor(seam);
     selector.handleInput("\r");
-    const text = strip(selector.render(80).join("\n"));
+    selectSegment(selector, "model");
+    const text = editorLines(selector).join(NEWLINE);
     expect(text).toContain("01 model");
     expect(text).not.toContain("bogus");
-    selectSegment(selector, 1); // model (canonical row 1)
     selector.handleInput(" "); // toggle model off
     expect(writes).toEqual([[]]);
   });
