@@ -145,7 +145,7 @@ describe("Settings permissions surface", () => {
     expect(permissions.notices.some((message) => message.includes("rule now deny"))).toBe(true);
   });
 
-  it("removes a rule after cycling through the actions", () => {
+  it("removes a rule only after the confirm step", () => {
     const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
     const selector = new SettingsSelectorComponent(
       { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
@@ -159,7 +159,35 @@ describe("Settings permissions surface", () => {
       selector.render(80, context(submenuRegions));
       activate(selector, submenuRegions, "settings-item-rule-0");
     }
+    // Cycling past 'ask' opens the confirm submenu instead of removing.
+    expect(permissions.rulesets.get("personal")).toEqual([{ action: "ask", path: "**/x/**" }]);
+    expect(selector.render(80).join("\n")).toContain("remove rule");
+    selector.handleInput("\u001b[B");
+    selector.handleInput("\r");
     expect(permissions.rulesets.get("personal")).toEqual([]);
+    expect(permissions.notices.some((message) => message.includes("removed path **/x/**"))).toBe(
+      true,
+    );
+  });
+
+  it("keeps the rule when removal is cancelled in the confirm step", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    for (let step = 0; step < 3; step += 1) {
+      const submenuRegions: RenderedRegion[] = [];
+      selector.render(80, context(submenuRegions));
+      activate(selector, submenuRegions, "settings-item-rule-0");
+    }
+    selector.handleInput("\r");
+    expect(permissions.rulesets.get("personal")).toEqual([{ action: "ask", path: "**/x/**" }]);
+    // Back on the rule list with the previous action still shown.
+    expect(selector.render(80).join("\n")).toContain("prompt before running");
   });
 
   it("adds a path rule inside an existing ruleset", () => {
@@ -204,6 +232,31 @@ describe("Settings permissions surface", () => {
     for (const character of "**/tmp/**") selector.handleInput(character);
     selector.handleInput("\r");
     expect(permissions.rulesets.get("work")).toEqual([{ action: "deny", path: "**/tmp/**" }]);
+    // The new ruleset appears without reopening settings.
+    const text = selector.render(80).join("\n");
+    expect(text).toContain("Ruleset work");
+    expect(text).toContain("1 rule");
+  });
+
+  it("refreshes the rule count after adding a rule inside a ruleset", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/a/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\r");
+    for (const character of "**/b/**") selector.handleInput(character);
+    selector.handleInput("\r");
+    // Closing the ruleset submenu refreshes the outer list's counts.
+    selector.handleInput("\u001b");
+    expect(permissions.rulesets.get("personal")).toHaveLength(2);
+    expect(selector.render(80).join("\n")).toContain("2 rules");
   });
 
   it("rejects a blank path glob with a notice and stays in the input", () => {

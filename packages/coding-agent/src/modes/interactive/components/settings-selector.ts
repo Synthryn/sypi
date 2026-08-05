@@ -418,7 +418,7 @@ function formatPermissionRule(rule: PermissionRule): string {
  * and asks the outer list to refresh when this submenu closes.
  */
 class PermissionRulesetSubmenu extends Container {
-  private scene: "list" | "action" | "path" = "list";
+  private scene: "list" | "action" | "path" | "confirm" = "list";
   private action: PermissionDecision | undefined;
   private pathInput = "";
   private current: Component;
@@ -481,26 +481,51 @@ class PermissionRulesetSubmenu extends Container {
     const rules = this.permissions.rules(this.name);
     const rule = rules[index];
     if (rule === undefined) return;
-    this.mutated = true;
     if (value === "remove") {
-      this.permissions.writeRules(
-        this.name,
-        rules.filter((_candidate, at) => at !== index),
-      );
-      this.permissions.onNotice(
-        `permission: removed ${permissionRuleScope(rule)} from ${this.name}`,
-        "info",
-      );
-    } else {
-      this.permissions.writeRules(
-        this.name,
-        rules.map((candidate, at) =>
-          at === index ? { ...candidate, action: value as PermissionDecision } : candidate,
-        ),
-      );
-      this.permissions.onNotice(`permission: ${this.name} rule now ${value}`, "info");
+      // One keypress past 'ask' lands here; removal silently weakens policy,
+      // so it needs an explicit confirm. Cancel restores the previous action.
+      this.showConfirmRemove(index, rule);
+      return;
     }
+    this.mutated = true;
+    this.permissions.writeRules(
+      this.name,
+      rules.map((candidate, at) =>
+        at === index ? { ...candidate, action: value as PermissionDecision } : candidate,
+      ),
+    );
+    this.permissions.onNotice(`permission: ${this.name} rule now ${value}`, "info");
     this.showList();
+  }
+
+  private showConfirmRemove(index: number, rule: PermissionRule): void {
+    this.scene = "confirm";
+    this.swap(
+      new SelectSubmenu(
+        `remove rule · ${permissionRuleScope(rule)}`,
+        "removing this rule cannot be undone",
+        [
+          { value: "keep", label: "keep", description: "leave the rule unchanged" },
+          { value: "remove", label: "remove", description: "delete the rule from this ruleset" },
+        ],
+        "keep",
+        (value) => {
+          if (value === "remove") {
+            this.mutated = true;
+            this.permissions.writeRules(
+              this.name,
+              this.permissions.rules(this.name).filter((_candidate, at) => at !== index),
+            );
+            this.permissions.onNotice(
+              `permission: removed ${permissionRuleScope(rule)} from ${this.name}`,
+              "info",
+            );
+          }
+          this.showList();
+        },
+        () => this.showList(),
+      ),
+    );
   }
 
   private showAction(): void {
@@ -857,7 +882,8 @@ class ExtensionPackagesSubmenu extends Container {
  * Main settings selector component.
  */
 export class SettingsSelectorComponent extends Container {
-  private readonly allItems: SettingItem[];
+  private allItems: SettingItem[] = [];
+  private readonly rebuildAllItems: () => void;
   private categoryList: SelectList;
   private settingsList: SettingsList;
   private activeCategory: SettingsCategory;
@@ -1252,61 +1278,73 @@ export class SettingsSelectorComponent extends Container {
       });
     }
 
-    const permissions = config.permissions;
-    if (permissions !== undefined) {
-      for (const name of permissions.listRulesets()) {
-        const ruleCount = permissions.rules(name).length;
-        contributionCategories.set(`permission-ruleset-${name}`, "permissions");
-        items.push({
-          id: `permission-ruleset-${name}`,
-          label: `Ruleset ${name}`,
-          description: "Approval policy rules scoped to this profile",
-          currentValue: `${ruleCount} rule${ruleCount === 1 ? "" : "s"}`,
+    // Permission and extension rows are re-derived on every rebuild so new
+    // rulesets, rule counts, and package counts refresh while the pane is open.
+    const dynamicItems = (): SettingItem[] => {
+      const rows: SettingItem[] = [];
+      const permissions = config.permissions;
+      if (permissions !== undefined) {
+        for (const name of permissions.listRulesets()) {
+          const ruleCount = permissions.rules(name).length;
+          contributionCategories.set(`permission-ruleset-${name}`, "permissions");
+          rows.push({
+            id: `permission-ruleset-${name}`,
+            label: `Ruleset ${name}`,
+            description: "Approval policy rules scoped to this profile",
+            currentValue: `${ruleCount} rule${ruleCount === 1 ? "" : "s"}`,
+            submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+              new PermissionRulesetSubmenu(
+                name,
+                permissions,
+                () => done(),
+                () => this.refreshSettingsList(),
+              ),
+          });
+        }
+        contributionCategories.set("permission-add-rule", "permissions");
+        rows.push({
+          id: "permission-add-rule",
+          label: "Add permission rule",
+          description: "Add an allow, deny, or ask rule for paths matching a glob",
+          currentValue: "open",
           submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-            new PermissionRulesetSubmenu(
-              name,
+            new AddPermissionRuleSubmenu(
               permissions,
               () => done(),
               () => this.refreshSettingsList(),
             ),
         });
       }
-      contributionCategories.set("permission-add-rule", "permissions");
-      items.push({
-        id: "permission-add-rule",
-        label: "Add permission rule",
-        description: "Add an allow, deny, or ask rule for paths matching a glob",
-        currentValue: "open",
-        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-          new AddPermissionRuleSubmenu(
-            permissions,
-            () => done(),
-            () => this.refreshSettingsList(),
-          ),
-      });
-    }
 
-    const extensions = config.extensions;
-    if (extensions !== undefined) {
-      items.push({
-        id: "installed-extensions",
-        label: "Installed extensions",
-        description: "Extension packages loaded in this session",
-        currentValue: `${extensions.installed.length} installed`,
-        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-          new InstalledExtensionsSubmenu(extensions.installed, () => done()),
-      });
-      items.push({
-        id: "extension-packages",
-        label: "Extension packages",
-        description: "Package sources that install extensions, as a JSON document",
-        currentValue: `${extensions.packages().length} package${extensions.packages().length === 1 ? "" : "s"}`,
-        submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
-          new ExtensionPackagesSubmenu(extensions, () => done()),
-      });
-    }
+      const extensions = config.extensions;
+      if (extensions !== undefined) {
+        rows.push({
+          id: "installed-extensions",
+          label: "Installed extensions",
+          description: "Extension packages loaded in this session",
+          currentValue: `${extensions.installed.length} installed`,
+          submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+            new InstalledExtensionsSubmenu(extensions.installed, () => done()),
+        });
+        rows.push({
+          id: "extension-packages",
+          label: "Extension packages",
+          description: "Package sources that install extensions, as a JSON document",
+          currentValue: `${extensions.packages().length} package${extensions.packages().length === 1 ? "" : "s"}`,
+          submenu: (_currentValue: string, done: (selectedValue?: string) => void) =>
+            new ExtensionPackagesSubmenu(extensions, () => done()),
+        });
+      }
+      return rows;
+    };
 
-    this.allItems = orderSettingsWithCategories(items, contributionCategories);
+    this.rebuildAllItems = () => {
+      this.allItems = orderSettingsWithCategories(
+        [...items, ...dynamicItems()],
+        contributionCategories,
+      );
+    };
+    this.rebuildAllItems();
     this.changeSetting = (id, newValue) => {
       switch (id) {
         case "profiles":
@@ -1497,6 +1535,7 @@ export class SettingsSelectorComponent extends Container {
 
   /** Rebuild the current pane so dynamic rows (ruleset names, counts) refresh. */
   private refreshSettingsList(): void {
+    this.rebuildAllItems();
     this.settingsList = this.createSettingsList(undefined);
   }
 

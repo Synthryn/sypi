@@ -321,6 +321,7 @@ function appendTranscriptLateResult(
 
 type CompactionQueuedMessage = {
   text: string;
+  images: ImageContent[];
   mode: "steer" | "followUp";
 };
 
@@ -759,6 +760,8 @@ export class InteractiveMode {
   // Agent subscription unsubscribe function
   private unsubscribe: (() => void) | undefined = undefined;
   private signalCleanupHandlers: Array<() => void> = [];
+  /** True while suspended via Ctrl+Z: stands the SIGINT shutdown handler down. */
+  private sigintSuspended = false;
 
   // Track if editor is in bash mode (text starts with !)
   private isBashMode = false;
@@ -864,10 +867,8 @@ export class InteractiveMode {
       onAction: (diagnostic) => this.openStartupDiagnostic(diagnostic),
     });
     this.chatContainer = new TranscriptComponent({
+      // Notice rows never reach here: TranscriptComponent.openRow filters them.
       onOpen: ({ row }) => {
-        // Status/banner rows (one-line notices) have no message surface;
-        // opening them would flood the screen with a single text row.
-        if (row.component instanceof Text || row.component instanceof Spacer) return;
         this.ui.showOverlay(row.component, { fullscreen: true, pointerPolicy: "full" });
       },
     });
@@ -2912,7 +2913,7 @@ export class InteractiveMode {
           this.editor.setText("");
           await this.session.prompt(pinned.text);
         } else {
-          this.queueCompactionMessage(pinned.text, "steer");
+          this.queueCompactionMessage(pinned, "steer");
         }
         return;
       }
@@ -3837,6 +3838,10 @@ export class InteractiveMode {
 
     for (const signal of signals) {
       const handler = () => {
+        // While suspended via Ctrl+Z the ignoreSigint listener is attached, but
+        // Node still runs every listener: this shutdown handler must stand down
+        // too or a terminal Ctrl+C kills the backgrounded process.
+        if (signal === "SIGINT" && this.sigintSuspended) return;
         // SIGHUP no longer hard-exits: graceful shutdown emits session_shutdown
         // first, then attempts terminal restore. A genuinely dead terminal
         // surfaces as an EIO on the restore writes, which the stdout/stderr
@@ -3889,12 +3894,16 @@ export class InteractiveMode {
 
     // Ignore SIGINT while suspended so Ctrl+C in the terminal does not
     // kill the backgrounded process. The handler is removed on resume.
+    // sigintSuspended also gates the registered SIGINT shutdown handler,
+    // which would otherwise still run and exit the process.
+    this.sigintSuspended = true;
     process.on("SIGINT", ignoreSigint);
 
     // Set up handler to restore TUI when resumed
     process.once("SIGCONT", () => {
       clearInterval(suspendKeepAlive);
       process.removeListener("SIGINT", ignoreSigint);
+      this.sigintSuspended = false;
       this.ui.start();
       this.ui.requestRender(true);
     });
@@ -3908,6 +3917,7 @@ export class InteractiveMode {
     } catch (error) {
       clearInterval(suspendKeepAlive);
       process.removeListener("SIGINT", ignoreSigint);
+      this.sigintSuspended = false;
       throw error;
     }
   }
@@ -3922,9 +3932,20 @@ export class InteractiveMode {
         this.editor.addToHistory?.(text);
         this.editor.setText("");
         await this.session.prompt(text);
-      } else {
-        this.queueCompactionMessage(text, "followUp");
+        return;
       }
+      // Pin @file mentions before queueing so the flushed message carries the
+      // same expansion and images a direct send would.
+      const pinned = await pinFileMentions(
+        text,
+        () => this.sessionManager.getCwd(),
+        (message) => this.showError(message),
+      );
+      if (pinned === undefined) {
+        this.editor.setText(text);
+        return;
+      }
+      this.queueCompactionMessage(pinned, "followUp");
       return;
     }
 
@@ -4227,9 +4248,9 @@ export class InteractiveMode {
     return allQueued.length;
   }
 
-  private queueCompactionMessage(text: string, mode: "steer" | "followUp"): void {
-    this.compactionQueuedMessages.push({ text, mode });
-    this.editor.addToHistory?.(text);
+  private queueCompactionMessage(prompt: PendingUserPrompt, mode: "steer" | "followUp"): void {
+    this.compactionQueuedMessages.push({ text: prompt.text, images: prompt.images, mode });
+    this.editor.addToHistory?.(prompt.text);
     this.editor.setText("");
     this.updatePendingMessagesDisplay();
     this.showStatus("Queued message for after compaction");
@@ -4272,9 +4293,9 @@ export class InteractiveMode {
           if (this.isExtensionCommand(message.text)) {
             await this.session.prompt(message.text);
           } else if (message.mode === "followUp") {
-            await this.session.followUp(message.text);
+            await this.session.followUp(message.text, message.images);
           } else {
-            await this.session.steer(message.text);
+            await this.session.steer(message.text, message.images);
           }
         }
         this.updatePendingMessagesDisplay();
@@ -4305,7 +4326,10 @@ export class InteractiveMode {
 
       // Start a prompt when idle, or queue it into a run still finishing compaction.
       const promptPromise = this.session
-        .prompt(firstPrompt.text, { streamingBehavior: firstPrompt.mode })
+        .prompt(firstPrompt.text, {
+          streamingBehavior: firstPrompt.mode,
+          ...(firstPrompt.images.length > 0 ? { images: firstPrompt.images } : {}),
+        })
         .catch((error) => {
           restoreQueue(error);
         });
@@ -4315,9 +4339,9 @@ export class InteractiveMode {
         if (this.isExtensionCommand(message.text)) {
           await this.session.prompt(message.text);
         } else if (message.mode === "followUp") {
-          await this.session.followUp(message.text);
+          await this.session.followUp(message.text, message.images);
         } else {
-          await this.session.steer(message.text);
+          await this.session.steer(message.text, message.images);
         }
       }
       this.updatePendingMessagesDisplay();
@@ -4943,7 +4967,9 @@ export class InteractiveMode {
         cancelValue: () => undefined,
       },
     );
-    void controller.result;
+    void controller.result.catch((error: unknown) => {
+      this.showError(error instanceof Error ? error.message : String(error));
+    });
   }
 
   private showUserMessageSelector(): void {
@@ -5368,7 +5394,9 @@ export class InteractiveMode {
         cancelValue: () => undefined,
       },
     );
-    void controller.result;
+    void controller.result.catch((error: unknown) => {
+      this.showError(error instanceof Error ? error.message : String(error));
+    });
   }
 
   private showLoginProviderSelector(
@@ -5427,7 +5455,9 @@ export class InteractiveMode {
         cancelValue: () => undefined,
       },
     );
-    void controller.result;
+    void controller.result.catch((error: unknown) => {
+      this.showError(error instanceof Error ? error.message : String(error));
+    });
   }
 
   private async showOAuthSelector(mode: "login" | "logout"): Promise<void> {
@@ -5482,7 +5512,9 @@ export class InteractiveMode {
         cancelValue: () => undefined,
       },
     );
-    void controller.result;
+    void controller.result.catch((error: unknown) => {
+      this.showError(error instanceof Error ? error.message : String(error));
+    });
   }
 
   private async completeProviderAuthentication(
@@ -6057,7 +6089,7 @@ export class InteractiveMode {
   }
 
   private async handleReviewCommand(raw: string): Promise<void> {
-    const handled = await runBuiltinReview(
+    await runBuiltinReview(
       {
         cwd: this.sessionManager.getCwd(),
         session: this.session,
@@ -6069,11 +6101,10 @@ export class InteractiveMode {
       },
       raw,
     );
-    void handled;
   }
 
   private async handleEffortCommand(raw: string): Promise<void> {
-    const handled = await runBuiltinEffort(
+    await runBuiltinEffort(
       {
         hasUI: this.ui !== undefined,
         overlay: this.overlayHost(),
@@ -6087,7 +6118,6 @@ export class InteractiveMode {
       },
       raw,
     );
-    void handled;
   }
 
   private async handleClearCommand(): Promise<void> {

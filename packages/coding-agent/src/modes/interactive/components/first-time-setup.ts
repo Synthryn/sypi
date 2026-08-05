@@ -16,6 +16,13 @@ import { Intro, type MotionLevel } from "../../../core/tui/index.ts";
 import { type TerminalTheme, theme } from "../theme/theme.ts";
 import { SynthrynLogoComponent } from "./synthryn-logo.ts";
 
+// Control characters via their char codes so none appear literally in the
+// regex source (no-control-regex); built once, not per keystroke.
+const PRINTABLE_INPUT = new RegExp(
+  `^[^${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]+$`,
+  "u",
+);
+
 export type FirstTimeSetupResult =
   | {
       readonly kind: "completed";
@@ -950,12 +957,7 @@ export class FirstTimeSetupComponent implements Component {
         this.requestRender();
         return;
       }
-      if (
-        new RegExp(
-          `^[^${String.fromCharCode(0)}-${String.fromCharCode(31)}${String.fromCharCode(127)}]+$`,
-          "u",
-        ).test(keyData)
-      ) {
+      if (PRINTABLE_INPUT.test(keyData)) {
         this.authInput += keyData;
         this.requestRender();
       }

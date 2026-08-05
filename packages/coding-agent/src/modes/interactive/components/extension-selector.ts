@@ -9,6 +9,7 @@ import {
   Spacer,
   Text,
   type Component,
+  type PointerIntent,
   type RenderContext,
   type TUI,
 } from "@synthryn/sypi-tui";
@@ -16,6 +17,31 @@ import { theme } from "../theme/theme.ts";
 import { CountdownTimer } from "./countdown-timer.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 import { keyHint, rawKeyHint } from "./keybinding-hints.ts";
+
+/** One option row that publishes its own pointer region when rendered. */
+class OptionRowText extends Text {
+  private readonly regionId: string;
+  private readonly onPointer: (intent: PointerIntent) => void;
+
+  constructor(text: string, regionId: string, onPointer: (intent: PointerIntent) => void) {
+    super(text, 1, 0);
+    this.regionId = regionId;
+    this.onPointer = onPointer;
+  }
+
+  override render(width: number, context?: RenderContext): string[] {
+    const lines = super.render(width);
+    context?.publish({
+      id: this.regionId,
+      column: 0,
+      row: 0,
+      width: Math.max(1, width),
+      height: Math.max(1, lines.length),
+      handlePointer: this.onPointer,
+    });
+    return lines;
+  }
+}
 
 export interface ExtensionSelectorOptions {
   tui?: TUI;
@@ -33,6 +59,8 @@ export class ExtensionSelectorComponent extends Container {
 
   private options: string[];
   private selectedIndex = 0;
+  /** Option rows the current viewport can show; plain render() shows all. */
+  private maxVisibleRows = Number.POSITIVE_INFINITY;
   private listContainer: Container;
   private onSelectCallback: (option: string) => void;
   private onCancelCallback: () => void;
@@ -107,10 +135,17 @@ export class ExtensionSelectorComponent extends Container {
       : super.render(width, context);
   }
 
-  /** Viewport-aware frame for application shells: keep the title anchored at
-   *  the top and clip the overflowing tail, so a tall option list never
-   *  pushes the title off a short frame. */
+  /** Viewport-aware frame for application shells: window the option list to
+   *  the rows left after the title/hint chrome, so the selection stays visible
+   *  and the key legend is never the first row lost on short frames. */
   renderViewport(width: number, rows: number, context?: RenderContext): string[] {
+    const listLines = this.listContainer.render(width).length;
+    const chromeLines = this.render(width).length - listLines;
+    const nextVisibleRows = Math.max(1, rows - chromeLines);
+    if (nextVisibleRows !== this.maxVisibleRows) {
+      this.maxVisibleRows = nextVisibleRows;
+      this.updateList();
+    }
     const lines = this.render(width, context);
     return lines.length > rows ? lines.slice(0, rows) : lines;
   }
@@ -138,15 +173,61 @@ export class ExtensionSelectorComponent extends Container {
 
   private updateList(): void {
     this.listContainer.clear();
-    for (let i = 0; i < this.options.length; i++) {
+    const total = this.options.length;
+    const windowed = total > this.maxVisibleRows;
+    // A windowed list gives one row to the scroll indicator.
+    const visibleCount = windowed ? Math.max(1, this.maxVisibleRows - 1) : total;
+    const startIndex = Math.max(
+      0,
+      Math.min(this.selectedIndex - Math.floor(visibleCount / 2), total - visibleCount),
+    );
+    const endIndex = Math.min(startIndex + visibleCount, total);
+    for (let i = startIndex; i < endIndex; i++) {
       const option = this.options[i];
       if (option === undefined) continue;
       const isSelected = i === this.selectedIndex;
       const text = isSelected
         ? theme.fg("accent", "→ ") + theme.fg("accent", option)
         : `  ${theme.fg("text", option)}`;
-      this.listContainer.addChild(new Text(text, 1, 0));
+      const index = i;
+      this.listContainer.addChild(
+        new OptionRowText(text, `extension-option-${index}`, (intent) =>
+          this.handleOptionPointer(index, intent),
+        ),
+      );
     }
+    if (startIndex > 0 || endIndex < total) {
+      this.listContainer.addChild(
+        new Text(theme.fg("dim", `  (${this.selectedIndex + 1}/${total})`), 1, 0),
+      );
+    }
+  }
+
+  private handleOptionPointer(index: number, intent: PointerIntent): void {
+    switch (intent.kind) {
+      case "hover":
+        this.setSelectedIndex(index);
+        return;
+      case "activate": {
+        this.setSelectedIndex(index);
+        const selected = this.options[index];
+        if (selected !== undefined) this.onSelectCallback(selected);
+        return;
+      }
+      case "dismiss":
+        this.onCancelCallback();
+        return;
+      case "scroll":
+        this.setSelectedIndex(this.selectedIndex + intent.delta);
+        return;
+      case "drag":
+        return;
+    }
+  }
+
+  private setSelectedIndex(index: number): void {
+    this.selectedIndex = Math.max(0, Math.min(index, Math.max(0, this.options.length - 1)));
+    this.updateList();
   }
 
   handleInput(keyData: string): void {

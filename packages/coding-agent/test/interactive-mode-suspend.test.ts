@@ -122,6 +122,82 @@ describe("InteractiveMode.handleCtrlZ", () => {
     expect(ui.requestRender).toHaveBeenCalledWith(true);
   });
 
+  test("gates the SIGINT shutdown handler while suspended and restores it on SIGCONT", () => {
+    const ui: FakeUi = {
+      start: vi.fn<() => void>(),
+      stop: vi.fn<() => void>(),
+      requestRender: vi.fn<(force?: boolean) => void>(),
+    };
+    const context = {
+      ui,
+      signalCleanupHandlers: [] as Array<() => void>,
+      shutdown: vi
+        .fn<(options?: { fromSignal?: boolean }) => Promise<void>>()
+        .mockResolvedValue(undefined),
+      unregisterSignalHandlers: Reflect.get(
+        InteractiveMode.prototype,
+        "unregisterSignalHandlers",
+      ) as () => void,
+    };
+
+    const prepended = new Map<string, ProcessSignalHandler>();
+    vi.spyOn(process, "prependListener").mockImplementation(((
+      event: string,
+      listener: ProcessSignalHandler,
+    ) => {
+      prepended.set(event, listener);
+      return process;
+    }) as typeof process.prependListener);
+    vi.spyOn(process, "off").mockImplementation(
+      ((_event: string, _listener: () => void) => process) as typeof process.off,
+    );
+    vi.spyOn(process.stdout, "on").mockImplementation(
+      ((_event: string, _listener: () => void) => process.stdout) as typeof process.stdout.on,
+    );
+    vi.spyOn(process.stderr, "on").mockImplementation(
+      ((_event: string, _listener: () => void) => process.stderr) as typeof process.stderr.on,
+    );
+
+    const registerSignalHandlers = Reflect.get(
+      InteractiveMode.prototype,
+      "registerSignalHandlers",
+    ) as (this: typeof context) => void;
+    registerSignalHandlers.call(context);
+    const sigintShutdown = prepended.get("SIGINT");
+    expect(sigintShutdown).toBeDefined();
+
+    const keepAliveHandle = setTimeout(() => undefined, 0);
+    clearTimeout(keepAliveHandle);
+    let sigcontHandler: ProcessSignalHandler | undefined;
+    vi.spyOn(globalThis, "setInterval").mockReturnValue(keepAliveHandle);
+    vi.spyOn(globalThis, "clearInterval").mockImplementation(() => undefined);
+    vi.spyOn(process, "on").mockImplementation(
+      ((_event: string, _listener: () => void) => process) as typeof process.on,
+    );
+    vi.spyOn(process, "once").mockImplementation(((
+      event: string,
+      listener: ProcessSignalHandler,
+    ) => {
+      if (event === "SIGCONT") {
+        sigcontHandler = listener;
+      }
+      return process;
+    }) as typeof process.once);
+    vi.spyOn(process, "removeListener").mockImplementation(
+      ((_event: string, _listener: () => void) => process) as typeof process.removeListener,
+    );
+    vi.spyOn(process, "kill").mockImplementation(() => true);
+
+    callHandleCtrlZ(context);
+
+    sigintShutdown?.();
+    expect(context.shutdown).not.toHaveBeenCalled();
+
+    sigcontHandler?.();
+    sigintShutdown?.();
+    expect(context.shutdown).toHaveBeenCalledWith({ fromSignal: true });
+  });
+
   test("cleans up the temporary handlers if suspension fails", () => {
     const ui: FakeUi = {
       start: vi.fn<() => void>(),
