@@ -417,14 +417,12 @@ describe("Settings workspace parity", () => {
     };
     try {
       const selector = new SettingsSelectorComponent({ ...config(), profiles }, callbacks([]));
-      // profiles -> workspace -> pick personal -> editor actions -> edit JSON
+      // profiles -> workspace -> pick personal -> editor actions. The open
+      // JSON editor captures tab for itself, so the pane switch back to the
+      // categories happens from the actions list.
       selector.handleInput("\r");
       selector.handleInput("\r");
-      selector.handleInput("\u001b[B");
-      selector.handleInput("\u001b[B");
-      selector.handleInput("\u001b[B");
-      selector.handleInput("\r");
-      // back to category focus: the editor surface renders faint-wrapped
+      // back to category focus: the editor actions surface renders faint-wrapped
       selector.handleInput("\t");
       const regions: RenderedRegion[] = [];
       const lines = selector.render(80, context(regions));

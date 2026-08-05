@@ -2,6 +2,7 @@ import {
   type Component,
   type RenderContext,
   SelectList,
+  type SelectListLayoutOptions,
   type TuiInputEvent,
   type TuiInputLayer,
   type TUI,
@@ -26,7 +27,17 @@ const DELETE_PROFILE = "__delete_profile__";
 const CANCEL = "__cancel__";
 const PROFILE_LIST_ROWS = 10;
 const INSPECTOR_COLUMNS = 80;
-const SIDEBAR_COLUMNS = 30;
+const SIDEBAR_MIN_COLUMNS = 30;
+const SIDEBAR_MAX_COLUMNS = 56;
+
+/**
+ * Profile names are short; hug the value column so the sidebar's remaining
+ * room shows each row's description instead of dead padding.
+ */
+const PROFILE_LIST_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 32,
+};
 
 /**
  * TUI subset the JSON Editor needs when the host seam has not supplied a real
@@ -160,11 +171,16 @@ export class ProfileWorkspaceComponent implements Component {
 
   /** Keep profile selection stable at left while its source and policy remain visible. */
   private renderWithInspector(width: number, header: string[], context?: RenderContext): string[] {
-    const sidebarWidth = Math.min(SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.32)));
+    // The sidebar grows with the terminal so each row keeps its description
+    // column where there is room, while the list is still rendered AT the
+    // sidebar width (not full width) and each line is truncated again before
+    // the join, so a long profile description can never push the separator
+    // around or bleed into the inspector pane.
+    const sidebarWidth = Math.min(
+      SIDEBAR_MAX_COLUMNS,
+      Math.max(SIDEBAR_MIN_COLUMNS, Math.floor(width * 0.4)),
+    );
     const inspectorWidth = Math.max(20, width - sidebarWidth - 3);
-    // The list is rendered AT the sidebar width (not full width) and each line
-    // is truncated again before the join, so a long profile description can
-    // never push the separator around or bleed into the inspector pane.
     const listLines = this.list.render(sidebarWidth, context?.offset(header.length, 0));
     const selected = this.scene === "picker" ? this.selectedProfileName() : this.selected;
     const inspector = this.inspectorLines(selected, inspectorWidth);
@@ -228,6 +244,7 @@ export class ProfileWorkspaceComponent implements Component {
       ],
       PROFILE_LIST_ROWS,
       getSelectListTheme(),
+      PROFILE_LIST_LAYOUT,
     );
     const activeIndex = names.indexOf(active);
     if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
@@ -248,6 +265,7 @@ export class ProfileWorkspaceComponent implements Component {
       ],
       PROFILE_LIST_ROWS,
       getSelectListTheme(),
+      PROFILE_LIST_LAYOUT,
     );
     list.onSelect = (item) => this.openEditorItem(item.value, name);
     list.onCancel = () => this.showPicker();
@@ -262,6 +280,7 @@ export class ProfileWorkspaceComponent implements Component {
       ],
       2,
       getSelectListTheme(),
+      PROFILE_LIST_LAYOUT,
     );
     list.onSelect = (item) => {
       if (item.value === DELETE_PROFILE) void this.deleteSelected();

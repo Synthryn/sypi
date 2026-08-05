@@ -80,10 +80,10 @@ describe("ProfileWorkspaceComponent", () => {
     const lines = component.render(100).map(strip);
     const bodyLines = lines.filter((line) => line.includes("│"));
     expect(bodyLines.length).toBeGreaterThan(0);
-    // sidebar width at 100 columns is 30; the separator sits right after it
+    // sidebar width at 100 columns is 40; the separator sits right after it
     // on every row — a drifting index means list text bled between panes.
     for (const line of bodyLines) {
-      expect(line.indexOf("│")).toBe(31);
+      expect(line.indexOf("│")).toBe(41);
     }
   });
 

@@ -766,8 +766,10 @@ describe("Settings Diagnostics facts", () => {
         ],
       }),
     );
-    expect(items[0]?.description).toBe("ok - 1 checks");
-    expect(items[1]?.description).toContain("warning: partial");
+    expect(items[0]?.description).toBe("1 check");
+    // The row label carries the severity word; the summary repeats only the glyph.
+    expect(items[1]?.description).not.toContain("warning");
+    expect(items[1]?.description).toContain("partial");
     expect(items[1]?.detail).toEqual(expect.arrayContaining(["  next: sign in to one provider"]));
   });
 
