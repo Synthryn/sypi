@@ -60,8 +60,9 @@ seeded into product state on first run. Copies load later-wins: the bundled
 seed, the global state copy, and a trust-gated project override. A hosted
 registry will refresh the global copy in the same format. The tables below
 list every entry in the bundled seed; the Core column reflects the product's
-bundled tier, which the seed's `core` annotation marks only in part. A state
-copy or project override may add entries.
+bundled tier (the `tasks` entry is marked `core` because its package,
+sypi-plan, ships in that tier). A state copy or project override may add
+entries.
 
 Each catalog entry records its short name, a one-line summary, the
 extension-API range it was built against, an exact source with verified
@@ -103,7 +104,7 @@ running build.
 | `skills`     | pins host skills machinery to the two sypi roots                         | npm              | core | `/extensions install skills`     |
 | `subagents`  | background child sessions through one agent tool                         | npm              | core | `/extensions install subagents`  |
 | `survey`     | deterministic repository maps injected once at session start             | npm; git on PATH |      | `/extensions install survey`     |
-| `tasks`      | local markdown task boards and task tooling (ships with sypi-plan)       | npm              |      | `/extensions install tasks`      |
+| `tasks`      | local markdown task boards and task tooling (ships with sypi-plan)       | npm              | core | `/extensions install tasks`      |
 
 ### Productivity
 

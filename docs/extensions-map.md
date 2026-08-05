@@ -77,26 +77,32 @@ src/extension-api/`) groups the SDK surface an extension builds on:
 
 ## Core vs optional
 
-The catalog distinguishes the two sets with a `core` flag per entry. Of the 54
-entries in `catalog/index.json`, 25 are core and 29 are optional. The directory
-taxonomy follows it: `packages/extensions/core/` holds the core set plus
-sypi-mcp, sypi-skills, and sypi-web (declared-core names whose catalog flag is
-still optional until embedding lands); `packages/extensions/optional/` holds
-the rest.
+The directory taxonomy is the split: `packages/extensions/core/` holds the 28
+bundled packages, `packages/extensions/optional/` the 24 installable ones. The
+catalog annotates the same split with a `core` flag per entry: of the 54
+entries in `catalog/index.json`, the 28 flagged `"core": true` are exactly the
+core-tier packages; the 26 flagged `"core": false` cover the 24 optional
+packages plus the `ember` theme pack and the `tasks` alias (both described
+below). Per `spec/extension-index.md`, the flag is a listing annotation so the
+shipped set is discoverable from the catalog - it is **not** the selector: the
+build stages the bundled set from the tier directory alone.
 
 - **Core** (`"core": true`): bundled with the product binary, so the CLI loads
-  them with no npm or path install step. `defaultCorePackages()`
-  (`packages/coding-agent/src/core/package-manager.ts`) resolves the bundled
-  set from the catalog seed - the shipped set and the catalog cannot drift. The
-  build embeds each pinned source; the loader materializes the embedded copy
+  them with no npm or path install step. `scripts/bundle-extensions.ts` stages
+  the whole `packages/extensions/core/` tier into the build - there is no name
+  list to keep in sync, so the shipped set and the tier cannot drift. The
+  build embeds the staged kit; the loader materializes the embedded copy
   into the agent state under `bundled-extensions/`
   (`materializeBundledExtensions`, `resolveBundledCoreDir`) and resolves those
-  packages in place (`resolveBundledCorePackageSources`, wired in `main.ts`).
+  packages in place (`resolveBundledCorePackageSources`, wired in `main.ts`),
+  skipping the two opt-in exclusions (`BUNDLED_OPT_IN_EXCLUDED`,
+  `packages/coding-agent/src/core/bundled-extensions.ts`).
   Each bundled extension still passes the profile extension gate, and a
   user/project source providing the same name suppresses the bundled copy.
-  Today the staged kit still comes from the frozen legacy copy list
-  (`DEFAULT_CORE_EXTENSION_NAMES`, `scripts/bundle-extensions.ts`); the
-  catalog-driven fetch-and-embed closes that gap.
+  `defaultCorePackages()` (exported via
+  `packages/coding-agent/src/core/package-manager.ts`) reads the annotation -
+  it filters the seed on `"core": true` for listing surfaces and is not the
+  bundled-set selector.
 - **Individually toggleable.** The profile `extensions` block is a gate over
   what exists: an `enabled` whitelist or a `disabled` blocklist, matched by
   extension name (the directory name, or the file stem for a single-file
@@ -104,26 +110,30 @@ the rest.
   open, because a malformed profile must not silently strip tooling. A disabled
   extension is dropped from the resolved set before any module is imported
   (`readExtensionGate`, `packages/coding-agent/src/core/profile.ts`).
-- **Optional** (no `core` flag): absent until the user installs it, and never
+- **Optional** (`"core": false`): absent until the user installs it, and never
   auto-installed. Official optionals install from the published index as an
   npm source with a sha512 tarball integrity hash, or from a git source pinned
   to a full 40-hex commit sha. Integrity is verified against what a fetch
   actually produced and fails closed on any mismatch (`verifyIntegrity`,
   `catalog/index.ts`).
 
-The 25 core entries:
+The 28 core entries:
 
-| Core extension |                 |                 |                  |               |
-| -------------- | --------------- | --------------- | ---------------- | ------------- |
-| sypi-ask       | sypi-budget     | sypi-checkpoint | sypi-compaction  | sypi-context  |
-| sypi-doctor    | sypi-editor     | sypi-ext        | sypi-goal        | sypi-hashline |
-| sypi-loopguard | sypi-notify     | sypi-osc        | sypi-permissions | sypi-plan     |
-| sypi-redact    | sypi-report     | sypi-rtk        | sypi-sandbox     | sypi-scratch  |
-| sypi-sessions  | sypi-slashguard | sypi-stdin      | sypi-subagents   | sypi-theme    |
+| Core extension |                |                  |                 |
+| -------------- | -------------- | ---------------- | --------------- |
+| sypi-ask       | sypi-budget    | sypi-checkpoint  | sypi-compaction |
+| sypi-context   | sypi-doctor    | sypi-editor      | sypi-ext        |
+| sypi-goal      | sypi-hashline  | sypi-loopguard   | sypi-mcp        |
+| sypi-notify    | sypi-osc       | sypi-permissions | sypi-plan       |
+| sypi-redact    | sypi-report    | sypi-rtk         | sypi-sandbox    |
+| sypi-scratch   | sypi-sessions  | sypi-skills      | sypi-slashguard |
+| sypi-stdin     | sypi-subagents | sypi-theme       | sypi-web        |
 
-(`sypi-editor` is core but deliberately not in the shipped default set: it
-overrides the package-owned composer with a boxed variant, so the restyle stays
-an explicitly installed opt-in.)
+(`sypi-editor` and `sypi-budget` are staged with the bundle but deliberately
+not in the shipped default set (`BUNDLED_OPT_IN_EXCLUDED`): the editor
+overrides the package-owned composer with a boxed variant, and budget's
+banners disrupt the streamed transcript, so both stay explicitly installed
+opt-ins.)
 
 The 24 optional entries under `packages/extensions/optional/`: sypi-swagger,
 sypi-verify, sypi-survey, sypi-plumber, sypi-google-oauth, sypi-kimi-oauth,
@@ -133,7 +143,8 @@ sypi-digest, sypi-drift, sypi-tracker, sypi-openrouter, sypi-netpeek,
 sypi-scheduler, sypi-view, sypi-memory, sypi-mysql (de-published test source,
 filtered from the installable view). The catalog additionally indexes the
 sypi-theme-pack-ember theme pack (which lives in `packages/theme-pack-ember`)
-and the three declared-core names that sit under `core/`.
+and a `tasks` alias entry that resolves to `@synthryn/sypi-plan` - the task
+tooling ships inside the bundled sypi-plan package.
 
 ## Loader and install chain
 
@@ -193,8 +204,9 @@ an install, removal, or edit takes effect on the next load (or `/reload`).
    production installs; `devDependencies` are not available at runtime). The
    `sypi` manifest declares `extensionApi` and `extensions`. `test.ts` is a
    mock-loop assertion built on the shared test harness. The package joins the
-   `packages/extensions/*` workspace, under `core/` when it is flagged core in
-   the catalog, `optional/` otherwise.
+   `packages/extensions/*` workspace, under `core/` when it joins the bundled
+   tier (and is annotated `"core": true` in the catalog), `optional/`
+   otherwise.
 3. **Catalog entry.** Add a v2 entry to `catalog/index.json`: `name`,
    `extension` (the npm package), `summary`, `extensionApi`, `source`
    (`kind: "remote"`, the exact `npm:<name>@<version>` spec), `requirements`
@@ -241,7 +253,7 @@ at `packages/extensions/`.
 | sypi-editor        | core/sypi-editor      | opt-in, not in the default set                                          |
 | sypi-effort        | -                     | absorbed into product core (`packages/coding-agent/src/core/effort.ts`) |
 | sypi-ext           | core/sypi-ext         |                                                                         |
-| sypi-mcp           | core/sypi-mcp         | declared-core; catalog flag still optional                              |
+| sypi-mcp           | core/sypi-mcp         |                                                                         |
 | sypi-memory        | optional/sypi-memory  |                                                                         |
 | sypi-minimax-oauth | -                     | superseded by sypi-minimax-provider                                     |
 | sypi-mysql         | optional/sypi-mysql   | de-published test source                                                |
@@ -250,10 +262,10 @@ at `packages/extensions/`.
 | sypi-rtk           | core/sypi-rtk         |                                                                         |
 | sypi-sandbox       | core/sypi-sandbox     |                                                                         |
 | sypi-sessions      | core/sypi-sessions    |                                                                         |
-| sypi-skills        | core/sypi-skills      | declared-core; catalog flag still optional                              |
+| sypi-skills        | core/sypi-skills      |                                                                         |
 | sypi-subagents     | core/sypi-subagents   |                                                                         |
 | sypi-theme         | core/sypi-theme       |                                                                         |
-| sypi-web           | core/sypi-web         | declared-core; catalog flag still optional                              |
+| sypi-web           | core/sypi-web         |                                                                         |
 
 The shared `core/` modules the shim exposed (board, tui, oauth, profile, ...)
 moved into `packages/coding-agent/src/core/` and are reachable only through the
