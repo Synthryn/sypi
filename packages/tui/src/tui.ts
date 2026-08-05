@@ -951,9 +951,11 @@ export class TUI extends Container {
     this.overlayStack.push(entry);
     this.clearPointerRegions();
     // Only focus if overlay is actually visible
-    if (!options?.nonCapturing && this.isOverlayVisible(entry)) {
+    const capturesFocus = !options?.nonCapturing && this.isOverlayVisible(entry);
+    if (capturesFocus) {
       this.setFocus(component);
     }
+    this.releaseTextSelectionFrame(capturesFocus);
     if (this.lifecycle === "running") this.terminal.hideCursor();
     this.requestRender();
 
@@ -973,6 +975,7 @@ export class TUI extends Container {
           }
           if (this.overlayStack.length === 0 && this.lifecycle === "running")
             this.terminal.hideCursor();
+          this.releaseTextSelectionFrame(false);
           this.requestRender();
         }
       },
@@ -981,6 +984,7 @@ export class TUI extends Container {
         this.clearPointerRegions();
         entry.hidden = hidden;
         // Update focus when hiding/showing
+        let recapturesFocus = false;
         if (hidden) {
           this.clearOverlayFocusRestoreFor(entry);
           // If this overlay had focus, move focus to next visible or preFocus
@@ -990,11 +994,13 @@ export class TUI extends Container {
           }
         } else {
           // Restore focus to this overlay when showing (if it's actually visible)
-          if (!options?.nonCapturing && this.isOverlayVisible(entry)) {
+          recapturesFocus = !options?.nonCapturing && this.isOverlayVisible(entry);
+          if (recapturesFocus) {
             entry.focusOrder = ++this.focusOrderCounter;
             this.setFocus(component);
           }
         }
+        this.releaseTextSelectionFrame(recapturesFocus);
         this.requestRender();
       },
       isHidden: () => entry.hidden,
@@ -1055,7 +1061,24 @@ export class TUI extends Container {
       this.setFocus(topVisible?.component ?? overlay.preFocus);
     }
     if (this.overlayStack.length === 0 && this.lifecycle === "running") this.terminal.hideCursor();
+    this.releaseTextSelectionFrame(false);
     this.requestRender();
+  }
+
+  /**
+   * Overlay traffic outranks the selection-mode freeze: a held frame would
+   * leave the overlay — or the content it uncovers — unpainted. An overlay that
+   * also takes the keyboard means the user has moved on, so the mode ends
+   * outright and the first escape reaches that overlay's own cancel claim
+   * instead of being spent on the way out of the mode.
+   */
+  private releaseTextSelectionFrame(endsMode: boolean): void {
+    if (!this.textSelectionMode) return;
+    if (endsMode) {
+      this.setTextSelectionMode(false);
+      return;
+    }
+    this.textSelectionFramePainted = false;
   }
 
   /** Check if there are any visible overlays */
@@ -1517,6 +1540,9 @@ export class TUI extends Container {
       clearTimeout(this.renderTimer);
       this.renderTimer = undefined;
     }
+    // A cancelled render will never reach doRender(), so any test waiter
+    // blocked on it would otherwise hang forever.
+    this.notifyTestRenderWaiters();
   }
 
   private cancelPendingTerminalQueries(failures: unknown[]): void {
@@ -1599,6 +1625,9 @@ export class TUI extends Container {
     this.hardwareCursorRow = 0;
     this.maxLinesRendered = 0;
     this.previousViewportTop = 0;
+    // Nothing painted before the pause survives it, so the frame the app draws
+    // on resume outranks the selection-mode freeze, exactly as a resize does.
+    this.textSelectionFramePainted = false;
     this.clearPointerRegions();
   }
 
@@ -1624,6 +1653,7 @@ export class TUI extends Container {
         this.renderRequested = false;
         this.lastRenderAt = performance.now();
         this.doRender();
+        this.notifyTestRenderWaiters();
       });
       return;
     }
@@ -1646,10 +1676,32 @@ export class TUI extends Container {
       this.renderRequested = false;
       this.lastRenderAt = performance.now();
       this.doRender();
+      this.notifyTestRenderWaiters();
       if (this.renderRequested) {
         this.scheduleRender();
       }
     }, delay);
+  }
+
+  private testRenderWaiters: Array<() => void> = [];
+
+  private notifyTestRenderWaiters(): void {
+    if (this.testRenderWaiters.length === 0) return;
+    const waiters = this.testRenderWaiters;
+    this.testRenderWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
+  /**
+   * Test-only: resolves once any render currently requested or scheduled has
+   * flushed through doRender(), or immediately if none is pending. Suites that
+   * cannot use fake timers (e.g. node:test) use this instead of a fixed sleep
+   * to observe the throttled render pipeline deterministically.
+   */
+  async waitForRenderForTest(): Promise<void> {
+    await new Promise<void>((resolve) => process.nextTick(resolve));
+    if (!this.renderRequested && !this.renderTimer) return;
+    await new Promise<void>((resolve) => this.testRenderWaiters.push(resolve));
   }
 
   private handleInput(data: string): void {

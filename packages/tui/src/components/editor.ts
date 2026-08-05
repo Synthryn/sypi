@@ -411,7 +411,7 @@ export class Editor implements Component, Focusable {
     this.cancelClaim = {
       rung: "request",
       isActive: () => this.autocompleteRequestPending || this.autocompleteState !== null,
-      settle: () => this.cancelPalette(),
+      settle: () => this.cancelAutocomplete(),
     };
   }
 
@@ -763,7 +763,9 @@ export class Editor implements Component, Focusable {
     // Handle autocomplete mode
     if (this.autocompleteState && this.autocompleteList) {
       if (kb.matches(data, "tui.select.cancel")) {
-        this.cancelPalette();
+        // The palette closes over the draft that opened it: the legend promises
+        // "esc close", and a wiped composer loses text the user still wants.
+        this.cancelAutocomplete();
         return;
       }
 
@@ -2536,7 +2538,7 @@ export class Editor implements Component, Focusable {
     this.autocompletePrefix = suggestions.prefix;
     this.autocompleteList = this.createAutocompleteList(suggestions.prefix, suggestions.items);
     this.autocompleteList.onSelect = () => this.acceptAutocomplete("confirm");
-    this.autocompleteList.onCancel = () => this.cancelPalette();
+    this.autocompleteList.onCancel = () => this.cancelAutocomplete();
 
     const bestMatchIndex = this.getBestAutocompleteMatchIndex(
       suggestions.items,
@@ -2569,24 +2571,6 @@ export class Editor implements Component, Focusable {
   private cancelAutocomplete(): void {
     this.cancelAutocompleteRequest();
     this.clearAutocompleteUi();
-  }
-
-  /**
-   * User-initiated palette cancel (Escape, Ctrl+C, or right-click dismiss).
-   * Drops the slash draft together with the palette: a canceled command
-   * must not linger as half-typed input, or a retyped `/command` appends
-   * to the stale draft (`/settings` + `/settings` = `/settingssettings`)
-   * and its palette never reopens.
-   */
-  private cancelPalette(): void {
-    const isSlashDraft = this.autocompleteState !== null && this.autocompletePrefix.startsWith("/");
-    this.cancelAutocomplete();
-    if (isSlashDraft) {
-      this.state = { lines: [""], cursorLine: 0, cursorCol: 0 };
-      this.scrollOffset = 0;
-      this.lastAction = null;
-      if (this.onChange) this.onChange("");
-    }
   }
 
   public isShowingAutocomplete(): boolean {

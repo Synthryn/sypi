@@ -2575,7 +2575,7 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.getText(), "/");
     });
 
-    void it("clears the slash draft when the palette is canceled", async () => {
+    void it("keeps the slash draft when the palette is canceled", async () => {
       const editor = new Editor(createTestTUI(), defaultEditorTheme);
       editor.setAutocompleteProvider({
         getSuggestions: async () => ({
@@ -2589,12 +2589,32 @@ void describe("Editor component", () => {
       assert.strictEqual(editor.isShowingAutocomplete(), true);
       assert.strictEqual(editor.getText(), "/settings");
 
-      // Escape cancels the palette and drops the canceled slash draft, so
-      // a retyped command starts from a clean composer instead of
-      // appending to the stale text (/settings + /settings).
+      // The composer legend promises "esc close": the first escape closes the
+      // palette over the draft that opened it, and the draft stays editable.
       editor.handleInput("\x1b");
       assert.strictEqual(editor.isShowingAutocomplete(), false);
-      assert.strictEqual(editor.getText(), "");
+      assert.strictEqual(editor.getText(), "/settings");
+    });
+
+    void it("keeps the slash draft when the palette cancel claim settles", async () => {
+      const tui = createTestTUI();
+      const editor = new Editor(tui, defaultEditorTheme);
+      editor.setAutocompleteProvider({
+        getSuggestions: async () => ({
+          items: [{ value: "settings", label: "settings" }],
+          prefix: "/settings",
+        }),
+        applyCompletion,
+      });
+      editor.handleInput("/settings");
+      await flushAutocomplete();
+      assert.strictEqual(editor.isShowingAutocomplete(), true);
+
+      // Ctrl+C and a right-click dismiss reach the palette through the cancel
+      // claim rather than the key path; both close it over the same draft.
+      editor.cancelClaim.settle({ kind: "keyboard", data: "\x1b" });
+      assert.strictEqual(editor.isShowingAutocomplete(), false);
+      assert.strictEqual(editor.getText(), "/settings");
     });
 
     void it("keeps the draft when non-slash autocomplete is canceled", async () => {

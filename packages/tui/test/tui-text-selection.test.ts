@@ -105,9 +105,10 @@ class TickingStatus implements Component {
   invalidate(): void {}
 }
 
-async function settleFrame(): Promise<void> {
-  await new Promise<void>((resolve) => process.nextTick(resolve));
-  await new Promise<void>((resolve) => setTimeout(resolve, 20));
+/** Waits for any render the preceding action triggered to actually paint, via
+ * TUI's own completion hook rather than racing its throttle with a timer. */
+async function settleFrame(tui: TUI): Promise<void> {
+  await tui.waitForRenderForTest();
 }
 
 /** Everything the terminal was told to draw, with tracking sequences included. */
@@ -125,13 +126,13 @@ void describe("TUI text selection mode", () => {
     tui.addChild(editor);
     tui.setFocus(editor);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
     terminal.writes.length = 0;
 
     terminal.sendInput(TOGGLE_F2);
-    await settleFrame();
+    await settleFrame(tui);
 
     assert.strictEqual(tui.isTextSelectionMode(), true);
     assert.ok(terminal.writes.includes(POINTER_TRACKING_OFF));
@@ -143,7 +144,7 @@ void describe("TUI text selection mode", () => {
 
     terminal.writes.length = 0;
     terminal.sendInput(TOGGLE_F2);
-    await settleFrame();
+    await settleFrame(tui);
 
     assert.strictEqual(tui.isTextSelectionMode(), false);
     assert.ok(terminal.writes.includes(POINTER_TRACKING_CLICK));
@@ -160,10 +161,10 @@ void describe("TUI text selection mode", () => {
     tui.addChild(editor);
     tui.setFocus(editor);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.sendInput(TOGGLE_SHIFT_CTRL_S);
-    await settleFrame();
+    await settleFrame(tui);
 
     assert.strictEqual(tui.isTextSelectionMode(), true);
     tui.stop();
@@ -177,10 +178,10 @@ void describe("TUI text selection mode", () => {
     tui.addChild(editor);
     tui.setFocus(editor);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.sendInput(TOGGLE_F2);
-    await settleFrame();
+    await settleFrame(tui);
     terminal.sendInput("h");
     terminal.sendInput("i");
 
@@ -197,10 +198,10 @@ void describe("TUI text selection mode", () => {
     tui.addChild(editor);
     tui.setFocus(editor);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.sendInput(TOGGLE_F2);
-    await settleFrame();
+    await settleFrame(tui);
     // Focus in/out reports arrive whenever the user clicks into the window to
     // start a selection; they must not hand the mouse back mid-drag.
     terminal.sendInput("\x1b[O");
@@ -227,12 +228,12 @@ void describe("TUI text selection mode", () => {
       },
     });
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.sendInput(TOGGLE_F2);
-    await settleFrame();
+    await settleFrame(tui);
     terminal.sendInput("\x1b");
-    await settleFrame();
+    await settleFrame(tui);
 
     assert.strictEqual(tui.isTextSelectionMode(), false);
     assert.strictEqual(cancels, 0);
@@ -252,11 +253,11 @@ void describe("TUI text selection mode", () => {
     tui.setFocus(editor);
     tui.setApplicationViewport(true);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.writes.length = 0;
     tui.setTextSelectionMode(true);
-    await settleFrame();
+    await settleFrame(tui);
 
     const frame = painted(terminal);
     assert.ok(frame.includes("text selection on"), frame);
@@ -264,7 +265,7 @@ void describe("TUI text selection mode", () => {
 
     terminal.writes.length = 0;
     tui.setTextSelectionMode(false);
-    await settleFrame();
+    await settleFrame(tui);
     assert.ok(!painted(terminal).includes("text selection on"));
     tui.stop();
   });
@@ -276,14 +277,14 @@ void describe("TUI text selection mode", () => {
     tui.addChild(editor);
     tui.setFocus(editor);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     const handle = tui.showOverlay(new BoardPane(), { fullscreen: true });
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.writes.length = 0;
     tui.setTextSelectionMode(true);
-    await settleFrame();
+    await settleFrame(tui);
 
     const frame = painted(terminal);
     assert.ok(frame.includes("text selection on"), frame);
@@ -300,11 +301,11 @@ void describe("TUI text selection mode", () => {
     tui.setFocus(editor);
     tui.setApplicationViewport(true);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.writes.length = 0;
     tui.setTextSelectionMode(true);
-    await settleFrame();
+    await settleFrame(tui);
 
     const frame = painted(terminal);
     assert.ok(frame.includes("select · f2/esc"), frame);
@@ -320,11 +321,11 @@ void describe("TUI text selection mode", () => {
     tui.setFocus(editor);
     tui.setApplicationViewport(true);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     terminal.writes.length = 0;
     tui.setTextSelectionMode(true);
-    await settleFrame();
+    await settleFrame(tui);
 
     const frame = painted(terminal);
     assert.ok(frame.includes("text selection on · paused · f2/esc exit"), frame);
@@ -338,20 +339,20 @@ void describe("TUI text selection mode", () => {
     tui.addChild(ticker);
     tui.setApplicationViewport(true);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     tui.setTextSelectionMode(true);
-    await settleFrame();
+    await settleFrame(tui);
     terminal.writes.length = 0;
 
     // A statusline tick would otherwise rewrite every row of the frame.
     ticker.tick();
     tui.requestRender();
-    await settleFrame();
+    await settleFrame(tui);
     assert.deepStrictEqual(terminal.writes, []);
 
     tui.setTextSelectionMode(false);
-    await settleFrame();
+    await settleFrame(tui);
     assert.ok(painted(terminal).includes("tick 1"));
     tui.stop();
   });
@@ -362,15 +363,103 @@ void describe("TUI text selection mode", () => {
     tui.addChild(new TickingStatus());
     tui.setApplicationViewport(true);
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     tui.setTextSelectionMode(true);
-    await settleFrame();
+    await settleFrame(tui);
     terminal.writes.length = 0;
 
     terminal.resize(60, 8);
-    await settleFrame();
+    await settleFrame(tui);
     assert.ok(painted(terminal).includes("text selection on"));
+    tui.stop();
+  });
+
+  void it("repaints on resume after the app was paused with the mode on", async () => {
+    const terminal = new RecordingTerminal(80, 8);
+    const tui = new TUI(terminal);
+    tui.addChild(new TickingStatus());
+    tui.setApplicationViewport(true);
+    tui.start();
+    await settleFrame(tui);
+
+    tui.setTextSelectionMode(true);
+    await settleFrame(tui);
+
+    // Ctrl+Z hands the terminal back; `fg` starts the same TUI again, and the
+    // screen it returns to is whatever the shell left behind.
+    tui.stop();
+    terminal.writes.length = 0;
+    tui.start();
+    await settleFrame(tui);
+
+    assert.strictEqual(tui.isTextSelectionMode(), true);
+    assert.ok(painted(terminal).includes("text selection on"), painted(terminal));
+    tui.stop();
+  });
+
+  void it("shows an overlay opened during the mode and spends its first escape on it", async () => {
+    const terminal = new RecordingTerminal(80, 8);
+    const tui = new TUI(terminal);
+    const editor = new Editor(tui, defaultEditorTheme);
+    let cancels = 0;
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.setCancelKeyMatcher((data) => data === "\x1b");
+    tui.start();
+    await settleFrame(tui);
+
+    tui.setTextSelectionMode(true);
+    await settleFrame(tui);
+    terminal.writes.length = 0;
+
+    const handle = tui.showOverlay(new BoardPane(), { fullscreen: true });
+    const release = tui.registerCancelClaim({
+      rung: "request",
+      isActive: () => true,
+      settle: () => {
+        cancels += 1;
+        handle.hide();
+      },
+    });
+    await settleFrame(tui);
+
+    assert.strictEqual(tui.isTextSelectionMode(), false);
+    assert.ok(painted(terminal).includes("board pane content"), painted(terminal));
+
+    terminal.sendInput("\x1b");
+    await settleFrame(tui);
+    assert.strictEqual(cancels, 1);
+
+    release();
+    tui.stop();
+  });
+
+  void it("paints a non-capturing overlay without ending the mode", async () => {
+    const terminal = new RecordingTerminal(80, 8);
+    const tui = new TUI(terminal);
+    const editor = new Editor(tui, defaultEditorTheme);
+    tui.addChild(editor);
+    tui.setFocus(editor);
+    tui.setApplicationViewport(true);
+    tui.start();
+    await settleFrame(tui);
+
+    tui.setTextSelectionMode(true);
+    await settleFrame(tui);
+    terminal.writes.length = 0;
+
+    const handle = tui.showOverlay(new BoardPane(), { nonCapturing: true, row: 0, col: 0 });
+    await settleFrame(tui);
+
+    assert.strictEqual(tui.isTextSelectionMode(), true);
+    assert.ok(painted(terminal).includes("board pane content"), painted(terminal));
+
+    // Taking it away must not leave its cells behind under the frozen frame.
+    terminal.writes.length = 0;
+    handle.hide();
+    await settleFrame(tui);
+    assert.ok(!painted(terminal).includes("board pane content"), painted(terminal));
     tui.stop();
   });
 
@@ -381,7 +470,7 @@ void describe("TUI text selection mode", () => {
     tui.onTextSelectionModeChange = (active) => changes.push(active);
     tui.addChild(new Editor(tui, defaultEditorTheme));
     tui.start();
-    await settleFrame();
+    await settleFrame(tui);
 
     tui.setTextSelectionMode(true);
     tui.setTextSelectionMode(true);

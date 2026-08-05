@@ -36,7 +36,6 @@ import { progressList } from "../../../coding-agent/src/core/tui/progress.ts";
 import { createSegmentBar } from "../../../coding-agent/src/core/tui/segment.ts";
 import { ListSurface } from "../../../coding-agent/src/core/tui/list-surface.ts";
 import { legacySpan as span } from "../../../coding-agent/src/core/tui/span.ts";
-import { dottedLeaders, table } from "../../../coding-agent/src/core/tui/table.ts";
 import { Tabs } from "../../../coding-agent/src/core/tui/tabs.ts";
 import { visibleWidth } from "../../../coding-agent/src/core/tui/width.ts";
 
@@ -122,23 +121,6 @@ const SURFACES: readonly Surface[] = [
   ],
   ["plainFrame", plainFrame({ body: [LONG], fg })],
   ["rule", rule()],
-  [
-    "table",
-    table(
-      {
-        columns: [{ header: "name" }, { header: "value", size: "grow" }],
-        rows: [[LONG, LONG]],
-        collapseBelow: 32,
-        empty: "no rows yet",
-      },
-      fg,
-    ),
-  ],
-  [
-    "table (empty)",
-    table({ columns: [{ header: "name" }], rows: [], empty: "no rows yet - add one" }, fg),
-  ],
-  ["dottedLeaders", dottedLeaders([{ label: LONG, value: "42" }], fg)],
   ["keyValue", keyValue([{ label: "profile", value: LONG }], fg, { collapseBelow: 32 })],
   ["keyValue (empty)", keyValue([], fg, { empty: "no fields yet" })],
   [
@@ -318,7 +300,7 @@ describe("narrow degradation is chosen, not incidental", () => {
   });
 
   it("gives an empty surface something to say at the floor", () => {
-    for (const name of ["listSurface (empty)", "table (empty)", "keyValue (empty)"]) {
+    for (const name of ["listSurface (empty)", "keyValue (empty)", "progressList (empty)"]) {
       const surface = SURFACES.find(([id]) => id === name);
       expect(surface, name).toBeDefined();
       const lines = surface?.[1](FLOOR) ?? [];
