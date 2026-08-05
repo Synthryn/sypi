@@ -427,9 +427,9 @@ describe("harness compaction", () => {
     expect(preparation?.previousSummary).toBe("First summary");
     expect(preparation?.firstKeptEntryId).toBeTruthy();
     expect(preparation?.retainedTail.length).toBeGreaterThan(0);
-    expect(preparation?.tokensBefore).toBe(
-      estimateContextTokens(buildSessionContext(pathEntries).messages).tokens,
-    );
+    // a3's usage (8000 in + 2000 out) is the last provider-reported context size
+    // and nothing trails it, so tokensBefore must be exactly that total.
+    expect(preparation?.tokensBefore).toBe(10000);
   });
 
   it("prepares split-turn compaction with prior file-operation details", () => {

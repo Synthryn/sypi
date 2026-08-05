@@ -151,8 +151,9 @@ describe("root harness cleanup", () => {
   });
 
   it("allows extension-style teardown to create a harness", () => {
+    // No teardown has armed yet — proves the next test's harness comes from OUR afterEach.
+    expect(createdInExtensionTeardown).toBeUndefined();
     createDuringTeardown = true;
-    expect(createDuringTeardown).toBe(true);
   });
 
   it("cleans a harness created by preceding extension teardown", () => {

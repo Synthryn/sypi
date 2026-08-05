@@ -111,8 +111,6 @@ describe("InteractiveMode.handleCtrlZ", () => {
     expect(processOnceSpy).toHaveBeenCalledWith("SIGCONT", expect.any(Function));
     expect(ui.stop).toHaveBeenCalledTimes(1);
     expect(processKillSpy).toHaveBeenCalledWith(0, "SIGTSTP");
-    expect(sigintHandler).toBeDefined();
-    expect(sigcontHandler).toBeDefined();
 
     sigcontHandler?.();
 

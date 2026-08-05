@@ -94,7 +94,6 @@ describe("#6647 compaction retries transient summarization failures", () => {
       retry: { enabled: true, maxRetries: 3, baseDelayMs: 0 },
     });
 
-    const model = harness.getModel();
     const error = (errorMessage: string): AssistantMessage => ({
       ...fauxAssistantMessage("", { stopReason: "error", errorMessage }),
       usage: createUsage(10),
@@ -120,8 +119,6 @@ describe("#6647 compaction retries transient summarization failures", () => {
     expect(starts[0]).toMatchObject({ attempt: 1, maxAttempts: 3, errorMessage: "terminated" });
     expect(starts[1]).toMatchObject({ attempt: 2, maxAttempts: 3 });
     expect(ends[0]).toMatchObject({ type: "summarization_retry_finished" });
-    // model.* referenced to keep imports honest
-    expect(model.id).toBeTruthy();
   });
 
   it("does not retry a non-retryable error (insufficient_quota)", async () => {

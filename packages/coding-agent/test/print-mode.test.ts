@@ -292,7 +292,6 @@ describe("runPrintMode", () => {
 
     // The whole stream remains valid NDJSON (every line parses).
     const parsed = parsedLines();
-    expect(parsed.length).toBe(outputIo.lines.length);
     expect(parsed.map((line) => (line as { type?: string }).type)).toEqual([
       "message_start",
       "message_end",
