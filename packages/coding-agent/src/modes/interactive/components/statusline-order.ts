@@ -12,6 +12,7 @@ import {
   moveStatuslineSegment,
   statuslineSegmentGroups,
   STATUSLINE_ORDER_IDS,
+  STATUSLINE_ORDER_NONE,
   STATUSLINE_SEGMENT_LABELS,
   toggleStatuslineSegment,
 } from "../../../core/tui/statusline/statusline-order.ts";
@@ -58,6 +59,9 @@ const LEGENDS: readonly (readonly [string, string])[] = [
   ["space toggles · shift+↑↓ moves", "v view · esc back"],
 ];
 
+/** Legend while the order is pinned elsewhere: only the harmless keys. */
+const LOCKED_LEGEND = "v switches category/order view  esc back";
+
 export interface StatuslineOrderEditorOptions {
   /** Name of the profile whose statusline.order these edits target. */
   readonly profile: string;
@@ -65,6 +69,10 @@ export interface StatuslineOrderEditorOptions {
   readonly order: readonly string[];
   /** Persist the whitelist; an empty array restores the built-in default. */
   readonly setOrder: (order: readonly string[]) => void;
+  /** Set when the shown order comes from a layer this editor does not write
+   *  (a project profile pin): the editor lists it read-only and says so, rather
+   *  than writing a file the user is not looking at for no visible effect. */
+  readonly pinnedBy?: string;
   /** Live snapshot of the effective statusline toggles + thresholds. The
    *  preview gates the same segments the live HUD gates, so toggling
    *  tempo/usageLimit/etc. is reflected immediately. */
@@ -93,7 +101,8 @@ export function statuslineOrderSummary(order: readonly string[]): string {
  * by display order (`v`) so a reorder visibly moves its row. Space/enter/click
  * toggles membership, shift+↑/↓ — or `[`/`]`, or the footer buttons — moves the
  * selected segment, `c` restores the built-in default order (an empty
- * whitelist), and every mutation persists through the host seam.
+ * whitelist), and every mutation persists through the host seam. When another
+ * layer pins the order, the same list is shown read-only with the reason.
  */
 export class StatuslineOrderSubmenu extends Container {
   private readonly profile: string;
@@ -101,6 +110,7 @@ export class StatuslineOrderSubmenu extends Container {
   private readonly setOrder: (order: readonly string[]) => void;
   private readonly done: (selectedValue?: string) => void;
   private readonly settings: () => StatuslineSettings;
+  private readonly pinnedBy: string | undefined;
   private order: readonly string[];
   private view: EditorView = "category";
   private selectedId: string;
@@ -114,6 +124,7 @@ export class StatuslineOrderSubmenu extends Container {
     this.setOrder = options.setOrder;
     this.done = options.done;
     this.settings = options.settings;
+    this.pinnedBy = options.pinnedBy;
     this.selectedId = firstSegmentId(this.rows());
   }
 
@@ -157,7 +168,7 @@ export class StatuslineOrderSubmenu extends Container {
   override render(width: number, context?: RenderContext): string[] {
     const lines = [
       theme.bold(theme.fg("accent", truncateToWidth(`statusline · ${this.profile}`, width, ""))),
-      ...legendFor(width).map((line) => theme.fg("muted", truncateToWidth(line, width, ""))),
+      ...this.headerLines(width),
       "",
       ...this.previewLines(width),
       "",
@@ -205,22 +216,44 @@ export class StatuslineOrderSubmenu extends Container {
     return lines;
   }
 
-  /** Footer buttons: every mutation the legend names, reachable by pointer. */
+  /** The two lines under the title: the key legend, or — when the order is
+   *  pinned elsewhere — why nothing here can be changed. */
+  private headerLines(width: number): readonly string[] {
+    if (this.pinnedBy === undefined) {
+      return legendFor(width).map((line) => theme.fg("muted", truncateToWidth(line, width, "")));
+    }
+    return [
+      theme.fg("warning", truncateToWidth(this.lockNotice(), width, "…")),
+      theme.fg("muted", truncateToWidth(LOCKED_LEGEND, width, "")),
+    ];
+  }
+
+  /** Why the editor refuses to write, naming the file that wins instead. */
+  private lockNotice(): string {
+    return `read-only · this project pins statusline.order in ${this.pinnedBy ?? ""}`;
+  }
+
+  /** Footer buttons: every mutation the legend names, reachable by pointer.
+   *  A pinned order keeps only the view switch — the rest cannot apply. */
   private actionLines(
     width: number,
     row: number,
     context: RenderContext | undefined,
   ): readonly string[] {
-    const candidates: readonly EditorAction[] = [
-      { id: "statusline-move-up", text: "↑ move up", run: () => this.move(-1) },
-      { id: "statusline-move-down", text: "↓ move down", run: () => this.move(1) },
-      {
-        id: "statusline-view",
-        text: this.view === "category" ? "order view" : "category view",
-        run: () => this.toggleView(),
-      },
-      { id: "statusline-defaults", text: "restore defaults", run: () => this.clearOrder() },
-    ];
+    const viewAction: EditorAction = {
+      id: "statusline-view",
+      text: this.view === "category" ? "order view" : "category view",
+      run: () => this.toggleView(),
+    };
+    const candidates: readonly EditorAction[] =
+      this.pinnedBy !== undefined
+        ? [viewAction]
+        : [
+            { id: "statusline-move-up", text: "↑ move up", run: () => this.move(-1) },
+            { id: "statusline-move-down", text: "↓ move down", run: () => this.move(1) },
+            viewAction,
+            { id: "statusline-defaults", text: "restore defaults", run: () => this.clearOrder() },
+          ];
     // A half-drawn button is not clickable in the part that got cut, so the
     // row keeps only the buttons that fit whole (move always leads).
     const shown: EditorAction[] = [];
@@ -252,7 +285,10 @@ export class StatuslineOrderSubmenu extends Container {
     const position = effective.indexOf(this.selectedId);
     const place =
       position === -1 ? "hidden" : `position ${position + 1}/${STATUSLINE_ORDER_IDS.length}`;
-    return `${this.selectedId} · ${place} · ${this.view} view`;
+    const view = `${this.view} view`;
+    return this.pinnedBy === undefined
+      ? `${this.selectedId} · ${place} · ${view}`
+      : `${this.selectedId} · ${place} · ${view} · read-only`;
   }
 
   /** Rows for the active view; every segment appears exactly once in both. */
@@ -294,26 +330,39 @@ export class StatuslineOrderSubmenu extends Container {
   }
 
   private toggle(): void {
-    this.persist(toggleStatuslineSegment(this.effective(), this.selectedId));
+    if (this.pinnedBy !== undefined) return;
+    const next = toggleStatuslineSegment(this.effective(), this.selectedId);
+    // Hiding the last segment must leave the statusline empty. A bare [] reads
+    // back as "use the built-in default", which would turn every segment on.
+    this.persist(next.length === 0 ? [STATUSLINE_ORDER_NONE] : next);
   }
 
   /** Move the selection one slot in the persisted order. A hidden segment has
    *  no slot, and an edge move is a no-op, so neither writes. */
   private move(delta: -1 | 1): void {
+    if (this.pinnedBy !== undefined) return;
     const current = this.effective();
     if (!current.includes(this.selectedId)) return;
     const next = moveStatuslineSegment(current, this.selectedId, delta);
     if (next.length === current.length && next.every((id, index) => id === current[index])) return;
+    // Category rows are a fixed grouping, so a reorder cannot show up in them:
+    // the swap would happen off-screen against another category's segment.
+    // Switch to the view whose rows are the order being changed, then move.
+    if (this.view === "category") this.setView("order");
     this.persist(next);
   }
 
   private clearOrder(): void {
-    if (this.order.length === 0) return;
+    if (this.pinnedBy !== undefined || this.order.length === 0) return;
     this.persist([]);
   }
 
   private toggleView(): void {
-    this.view = this.view === "category" ? "order" : "category";
+    this.setView(this.view === "category" ? "order" : "category");
+  }
+
+  private setView(view: EditorView): void {
+    this.view = view;
     this.scrollTop = 0;
   }
 

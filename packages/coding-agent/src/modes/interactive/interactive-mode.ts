@@ -121,17 +121,18 @@ import {
   type OverlayHostOptions,
 } from "../../core/tui/overlay.ts";
 import { isPlanMode, setPlanMode } from "../../core/plan-mode.ts";
+import { FooterSlot } from "../../core/tui/footer-slot.ts";
 import { openSettingsWorkspace } from "../../core/tui/settings-workspace.ts";
 import { createStatuslineLiveHooks } from "../../core/tui/statusline/controller.ts";
+import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
 import {
   readStatuslineSettings,
   type StatuslineSettings,
 } from "../../core/tui/statusline/statusline-state.ts";
 import { sanitizeStatuslineOrder } from "../../core/tui/statusline/statusline-order.ts";
 import type { StatuslineLiveHooks } from "../../core/statusline-live-hooks.ts";
-import { copyToClipboard, readClipboardText } from "../../utils/clipboard.ts";
+import { copyToClipboardVerified, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
-import { formatTokens } from "../../utils/format-tokens.ts";
 import { parseGitUrl } from "../../utils/git.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
@@ -493,14 +494,45 @@ function createSettingsPermissionsSeam(
   };
 }
 
+/** Where a project pins profile settings — the trusted layer that outranks the
+ *  global profile the settings editor writes (mirrors core/profile.ts). */
+const PROJECT_PROFILE_FILE = `${CONFIG_DIR_NAME}/profile.json`;
+
+function asSettingsRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * The project profile's path when its trusted layer pins `statusline.order`.
+ * That layer wins in the effective profile, so a global write would change a
+ * file the user is not looking at and leave the HUD exactly as it was.
+ */
+function statuslineOrderPin(cwd: string, projectTrusted: boolean): string | undefined {
+  if (!projectTrusted) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(path.join(cwd, CONFIG_DIR_NAME, "profile.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+  const block = asSettingsRecord(asSettingsRecord(parsed)?.["statusline"]);
+  return Array.isArray(block?.["order"]) ? PROJECT_PROFILE_FILE : undefined;
+}
+
 /**
  * Settings seam over the active profile's `statusline` block: reads the
  * effective block (global plus trusted project layer, like the HUD does) and
  * writes the whitelist back to the active global profile. Writes sanitize the
  * order so unknown ids never reach disk; `onRefresh` repaints the statusline
  * without a session reload when the host can.
+ *
+ * The editor owns the global layer only. When a trusted project layer pins the
+ * order, that pin is what the HUD renders, so the seam reports it and refuses
+ * the write instead of editing the global file behind the pin.
  */
-function createSettingsStatuslineSeam(
+export function createSettingsStatuslineSeam(
   agentDir: string,
   cwd: () => string,
   projectTrusted: () => boolean,
@@ -526,7 +558,9 @@ function createSettingsStatuslineSeam(
       const raw = block?.["order"];
       return Array.isArray(raw) ? (raw as readonly string[]) : [];
     },
+    orderPinnedBy: () => statuslineOrderPin(cwd(), projectTrusted()),
     setOrder: (order) => {
+      if (statuslineOrderPin(cwd(), projectTrusted()) !== undefined) return;
       write("statusline", (current) => ({ ...current, order: sanitizeStatuslineOrder(order) }));
       onRefresh?.();
     },
@@ -773,8 +807,13 @@ export class InteractiveMode {
   private widgetContainerAbove!: Container;
   private widgetContainerBelow!: Container;
 
-  // Footer mounted at the UI root: the HUD statusline, or an extension's own.
-  private customFooter: (Component & { dispose?(): void }) | undefined = undefined;
+  // The one footer row at the UI root: the HUD statusline, or an extension's
+  // own. Clearing an extension footer hands the row back to the statusline.
+  private footerSlot = new FooterSlot<Component & { dispose?(): void }>({
+    addChild: (component) => this.ui.addChild(component),
+    removeChild: (component) => this.ui.removeChild(component),
+    requestRender: () => this.ui.requestRender(),
+  });
 
   // Header container that holds the built-in or custom header
   private headerContainer: Container;
@@ -849,6 +888,7 @@ export class InteractiveMode {
       onOpen: ({ row }) => {
         this.ui.showOverlay(row.component, { fullscreen: true, pointerPolicy: "full" });
       },
+      requestRender: () => this.ui.requestRender(),
     });
     this.pendingMessagesContainer = new Container();
     this.statusContainer = new Container();
@@ -1553,10 +1593,10 @@ export class InteractiveMode {
       exec: (command, args, options) =>
         execCommand(command, args, this.sessionManager.getCwd(), options),
     });
-    this.session.extensionRunner.setCoreStatuslineLiveHooks(this.statuslineHooks);
     await this.session.bindExtensions({
       uiContext,
       mode: "tui",
+      coreStatuslineLiveHooks: this.statuslineHooks,
       abortHandler: () => {
         this.restoreQueuedMessagesToEditor({ abort: true });
       },
@@ -1893,7 +1933,7 @@ export class InteractiveMode {
       this.hideExtensionEditor();
     }
     this.clearExtensionTerminalInputListeners();
-    this.setExtensionFooter(undefined);
+    this.clearExtensionFooter();
     this.setExtensionHeader(undefined);
     this.clearExtensionWidgets();
     this.footerDataProvider.clearExtensionStatuses();
@@ -1951,7 +1991,9 @@ export class InteractiveMode {
 
   /**
    * Mount a footer component at the UI root, or clear it. The HUD statusline
-   * installs itself through this path like any other footer.
+   * installs itself through this path like any other footer, and it claims the
+   * row first every session, so clearing restores it rather than leaving the
+   * user without a statusline — see {@link FooterSlot}.
    */
   private setExtensionFooter(
     factory:
@@ -1962,25 +2004,18 @@ export class InteractiveMode {
         ) => Component & { dispose?(): void })
       | undefined,
   ): void {
-    // Dispose existing custom footer
-    if (this.customFooter?.dispose) {
-      this.customFooter.dispose();
-    }
+    this.footerSlot.set(
+      factory === undefined ? undefined : () => factory(this.ui, theme, this.footerDataProvider),
+    );
+  }
 
-    // Remove current footer from UI
-    if (this.customFooter) {
-      this.ui.removeChild(this.customFooter);
-    }
-
-    if (factory) {
-      // Create and add custom footer, passing the data provider
-      this.customFooter = factory(this.ui, theme, this.footerDataProvider);
-      this.ui.addChild(this.customFooter);
-    } else {
-      this.customFooter = undefined;
-    }
-
-    this.ui.requestRender();
+  /**
+   * Empty the footer row outright, fallback included: the extension set is
+   * being torn down, and the statusline re-registers on the next session_start
+   * to become the new fallback.
+   */
+  private clearExtensionFooter(): void {
+    this.footerSlot.reset();
   }
 
   /**
@@ -5241,8 +5276,12 @@ export class InteractiveMode {
           return;
         }
         try {
-          await copyToClipboard(text);
-          this.showStatus("Copied selected message to clipboard");
+          const verified = await copyToClipboardVerified(text);
+          this.showStatus(
+            verified
+              ? "Copied selected message to clipboard"
+              : "sent selected message to the terminal clipboard; your terminal may need OSC 52 enabled",
+          );
         } catch (error) {
           this.showError(error instanceof Error ? error.message : String(error));
         }

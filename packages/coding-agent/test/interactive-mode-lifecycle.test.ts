@@ -171,7 +171,7 @@ async function settleFactory(): Promise<void> {
 function configureResetContext(fixture: SurfaceFixture): void {
   Object.assign(fixture.context, {
     clearExtensionTerminalInputListeners: vi.fn<() => void>(),
-    setExtensionFooter: vi.fn<(factory: undefined) => void>(),
+    clearExtensionFooter: vi.fn<() => void>(),
     setExtensionHeader: vi.fn<(factory: undefined) => void>(),
     clearExtensionWidgets: vi.fn<() => void>(),
     footerDataProvider: { clearExtensionStatuses: vi.fn<() => void>() },

@@ -294,7 +294,7 @@ export class ReportWorkspaceComponent implements Component {
       narrow(
         this.options.theme.muted(
           this.message ??
-            "tab fields · enter next · arrows choose · ctrl-p preview · ctrl-s save · esc close",
+            "tab fields · enter next · ↑↓ choose · ctrl-p preview · ctrl-s save · esc close",
         ),
         width,
       ),

@@ -19,9 +19,9 @@ import { MissingSessionCwdError } from "../../core/session-cwd.ts";
 import type { SessionManager } from "../../core/session-manager.ts";
 import type { TruncationResult } from "../../core/tools/truncate.ts";
 import { mountFramedOverlay, type OverlayHost } from "../../core/tui/overlay.ts";
+import { formatTokens } from "../../core/tui/statusline/hud-render.ts";
 import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
-import { copyToClipboard } from "../../utils/clipboard.ts";
-import { formatTokens } from "../../utils/format-tokens.ts";
+import { copyToClipboardVerified } from "../../utils/clipboard.ts";
 import { runBuiltinReview } from "./builtin-review.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
@@ -166,8 +166,12 @@ export class CommandHandlers {
     }
 
     try {
-      await copyToClipboard(text);
-      this.host.showStatus("Copied last agent message to clipboard");
+      const verified = await copyToClipboardVerified(text);
+      this.host.showStatus(
+        verified
+          ? "Copied last agent message to clipboard"
+          : "sent last agent message to the terminal clipboard; your terminal may need OSC 52 enabled",
+      );
     } catch (error) {
       this.host.showError(error instanceof Error ? error.message : String(error));
     }

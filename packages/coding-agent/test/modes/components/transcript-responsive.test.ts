@@ -39,6 +39,11 @@ function expectWidthBound(lines: readonly string[], width: number): void {
   for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
 }
 
+/** Lets a clipboard write settle, since the tag reports its awaited result. */
+async function settleCopy(): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
 describe("responsive transcript", () => {
   beforeEach(() => {
     initTheme("dark");
@@ -181,7 +186,7 @@ describe("responsive transcript", () => {
     expect(opened).toEqual([3, 0]);
   });
 
-  it("selects and auto-copies dragged text; click or escape clears it", () => {
+  it("selects and auto-copies dragged text; click or escape clears it", async () => {
     const copied: string[] = [];
     const opened: number[] = [];
     const regions: Array<{
@@ -212,6 +217,7 @@ describe("responsive transcript", () => {
     expect(copied).toEqual(["alpha beta gamma\ndelta"]);
     expect(opened).toEqual([]);
     // The selection renders as inverse spans with a copied hint.
+    await settleCopy();
     const selected = transcript.render(20).join("\n");
     expect(selected).toContain("\x1b[7m");
     expect(selected).toContain("copied");
@@ -237,6 +243,82 @@ describe("responsive transcript", () => {
     surface.handlePointer({ kind: "activate", column: 0, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
     expect(opened).toEqual([0]);
+  });
+
+  it("says the copy failed when the clipboard rejects, and asks for that frame", async () => {
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    let renders = 0;
+    const transcript = new TranscriptComponent({
+      copy: async () => {
+        throw new Error("pbcopy exited 1");
+      },
+      requestRender: () => {
+        renders += 1;
+      },
+    });
+    transcript.appendSettled(new MessageRow("alpha beta gamma"));
+    transcript.appendSettled(new MessageRow("delta epsilon zeta"));
+
+    transcript.render(20, context);
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    surface.handlePointer({ kind: "activate", column: 0, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "move", column: 5, row: 1 });
+    surface.handlePointer({ kind: "drag", phase: "end", column: 5, row: 1 });
+
+    // The pointer frame is already drawn, so the verdict needs a frame of its own.
+    expect(transcript.render(20).join("\n")).not.toContain("copied");
+    await settleCopy();
+    expect(renders).toBe(1);
+    const painted = transcript.render(20).join("\n");
+    expect(painted).toContain("copy failed");
+    expect(painted).not.toContain("· copied");
+  });
+
+  it("keeps a late clipboard result off a selection that replaced it", async () => {
+    const resolvers: Array<() => void> = [];
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent({
+      copy: () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    });
+    transcript.appendSettled(new MessageRow("alpha beta gamma"));
+    transcript.appendSettled(new MessageRow("delta epsilon zeta"));
+
+    transcript.render(20, context);
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    const dragTo = (column: number): void => {
+      surface.handlePointer({ kind: "activate", column: 0, row: 0 });
+      surface.handlePointer({ kind: "drag", phase: "move", column, row: 1 });
+      surface.handlePointer({ kind: "drag", phase: "end", column, row: 1 });
+    };
+
+    dragTo(5);
+    dragTo(6);
+    resolvers[0]?.();
+    await settleCopy();
+    expect(transcript.render(20).join("\n")).not.toContain("copied");
+
+    resolvers[1]?.();
+    await settleCopy();
+    expect(transcript.render(20).join("\n")).toContain("copied");
   });
 
   it("derives the plain-text selection index lazily instead of per frame", () => {

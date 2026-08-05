@@ -405,13 +405,14 @@ export async function waitForPaletteClosed(
 }
 
 export async function openSettingsPalette(terminal: TerminalSession, label: string): Promise<void> {
-  // Typing into an already-open palette doubles the slash draft: a delayed
-  // Escape close leaves "/settings" in the composer, the retype's leading "/"
-  // folds into the pending ESC as a dropped meta key, and the filter stops
-  // matching ("/settings" + "settings" = "/settingssettings"). Wait for the
-  // palette to be provably gone first so the Escape close is never in flight
-  // when this open lands.
+  // Typing into an already-open palette doubles the slash draft, and the
+  // filter then matches nothing ("/settings" + "settings" =
+  // "/settingssettings"), so wait for the palette to be provably gone before
+  // typing. Escape closes a palette over the draft that opened it, so the
+  // composer a previous open left behind still holds "/settings"; ctrl+u
+  // clears the line so this open starts from an empty composer.
   await waitForPaletteClosed(terminal, `${label} composer ready`);
+  terminal.send("\x15");
   terminal.type("/settings");
   await waitForText(terminal, "→ settings", label);
 }

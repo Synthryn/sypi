@@ -203,6 +203,8 @@ export class TranscriptComponent extends Container {
   private rows: TranscriptRow[] = [];
   private readonly onOpen: ((request: TranscriptOpenRequest) => void) | undefined;
   private readonly copy: (text: string) => Promise<void>;
+  /** Schedules a frame for state that settles outside an input turn. */
+  private readonly requestRender: () => void;
   /** Rows scrolled up from the live tail; 0 follows the newest content. */
   private scroll = 0;
   /** ANSI-styled lines of the last rendered content, indexed by content line. */
@@ -231,11 +233,13 @@ export class TranscriptComponent extends Container {
       onOpen?: (request: TranscriptOpenRequest) => void;
       /** Copy seam for tests; defaults to the system clipboard. */
       copy?: (text: string) => Promise<void>;
+      requestRender?: () => void;
     } = {},
   ) {
     super();
     this.onOpen = options.onOpen;
     this.copy = options.copy ?? copyToClipboard;
+    this.requestRender = options.requestRender ?? ((): void => {});
   }
 
   legend(): readonly string[] {
@@ -548,10 +552,19 @@ export class TranscriptComponent extends Container {
     if (selection === null) return;
     const text = this.selectedText(selection);
     if (text.length === 0) return;
-    this.copyState = "copied";
-    void this.copy(text).catch(() => {
-      this.copyState = "failed";
-    });
+    // The pointer frame is already drawn by the time the clipboard settles, so
+    // the outcome only reaches the user if it asks for a frame of its own. A
+    // selection replaced while the write was in flight owns the tag by then, so
+    // a late result must not stamp its verdict onto it.
+    const settle = (state: "copied" | "failed"): void => {
+      if (this.selection !== selection) return;
+      this.copyState = state;
+      this.requestRender();
+    };
+    void this.copy(text).then(
+      () => settle("copied"),
+      () => settle("failed"),
+    );
   }
 
   private selectedText(selection: TranscriptSelection): string {
