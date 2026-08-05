@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { getAgentDir } from "../src/config.ts";
 import {
   analyzeWriteIntent,
   CheckpointLifecycle,
@@ -404,9 +403,16 @@ describe("extension api sdk", () => {
   it("trims the product state override before creating extension state", () => {
     const root = mkdtempSync(join(tmpdir(), "sypi-extension-trimmed-state-"));
     roots.push(root);
+    // Untrimmed, the padded override is a relative path and leaks state into cwd.
+    const leak = join(process.cwd(), "  ");
+    roots.push(leak);
     process.env["SYPI_CODING_AGENT_DIR"] = `  ${root}  `;
 
-    expect(extensionStateDir("telemetry")).toBe(join(getAgentDir(), "telemetry"));
+    const directory = extensionStateDir("telemetry");
+
+    expect(directory).toBe(join(root, "telemetry"));
+    expect(statSync(directory).mode & 0o777).toBe(0o700);
+    expect(existsSync(leak)).toBe(false);
   });
 
   it("repairs permissions for an existing global extension state directory", () => {

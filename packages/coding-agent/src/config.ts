@@ -193,7 +193,9 @@ export function expandTildePath(path: string): string {
 
 /** Get the product state directory (e.g., ~/.sypi/). */
 export function getAgentDir(): string {
-  const envDir = process.env[ENV_AGENT_DIR];
+  // Trim so a whitespace-padded override cannot resolve relative to cwd;
+  // a whitespace-only value falls through to the default.
+  const envDir = process.env[ENV_AGENT_DIR]?.trim();
   if (envDir) {
     return expandTildePath(envDir);
   }
