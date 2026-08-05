@@ -56,12 +56,14 @@
     "commands": "tsx tooling/commands/scan.ts",
     "spec:check": "tsx scripts/check-spec.ts",
     "profile:readers": "tsx tooling/check-profile-readers.ts",
+    "package-gate-policy": "tsx tooling/check-package-gate-policy.ts",
+    "color-literals": "tsx tooling/check-color-literals.ts",
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "check": "npm run build:packages && npm run check:extensions && npm run check:static && npm run check:tests",
     "ci:local": "docker build -q -t sypi-local-ci - < scripts/local-ci-runner.Dockerfile && act push -W .github/workflows/ci.yml -j check",
     "check:extensions": "node scripts/check-extensions-fresh.mjs",
-    "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers",
+    "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers package-gate-policy color-literals",
     "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages"
   },
   "dependencies": {

@@ -40,6 +40,12 @@ jobs:
     name: build release artifacts
     runs-on: macos-latest
     timeout-minutes: 40
+    # administration:read is scoped to this job only, and only for the
+    # branch-protection preflight below — every other step needs no more
+    # than the top-level contents:read.
+    permissions:
+      contents: read
+      administration: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
@@ -55,6 +61,13 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
+      # Fails fast, before the 40-minute build, if dev or master lost the
+      # protection settings the protected-CI receipt below assumes are in
+      # force.
+      - name: verify dev and master branch protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npx tsx tooling/release/check-branch-protection.ts ${{ github.repository }}
       # See ci.yml: primes the registry packuments the offline binary-smoke
       # artifact replay needs; npm ci caches only tarballs.
       - run: node scripts/prime-offline-cache.mjs

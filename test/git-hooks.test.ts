@@ -39,6 +39,8 @@ const GREEN_GATE_STAGES = [
   "commands",
   "spec:check",
   "profile:readers",
+  "package-gate-policy",
+  "color-literals",
   "test",
   "test:optional-packages",
   "test:packages",
