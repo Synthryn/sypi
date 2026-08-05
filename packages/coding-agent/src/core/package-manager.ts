@@ -142,37 +142,82 @@ function stripBundledExtensionHash(segment: string): string {
 }
 
 /**
- * Decode a Bun embedded-file name back to its kit-relative path. Build-binaries
- * stages each kit file as `bundled-extensions__<relpath>.<ext>.asset`, and Bun
- * exposes it as `bundled-extensions__<relpath>.<ext>-<hash>.asset`: drop the
- * `.asset` staging suffix, restore `__` to the platform separator, and strip
- * the content hash from the final segment.
+ * Decode a Bun embedded-file name back to its kit-relative path and embedded
+ * content hash. Build-binaries stages each kit file as
+ * `bundled-extensions__<relpath>.<ext>.asset`, and Bun exposes it as
+ * `bundled-extensions__<relpath>.<ext>-<hash>.asset`: drop the `.asset`
+ * staging suffix, restore `__` to the platform separator, and split the
+ * content hash off the final segment (undefined when Bun appended none).
  */
-function decodeBundledExtensionEmbeddedName(blobName: string): string {
+function decodeBundledExtensionEmbeddedName(blobName: string): {
+  readonly relativePath: string;
+  readonly hash: string | undefined;
+} {
   const staged = blobName.endsWith(BUNDLED_EXTENSIONS_EMBED_SUFFIX)
     ? blobName.slice(0, -BUNDLED_EXTENSIONS_EMBED_SUFFIX.length)
     : blobName;
   const segments = staged.slice(BUNDLED_EXTENSIONS_EMBED_PREFIX.length).split("__");
   const last = segments.length - 1;
-  segments[last] = stripBundledExtensionHash(segments[last] ?? "");
-  return segments.join(sep);
+  const suffixed = segments[last] ?? "";
+  const stripped = stripBundledExtensionHash(suffixed);
+  segments[last] = stripped;
+  const hash = suffixed === stripped ? undefined : suffixed.slice(stripped.length + 1);
+  return { relativePath: segments.join(sep), hash };
+}
+
+/** Sidecar manifest mapping each materialized kit file to its embedded hash. */
+const BUNDLED_EXTENSIONS_HASH_FILE = ".kit-hashes.json";
+
+/**
+ * The embedded content hashes recorded when the kit was last materialized.
+ * Absent or malformed state reads as empty, which re-materializes every file
+ * (this also heals kits written before the manifest existed).
+ */
+function readBundledExtensionHashes(destinationDir: string): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(join(destinationDir, BUNDLED_EXTENSIONS_HASH_FILE), "utf-8"),
+    );
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const hashes: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "string") hashes[key] = value;
+    }
+    return hashes;
+  } catch {
+    return {};
+  }
 }
 
 /**
  * Materialize the embedded bundled extension kit into the agent state root.
- * Extraction is write-once and atomic per file (temp file renamed over the
- * destination), so concurrent processes racing to the same file both win
- * safely. Returns the kit directory, or undefined when this build embeds none.
+ * Extraction is atomic per file (temp file renamed over the destination), so
+ * concurrent processes racing to the same file both win safely. The sidecar
+ * hash manifest keys staleness: files whose embedded hash is unchanged are
+ * left alone, files a newer binary embeds differently are replaced, and
+ * manifest-tracked files this build no longer embeds are pruned, so a binary
+ * upgrade never keeps loading the previous build's kit. Returns the kit
+ * directory, or undefined when this build embeds none.
  */
 async function materializeBundledExtensions(agentDir: string): Promise<string | undefined> {
   const files = bundledExtensionEmbeddedFiles();
   if (files === undefined || files.length === 0) return undefined;
   const destinationDir = join(agentDir, BUNDLED_EXTENSIONS_DIR_NAME);
   mkdirSync(destinationDir, { recursive: true });
+  const resolvedDestination = resolve(destinationDir);
+  const previousHashes = readBundledExtensionHashes(destinationDir);
+  const currentHashes: Record<string, string> = {};
   for (const blob of files) {
-    const relativePath = decodeBundledExtensionEmbeddedName(blob.name);
+    const { relativePath, hash } = decodeBundledExtensionEmbeddedName(blob.name);
     const target = join(destinationDir, relativePath);
-    if (existsSync(target)) continue;
+    // Embedded names are trusted build output; containment is defense-in-depth.
+    if (!resolve(target).startsWith(resolvedDestination + sep)) {
+      throw new Error(`embedded kit file escapes the kit directory: ${blob.name}`);
+    }
+    if (hash !== undefined) currentHashes[relativePath] = hash;
+    if (existsSync(target) && hash !== undefined && previousHashes[relativePath] === hash) {
+      continue;
+    }
     mkdirSync(dirname(target), { recursive: true });
     const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
     try {
@@ -183,6 +228,14 @@ async function materializeBundledExtensions(agentDir: string): Promise<string | 
       if (!existsSync(target)) throw error;
     }
   }
+  for (const relativePath of Object.keys(previousHashes)) {
+    if (currentHashes[relativePath] !== undefined) continue;
+    const stale = join(destinationDir, relativePath);
+    // The manifest is mutable on-disk state: never prune outside the kit.
+    if (!resolve(stale).startsWith(resolvedDestination + sep)) continue;
+    rmSync(stale, { force: true });
+  }
+  writeFileSync(join(destinationDir, BUNDLED_EXTENSIONS_HASH_FILE), JSON.stringify(currentHashes));
   return existsSync(join(destinationDir, "package.json")) ? destinationDir : undefined;
 }
 
@@ -2240,6 +2293,12 @@ export class DefaultPackageManager implements PackageManager {
       return gitParsed;
     }
 
+    // An explicit git: spec the parser rejected (unsafe ref, traversal,
+    // control characters) must not get a second life as a local install path.
+    if (source.trim().startsWith("git:")) {
+      throw new Error(`invalid git source: ${source}`);
+    }
+
     return { type: "local", path: source };
   }
 
@@ -2608,11 +2667,32 @@ export class DefaultPackageManager implements PackageManager {
     return ["install", ...specs, "--prefix", installRoot, "--legacy-peer-deps"];
   }
 
+  /**
+   * Refuse a catalog-verified npm install up front when the configured
+   * package manager cannot produce an integrity source. Only npm writes the
+   * package-lock.json that {@link verifyInstalledNpmIntegrity} reads; bun and
+   * pnpm write their own lockfile shapes, so the recorded sha512 could never
+   * be checked and the install would always fail after the package manager
+   * already ran — refuse before any command runs instead.
+   */
+  private assertVerifiableNpmIntegritySource(source: NpmSource): void {
+    const entry = this.catalogEntryForSpec(`npm:${source.spec}`);
+    if (entry === undefined || entry.source.kind !== "remote") return;
+    if (entry.source.integrity === undefined) return;
+    const packageManagerName = this.getPackageManagerName();
+    if (packageManagerName !== "bun" && packageManagerName !== "pnpm") return;
+    throw new Error(
+      `integrity verification for npm:${source.spec} requires npm's package-lock.json and ` +
+        `${packageManagerName} does not write one - refusing install (configure npm for catalog installs)`,
+    );
+  }
+
   private async installNpm(
     source: NpmSource,
     scope: SourceScope,
     temporary: boolean,
   ): Promise<void> {
+    this.assertVerifiableNpmIntegritySource(source);
     const installRoot = this.getNpmInstallRoot(scope, temporary);
     this.assertManagedInstallPath(installRoot, scope, temporary);
     this.ensureNpmProject(installRoot);
@@ -2661,6 +2741,14 @@ export class DefaultPackageManager implements PackageManager {
       };
       const entry = lock.packages?.[`node_modules/${name}`];
       if (typeof entry?.integrity === "string") return entry.integrity;
+      // npm keys the entry by a traversal path instead of node_modules/<name>
+      // when the --prefix root reaches the lockfile through a symlinked parent
+      // (macOS /tmp -> /private/tmp), so fall back to a suffix match.
+      for (const [key, value] of Object.entries(lock.packages ?? {})) {
+        if (key.endsWith(`node_modules/${name}`) && typeof value.integrity === "string") {
+          return value.integrity;
+        }
+      }
       const dependency = lock.dependencies?.[name];
       if (typeof dependency?.integrity === "string") return dependency.integrity;
       return undefined;
@@ -2673,8 +2761,8 @@ export class DefaultPackageManager implements PackageManager {
    * Verify a catalog-managed npm install against the entry's recorded sha512.
    * Fail-closed: a mismatch or an unobtainable tarball hash refuses the
    * install and drops the unverified copy, so a later resolve re-fetches
-   * loudly instead of silently loading it. Offline skips verification, but
-   * only with a progress notice — never silently.
+   * loudly instead of silently loading it. The check reads only the local
+   * lockfile, so it runs in offline mode too.
    */
   private async verifyInstalledNpmIntegrity(
     source: NpmSource,
@@ -2685,15 +2773,6 @@ export class DefaultPackageManager implements PackageManager {
     if (entry === undefined || entry.source.kind !== "remote") return;
     const recorded = entry.source.integrity;
     if (recorded === undefined) return;
-    if (isOfflineModeEnabled()) {
-      this.emitProgress({
-        type: "progress",
-        action: "install",
-        source: `npm:${source.spec}`,
-        message: `skipping integrity verification for npm:${source.spec} - offline`,
-      });
-      return;
-    }
     const sha512 = this.readNpmLockfileIntegrity(installRoot, source.name);
     const fetched: FetchedIntegrity = sha512 === undefined ? {} : { sha512 };
     if (verifyIntegrity(entry, fetched)) return;
@@ -2711,7 +2790,8 @@ export class DefaultPackageManager implements PackageManager {
   /**
    * Verify a catalog-managed git checkout against the entry's recorded commit
    * sha. The ref is resolved locally after checkout; a mismatch refuses the
-   * install (the caller drops the checkout). Offline skips with a notice.
+   * install (the caller drops the checkout). The check is a local rev-parse,
+   * so it runs in offline mode too.
    */
   private async verifyInstalledGitIntegrity(source: GitSource, targetDir: string): Promise<void> {
     const spec = `git:${source.host}/${source.path}${source.ref === undefined ? "" : `@${source.ref}`}`;
@@ -2719,15 +2799,6 @@ export class DefaultPackageManager implements PackageManager {
     if (entry === undefined || entry.source.kind !== "remote") return;
     const recorded = entry.source.integrity;
     if (recorded === undefined) return;
-    if (isOfflineModeEnabled()) {
-      this.emitProgress({
-        type: "progress",
-        action: "install",
-        source: spec,
-        message: `skipping integrity verification for ${spec} - offline`,
-      });
-      return;
-    }
     const head = await this.runCommandCapture("git", ["rev-parse", "HEAD"], {
       cwd: targetDir,
       timeoutMs: NETWORK_TIMEOUT_MS,
@@ -2768,11 +2839,25 @@ export class DefaultPackageManager implements PackageManager {
     }
   }
 
-  /** The catalog entry's repository as a git source, or undefined. */
+  /**
+   * The catalog entry's repository as a git source, or undefined. Only a
+   * pinned repository whose git spec the catalog itself records with
+   * integrity may answer: anything else (today every official entry's
+   * repository is the unpinned monorepo root) would clone a tree
+   * {@link verifyInstalledGitIntegrity} cannot check, so the fallback
+   * refuses instead.
+   */
   private catalogRepositoryFallback(source: NpmSource): GitSource | undefined {
     const entry = this.catalogEntryForSpec(`npm:${source.spec}`);
     if (entry?.repository === undefined) return undefined;
-    return parseGitUrl(entry.repository) ?? undefined;
+    const parsed = parseGitUrl(entry.repository);
+    if (parsed === null || parsed.ref === undefined) return undefined;
+    const spec = `git:${parsed.host}/${parsed.path}@${parsed.ref}`;
+    const gitEntry = this.catalogEntryForSpec(spec);
+    if (gitEntry?.source.kind !== "remote" || gitEntry.source.integrity === undefined) {
+      return undefined;
+    }
+    return parsed;
   }
 
   private async uninstallNpm(source: NpmSource, scope: SourceScope): Promise<void> {
@@ -2798,21 +2883,7 @@ export class DefaultPackageManager implements PackageManager {
     const targetDir = this.getGitInstallPath(source, scope);
     this.assertManagedInstallPath(targetDir, scope);
     if (existsSync(targetDir)) {
-      if (source.ref) {
-        await this.ensureGitRef(targetDir, ["fetch", "origin", source.ref], "FETCH_HEAD");
-      } else {
-        const target = await this.getLocalGitUpdateTarget(targetDir);
-        await this.ensureGitRef(targetDir, target.fetchArgs, target.ref);
-      }
-      try {
-        await this.verifyInstalledGitIntegrity(source, targetDir);
-      } catch (error) {
-        // A checkout that does not match the catalog's recorded commit sha is
-        // not installable state: drop it so a retry re-fetches instead of
-        // leaving an unverified clone that a later resolve would load.
-        rmSync(targetDir, { recursive: true, force: true });
-        throw error;
-      }
+      await this.reconcileGitCheckout(source, targetDir);
       return;
     }
     const gitRoot = this.getGitInstallRoot(scope);
@@ -2827,11 +2898,7 @@ export class DefaultPackageManager implements PackageManager {
         await this.runCommand("git", ["checkout", source.ref], { cwd: targetDir });
       }
       await this.verifyInstalledGitIntegrity(source, targetDir);
-      const packageJsonPath = join(targetDir, "package.json");
-      if (existsSync(packageJsonPath)) {
-        this.assertManagedGitDependencyPaths(targetDir);
-        await this.runNpmCommand(this.getGitDependencyInstallArgs(), { cwd: targetDir });
-      }
+      await this.installGitDependencies(targetDir);
     } catch (error) {
       rmSync(targetDir, { recursive: true, force: true });
       this.pruneEmptyGitParents(targetDir, gitRoot);
@@ -2846,17 +2913,48 @@ export class DefaultPackageManager implements PackageManager {
       await this.installGit(source, scope);
       return;
     }
-
-    if (source.ref) {
-      await this.ensureGitRef(targetDir, ["fetch", "origin", source.ref], "FETCH_HEAD");
-      return;
-    }
-
-    const target = await this.getLocalGitUpdateTarget(targetDir);
-    await this.ensureGitRef(targetDir, target.fetchArgs, target.ref);
+    await this.reconcileGitCheckout(source, targetDir);
   }
 
-  private async ensureGitRef(targetDir: string, fetchArgs: string[], ref: string): Promise<void> {
+  /**
+   * Reconcile an existing managed checkout to the source's target ref: fetch
+   * and reset via {@link ensureGitRef}, verify the result against the catalog
+   * BEFORE any dependency install can run lifecycle scripts, and only then
+   * install dependencies when the head actually moved. A checkout that does
+   * not match the catalog's recorded commit sha is not installable state:
+   * drop it so a retry re-fetches instead of leaving an unverified clone
+   * that a later resolve would load.
+   */
+  private async reconcileGitCheckout(source: GitSource, targetDir: string): Promise<void> {
+    let moved: boolean;
+    if (source.ref) {
+      moved = await this.ensureGitRef(targetDir, ["fetch", "origin", source.ref], "FETCH_HEAD");
+    } else {
+      const target = await this.getLocalGitUpdateTarget(targetDir);
+      moved = await this.ensureGitRef(targetDir, target.fetchArgs, target.ref);
+    }
+    try {
+      await this.verifyInstalledGitIntegrity(source, targetDir);
+    } catch (error) {
+      rmSync(targetDir, { recursive: true, force: true });
+      throw error;
+    }
+    if (moved) {
+      await this.installGitDependencies(targetDir);
+    }
+  }
+
+  /**
+   * Reset a checkout to the fetched ref. Returns whether the head moved, so
+   * the caller can skip the dependency install when nothing changed. Never
+   * runs package-manager commands itself: the caller verifies integrity
+   * first, keeping unverified trees' lifecycle scripts from executing.
+   */
+  private async ensureGitRef(
+    targetDir: string,
+    fetchArgs: string[],
+    ref: string,
+  ): Promise<boolean> {
     // Fetch only the ref we will reset to, avoiding unrelated branch/tag noise.
     await this.runCommand("git", fetchArgs, { cwd: targetDir });
 
@@ -2870,19 +2968,21 @@ export class DefaultPackageManager implements PackageManager {
       timeoutMs: NETWORK_TIMEOUT_MS,
     });
     if (localHead.trim() === targetHead.trim()) {
-      return;
+      return false;
     }
 
     await this.runCommand("git", ["reset", "--hard", commitRef], { cwd: targetDir });
 
     // Clean untracked files (extensions should be pristine)
     await this.runCommand("git", ["clean", "-fdx"], { cwd: targetDir });
+    return true;
+  }
 
+  private async installGitDependencies(targetDir: string): Promise<void> {
     const packageJsonPath = join(targetDir, "package.json");
-    if (existsSync(packageJsonPath)) {
-      this.assertManagedGitDependencyPaths(targetDir);
-      await this.runNpmCommand(this.getGitDependencyInstallArgs(), { cwd: targetDir });
-    }
+    if (!existsSync(packageJsonPath)) return;
+    this.assertManagedGitDependencyPaths(targetDir);
+    await this.runNpmCommand(this.getGitDependencyInstallArgs(), { cwd: targetDir });
   }
 
   private assertManagedGitDependencyPaths(targetDir: string): void {

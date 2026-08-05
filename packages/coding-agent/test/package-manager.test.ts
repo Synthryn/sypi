@@ -93,7 +93,7 @@ interface PackageManagerInternals {
       pinned: boolean;
       ref?: string;
     },
-    scope: "temporary",
+    scope: "user" | "project" | "temporary",
   ): Promise<void>;
   parseSource(
     source: string,
@@ -202,16 +202,6 @@ const verifyMeEntry = (overrides: Record<string, unknown> = {}) => ({
   requirements: [{ kind: "system-tool", name: "npm" }],
   ...overrides,
 });
-
-const recordProgress = (manager: DefaultPackageManager): string[] => {
-  const notices: string[] = [];
-  manager.setProgressCallback((event: ProgressEvent) => {
-    if (event.type === "progress" && event.message !== undefined) {
-      notices.push(event.message);
-    }
-  });
-  return notices;
-};
 
 describe("DefaultPackageManager", () => {
   let tempDir: string;
@@ -1781,6 +1771,16 @@ Content`,
           "../relative/path/to/package",
         ).type,
       ).toBe("local");
+    });
+
+    it("throws on an explicit git: source the parser rejects", () => {
+      const internals = packageManager as unknown as PackageManagerInternals;
+      expect(() => internals.parseSource("git:github.com/user/repo@--upload-pack=evil")).toThrow(
+        "invalid git source",
+      );
+      expect(() => internals.parseSource("git:github.com/user/repo@../../escape")).toThrow(
+        "invalid git source",
+      );
     });
 
     it("should never parse dot-relative paths as git", () => {
@@ -3881,6 +3881,90 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       );
     });
 
+    it("re-materializes changed embedded files and prunes removed ones on upgrade", async () => {
+      const packageBlob = {
+        name: "bundled-extensions__package.json-d4e5f6a7.asset",
+        content: JSON.stringify({
+          name: "sypi-bundled-core",
+          version: "0.0.0",
+          sypi: { extensionApi: ">=0.3 <0.4", extensions: ["sypi-ask/index.ts"] },
+        }),
+      };
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+            content: "export default function() {}\n",
+          },
+          {
+            name: "bundled-extensions__sypi-old__index.ts-b2c3d4e5.asset",
+            content: "export const old = true;\n",
+          },
+          packageBlob,
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      const kitDir = join(agentDir, "bundled-extensions");
+      expect(existsSync(join(kitDir, "sypi-old", "index.ts"))).toBe(true);
+
+      // The upgraded binary embeds sypi-ask with new content (new hash in the
+      // blob name) and no longer embeds sypi-old at all.
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__sypi-ask__index.ts-e5f6a7b8.asset",
+            content: "export default function upgraded() {}\n",
+          },
+          packageBlob,
+        ],
+        () => resolveBundledCoreDir(agentDir),
+      );
+      expect(readFileSync(join(kitDir, "sypi-ask", "index.ts"), "utf-8")).toBe(
+        "export default function upgraded() {}\n",
+      );
+      expect(existsSync(join(kitDir, "sypi-old", "index.ts"))).toBe(false);
+    });
+
+    it("keeps a materialized file in place while its embedded hash is unchanged", async () => {
+      const blobs = [
+        {
+          name: "bundled-extensions__sypi-ask__index.ts-a1b2c3d4.asset",
+          content: "export default function() {}\n",
+        },
+        {
+          name: "bundled-extensions__package.json-d4e5f6a7.asset",
+          content: JSON.stringify({
+            name: "sypi-bundled-core",
+            version: "0.0.0",
+            sypi: { extensionApi: ">=0.3 <0.4", extensions: ["sypi-ask/index.ts"] },
+          }),
+        },
+      ];
+      await withFakeEmbeddedBun(blobs, () => resolveBundledCoreDir(agentDir));
+      const materialized = join(agentDir, "bundled-extensions", "sypi-ask", "index.ts");
+      writeFileSync(materialized, "// locally patched\n");
+
+      await withFakeEmbeddedBun(blobs, () => resolveBundledCoreDir(agentDir));
+      expect(readFileSync(materialized, "utf-8")).toBe("// locally patched\n");
+    });
+
+    it("refuses an embedded kit file that escapes the kit directory", async () => {
+      await withFakeEmbeddedBun(
+        [
+          {
+            name: "bundled-extensions__..__..__evil.ts-a1b2c3d4.asset",
+            content: "export const evil = true;\n",
+          },
+        ],
+        async () => {
+          await expect(resolveBundledCoreDir(agentDir)).rejects.toThrow(
+            "escapes the kit directory",
+          );
+        },
+      );
+      expect(existsSync(join(tempDir, "evil.ts"))).toBe(false);
+    });
+
     it("selects the core set from a materialized embedded kit", async () => {
       await withFakeEmbeddedBun(
         [
@@ -4025,17 +4109,26 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       await expect(packageManager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
     });
 
-    it("skips npm integrity verification offline with a logged notice", async () => {
+    it("verifies npm integrity offline from the local lockfile", async () => {
       writeProjectCatalog(tempDir, [verifyMeEntry()]);
       process.env.SYPI_OFFLINE = "1";
       const internals = packageManager as unknown as PackageManagerInternals;
-      vi.spyOn(internals, "runCommand").mockResolvedValue();
-      const notices = recordProgress(packageManager);
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const installRoot = join(agentDir, "npm");
+        mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
+        writeFileSync(
+          join(installRoot, "package-lock.json"),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: { "node_modules/verify-me": { version: "1.0.0", integrity: "sha512-BBBB" } },
+          }),
+        );
+      });
 
-      await expect(packageManager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
-      expect(notices).toContain(
-        "skipping integrity verification for npm:verify-me@1.0.0 - offline",
+      await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
+        "integrity verification failed for npm:verify-me@1.0.0",
       );
+      expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
     });
 
     it("installs a catalog git entry via clone, ref checkout, and deps when the commit sha matches", async () => {
@@ -4097,7 +4190,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       expect(existsSync(targetDir)).toBe(false);
     });
 
-    it("skips git integrity verification offline with a logged notice", async () => {
+    it("verifies git integrity offline via local rev-parse", async () => {
       writeProjectCatalog(tempDir, [gitEntry()]);
       process.env.SYPI_OFFLINE = "1";
       const internals = packageManager as unknown as PackageManagerInternals;
@@ -4110,14 +4203,14 @@ export default function(api) { api.registerTool({ name: "test", description: "te
           }
         },
       );
-      const notices = recordProgress(packageManager);
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(
+        "ffffffffffffffffffffffffffffffffffffffff",
+      );
 
       await expect(
         packageManager.install(`git:example.invalid/user/repo@${COMMIT}`),
-      ).resolves.toBeUndefined();
-      expect(notices).toContain(
-        `skipping integrity verification for git:example.invalid/user/repo@${COMMIT} - offline`,
-      );
+      ).rejects.toThrow("integrity verification failed");
+      expect(existsSync(targetDir)).toBe(false);
     });
 
     it("reconciles an existing catalog git checkout and verifies the pinned commit sha", async () => {
@@ -4144,6 +4237,86 @@ export default function(api) { api.registerTool({ name: "test", description: "te
         packageManager.install(`git:example.invalid/user/repo@${COMMIT}`),
       ).resolves.toBeUndefined();
       expect(existsSync(targetDir)).toBe(true);
+    });
+
+    it("refuses a mismatched git update and drops the checkout", async () => {
+      writeProjectCatalog(tempDir, [gitEntry()]);
+      const internals = packageManager as unknown as PackageManagerInternals;
+      const targetDir = join(agentDir, "git", "example.invalid", "user", "repo");
+      mkdirSync(targetDir, { recursive: true });
+      writeFileSync(join(targetDir, "package.json"), JSON.stringify({ name: "repo" }));
+      vi.spyOn(internals, "runCommand").mockResolvedValue();
+      vi.spyOn(internals, "runCommandCapture").mockResolvedValue(
+        "ffffffffffffffffffffffffffffffffffffffff",
+      );
+      const parsed = internals.parseSource(`git:example.invalid/user/repo@${COMMIT}`);
+      if (parsed.type !== "git") throw new Error("expected a git source");
+
+      await expect(internals.updateGit(parsed, "user")).rejects.toThrow(
+        "integrity verification failed",
+      );
+      expect(existsSync(targetDir)).toBe(false);
+    });
+
+    it("verifies an existing checkout before its dependencies install", async () => {
+      writeProjectCatalog(tempDir, [gitEntry()]);
+      const internals = packageManager as unknown as PackageManagerInternals;
+      const targetDir = join(agentDir, "git", "example.invalid", "user", "repo");
+      mkdirSync(targetDir, { recursive: true });
+      writeFileSync(join(targetDir, "package.json"), JSON.stringify({ name: "repo" }));
+      const commands: string[][] = [];
+      vi.spyOn(internals, "runCommand").mockImplementation(
+        async (command: string, args: string[]) => {
+          commands.push([command, ...args]);
+        },
+      );
+      // HEAD stays wrong even after the reset, so verification must fail.
+      vi.spyOn(internals, "runCommandCapture").mockImplementation(
+        async (_command: string, args: string[]) => {
+          if (args[0] === "rev-parse" && args[1] === "HEAD") {
+            return "ffffffffffffffffffffffffffffffffffffffff";
+          }
+          if (args[0] === "rev-parse" && args[1] === "FETCH_HEAD^{commit}") return COMMIT;
+          throw new Error(`Unexpected runCommandCapture args: ${args.join(" ")}`);
+        },
+      );
+
+      await expect(
+        packageManager.install(`git:example.invalid/user/repo@${COMMIT}`),
+      ).rejects.toThrow("integrity verification failed");
+      // The reset ran, but the unverified tree's dependency install never did.
+      expect(commands.some((command) => command[0] === "git" && command[1] === "reset")).toBe(true);
+      expect(commands.some((command) => command[0] !== "git")).toBe(false);
+      expect(existsSync(targetDir)).toBe(false);
+    });
+
+    it("refuses a catalog-verified npm install up front under bun and pnpm", async () => {
+      writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      for (const packageManagerName of ["bun", "pnpm"]) {
+        settingsManager = SettingsManager.inMemory({ npmCommand: [packageManagerName] });
+        packageManager = new DefaultPackageManager({ cwd: tempDir, agentDir, settingsManager });
+        const internals = packageManager as unknown as PackageManagerInternals;
+        const runCommandSpy = vi.spyOn(internals, "runCommand").mockResolvedValue();
+
+        await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
+          `requires npm's package-lock.json and ${packageManagerName} does not write one`,
+        );
+        expect(runCommandSpy).not.toHaveBeenCalled();
+      }
+    });
+
+    it("allows a bun install when the catalog entry records no integrity", async () => {
+      writeProjectCatalog(tempDir, [
+        verifyMeEntry({ source: { kind: "remote", spec: "npm:verify-me@1.0.0" } }),
+      ]);
+      settingsManager = SettingsManager.inMemory({ npmCommand: ["bun"] });
+      packageManager = new DefaultPackageManager({ cwd: tempDir, agentDir, settingsManager });
+      const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        mkdirSync(join(agentDir, "npm", "node_modules", "verify-me"), { recursive: true });
+      });
+
+      await expect(packageManager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
     });
   });
 
@@ -4265,7 +4438,7 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       expect(installGitSpy).not.toHaveBeenCalled();
     });
 
-    it("falls back to the catalog entry's repository field when npm install fails", async () => {
+    it("refuses the catalog repository fallback when it is not a pinned verified git spec", async () => {
       writeProjectCatalog(tempDir, [
         {
           name: "fallback-pkg",
@@ -4287,13 +4460,52 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       vi.spyOn(internals, "runCommand").mockRejectedValue(new Error("npm install failed"));
       const installGitSpy = vi.spyOn(internals, "installGit").mockResolvedValue();
 
+      await expect(manager.install("npm:fallback-pkg@1.0.0")).rejects.toThrow("npm install failed");
+      expect(installGitSpy).not.toHaveBeenCalled();
+    });
+
+    it("falls back to a pinned catalog repository whose git spec the catalog verifies", async () => {
+      const sha = "0123456789abcdef0123456789abcdef01234567";
+      writeProjectCatalog(tempDir, [
+        {
+          name: "fallback-pkg",
+          extension: "sypi-fallback",
+          summary: "an npm entry with a pinned catalog repository",
+          extensionApi: ">=0.3 <0.4",
+          source: { kind: "remote", spec: "npm:fallback-pkg@1.0.0" },
+          requirements: [],
+          repository: `https://example.invalid/fallback/repo@${sha}`,
+        },
+        {
+          name: "fallback-pkg-git",
+          extension: "sypi-fallback",
+          summary: "the pinned git source backing the npm fallback",
+          extensionApi: ">=0.3 <0.4",
+          source: {
+            kind: "remote",
+            spec: `git:example.invalid/fallback/repo@${sha}`,
+            integrity: sha,
+          },
+          requirements: [],
+        },
+      ]);
+      const manager = new DefaultPackageManager({
+        cwd: tempDir,
+        agentDir,
+        settingsManager,
+      });
+      settingsManager.setPackages(["npm:fallback-pkg"]);
+      const internals = manager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockRejectedValue(new Error("npm install failed"));
+      const installGitSpy = vi.spyOn(internals, "installGit").mockResolvedValue();
+
       await expect(manager.install("npm:fallback-pkg@1.0.0")).resolves.toBeUndefined();
       expect(installGitSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "git",
-          repo: "https://example.invalid/fallback/repo",
           host: "example.invalid",
           path: "fallback/repo",
+          ref: sha,
         }),
         "user",
       );
