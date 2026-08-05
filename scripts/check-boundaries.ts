@@ -5,8 +5,8 @@
  * store access ban, the workspace-glob declaration, and an oversize advisory.
  * Pure line/regex scan, no TS compile.
  *
- * SCOPE — the frozen legacy kit (root core/ + extensions/) is OUT OF SCOPE.
- * It is scheduled for deletion and must never be flagged while it waits.
+ * SCOPE — the legacy kit (root core/ + extensions/) is deleted; residual
+ * root trees in a stale checkout stay out of scope and are never flagged.
  * The import rule covers packages/extensions runtime files only; extension
  * test suites (`.test.ts` and `test.ts` files) are exempt so they can drive
  * the shared test harness (test/harness.ts -> packages/coding-agent/test/harness.ts)

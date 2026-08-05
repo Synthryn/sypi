@@ -66,7 +66,7 @@ describe("check-boundaries extension import surface", () => {
     expect(check(root).status).toBe(0);
   });
 
-  it("ignores the frozen legacy kit (root core/ + extensions/)", () => {
+  it("ignores residual root core/ + extensions/ trees (the legacy kit is deleted)", () => {
     const root = boundaryTree();
     writeFileSync(join(root, "core/new.ts"), "export {};\n");
     writeFileSync(join(root, "extensions/rogue.ts"), 'import "../../core/rogue.ts";\n');
