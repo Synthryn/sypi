@@ -61,6 +61,8 @@ export class ExtensionSelectorComponent extends Container {
   private selectedIndex = 0;
   /** Option rows the current viewport can show; plain render() shows all. */
   private maxVisibleRows = Number.POSITIVE_INFINITY;
+  /** Measured non-list rows per width; title changes invalidate it. */
+  private chromeHeight: { width: number; lines: number } | undefined;
   private listContainer: Container;
   private onSelectCallback: (option: string) => void;
   private onCancelCallback: () => void;
@@ -103,7 +105,11 @@ export class ExtensionSelectorComponent extends Container {
       this.countdown = new CountdownTimer(
         opts.timeout,
         opts.tui,
-        (s) => this.titleText.setText(theme.fg("accent", theme.bold(`${this.baseTitle} (${s}s)`))),
+        (s) => {
+          this.titleText.setText(theme.fg("accent", theme.bold(`${this.baseTitle} (${s}s)`)));
+          // The longer title can wrap differently, changing the chrome height
+          this.chromeHeight = undefined;
+        },
         () => this.onCancelCallback(),
       );
     }
@@ -139,9 +145,11 @@ export class ExtensionSelectorComponent extends Container {
    *  the rows left after the title/hint chrome, so the selection stays visible
    *  and the key legend is never the first row lost on short frames. */
   renderViewport(width: number, rows: number, context?: RenderContext): string[] {
-    const listLines = this.listContainer.render(width).length;
-    const chromeLines = this.render(width).length - listLines;
-    const nextVisibleRows = Math.max(1, rows - chromeLines);
+    if (this.chromeHeight?.width !== width) {
+      const listLines = this.listContainer.render(width).length;
+      this.chromeHeight = { width, lines: this.render(width).length - listLines };
+    }
+    const nextVisibleRows = Math.max(1, rows - this.chromeHeight.lines);
     if (nextVisibleRows !== this.maxVisibleRows) {
       this.maxVisibleRows = nextVisibleRows;
       this.updateList();

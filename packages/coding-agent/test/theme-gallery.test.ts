@@ -426,6 +426,27 @@ describe("theme gallery", () => {
     expect(entries.map((entry) => entry.family)).toEqual(["neutral", "dark", "light"]);
   });
 
+  it("shows the empty state instead of stale facts for a zero-match query", () => {
+    const gallery = new ThemeGalleryComponent({
+      currentTheme: "ember",
+      availableThemes: [
+        { name: "ember", path: "/tmp/themes/ember.json" },
+        { name: "ember-light", path: "/tmp/themes/ember-light.json" },
+      ],
+      catalog,
+      onPreview: noop,
+      onSelect: noop,
+      onCancel: noop,
+    });
+
+    gallery.setQuery("zzqx-no-such-theme");
+
+    const output = gallery.render(80).join("\n");
+    expect(output).toContain("no themes match search");
+    expect(output).not.toContain("Ember");
+    expect(output).not.toContain("██");
+  });
+
   it("renders a palette sample for a resolvable theme, skipped at narrow widths", () => {
     const gallery = new ThemeGalleryComponent({
       currentTheme: "synthryn",

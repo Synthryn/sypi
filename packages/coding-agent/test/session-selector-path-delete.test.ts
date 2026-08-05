@@ -216,8 +216,8 @@ describe("session selector path/delete interactions", () => {
 
     expect(allLoadCalls).toBe(1);
     const output = selector.render(120).join("\n");
-    expect(output).toContain("Resume Session (Current Folder)");
-    expect(output).not.toContain("Resume Session (All)");
+    expect(output).toContain("resume session (current folder)");
+    expect(output).not.toContain("resume session (all)");
   });
 
   it("does not start redundant All loads when toggling scopes while All is already loading", async () => {
@@ -378,6 +378,127 @@ describe("session selector path/delete interactions", () => {
     list.handleInput(CTRL_D);
 
     expect(confirmationChanges).toEqual([]);
-    expect(errorMessage).toBe("Cannot delete the currently active session");
+    expect(errorMessage).toBe("cannot delete the currently active session");
+  });
+
+  it("shows a loading indicator when toggling to All while its load is in flight", async () => {
+    const currentSessions = [makeSession({ id: "current" })];
+    const allDeferred = createDeferred<SessionInfo[]>();
+
+    const selector = new SessionSelectorComponent(
+      async () => currentSessions,
+      async () => allDeferred.promise,
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const list = selector.getSessionList();
+    list.handleInput("\t"); // current -> all (starts async load)
+    list.handleInput("\t"); // all -> current
+    list.handleInput("\t"); // current -> all again while load pending
+
+    expect(stripAnsi(selector.render(120).join("\n"))).toContain("loading");
+
+    allDeferred.resolve([makeSession({ id: "all" })]);
+    await flushPromises();
+  });
+
+  it("drops a stale current-scope refresh so a deleted session stays deleted", async () => {
+    const keep = makeSession({
+      id: "keep",
+      path: "/tmp/pi-selector-missing-keep.jsonl",
+      firstMessage: "keep-me",
+      modified: new Date("2026-01-02T00:00:00.000Z"),
+    });
+    const gone = makeSession({
+      id: "gone",
+      path: "/tmp/pi-selector-missing-gone.jsonl",
+      firstMessage: "gone-now",
+      modified: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    const loads: Deferred<SessionInfo[]>[] = [];
+
+    const selector = new SessionSelectorComponent(
+      () => {
+        const load = createDeferred<SessionInfo[]>();
+        loads.push(load);
+        return load.promise;
+      },
+      async () => [],
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+    loads[0]?.resolve([keep, gone]);
+    await flushPromises();
+
+    const list = selector.getSessionList();
+    // Delete "gone" (the older row), starting a refresh that still lists it
+    list.handleInput("\x1b[B");
+    list.handleInput(CTRL_D);
+    list.handleInput("\r");
+    await flushPromises();
+    // Delete "keep" as well, starting a second overlapping refresh
+    list.handleInput(CTRL_D);
+    list.handleInput("\r");
+    await flushPromises();
+    expect(loads.length).toBe(3);
+
+    // The newer refresh completes first; the stale one must not win
+    loads[2]?.resolve([]);
+    await flushPromises();
+    loads[1]?.resolve([keep, gone]);
+    await flushPromises();
+
+    const output = stripAnsi(selector.render(120).join("\n"));
+    expect(output).not.toContain("keep-me");
+    expect(output).not.toContain("gone-now");
+
+    // Leave the selector so the delete status timeout is disposed
+    list.handleInput("\x1b");
+  });
+
+  it("roots sessions whose parent chain is cyclic or self-referential", async () => {
+    const selfParent = makeSession({
+      id: "self",
+      name: "Self parent",
+      path: "/tmp/pi-selector-self.jsonl",
+      parentSessionPath: "/tmp/pi-selector-self.jsonl",
+    });
+    const cycleA = makeSession({
+      id: "cycle-a",
+      name: "Cycle A",
+      path: "/tmp/pi-selector-cycle-a.jsonl",
+      parentSessionPath: "/tmp/pi-selector-cycle-b.jsonl",
+    });
+    const cycleB = makeSession({
+      id: "cycle-b",
+      name: "Cycle B",
+      path: "/tmp/pi-selector-cycle-b.jsonl",
+      parentSessionPath: "/tmp/pi-selector-cycle-a.jsonl",
+    });
+
+    const selector = new SessionSelectorComponent(
+      async () => [selfParent, cycleA, cycleB],
+      async () => [],
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { keybindings },
+    );
+    await flushPromises();
+
+    const output = stripAnsi(selector.render(120).join("\n"));
+    expect(output).toContain("Self parent");
+    expect(output).toContain("Cycle A");
+    expect(output).toContain("Cycle B");
   });
 });

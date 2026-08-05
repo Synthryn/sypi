@@ -41,11 +41,6 @@ export async function selectConfig(options: ConfigSelectorOptions): Promise<void
           resolve();
         }
       },
-      () => {
-        ui.stop();
-        stopThemeWatcher();
-        process.exit(0);
-      },
       () => ui.requestRender(),
       ui.terminal.rows,
       options.writeScope,

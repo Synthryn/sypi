@@ -146,26 +146,26 @@ class SessionSelectorHeader implements Component {
 
   render(width: number): string[] {
     const title =
-      this.scope === "current" ? "Resume Session (Current Folder)" : "Resume Session (All)";
+      this.scope === "current" ? "resume session (current folder)" : "resume session (all)";
     const leftText = theme.bold(title);
 
     const sortLabel =
-      this.sortMode === "threaded" ? "Threaded" : this.sortMode === "recent" ? "Recent" : "Fuzzy";
-    const sortText = theme.fg("muted", "Sort: ") + theme.fg("accent", sortLabel);
+      this.sortMode === "threaded" ? "threaded" : this.sortMode === "recent" ? "recent" : "fuzzy";
+    const sortText = theme.fg("muted", "sort: ") + theme.fg("accent", sortLabel);
 
-    const nameLabel = this.nameFilter === "all" ? "All" : "Named";
-    const nameText = theme.fg("muted", "Name: ") + theme.fg("accent", nameLabel);
+    const nameLabel = this.nameFilter === "all" ? "all" : "named";
+    const nameText = theme.fg("muted", "name: ") + theme.fg("accent", nameLabel);
 
     let scopeText: string;
     if (this.loading) {
       const progressText = this.loadProgress
         ? `${this.loadProgress.loaded}/${this.loadProgress.total}`
         : "...";
-      scopeText = `${theme.fg("muted", "○ Current Folder | ")}${theme.fg("accent", `Loading ${progressText}`)}`;
+      scopeText = `${theme.fg("muted", "○ current folder · ")}${theme.fg("accent", `loading ${progressText}`)}`;
     } else if (this.scope === "current") {
-      scopeText = `${theme.fg("accent", "◉ Current Folder")}${theme.fg("muted", " | ○ All")}`;
+      scopeText = `${theme.fg("accent", "● current folder")}${theme.fg("muted", " · ○ all")}`;
     } else {
-      scopeText = `${theme.fg("muted", "○ Current Folder | ")}${theme.fg("accent", "◉ All")}`;
+      scopeText = `${theme.fg("muted", "○ current folder · ")}${theme.fg("accent", "● all")}`;
     }
 
     const rightText = truncateToWidth(`${scopeText}  ${nameText}  ${sortText}`, width, "");
@@ -177,7 +177,7 @@ class SessionSelectorHeader implements Component {
     let hintLine1: string;
     let hintLine2: string;
     if (this.confirmingDeletePath !== null) {
-      const confirmHint = `Delete session? ${keyHint("tui.select.confirm", "confirm")} · ${keyHint("tui.select.cancel", "cancel")}`;
+      const confirmHint = `delete session? ${keyHint("tui.select.confirm", "confirm")} · ${keyHint("tui.select.cancel", "cancel")}`;
       hintLine1 = theme.fg("error", truncateToWidth(confirmHint, width, "…"));
       hintLine2 = "";
     } else if (this.statusMessage) {
@@ -255,14 +255,30 @@ function buildSessionTree(sessions: SessionInfo[]): SessionTreeNode[] {
 
   const roots: SessionTreeNode[] = [];
 
+  // Attaching a node under an ancestor of itself (self-parent or a parent
+  // cycle) would leave the whole cycle unreachable from any root and hide it
+  // from the threaded view; break the cycle by rooting the node instead.
+  const parentOf = new Map<SessionTreeNode, SessionTreeNode>();
+  const wouldCycle = (node: SessionTreeNode, parent: SessionTreeNode): boolean => {
+    for (
+      let current: SessionTreeNode | undefined = parent;
+      current;
+      current = parentOf.get(current)
+    ) {
+      if (current === node) return true;
+    }
+    return false;
+  };
+
   for (const session of sessions) {
     const sessionPath = canonicalizePath(session.path) ?? session.path;
     const node = byPath.get(sessionPath);
     const parentPath = canonicalizePath(session.parentSessionPath);
     const parent = parentPath ? byPath.get(parentPath) : undefined;
 
-    if (node && parent) {
+    if (node && parent && parent !== node && !wouldCycle(node, parent)) {
       parent.children.push(node);
+      parentOf.set(node, parent);
     } else if (node) {
       roots.push(node);
     }
@@ -328,7 +344,6 @@ class SessionList implements Component, Focusable {
   private currentSessionCanonicalPath: string | undefined;
   public onSelect?: (sessionPath: string) => void;
   public onCancel?: () => void;
-  public onExit: () => void = () => {};
   public onToggleScope?: () => void;
   public onToggleSort?: () => void;
   public onToggleNameFilter?: () => void;
@@ -446,6 +461,11 @@ class SessionList implements Component, Focusable {
     );
   }
 
+  /** Stop background transcript hydration; reads continue otherwise after close. */
+  dispose(): void {
+    this.searchTextAbort?.abort();
+  }
+
   private setConfirmingDeletePath(path: string | null): void {
     this.confirmingDeletePath = path;
     this.onDeleteConfirmationChange?.(path);
@@ -457,7 +477,7 @@ class SessionList implements Component, Focusable {
 
     // Prevent deleting current session
     if (this.isCurrentSessionPath(selected.session.path)) {
-      this.onError?.("Cannot delete the currently active session");
+      this.onError?.("cannot delete the currently active session");
       return;
     }
 
@@ -483,16 +503,16 @@ class SessionList implements Component, Focusable {
       if (this.nameFilter === "named") {
         const toggleKey = keyText("app.session.toggleNamedFilter");
         if (this.showCwd) {
-          emptyMessage = `  No named sessions found. Press ${toggleKey} to show all.`;
+          emptyMessage = `  no named sessions found · ${toggleKey} to show all`;
         } else {
-          emptyMessage = `  No named sessions in current folder. Press ${toggleKey} to show all, or Tab to view all.`;
+          emptyMessage = `  no named sessions in current folder · ${toggleKey} to show all · tab to view all`;
         }
       } else if (this.showCwd) {
         // "All" scope - no sessions anywhere that match filter
-        emptyMessage = "  No sessions found";
+        emptyMessage = "  no sessions found";
       } else {
         // "Current folder" scope - hint to try "all"
-        emptyMessage = "  No sessions in current folder. Press Tab to view all.";
+        emptyMessage = "  no sessions in current folder · tab to view all";
       }
       lines.push(theme.fg("muted", truncateToWidth(emptyMessage, width, "…")));
       return lines;
@@ -788,7 +808,9 @@ export class SessionSelectorComponent extends Container implements Focusable {
     | undefined;
   private currentLoading = false;
   private allLoading = false;
-  private allLoadSeq = 0;
+  /** Per-scope load sequence: a completion only applies while it is the newest
+   *  load of its scope, so an overlapping refresh cannot resurrect stale rows. */
+  private loadSeq: Record<SessionScope, number> = { current: 0, all: 0 };
 
   private mode: "list" | "rename" = "list";
   private renameInput = new Input();
@@ -827,7 +849,9 @@ export class SessionSelectorComponent extends Container implements Focusable {
     allSessionsLoader: SessionsLoader,
     onSelect: (sessionPath: string) => void,
     onCancel: () => void,
-    onExit: () => void,
+    // Kept for call-site arity only: ctrl+c is consumed by the cancel binding
+    // (tui.select.cancel), so a separate exit path never fires.
+    _onExit: () => void,
     requestRender: () => void,
     options?: {
       renameSession?: (sessionPath: string, currentName: string | undefined) => Promise<void>;
@@ -868,19 +892,15 @@ export class SessionSelectorComponent extends Container implements Focusable {
       void this.confirmRename(value);
     };
 
-    // Ensure header status timeouts are cleared when leaving the selector
-    const clearStatusMessage = () => this.header.setStatusMessage(null);
+    // Dispose on the way out so status timeouts and background transcript
+    // hydration do not outlive the selector
     this.sessionList.onSelect = (sessionPath) => {
-      clearStatusMessage();
+      this.dispose();
       onSelect(sessionPath);
     };
     this.sessionList.onCancel = () => {
-      clearStatusMessage();
+      this.dispose();
       onCancel();
-    };
-    this.sessionList.onExit = () => {
-      clearStatusMessage();
-      onExit();
     };
     this.sessionList.onToggleScope = () => this.toggleScope();
     this.sessionList.onToggleSort = () => this.toggleSortMode();
@@ -930,13 +950,13 @@ export class SessionSelectorComponent extends Container implements Focusable {
         const showCwd = this.scope === "all";
         this.sessionList.setSessions(sessions, showCwd);
 
-        const msg = result.method === "trash" ? "Session moved to trash" : "Session deleted";
+        const msg = result.method === "trash" ? "session moved to trash" : "session deleted";
         this.header.setStatusMessage({ type: "info", message: msg }, 2000);
         await this.refreshSessionsAfterMutation();
       } else {
-        const errorMessage = result.error ?? "Unknown error";
+        const errorMessage = result.error ?? "unknown error";
         this.header.setStatusMessage(
-          { type: "error", message: `Failed to delete: ${errorMessage}` },
+          { type: "error", message: `failed to delete: ${errorMessage}` },
           3000,
         );
       }
@@ -959,7 +979,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
     this.renameInput.focused = true;
 
     const panel = new Container();
-    panel.addChild(new Text(theme.bold("Rename Session"), 1, 0));
+    panel.addChild(new Text(theme.bold("rename session"), 1, 0));
     panel.addChild(new Spacer(1));
     panel.addChild(this.renameInput);
     panel.addChild(new Spacer(1));
@@ -1006,6 +1026,12 @@ export class SessionSelectorComponent extends Container implements Focusable {
     try {
       await renameSession(target, next);
       await this.refreshSessionsAfterMutation();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.header.setStatusMessage(
+        { type: "error", message: `failed to rename: ${message}` },
+        3000,
+      );
     } finally {
       this.exitRenameMode();
     }
@@ -1024,14 +1050,14 @@ export class SessionSelectorComponent extends Container implements Focusable {
       this.allLoading = true;
     }
 
-    const seq = scope === "all" ? ++this.allLoadSeq : undefined;
+    const seq = ++this.loadSeq[scope];
     this.header.setScope(scope);
     this.header.setLoading(true);
     this.requestRender();
 
     const onProgress = (loaded: number, total: number) => {
       if (scope !== this.scope) return;
-      if (seq !== undefined && seq !== this.allLoadSeq) return;
+      if (seq !== this.loadSeq[scope]) return;
       this.header.setProgress(loaded, total);
       this.requestRender();
     };
@@ -1040,6 +1066,9 @@ export class SessionSelectorComponent extends Container implements Focusable {
       const sessions = await (scope === "current"
         ? this.currentSessionsLoader(onProgress)
         : this.allSessionsLoader(onProgress));
+
+      // A newer load of this scope owns the cache and the view
+      if (seq !== this.loadSeq[scope]) return;
 
       if (scope === "current") {
         this.currentSessions = sessions;
@@ -1050,12 +1079,13 @@ export class SessionSelectorComponent extends Container implements Focusable {
       }
 
       if (scope !== this.scope) return;
-      if (seq !== undefined && seq !== this.allLoadSeq) return;
 
       this.header.setLoading(false);
       this.sessionList.setSessions(sessions, showCwd);
       this.requestRender();
     } catch (err) {
+      if (seq !== this.loadSeq[scope]) return;
+
       if (scope === "current") {
         this.currentLoading = false;
       } else {
@@ -1063,12 +1093,11 @@ export class SessionSelectorComponent extends Container implements Focusable {
       }
 
       if (scope !== this.scope) return;
-      if (seq !== undefined && seq !== this.allLoadSeq) return;
 
       const message = err instanceof Error ? err.message : String(err);
       this.header.setLoading(false);
       this.header.setStatusMessage(
-        { type: "error", message: `Failed to load sessions: ${message}` },
+        { type: "error", message: `failed to load sessions: ${message}` },
         4000,
       );
 
@@ -1115,9 +1144,15 @@ export class SessionSelectorComponent extends Container implements Focusable {
         return;
       }
 
-      if (!this.allLoading) {
-        void this.loadScope("all", "toggle");
+      if (this.allLoading) {
+        // A load kicked off earlier is still in flight; show its progress
+        // instead of current-folder rows under the "all" header
+        this.header.setLoading(true);
+        this.requestRender();
+        return;
       }
+
+      void this.loadScope("all", "toggle");
       return;
     }
 
@@ -1126,6 +1161,12 @@ export class SessionSelectorComponent extends Container implements Focusable {
     this.header.setLoading(this.currentLoading);
     this.sessionList.setSessions(this.currentSessions ?? [], false);
     this.requestRender();
+  }
+
+  /** Release background work: transcript hydration reads and status timeouts. */
+  dispose(): void {
+    this.header.setStatusMessage(null);
+    this.sessionList.dispose();
   }
 
   getSessionList(): SessionList {

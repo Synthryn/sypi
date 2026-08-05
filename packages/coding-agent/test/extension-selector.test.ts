@@ -64,6 +64,27 @@ describe("ExtensionSelectorComponent", () => {
     expect(lines.some((line) => line.includes("navigate"))).toBe(true);
   });
 
+  test("re-measures chrome when the viewport width changes", () => {
+    initTheme("dark");
+    const options = Array.from({ length: 10 }, (_unused, index) => `option-${index}`);
+    const selector = new ExtensionSelectorComponent(
+      "extensions",
+      options,
+      () => {},
+      () => {},
+    );
+    for (let step = 0; step < options.length - 1; step += 1) selector.handleInput("j");
+
+    const wide = selector.renderViewport(80, 12).map((line) => stripAnsi(line));
+    expect(wide.length).toBeLessThanOrEqual(12);
+    expect(wide.some((line) => line.includes("→ option-9"))).toBe(true);
+
+    const narrow = selector.renderViewport(50, 8).map((line) => stripAnsi(line));
+    expect(narrow.length).toBeLessThanOrEqual(8);
+    expect(narrow.some((line) => line.includes("→ option-9"))).toBe(true);
+    expect(narrow.some((line) => line.includes("(10/10)"))).toBe(true);
+  });
+
   test("publishes pointer regions that hover-select and activate options", () => {
     initTheme("dark");
     const selected: string[] = [];

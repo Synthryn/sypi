@@ -10,7 +10,6 @@ import {
   type Focusable,
   getKeybindings,
   Input,
-  matchesKey,
   Spacer,
   truncateToWidth,
   visibleWidth,
@@ -260,7 +259,6 @@ class ResourceList implements Component, Focusable {
   private inheritedEnabledByKey: Map<string, boolean>;
 
   public onCancel?: () => void;
-  public onExit?: () => void;
   public onToggle?: (item: ResourceItem, newEnabled: boolean) => void;
   public onSwitchMode?: () => void;
 
@@ -288,8 +286,10 @@ class ResourceList implements Component, Focusable {
     this.writeScope = writeScope;
     this.inheritedEnabledByKey = this.buildInheritedEnabledMap(groupsByScope.global);
     this.searchInput = new Input();
-    // 8 lines of chrome: top spacer + top border + spacer + header (2 lines) + spacer + bottom spacer + bottom border
-    const chrome = 8;
+    // 11 lines of chrome: top spacer + top border + spacer + header (2 lines) +
+    // spacer + search input + blank line + scroll indicator + bottom spacer +
+    // bottom border
+    const chrome = 11;
     this.maxVisible = Math.max(5, (terminalHeight ?? 24) - chrome);
     this.buildFlatList();
     this.filteredItems = [...this.flatItems];
@@ -403,8 +403,20 @@ class ResourceList implements Component, Focusable {
 
   updateItem(item: ResourceItem, enabled: boolean): void {
     item.enabled = enabled;
-    // Update in groups too
-    for (const group of this.groups) {
+    if (this.writeScope === "global") {
+      // A global toggle changes what the project scope inherits: sync the
+      // sibling copy and the inherited baseline so project-mode checkboxes and
+      // the inherit/load/unload cycle see the new state.
+      this.inheritedEnabledByKey.set(this.getResourceItemKey(item), enabled);
+      this.setEnabledInGroups(this.groupsByScope.global, item, enabled);
+      this.setEnabledInGroups(this.groupsByScope.project, item, enabled);
+      return;
+    }
+    this.setEnabledInGroups(this.groups, item, enabled);
+  }
+
+  private setEnabledInGroups(groups: ResourceGroup[], item: ResourceItem, enabled: boolean): void {
+    for (const group of groups) {
       for (const subgroup of group.subgroups) {
         const found = subgroup.items.find(
           (i) => i.path === item.path && i.resourceType === item.resourceType,
@@ -521,10 +533,6 @@ class ResourceList implements Component, Focusable {
       this.onCancel?.();
       return;
     }
-    if (matchesKey(data, "ctrl+c")) {
-      this.onExit?.();
-      return;
-    }
     if (kb.matches(data, "tui.input.tab")) {
       this.onSwitchMode?.();
       return;
@@ -544,9 +552,12 @@ class ResourceList implements Component, Focusable {
       return;
     }
 
-    // Pass to search input
+    // Pass to search input; unbound keys leave the query as-is, and
+    // re-filtering an unchanged query would reset the selection to the top
+    const before = this.searchInput.getValue();
     this.searchInput.handleInput(data);
-    this.filterItems(this.searchInput.getValue());
+    const query = this.searchInput.getValue();
+    if (query !== before) this.filterItems(query);
   }
 
   private toggleResource(item: ResourceItem): boolean | undefined {
@@ -944,7 +955,6 @@ export class ConfigSelectorComponent extends Container implements Focusable {
     cwd: string,
     agentDir: string,
     onClose: () => void,
-    onExit: () => void,
     requestRender: () => void,
     terminalHeight?: number,
     writeScope: ConfigWriteScope = "global",
@@ -976,7 +986,6 @@ export class ConfigSelectorComponent extends Container implements Focusable {
       this.writeScope,
     );
     this.resourceList.onCancel = onClose;
-    this.resourceList.onExit = onExit;
     this.resourceList.onToggle = () => requestRender();
     if (projectModeAvailable) {
       this.resourceList.onSwitchMode = () => {

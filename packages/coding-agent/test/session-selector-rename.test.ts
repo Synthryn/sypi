@@ -99,8 +99,8 @@ describe("session selector rename", () => {
 
     // Rename mode layout
     const output = selector.render(120).join("\n");
-    expect(output).toContain("Rename Session");
-    expect(output).not.toContain("Resume Session");
+    expect(output).toContain("rename session");
+    expect(output).not.toContain("resume session");
 
     // Type and submit
     selector.handleInput("X");
@@ -111,5 +111,37 @@ describe("session selector rename", () => {
     const firstSession = sessions[0];
     if (firstSession === undefined) throw new Error("expected at least one session");
     expect(renameSession).toHaveBeenCalledWith(firstSession.path, "XOld");
+  });
+
+  it("returns to the list with an error status when rename fails", async () => {
+    const sessions = [makeSession({ id: "a", name: "Old" })];
+    const renameSession = vi.fn<
+      (sessionPath: string, currentName: string | undefined) => Promise<void>
+    >(async () => {
+      throw new Error("read-only session file");
+    });
+
+    const keybindings = new KeybindingsManager();
+    const selector = new SessionSelectorComponent(
+      async () => sessions,
+      async () => [],
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      { renameSession, showRenameHint: true, keybindings },
+    );
+    await flushPromises();
+
+    selector.getSessionList().handleInput(CTRL_R);
+    selector.handleInput("\r");
+    await flushPromises();
+
+    const output = selector.render(120).join("\n");
+    expect(output).toContain("resume session");
+    expect(output).toContain("failed to rename: read-only session file");
+
+    // Leave the selector so the status auto-hide timeout is disposed
+    selector.getSessionList().handleInput("\x1b");
   });
 });

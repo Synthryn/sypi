@@ -433,22 +433,28 @@ export class ThemeGalleryComponent extends Container {
       theme.fg("muted", `search ${search}`),
     ];
     const listLines = this.selectList.render(safeWidth);
-    const facts = selected
-      ? [
-          theme.fg("muted", `${focusGlyph} ${selected.label}  ${selected.family}`),
-          theme.fg(
-            "muted",
-            `${selectionCue.text} cue ${selected.accessibility.nonColorCues.join(", ")}  ${selected.accessibility.contrast}`,
-          ),
-          theme.fg(
-            "muted",
-            `${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
-          ),
-        ]
-      : [theme.fg("warning", "no themes match search")];
+    // The selection tracks the previous query, so gate facts and preview on
+    // the filtered result set: a zero-match query must show the empty state,
+    // not the stale selected theme
+    const hasMatches = this.getEntries().length > 0;
+    const facts =
+      hasMatches && selected
+        ? [
+            theme.fg("muted", `${focusGlyph} ${selected.label}  ${selected.family}`),
+            theme.fg(
+              "muted",
+              `${selectionCue.text} cue ${selected.accessibility.nonColorCues.join(", ")}  ${selected.accessibility.contrast}`,
+            ),
+            theme.fg(
+              "muted",
+              `${this.presentation.contrast} contrast  ${selected.accessibility.colorVision}`,
+            ),
+          ]
+        : [theme.fg("warning", "no themes match search")];
+    const previewLines = hasMatches ? this.previewLines(safeWidth) : [];
     const footer = theme.fg("dim", "type search  up/down preview  enter apply  esc restore");
-    const lines = [...header, ...listLines, ...facts, ...this.previewLines(safeWidth), footer].map(
-      (line) => displayed(line, safeWidth),
+    const lines = [...header, ...listLines, ...facts, ...previewLines, footer].map((line) =>
+      displayed(line, safeWidth),
     );
     context?.publish({
       id: "theme-gallery-surface",
