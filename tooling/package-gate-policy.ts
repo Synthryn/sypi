@@ -1,8 +1,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const EXCLUDED_PACKAGE = /^\s*"(packages\/[\w-]+)",?\s*$/gm;
+const IGNORED_PACKAGE_PATH = /^\s*"(packages(?:\/[^"]+)?)",?\s*$/gm;
 const POLICY_ROW = /^\| `(packages\/[\w/-]+)`\s*\|\s*(permanently excluded|gate-covered)\s*\|/gm;
+
+/**
+ * UPSTREAM.md forbids ignoring a package root: a blanket `packages`, a
+ * `packages/<name>` subtree, or an extension package root under
+ * `packages/extensions/<tier>/`. Deeper sub-paths are the commented
+ * exceptions the policy allows, so they stay invisible to this check.
+ */
+function isPackageRoot(path: string): boolean {
+  const depth = path.split("/").length;
+  if (depth <= 2) return true;
+  return path.startsWith("packages/extensions/") && depth === 4;
+}
 
 export interface PackageGatePolicy {
   readonly excluded: readonly string[];
@@ -10,8 +22,8 @@ export interface PackageGatePolicy {
 }
 
 function packageIgnores(config: string): string[] {
-  return [...config.matchAll(EXCLUDED_PACKAGE)].flatMap((match) =>
-    match[1] === undefined ? [] : [match[1]],
+  return [...config.matchAll(IGNORED_PACKAGE_PATH)].flatMap((match) =>
+    match[1] === undefined || !isPackageRoot(match[1]) ? [] : [match[1]],
   );
 }
 
@@ -38,10 +50,10 @@ export function readPackageGatePolicy(root: string): PackageGatePolicy {
   }
   if (covered.length === 0) throw new Error("package gate policy lists no gate-covered packages");
   if (lintIgnores.length !== 0) {
-    throw new Error(".oxlintrc.json names a package subtree as an ignore pattern");
+    throw new Error(".oxlintrc.json names a package root as an ignore pattern");
   }
   if (formatIgnores.length !== 0) {
-    throw new Error(".oxfmtrc.json names a package subtree as an ignore pattern");
+    throw new Error(".oxfmtrc.json names a package root as an ignore pattern");
   }
   return { excluded, covered };
 }
