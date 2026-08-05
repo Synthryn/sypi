@@ -17,6 +17,9 @@ export default mergeConfig(
     test: {
       include: ["test/**/*.test.ts"],
       setupFiles: ["./test/package-harness.setup.ts", "../../test/harness.setup.ts"],
+      // Packs the npm artifact once for the test/artifact parity suites;
+      // no-op for runs whose file filters name no artifact suite.
+      globalSetup: ["./test/artifact/global-setup.ts"],
       // Tests run offline by default; opt in with allowNetwork() from test/test-network-env.ts.
       env: {
         SYPI_CODING_AGENT_DIR: agentDir,
@@ -38,10 +41,13 @@ export default mergeConfig(
       // Cap the fork pool (vitest 4 defaults to `forks`, so poolOptions.threads
       // would be ignored). Unbounded workers oversubscribe the scheduler and
       // starve the real PTY children and timing-sensitive suites (responsive-tui,
-      // checkpoint lifecycle) that this suite drives. The cap is this suite's
-      // equal share of the gate's machine-wide budget, leaving headroom for
-      // the suites the gate overlaps with this one and their child processes.
-      maxWorkers: gateWorkerBudget(),
+      // checkpoint lifecycle) that this suite drives. The cap is a share of
+      // the gate's machine-wide budget, leaving headroom for the suites the
+      // gate overlaps with this one and their child processes. This lane's
+      // cpu time dominates the gate's critical path, so it takes half the
+      // cores instead of the equal third: the other lanes finish early, and
+      // the pool stays capped, so PTY children keep their scheduling headroom.
+      maxWorkers: gateWorkerBudget(2),
       minWorkers: 2,
       server: {
         deps: {

@@ -15,18 +15,36 @@
  * extension tiers are cache inputs to the coding-agent package build, and a
  * no-op rebuild must not force build-packages to rebuild it on the next run.
  *
+ * Local runs skip the rebuilds when a digest over every tracked input — the
+ * package trees plus the shared tsconfigs and the lockfile that pins the
+ * toolchain — matches the digest recorded by the last fully green run. CI
+ * (`CI` set) never trusts the cache; a failing run never writes it.
+ *
  * Usage: node scripts/check-extensions-fresh.mjs [<package-dir>...]
  * With no arguments every extension package with a build script is checked;
  * explicit directories (the test's red path) are checked as given.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** Inputs outside the package trees that steer every extension build. */
+const SHARED_BUILD_INPUTS = ["tsconfig.json", "tsconfig.base.json", "package-lock.json"];
+const CACHE_PATH =
+  process.env.SYPI_EXTENSIONS_FRESH_CACHE ?? join(ROOT, ".cache", "extensions-fresh.hash");
+const CACHE_TRUSTED = process.env.CI === undefined || process.env.CI === "";
 
 function hasBuildScript(dir) {
   const manifestPath = join(dir, "package.json");
@@ -113,7 +131,45 @@ function restoreUnchanged(dir, before) {
   return after;
 }
 
+/**
+ * One digest over everything that can change a build's output: every file of
+ * every checked package (path + content hash, so the committed runtime is
+ * covered too) and the shared build inputs. The package list is part of the
+ * key, so a targeted run can never satisfy a full run's cache.
+ */
+function inputDigest(packages, snapshots) {
+  const digest = createHash("sha256");
+  for (const dir of packages.toSorted((a, b) => a.localeCompare(b))) {
+    digest.update(`package:${relative(ROOT, dir)}\0`);
+    const { files } = snapshots.get(dir);
+    for (const path of [...files.keys()].toSorted((a, b) => a.localeCompare(b))) {
+      digest.update(`${path}\0${files.get(path).hash}\0`);
+    }
+  }
+  for (const input of SHARED_BUILD_INPUTS) {
+    const path = join(ROOT, input);
+    if (!existsSync(path)) continue;
+    digest.update(`shared:${input}\0`);
+    digest.update(createHash("sha256").update(readFileSync(path)).digest("hex"));
+    digest.update("\0");
+  }
+  return digest.digest("hex");
+}
+
+function cachedDigest() {
+  try {
+    return readFileSync(CACHE_PATH, "utf8").trim();
+  } catch {
+    return undefined;
+  }
+}
+
+function elapsedSeconds(startedAt) {
+  return `${((performance.now() - startedAt) / 1000).toFixed(1)}s`;
+}
+
 async function main() {
+  const startedAt = performance.now();
   const packages = buildablePackages(process.argv.slice(2));
   if (packages.length === 0) {
     console.error("extensions-fresh: no buildable extension packages found");
@@ -121,6 +177,14 @@ async function main() {
   }
 
   const snapshots = new Map(packages.map((dir) => [dir, walk(dir)]));
+  const digest = inputDigest(packages, snapshots);
+  if (CACHE_TRUSTED && cachedDigest() === digest) {
+    console.log(
+      `extensions-fresh: ${packages.length} package(s) fresh — inputs unchanged since the ` +
+        `last verified run — in ${elapsedSeconds(startedAt)}`,
+    );
+    return;
+  }
 
   const queue = [...packages];
   const results = [];
@@ -161,7 +225,14 @@ async function main() {
     console.error(`extensions-fresh: ${failures} of ${packages.length} package(s) not fresh`);
     process.exit(1);
   }
-  console.log(`extensions-fresh: ${packages.length} package(s) rebuilt with no runtime drift`);
+  if (CACHE_TRUSTED) {
+    mkdirSync(dirname(CACHE_PATH), { recursive: true });
+    writeFileSync(CACHE_PATH, `${digest}\n`);
+  }
+  console.log(
+    `extensions-fresh: ${packages.length} package(s) rebuilt with no runtime drift ` +
+      `in ${elapsedSeconds(startedAt)}`,
+  );
 }
 
 await main();

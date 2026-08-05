@@ -163,13 +163,26 @@ function linkCheckpointPeers(checkpoint: string, codingAgent: string | undefined
   linkDirectory(join(REPOSITORY_NODE_MODULES, "typebox"), join(nodeModules, "typebox"));
 }
 
+/**
+ * The extracted coding-agent package with resolvable node_modules: the
+ * shared artifact from the global setup (test/artifact/global-setup.ts,
+ * whose teardown owns its cleanup) when present, a locally packed copy
+ * under `root` otherwise.
+ */
+function codingAgentPackage(root: string): string {
+  const shared = process.env["SYPI_SHARED_NPM_ARTIFACT"];
+  if (shared !== undefined && shared !== "") return join(shared, "package");
+  const codingArchive = packageArchive(PACKAGE_ROOT, root);
+  const codingAgent = extractArchive(codingArchive, join(root, "coding-agent"));
+  linkDirectory(REPOSITORY_NODE_MODULES, join(codingAgent, "node_modules"));
+  return codingAgent;
+}
+
 function packArtifacts(): PackedArtifacts {
   const root = mkdtempSync(join(tmpdir(), "sypi-review-artifacts-"));
   try {
-    const codingArchive = packageArchive(PACKAGE_ROOT, root);
+    const codingAgent = codingAgentPackage(root);
     const checkpointArchive = packageArchive(CHECKPOINT_ROOT, root);
-    const codingAgent = extractArchive(codingArchive, join(root, "coding-agent"));
-    linkDirectory(REPOSITORY_NODE_MODULES, join(codingAgent, "node_modules"));
     const packedCheckpoint = extractArchive(checkpointArchive, join(root, "checkpoint-packed"));
     linkCheckpointPeers(packedCheckpoint, codingAgent);
     const binaryCheckpoint = extractArchive(checkpointArchive, join(root, "checkpoint-binary"));

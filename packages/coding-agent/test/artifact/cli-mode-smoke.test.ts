@@ -51,6 +51,19 @@ interface Run {
 }
 
 function packNpmArtifact(): Artifact {
+  // The global setup (test/artifact/global-setup.ts) packs one shared
+  // artifact for every parity suite; its teardown owns the cleanup.
+  const shared = process.env["SYPI_SHARED_NPM_ARTIFACT"];
+  if (shared !== undefined && shared !== "") {
+    const cli = join(shared, "package", "dist", "cli.js");
+    if (!existsSync(cli)) throw new Error("shared packed npm artifact is missing its CLI");
+    return {
+      name: "packed npm",
+      command: process.execPath,
+      prefix: [cli],
+      cleanup: () => undefined,
+    };
+  }
   const root = mkdtempSync(join(tmpdir(), "sypi-cli-modes-npm-"));
   const npmCache = join(root, "npm-cache");
   try {

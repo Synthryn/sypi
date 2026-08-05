@@ -2,10 +2,20 @@
  * Red and green paths for the extension runtime freshness gate: a build that
  * reproduces the committed `.js` passes and leaves its mtime untouched (the
  * build-packages cache reads mtimes), while a build whose output drifts from
- * the tracked bytes fails naming the stale file.
+ * the tracked bytes fails naming the stale file. The input-digest cache
+ * skips rebuilds locally when nothing changed, and never in CI.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,10 +32,17 @@ const PINNED_MTIME = new Date("2020-01-02T03:04:05Z");
 
 const dirs: string[] = [];
 
-/** A git-tracked package whose build writes `built` over the committed index.js. */
+/**
+ * A git-tracked package whose build writes `built` over the committed
+ * index.js and logs every build invocation OUTSIDE the package tree, so the
+ * log never feeds the input digest. Returns the surrounding fixture root;
+ * the package lives in its `pkg/` child.
+ */
 function fixturePackage(committed: string, built: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "sypi-ext-fresh-"));
-  dirs.push(dir);
+  const root = mkdtempSync(join(tmpdir(), "sypi-ext-fresh-"));
+  dirs.push(root);
+  const dir = join(root, "pkg");
+  mkdirSync(dir);
   execFileSync("git", ["init", "-q"], { cwd: dir });
   writeFileSync(
     join(dir, "package.json"),
@@ -33,17 +50,43 @@ function fixturePackage(committed: string, built: string): string {
   );
   writeFileSync(
     join(dir, "build.mjs"),
-    `import { writeFileSync } from "node:fs";\nwriteFileSync("index.js", ${JSON.stringify(built)});\n`,
+    `import { appendFileSync, writeFileSync } from "node:fs";\n` +
+      `appendFileSync("../builds.log", "build\\n");\n` +
+      `writeFileSync("index.js", ${JSON.stringify(built)});\n`,
   );
   writeFileSync(join(dir, "index.js"), committed);
   utimesSync(join(dir, "index.js"), PINNED_MTIME, PINNED_MTIME);
   execFileSync("git", ["add", "package.json", "build.mjs", "index.js"], { cwd: dir });
-  return dir;
+  return root;
 }
 
-function runChecker(packageDir: string): { status: number; output: string } {
+function buildCount(root: string): number {
+  const log = join(root, "builds.log");
+  if (!existsSync(log)) return 0;
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line === "build").length;
+}
+
+/**
+ * Every run pins the digest cache into the fixture and clears CI so the
+ * repository cache stays untouched and a CI test runner exercises the same
+ * local-trust path; a run opts back into CI behavior explicitly.
+ */
+function runChecker(
+  root: string,
+  env: Record<string, string> = {},
+): { status: number; output: string } {
   try {
-    const output = execFileSync(process.execPath, [SCRIPT, packageDir], { encoding: "utf8" });
+    const output = execFileSync(process.execPath, [SCRIPT, join(root, "pkg")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        SYPI_EXTENSIONS_FRESH_CACHE: join(root, "cache-digest"),
+        CI: "",
+        ...env,
+      },
+    });
     return { status: 0, output };
   } catch (error) {
     const failure = error as { status?: number; stdout?: string; stderr?: string };
@@ -60,20 +103,52 @@ afterEach(() => {
 
 describe("check-extensions-fresh", () => {
   it("passes a build that reproduces the committed runtime and restores mtimes", () => {
-    const dir = fixturePackage("export const answer = 42;\n", "export const answer = 42;\n");
-    const result = runChecker(dir);
+    const root = fixturePackage("export const answer = 42;\n", "export const answer = 42;\n");
+    const result = runChecker(root);
     expect(result.output).toContain("1 package(s) rebuilt with no runtime drift");
     expect(result.status).toBe(0);
     // Restored to the pinned time: the rebuild must not invalidate the
     // build-packages mtime cache. utimes carries sub-millisecond loss.
-    expect(statSync(join(dir, "index.js")).mtimeMs).toBeCloseTo(PINNED_MTIME.getTime(), 0);
+    expect(statSync(join(root, "pkg", "index.js")).mtimeMs).toBeCloseTo(PINNED_MTIME.getTime(), 0);
   });
 
   it("fails a build whose output drifts from the tracked bytes, naming the file", () => {
-    const dir = fixturePackage("export const answer = 42;\n", "export const answer = 43;\n");
-    const result = runChecker(dir);
+    const root = fixturePackage("export const answer = 42;\n", "export const answer = 43;\n");
+    const result = runChecker(root);
     expect(result.status).toBe(1);
     expect(result.output).toContain("stale committed runtime");
     expect(result.output).toContain("index.js");
+  });
+
+  it("skips the rebuild locally while inputs are unchanged, but never in CI", () => {
+    const root = fixturePackage("export const answer = 42;\n", "export const answer = 42;\n");
+
+    const first = runChecker(root);
+    expect(first.status).toBe(0);
+    expect(first.output).toContain("rebuilt with no runtime drift in ");
+    expect(buildCount(root)).toBe(1);
+
+    const cached = runChecker(root);
+    expect(cached.status).toBe(0);
+    expect(cached.output).toContain("inputs unchanged since the last verified run");
+    expect(buildCount(root)).toBe(1);
+
+    const ci = runChecker(root, { CI: "true" });
+    expect(ci.status).toBe(0);
+    expect(ci.output).toContain("rebuilt with no runtime drift in ");
+    expect(buildCount(root)).toBe(2);
+
+    // Any package-tree edit invalidates the digest.
+    writeFileSync(join(root, "pkg", "notes.txt"), "changed\n");
+    const invalidated = runChecker(root);
+    expect(invalidated.status).toBe(0);
+    expect(invalidated.output).toContain("rebuilt with no runtime drift in ");
+    expect(buildCount(root)).toBe(3);
+  });
+
+  it("never writes the cache on a failing run", () => {
+    const root = fixturePackage("export const answer = 42;\n", "export const answer = 43;\n");
+    expect(runChecker(root).status).toBe(1);
+    expect(existsSync(join(root, "cache-digest"))).toBe(false);
   });
 });

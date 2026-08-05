@@ -3,6 +3,8 @@
  * packages import only the public API surface. Enforced for
  * packages/extensions/** runtime sources, plus the OS-keyring / credential-
  * store access ban, the workspace-glob declaration, and an oversize advisory.
+ * The oversize ratchet additionally covers the product core sources under
+ * packages/coding-agent/src — no import rules there, growth-block only.
  * Pure line/regex scan, no TS compile.
  *
  * SCOPE — the legacy kit (root core/ + extensions/) is deleted; residual
@@ -21,6 +23,8 @@ const ROOT = process.env["SYPI_BOUNDARIES_ROOT"]
   : join(dirname(fileURLToPath(import.meta.url)), "..");
 const CORE_DIR = join(ROOT, "core");
 const OPTIONAL_DIR = join(ROOT, "packages/extensions");
+/** Product core sources ratcheted for size only; import rules never apply. */
+const PRODUCT_OVERSIZE_DIR = join(ROOT, "packages/coding-agent/src");
 const OPTIONAL_TIERS = ["core", "optional"] as const;
 const OPTIONAL_WORKSPACES = [
   "packages/extensions/core/*",
@@ -179,7 +183,12 @@ function checkOptionalPackage(
     if (declaration !== "") {
       const importedFrom = IMPORT_FROM.exec(declaration)?.[1];
       if (importedFrom !== undefined) {
-        const rawBinding = RAW_CREDENTIAL_STORE_BINDING.exec(declaration)?.[0];
+        // The public SDK barrel is the host's own export decision: a
+        // credential-store binding it ships (keyringStore and friends on
+        // extension-api/auth) is the sanctioned surface, not raw access.
+        const rawBinding = PUBLIC_EXTENSION_SDK.has(importedFrom)
+          ? undefined
+          : RAW_CREDENTIAL_STORE_BINDING.exec(declaration)?.[0];
         if (rawBinding !== undefined) {
           out.push({
             file: relPath,
@@ -309,10 +318,13 @@ function main(): void {
   const warnings: Violation[] = [];
   checkOptionalWorkspace(failures);
   const optionalFiles = optionalPackageFiles(allow, failures);
+  const productFiles = existsSync(PRODUCT_OVERSIZE_DIR)
+    ? walk(PRODUCT_OVERSIZE_DIR).filter(isRuntimeSource)
+    : [];
   const foundOversize = new Set<string>();
 
   // Oversize files remain advisory, but their recorded debt can only shrink.
-  for (const file of optionalFiles) {
+  for (const file of [...optionalFiles, ...productFiles]) {
     const count = readFileSync(file, "utf8").split("\n").length;
     if (count > OVERSIZE_LINES) {
       const path = rel(file);

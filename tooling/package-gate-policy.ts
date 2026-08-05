@@ -4,16 +4,45 @@ import { join } from "node:path";
 const IGNORED_PACKAGE_PATH = /^\s*"(packages(?:\/[^"]+)?)",?\s*$/gm;
 const POLICY_ROW = /^\| `(packages\/[\w/-]+)`\s*\|\s*(permanently excluded|gate-covered)\s*\|/gm;
 
+/** One path segment against one workspace-glob segment; `*` matches either way. */
+function segmentsMatch(pathSegment: string, globSegment: string): boolean {
+  return pathSegment === globSegment || pathSegment === "*" || globSegment === "*";
+}
+
 /**
  * UPSTREAM.md forbids ignoring a package root: a blanket `packages`, a
- * `packages/<name>` subtree, or an extension package root under
- * `packages/extensions/<tier>/`. Deeper sub-paths are the commented
- * exceptions the policy allows, so they stay invisible to this check.
+ * `packages/<name>` subtree, or anything the workspace globs derive — a
+ * workspace package root (`packages/storage/sqlite-node`,
+ * `packages/extensions/<tier>/<name>`) and every intermediate directory
+ * above one (an extensions tier, the examples tree), whose ignore would
+ * blanket the roots below it. Deeper sub-paths are the commented exceptions
+ * the policy allows, so they stay invisible to this check.
  */
-function isPackageRoot(path: string): boolean {
-  const depth = path.split("/").length;
-  if (depth <= 2) return true;
-  return path.startsWith("packages/extensions/") && depth === 4;
+function isPackageRoot(path: string, workspaceGlobs: readonly string[]): boolean {
+  const segments = path.split("/");
+  if (segments.length <= 2) return true;
+  return workspaceGlobs.some((glob) => {
+    const globSegments = glob.split("/");
+    return (
+      segments.length <= globSegments.length &&
+      segments.every((segment, index) => segmentsMatch(segment, globSegments[index] ?? ""))
+    );
+  });
+}
+
+function readWorkspaceGlobs(root: string): string[] {
+  const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const workspaces =
+    typeof parsed === "object" && parsed !== null && "workspaces" in parsed
+      ? (parsed as { workspaces?: unknown }).workspaces
+      : undefined;
+  const globs = Array.isArray(workspaces)
+    ? workspaces.filter((value): value is string => typeof value === "string")
+    : [];
+  if (globs.length === 0) {
+    throw new Error("package.json declares no workspaces to derive package roots from");
+  }
+  return globs;
 }
 
 export interface PackageGatePolicy {
@@ -21,9 +50,9 @@ export interface PackageGatePolicy {
   readonly covered: readonly string[];
 }
 
-function packageIgnores(config: string): string[] {
+function packageIgnores(config: string, workspaceGlobs: readonly string[]): string[] {
   return [...config.matchAll(IGNORED_PACKAGE_PATH)].flatMap((match) =>
-    match[1] === undefined || !isPackageRoot(match[1]) ? [] : [match[1]],
+    match[1] === undefined || !isPackageRoot(match[1], workspaceGlobs) ? [] : [match[1]],
   );
 }
 
@@ -41,10 +70,11 @@ export function readPackageGatePolicy(root: string): PackageGatePolicy {
   const policy = readFileSync(join(root, "packages", "UPSTREAM.md"), "utf8");
   const lint = readFileSync(join(root, ".oxlintrc.json"), "utf8");
   const format = readFileSync(join(root, ".oxfmtrc.json"), "utf8");
+  const workspaceGlobs = readWorkspaceGlobs(root);
   const excluded = sortedUnique(policyRows(policy, "permanently excluded"));
   const covered = sortedUnique(policyRows(policy, "gate-covered"));
-  const lintIgnores = sortedUnique(packageIgnores(lint));
-  const formatIgnores = sortedUnique(packageIgnores(format));
+  const lintIgnores = sortedUnique(packageIgnores(lint, workspaceGlobs));
+  const formatIgnores = sortedUnique(packageIgnores(format, workspaceGlobs));
   if (excluded.length !== 0) {
     throw new Error("package gate policy still lists permanently excluded packages");
   }

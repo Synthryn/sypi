@@ -49,6 +49,19 @@ interface LaunchedRuntime {
 }
 
 function packNpmArtifact(): RuntimeArtifact {
+  // The global setup (test/artifact/global-setup.ts) packs one shared
+  // artifact for every parity suite; its teardown owns the cleanup.
+  const shared = process.env["SYPI_SHARED_NPM_ARTIFACT"];
+  if (shared !== undefined && shared !== "") {
+    const cli = join(shared, "package", "dist", "cli.js");
+    if (!existsSync(cli)) throw new Error("shared packed npm artifact is missing its CLI");
+    return {
+      kind: "packed-npm",
+      command: process.execPath,
+      args: [cli, "--model", "mock/mock-model", "--no-session"],
+      cleanup: () => undefined,
+    };
+  }
   const root = mkdtempSync(join(tmpdir(), "sypi-responsive-npm-"));
   const npmCache = join(root, "npm-cache");
   const npmEnvironment = { ...process.env, npm_config_cache: npmCache };

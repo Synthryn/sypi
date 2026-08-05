@@ -28,6 +28,19 @@ interface Artifact {
 }
 
 function packNpmArtifact(): Artifact {
+  // The global setup (test/artifact/global-setup.ts) packs one shared
+  // artifact for every parity suite; its teardown owns the cleanup.
+  const shared = process.env["SYPI_SHARED_NPM_ARTIFACT"];
+  if (shared !== undefined && shared !== "") {
+    const cli = join(shared, "package", "dist", "cli.js");
+    if (!existsSync(cli)) throw new Error("shared packed npm artifact is missing its CLI");
+    return {
+      kind: "packed-npm",
+      command: process.execPath,
+      prefix: [cli],
+      cleanup: () => undefined,
+    };
+  }
   const root = mkdtempSync(join(tmpdir(), "sypi-presentation-npm-"));
   try {
     const packed = spawnSync(npm, ["pack", "--json", "--pack-destination", root], {

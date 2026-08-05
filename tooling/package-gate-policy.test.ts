@@ -22,6 +22,17 @@ function policyRoot(lintIgnores: readonly string[], formatIgnores: readonly stri
   mkdirSync(join(root, "packages"));
   writeFileSync(join(root, "packages", "UPSTREAM.md"), "| `packages/ai` | gate-covered | test |\n");
   writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      workspaces: [
+        "packages/*",
+        "packages/extensions/core/*",
+        "packages/extensions/optional/*",
+        "packages/storage/*",
+      ],
+    }),
+  );
+  writeFileSync(
     join(root, ".oxlintrc.json"),
     JSON.stringify({ ignorePatterns: lintIgnores }, null, 2),
   );
@@ -51,7 +62,7 @@ describe("package gate policy", () => {
 
   it("allows commented sub-path exceptions below a package root", () => {
     const root = policyRoot(
-      ["packages/extensions/optional/*/runtime"],
+      ["packages/extensions/optional/*/runtime", "packages/storage/sqlite-node/scripts/**"],
       [
         "packages/ai/src/providers/data",
         "packages/coding-agent/src/core/export-html/template.html",
@@ -60,11 +71,16 @@ describe("package gate policy", () => {
     expect(readPackageGatePolicy(root).covered).toEqual(["packages/ai"]);
   });
 
-  it.each(["packages", "packages/ai", "packages/extensions/optional/*"])(
-    "refuses the package-root ignore %s",
-    (pattern) => {
-      const root = policyRoot([pattern], []);
-      expect(() => readPackageGatePolicy(root)).toThrow("package root");
-    },
-  );
+  it.each([
+    "packages",
+    "packages/ai",
+    "packages/extensions/optional/*",
+    // A workspace-derived package root and the tier directory above it are
+    // both roots: ignoring either blankets gate coverage the policy claims.
+    "packages/storage/sqlite-node",
+    "packages/extensions/core",
+  ])("refuses the package-root ignore %s", (pattern) => {
+    const root = policyRoot([pattern], []);
+    expect(() => readPackageGatePolicy(root)).toThrow("package root");
+  });
 });

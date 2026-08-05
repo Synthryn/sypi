@@ -11,13 +11,16 @@ import { defineConfig } from "vitest/config";
 /**
  * One machine-wide worker budget for the gate's overlapped vitest suites.
  * check:tests runs up to three suites at once (the package-lane pair inside
- * test:packages plus the root suite), so each capped suite takes an equal
- * share of the cores instead of a constant tuned to one developer machine.
- * The floor keeps a small machine moving; vitest still shrinks the pool to
- * the suite's file count.
+ * test:packages plus the root suite), so a capped suite takes a share of the
+ * cores instead of a constant tuned to one developer machine. Lanes default
+ * to an equal third; the lane whose cpu time dominates the gate's critical
+ * path may claim a larger share (a smaller divisor), because the other lanes
+ * drain early and idle the cores that share would otherwise reserve. The
+ * floor keeps a small machine moving; vitest still shrinks the pool to the
+ * suite's file count.
  */
-export function gateWorkerBudget(): number {
-  return Math.max(2, Math.floor(availableParallelism() / 3));
+export function gateWorkerBudget(share = 3): number {
+  return Math.max(2, Math.floor(availableParallelism() / share));
 }
 
 export const workspaceSourcePaths = {

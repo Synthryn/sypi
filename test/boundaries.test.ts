@@ -215,6 +215,16 @@ describe("check-boundaries optional credential ownership", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('OS keyring access: "@napi-rs/keyring"');
   });
+
+  it("accepts credential-store bindings shipped by the public SDK barrel", () => {
+    const root = boundaryTree();
+    addOptionalPackage(
+      root,
+      'import { keyringStore } from "@synthryn/sypi-coding-agent/extension-api";\n' +
+        'import type { CredentialStore } from "@synthryn/sypi-coding-agent/extension-api";\n',
+    );
+    expect(check(root).status).toBe(0);
+  });
 });
 
 describe("check-boundaries oversize advisory", () => {
@@ -234,5 +244,29 @@ describe("check-boundaries oversize advisory", () => {
     const increasedDebt = check(root);
     expect(increasedDebt.status).toBe(1);
     expect(increasedDebt.stderr).toContain("oversize advisory debt grew");
+  });
+
+  it("ratchets product core sources for size only, without import rules", () => {
+    const root = boundaryTree();
+    addOptionalPackage(root, "export {};\n");
+    mkdirSync(join(root, "packages/coding-agent/src"), { recursive: true });
+    // A product-internal import inside product core is that module's own
+    // business; only the file's size feeds the ratchet.
+    writeFileSync(
+      join(root, "packages/coding-agent/src/huge.ts"),
+      `import "@synthryn/sypi-coding-agent/dist/core/agent-session.js";${"\n".repeat(601)}`,
+    );
+
+    const newDebt = check(root);
+    expect(newDebt.status).toBe(1);
+    expect(newDebt.stderr).toContain("new oversize advisory debt");
+    expect(newDebt.stderr).toContain("packages/coding-agent/src/huge.ts");
+    expect(newDebt.stderr).not.toContain("deep-imports");
+
+    writeAllowlist(root, {
+      ...BASELINE,
+      oversizeLineCeilings: { "packages/coding-agent/src/huge.ts": 602 },
+    });
+    expect(check(root).status).toBe(0);
   });
 });
