@@ -1,6 +1,7 @@
 import type { Api, AssistantMessage, Model } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
+import { recentCheapQueryFailures } from "../src/core/cheap-query-readers.ts";
 import { createCheapQueryHost, type CheapQueryHostOptions } from "../src/core/cheap-query.ts";
 import { createLiveSideRequestPrefix } from "../src/core/side-request.ts";
 
@@ -197,5 +198,63 @@ describe("host-owned cheap query", () => {
     expect(result).toEqual({ status: "unavailable", reason: "failed" });
     expect(JSON.stringify(result)).not.toContain("provider-secret");
     expect(JSON.stringify(result)).not.toContain("private.invalid");
+  });
+});
+
+describe("host-owned cheap query failure ring", () => {
+  // The ring is module-global, so tests assert on deltas / the newest entry
+  // rather than absolute contents — prior tests in this file may have written it.
+  it("records a transport throw for /doctor to surface", async () => {
+    const query = createCheapQueryHost(
+      options({
+        complete: async () => {
+          throw new Error("transport down");
+        },
+      }),
+    );
+
+    const before = recentCheapQueryFailures().length;
+    expect(await query({ prompt: "classify" })).toEqual({
+      status: "unavailable",
+      reason: "failed",
+    });
+    const ring = recentCheapQueryFailures();
+    expect(ring.length).toBe(before + 1);
+    expect(ring.at(-1)).toEqual({ provider: "paid", reason: "error", timestamp: 1 });
+  });
+
+  it("records an error stop as error and an off-schema answer as parse", async () => {
+    const selected = model("paid", "cheap", 0.1);
+    const errorStop = createCheapQueryHost(
+      options({ complete: async () => ({ ...answer(selected, "x"), stopReason: "error" }) }),
+    );
+    await errorStop({ prompt: "classify" });
+    expect(recentCheapQueryFailures().at(-1)).toEqual({
+      provider: "paid",
+      reason: "error",
+      timestamp: 1,
+    });
+
+    const offSchema = createCheapQueryHost(
+      options({ complete: async () => answer(selected, "not json") }),
+    );
+    await offSchema({ prompt: "classify", schema: Type.Object({ verdict: Type.String() }) });
+    expect(recentCheapQueryFailures().at(-1)).toEqual({
+      provider: "paid",
+      reason: "parse",
+      timestamp: 1,
+    });
+  });
+
+  it("does not record refusals: disabled, cancelled, or no live prefix", async () => {
+    const before = recentCheapQueryFailures().length;
+    await createCheapQueryHost(options({ enabled: () => false }))({ prompt: "classify" });
+    const controller = new AbortController();
+    controller.abort();
+    await createCheapQueryHost(options({ getSignal: () => controller.signal }))({
+      prompt: "classify",
+    });
+    await createCheapQueryHost(options({ getLivePrefix: () => undefined }))({ prompt: "classify" });
+    expect(recentCheapQueryFailures().length).toBe(before);
   });
 });

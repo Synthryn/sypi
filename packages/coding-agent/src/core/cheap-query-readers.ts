@@ -1,12 +1,11 @@
 /**
  * sypi-core/cheap-query-readers — the static, side-effect-free half of the
  * headless cheap-query facility: auth-map reads, credential validity, the
- * cheapest-first provider catalog, and the bounded failure ring. The spawn half
- * (`cheapQuery` in the root `core/llm-child` facade) imports the ring writer
- * from here so both halves share one ring.
+ * cheapest-first provider catalog, and the bounded failure ring. The query half
+ * (`createCheapQueryHost` in `./cheap-query.ts`) imports the ring writer from
+ * here, so failures it records surface in /doctor.
  */
 import { readFileSync } from "node:fs";
-import type { TSchema } from "typebox";
 import { authPath } from "./paths.ts";
 
 /** Raw auth.json contents keyed by provider ({} when missing/corrupt). */
@@ -69,16 +68,16 @@ export function resolveCheapProvider(
   return catalog.find((step) => credentialValid(auth[step.authKey], now));
 }
 
-/** Why a {@link cheapQuery} attempt yielded no answer. Coarse: stderr is ignored, so any non-zero exit is `exit`. */
+/** Why a background cheap-query attempt yielded no answer. */
 export type CheapQueryFailureReason = "timeout" | "exit" | "parse" | "error";
 
 /** One recorded background-call failure, for /doctor to surface. */
 export interface CheapQueryFailure {
-  /** auth.json key of the provider that was tried (e.g. `kimi-coding`). */
+  /** Provider id of the model that was tried (e.g. `kimi-coding`). */
   provider: string;
   /** Coarse cause of the empty result; see {@link CheapQueryFailureReason}. */
   reason: CheapQueryFailureReason;
-  /** Epoch ms (cheapQuery's clock) at which the failure was recorded. */
+  /** Epoch ms (the recorder's clock) at which the failure was recorded. */
   timestamp: number;
 }
 
@@ -101,44 +100,10 @@ export function recentCheapQueryFailures(): readonly CheapQueryFailure[] {
   return recentFailures.slice();
 }
 
-export interface LlmChildHandle {
-  /** Resolves the full stdout on a clean exit, or `undefined` on failure. */
-  wait: Promise<string | undefined>;
-  /** Force-terminate the child (timeout path). */
-  kill: () => void;
-}
-
-/** Spawns a headless child for `model`, feeding `prompt` on stdin. Injectable
- *  so the lifecycle is tested without a real process. When `schema` is present
- *  the child is asked to constrain its output to it (host permitting). */
-export type SpawnChild = (
-  model: string,
-  prompt: string,
-  system: string | undefined,
-  /** JSON schema for provider-constrained decoding, or undefined for free text. */
-  schema?: TSchema,
-) => LlmChildHandle;
-
-/** Whether the host CLI accepts a schema for constrained decoding, feature-detected off `--help`. */
-export type StructuredOutputProbe = () => boolean;
-
+/** Options honored by the extension-side cheap-query primitive. */
 export interface CheapQueryOptions {
   /** Optional system-prompt block, prepended to the prompt. */
   system?: string;
-  /** Overall timeout before the child is killed (default 60s). */
-  timeoutMs?: number;
   /** Cap on the returned answer length (default 4000 chars). */
   maxChars?: number;
-  /** Override the cheapest-first provider catalog. */
-  catalog?: readonly CheapProvider[];
-  /** Override the auth.json path (tests). */
-  authPath?: string;
-  /** Clock, for deterministic credential-expiry tests. */
-  now?: () => number;
-  /** Override the spawn seam (tests). */
-  spawn?: SpawnChild;
-  /** Typebox schema the answer must satisfy — host-constrained when it can, else validate-and-retried. An API param, never client identity. */
-  schema?: TSchema;
-  /** Override the host structured-output capability probe (tests). */
-  structuredOutput?: StructuredOutputProbe;
 }

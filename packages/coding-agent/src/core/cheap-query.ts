@@ -1,5 +1,6 @@
 import type { AssistantMessage, ModelsSimpleStreamOptions } from "@synthryn/sypi-ai";
 import { Check } from "typebox/value";
+import { recordCheapQueryFailure } from "./cheap-query-readers.ts";
 import { sessionCost } from "./session-usage.ts";
 import {
   appendSideRequest,
@@ -76,6 +77,7 @@ function validateAnswer(request: CheapQueryRequest, text: string): string | unde
 export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQueryHost {
   let backgroundCost = 0;
   let sideRequestSequence = 0;
+  const clock = options.now ?? Date.now;
   return async (request): Promise<CheapQueryResult> => {
     if (!options.enabled()) return { status: "unavailable", reason: "disabled" };
     if (!validRequest(request)) return { status: "unavailable", reason: "failed" };
@@ -89,13 +91,14 @@ export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQuery
       if (spent + backgroundCost >= cap) return { status: "unavailable", reason: "budget" };
     }
 
+    let prefix: LiveSideRequestPrefix | undefined;
     try {
-      const prefix = options.getLivePrefix();
+      prefix = options.getLivePrefix();
       if (prefix === undefined) return { status: "unavailable", reason: "provider" };
       const context = appendSideRequest(prefix, {
         prompt: request.prompt,
         system: request.system,
-        timestamp: (options.now ?? Date.now)(),
+        timestamp: clock(),
       });
       const sideRequestId = createSideRequestId(prefix.identity, ++sideRequestSequence);
       const message = await options.complete(prefix, context, {
@@ -108,21 +111,30 @@ export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQuery
       if (message.stopReason === "aborted" || signalAborted(signal)) {
         return { status: "unavailable", reason: "cancelled" };
       }
-      if (message.stopReason === "error") return { status: "unavailable", reason: "failed" };
+      if (message.stopReason === "error") {
+        recordCheapQueryFailure(message.provider, "error", clock());
+        return { status: "unavailable", reason: "failed" };
+      }
       if (!options.isUsingOAuth(message.provider)) backgroundCost += message.usage.cost.total;
       const text = textFrom(message);
-      if (text === undefined) return { status: "unavailable", reason: "failed" };
+      if (text === undefined) {
+        recordCheapQueryFailure(message.provider, "parse", clock());
+        return { status: "unavailable", reason: "failed" };
+      }
       const valid = validateAnswer(request, text);
-      if (valid === undefined) return { status: "unavailable", reason: "failed" };
+      if (valid === undefined) {
+        recordCheapQueryFailure(message.provider, "parse", clock());
+        return { status: "unavailable", reason: "failed" };
+      }
       return {
         status: "ok",
         text: options.redact(valid),
         receipt: createProviderCacheStateReceipt(prefix.identity, sideRequestId, message.usage),
       };
     } catch {
-      return signalAborted(signal)
-        ? { status: "unavailable", reason: "cancelled" }
-        : { status: "unavailable", reason: "failed" };
+      if (signalAborted(signal)) return { status: "unavailable", reason: "cancelled" };
+      recordCheapQueryFailure(prefix?.model.provider ?? "unknown", "error", clock());
+      return { status: "unavailable", reason: "failed" };
     }
   };
 }

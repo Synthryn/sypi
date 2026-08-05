@@ -25,13 +25,8 @@ export type { CheapQueryFailureReason, CheapQueryFailure } from "../core/cheap-q
 export { recordCheapQueryFailure } from "../core/cheap-query-readers.ts";
 /** The most recent cheapQuery failures (oldest→newest), as a copy. */
 export { recentCheapQueryFailures } from "../core/cheap-query-readers.ts";
-/** Headless child spawn contract and its options. */
-export type {
-  LlmChildHandle,
-  SpawnChild,
-  StructuredOutputProbe,
-  CheapQueryOptions,
-} from "../core/cheap-query-readers.ts";
+/** Options honored by the extension-side cheap-query primitive. */
+export type { CheapQueryOptions } from "../core/cheap-query-readers.ts";
 
 // ── host-executed query contract ──
 
