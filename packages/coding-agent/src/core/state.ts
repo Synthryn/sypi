@@ -3,6 +3,7 @@
  * reuses the last-known-good on a corrupt read instead of silently resetting;
  * `updateJsonState` locks (`mkdir`, dependency-free) around read-modify-write.
  */
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   lstatSync,
@@ -15,7 +16,7 @@ import {
   writeFileSync,
   type Stats,
 } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
 import { sypiHome } from "./paths.ts";
@@ -121,6 +122,10 @@ export function readJsonState<S extends TSchema>(
 
 const LOCK_TIMEOUT_MS = 2_000;
 const LOCK_RETRY_MS = 15;
+/** Owner-only: state files hold ids, selections and tokens, and are single-user by design. */
+const STATE_MODE = 0o600;
+/** Name of the identity stamp written inside a held lock directory. */
+const LOCK_STAMP_FILE = "owner";
 // A shared buffer backs a synchronous, dependency-free sleep between lock tries.
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 
@@ -128,10 +133,22 @@ function sleepSync(ms: number): void {
   Atomics.wait(sleepBuffer, 0, 0, ms);
 }
 
-function sameLock(a: Stats, b: Stats): boolean {
-  return (
-    a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.birthtimeMs === b.birthtimeMs
-  );
+/**
+ * Does the lock still carry this writer's stamp? Identity has to live inside
+ * the lock: a stat of the directory cannot tell ours from a replacement made
+ * after external recovery removed it, because a filesystem that recycles inode
+ * numbers (ext4) hands the replacement the same dev/ino and both operations
+ * can land in one timestamp granule.
+ */
+function stampedBy(stamp: string, token: string): boolean {
+  try {
+    const stat = lstatSync(stamp);
+    // A replacement is free to put anything at this name; only read a plain file.
+    if (!stat.isFile() || stat.isSymbolicLink()) return false;
+    return readFileSync(stamp, "utf8") === token;
+  } catch {
+    return false;
+  }
 }
 
 function sameDirectory(a: Stats, b: Stats): boolean {
@@ -210,16 +227,13 @@ function verifyBoundParents(bound: TrustedParents): void {
  */
 function withLock<T>(path: string, body: (parents: TrustedParents) => T): T {
   const lock = `${path}.lock`;
+  const stamp = join(lock, LOCK_STAMP_FILE);
+  const token = `${process.pid}.${randomUUID()}`;
   const parents = boundStateParents(path);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
-  let held = false;
-  let heldLock: Stats | undefined;
   for (;;) {
     try {
       mkdirSync(lock);
-      verifyBoundParents(parents);
-      heldLock = lstatSync(lock);
-      held = true;
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -229,23 +243,27 @@ function withLock<T>(path: string, body: (parents: TrustedParents) => T): T {
       sleepSync(LOCK_RETRY_MS);
     }
   }
+  let stamped = false;
   try {
+    writeFileSync(stamp, token, { flag: "wx", mode: STATE_MODE });
+    stamped = true;
+    verifyBoundParents(parents);
     return body(parents);
   } finally {
-    if (held && heldLock !== undefined) {
-      try {
-        // Do not remove a replacement lock left by external recovery while
-        // this writer was still running.
-        if (sameLock(heldLock, lstatSync(lock))) rmdirSync(lock);
-      } catch {
-        // External cleanup may have removed a crashed process's lock.
+    try {
+      // Remove only a lock still carrying this writer's stamp, so a replacement
+      // left by external recovery survives. An unstamped lock is the one just
+      // created here, whose stamp write failed, so nothing else can own it.
+      if (!stamped) rmdirSync(lock);
+      else if (stampedBy(stamp, token)) {
+        rmSync(stamp, { force: true });
+        rmdirSync(lock);
       }
+    } catch {
+      // External cleanup may have removed a crashed process's lock.
     }
   }
 }
-
-/** Owner-only: state files hold ids, selections and tokens, and are single-user by design. */
-const STATE_MODE = 0o600;
 
 function writeAtomic(path: string, value: unknown, parents: TrustedParents): void {
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;

@@ -110,6 +110,9 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
   const permissionRulesetStore = new PermissionRulesetStore({
     directory: () => join(agentDir, "permissions"),
   });
+  // The service owns the taint state the approval fast path has to see, and it
+  // needs the host to exist first; the closure only runs once both are built.
+  let permissionAuthorityService: PermissionAuthorityService | undefined;
   const permissionApprovalHost = createPermissionApprovalHost({
     cwd,
     agentDir,
@@ -120,6 +123,7 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
         operation.query,
         operation.commands,
         operation.cwd,
+        permissionAuthorityService?.quarantineState() ?? { tainted: true },
       ),
     remember: async (operation) => {
       mkdirSync(join(agentDir, "permissions"), { recursive: true, mode: 0o700 });
@@ -128,14 +132,13 @@ export async function startMcpServer(options: McpServerOptions): Promise<number>
     },
   });
   const authority = new ToolAuthority();
-  authority.bindPermissionAuthorityService(
-    new PermissionAuthorityService({
-      approvalHost: permissionApprovalHost,
-      rulesets: permissionRulesetStore,
-      guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }),
-      agentDir,
-    }),
-  );
+  permissionAuthorityService = new PermissionAuthorityService({
+    approvalHost: permissionApprovalHost,
+    rulesets: permissionRulesetStore,
+    guards: new PermissionGuardStore({ directory: () => join(agentDir, "permissions") }),
+    agentDir,
+  });
+  authority.bindPermissionAuthorityService(permissionAuthorityService);
 
   // The built-in tools only read cwd, model, sessionManager, thinkingLevel, and
   // isProjectTrusted from ctx; the rest of the interface exists for extensions,

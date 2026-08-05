@@ -63,7 +63,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("Custom footer enabled", "info");
       } else {
         ctx.ui.setFooter(undefined);
-        ctx.ui.notify("Default footer restored", "info");
+        ctx.ui.notify("Custom footer cleared", "info");
       }
     },
   });
