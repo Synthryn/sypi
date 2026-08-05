@@ -19,7 +19,6 @@
       "@synthryn/sypi-storage-sqlite-node": ["./packages/storage/sqlite-node/src/index.ts"],
       "@synthryn/sypi-coding-agent": ["./packages/coding-agent/src/index.ts"],
       "@synthryn/sypi-coding-agent/extension-api": ["./packages/coding-agent/src/extension-api.ts"],
-      "@synthryn/sypi-coding-agent/hooks": ["./packages/coding-agent/src/core/hooks/index.ts"],
       "@synthryn/sypi-coding-agent/*": ["./packages/coding-agent/src/*"],
       "@synthryn/sypi-server": ["./packages/server/src/index.ts"],
       "@synthryn/sypi-server/*": ["./packages/server/src/*"],

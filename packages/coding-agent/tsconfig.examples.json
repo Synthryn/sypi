@@ -4,7 +4,6 @@
     "noEmit": true,
     "paths": {
       "@synthryn/sypi-coding-agent": ["./src/index.ts"],
-      "@synthryn/sypi-coding-agent/hooks": ["./src/core/hooks/index.ts"],
       "@synthryn/sypi-tui": ["../tui/src/index.ts"],
       "@synthryn/sypi-ai": ["../ai/src/index.ts"],
       "typebox": ["../../node_modules/typebox"]
