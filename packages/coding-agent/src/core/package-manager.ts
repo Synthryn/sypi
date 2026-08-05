@@ -2743,9 +2743,16 @@ export class DefaultPackageManager implements PackageManager {
       if (typeof entry?.integrity === "string") return entry.integrity;
       // npm keys the entry by a traversal path instead of node_modules/<name>
       // when the --prefix root reaches the lockfile through a symlinked parent
-      // (macOS /tmp -> /private/tmp), so fall back to a suffix match.
+      // (macOS /tmp -> /private/tmp), so fall back to a suffix match. Only a
+      // top-level copy qualifies: a key with more than one node_modules
+      // segment is a nested dependency's copy, whose integrity must never
+      // vouch for the install-root package.
       for (const [key, value] of Object.entries(lock.packages ?? {})) {
-        if (key.endsWith(`node_modules/${name}`) && typeof value.integrity === "string") {
+        if (
+          key.endsWith(`node_modules/${name}`) &&
+          key.split("node_modules/").length === 2 &&
+          typeof value.integrity === "string"
+        ) {
           return value.integrity;
         }
       }

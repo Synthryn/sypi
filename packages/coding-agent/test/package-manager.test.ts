@@ -4097,6 +4097,59 @@ export default function(api) { api.registerTool({ name: "test", description: "te
       expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
     });
 
+    it("reads the lockfile hash from a traversal-keyed top-level entry", async () => {
+      writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const installRoot = join(agentDir, "npm");
+        mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
+        writeFileSync(
+          join(installRoot, "node_modules", "verify-me", "package.json"),
+          JSON.stringify({ name: "verify-me", version: "1.0.0" }),
+        );
+        writeFileSync(
+          join(installRoot, "package-lock.json"),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              "../../private/state/npm/node_modules/verify-me": {
+                version: "1.0.0",
+                integrity: "sha512-AAAA",
+              },
+            },
+          }),
+        );
+      });
+
+      await expect(packageManager.install("npm:verify-me@1.0.0")).resolves.toBeUndefined();
+    });
+
+    it("refuses when only a nested dependency's copy carries the pinned hash", async () => {
+      writeProjectCatalog(tempDir, [verifyMeEntry()]);
+      const internals = packageManager as unknown as PackageManagerInternals;
+      vi.spyOn(internals, "runCommand").mockImplementation(async () => {
+        const installRoot = join(agentDir, "npm");
+        mkdirSync(join(installRoot, "node_modules", "verify-me"), { recursive: true });
+        writeFileSync(
+          join(installRoot, "package-lock.json"),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              "node_modules/intermediary/node_modules/verify-me": {
+                version: "1.0.0",
+                integrity: "sha512-AAAA",
+              },
+            },
+          }),
+        );
+      });
+
+      await expect(packageManager.install("npm:verify-me@1.0.0")).rejects.toThrow(
+        "no npm tarball hash for verify-me in package-lock.json",
+      );
+      expect(existsSync(join(agentDir, "npm", "node_modules", "verify-me"))).toBe(false);
+    });
+
     it("skips verification for an npm catalog entry with no recorded integrity", async () => {
       writeProjectCatalog(tempDir, [
         verifyMeEntry({ source: { kind: "remote", spec: "npm:verify-me@1.0.0" } }),
