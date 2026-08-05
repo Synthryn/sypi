@@ -7,7 +7,7 @@
  * - getUserMessagesForForking returns correct entries
  */
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getModel } from "@synthryn/sypi-ai/compat";
@@ -31,8 +31,7 @@ describe.skipIf(!API_KEY)("AgentSession forking", () => {
   let sessionManager: SessionManager;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `pi-branching-test-${Date.now()}`);
-    mkdirSync(tempDir, { recursive: true });
+    tempDir = mkdtempSync(join(tmpdir(), "pi-branching-test-"));
   });
 
   afterEach(async () => {

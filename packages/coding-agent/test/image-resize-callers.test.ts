@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +18,7 @@ describe("image resize callers", () => {
 
   beforeEach(() => {
     vi.resetModules();
-    testDir = join(tmpdir(), `image-resize-callers-${Date.now()}`);
-    mkdirSync(testDir, { recursive: true });
+    testDir = mkdtempSync(join(tmpdir(), "image-resize-callers-"));
     imageResizeMocks.resizeImage.mockReset();
     imageResizeMocks.resizeImage.mockResolvedValue(null);
   });

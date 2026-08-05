@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -47,7 +47,7 @@ describe("SessionInfo.modified", () => {
   });
 
   it("uses last user/assistant message timestamp instead of file mtime", async () => {
-    const filePath = join(tmpdir(), `pi-session-${Date.now()}-modified.jsonl`);
+    const filePath = join(mkdtempSync(join(tmpdir(), "pi-session-modified-")), "session.jsonl");
     createSessionFile(filePath);
 
     const before = await stat(filePath);
