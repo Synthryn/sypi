@@ -87,7 +87,7 @@ const SURFACES: ReadonlyArray<{
     mustContain: [
       "`login to ${providerName}`",
       'this.onComplete(false, "login cancelled")',
-      "`enter code: ${info.userCode}`",
+      "`enter code: ${withoutControlCharacters(info.userCode)}`",
     ],
     mustNotMatch:
       /`Login to \$\{providerName\}`|onComplete\(false, "Login cancelled"\)|Enter code:/u,
@@ -119,9 +119,9 @@ const SURFACES: ReadonlyArray<{
     path: "../src/modes/interactive/components/report-workspace.ts",
     mustContain: [
       "ctrl-p preview · ctrl-s save · esc close",
-      "arrows choose · ctrl-p preview · ctrl-s save · esc close",
+      "↑↓ choose · ctrl-p preview · ctrl-s save · esc close",
     ],
-    mustNotMatch: /ctrl-s save · esc cancel/u,
+    mustNotMatch: /ctrl-s save · esc cancel|arrows choose/u,
   },
   {
     path: "../src/modes/interactive/components/composer-editor.ts",
@@ -130,8 +130,8 @@ const SURFACES: ReadonlyArray<{
   },
   {
     path: "../src/modes/interactive/components/show-images-selector.ts",
-    mustContain: ["up/down move  enter select  esc close"],
-    mustNotMatch: /up\/down select {2}enter apply/u,
+    mustContain: ["↑↓ move  enter select  esc close"],
+    mustNotMatch: /up\/down select {2}enter apply|up\/down move/u,
   },
 ];
 

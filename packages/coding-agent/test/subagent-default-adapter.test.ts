@@ -62,14 +62,14 @@ describe("default subagent adapter — child wait rejection", () => {
     );
     expect(result.isError).not.toBe(true);
 
-    // The rejection is handled asynchronously after spawn() returns; let it settle.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(mocks.noteSubagentExhaustion).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ name: "tester" }),
-      { ok: false, result: "429 rate limit exceeded" },
-    );
+    // The rejection is handled asynchronously after spawn() returns; poll for it
+    // instead of guessing how many microtask turns it takes to settle.
+    await vi.waitFor(() => {
+      expect(mocks.noteSubagentExhaustion).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ name: "tester" }),
+        { ok: false, result: "429 rate limit exceeded" },
+      );
+    });
   });
 });

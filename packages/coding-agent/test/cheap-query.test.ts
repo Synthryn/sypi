@@ -1,7 +1,14 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Api, AssistantMessage, Model } from "@synthryn/sypi-ai";
 import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
-import { recentCheapQueryFailures } from "../src/core/cheap-query-readers.ts";
+import {
+  readAuthMap,
+  readAuthStore,
+  recentCheapQueryFailures,
+} from "../src/core/cheap-query-readers.ts";
 import { createCheapQueryHost, type CheapQueryHostOptions } from "../src/core/cheap-query.ts";
 import { createLiveSideRequestPrefix } from "../src/core/side-request.ts";
 
@@ -279,5 +286,41 @@ describe("host-owned cheap query failure ring", () => {
     });
     await createCheapQueryHost(options({ getLivePrefix: () => undefined }))({ prompt: "classify" });
     expect(recentCheapQueryFailures().length).toBe(before);
+  });
+});
+
+/** An auth.json in a fresh temp dir; omit `contents` for a store that is absent. */
+function store(contents?: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-auth-"));
+  const path = join(dir, "auth.json");
+  if (contents !== undefined) writeFileSync(path, contents);
+  return path;
+}
+
+describe("readAuthStore / readAuthMap", () => {
+  it("reports an absent store as absent, not as a fault", () => {
+    expect(readAuthStore(store())).toEqual({ health: "absent", auth: {} });
+  });
+
+  it("reports a readable store as ok and yields its credentials", () => {
+    const path = store('{"xai":{"type":"api_key","key":"k"}}');
+    expect(readAuthStore(path)).toEqual({
+      health: "ok",
+      auth: { xai: { type: "api_key", key: "k" } },
+    });
+  });
+
+  it("reports an unparseable store as corrupt rather than empty", () => {
+    expect(readAuthStore(store("{ not json"))).toEqual({ health: "corrupt", auth: {} });
+  });
+
+  it("reports a non-object store as corrupt", () => {
+    expect(readAuthStore(store("[]")).health).toBe("corrupt");
+    expect(readAuthStore(store("null")).health).toBe("corrupt");
+  });
+
+  it("keeps readAuthMap silent, so a corrupt store still reads as no credentials", () => {
+    expect(readAuthMap(store("{ not json"))).toEqual({});
+    expect(readAuthMap(store())).toEqual({});
   });
 });

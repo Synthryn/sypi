@@ -19,7 +19,6 @@ import {
   resolveThemeSetting,
   themeIdentityName,
   THEME_SURFACE_ROLES,
-  visibleThemeIdentities,
 } from "../src/modes/interactive/theme/theme.ts";
 
 afterEach(() => {
@@ -317,7 +316,6 @@ describe("theme setting helpers", () => {
       "synthryn-contrast",
       "synthryn-light-contrast",
     ];
-    expect(visibleThemeIdentities(available)).toEqual(["synthryn", "synthryn-contrast"]);
     expect(themeIdentityName("synthryn-light-256")).toBe("synthryn");
     expect(resolveThemeAppearance("synthryn", "system", "light", available)).toBe("synthryn-light");
     expect(resolveThemeAppearance("synthryn", "dark", "light", available)).toBe("synthryn");

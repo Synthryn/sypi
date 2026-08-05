@@ -208,29 +208,34 @@ describe("skills", () => {
       expect(diagnostics).toHaveLength(0);
     });
 
-    it("should report an unreadable skill directory as a diagnostic instead of dropping it", () => {
-      const root = mkdtempSync(join(tmpdir(), "sypi-skill-unreadable-"));
-      const readable = join(root, "readable");
-      const locked = join(root, "locked");
-      writeTestSkill(readable, "readable-skill");
-      mkdirSync(locked, { recursive: true });
-      chmodSync(locked, 0o000);
+    // Root ignores permission bits, so chmod 0o000 never makes a directory
+    // unreadable there and this test would pass without exercising anything.
+    it.skipIf(process.getuid?.() === 0)(
+      "should report an unreadable skill directory as a diagnostic instead of dropping it",
+      () => {
+        const root = mkdtempSync(join(tmpdir(), "sypi-skill-unreadable-"));
+        const readable = join(root, "readable");
+        const locked = join(root, "locked");
+        writeTestSkill(readable, "readable-skill");
+        mkdirSync(locked, { recursive: true });
+        chmodSync(locked, 0o000);
 
-      try {
-        const { skills, diagnostics } = loadSkillsFromDir({ dir: root, source: "test" });
+        try {
+          const { skills, diagnostics } = loadSkillsFromDir({ dir: root, source: "test" });
 
-        // The readable sibling still loads; the locked directory is reported, not swallowed.
-        expect(skills.map((skill) => skill.name)).toEqual(["readable-skill"]);
-        expect(
-          diagnostics.some(
-            (d: ResourceDiagnostic) => d.path === locked && d.type === "warning" && d.message,
-          ),
-        ).toBe(true);
-      } finally {
-        chmodSync(locked, 0o755);
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
+          // The readable sibling still loads; the locked directory is reported, not swallowed.
+          expect(skills.map((skill) => skill.name)).toEqual(["readable-skill"]);
+          expect(
+            diagnostics.some(
+              (d: ResourceDiagnostic) => d.path === locked && d.type === "warning" && d.message,
+            ),
+          ).toBe(true);
+        } finally {
+          chmodSync(locked, 0o755);
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
 
     it("should use parent directory name when name not in frontmatter", () => {
       // The no-frontmatter fixture has no name in frontmatter, so it should use "no-frontmatter"
