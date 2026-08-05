@@ -16,6 +16,11 @@ import { SettingsManager } from "../src/core/settings-manager.ts";
 import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils.ts";
 import { createTestResourceLoader } from "./utilities.ts";
 
+/** Compaction internals live on the session's private CompactionController. */
+function compactionInternals(session: AgentSession): object {
+  return (session as unknown as { compactionController: object }).compactionController;
+}
+
 describe("AgentSession auto-compaction queue resume", () => {
   let session: AgentSession;
   let sessionManager: SessionManager;
@@ -130,14 +135,15 @@ describe("AgentSession auto-compaction queue resume", () => {
 
     const continueSpy = vi.spyOn(session.agent, "continue").mockResolvedValue();
 
+    const controller = compactionInternals(session);
     const runAutoCompaction = (
-      session as unknown as {
+      controller as unknown as {
         runAutoCompaction: (
           reason: "overflow" | "threshold",
           willRetry: boolean,
         ) => Promise<boolean>;
       }
-    )["runAutoCompaction"].bind(session);
+    )["runAutoCompaction"].bind(controller);
 
     await expect(runAutoCompaction("threshold", false)).resolves.toBe(true);
 
@@ -170,7 +176,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 
     const runAutoCompactionSpy = vi
       .spyOn(
-        session as unknown as {
+        compactionInternals(session) as unknown as {
           runAutoCompaction: (
             reason: "overflow" | "threshold",
             willRetry: boolean,
@@ -187,14 +193,15 @@ describe("AgentSession auto-compaction queue resume", () => {
       }
     });
 
+    const controller = compactionInternals(session);
     const checkCompaction = (
-      session as unknown as {
+      controller as unknown as {
         checkCompaction: (
           assistantMessage: AssistantMessage,
           skipAbortedCheck?: boolean,
         ) => Promise<void>;
       }
-    )["checkCompaction"].bind(session);
+    )["checkCompaction"].bind(controller);
 
     await checkCompaction(overflowMessage);
     await checkCompaction({ ...overflowMessage, timestamp: Date.now() + 1 });
@@ -259,7 +266,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 
     const runAutoCompactionSpy = vi
       .spyOn(
-        session as unknown as {
+        compactionInternals(session) as unknown as {
           runAutoCompaction: (
             reason: "overflow" | "threshold",
             willRetry: boolean,
@@ -269,14 +276,15 @@ describe("AgentSession auto-compaction queue resume", () => {
       )
       .mockResolvedValue();
 
+    const controller = compactionInternals(session);
     const checkCompaction = (
-      session as unknown as {
+      controller as unknown as {
         checkCompaction: (
           assistantMessage: AssistantMessage,
           skipAbortedCheck?: boolean,
         ) => Promise<void>;
       }
-    )["checkCompaction"].bind(session);
+    )["checkCompaction"].bind(controller);
 
     await checkCompaction(staleAssistant, false);
 
@@ -345,7 +353,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 
     const runAutoCompactionSpy = vi
       .spyOn(
-        session as unknown as {
+        compactionInternals(session) as unknown as {
           runAutoCompaction: (
             reason: "overflow" | "threshold",
             willRetry: boolean,
@@ -355,14 +363,15 @@ describe("AgentSession auto-compaction queue resume", () => {
       )
       .mockResolvedValue();
 
+    const controller = compactionInternals(session);
     const checkCompaction = (
-      session as unknown as {
+      controller as unknown as {
         checkCompaction: (
           assistantMessage: AssistantMessage,
           skipAbortedCheck?: boolean,
         ) => Promise<void>;
       }
-    )["checkCompaction"].bind(session);
+    )["checkCompaction"].bind(controller);
 
     await checkCompaction(errorAssistant);
 
@@ -402,7 +411,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 
     const runAutoCompactionSpy = vi
       .spyOn(
-        session as unknown as {
+        compactionInternals(session) as unknown as {
           runAutoCompaction: (
             reason: "overflow" | "threshold",
             willRetry: boolean,
@@ -412,14 +421,15 @@ describe("AgentSession auto-compaction queue resume", () => {
       )
       .mockResolvedValue();
 
+    const controller = compactionInternals(session);
     const checkCompaction = (
-      session as unknown as {
+      controller as unknown as {
         checkCompaction: (
           assistantMessage: AssistantMessage,
           skipAbortedCheck?: boolean,
         ) => Promise<void>;
       }
-    )["checkCompaction"].bind(session);
+    )["checkCompaction"].bind(controller);
 
     await checkCompaction(errorAssistant);
 
@@ -509,7 +519,7 @@ describe("AgentSession auto-compaction queue resume", () => {
 
     const runAutoCompactionSpy = vi
       .spyOn(
-        session as unknown as {
+        compactionInternals(session) as unknown as {
           runAutoCompaction: (
             reason: "overflow" | "threshold",
             willRetry: boolean,
@@ -519,14 +529,15 @@ describe("AgentSession auto-compaction queue resume", () => {
       )
       .mockResolvedValue();
 
+    const controller = compactionInternals(session);
     const checkCompaction = (
-      session as unknown as {
+      controller as unknown as {
         checkCompaction: (
           assistantMessage: AssistantMessage,
           skipAbortedCheck?: boolean,
         ) => Promise<void>;
       }
-    )["checkCompaction"].bind(session);
+    )["checkCompaction"].bind(controller);
 
     await checkCompaction(errorAssistant);
 

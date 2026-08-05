@@ -7,6 +7,11 @@ type SessionWithCompactionInternals = {
   runAutoCompaction: (reason: "overflow" | "threshold", willRetry: boolean) => Promise<boolean>;
 };
 
+/** Compaction internals live on the session's private CompactionController. */
+function compactionInternals(session: unknown): SessionWithCompactionInternals {
+  return (session as { compactionController: SessionWithCompactionInternals }).compactionController;
+}
+
 interface RecordedCompactionEvent {
   type: "session_before_compact" | "session_compact";
   reason: "manual" | "threshold" | "overflow";
@@ -69,7 +74,7 @@ describe("issue #5217 compaction reason on extension events", () => {
     const recorded: RecordedCompactionEvent[] = [];
     const harness = await createCompactionHarness(recorded);
     harnesses.push(harness);
-    const sessionInternals = harness.session as unknown as SessionWithCompactionInternals;
+    const sessionInternals = compactionInternals(harness.session);
 
     await sessionInternals.runAutoCompaction("threshold", false);
 
@@ -83,7 +88,7 @@ describe("issue #5217 compaction reason on extension events", () => {
     const recorded: RecordedCompactionEvent[] = [];
     const harness = await createCompactionHarness(recorded);
     harnesses.push(harness);
-    const sessionInternals = harness.session as unknown as SessionWithCompactionInternals;
+    const sessionInternals = compactionInternals(harness.session);
 
     await sessionInternals.runAutoCompaction("overflow", true);
 
