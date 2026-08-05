@@ -1,0 +1,108 @@
+import type { Transport } from "@synthryn/sypi-ai";
+import type { SettingsContribution } from "../../../core/tui/settings-contributions.ts";
+import { HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
+import type { SettingsCallbacks } from "./settings-config.ts";
+import { DEFAULT_PROJECT_TRUST_BY_LABEL } from "./settings-rows.ts";
+
+/**
+ * Route a committed row value to the host callback that owns it. The ids and
+ * value vocabularies come from `buildSettingsRowCatalog`; unmatched ids belong
+ * to host-registered contributions, whose rows only open their own route.
+ */
+export function applySettingChange(
+  id: string,
+  newValue: string,
+  callbacks: SettingsCallbacks,
+  contributions: ReadonlyMap<string, SettingsContribution>,
+): void {
+  switch (id) {
+    case "profiles":
+      callbacks.onProfilesOpen();
+      break;
+    case "autocompact":
+      callbacks.onAutoCompactChange(newValue === "true");
+      break;
+    case "show-images":
+      callbacks.onShowImagesChange(newValue === "true");
+      break;
+    case "image-width-cells":
+      callbacks.onImageWidthCellsChange(parseInt(newValue, 10));
+      break;
+    case "auto-resize-images":
+      callbacks.onAutoResizeImagesChange(newValue === "true");
+      break;
+    case "block-images":
+      callbacks.onBlockImagesChange(newValue === "true");
+      break;
+    case "skill-commands":
+      callbacks.onEnableSkillCommandsChange(newValue === "true");
+      break;
+    case "steering-mode":
+      callbacks.onSteeringModeChange(newValue as "all" | "one-at-a-time");
+      break;
+    case "follow-up-mode":
+      callbacks.onFollowUpModeChange(newValue as "all" | "one-at-a-time");
+      break;
+    case "transport":
+      callbacks.onTransportChange(newValue as Transport);
+      break;
+    case "http-idle-timeout": {
+      const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
+      if (choice) {
+        callbacks.onHttpIdleTimeoutMsChange(choice.timeoutMs);
+      }
+      break;
+    }
+    case "hide-thinking":
+      callbacks.onHideThinkingBlockChange(newValue === "true");
+      break;
+    case "cache-miss-notices":
+      callbacks.onShowCacheMissNoticesChange(newValue === "true");
+      break;
+    case "collapse-changelog":
+      callbacks.onCollapseChangelogChange(newValue === "true");
+      break;
+    case "quiet-startup":
+      callbacks.onQuietStartupChange(newValue === "true");
+      break;
+    case "install-telemetry":
+      callbacks.onEnableInstallTelemetryChange(newValue === "true");
+      break;
+    case "default-project-trust": {
+      const defaultProjectTrust = DEFAULT_PROJECT_TRUST_BY_LABEL.get(newValue);
+      if (defaultProjectTrust) {
+        callbacks.onDefaultProjectTrustChange(defaultProjectTrust);
+      }
+      break;
+    }
+    case "tree-filter-mode":
+      callbacks.onTreeFilterModeChange(
+        newValue as "default" | "no-tools" | "user-only" | "labeled-only" | "all",
+      );
+      break;
+    case "show-hardware-cursor":
+      callbacks.onShowHardwareCursorChange(newValue === "true");
+      break;
+    case "editor-padding":
+      callbacks.onEditorPaddingXChange(parseInt(newValue, 10));
+      break;
+    case "output-padding":
+      callbacks.onOutputPadChange(newValue === "0" ? 0 : 1);
+      break;
+    case "autocomplete-max-visible":
+      callbacks.onAutocompleteMaxVisibleChange(parseInt(newValue, 10));
+      break;
+    case "clear-on-shrink":
+      callbacks.onClearOnShrinkChange(newValue === "true");
+      break;
+    case "terminal-progress":
+      callbacks.onShowTerminalProgressChange(newValue === "true");
+      break;
+    case "theme":
+      callbacks.onThemeChange(newValue);
+      break;
+    default:
+      contributions.get(id)?.open();
+      break;
+  }
+}

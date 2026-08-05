@@ -1,0 +1,139 @@
+import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
+import type { Transport } from "@synthryn/sypi-ai";
+import type { TUI } from "@synthryn/sypi-tui";
+import type { AppearanceMode } from "../../../core/appearance.ts";
+import type { SettingsContribution } from "../../../core/tui/settings-contributions.ts";
+import type {
+  DefaultProjectTrust,
+  PackageSource,
+  WarningSettings,
+} from "../../../core/settings-manager.ts";
+import type { PermissionRule } from "../../../core/permission-rules.ts";
+import type { KeybindingsManager } from "../../../core/keybindings.ts";
+import type { TerminalTheme } from "../theme/theme.ts";
+import type { SettingsModelFact, SettingsModelsSource } from "./settings-models.ts";
+import type { SettingsUsageSource } from "./settings-usage.ts";
+import type { ProfileWorkspaceOptions } from "./profile-workspace.ts";
+import type { StatuslineSettings } from "../../../core/tui/statusline/statusline-state.ts";
+import type { PresentationProfileSelectorComponent } from "./presentation-profile-selector.ts";
+
+export interface SettingsConfig {
+  /** Optional command route, such as `appearance/theme` or `models`. */
+  settingsDeepLink?: string;
+  autoCompact: boolean;
+  showImages: boolean;
+  imageWidthCells: number;
+  autoResizeImages: boolean;
+  blockImages: boolean;
+  enableSkillCommands: boolean;
+  steeringMode: "all" | "one-at-a-time";
+  followUpMode: "all" | "one-at-a-time";
+  transport: Transport;
+  httpIdleTimeoutMs: number;
+  thinkingLevel: ThinkingLevel;
+  availableThinkingLevels: ThinkingLevel[];
+  currentTheme: string;
+  appearance: AppearanceMode;
+  terminalTheme: TerminalTheme;
+  availableThemes: string[];
+  hideThinkingBlock: boolean;
+  showCacheMissNotices: boolean;
+  collapseChangelog: boolean;
+  enableInstallTelemetry: boolean;
+  treeFilterMode: "default" | "no-tools" | "user-only" | "labeled-only" | "all";
+  showHardwareCursor: boolean;
+  editorPaddingX: number;
+  outputPad: 0 | 1;
+  autocompleteMaxVisible: number;
+  quietStartup: boolean;
+  defaultProjectTrust: DefaultProjectTrust;
+  clearOnShrink: boolean;
+  showTerminalProgress: boolean;
+  warnings: WarningSettings;
+  models?: {
+    readonly source: SettingsModelsSource;
+    readonly active?: { readonly provider: string; readonly id: string };
+    select(model: SettingsModelFact): Promise<void>;
+  };
+  usage?: SettingsUsageSource;
+  presentation?: {
+    readonly currentValue: string;
+    open(done: () => void): PresentationProfileSelectorComponent;
+  };
+  /** Host-owned route content for persistent profile state. */
+  profiles?: Omit<ProfileWorkspaceOptions, "onClose">;
+  /** Statusline segment order editor backed by the active profile's block. */
+  statusline?: {
+    /** Name of the profile whose `statusline.order` edits target. */
+    readonly profile: () => string;
+    /** Currently-listed segment ids; empty means the built-in default order. */
+    readonly order: () => readonly string[];
+    /** Persist the whitelist; an empty array restores the built-in default. */
+    readonly setOrder: (order: readonly string[]) => void;
+    /** Display path of the layer that pins the order, when one outranks the
+     *  file `setOrder` writes; the editor then lists it read-only. */
+    readonly orderPinnedBy?: () => string | undefined;
+    /** Live snapshot of the effective statusline toggles + thresholds, so the
+     *  submenu preview honors the real tempo/usageLimit/etc. switches. */
+    readonly statuslineSettings: () => StatuslineSettings;
+  };
+  /** Extension management: installed registry and package-source document. */
+  extensions?: {
+    readonly installed: readonly string[];
+    readonly packages: () => readonly PackageSource[];
+    readonly setPackages: (packages: readonly PackageSource[]) => void;
+    readonly tui: TUI;
+    readonly keybindings: KeybindingsManager;
+    readonly externalEditorCommand: string;
+    readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+  };
+  /** Approval-policy ruleset management backed by the permission ruleset store. */
+  permissions?: {
+    readonly listRulesets: () => readonly string[];
+    readonly rules: (name: string) => readonly PermissionRule[];
+    readonly addRule: (name: string, rule: PermissionRule) => void;
+    readonly writeRules: (name: string, rules: readonly PermissionRule[]) => void;
+    readonly onNotice: (message: string, level: "info" | "warning" | "error") => void;
+  };
+  /**
+   * Private host seam for original extension routes. This is intentionally not
+   * part of the extension SDK; adapters stay in the interactive host.
+   */
+  contributions?: readonly SettingsContribution[];
+}
+
+export interface SettingsCallbacks {
+  onProfilesOpen: () => void;
+  onResetOnboarding: () => void;
+  onAutoCompactChange: (enabled: boolean) => void;
+  onShowImagesChange: (enabled: boolean) => void;
+  onImageWidthCellsChange: (width: number) => void;
+  onAutoResizeImagesChange: (enabled: boolean) => void;
+  onBlockImagesChange: (blocked: boolean) => void;
+  onEnableSkillCommandsChange: (enabled: boolean) => void;
+  onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
+  onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
+  onTransportChange: (transport: Transport) => void;
+  onHttpIdleTimeoutMsChange: (timeoutMs: number) => void;
+  onThinkingLevelChange: (level: ThinkingLevel) => void;
+  onThemeChange: (theme: string) => void;
+  onAppearanceChange: (appearance: AppearanceMode) => void;
+  onThemePreview?: (theme: string) => void;
+  onHideThinkingBlockChange: (hidden: boolean) => void;
+  onShowCacheMissNoticesChange: (shown: boolean) => void;
+  onCollapseChangelogChange: (collapsed: boolean) => void;
+  onEnableInstallTelemetryChange: (enabled: boolean) => void;
+  onTreeFilterModeChange: (
+    mode: "default" | "no-tools" | "user-only" | "labeled-only" | "all",
+  ) => void;
+  onShowHardwareCursorChange: (enabled: boolean) => void;
+  onEditorPaddingXChange: (padding: number) => void;
+  onOutputPadChange: (padding: 0 | 1) => void;
+  onAutocompleteMaxVisibleChange: (maxVisible: number) => void;
+  onQuietStartupChange: (enabled: boolean) => void;
+  onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
+  onClearOnShrinkChange: (enabled: boolean) => void;
+  onShowTerminalProgressChange: (enabled: boolean) => void;
+  onWarningsChange: (warnings: WarningSettings) => void;
+  onCancel: () => void;
+}
