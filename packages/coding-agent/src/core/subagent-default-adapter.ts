@@ -82,7 +82,16 @@ export function createDefaultSubagentToolAdapter(): SubagentToolAdapter {
           defs,
           resolveSubagentProfile(ctx.cwd, trusted),
         );
-        void handle.wait.then((outcome) => noteSubagentExhaustion(cooldowns, definition, outcome));
+        void handle.wait.then(
+          (outcome) => noteSubagentExhaustion(cooldowns, definition, outcome),
+          (error: unknown) => {
+            // A wait rejection (not just a failed outcome) can still carry a
+            // rate-limit signal in its message — check it too, else the
+            // provider's cooldown never engages.
+            const result = error instanceof Error ? error.message : String(error);
+            noteSubagentExhaustion(cooldowns, definition, { ok: false, result });
+          },
+        );
         return handle;
       },
       summarize: summary,

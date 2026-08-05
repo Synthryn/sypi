@@ -203,6 +203,70 @@ describe("ExtensionRunner", () => {
     expect(hook).toHaveBeenCalledOnce();
   });
 
+  it("reports a rejecting fire-and-forget core statusline hook instead of dropping it", async () => {
+    const runtime = createExtensionRuntime();
+    const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+    const noop = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    runner.setCoreStatuslineLiveHooks({
+      sessionStart: noop,
+      sessionShutdown: noop,
+      agentStart: () => Promise.reject(new Error("hud agent_start blew up")),
+      turnStart: noop,
+      messageStart: noop,
+      messageEnd: noop,
+      messageUpdate: noop,
+      toolExecutionStart: noop,
+      toolExecutionEnd: noop,
+      turnEnd: noop,
+      modelSelect: noop,
+      thinkingLevelSelect: noop,
+    });
+    const errors: Array<{ extensionPath: string; event: string; error: string }> = [];
+    runner.onError((err) => errors.push(err));
+
+    // No unhandled rejection: emit() resolves even though the hook it fired rejects.
+    await expect(runner.emit({ type: "agent_start" })).resolves.toBeUndefined();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(errors).toEqual([
+      expect.objectContaining({ extensionPath: "core-statusline", event: "agent_start" }),
+    ]);
+    expect(errors[0]?.error).toContain("hud agent_start blew up");
+  });
+
+  it("reports a rejecting core statusline messageEnd hook instead of dropping it", async () => {
+    const runtime = createExtensionRuntime();
+    const runner = new ExtensionRunner([], runtime, tempDir, sessionManager, modelRegistry);
+    const noop = vi.fn<(event: unknown, context: unknown) => Promise<void> | void>();
+    runner.setCoreStatuslineLiveHooks({
+      sessionStart: noop,
+      sessionShutdown: noop,
+      agentStart: noop,
+      turnStart: noop,
+      messageStart: noop,
+      messageEnd: () => Promise.reject(new Error("hud message_end blew up")),
+      messageUpdate: noop,
+      toolExecutionStart: noop,
+      toolExecutionEnd: noop,
+      turnEnd: noop,
+      modelSelect: noop,
+      thinkingLevelSelect: noop,
+    });
+    const errors: Array<{ extensionPath: string; event: string; error: string }> = [];
+    runner.onError((err) => errors.push(err));
+    const message: AgentMessage = { role: "user", content: "hi", timestamp: 0 };
+
+    await runner.emitMessageEnd({ type: "message_end", message });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(errors).toEqual([
+      expect.objectContaining({ extensionPath: "core-statusline", event: "message_end" }),
+    ]);
+    expect(errors[0]?.error).toContain("hud message_end blew up");
+  });
+
   it("admits only metadata-bearing context additions and commits accepted content", async () => {
     const runtime = createExtensionRuntime();
     const extension = await loadExtensionFromFactory(

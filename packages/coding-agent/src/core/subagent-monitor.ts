@@ -289,15 +289,20 @@ export function createSubagentMonitor(deps: SubagentMonitorDeps): SubagentMonito
     const action = kind === "merge" ? deps.merge : deps.prune;
     if (action === undefined) return;
     notice = `${kind}…`;
-    void action(record.id).then((result) => {
-      notice = result.ok
-        ? result.noop === true
-          ? `${kind}d — no changes`
-          : `${kind}d`
-        : `${kind} failed: ${result.reason ?? "unknown"}`;
-      deps.requestRender();
-      return undefined;
-    });
+    void action(record.id)
+      .then((result) => {
+        notice = result.ok
+          ? result.noop === true
+            ? `${kind}d — no changes`
+            : `${kind}d`
+          : `${kind} failed: ${result.reason ?? "unknown"}`;
+        deps.requestRender();
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        notice = `${kind} failed: ${error instanceof Error ? error.message : "unknown"}`;
+        deps.requestRender();
+      });
     deps.requestRender();
   };
   const reorderSelected = (direction: -1 | 1): void => {

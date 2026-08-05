@@ -270,6 +270,32 @@ describe("package subagent monitor", () => {
     component.dispose();
   });
 
+  it("reports a rejecting merge instead of leaving the notice stuck on the in-progress state", async () => {
+    const component = createSubagentMonitor({
+      records: [record({ id: "done", status: "done" })],
+      status: () => record({ id: "done", status: "done" }),
+      now: () => 2_000,
+      cancel: () => {},
+      merge: async () => {
+        throw new Error("worktree locked");
+      },
+      fg,
+      listTheme: theme,
+      requestRender: () => {},
+      done: () => {},
+    });
+
+    const mergeRow = component.render(80).findIndex((line) => line.includes("m merge"));
+    component.mouseTarget.activate(component.mouseTarget.hitTest(mergeRow) ?? 0);
+    expect(component.render(80).join("\n")).toContain("merge…");
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(component.render(80).join("\n")).toContain("merge failed: worktree locked");
+    component.dispose();
+  });
+
   it("keeps details bounded to latest activity", () => {
     const tail = Array.from({ length: 12 }, (_, index) => `step ${index}`);
     const output = renderSubagentMonitorDetail(record({ tail }), 0, fg).join("\n");

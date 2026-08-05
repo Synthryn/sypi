@@ -7,6 +7,12 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+// @modelcontextprotocol/sdk: sypi-mcp's client is built on it, and a compiled
+// binary resolves extension imports only through the virtual module map below.
+import * as _bundledMcpClient from "@modelcontextprotocol/sdk/client/index.js";
+import * as _bundledMcpStdio from "@modelcontextprotocol/sdk/client/stdio.js";
+import * as _bundledMcpHttp from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import * as _bundledMcpTypes from "@modelcontextprotocol/sdk/types.js";
 import * as _bundledPiAgentCore from "@synthryn/sypi-agent-core";
 import type { Provider } from "@synthryn/sypi-ai";
 import * as _bundledPiAiGoogleShared from "@synthryn/sypi-ai/api/google-shared";
@@ -93,6 +99,10 @@ const VIRTUAL_MODULES: Record<string, unknown> = {
   "@synthryn/sypi-coding-agent/extension-ui": _bundledExtensionUi,
   "@synthryn/sypi-coding-agent/session-usage": _bundledSessionUsage,
   unpdf: _bundledUnpdf,
+  "@modelcontextprotocol/sdk/client/index.js": _bundledMcpClient,
+  "@modelcontextprotocol/sdk/client/stdio.js": _bundledMcpStdio,
+  "@modelcontextprotocol/sdk/client/streamableHttp.js": _bundledMcpHttp,
+  "@modelcontextprotocol/sdk/types.js": _bundledMcpTypes,
 };
 
 const require = createRequire(import.meta.url);

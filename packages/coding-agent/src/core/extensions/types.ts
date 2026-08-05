@@ -1398,6 +1398,8 @@ export interface RegisteredCommand {
   name: string;
   sourceInfo: SourceInfo;
   description?: string;
+  /** Dispatches normally, but never gets its own row in the slash palette — for a compatibility name that duplicates a canonical command. */
+  hidden?: boolean;
   getArgumentCompletions?: (
     argumentPrefix: string,
   ) => AutocompleteItem[] | null | Promise<AutocompleteItem[] | null>;
@@ -1511,7 +1513,7 @@ export interface ExtensionAPI {
   // Command, Shortcut, Flag Registration
   // =========================================================================
 
-  /** Register a custom command. */
+  /** Register a custom command. Set `hidden` for a compatibility name that should dispatch but not appear in the palette. */
   registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): void;
 
   /** Register an extension-owned route in the host Settings workspace. */

@@ -1157,6 +1157,29 @@ export class ExtensionRunner {
     this.coreStatuslineLiveHooks = hooks;
   }
 
+  /** Report a core statusline hook's throw/rejection the same way an
+   *  extension handler's is reported, instead of leaving it unhandled. */
+  private reportCoreStatuslineHookFailure(eventType: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error ? error.stack : undefined;
+    this.emitError({ extensionPath: "core-statusline", event: eventType, error: message, stack });
+  }
+
+  /** Fire-and-forget a core statusline hook, catching both a synchronous
+   *  throw and an async rejection so neither is dropped silently. */
+  private fireCoreStatuslineHook(eventType: string, run: () => Promise<void> | void): void {
+    try {
+      const result = run();
+      if (result instanceof Promise) {
+        void result.catch((error: unknown) =>
+          this.reportCoreStatuslineHookFailure(eventType, error),
+        );
+      }
+    } catch (error) {
+      this.reportCoreStatuslineHookFailure(eventType, error);
+    }
+  }
+
   private async emitCoreStatuslineHook(
     event: RunnerEmitEvent,
     context: ExtensionContext,
@@ -1168,25 +1191,25 @@ export class ExtensionRunner {
         await hooks.sessionStart(event, context);
         return;
       case "session_shutdown":
-        void hooks.sessionShutdown(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.sessionShutdown(event, context));
         return;
       case "agent_start":
-        void hooks.agentStart(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.agentStart(event, context));
         return;
       case "turn_start":
-        void hooks.turnStart(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.turnStart(event, context));
         return;
       case "message_start":
-        void hooks.messageStart(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.messageStart(event, context));
         return;
       case "message_update":
-        void hooks.messageUpdate(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.messageUpdate(event, context));
         return;
       case "tool_execution_start":
-        void hooks.toolExecutionStart(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.toolExecutionStart(event, context));
         return;
       case "tool_execution_end":
-        void hooks.toolExecutionEnd(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.toolExecutionEnd(event, context));
         return;
       case "turn_end":
         await hooks.turnEnd(event, context);
@@ -1195,7 +1218,7 @@ export class ExtensionRunner {
         await hooks.modelSelect(event, context);
         return;
       case "thinking_level_select":
-        void hooks.thinkingLevelSelect(event, context);
+        this.fireCoreStatuslineHook(event.type, () => hooks.thinkingLevelSelect(event, context));
         return;
       default:
         return;
@@ -1579,7 +1602,10 @@ export class ExtensionRunner {
 
   async emitMessageEnd(event: MessageEndEvent): Promise<AgentMessage | undefined> {
     const ctx = this.createContext();
-    void this.coreStatuslineLiveHooks?.messageEnd(event, ctx);
+    const hooks = this.coreStatuslineLiveHooks;
+    if (hooks !== undefined) {
+      this.fireCoreStatuslineHook(event.type, () => hooks.messageEnd(event, ctx));
+    }
     let currentMessage = event.message;
     let modified = false;
 

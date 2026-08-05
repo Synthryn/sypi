@@ -8,56 +8,32 @@
  * a hand edit and is never written again — a role's prompt is meant to be
  * edited, so an upgrade that silently reverted one would be a data loss bug.
  */
-import { createHash } from "node:crypto";
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  ftruncateSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  rmdirSync,
-  type Stats,
-  unlinkSync,
-  writeSync,
-} from "node:fs";
+import { lstatSync, readFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { sypiHome } from "./paths.ts";
 import { getBundledRosterDir } from "./roster-inspection.ts";
+import {
+  bindDirectory,
+  type BoundDirectory,
+  type BoundRead,
+  createBoundFile,
+  ensureDirectory,
+  type FilePolicy,
+  PLATFORM_NOFOLLOW,
+  readBoundFile,
+  rewriteBoundFile,
+  sameDirectory,
+  sameFile,
+  sha256,
+  updateBoundFile,
+  withRosterLock,
+} from "./subagent-roster-seed-io.ts";
 import { SUBAGENT_ROLE_IDS } from "./subagent-roster-preferences.ts";
 
 /** Sidecar sentinel marking a file as hand-edited, so `seedRoster()` never
  *  auto-overwrites it on a future bundled change. */
 export const SEED_EDITED = "edited";
-
-const LOCK_WAIT_MS = 2_000;
-const LOCK_RETRY_MS = 15;
-const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
-const platformNoFollow = (constants as Partial<Record<"O_NOFOLLOW", number>>).O_NOFOLLOW;
-const PLATFORM_NOFOLLOW =
-  platformNoFollow === undefined || platformNoFollow === 0 ? undefined : platformNoFollow;
-
-interface FilePolicy {
-  readonly noFollow: number | undefined;
-}
-
-interface BoundFile {
-  readonly stat: Stats;
-  readonly text: string;
-}
-
-interface BoundDirectory {
-  readonly path: string;
-  readonly stat: Stats;
-}
-
-type BoundRead =
-  | { readonly kind: "missing" }
-  | { readonly kind: "unsafe" }
-  | ({ readonly kind: "file" } & BoundFile);
 
 interface SeedHashState {
   readonly hashes: Record<string, string>;
@@ -126,58 +102,6 @@ export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]
   reviewer: ["78378906297e7db4663292896569d107af24bf2481f18bb124d4b11cef2d443e"],
 };
 
-function isErrorCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === code;
-}
-
-function sameFile(a: Stats, b: Stats): boolean {
-  return a.dev === b.dev && a.ino === b.ino;
-}
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
-function sleepSync(ms: number): void {
-  Atomics.wait(sleepBuffer, 0, 0, ms);
-}
-
-function sameLock(a: Stats, b: Stats): boolean {
-  return (
-    a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.birthtimeMs === b.birthtimeMs
-  );
-}
-
-function ensureDirectory(path: string): boolean {
-  try {
-    const stat = lstatSync(path);
-    return stat.isDirectory() && !stat.isSymbolicLink();
-  } catch (error) {
-    if (!isErrorCode(error, "ENOENT")) return false;
-  }
-  try {
-    mkdirSync(path, { mode: 0o700 });
-    const stat = lstatSync(path);
-    return stat.isDirectory() && !stat.isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-function bindDirectory(path: string): BoundDirectory | undefined {
-  try {
-    const stat = lstatSync(path);
-    return stat.isDirectory() && !stat.isSymbolicLink() ? { path, stat } : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function sameDirectory(directory: BoundDirectory): boolean {
-  const current = bindDirectory(directory.path);
-  return current !== undefined && sameFile(directory.stat, current.stat);
-}
-
 function rosterPaths(
   home: string,
 ): { readonly parent: BoundDirectory; readonly roster: string } | undefined {
@@ -189,172 +113,6 @@ function rosterPaths(
   return boundParent === undefined
     ? undefined
     : { parent: boundParent, roster: join(parent, "roster") };
-}
-
-function withRosterLock<T>(
-  parent: BoundDirectory,
-  body: () => T,
-  waitMs = LOCK_WAIT_MS,
-): { readonly held: true; readonly value: T } | { readonly held: false } {
-  const lock = join(parent.path, ".roster-seed.lock");
-  const deadline = Date.now() + waitMs;
-  let held = false;
-  let heldLock: Stats | undefined;
-  for (;;) {
-    if (!sameDirectory(parent)) return { held: false };
-    try {
-      mkdirSync(lock, { mode: 0o700 });
-      heldLock = lstatSync(lock);
-      held = true;
-      break;
-    } catch (error) {
-      if (!isErrorCode(error, "EEXIST")) return { held: false };
-      try {
-        const stat = lstatSync(lock);
-        if (!stat.isDirectory() || stat.isSymbolicLink()) return { held: false };
-      } catch (statError) {
-        if (isErrorCode(statError, "ENOENT")) continue;
-        return { held: false };
-      }
-      if (Date.now() >= deadline) return { held: false };
-      sleepSync(LOCK_RETRY_MS);
-    }
-  }
-  try {
-    return { held: true, value: body() };
-  } finally {
-    if (held && heldLock !== undefined) {
-      try {
-        // Do not remove a replacement lock left by external recovery while
-        // this writer was still running.
-        if (sameLock(heldLock, lstatSync(lock))) rmdirSync(lock);
-      } catch {
-        // An external cleanup may have removed a crashed process's lock.
-      }
-    }
-  }
-}
-
-function readBoundFile(path: string, policy: FilePolicy): BoundRead {
-  let checked: Stats;
-  try {
-    checked = lstatSync(path);
-  } catch (error) {
-    return isErrorCode(error, "ENOENT") ? { kind: "missing" } : { kind: "unsafe" };
-  }
-  if (
-    policy.noFollow === undefined ||
-    !checked.isFile() ||
-    checked.isSymbolicLink() ||
-    checked.nlink !== 1
-  ) {
-    return { kind: "unsafe" };
-  }
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDONLY | policy.noFollow);
-    const opened = fstatSync(fd);
-    if (!sameFile(checked, opened) || !opened.isFile() || opened.nlink !== 1) {
-      return { kind: "unsafe" };
-    }
-    return { kind: "file", stat: opened, text: readFileSync(fd, "utf8") };
-  } catch {
-    return { kind: "unsafe" };
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-function writeOpenFile(fd: number, text: string): void {
-  ftruncateSync(fd, 0);
-  const bytes = Buffer.from(text);
-  let offset = 0;
-  while (offset < bytes.length) {
-    const written = writeSync(fd, bytes, offset, bytes.length - offset, offset);
-    if (written === 0) throw new Error("roster file write made no progress");
-    offset += written;
-  }
-}
-
-function createBoundFile(path: string, text: string, policy: FilePolicy): boolean {
-  let fd: number | undefined;
-  try {
-    const noFollow = policy.noFollow ?? 0;
-    fd = openSync(
-      path,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow,
-      0o600,
-    );
-    writeOpenFile(fd, text);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-type BoundWrite = "written" | "changed" | "unwritable";
-
-function updateBoundFile(
-  path: string,
-  bound: BoundFile,
-  expectedHash: string,
-  text: string,
-  policy: FilePolicy,
-  beforeUpdate?: (path: string) => void,
-): BoundWrite {
-  if (policy.noFollow === undefined) return "unwritable";
-  beforeUpdate?.(path);
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDWR | policy.noFollow);
-    const opened = fstatSync(fd);
-    if (!sameFile(bound.stat, opened) || !opened.isFile() || opened.nlink !== 1) return "changed";
-    if (sha256(readFileSync(fd, "utf8")) !== expectedHash) return "changed";
-    writeOpenFile(fd, text);
-    return "written";
-  } catch (error) {
-    if (
-      isErrorCode(error, "EACCES") ||
-      isErrorCode(error, "EPERM") ||
-      isErrorCode(error, "EROFS")
-    ) {
-      return "unwritable";
-    }
-    return "changed";
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-function rewriteBoundFile(
-  path: string,
-  policy: FilePolicy,
-  rewrite: (current: string) => string | undefined,
-): boolean {
-  if (policy.noFollow === undefined) return false;
-  let checked: Stats;
-  try {
-    checked = lstatSync(path);
-  } catch {
-    return false;
-  }
-  if (!checked.isFile() || checked.isSymbolicLink() || checked.nlink !== 1) return false;
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, constants.O_RDWR | policy.noFollow);
-    const opened = fstatSync(fd);
-    if (!sameFile(checked, opened) || !opened.isFile() || opened.nlink !== 1) return false;
-    const next = rewrite(readFileSync(fd, "utf8"));
-    if (next === undefined) return false;
-    writeOpenFile(fd, next);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
 }
 
 function readSeedHashes(path: string, policy: FilePolicy): SeedHashState {
