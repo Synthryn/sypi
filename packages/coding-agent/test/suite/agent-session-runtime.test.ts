@@ -341,7 +341,7 @@ describe("AgentSessionRuntime characterization", () => {
 
   it("starts a fresh unchanged-read cache after a session replacement", async () => {
     const content = "alpha\nbeta\ngamma\n";
-    const { runtime, faux } = await createRuntimeForTest((pi: ExtensionAPI) => {
+    const { runtime, faux, tempDir } = await createRuntimeForTest((pi: ExtensionAPI) => {
       pi.registerTool({
         name: "read",
         label: "Read",
@@ -359,6 +359,17 @@ describe("AgentSessionRuntime characterization", () => {
             .map((part) => part.text)
             .join("\n"),
         );
+
+    // This harness points cwd and the agent dir at one directory, so every read
+    // it makes is a read of sypi's own agent directory and keeps its approval
+    // prompt. Take the remedy the rejection names, so the cache - not the
+    // approval gate - is what this test measures.
+    mkdirSync(join(tempDir, "permissions"), { recursive: true });
+    writeFileSync(
+      join(tempDir, "permissions", "personal.jsonl"),
+      '{"action":"allow","tool":"read"}\n',
+      "utf8",
+    );
 
     faux.setResponses([
       fauxAssistantMessage([fauxToolCall("read", { path: "notes.txt" })], {

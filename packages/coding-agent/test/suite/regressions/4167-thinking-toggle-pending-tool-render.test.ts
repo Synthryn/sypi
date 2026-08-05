@@ -30,13 +30,12 @@ const EMPTY_USAGE: Usage = {
 type RenderSessionItems = (
   this: RenderSessionContextThis,
   items: AgentMessage[],
-  options?: { updateFooter?: boolean; populateHistory?: boolean },
+  options?: { updateChrome?: boolean; populateHistory?: boolean },
 ) => void;
 
 type RenderSessionContextThis = {
   pendingTools: Map<string, ToolExecutionComponent>;
   chatContainer: Container;
-  footer: { invalidate(): void };
   ui: TUI;
   settingsManager: {
     getShowImages(): boolean;
@@ -59,7 +58,7 @@ type RenderSessionContextThis = {
 type RenderSessionEntries = (
   this: RenderSessionContextThis,
   entries: SessionEntry[],
-  options?: { updateFooter?: boolean; populateHistory?: boolean },
+  options?: { updateChrome?: boolean; populateHistory?: boolean },
 ) => void;
 
 type HandleEvent = (this: RenderSessionContextThis, event: AgentSessionEvent) => Promise<void>;
@@ -69,7 +68,6 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
   return {
     pendingTools: new Map<string, ToolExecutionComponent>(),
     chatContainer,
-    footer: { invalidate: vi.fn<() => void>() },
     ui: { requestRender: vi.fn<() => void>() } as unknown as TUI,
     settingsManager: {
       getShowImages: () => false,

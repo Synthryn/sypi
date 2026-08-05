@@ -108,13 +108,17 @@ describe("RPC unknown command responses (#5868)", () => {
 
       rpcIo.lineHandler?.(JSON.stringify({ id: "test", type: "foobar" }));
 
+      // The id is what #5868 was about: a rejected command still has to come
+      // back correlated. The rejection wording belongs to the boundary
+      // validator (rpc-command-validation.test.ts), so only assert that the
+      // rejected type is echoed rather than pinning its phrasing here.
       await vi.waitFor(() => {
         expect(parseOutputLines()).toContainEqual({
           id: "test",
           type: "response",
           command: "foobar",
           success: false,
-          error: "Unknown command: foobar",
+          error: expect.stringContaining("foobar"),
         });
       });
     } finally {

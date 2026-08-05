@@ -1439,9 +1439,14 @@ export class AgentSession {
     return this.isAgentRunActive;
   }
 
-  /** Whether the session has no active agent run, retry, auto-compaction, or queued continuation. */
+  /**
+   * Whether the session has no work in flight: no agent run and no compaction
+   * or branch summarization. Retries and queued continuations run inside the
+   * agent run, so the run flag already covers them; manual compaction does not,
+   * and callers that shut down or send on idle must not race it.
+   */
   get isIdle(): boolean {
-    return !this.isAgentRunActive;
+    return !this.isAgentRunActive && !this.isCompacting;
   }
 
   /** Current effective system prompt (includes any per-turn extension modifications) */
@@ -2216,7 +2221,11 @@ export class AgentSession {
   }
 
   async waitForIdle(): Promise<void> {
-    if (this.isIdle) {
+    // Only the agent run resolves this wait (see resolveIdleWaitIfIdle), so it
+    // gates on the run rather than on isIdle: compaction is awaited by whoever
+    // started it, and waiting for it here would deadlock compact(), which
+    // aborts the session before claiming the compaction slot.
+    if (!this.isAgentRunActive) {
       return;
     }
     await this.getIdleWaitPromise();
@@ -2458,7 +2467,7 @@ export class AgentSession {
   }
 
   /**
-   * Toggle auto-compaction setting.
+   * Set whether auto-compaction is enabled and persist it to settings.
    */
   setAutoCompactionEnabled(enabled: boolean): void {
     this.settingsManager.setCompactionEnabled(enabled);

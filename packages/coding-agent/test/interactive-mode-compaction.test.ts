@@ -17,7 +17,6 @@ describe("InteractiveMode compaction events", () => {
   test("reports model promotion as a context-preserving compaction fallback", async () => {
     const fakeThis = {
       isInitialized: true,
-      footer: { invalidate: vi.fn<() => void>() },
       showStatus: vi.fn<(message: string) => void>(),
     };
     const handleEvent = Reflect.get(InteractiveMode.prototype, "handleEvent") as (
@@ -45,7 +44,6 @@ describe("InteractiveMode compaction events", () => {
   test("preserves rendered scrollback and appends a compaction boundary", async () => {
     const fakeThis = {
       isInitialized: true,
-      footer: { invalidate: vi.fn<() => void>() },
       autoCompactionEscapeHandler: undefined as (() => void) | undefined,
       autoCompactionLoader: undefined,
       defaultEditor: {},
@@ -57,6 +55,7 @@ describe("InteractiveMode compaction events", () => {
       showStatus: vi.fn<(message: string) => void>(),
       clearStatusIndicator: vi.fn<() => void>(),
       flushCompactionQueue: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      checkShutdownRequested: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       settingsManager: { getShowTerminalProgress: () => false },
       ui: {
         requestRender: vi.fn<() => void>(),

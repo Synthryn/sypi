@@ -62,7 +62,7 @@ describe("model selector filter resets selection to top", () => {
 
     await vi.waitFor(() => {
       const rendered = stripAnsi(selector.render(120).join("\n"));
-      expect(rendered).toContain("Model catalogs refreshed.");
+      expect(rendered).toContain("model catalogs refreshed");
     });
 
     // Current model (alpha-1) is sorted first, so selection starts on row 0.
@@ -106,7 +106,7 @@ describe("model selector filter resets selection to top", () => {
 
     await vi.waitFor(() => {
       const rendered = stripAnsi(selector.render(120).join("\n"));
-      expect(rendered).toContain("Model catalogs refreshed.");
+      expect(rendered).toContain("model catalogs refreshed");
     });
 
     for (const char of "zzz") selector.handleInput(char);
