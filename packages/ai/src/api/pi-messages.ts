@@ -295,16 +295,18 @@ function createEventConverter(model: Model<"pi-messages">) {
   };
 }
 
-async function* readPiMessagesEvents(
+export async function* readPiMessagesEvents(
   stream: ReadableStream<Uint8Array>,
 ): AsyncGenerator<PiMessagesEvent> {
   const decoder = new TextDecoder();
   const reader = stream.getReader();
   let buffer = "";
+  let reachedEnd = false;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
+      if (done) reachedEnd = true;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       buffer = buffer.replace(/\r\n/g, "\n");
 
@@ -330,6 +332,11 @@ async function* readPiMessagesEvents(
       }
     }
   } finally {
+    // An early exit (caller stops consuming, parse error) leaves the fetch
+    // connection open unless the body is cancelled before releasing the lock.
+    if (!reachedEnd) {
+      await reader.cancel().catch(() => undefined);
+    }
     reader.releaseLock();
   }
 }

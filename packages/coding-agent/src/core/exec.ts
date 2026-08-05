@@ -48,14 +48,17 @@ export async function execCommand(
     let stderr = "";
     let killed = false;
     let timeoutId: NodeJS.Timeout | undefined;
+    let killTimeoutId: NodeJS.Timeout | undefined;
 
     const killProcess = () => {
       if (!killed) {
         killed = true;
         proc.kill("SIGTERM");
-        // Force kill after 5 seconds if SIGTERM doesn't work
-        setTimeout(() => {
-          if (!proc.killed) {
+        // Force kill after 5 seconds if SIGTERM doesn't work. `proc.killed`
+        // only means a signal was delivered (true right after the SIGTERM
+        // above), so gate on the exit status instead.
+        killTimeoutId = setTimeout(() => {
+          if (proc.exitCode === null && proc.signalCode === null) {
             proc.kill("SIGKILL");
           }
         }, 5000);
@@ -96,6 +99,7 @@ export async function execCommand(
     };
     const cleanup = (): void => {
       if (timeoutId) clearTimeout(timeoutId);
+      if (killTimeoutId) clearTimeout(killTimeoutId);
       if (options?.signal) {
         options.signal.removeEventListener("abort", killProcess);
       }

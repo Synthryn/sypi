@@ -2822,11 +2822,19 @@ export class DefaultPackageManager implements PackageManager {
       let stdout = "";
       let stderr = "";
       let timedOut = false;
+      let killTimeout: NodeJS.Timeout | undefined;
       const timeout =
         typeof options?.timeoutMs === "number"
           ? setTimeout(() => {
               timedOut = true;
               child.kill();
+              // SIGTERM can be ignored and this promise only settles on close,
+              // so escalate to SIGKILL after a grace period (as core/exec.ts does).
+              killTimeout = setTimeout(() => {
+                if (child.exitCode === null && child.signalCode === null) {
+                  child.kill("SIGKILL");
+                }
+              }, 5000);
             }, options.timeoutMs)
           : undefined;
 
@@ -2838,10 +2846,12 @@ export class DefaultPackageManager implements PackageManager {
       });
       child.once("error", (error) => {
         if (timeout) clearTimeout(timeout);
+        if (killTimeout) clearTimeout(killTimeout);
         reject(error);
       });
       child.once("close", (code, signal) => {
         if (timeout) clearTimeout(timeout);
+        if (killTimeout) clearTimeout(killTimeout);
         if (timedOut) {
           reject(new Error(`${command} ${args.join(" ")} timed out after ${options?.timeoutMs}ms`));
           return;

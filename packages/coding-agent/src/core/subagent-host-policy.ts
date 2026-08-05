@@ -371,7 +371,12 @@ export async function waitForSubagentSettle(
   signal?: AbortSignal,
 ): Promise<AgentRecord | undefined> {
   return await new Promise<AgentRecord | undefined>((resolve, reject) => {
-    const timer = setTimeout(() => resolve(manager.status(id)), timeoutMs);
+    // Every settling path clears the timer and drops the abort listener; the
+    // signal is long-lived, so anything left behind accumulates per wait.
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve(manager.status(id));
+    }, timeoutMs);
     timer.unref?.();
     const abort = (): void => {
       clearTimeout(timer);
@@ -382,12 +387,19 @@ export async function waitForSubagentSettle(
       return;
     }
     signal?.addEventListener("abort", abort, { once: true });
-    void manager.waitFor(id).then((record) => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abort);
-      resolve(record);
-      return undefined;
-    }, reject);
+    void manager.waitFor(id).then(
+      (record) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        resolve(record);
+        return undefined;
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
   });
 }
 export function noteSubagentExhaustion(
