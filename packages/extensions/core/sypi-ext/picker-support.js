@@ -16,6 +16,7 @@ import {
   rowBudget,
   spinnerFrame,
 } from "@synthryn/sypi-coding-agent/extension-api";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import { isRemoteSource } from "./catalog.js";
 /** Standard column layout for anchored boards and pickers (board.ts BOARD_LAYOUT). */
@@ -43,8 +44,49 @@ export function keyHint(keys, fallback) {
   const first = keys[0];
   return first === undefined ? fallback : (KEY_GLYPHS[first] ?? first);
 }
+const STAGE_LABEL = {
+  check: "checking source",
+  write: "writing install list",
+  fetch: "fetching package",
+  enable: "enabling in profile",
+  done: "done",
+};
+const STAGE_PERCENT = {
+  check: 5,
+  write: 25,
+  fetch: 60,
+  enable: 85,
+  done: 100,
+};
+/** The install pane's progress row: meter, percent, spinner frame, stage label. */
+export function installStatusLine(stage, elapsedMs, width, meter) {
+  const percent = STAGE_PERCENT[stage];
+  const bar = meter(percent / 100, Math.max(8, Math.min(24, width - 14)));
+  const frame = spinnerFrame(Math.floor(elapsedMs / INSTALL_TICK_MS));
+  return `${bar} ${String(percent).padStart(3, " ")}% ${frame} ${STAGE_LABEL[stage]}`;
+}
 /** The divider glyphs the two-pane layout draws (the square frame glyph set). */
 export const SQ = FRAME_GLYPHS.square;
+/**
+ * Does this row's code ship in the product? The catalog's own `core` flag
+ * annotates the bundled tier, so the board reads the same fact the bundler
+ * and /doctor read rather than deciding for itself what is shipped.
+ */
+export function isCoreRow(row) {
+  return row.entry.core === true;
+}
+/**
+ * Is this row's code loaded in this session? The bundled tier ships with the
+ * product whether or not the install list names it, so it is as installed as
+ * anything the user fetched.
+ */
+export function isPresentRow(row) {
+  return row.installed || isCoreRow(row);
+}
+export function rowAction(row) {
+  if (row.installed) return "remove";
+  return isCoreRow(row) ? "none" : "install";
+}
 /**
  * The requirement disclosure shown at install time. Kept here, not as a
  * separate dialog, so the picker's inline confirm can render it while the
@@ -59,6 +101,14 @@ export function requirementDisclosure(source, requirements) {
       ? "none declared"
       : requirements.map(({ kind, name }) => `${kind}: ${name}`).join(", ");
   return `Declared external requirements: ${declared}. It will run with your user privileges.`;
+}
+/**
+ * What removal actually does, said before it happens. Removal edits the
+ * install list and the profile gate; nothing is deleted from disk, so the
+ * disclosure promises only what the operation performs.
+ */
+export function removalDisclosure(source) {
+  return `Drops ${source} from your extension settings and forgets it in this profile. Its tools and commands stop loading after the reload.`;
 }
 /**
  * The provider-wire shape one extension tool rides in the tools block:
@@ -85,6 +135,14 @@ function normalizeSlashes(path) {
 function packagePathFragment(name) {
   return `/node_modules/${name}/`;
 }
+/**
+ * The `/bundled-extensions/<dir>/` fragment a shipped core package's tool
+ * paths carry. The bundled tier stages each package under its unscoped
+ * directory name, so the scope is dropped before matching.
+ */
+function bundledPathFragment(name) {
+  return `/bundled-extensions/${name.slice(name.lastIndexOf("/") + 1)}/`;
+}
 /** The bare package name of an `npm:` source spec, or undefined. */
 function npmPackageName(source) {
   if (!source.startsWith("npm:")) return undefined;
@@ -93,15 +151,18 @@ function npmPackageName(source) {
   return at > 0 ? name.slice(0, at) : name;
 }
 /**
- * Path predicates that attribute a registered tool to an installed source:
- * the indexed package name (and the npm source's own name, when different)
- * via their node_modules fragments, plus the resolved directory for a local
- * source. A predicate list is never empty for an indexed row.
+ * Path predicates that attribute a registered tool to a present source: the
+ * indexed package name (and the npm source's own name, when different) via
+ * their node_modules fragments, the bundled tier directory a core package
+ * loads from, plus the resolved directory for a local source. A predicate
+ * list is never empty for an indexed row.
  */
 function toolPathPredicates(row) {
   const predicates = [];
   const indexed = packagePathFragment(row.entry.extension);
   predicates.push((path) => normalizeSlashes(path).includes(indexed));
+  const bundled = bundledPathFragment(row.entry.extension);
+  predicates.push((path) => normalizeSlashes(path).includes(bundled));
   const npm = npmPackageName(row.source);
   if (npm !== undefined && npm !== row.entry.extension) {
     const fragment = packagePathFragment(npm);
@@ -114,14 +175,14 @@ function toolPathPredicates(row) {
   return predicates;
 }
 /**
- * Measure each installed row's model-context cost from the live tool
- * registry. Rows without installed code get no fact (the pane shows "—");
- * an installed source with no attributable tools costs zero.
+ * Measure each present row's model-context cost from the live tool registry.
+ * Rows without loaded code get no fact (the pane shows "—"); a present source
+ * with no attributable tools costs zero.
  */
 export function measureTokenFacts(rows, tools) {
   const facts = new Map();
   for (const row of rows) {
-    if (!row.installed) continue;
+    if (!isPresentRow(row)) continue;
     const owned = tools.filter((tool) =>
       toolPathPredicates(row).some((matches) => matches(tool.sourceInfo.path)),
     );
@@ -131,6 +192,33 @@ export function measureTokenFacts(rows, tools) {
     });
   }
   return facts;
+}
+/** The info pane's context-cost field: a live measurement, else a catalog listing. */
+export function costText(fact, entry) {
+  if (fact !== undefined && fact.tokens !== undefined) return `~${fact.tokens} tok/request`;
+  if (fact === undefined && entry.tokenCost !== undefined) {
+    return `~${entry.tokenCost} tok/request (listing)`;
+  }
+  return "—";
+}
+/** Where the cost number came from, so a listing estimate never reads as measured. */
+export function costNote(fact, entry) {
+  if (fact === undefined) {
+    return entry.tokenCost === undefined
+      ? "not installed - no code to measure"
+      : "catalog estimate from registered tool schemas; live cost measured when installed";
+  }
+  if (fact.tokens === undefined) return "installed but unmeasurable - no attributable tools";
+  if (fact.tools.length === 0) return "no tools registered - commands cost nothing";
+  return "always-on tool cost per request; cacheable";
+}
+/** The info pane's tools field, capped at {@link TOOL_NAMES_SHOWN} names. */
+export function toolsText(fact) {
+  if (fact === undefined) return "—";
+  if (fact.tools.length === 0) return "(none)";
+  const shown = fact.tools.slice(0, TOOL_NAMES_SHOWN).join(", ");
+  const extra = fact.tools.length - TOOL_NAMES_SHOWN;
+  return extra > 0 ? `${shown} +${extra}` : shown;
 }
 /** The requirements field of the info pane; the confirm step has the full disclosure. */
 export function requirementsText(requirements) {
@@ -154,6 +242,63 @@ export function clipRows(context, limit) {
     },
     offset: (rows, columns) => clipRows(context.offset(rows, columns), limit - rows),
   };
+}
+function actionSegment(keys, action) {
+  if (action === "none") return [];
+  return [`${keys.confirm} ${action === "remove" ? "removes" : "installs"}`];
+}
+/**
+ * The board's single legend, as separator-joined segments. Every segment names
+ * a key that is bound in the state it is shown in — a core row binds enter to
+ * nothing, so enter goes unadvertised there rather than promising an install
+ * the product already ships.
+ */
+export function legendSegments(state, keys) {
+  if (state.mode === "installing") return [`installing - ${keys.cancel} cannot cancel`];
+  if (state.mode === "confirm") {
+    return [`${keys.move} choose`, `${keys.confirm} confirms`, `${keys.cancel} back`];
+  }
+  if (state.focus === "pane") {
+    return [
+      ...actionSegment(keys, state.action),
+      "tab or left returns to the list",
+      `q/${keys.cancel} back to the list`,
+    ];
+  }
+  if (state.searching) {
+    return ["type to refine", "backspace edits", `${keys.cancel} clears search`];
+  }
+  return [
+    `${keys.move} move`,
+    "type to search",
+    ...actionSegment(keys, state.action),
+    "tab opens the pane",
+    `q/${keys.cancel} close`,
+  ];
+}
+const LEGEND_SEPARATOR = " · ";
+/**
+ * Pack legend segments into lines that fit `width`. The legend wraps rather
+ * than truncating: a clipped legend hides the very keys it exists to teach,
+ * and the modal caps its own width well below the terminal's.
+ */
+export function wrapLegend(segments, width) {
+  const limit = Math.max(1, width);
+  const lines = [];
+  let current = "";
+  for (const segment of segments) {
+    if (current === "") {
+      current = segment;
+      continue;
+    }
+    const candidate = `${current}${LEGEND_SEPARATOR}${segment}`;
+    if (visibleWidth(candidate) > limit) {
+      lines.push(current);
+      current = segment;
+    } else current = candidate;
+  }
+  if (current !== "") lines.push(current);
+  return lines;
 }
 /** The barrel's `padTo` and `spinnerFrame`, re-exported for the picker. */
 export { padTo, spinnerFrame };

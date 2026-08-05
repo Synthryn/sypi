@@ -29,11 +29,13 @@ import {
   type ExtensionRequirement,
   isInstalled,
   isRemoteSource,
+  type ListEdit,
   looksLikeSource,
   readIndex,
   readInstallList,
   recordChoice,
   seedIndex,
+  undoInstallListAdd,
   unshippedSourceRefusal,
 } from "./catalog.ts";
 import {
@@ -86,6 +88,29 @@ interface RequirementDisclosure {
 type Notify = (message: string, level: "info" | "warning" | "error") => void;
 
 const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
+
+/**
+ * The receipt for a fetch that failed, after undoing the install-list entry
+ * the attempt recorded. A recorded-but-unfetched source reads as installed
+ * everywhere and sends the retry down the already-installed branch, so the
+ * entry has to go with the failure. Only an add is undone: an entry that
+ * predated the attempt is the user's, and the undo re-reads the file so an
+ * edit that landed in between survives — a surviving entry is named in the
+ * receipt rather than left to be discovered.
+ */
+function installFailure(
+  source: string,
+  error: unknown,
+  edit: ListEdit,
+  indexedExtensionApi: string | undefined,
+): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  const residue =
+    edit === "added" && undoInstallListAdd(source, indexedExtensionApi) !== "removed"
+      ? ` - ${source} is still in the install list, remove it before retrying`
+      : "";
+  return `ext install failed for ${source}: ${reason}${residue}`;
+}
 
 function rows(cwd: string, projectTrusted: boolean): PickerRow[] | undefined {
   const list = readInstallList();
@@ -208,9 +233,7 @@ async function installRow(
       await ctx.materializeOptionalPackage(installReceipt(source, row.entry.requirements));
     } catch (error) {
       return {
-        message: `ext install failed for ${source}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        message: installFailure(source, error, edit, row.entry.extensionApi),
         ok: false,
       };
     }
@@ -261,7 +284,11 @@ async function runBoard(
         performInstall: (row, onStage) => installRow(ctx, row, onStage),
         performRemove: (row) => removeRow(ctx, row),
       }),
-    { height: "centered", title: "extensions" },
+    // The picker draws its own legend inside the card, where it can wrap
+    // instead of being truncated to the modal's capped width. An empty
+    // builder suppresses the frame's default hint so the surface advertises
+    // its keys exactly once.
+    { height: "centered", title: "extensions", legend: () => [""] },
   );
 
   if (chosen === undefined) return;
@@ -309,15 +336,6 @@ function installReceipt(
     requirements: declared,
     acceptance: { type: "accepted", request, requirements: declared },
   };
-}
-
-async function installRemote(
-  ctx: ExtensionCommandContext,
-  source: string,
-  requirements: readonly ExtensionRequirement[] | undefined,
-): Promise<void> {
-  await ctx.materializeOptionalPackage(installReceipt(source, requirements));
-  await ctx.reload();
 }
 
 /** The argument path's overlay confirm; the picker keeps its own inline one. */
@@ -380,11 +398,25 @@ async function runArgument(
     // Record the indexed extension-api contract before the fetch, exactly like
     // the picker path, so the host's index-agreement check applies to argument
     // installs too. The package layer leaves the recorded entry as is.
-    if (editInstallList(resolved.source, true, resolved.indexed?.extensionApi) === undefined) {
+    const edit = editInstallList(resolved.source, true, resolved.indexed?.extensionApi);
+    if (edit === undefined) {
       notify(UNREADABLE_LIST, "warning");
       return;
     }
-    await installRemote(ctx, resolved.source, resolved.indexed?.requirements);
+    // Only the fetch is undone: a reload that fails afterwards leaves a
+    // package that really was installed, and dropping its entry would hide it.
+    try {
+      await ctx.materializeOptionalPackage(
+        installReceipt(resolved.source, resolved.indexed?.requirements),
+      );
+    } catch (error) {
+      notify(
+        installFailure(resolved.source, error, edit, resolved.indexed?.extensionApi),
+        "warning",
+      );
+      return;
+    }
+    await ctx.reload();
     notify(
       `ext installed ${resolved.source}${enableInstalledSource(resolved.source, ctx.cwd, projectTrusted)}`,
       "info",

@@ -164,6 +164,20 @@ function writeSettings(path: string, settings: Settings): void {
 
 export type ListEdit = "added" | "removed" | "updated" | "unchanged";
 
+function entryMatches(item: unknown, source: string): boolean {
+  if (typeof item === "string") return sameSource(item, source);
+  if (typeof item === "object" && item !== null) {
+    const existing = (item as { source?: unknown }).source;
+    return typeof existing === "string" && sameSource(existing, source);
+  }
+  return false;
+}
+
+/** The exact entry an add writes: a bare source, or the source plus its index range. */
+function addedEntry(source: string, indexedExtensionApi: string | undefined): unknown {
+  return indexedExtensionApi === undefined ? source : { source, extensionApi: indexedExtensionApi };
+}
+
 /**
  * Add or drop a source in the install list, leaving every other setting
  * untouched. Returns undefined when the file is unreadable — clobbering a
@@ -178,15 +192,7 @@ export function editInstallList(
   const settings = readSettings(path);
   if (settings === undefined) return undefined;
   const list = Array.isArray(settings.packages) ? [...(settings.packages as unknown[])] : [];
-  const matches = (item: unknown): boolean => {
-    if (typeof item === "string") return sameSource(item, source);
-    if (typeof item === "object" && item !== null) {
-      const existing = (item as { source?: unknown }).source;
-      return typeof existing === "string" && sameSource(existing, source);
-    }
-    return false;
-  };
-  const at = list.findIndex(matches);
+  const at = list.findIndex((item) => entryMatches(item, source));
   if (add) {
     if (at >= 0) {
       if (indexedExtensionApi === undefined) return "unchanged";
@@ -208,15 +214,50 @@ export function editInstallList(
       writeSettings(path, { ...settings, packages: list });
       return "updated";
     }
-    list.push(
-      indexedExtensionApi === undefined ? source : { source, extensionApi: indexedExtensionApi },
-    );
+    list.push(addedEntry(source, indexedExtensionApi));
   } else {
     if (at < 0) return "unchanged";
     list.splice(at, 1);
   }
   writeSettings(path, { ...settings, packages: list });
   return add ? "added" : "removed";
+}
+
+export type ListUndo = "removed" | "kept";
+
+/** Is this entry still exactly the shape {@link editInstallList} added? */
+function isAddedEntry(item: unknown, source: string, indexedExtensionApi?: string): boolean {
+  if (indexedExtensionApi === undefined) return item === source;
+  if (typeof item !== "object" || item === null || Array.isArray(item)) return false;
+  const record = item as Record<string, unknown>;
+  return (
+    Object.keys(record).length === 2 &&
+    record["source"] === source &&
+    record["extensionApi"] === indexedExtensionApi
+  );
+}
+
+/**
+ * Drop the entry a failed install added. The file is re-read first and only an
+ * entry that still looks exactly like the one the install wrote is removed, so
+ * an edit that landed in between is left alone rather than thrown away.
+ * Returns "kept" when the entry is gone or no longer ours, and undefined when
+ * the file became unreadable.
+ */
+export function undoInstallListAdd(
+  source: string,
+  indexedExtensionApi?: string,
+): ListUndo | undefined {
+  const path = settingsPath();
+  const settings = readSettings(path);
+  if (settings === undefined) return undefined;
+  const list = Array.isArray(settings.packages) ? [...(settings.packages as unknown[])] : [];
+  const at = list.findIndex((item) => entryMatches(item, source));
+  if (at < 0) return "kept";
+  if (!isAddedEntry(list[at], source, indexedExtensionApi)) return "kept";
+  list.splice(at, 1);
+  writeSettings(path, { ...settings, packages: list });
+  return "removed";
 }
 
 type SypiExtensionDeclaration =

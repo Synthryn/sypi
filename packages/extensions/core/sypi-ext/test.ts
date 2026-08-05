@@ -39,6 +39,7 @@ import {
   readInstallList,
   recordChoice,
   seedIndex,
+  undoInstallListAdd,
   type IndexEntry,
 } from "./catalog.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
@@ -54,10 +55,15 @@ import {
   type TokenFact,
 } from "./picker.ts";
 
-/** Run `/extensions` with a scripted command ctx: `reload` stubbed and counted. */
+/**
+ * Run `/extensions` with a scripted command ctx: `reload` stubbed and counted.
+ * `materialize` replaces the default fetch stub, so a failing fetch can be
+ * scripted without a network.
+ */
 async function runExt(
   h: Harness,
   args: string,
+  materialize?: (receipt: RequirementDisclosure) => Promise<void>,
 ): Promise<{ materializations: RequirementDisclosure[]; reloads: number }> {
   const command = h.commands.get("ext");
   if (command === undefined) throw new Error("ext command not registered");
@@ -72,11 +78,61 @@ async function runExt(
     },
     materializeOptionalPackage: async (receipt: RequirementDisclosure): Promise<void> => {
       materializations.push(receipt);
+      if (materialize !== undefined) return materialize(receipt);
       editInstallList(receipt.request.source, true);
     },
   } as unknown as ExtensionContext;
   await command.handler(args, ctx);
   return { materializations, reloads };
+}
+
+/**
+ * Run `/extensions` with the board mounted for real: `ui.custom` invokes the
+ * factory instead of resolving a queued receipt, so the picker's own install
+ * and remove seams run and `drive` can script the keys the user would press.
+ */
+async function runExtBoard(
+  h: Harness,
+  drive: (component: Component) => void,
+  materialize: (receipt: RequirementDisclosure) => Promise<void>,
+): Promise<{ reloads: number }> {
+  const command = h.commands.get("ext");
+  if (command === undefined) throw new Error("ext command not registered");
+  let reloads = 0;
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    ui: {
+      ...ui,
+      custom: (
+        factory: (
+          tui: { requestRender(): void },
+          theme: { fg: typeof identity; bg: typeof identity; bold(text: string): string },
+          keybindings: KeybindingsManager,
+          done: (result: unknown) => void,
+        ) => Component,
+      ): Promise<unknown> =>
+        new Promise((resolve) => {
+          drive(
+            factory(
+              { requestRender: (): void => {} },
+              { fg: identity, bg: identity, bold: (text) => text },
+              new KeybindingsManager(TUI_KEYBINDINGS),
+              resolve,
+            ),
+          );
+        }),
+    },
+    reload: (): Promise<void> => {
+      reloads += 1;
+      return Promise.resolve();
+    },
+    materializeOptionalPackage: (receipt: RequirementDisclosure): Promise<void> =>
+      materialize(receipt),
+  } as unknown as ExtensionContext;
+  await command.handler("", ctx);
+  return { reloads };
 }
 
 function installedSources(): string[] {
@@ -625,6 +681,45 @@ describe("sypi-ext install list", () => {
     >;
     expect(settings["packages"]).toEqual([{ source: "npm:indexed@1.0.0", extensionApi: "0.1" }]);
   });
+
+  it("undoes only the entry the add wrote, leaving everything else in place", () => {
+    createHarness();
+    writeFileSync(
+      testStatePath("settings.json"),
+      JSON.stringify({ theme: "maple", packages: ["npm:keep-me"] }),
+    );
+    expect(editInstallList("npm:thing@1.0.0", true, ">=0.3 <0.4")).toBe("added");
+    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.3 <0.4")).toBe("removed");
+    const settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(settings["theme"]).toBe("maple");
+    expect(settings["packages"]).toEqual(["npm:keep-me"]);
+    // Nothing left to undo, and an entry that never matched is never touched.
+    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.3 <0.4")).toBe("kept");
+    expect(installedSources()).toEqual(["npm:keep-me"]);
+  });
+
+  it("keeps an entry that changed shape after the add", () => {
+    createHarness();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({ packages: [] }));
+    expect(editInstallList("npm:thing@1.0.0", true, ">=0.3 <0.4")).toBe("added");
+    writeFileSync(
+      testStatePath("settings.json"),
+      JSON.stringify({
+        packages: [{ source: "npm:thing@1.0.0", extensionApi: ">=0.3 <0.4", extensions: [] }],
+      }),
+    );
+    expect(undoInstallListAdd("npm:thing@1.0.0", ">=0.3 <0.4")).toBe("kept");
+    expect(installedSources()).toEqual(["npm:thing@1.0.0"]);
+  });
+
+  it("reports an unreadable settings file rather than dropping the entry", () => {
+    createHarness();
+    writeFileSync(testStatePath("settings.json"), "{ not json");
+    expect(undoInstallListAdd("npm:thing@1.0.0")).toBeUndefined();
+  });
 });
 
 describe("sypi-ext declaration", () => {
@@ -1106,6 +1201,45 @@ describe("sypi-ext command", () => {
     expect(h.notifications).toEqual([]);
   });
 
+  it("undoes the install-list entry when the argument path's fetch fails", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({ packages: ["npm:kept@1.0.0"] }));
+    await h.load(registerExt);
+    const { reloads } = await runExt(h, "install extra", () => {
+      throw new Error("registry 404");
+    });
+    expect(reloads).toBe(0);
+    // The failed source is gone; the entry that predated the attempt stays.
+    expect(installedSources()).toEqual(["npm:kept@1.0.0"]);
+    expect(h.notifications.at(-1)?.level).toBe("warning");
+    expect(h.notifications.at(-1)?.message).toBe(
+      "ext install failed for npm:sypi-extra@0.2.0: registry 404",
+    );
+  });
+
+  it("names the residue when an edit lands between the failed fetch and the undo", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    await runExt(h, "install extra", () => {
+      // A hand edit (or another process) reshapes the entry mid-install; the
+      // undo must not throw that away.
+      writeFileSync(
+        testStatePath("settings.json"),
+        JSON.stringify({
+          packages: [
+            { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.3 <0.4", enabled: false },
+          ],
+        }),
+      );
+      throw new Error("registry 404");
+    });
+    expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
+    expect(h.notifications.at(-1)?.message).toContain("is still in the install list");
+  });
+
   it("reports an unreadable install list rather than clobbering it", async () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), "{ not json");
@@ -1311,15 +1445,57 @@ describe("sypi-ext picker", () => {
     expect(done).toEqual([undefined]);
   });
 
-  it("enter on an installed row removes it through the seam", () => {
-    const { picker, done } = makePicker({
+  it("confirms before removing an installed row, then removes through the seam", () => {
+    const { picker, done, render } = makePicker({
       rows: [installedRow()],
       performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
     });
     picker.handleInput("\r");
+    // One enter opens the confirm step; nothing has been removed yet.
+    expect(done).toHaveLength(0);
+    const text = render().join("\n");
+    expect(text).toContain("remove sample");
+    // The disclosure wraps across pane lines; the first chunk is contiguous.
+    expect(text).toContain(`Drops ${SAMPLE_SOURCE} from`);
+    expect(text).toContain("› remove now");
+    expect(text).toContain("cancel");
+    picker.handleInput("\r");
     expect(done).toEqual([
       { source: SAMPLE_SOURCE, message: `ext removed ${SAMPLE_SOURCE}`, ok: true },
     ]);
+  });
+
+  it("cancelling the remove confirm leaves the extension alone", () => {
+    let removes = 0;
+    const { picker, done, render } = makePicker({
+      rows: [installedRow()],
+      performRemove: (row) => {
+        removes += 1;
+        return { message: `ext removed ${row.source}`, ok: true };
+      },
+    });
+    picker.handleInput("\r");
+    picker.handleInput("\u001b[A"); // move to "cancel"
+    picker.handleInput("\r");
+    expect(removes).toBe(0);
+    expect(done).toHaveLength(0);
+    expect(render().join("\n")).toContain("context cost");
+  });
+
+  it("esc from the remove confirm returns to browse without removing", () => {
+    let removes = 0;
+    const { picker, done, render } = makePicker({
+      rows: [installedRow()],
+      performRemove: (row) => {
+        removes += 1;
+        return { message: `ext removed ${row.source}`, ok: true };
+      },
+    });
+    picker.handleInput("\r");
+    picker.handleInput("\u001b");
+    expect(removes).toBe(0);
+    expect(done).toHaveLength(0);
+    expect(render().join("\n")).not.toContain("remove now");
   });
 
   it("stacks list over pane on a narrow terminal", () => {
@@ -1369,10 +1545,103 @@ describe("sypi-ext picker", () => {
     const original = getKeybindings();
     try {
       setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": "ctrl+o" }));
-      expect(render().at(-1)).toContain("ctrl+o installs or removes");
+      expect(render().at(-1)).toContain("ctrl+o installs");
     } finally {
       setKeybindings(original);
     }
+  });
+
+  it("names what enter does on the selected row rather than both at once", () => {
+    expect(
+      makePicker({ rows: [availableRow()] })
+        .render()
+        .at(-1),
+    ).toContain("enter installs");
+    const installed = makePicker({ rows: [installedRow()] })
+      .render()
+      .at(-1);
+    expect(installed).toContain("enter removes");
+    expect(installed).not.toContain("installs");
+  });
+
+  it("wraps the legend instead of truncating it at the modal's capped width", () => {
+    // 60 columns is inside the normal modal cap, where one line cannot hold the
+    // browse legend; every advertised key still has to survive.
+    const lines = makePicker({ rows: [availableRow()] }).render(60);
+    const legend = lines.slice(lines.findIndex((line) => line.includes("↑↓ move")));
+    expect(legend.length).toBeGreaterThan(1);
+    expect(legend.join(" ")).toContain("q/esc close");
+    for (const line of legend) {
+      expect(line).not.toContain("…");
+      expect(line.length).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it("shows one legend on the mounted board, not the frame's default hint too", async () => {
+    let framed: string[] = [];
+    const custom = (
+      factory: (
+        tui: { requestRender(): void },
+        theme: { fg: typeof identity; bg: typeof identity; bold(text: string): string },
+        keybindings: KeybindingsManager,
+        done: (result: PickerResult | undefined) => void,
+      ) => Component,
+    ): Promise<PickerResult | undefined> =>
+      new Promise((resolve) => {
+        const component = factory(
+          { requestRender: (): void => {} },
+          { fg: identity, bg: identity, bold: (text) => text },
+          new KeybindingsManager(TUI_KEYBINDINGS),
+          resolve,
+        );
+        framed = component.render(80);
+        component.handleInput?.("\u001b");
+      });
+    const ctx = { ui: { custom } } as unknown as Pick<ExtensionContext, "ui">;
+    await mountBoard<PickerResult | undefined>(
+      ctx,
+      (done, host) =>
+        new ExtensionPicker({
+          rows: [availableRow()],
+          tokenFacts: new Map(),
+          fg: host.fg,
+          requestRender: host.requestRender,
+          done,
+          performInstall: async (row) => ({ message: `ext added ${row.source}`, ok: true }),
+          performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
+        }),
+      { height: "centered", title: "extensions", legend: () => [""] },
+    );
+    const text = framed.join("\n");
+    expect(text).not.toContain("enter select");
+    expect(text.split("q/esc close")).toHaveLength(2);
+  });
+
+  it("renders a core entry as installed with no install action to take", () => {
+    const { picker, done, render } = makePicker({
+      rows: [availableRow(pickerEntry({ core: true }))],
+    });
+    const text = render().join("\n");
+    expect(text).toContain("installed  sample");
+    expect(text).not.toContain("available  sample");
+    expect(text).toContain("core - ships in product");
+    expect(text).toContain("ships in product - nothing to install");
+    // Enter offers nothing to confirm, so the legend never advertises it.
+    expect(render().at(-1)).not.toContain("installs");
+    picker.handleInput("\r");
+    expect(done).toHaveLength(0);
+    expect(render().join("\n")).not.toContain("install sample");
+  });
+
+  it("attributes a core entry's tools to the bundled tier directory", () => {
+    const facts = measureTokenFacts(
+      [availableRow(pickerEntry({ core: true }))],
+      [
+        toolInfo("sample_read", "/app/dist/bundled-extensions/sypi-sample/index.js"),
+        toolInfo("foreign_tool", "/app/dist/bundled-extensions/sypi-other/index.js"),
+      ],
+    );
+    expect(facts.get(SAMPLE_SOURCE)?.tools).toEqual(["sample_read"]);
   });
 
   it("publishes pointer regions for list rows while browsing, and none once confirming", () => {
@@ -1545,6 +1814,61 @@ describe("sypi-ext picker", () => {
         },
       }),
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("sypi-ext board", () => {
+  beforeAll(() => {
+    initTheme();
+  });
+
+  it("leaves the install list unchanged when the picker's fetch fails", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
+    await h.load(registerExt);
+    const { reloads } = await runExtBoard(
+      h,
+      (component) => {
+        component.handleInput?.("\r"); // open the install confirm
+        component.handleInput?.("\r"); // accept: install now
+      },
+      () => {
+        throw new Error("registry 404");
+      },
+    );
+    expect(reloads).toBe(0);
+    expect(installedSources()).toEqual([]);
+    const settings = JSON.parse(readFileSync(testStatePath("settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(settings["packages"]).toEqual([]);
+    expect(h.notifications.at(-1)?.level).toBe("warning");
+    expect(h.notifications.at(-1)?.message).toBe(
+      "ext install failed for npm:sypi-extra@0.2.0: registry 404",
+    );
+  });
+
+  it("keeps an installed extension when the remove confirm is dismissed", async () => {
+    const h = createHarness();
+    writeRemoteIndex();
+    writeFileSync(
+      testStatePath("settings.json"),
+      JSON.stringify({ packages: ["npm:sypi-extra@0.2.0"] }),
+    );
+    await h.load(registerExt);
+    const { reloads } = await runExtBoard(
+      h,
+      (component) => {
+        component.handleInput?.("\r"); // opens the remove confirm, removes nothing
+        component.handleInput?.("\u001b"); // back to browse
+        component.handleInput?.("\u001b"); // dismiss the board
+      },
+      () => Promise.reject(new Error("no fetch expected")),
+    );
+    expect(reloads).toBe(0);
+    expect(installedSources()).toEqual(["npm:sypi-extra@0.2.0"]);
   });
 });
 

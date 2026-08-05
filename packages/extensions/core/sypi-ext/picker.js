@@ -25,36 +25,29 @@ import {
   BOARD_LAYOUT,
   BOARD_MAX_VISIBLE,
   clipRows,
+  costNote,
+  costText,
   HEADER_ROWS,
   INSTALL_TICK_MS,
+  installStatusLine,
+  isPresentRow,
   keyHint,
+  legendSegments,
   padTo,
+  removalDisclosure,
   requirementDisclosure,
   requirementsText,
+  rowAction,
   SIDEBAR_FRACTION,
   SIDEBAR_MAX,
   SIDEBAR_MIN,
   SQ,
-  spinnerFrame,
-  TOOL_NAMES_SHOWN,
+  toolsText,
   boardBodyRows,
   WIDE_MIN_COLUMNS,
+  wrapLegend,
 } from "./picker-support.js";
 export { measureTokenFacts, requirementDisclosure, toolWireTokens } from "./picker-support.js";
-const STAGE_LABEL = {
-  check: "checking source",
-  write: "writing install list",
-  fetch: "fetching package",
-  enable: "enabling in profile",
-  done: "done",
-};
-const STAGE_PERCENT = {
-  check: 5,
-  write: 25,
-  fetch: 60,
-  enable: 85,
-  done: 100,
-};
 /** Browse/confirm/install state machine; esc walks back a step at a time. */
 export class ExtensionPicker {
   list;
@@ -68,6 +61,7 @@ export class ExtensionPicker {
   performRemove;
   now;
   mode = "browse";
+  confirmKind = "install";
   focus = "list";
   selectedName;
   searchQuery = "";
@@ -113,7 +107,7 @@ export class ExtensionPicker {
       .filter((row) => matches.has(row.entry.name))
       .map((row) => ({
         value: row.entry.name,
-        label: `${row.installed ? "installed" : "available"}  ${row.entry.name}`,
+        label: `${isPresentRow(row) ? "installed" : "available"}  ${row.entry.name}`,
         description: row.entry.summary,
       }));
     this.list = new SelectList(this.items, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
@@ -132,11 +126,17 @@ export class ExtensionPicker {
   }
   activateRow(name) {
     const row = this.rows.find((candidate) => candidate.entry.name === name);
-    if (row === undefined) return;
-    if (row.installed) {
-      this.completeRemove(row);
-      return;
-    }
+    if (row !== undefined) this.beginAction(row);
+  }
+  /**
+   * Open the confirm step for whichever way this row goes. Removal confirms
+   * on the same surface as installation: one enter is not a mandate to drop
+   * an extension the user still relies on. A core row acts on nothing.
+   */
+  beginAction(row) {
+    const action = rowAction(row);
+    if (action === "none") return;
+    this.confirmKind = action;
     this.mode = "confirm";
     this.confirmAction = 0;
     this.focus = "pane";
@@ -204,11 +204,13 @@ export class ExtensionPicker {
     if (kb.matches(key, "tui.select.confirm")) {
       const row = this.selectedRow();
       if (row === undefined) return;
-      if (this.confirmAction === 0) void this.startInstall(row);
-      else {
+      if (this.confirmAction !== 0) {
         this.mode = "browse";
         this.focus = "list";
+        return;
       }
+      if (this.confirmKind === "remove") this.completeRemove(row);
+      else void this.startInstall(row);
     }
   }
   handleBrowseKey(key) {
@@ -255,13 +257,7 @@ export class ExtensionPicker {
     }
     if (kb.matches(key, "tui.select.confirm")) {
       const row = this.selectedRow();
-      if (row === undefined) return;
-      if (row.installed) this.completeRemove(row);
-      else {
-        this.mode = "confirm";
-        this.confirmAction = 0;
-        this.focus = "pane";
-      }
+      if (row !== undefined) this.beginAction(row);
     }
   }
   /** A printable character appends to the search; control sequences pass on. */
@@ -306,7 +302,8 @@ export class ExtensionPicker {
     const contentWidth = Math.max(16, width - sidebarWidth - 3);
     const inList = this.focus === "list";
     const header = [this.paneLabelsRow(sidebarWidth, contentWidth, inList), ""];
-    const bodyRows = Math.max(1, boardBodyRows() - header.length - 2);
+    const footer = this.footer(width);
+    const bodyRows = Math.max(1, boardBodyRows() - header.length - 1 - footer.length);
     const listLines = this.renderList(sidebarWidth, context?.offset(HEADER_ROWS));
     const paneLines = this.renderPane(contentWidth);
     const body = [];
@@ -315,13 +312,13 @@ export class ExtensionPicker {
       const right = inList ? this.faintPaneLine(paneLines[index] ?? "") : (paneLines[index] ?? "");
       body.push(`${padTo(left, sidebarWidth)} ${SQ.v} ${right}`);
     }
-    return [...header, ...body, "", this.footer()];
+    return [...header, ...body, "", ...footer];
   }
   renderNarrow(width, context) {
     const headline = this.searchQuery === "" ? this.selectedName : `search: ${this.searchQuery}`;
     const header = [this.fg("accent", truncateToWidth(`extensions · ${headline}`, width, "")), ""];
-    const footer = this.footer();
-    const bodyRows = Math.max(1, boardBodyRows() - header.length - 2);
+    const footer = this.footer(width);
+    const bodyRows = Math.max(1, boardBodyRows() - header.length - 1 - footer.length);
     const paneLines = this.renderPane(width);
     const listRows = Math.max(3, bodyRows - paneLines.length - 1);
     // The stacked layout slices the list, so rows the pane covers must not
@@ -336,7 +333,7 @@ export class ExtensionPicker {
       body.push(this.fg("dim", SQ.h.repeat(width)));
       body.push(...paneLines.slice(0, Math.max(0, bodyRows - shownList.length - 1)));
     }
-    return [...header, ...body, "", footer];
+    return [...header, ...body, "", ...footer];
   }
   /** Pane anchor row: names each half of the split, focused side accented. */
   paneLabelsRow(sidebarWidth, contentWidth, inList) {
@@ -370,16 +367,16 @@ export class ExtensionPicker {
   renderInfo(row, width) {
     const fact = this.tokenFacts.get(row.source);
     const fields = [
-      { label: "status", value: row.installed ? "installed" : "available" },
+      { label: "status", value: isPresentRow(row) ? "installed" : "available" },
       { label: "core", value: row.entry.core === true ? "core - ships in product" : "optional" },
       { label: "source", value: row.source },
       { label: "summary", value: row.entry.summary },
       ...(row.entry.category === undefined
         ? []
         : [{ label: "category", value: row.entry.category }]),
-      { label: "context cost", value: this.costText(fact, row.entry) },
+      { label: "context cost", value: costText(fact, row.entry) },
       { label: "extension api", value: row.entry.extensionApi },
-      { label: "tools", value: this.toolsText(fact) },
+      { label: "tools", value: toolsText(fact) },
       { label: "requirements", value: requirementsText(row.entry.requirements) },
       ...(row.entry.homepage === undefined
         ? []
@@ -402,15 +399,37 @@ export class ExtensionPicker {
         { gap: 2 },
       )(width),
     );
-    lines.push(this.fg("dim", this.costNote(fact, row.entry)));
+    lines.push(this.fg("dim", costNote(fact, row.entry)));
     lines.push("");
-    const action = row.installed ? "remove" : "install";
-    lines.push(
-      this.focus === "pane" ? this.fg("accent", `› ${action}`) : this.fg("dim", `  ${action}`),
-    );
+    lines.push(this.actionLine(row));
     return lines;
   }
+  /** The pane's action row: the affordance, or why a shipped row has none. */
+  actionLine(row) {
+    const action = rowAction(row);
+    if (action === "none") return this.fg("dim", "  ships in product - nothing to install");
+    return this.focus === "pane" ? this.fg("accent", `› ${action}`) : this.fg("dim", `  ${action}`);
+  }
   renderConfirm(row, width) {
+    return this.confirmKind === "remove"
+      ? this.renderRemoveConfirm(row, width)
+      : this.renderInstallConfirm(row, width);
+  }
+  renderRemoveConfirm(row, width) {
+    return [
+      this.fg("accent", truncateToWidth(`remove ${row.entry.name}`, width, "")),
+      "",
+      ...keyValue(
+        [{ label: span("dim", "removes"), value: span("dim", removalDisclosure(row.source)) }],
+        this.fg,
+        { gap: 2 },
+      )(width),
+      "",
+      this.confirmLine("remove now", 0),
+      this.confirmLine("cancel", 1),
+    ];
+  }
+  renderInstallConfirm(row, width) {
     const lines = [this.fg("accent", truncateToWidth(`install ${row.entry.name}`, width, ""))];
     lines.push("");
     lines.push(
@@ -433,11 +452,12 @@ export class ExtensionPicker {
     return lines;
   }
   renderInstalling(row, width) {
-    const percent = STAGE_PERCENT[this.installStage];
-    const barWidth = Math.max(8, Math.min(24, width - 14));
-    const bar = fillMeter(percent / 100, barWidth);
-    const frame = spinnerFrame(Math.floor((this.now() - this.installStartedAt) / INSTALL_TICK_MS));
-    const status = `${bar} ${String(percent).padStart(3, " ")}% ${frame} ${STAGE_LABEL[this.installStage]}`;
+    const status = installStatusLine(
+      this.installStage,
+      this.now() - this.installStartedAt,
+      width,
+      fillMeter,
+    );
     return [
       this.fg("accent", truncateToWidth(`installing ${row.entry.name}`, width, "")),
       "",
@@ -451,59 +471,31 @@ export class ExtensionPicker {
       ? this.fg("accent", `› ${label}`)
       : this.fg("dim", `  ${label}`);
   }
-  costText(fact, entry) {
-    if (fact !== undefined && fact.tokens !== undefined) return `~${fact.tokens} tok/request`;
-    if (fact === undefined && entry.tokenCost !== undefined)
-      return `~${entry.tokenCost} tok/request (listing)`;
-    return "—";
-  }
-  costNote(fact, entry) {
-    if (fact === undefined) {
-      return entry.tokenCost === undefined
-        ? "not installed - no code to measure"
-        : "catalog estimate from registered tool schemas; live cost measured when installed";
-    }
-    if (fact.tokens === undefined) return "installed but unmeasurable - no attributable tools";
-    if (fact.tools.length === 0) return "no tools registered - commands cost nothing";
-    return "always-on tool cost per request; cacheable";
-  }
-  toolsText(fact) {
-    if (fact === undefined) return "—";
-    if (fact.tools.length === 0) return "(none)";
-    const shown = fact.tools.slice(0, TOOL_NAMES_SHOWN).join(", ");
-    const extra = fact.tools.length - TOOL_NAMES_SHOWN;
-    return extra > 0 ? `${shown} +${extra}` : shown;
-  }
   /**
-   * The legend, derived from the binding table the input goes through, so a
-   * rebound key updates its own advertisement. Bare `q` and tab are the
+   * The board's only legend, derived from the binding table the input goes
+   * through so a rebound key updates its own advertisement, and wrapped to the
+   * surface rather than truncated — the frame's own hint is suppressed at the
+   * mount, so this line is what teaches the keys. Bare `q` and tab are the
    * picker's hardcoded extras and are advertised as such.
    */
-  footer() {
+  footer(width) {
     const kb = getKeybindings();
     const up = keyHint(kb.getKeys("tui.select.up"), "↑");
     const down = keyHint(kb.getKeys("tui.select.down"), "↓");
-    const move = `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`;
-    const confirm = keyHint(kb.getKeys("tui.select.confirm"), "enter");
-    const cancel = keyHint(kb.getKeys("tui.select.cancel"), "esc");
-    switch (this.mode) {
-      case "installing":
-        return this.fg("dim", `installing - ${cancel} cannot cancel`);
-      case "confirm":
-        return this.fg("dim", `${move} choose · ${confirm} confirms · ${cancel} back`);
-      default:
-        if (this.focus === "list") {
-          return this.searchQuery !== ""
-            ? this.fg("dim", `type to refine · backspace edits · ${cancel} clears search`)
-            : this.fg(
-                "dim",
-                `${move} move · type to search · ${confirm} installs or removes · tab opens the pane · q/${cancel} close`,
-              );
-        }
-        return this.fg(
-          "dim",
-          `${confirm} installs or removes · tab or left returns to the list · q/${cancel} back to the list`,
-        );
-    }
+    const row = this.selectedRow();
+    const segments = legendSegments(
+      {
+        mode: this.mode,
+        focus: this.focus,
+        searching: this.searchQuery !== "",
+        action: row === undefined ? "none" : rowAction(row),
+      },
+      {
+        move: `${up}${down}` === "↑↓" ? "↑↓" : `${up}/${down}`,
+        confirm: keyHint(kb.getKeys("tui.select.confirm"), "enter"),
+        cancel: keyHint(kb.getKeys("tui.select.cancel"), "esc"),
+      },
+    );
+    return wrapLegend(segments, width).map((line) => this.fg("dim", line));
   }
 }
