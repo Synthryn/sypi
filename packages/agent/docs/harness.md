@@ -2312,15 +2312,7 @@ For review (Armin):
 1. **Hook/event scoping.** Registration is harness-global; every payload carries `ref`, so handlers can scope themselves. Is that enough for API users, or do we want per-ref registration (`ref.hooks.on(...)`, `ref.events.on(...)`) with scoped delivery — e.g. a `before_tool` policy that applies to one Slack thread only? Global-with-ref is strictly more general but pushes filtering boilerplate onto every scoped consumer.
 2. **Refs and replication.** Refs are stored as flat per-ref sequences without parenting, because single-writer serialization makes log order causal order within a ref (section 6). Replication/split-brain reconciliation would need explicit causality — parent pointers or equivalent — to merge two divergent copies of the same ref. Is that the substance of the harness-entries-as-trees proposal, and do we accept designing it out for now? Everything else in that proposal (partition-safe reduction, one-table storage) is covered by the `ref` field.
 
-## 18. Testing strategy
-
-TODO — after the document has been reviewed end to end.
-
-## 19. Implementation sequence
-
-TODO — after the document has been reviewed end to end.
-
-## 20. Required reading
+## 18. Required reading
 
 For a fresh implementation session. Read in full, in this order. This document is the authoritative design; where older docs conflict, this one wins.
 

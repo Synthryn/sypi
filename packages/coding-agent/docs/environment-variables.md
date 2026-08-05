@@ -79,7 +79,6 @@ These variables are read by SyPi itself:
 | `SYPI_OFFLINE`                  | Disable startup network operations, including update checks and package updates              |
 | `SYPI_TELEMETRY`                | Override whether provider attribution headers are sent: `1`/`true`/`yes` or `0`/`false`/`no` |
 | `SYPI_CACHE_RETENTION`          | Set to `long` for extended provider prompt caching where supported                           |
-| `SYPI_SHARE_VIEWER_URL`         | Override the base URL used by `/share`                                                       |
 | `SYPI_HARDWARE_CURSOR`          | Set to `1` to show the hardware cursor; see [Terminal setup](terminal-setup.md)              |
 | `VISUAL`, `EDITOR`              | External editor fallback when `externalEditor` is unset                                      |
 | `HTTP_PROXY`, `HTTPS_PROXY`     | Proxy outbound HTTP requests                                                                 |

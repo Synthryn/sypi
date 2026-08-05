@@ -51,7 +51,6 @@ Type `/` in the editor to open command completion. Extensions can register custo
 | `/compact [prompt]`      | Manually compact context, optionally with custom instructions              |
 | `/export [file]`         | Export session to HTML or JSONL                                            |
 | `/import <file>`         | Import and resume a session from a JSONL file                              |
-| `/share`                 | Upload as private GitHub gist with shareable HTML link                     |
 | `/reload`                | Reload keybindings, extensions, skills, prompts, themes, and context files |
 | `/changelog`             | Display version history                                                    |
 | `/exit`                  | Exit SyPi (`/quit` is a compatibility alias)                               |
@@ -125,11 +124,9 @@ If no extension or saved decision applies, `defaultProjectTrust` controls the fa
 
 Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.sypi/trust.json` only; the current session is not reloaded, so restart sypi for changes to take effect.
 
-## Exporting and Sharing Sessions
+## Exporting Sessions
 
 Use `/export [file]` to write a session to HTML.
-
-Use `/share` to upload a private GitHub gist with a shareable HTML link.
 
 ## CLI Reference
 
