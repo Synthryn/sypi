@@ -63,23 +63,37 @@ describe("product extension catalog", () => {
     expect(swagger.homepage).toMatch(/^https:\/\//);
     expect(swagger.docs).toMatch(/^https:\/\//);
     const core = index.extensions.filter((entry) => entry.core === true);
-    expect(core.map((entry) => entry.name)).toEqual([
-      "notify",
-      "checkpoint",
-      "hashline",
-      "context",
+    // The `core` annotation covers exactly the bundled tier: the 28 packages
+    // under packages/extensions/core/. The flag is the listing view of that
+    // shipped set, never its selector (spec/extension-index.md §1).
+    expect(core.map((entry) => entry.name).toSorted()).toEqual([
+      "ask",
       "budget",
+      "checkpoint",
       "compaction",
+      "context",
+      "doctor",
+      "editor",
+      "ext",
       "goal",
+      "hashline",
       "loopguard",
-      "redact",
-      "osc",
-      "scratch",
-      "slashguard",
-      "plan",
-      "stdin",
       "mcp",
+      "notify",
+      "osc",
+      "permissions",
+      "plan",
+      "redact",
+      "report",
+      "rtk",
+      "sandbox",
+      "scratch",
+      "sessions",
       "skills",
+      "slashguard",
+      "stdin",
+      "subagents",
+      "theme",
       "web",
     ]);
   });

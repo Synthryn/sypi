@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RELEASE_SMOKE = process.env["SYPI_RELEASE_SMOKE"] === "1";
@@ -151,7 +151,14 @@ describe("catalog pin freshness", () => {
   });
 
   describe.runIf(RELEASE_SMOKE)("release smoke", () => {
-    const destination = mkdtempSync(join(tmpdir(), "sypi-catalog-freshness-"));
+    // The describe body runs at collection even when the suite is skipped,
+    // and afterAll of a skipped suite never fires — a collection-time
+    // mkdtemp leaks one orphan directory per ordinary run.
+    let destination = "";
+
+    beforeAll(() => {
+      destination = mkdtempSync(join(tmpdir(), "sypi-catalog-freshness-"));
+    });
 
     afterAll(() => {
       rmSync(destination, { recursive: true, force: true });

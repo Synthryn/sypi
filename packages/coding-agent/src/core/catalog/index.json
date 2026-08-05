@@ -1116,7 +1116,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "productivity",
       "tags": ["ask", "questions", "interactive", "prompt"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-ask",
@@ -1142,7 +1142,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "developer-tools",
       "tags": ["doctor", "health", "diagnostics", "read-only"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-doctor",
@@ -1168,7 +1168,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "productivity",
       "tags": ["editor", "prompt", "tui", "boxed"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-editor",
@@ -1194,7 +1194,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "developer-tools",
       "tags": ["extensions", "install", "catalog", "package"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-ext",
@@ -1298,7 +1298,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "developer-tools",
       "tags": ["permissions", "approvals", "policy", "rules"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-permissions",
@@ -1324,7 +1324,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "workflow",
       "tags": ["report", "bugs", "feedback", "board"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-report",
@@ -1350,7 +1350,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "developer-tools",
       "tags": ["rtk", "bash", "tokens", "proxy"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-rtk",
@@ -1376,7 +1376,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "developer-tools",
       "tags": ["sandbox", "security", "bash", "seatbelt"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-sandbox",
@@ -1402,7 +1402,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "productivity",
       "tags": ["sessions", "naming", "titles", "automation"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-sessions",
@@ -1454,7 +1454,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "workflow",
       "tags": ["subagents", "parallel", "agents", "worktree"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-subagents",
@@ -1480,7 +1480,7 @@
         }
       ],
       "official": true,
-      "core": false,
+      "core": true,
       "category": "theme",
       "tags": ["theme", "terminal", "colors", "library"],
       "homepage": "https://github.com/jardo5/sypi/tree/main/packages/extensions/core/sypi-theme",

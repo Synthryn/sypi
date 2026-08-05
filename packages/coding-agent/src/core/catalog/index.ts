@@ -19,7 +19,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
-import { isValidExtensionApiRange } from "../../extension-api.ts";
+// Leaf import: the extension-api barrel reaches back into this module (via
+// extension-api/catalog), and this file's top-level-awaited seed must never
+// sit inside that cycle.
+import { isValidExtensionApiRange } from "../../extension-api/version.ts";
 import { projectOverrideDir, stateDir } from "../paths.ts";
 
 /** sha512 tarball integrity (npm) or a 40-hex commit sha (git). */
