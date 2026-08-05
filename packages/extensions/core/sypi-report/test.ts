@@ -121,6 +121,19 @@ describe("sypi-report bare command", () => {
     expect(h.notifications.at(-1)?.message).toContain("report saved");
   });
 
+  it("the post-save notice reports what happened, not board keys that aren't live", async () => {
+    // This fires after the workspace modal has closed and control returns to
+    // whatever the caller was showing (here, nothing — the command just
+    // returns), so it must not name keys a bare toast can't bind.
+    const h = createHarness();
+    registerReport(h.pi, fakeDeps().deps);
+    queueStructuredDraft(h);
+    await h.runCommand("report");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toBe("report saved");
+    expect(message).not.toMatch(/enter|y\/c/);
+  });
+
   it("mounts the report workspace as a titled modal with a key legend", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
@@ -129,7 +142,10 @@ describe("sypi-report bare command", () => {
     // A framed board request at all is the proof it is no longer inline.
     expect(h.boardFrames).toHaveLength(1);
     expect(h.boardFrames[0]?.title).toBe("new report");
-    expect(h.boardFrames[0]?.legend?.[0]).toContain("q/esc close");
+    // Only esc closes the workspace — the component binds no "q" handler,
+    // so "q" would land in the focused field instead of closing.
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("esc close");
+    expect(h.boardFrames[0]?.legend?.[0]).not.toContain("q/esc");
   });
 });
 

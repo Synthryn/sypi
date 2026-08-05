@@ -132,7 +132,9 @@ async function captureStructured(ctx, deps) {
     {
       height: "centered",
       title: "new report",
-      legend: () => ["tab fields  arrows choose  ctrl-s save  q/esc close"],
+      // Only esc closes this modal — the workspace's own handleInput has no
+      // "q" binding, so "q" would land in whichever field has focus instead.
+      legend: () => ["tab fields  arrows choose  ctrl-s save  esc close"],
       cancelValue: () => undefined,
     },
   );
@@ -144,7 +146,12 @@ async function captureStructured(ctx, deps) {
   }
   const record = { ...draft, version: 2, id: randomUUID(), createdAt: Date.now() };
   appendStructuredReport(record);
-  ctx.ui.notify("report saved · enter previews · y/c copies and archives", "info");
+  // notify() is a plain toast with no key-handling surface of its own, and
+  // this fires after the workspace modal has already closed — focus is back
+  // wherever the caller left it (the composer, on the no-open-reports path).
+  // Report what happened; don't advertise board keys ("y"/"c"/enter) that
+  // aren't live here, or the caller's focus target eats them as literal text.
+  ctx.ui.notify("report saved", "info");
 }
 /** Read-only report viewer; closes back to the reports board (never the chat). */
 async function viewReport(ctx, text) {
