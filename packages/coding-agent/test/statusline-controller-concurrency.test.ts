@@ -52,8 +52,15 @@ vi.mock("../src/core/tui/statusline/statusline-state.ts", async (importOriginal)
 });
 
 import { createStatuslineLiveHooks } from "../src/core/tui/statusline/controller.ts";
+import {
+  clearDiffCache,
+  clearGitStatusCache,
+} from "../src/core/tui/statusline/statusline-state.ts";
 
-function createContext(entriesRef: { current: unknown[] }): {
+function createContext(
+  entriesRef: { current: unknown[] },
+  settingsRef: { current: unknown } = { current: undefined },
+): {
   context: ExtensionContext;
   setFooter: ReturnType<typeof vi.fn<ExtensionUIContext["setFooter"]>>;
 } {
@@ -63,7 +70,7 @@ function createContext(entriesRef: { current: unknown[] }): {
     cwd: process.cwd(),
     model: { name: "test", id: "test", provider: "test" },
     activeProfileName: "personal",
-    readScopedSettings: () => undefined,
+    readScopedSettings: () => settingsRef.current,
     getContextUsage: () => undefined,
     sessionManager: { getEntries: () => entriesRef.current, getHeader: () => undefined },
     modelRegistry: { find: () => undefined, isUsingOAuth: () => false },
@@ -89,18 +96,36 @@ function createContext(entriesRef: { current: unknown[] }): {
 function renderFooter(
   setFooter: ReturnType<typeof vi.fn<ExtensionUIContext["setFooter"]>>,
 ): string {
+  return mountFooter(setFooter).text();
+}
+
+/** The footer the host would keep: its text plus a count of the repaints the
+ *  controller asked for, which is how a state commit is observed from outside. */
+function mountFooter(setFooter: ReturnType<typeof vi.fn<ExtensionUIContext["setFooter"]>>): {
+  text: () => string;
+  commits: () => number;
+} {
   const factory = setFooter.mock.calls[0]?.[0];
   if (factory === undefined) throw new Error("setFooter was never called");
+  let commits = 0;
   const footer = factory(
-    { requestRender: () => {} } as never,
+    {
+      requestRender: () => {
+        commits += 1;
+      },
+    } as never,
     { fg: (_color: string, text: string) => text } as never,
     { getExtensionStatuses: () => new Map() } as never,
   );
-  return footer.render(120).join("\n");
+  return { text: () => footer.render(120).join("\n"), commits: () => commits };
 }
 
 beforeEach(() => {
   buildStateCalls.length = 0;
+  // The git probes are cached per cwd for their TTL, so an earlier test's
+  // answer would otherwise stand in for the probe a later one drives.
+  clearGitStatusCache();
+  clearDiffCache();
 });
 
 describe("statusline controller: overlapping async builds", () => {
@@ -183,5 +208,114 @@ describe("statusline controller: overlapping async builds", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps a settings edit that lands while a refresh is in flight", async () => {
+    const settingsRef = { current: undefined as unknown };
+    const hooks = createStatuslineLiveHooks({
+      exec: async () => ({ stdout: "", stderr: "", code: 1, killed: false }),
+    });
+    const { context, setFooter } = createContext({ current: [] }, settingsRef);
+
+    const start = hooks.sessionStart({ type: "session_start", reason: "new" }, context);
+    await flushUntil(() => buildStateCalls.length >= 1);
+    at(buildStateCalls, 0).resolve({ modelName: "test-model", profile: "personal", usage: [] });
+    await start;
+    expect(renderFooter(setFooter)).toContain("personal");
+
+    // turnEnd() drives refresh(); its build stays in flight, holding the
+    // settings snapshot taken before the edit below.
+    const turnEndPromise = hooks.turnEnd({ type: "turn_end" } as unknown as TurnEndEvent, context);
+    await flushUntil(() => buildStateCalls.length >= 2);
+
+    // The user saves an order that drops the profile chip.
+    settingsRef.current = { order: ["model"] };
+    hooks.refreshSettings?.();
+    expect(renderFooter(setFooter)).not.toContain("personal");
+
+    at(buildStateCalls, 1).resolve({ modelName: "test-model", profile: "personal", usage: [] });
+    await turnEndPromise;
+
+    const rendered = renderFooter(setFooter);
+    expect(rendered).toContain("test-model");
+    expect(rendered).not.toContain("personal");
+  });
+
+  it("keeps a thinking-level change that lands while a refresh is in flight", async () => {
+    const hooks = createStatuslineLiveHooks({
+      exec: async () => ({ stdout: "", stderr: "", code: 1, killed: false }),
+    });
+    const { context, setFooter } = createContext({ current: [] });
+
+    const start = hooks.sessionStart({ type: "session_start", reason: "new" }, context);
+    await flushUntil(() => buildStateCalls.length >= 1);
+    at(buildStateCalls, 0).resolve({ modelName: "test-model", profile: "p", usage: [] });
+    await start;
+
+    const turnEndPromise = hooks.turnEnd({ type: "turn_end" } as unknown as TurnEndEvent, context);
+    await flushUntil(() => buildStateCalls.length >= 2);
+
+    // The handler is synchronous; the hook type allows a promise, hence `void`.
+    void hooks.thinkingLevelSelect?.(
+      { type: "thinking_level_select", level: "high", previousLevel: "off" },
+      context,
+    );
+    expect(renderFooter(setFooter)).toContain("high");
+
+    // The in-flight build carries the level as it was before the change.
+    at(buildStateCalls, 1).resolve({ modelName: "test-model", profile: "p", usage: [] });
+    await turnEndPromise;
+    expect(renderFooter(setFooter)).toContain("high");
+  });
+
+  it("does not let the deferred git fill roll a newer refresh back to its probe's values", async () => {
+    const execCalls: Deferred<{
+      stdout: string;
+      stderr: string;
+      code: number;
+      killed: boolean;
+    }>[] = [];
+    const hooks = createStatuslineLiveHooks({
+      exec: async () => {
+        const deferred = createDeferred<{
+          stdout: string;
+          stderr: string;
+          code: number;
+          killed: boolean;
+        }>();
+        execCalls.push(deferred);
+        return deferred.promise;
+      },
+    });
+    const { context, setFooter } = createContext({ current: [] });
+
+    const start = hooks.sessionStart({ type: "session_start", reason: "new" }, context);
+    await flushUntil(() => buildStateCalls.length >= 1);
+    at(buildStateCalls, 0).resolve({ modelName: "m", profile: "p", usage: [] });
+    await start;
+    const footer = mountFooter(setFooter);
+    // The deferred fill is now parked on the first git probe.
+    await flushUntil(() => execCalls.length >= 1);
+
+    // A full refresh lands with a fresher branch while that probe is pending.
+    const turnEndPromise = hooks.turnEnd({ type: "turn_end" } as unknown as TurnEndEvent, context);
+    await flushUntil(() => buildStateCalls.length >= 2);
+    at(buildStateCalls, 1).resolve({ modelName: "m", profile: "p", usage: [], branch: "renamed" });
+    await turnEndPromise;
+    expect(footer.text()).toContain("renamed");
+
+    // Only now does the deferred probe answer, with the branch as it was.
+    const committed = footer.commits();
+    at(execCalls, 0).resolve({ stdout: "stale-branch\n", stderr: "", code: 0, killed: false });
+    await flushUntil(() => execCalls.length >= 2);
+    at(execCalls, 1).resolve({ stdout: "0\n", stderr: "", code: 0, killed: false });
+    await flushUntil(() => execCalls.length >= 3);
+    at(execCalls, 2).resolve({ stdout: "", stderr: "", code: 1, killed: false });
+    // Waits out the commit the stale fill would make (a repaint request).
+    await flushUntil(() => footer.commits() > committed);
+
+    const rendered = footer.text();
+    expect(rendered).toContain("renamed");
+    expect(rendered).not.toContain("stale-branch");
   });
 });

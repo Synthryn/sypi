@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
@@ -11,10 +11,13 @@ import {
   sanitizeStatuslineOrder,
   statuslineSegmentGroups,
   STATUSLINE_ORDER_IDS,
+  STATUSLINE_ORDER_NONE,
   toggleStatuslineSegment,
 } from "../src/core/tui/statusline/statusline-order.ts";
 import { createStatuslineLiveHooks } from "../src/core/tui/statusline/controller.ts";
+import { renderHud, type HudState } from "../src/core/tui/statusline/hud-render.ts";
 import { readStatuslineSettings } from "../src/core/tui/statusline/statusline-state.ts";
+import { createSettingsStatuslineSeam } from "../src/modes/interactive/interactive-mode.ts";
 import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import {
   SettingsSelectorComponent,
@@ -117,13 +120,32 @@ function fakeStatusline(initialOrder: readonly string[] = []) {
       const raw = block["order"];
       return Array.isArray(raw) ? (raw as readonly string[]) : [];
     },
+    // Sanitizes like the host seam, so `writes` is what would reach disk.
     setOrder: (order) => {
-      block = { ...block, order: [...order] };
-      writes.push([...order]);
+      const clean = sanitizeStatuslineOrder([...order]);
+      block = { ...block, order: clean };
+      writes.push(clean);
     },
     statuslineSettings: () => readStatuslineSettings(block),
   };
   return { seam, writes, setBlock: (next: Record<string, unknown>) => (block = next) };
+}
+
+/** What the footer actually paints from a written whitelist: the same settings
+ *  parse the live controller runs, then the pure renderer it paints with. */
+function hudLines(written: readonly string[]): readonly string[] {
+  const settings = readStatuslineSettings({ order: [...written] });
+  const state: HudState = {
+    modelName: "test-model",
+    profile: "personal",
+    usage: [],
+    costUsd: 1.2,
+    dir: "~/work",
+    ...(settings.order.length > 0 ? { order: settings.order } : {}),
+  };
+  return renderHud(state, Date.UTC(2026, 0, 1), 160).map((line) =>
+    line.map((span) => span.text).join(""),
+  );
 }
 
 function openEditor(seam: NonNullable<SettingsConfig["statusline"]>): SettingsSelectorComponent {
@@ -268,6 +290,67 @@ describe("statusline order persistence through the profile store", () => {
       expect(readOrder()).toEqual(["cost"]);
     } finally {
       rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("statusline settings seam layering", () => {
+  it("writes the layer it reads, and refuses to write behind a project pin", () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-statusline-seam-"));
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-statusline-project-"));
+    const globalOrder = (): unknown => {
+      const body: unknown = JSON.parse(
+        readFileSync(join(agentDir, "profiles", "personal.json"), "utf8"),
+      );
+      return (body as { statusline?: { order?: unknown } }).statusline?.order;
+    };
+    try {
+      let refreshes = 0;
+      const trusted = createSettingsStatuslineSeam(
+        agentDir,
+        () => cwd,
+        () => true,
+        () => {
+          refreshes += 1;
+        },
+      );
+
+      // No project layer: what the editor reads is the file it writes.
+      expect(trusted.orderPinnedBy?.()).toBeUndefined();
+      trusted.setOrder(["model", "dir"]);
+      expect(trusted.order()).toEqual(["model", "dir"]);
+      expect(globalOrder()).toEqual(["model", "dir"]);
+      expect(refreshes).toBe(1);
+
+      // A trusted project layer pins the order, and that layer wins in the
+      // effective profile the HUD renders from.
+      mkdirSync(join(cwd, ".sypi"), { recursive: true });
+      writeFileSync(
+        join(cwd, ".sypi", "profile.json"),
+        JSON.stringify({ statusline: { order: ["dir", "branch"] } }),
+      );
+      expect(trusted.orderPinnedBy?.()).toBe(".sypi/profile.json");
+      expect(trusted.order()).toEqual(["dir", "branch"]);
+
+      // So a write is refused rather than landing on the global file, which
+      // the user is not looking at and which the pin would outrank anyway.
+      trusted.setOrder(["branch", "dir"]);
+      expect(globalOrder()).toEqual(["model", "dir"]);
+      expect(refreshes).toBe(1);
+
+      // Untrusted project: the layer is invisible to reads, so it cannot pin.
+      const untrusted = createSettingsStatuslineSeam(
+        agentDir,
+        () => cwd,
+        () => false,
+      );
+      expect(untrusted.orderPinnedBy?.()).toBeUndefined();
+      expect(untrusted.order()).toEqual(["model", "dir"]);
+      untrusted.setOrder(["cost"]);
+      expect(globalOrder()).toEqual(["cost"]);
+    } finally {
+      rmSync(agentDir, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
     }
   });
 });
@@ -504,8 +587,97 @@ describe("statusline segment order editor", () => {
     const text = editorLines(selector).join(NEWLINE);
     expect(text).toContain("01 model");
     expect(text).not.toContain("bogus");
-    selector.handleInput(" "); // toggle model off
+    selector.handleInput(" "); // toggle the last shown segment off
+    expect(writes).toEqual([[STATUSLINE_ORDER_NONE]]);
+    // The write is only half the story: what it renders is the assertion that
+    // matters, since a bare [] would read back as "show every segment".
+    expect(hudLines(writes[0] ?? [])).toEqual([]);
+  });
+
+  it("hides every segment when the last one is toggled off, instead of showing all of them", () => {
+    const { seam, writes } = fakeStatusline(["model"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, "model");
+    selector.handleInput(" ");
+
+    const written = writes.at(-1) ?? [];
+    expect(written).not.toEqual([]);
+    expect(hudLines(written)).toEqual([]);
+    // The editor agrees with the HUD: nothing is on, nothing has a position.
+    expect(positionedRows(selector)).toEqual([]);
+    expect(editorLines(selector).join(NEWLINE)).toContain("-- model");
+
+    // Toggling one back on drops the marker and shows exactly that segment.
+    selector.handleInput(" ");
+    const back = writes.at(-1) ?? [];
+    expect(back).toEqual(["model"]);
+    expect(hudLines(back).join(NEWLINE)).toContain("test-model");
+    expect(hudLines(back).join(NEWLINE)).not.toContain("~/work");
+  });
+
+  it("still restores every segment through the defaults key", () => {
+    const { seam, writes } = fakeStatusline(["model"]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selector.handleInput("c");
     expect(writes).toEqual([[]]);
+    // An empty whitelist stays the "use the built-in default" spelling.
+    const rendered = hudLines(writes[0] ?? []).join(NEWLINE);
+    expect(rendered).toContain("test-model");
+    expect(rendered).toContain("~/work");
+  });
+
+  it("moves in the view whose rows are the order, never against an off-screen row", () => {
+    const { seam, writes } = fakeStatusline([]);
+    const selector = openEditor(seam);
+    selector.handleInput("\r");
+    selectSegment(selector, "tps");
+    // Category view groups by what a segment reports, so the row above tps is
+    // its category neighbour, not the segment it would swap with.
+    const before = positionedRows(selector);
+    expect(before[before.indexOf("tps") - 1]).toBe("model");
+
+    selector.handleInput(KEY_SHIFT_UP);
+    const after = positionedRows(selector);
+    // The rows the user is looking at now are the order that was written, so
+    // the move is visible: tps sits between its real neighbours.
+    expect(after).not.toEqual(before);
+    expect(after[after.indexOf("tps") - 1]).toBe("context");
+    expect(after[after.indexOf("tps") + 1]).toBe("usageLimit");
+    expect(editorLines(selector).join(NEWLINE)).toContain("order view");
+    expect(writes.at(-1)?.join(" ")).toContain(after.join(" "));
+  });
+
+  it("lists a project-pinned order read-only rather than writing a file the user is not looking at", () => {
+    const { seam, writes } = fakeStatusline(["dir", "branch"]);
+    const selector = openEditor({ ...seam, orderPinnedBy: () => ".sypi/profile.json" });
+    selector.handleInput("\r");
+    selectSegment(selector, "dir");
+    const text = editorLines(selector, 120).join(NEWLINE);
+    expect(text).toContain("read-only");
+    expect(text).toContain(".sypi/profile.json");
+    // The pinned order is still what the editor lists: it shows the HUD's truth.
+    expect(text).toContain("01 dir");
+    selectSegment(selector, "branch");
+    expect(editorLines(selector, 120).join(NEWLINE)).toContain("02 branch");
+
+    selector.handleInput(" "); // toggle
+    selector.handleInput(KEY_SHIFT_DOWN); // move
+    selector.handleInput("c"); // restore defaults
+    expect(writes).toEqual([]);
+    // The pointer actions that mutate are gone too, so nothing is offered that
+    // cannot take effect; the view switch stays.
+    const regions: RenderedRegion[] = [];
+    selector.render(200, context(regions));
+    const ids = regions.map((region) => region.id);
+    expect(ids).toContain("statusline-view");
+    expect(ids).not.toContain("statusline-move-up");
+    expect(ids).not.toContain("statusline-defaults");
+    regions
+      .find((region) => region.id === "statusline-item-dir")
+      ?.handlePointer({ kind: "activate", column: 0, row: 0 });
+    expect(writes).toEqual([]);
   });
 
   it("gates the preview on the live statusline toggles, not hardcoded samples", () => {

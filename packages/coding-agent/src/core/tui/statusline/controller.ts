@@ -314,11 +314,15 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const deferredFill = async (generation: number): Promise<void> => {
     const ctx = liveCtx;
     if (ctx === undefined || generation !== sessionGeneration) return;
+    // Its git/usage reads are cached for the probe TTL, so a newer refresh that
+    // lands first would be rolled back by seconds-old values without this.
+    const refreshAtStart = refreshGeneration;
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
     const surface = usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
     if (state === undefined || generation !== sessionGeneration) return;
+    if (refreshAtStart !== refreshGeneration) return;
     state = {
       ...state,
       ...usageFields(surface, settings),
@@ -519,6 +523,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const thinkingLevelSelect = (event: { level: string }, ctx: ExtensionContext): void => {
     if (ctx.mode !== "tui") return;
     effort = event.level;
+    // A refresh already awaiting buildState() carries the previous level, so it
+    // must not commit over this one.
+    refreshGeneration += 1;
     if (state !== undefined) {
       state = { ...state, effort: event.level };
       requestRender?.();
@@ -553,6 +560,9 @@ export function createStatuslineLiveHooks(pi: StatuslineCommandRunner): Statusli
   const refreshSettings = (): void => {
     const ctx = liveCtx;
     if (ctx === undefined) return;
+    // A refresh already awaiting buildState() was built from the settings this
+    // call replaces; supersede it so it cannot commit them back over the edit.
+    refreshGeneration += 1;
     const profileStatusline = ctx.readScopedSettings("statusline");
     settings = readStatuslineSettings(profileStatusline, {
       onBadKey: (message) => ctx.ui.notify(`sypi-statusline: ${message}`, "warning"),

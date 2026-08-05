@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clampLines, visibleWidth } from "../src/core/tui/width.ts";
 import {
+  formatTokens,
   renderHud,
   STATUSLINE_SEGMENT_IDS,
   type HudState,
@@ -176,6 +177,36 @@ describe("package-owned statusline components", () => {
     expect(soft).not.toContain("<1m");
   });
 
+  it("omits a HUD line whose segments are all unlisted, rather than a blank row", () => {
+    const base: HudState = {
+      modelName: "test-model",
+      profile: "personal",
+      usage: [],
+      costUsd: 1.2,
+      dir: "~/work",
+    };
+    const now = Date.UTC(2026, 0, 1);
+    const text = (state: HudState): string[] =>
+      renderHud(state, now, 160).map((line) => line.map((span) => span.text).join(""));
+
+    // Only line-2 ids: the (empty) chip row must not take a row of its own.
+    const softOnly = text({ ...base, order: ["cost", "dir"] });
+    expect(softOnly).toHaveLength(1);
+    expect(softOnly[0]).toContain("$1.20");
+    expect(softOnly[0]).toContain("~/work");
+
+    // Only line-1 ids: same, with the empty soft row dropped.
+    const cellsOnly = text({ ...base, order: ["model"] });
+    expect(cellsOnly).toHaveLength(1);
+    expect(cellsOnly[0]).toContain("test-model");
+
+    // Both lines populated still render both, in line order.
+    expect(text({ ...base, order: ["model", "cost"] })).toHaveLength(2);
+
+    // Nothing listed at all renders nothing — no rule row on its own either.
+    expect(text({ ...base, order: ["none"], overlayOpen: true })).toEqual([]);
+  });
+
   it("uses the package TPS safety gate", () => {
     expect(
       gateTps(
@@ -190,5 +221,17 @@ describe("package-owned statusline components", () => {
       branch: "fallback",
     });
     expect(sanitizeTps(MAX_PLAUSIBLE_TPS + 1, undefined)).toBeUndefined();
+  });
+});
+
+describe("formatTokens", () => {
+  it("is the one spelling every surface shows, including above 10M", () => {
+    expect(formatTokens(614)).toBe("614");
+    expect(formatTokens(1_200)).toBe("1.2k");
+    expect(formatTokens(340_000)).toBe("340k");
+    expect(formatTokens(2_500_000)).toBe("2.5M");
+    // The deleted src/utils copy rounded here and printed "12M"; /cost and the
+    // statusline must not disagree about the same number.
+    expect(formatTokens(12_000_000)).toBe("12.0M");
   });
 });

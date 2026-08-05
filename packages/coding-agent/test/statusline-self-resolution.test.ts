@@ -8,10 +8,18 @@ const STATUSLINE_DIR = new URL("../src/core/tui/statusline/", HERE);
 const BUILT_CONTROLLER = fileURLToPath(new URL("../dist/core/tui/statusline/controller.js", HERE));
 const STATUSLINE_MODULES = [
   "controller.ts",
+  "git-probe.ts",
+  "hud-format.ts",
+  "hud-layout.ts",
   "hud-render.ts",
+  "hud-segments.ts",
+  "hud-types.ts",
+  "session-entries.ts",
   "startup-header.ts",
+  "statusline-settings.ts",
   "statusline-state.ts",
   "tempo-cache.ts",
+  "tool-signals.ts",
   "usage.ts",
 ] as const;
 
