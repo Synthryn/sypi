@@ -9,35 +9,35 @@
  * verbs, then everything but dismiss — the last thing a user needs is the way
  * out.
  *
- * House legend convention (PR #11 cycle 2, T-1017) — every legend, hand-written
- * or generated, follows one style so surfaces read as one product:
- *   - cells separated by TWO SPACES (matches the composer legend:
- *     "enter send  / palette  tab complete");
- *   - arrow keys named with glyphs — "↑↓" (never "up/down" or "arrows"),
- *     "←"/"→" for horizontal; key and pointer forms join with "/" ("↑↓/wheel");
- *   - the selection cursor glyph is "→" (never ">" or "›").
- * The settings, profiles, doctor, and footer surfaces follow it; this module's
- * " · " separator and other surfaces' legends are the pending follow-up.
+ * House legend convention — the one source of truth for how a legend is
+ * spelled, hand-written or generated:
  *
- * House legend verbs (PR #11 cycle 2, T-1071) — one word per role, bare (no
- * "to " prefix), fleet-wide:
- *   - dismiss (esc, optionally with "q/" when q is also bound — see
- *     {@link DISMISS_BINDING}) is always "close", even where esc pops one
- *     level of a multi-depth surface rather than exiting it outright;
- *   - a keyboard-only dismiss binding advertises "q/esc" whenever q is bound
- *     as its alternate, matching every sibling surface;
- *   - committing the highlighted row (enter, optionally with click — see
- *     {@link COMMIT_BINDING}) is "select";
- *   - saving an edited value through a dedicated confirm key (`tui.select.confirm`,
- *     often paired with ctrl-s) is "save";
- *   - confirming a yes/no destructive prompt (e.g. a delete confirmation) is
- *     "confirm" — a distinct role from "save", which always implies an edit
- *     being persisted.
- * A surface may still use a more specific verb than these anchors where the
- * key does something genuinely distinct from the role above (documented in
- * place, e.g. first-time-setup.ts's "esc back"/"esc setup options", which
- * name two different destinations in a multi-step wizard) — the anchors exist
- * to end unlabelled synonym drift, not to erase real distinctions.
+ *   - KEY NAMES. Arrow keys are glyphs — "↑↓" (never "up/down" or "arrows"),
+ *     "←"/"→" for horizontal; key and pointer forms join with "/"
+ *     ("↑↓/wheel"). The selection cursor glyph is "→" (never ">" or "›").
+ *   - SEPARATOR. One separator throughout a single legend, never a mix. Both
+ *     " · " (this module, and most list surfaces) and two spaces (the composer:
+ *     "enter send  / palette  tab complete", and the setup surfaces) shipped
+ *     and both read cleanly; picking a fleet-wide winner is a follow-up, so
+ *     this is deliberately not a rule about which one.
+ *   - VERBS. One word per role, bare (no "to " prefix): committing the
+ *     highlighted row (enter, optionally with click — see
+ *     {@link COMMIT_BINDING}) is "select"; saving an edited value through a
+ *     dedicated confirm key (`tui.select.confirm`, often paired with ctrl-s) is
+ *     "save"; confirming a yes/no destructive prompt is "confirm" — a distinct
+ *     role from "save", which always implies an edit being persisted.
+ *   - DISMISS. Esc is "close" when it leaves the surface, and "back" when it
+ *     returns to a named parent the user came from (the settings, profile and
+ *     setup wizards; first-time-setup.ts's "esc setup options" names its
+ *     destination outright). "cancel" is drift, not a third role.
+ *   - A keyboard-only dismiss binding advertises "q/esc" whenever q is bound
+ *     as its alternate — see {@link DISMISS_BINDING} — matching every sibling.
+ *
+ * The anchors exist to end unlabelled synonym drift, not to erase real
+ * distinctions: a surface may use a more specific verb where the key does
+ * something genuinely distinct, documented in place. Known stragglers, not yet
+ * converted: "up/down" in first-time-setup.ts and theme-gallery.ts, and "esc
+ * cancel" in setup-appearance.ts, setup-connection.ts and builtin-review.ts.
  */
 import type { Foreground } from "./span.ts";
 import { truncateToWidth, visibleWidth } from "./width.ts";

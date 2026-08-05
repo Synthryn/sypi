@@ -141,7 +141,7 @@ export class ReviewWorkspaceComponent implements Component {
     const layout = available >= WIDE_COLUMNS ? "wide" : "compact";
     const footer = this.options.theme.muted(
       layout === "wide"
-        ? "tab focus  type filter  arrows move  enter select  esc close"
+        ? "tab focus  type filter  ↑↓ move  enter select  esc close"
         : "tab focus  type filter  enter select  esc close",
     );
     return [heading, ...summary, "", ...body, "", ...overview, "", footer];
