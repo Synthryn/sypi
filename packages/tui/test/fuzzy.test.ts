@@ -58,6 +58,21 @@ void describe("fuzzyMatch", () => {
     const result = fuzzyMatch("codex52", "gpt-5.2-codex");
     assert.strictEqual(result.matches, true);
   });
+
+  void it("scores a swapped match worse than the same text matched in order", () => {
+    const inOrder = fuzzyMatch("ab12", "ab12");
+    const swapped = fuzzyMatch("12ab", "ab12");
+
+    assert.strictEqual(inOrder.matches, true);
+    assert.strictEqual(swapped.matches, true);
+    assert.ok(swapped.score > inOrder.score);
+  });
+
+  void it("swaps at most one letter run and one digit run", () => {
+    // Reordering beyond the single documented swap stays out of order.
+    assert.strictEqual(fuzzyMatch("ba12", "12ab").matches, false);
+    assert.strictEqual(fuzzyMatch("a1b2", "b2a1").matches, false);
+  });
 });
 
 void describe("fuzzyFilter", () => {

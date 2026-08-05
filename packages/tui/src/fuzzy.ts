@@ -1,6 +1,14 @@
 /**
  * Fuzzy matching utilities.
  * Matches if all query characters appear in order (not necessarily consecutive).
+ *
+ * One documented exception: a query that is exactly one letter run followed by
+ * one digit run, or the reverse, also matches with those two runs swapped, so
+ * "codex52" finds "gpt-5.2-codex". Model ids name the family and the version in
+ * either order, and typing the version first is not a typo the ordering rule
+ * should reject. Nothing else may match out of order, and a swapped match is
+ * scored worse than the same text matched in order.
+ *
  * Lower score = better match.
  */
 

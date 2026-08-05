@@ -16,6 +16,7 @@ import {
   type TuiInputLayer,
   type TuiPointerInputEvent,
 } from "./input-authority.ts";
+import { getKeybindings } from "./keybindings.ts";
 import { matchesKey } from "./keys.ts";
 import type { PointerIntent, RenderContext, RenderedRegion } from "./pointer-regions.ts";
 import type { Terminal } from "./terminal.ts";
@@ -37,6 +38,7 @@ import {
   normalizeTerminalOutput,
   sliceByColumn,
   sliceWithWidth,
+  truncateToWidth,
   visibleWidth,
 } from "./utils.ts";
 
@@ -244,6 +246,36 @@ const POINTER_TRACKING_FULL = "\x1b[?1000l\x1b[?1002l\x1b[?1003h\x1b[?1006h";
 // button is held. This is the minimal lease a drag-to-select surface needs;
 // full any-motion (1003h) would also report unbuttoned hover.
 const POINTER_TRACKING_DRAG = "\x1b[?1003l\x1b[?1002h\x1b[?1000h\x1b[?1006h";
+
+/** Reverse video, so the selection-mode banner reads as chrome on any theme. */
+const SELECTION_BANNER_STYLE = "\x1b[7m";
+const SELECTION_BANNER_RESET = "\x1b[27m";
+
+/** Ordinary typed text, as opposed to a control byte or an escape sequence. */
+function isPrintableInput(data: string): boolean {
+  const first = data.codePointAt(0);
+  return first !== undefined && first >= 0x20 && first !== 0x7f;
+}
+
+/**
+ * Banner shown while text selection mode holds the mouse back. It states the
+ * gesture and the way out, because an escape hatch nobody can see is the
+ * reason the mode exists.
+ */
+function renderTextSelectionBanner(width: number, exitKey: string): string {
+  const columns = Math.max(1, Math.floor(width));
+  const shortest = ` select · ${exitKey}/esc `;
+  const variants = [
+    ` text selection on · screen paused · drag to select, then copy with your terminal · ${exitKey} or esc to exit `,
+    ` text selection on · screen paused · drag to select · ${exitKey} or esc to exit `,
+    ` text selection on · paused · ${exitKey}/esc exit `,
+    shortest,
+  ];
+  const text = variants.find((variant) => visibleWidth(variant) <= columns) ?? shortest;
+  const clipped = truncateToWidth(text, columns, "");
+  const padded = clipped + " ".repeat(Math.max(0, columns - visibleWidth(clipped)));
+  return `${SELECTION_BANNER_STYLE}${padded}${SELECTION_BANNER_RESET}`;
+}
 
 /** Raised when a permanently disposed TUI is started again. */
 export class TuiDisposedError extends Error {
@@ -525,11 +557,15 @@ export class TUI extends Container {
   private pointerRegionsHeight = 0;
   private pointerTrackingPolicy: PointerPolicy = "none";
   private dragTrackingActive = false;
+  private textSelectionMode = false;
+  private textSelectionFramePainted = false;
   private inputListeners = new Set<InputListener>();
   private linePainter: ((line: string, width: number) => string) | undefined;
 
   /** Global callback for debug key (Shift+Ctrl+D). Called before input is forwarded to focused component. */
   public onDebug?: () => void;
+  /** Observers of text selection mode, for hosts that mirror it in their own chrome. */
+  public onTextSelectionModeChange?: (active: boolean) => void;
   private renderRequested = false;
   private renderTimer: NodeJS.Timeout | undefined;
   private lastRenderAt = 0;
@@ -665,6 +701,38 @@ export class TUI extends Container {
     if (this.applicationViewport === enabled) return;
     this.applicationViewport = enabled;
     this.requestRender(true);
+  }
+
+  /** Whether the mouse is currently released to the terminal for text selection. */
+  isTextSelectionMode(): boolean {
+    return this.textSelectionMode;
+  }
+
+  /**
+   * Hand the mouse back to the terminal so its native selection works over the
+   * whole screen — transcript, panes, chrome and all — instead of being
+   * swallowed by SGR tracking. Application keyboard input keeps working; only
+   * pointer reports stop.
+   */
+  setTextSelectionMode(active: boolean): void {
+    if (this.textSelectionMode === active) return;
+    this.textSelectionMode = active;
+    this.textSelectionFramePainted = false;
+    // A drag captured before the handoff can never see its release, so it
+    // would otherwise stay latched and keep motion tracking armed.
+    this.pointerDragCapture = undefined;
+    this.syncPointerTracking();
+    this.onTextSelectionModeChange?.(active);
+    this.requestRender(true);
+  }
+
+  toggleTextSelectionMode(): void {
+    this.setTextSelectionMode(!this.textSelectionMode);
+  }
+
+  /** First bound key for the selection-mode toggle, for hints and the banner. */
+  private textSelectionKeyLabel(): string {
+    return getKeybindings().getKeys("tui.pointer.textSelection")[0] ?? "";
   }
 
   setCancelKeyMatcher(matcher: ((data: string) => boolean) | undefined): void {
@@ -1052,6 +1120,9 @@ export class TUI extends Container {
   }
 
   private getPointerPolicy(owner: Component | null): PointerPolicy {
+    // Text selection mode outranks every surface's own lease: the terminal
+    // cannot start a native selection while any tracking mode is armed.
+    if (this.textSelectionMode) return "none";
     // While a drag is captured on a drag-capable surface, keep motion reports
     // armed so the selection can be followed to its release, even under an
     // otherwise click-only owner.
@@ -1332,6 +1403,9 @@ export class TUI extends Container {
         (data) => this.handleInput(data),
         () => {
           this.clearPointerRegions();
+          // A resized frame is stale at any size, so it outranks the
+          // selection-mode freeze.
+          this.textSelectionFramePainted = false;
           this.requestRender();
         },
       );
@@ -1599,6 +1673,11 @@ export class TUI extends Container {
       return;
     }
 
+    // Host-owned and deliberately ahead of cancellation and extension
+    // listeners: while the mouse is released to the terminal, no surface may
+    // hold the user inside a mode they cannot see a way out of.
+    if (this.handleTextSelectionKey(data)) return;
+
     // Cancellation is host-owned: extension listeners may observe or rewrite
     // ordinary keys but cannot suppress an already-bound global abort.
     if (this.resolveKeyboardCancel(data)) {
@@ -1647,6 +1726,25 @@ export class TUI extends Container {
       this.syncPointerTracking();
       this.requestRender();
     }
+  }
+
+  /** Toggle key, plus escape as the always-available way out of the mode. */
+  private handleTextSelectionKey(data: string): boolean {
+    if (getKeybindings().matches(data, "tui.pointer.textSelection")) {
+      this.toggleTextSelectionMode();
+      return true;
+    }
+    if (!this.textSelectionMode) return false;
+    if (matchesKey(data, "escape")) {
+      this.setTextSelectionMode(false);
+      return true;
+    }
+    // Typing means the user has moved on, and the held frame would swallow the
+    // echo. Ordinary text ends the mode and then goes where it was headed;
+    // escape sequences do not, so a focus report or a cursor reply cannot
+    // re-arm the mouse in the middle of a drag.
+    if (isPrintableInput(data)) this.setTextSelectionMode(false);
+    return false;
   }
 
   /** Restore focus from an overlay which became invisible outside input delivery. */
@@ -2031,6 +2129,19 @@ export class TUI extends Container {
 
   private static readonly SEGMENT_RESET = "\x1b[0m\x1b]8;;\x07";
 
+  /**
+   * Paint the selection-mode banner over the bottom row of a fixed-height
+   * frame. Overwriting rather than appending keeps every published pointer
+   * region and the frame's own layout at the row it was measured at.
+   */
+  private applyTextSelectionBanner(lines: string[], width: number, height: number): string[] {
+    if (!this.textSelectionMode || height <= 0) return lines;
+    const row = Math.min(height, lines.length) - 1;
+    if (row < 0) return lines;
+    lines[row] = renderTextSelectionBanner(width, this.textSelectionKeyLabel());
+    return lines;
+  }
+
   private applyLineResets(lines: string[]): string[] {
     const reset = TUI.SEGMENT_RESET;
     for (let i = 0; i < lines.length; i++) {
@@ -2231,6 +2342,7 @@ export class TUI extends Container {
         isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),
       );
     }
+    lines = this.applyTextSelectionBanner(lines, width, height);
     lines = this.applyLineResets(lines);
     this.publishPointerRegions(collector.snapshot(), composite.coverage, 0);
     this.syncPointerTracking();
@@ -2287,6 +2399,7 @@ export class TUI extends Container {
         isImageLine(line) ? line : (this.linePainter?.(line, width) ?? line),
       );
     }
+    lines = this.applyTextSelectionBanner(lines, width, height);
     lines = this.applyLineResets(lines);
     this.publishPointerRegions(collector.snapshot(), coverage, viewportTop - contentPadding);
     this.syncPointerTracking();
@@ -2314,6 +2427,15 @@ export class TUI extends Container {
 
   private doRender(): void {
     if (this.lifecycle !== "running") return;
+    // One frame carries the mode in, then the screen is held still. Terminals
+    // drop a native selection as soon as the cells under it are rewritten, and
+    // this frame repaints on every statusline tick, so a live frame would erase
+    // the very selection the mode exists to allow. Held-back state is painted
+    // in full the moment the mode ends.
+    if (this.textSelectionMode) {
+      if (this.textSelectionFramePainted) return;
+      this.textSelectionFramePainted = true;
+    }
     const width = this.terminal.columns;
     const height = this.terminal.rows;
     const fullscreen = this.getTopmostVisibleFullscreenOverlay();
@@ -2373,6 +2495,7 @@ export class TUI extends Container {
       );
     }
 
+    newLines = this.applyTextSelectionBanner(newLines, width, height);
     newLines = this.applyLineResets(newLines);
 
     // Helper to clear scrollback and viewport and render all new lines

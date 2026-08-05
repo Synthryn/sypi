@@ -32,6 +32,8 @@ export interface Keybindings {
   "tui.input.submit": true;
   "tui.input.tab": true;
   "tui.input.copy": true;
+  // Pointer / terminal handoff
+  "tui.pointer.textSelection": true;
   // Generic selection actions
   "tui.select.up": true;
   "tui.select.down": true;
@@ -119,6 +121,15 @@ export const TUI_KEYBINDINGS = {
   "tui.input.submit": { defaultKeys: "enter", description: "Submit input" },
   "tui.input.tab": { defaultKeys: "tab", description: "Tab / autocomplete" },
   "tui.input.copy": { defaultKeys: "ctrl+c", description: "Copy selection" },
+  // Legacy-encodable defaults on purpose: this is the escape hatch for
+  // terminals that report no modifiers (Terminal.app has neither the Kitty
+  // keyboard protocol nor modifyOtherKeys), so the primary key must decode
+  // without either. shift+ctrl+s is the second binding for keyboards whose
+  // function row is captured by the OS.
+  "tui.pointer.textSelection": {
+    defaultKeys: ["f2", "shift+ctrl+s"],
+    description: "Toggle text selection mode (release the mouse to the terminal)",
+  },
   "tui.select.up": { defaultKeys: "up", description: "Move selection up" },
   "tui.select.down": { defaultKeys: "down", description: "Move selection down" },
   "tui.select.pageUp": { defaultKeys: "pageUp", description: "Selection page up" },
