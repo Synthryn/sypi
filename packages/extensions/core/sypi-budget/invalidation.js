@@ -14,6 +14,7 @@
  * lands now or is deferred to the next reload; `rewriteTokens` derives the
  * token cost from live segment sizes rather than a guessed constant.
  */
+import { compactTokens } from "./budget.js";
 export const SEGMENT_ORDER = ["tools", "system", "messages"];
 /**
  * Every known way the prefix changes. Ordered by segment depth, so the most
@@ -203,10 +204,6 @@ export function priceInvalidation(
       ? undefined
       : rewritePremiumUsd(tokens, inputUsdPerMillion, multipliers);
   return { event, tokens, usd };
-}
-function compactTokens(tokens) {
-  if (tokens < 1000) return String(tokens);
-  return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
 }
 /** One-line user-facing receipt: what happened, what it cost, what to do. */
 export function formatInvalidationReceipt(receipt, qualifier) {

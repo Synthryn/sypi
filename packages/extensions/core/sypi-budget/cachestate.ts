@@ -14,6 +14,7 @@
  * names, so nothing here is provider-specific; a provider reporting neither
  * lands in `uncached`, which is also the truth.
  */
+import { compactTokens } from "./budget.ts";
 import { type InvalidationId, invalidationEvent } from "./invalidation.ts";
 
 export type CacheState = "hit" | "partial" | "miss" | "stale" | "reset" | "uncached";
@@ -43,11 +44,6 @@ export interface CacheVerdict {
   readonly write: number;
 }
 
-function compact(tokens: number): string {
-  if (tokens < 1000) return String(tokens);
-  return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
-}
-
 /**
  * Name this turn's cache state. Order matters: nothing cached beats everything,
  * a known cause beats an unexplained rewrite, and a read beats a write, because
@@ -55,13 +51,13 @@ function compact(tokens: number): string {
  */
 export function classifyCache(turn: CacheTurn): CacheVerdict {
   const { read, write, cause, hadEntry } = turn;
-  const sizes = `read ${compact(read)}, wrote ${compact(write)}`;
+  const sizes = `read ${compactTokens(read)}, wrote ${compactTokens(write)}`;
 
   if (read <= 0 && write <= 0) {
     return {
       state: "uncached",
       label: "not cached",
-      detail: `nothing was cached this turn, ${compact(turn.uncachedInput)} tokens billed at full input price`,
+      detail: `nothing was cached this turn, ${compactTokens(turn.uncachedInput)} tokens billed at full input price`,
       remedy: invalidationEvent("below-cache-minimum").mitigation,
       read,
       write,
@@ -73,7 +69,7 @@ export function classifyCache(turn: CacheTurn): CacheVerdict {
       return {
         state: "miss",
         label: "first write",
-        detail: `no entry existed yet, wrote ${compact(write)} tokens`,
+        detail: `no entry existed yet, wrote ${compactTokens(write)} tokens`,
         remedy: undefined,
         read,
         write,
@@ -84,7 +80,7 @@ export function classifyCache(turn: CacheTurn): CacheVerdict {
       return {
         state: "stale",
         label: "expired",
-        detail: `nothing changed, the entry aged out and ${compact(write)} tokens were rewritten`,
+        detail: `nothing changed, the entry aged out and ${compactTokens(write)} tokens were rewritten`,
         remedy: event.mitigation,
         read,
         write,
@@ -94,7 +90,7 @@ export function classifyCache(turn: CacheTurn): CacheVerdict {
     return {
       state: "reset",
       label: event.label,
-      detail: `${event.trigger}, rewriting ${compact(write)} tokens`,
+      detail: `${event.trigger}, rewriting ${compactTokens(write)} tokens`,
       remedy: event.mitigation,
       read,
       write,

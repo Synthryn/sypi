@@ -17,7 +17,7 @@ import {
   type StyledText,
 } from "@synthryn/sypi-coding-agent/extension-ui";
 import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
-import type { ConversationLedger, PrefixPlan } from "./budget.ts";
+import { compactTokens, type ConversationLedger, type PrefixPlan } from "./budget.ts";
 import type { BreakpointPlan } from "./breakpoints.ts";
 import { formatBreakpointPlan } from "./breakpoints.ts";
 import type { CacheHistory } from "./cachestate.ts";
@@ -47,11 +47,6 @@ export interface ReportRow {
 
 const EMPTY_STATE = "budget: nothing measured yet - the first request seals the prefix";
 
-function compact(tokens: number): string {
-  if (tokens < 1000) return String(tokens);
-  return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
-}
-
 function percent(fraction: number): string {
   return `${(fraction * 100).toFixed(0)}%`;
 }
@@ -74,7 +69,7 @@ function prefixRow(state: BudgetState): ReportRow {
   const detail = [formatReconciliation(report)];
   if (biggest !== undefined) {
     detail.push(
-      `largest reducible source: ${biggest.label} at ${compact(biggest.estimate)} tokens, ${percent(biggest.share)} of the prefix`,
+      `largest reducible source: ${biggest.label} at ${compactTokens(biggest.estimate)} tokens, ${percent(biggest.share)} of the prefix`,
     );
   }
   for (const decision of plan.decisions) {
@@ -88,7 +83,7 @@ function prefixRow(state: BudgetState): ReportRow {
   }
   return {
     label: "prefix",
-    summary: `${compact(plan.estimate)} estimated, ${compact(plan.spent)} worst-case of ${compact(plan.budget)} budget`,
+    summary: `${compactTokens(plan.estimate)} estimated, ${compactTokens(plan.spent)} worst-case of ${compactTokens(plan.budget)} budget`,
     detail,
   };
 }
@@ -108,11 +103,13 @@ function sourceRows(state: BudgetState): readonly ReportRow[] {
                 ? "optional - dropping it frees the whole row"
                 : "required - not droppable",
             ]
-          : parts.slice(0, 12).map((part) => `${part.label} - ${compact(part.estimate)} tokens`);
+          : parts
+              .slice(0, 12)
+              .map((part) => `${part.label} - ${compactTokens(part.estimate)} tokens`);
       if (parts.length > 12) detail.push(`+${parts.length - 12} more`);
       return {
         label: row.label,
-        summary: `${compact(row.estimate)} tokens, ${percent(row.share)} of the prefix`,
+        summary: `${compactTokens(row.estimate)} tokens, ${percent(row.share)} of the prefix`,
         detail,
       };
     });
@@ -123,8 +120,8 @@ function windowRow(state: BudgetState): ReportRow | undefined {
   if (ledger === undefined) return undefined;
   const release = ledger.releasePlan(state.compactAtPressure);
   const detail = [
-    `${compact(ledger.requestTokens())} worst-case tokens per request, sealed prefix included`,
-    `${compact(Math.max(ledger.headroom(), 0))} tokens of headroom left`,
+    `${compactTokens(ledger.requestTokens())} worst-case tokens per request, sealed prefix included`,
+    `${compactTokens(Math.max(ledger.headroom(), 0))} tokens of headroom left`,
   ];
   detail.push(
     release.length === 0
@@ -132,11 +129,11 @@ function windowRow(state: BudgetState): ReportRow | undefined {
       : `over the ${percent(state.compactAtPressure)} release threshold - compaction has to free ${release.length} items, largest first`,
   );
   for (const item of release.slice(0, 5)) {
-    detail.push(`${item.id} (${item.kind}) - ${compact(item.worstCase)} tokens`);
+    detail.push(`${item.id} (${item.kind}) - ${compactTokens(item.worstCase)} tokens`);
   }
   return {
     label: "conversation window",
-    summary: `${compact(ledger.resident())} resident tokens, ${percent(ledger.pressure())} full`,
+    summary: `${compactTokens(ledger.resident())} resident tokens, ${percent(ledger.pressure())} full`,
     detail,
   };
 }

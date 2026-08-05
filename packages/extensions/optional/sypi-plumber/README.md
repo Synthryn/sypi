@@ -54,8 +54,8 @@ never dump the whole table back into context.
 
 ## Design notes
 
-- Imports only `sypi-core` (`stateDir`, `readJsonState`,
-  `writeJsonState`).
+- Imports only the extension API (`extensionStateDir`,
+  `readAtomicStateObject`, `updateAtomicStateObject`).
 - Exactly one registered tool; all behavior via `op:`.
 - The loaded table is cached at `~/.sypi/plumber/current.json`,
   never the user's repo.

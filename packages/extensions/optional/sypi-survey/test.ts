@@ -9,7 +9,6 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetStateCache } from "../../../coding-agent/src/core/state.ts";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
 import surveyExtension, { ensureSurvey, readSurveyConfig, surveyBlock } from "./src/index.ts";
 import { estimateTokens, renderSurvey, SURVEY_MARKER } from "./src/render.ts";
@@ -62,10 +61,6 @@ function survey(cwd: string): ReturnType<typeof computeSurvey> {
 }
 
 describe("sypi-survey — repo discovery", () => {
-  beforeEach(() => {
-    resetStateCache();
-  });
-
   it("lists every git root in a parent-of-repos layout with name@version", () => {
     const { parent } = makeMultiRepo();
     const data = survey(parent);
@@ -219,7 +214,6 @@ describe("sypi-survey — cache", () => {
   let node: string;
 
   beforeEach(() => {
-    resetStateCache();
     const fixture = makeMultiRepo();
     parent = fixture.parent;
     node = fixture.node;
@@ -280,7 +274,6 @@ describe("sypi-survey — config", () => {
   let parent: string;
 
   beforeEach(() => {
-    resetStateCache();
     parent = makeMultiRepo().parent;
     createHarness({ cwd: parent });
   });
@@ -321,7 +314,6 @@ describe("sypi-survey — session wiring", () => {
   let parent: string;
 
   beforeEach(async () => {
-    resetStateCache();
     parent = makeMultiRepo().parent;
     h = createHarness({ cwd: parent });
     await h.load(surveyExtension);

@@ -20,6 +20,16 @@
  * the estimator's stated error bound rather than at its average accuracy.
  */
 /**
+ * A token count as this domain shows it: exact below a thousand, else "k" with
+ * one decimal until five figures. Every surface in the package formats through
+ * this, so the report, the cache verdict and the invalidation receipt cannot
+ * quote the same number three different ways.
+ */
+export function compactTokens(tokens) {
+  if (tokens < 1000) return String(tokens);
+  return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
+}
+/**
  * Value per worst-case token. Ranking on density rather than raw value is what
  * lets a cheap moderately-valuable source outrank an expensive one.
  */

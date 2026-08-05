@@ -1705,7 +1705,7 @@ describe("sypi-web tiered fetch", () => {
 });
 
 // ---------------------------------------------------------------------------
-// SPA-domain memory: concurrent writers (T-1086)
+// SPA-domain memory: concurrent writers
 // ---------------------------------------------------------------------------
 
 interface DomainWriter {

@@ -1604,7 +1604,7 @@ describe("sypi-permissions untrusted-content quarantine", () => {
     expect(chained?.block).toBe(true);
   });
 
-  it("gates external-send MCP tools but not local/read MCP tools", async () => {
+  it("gates MCP tools it cannot read as a fetch, and leaves reads alone", async () => {
     await ingest("mcp__gmail__list_messages"); // an MCP read taints the session
     const send = await h.runToolCall({
       toolName: "mcp__gmail__send_email",
@@ -1612,13 +1612,21 @@ describe("sypi-permissions untrusted-content quarantine", () => {
       input: {},
     });
     expect(send?.block).toBe(true);
-    // A local filesystem MCP write is not external egress — it stays unblocked.
+    // `write_file` may well be a local filesystem server, but the name is the only evidence there
+    // is, and a tainted session gates what it cannot vouch for — the same rule as an unknown binary.
     const write = await h.runToolCall({
       toolName: "mcp__filesystem__write_file",
       toolCallId: "m2",
       input: { path: "a.ts" },
     });
-    expect(write).toBeUndefined();
+    expect(write?.block).toBe(true);
+    // A read is recognizable, so it stays unblocked.
+    const read = await h.runToolCall({
+      toolName: "mcp__filesystem__read_file",
+      toolCallId: "m3",
+      input: { path: "a.ts" },
+    });
+    expect(read).toBeUndefined();
   });
 
   it("does not taint on a failed (isError) web read", async () => {

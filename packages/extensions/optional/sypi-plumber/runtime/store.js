@@ -35,8 +35,8 @@ const TABLE_SCHEMA = Type.Object({
   rows: Type.Array(Type.Record(Type.String(), CELL_SCHEMA)),
 });
 // The schema is structurally the `Table` type. `readCurrent`'s declared
-// `Table | undefined` return, fed the `Static<typeof TABLE_SCHEMA>` that
-// `readJsonState` produces, is the compile-time check the two never drift.
+// `Table | undefined` return, narrowed by the `Check` below, is the
+// compile-time check the two never drift.
 function currentPath() {
   return join(extensionStateDir("plumber"), "current.json");
 }

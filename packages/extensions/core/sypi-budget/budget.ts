@@ -21,6 +21,17 @@
  */
 
 /**
+ * A token count as this domain shows it: exact below a thousand, else "k" with
+ * one decimal until five figures. Every surface in the package formats through
+ * this, so the report, the cache verdict and the invalidation receipt cannot
+ * quote the same number three different ways.
+ */
+export function compactTokens(tokens: number): string {
+  if (tokens < 1000) return String(tokens);
+  return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
+}
+
+/**
  * A source's constituent parts, priced individually. A group is the unit a user
  * can admit or drop; a part is the unit that answers where the tokens went.
  */
