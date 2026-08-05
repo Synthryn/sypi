@@ -119,6 +119,12 @@ export interface McpClientOptions {
   clientName?: string;
   clientVersion?: string;
   timeoutMs?: number;
+  /**
+   * Called once when the connection drops without this client having asked —
+   * the server exited, its transport died. A `close()` this client initiated is
+   * not a disconnect and never fires it.
+   */
+  onDisconnect?: () => void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -279,12 +285,14 @@ export class McpClient {
   private readonly client: Client;
   private readonly transport: McpTransport;
   private readonly requestOptions: RequestOptions;
+  private readonly onDisconnect: (() => void) | undefined;
   private serverCapabilities: Record<string, unknown> = {};
   private closed = false;
 
   constructor(transport: McpTransport, options?: McpClientOptions) {
     this.transport = transport;
     this.requestOptions = { timeout: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS };
+    this.onDisconnect = options?.onDisconnect;
     this.client = new Client(
       {
         name: options?.clientName ?? "sypi-mcp",
@@ -298,6 +306,17 @@ export class McpClient {
     // them surface; a genuinely dead server still rejects through onclose.
     // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Protocol exposes onerror as a plain property, not an EventTarget
     this.client.onerror = (): void => {};
+    // A transport that closes with no `close()` behind it is a server that
+    // died. Mark the client spent so later calls fail fast instead of hanging
+    // on a gone peer, and tell the owner, which is still holding a connection
+    // whose tools can never run again. The SDK fires this before it rejects
+    // the in-flight requests, so a caller awaiting one still sees its error.
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Protocol exposes onclose as a plain property, not an EventTarget
+    this.client.onclose = (): void => {
+      if (this.closed) return;
+      this.closed = true;
+      this.onDisconnect?.();
+    };
   }
 
   /** Connect the transport and run the `initialize` handshake. */
@@ -305,6 +324,10 @@ export class McpClient {
     await this.client.connect(this.transport, this.requestOptions);
     const capabilities = this.client.getServerCapabilities();
     this.serverCapabilities = isRecord(capabilities) ? capabilities : {};
+  }
+
+  get supportsTools(): boolean {
+    return isRecord(this.serverCapabilities["tools"]);
   }
 
   get supportsPrompts(): boolean {

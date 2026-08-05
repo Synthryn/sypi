@@ -222,6 +222,88 @@ function versionServer(version: unknown): {
   return { transport, methods, closed: () => closed };
 }
 
+/**
+ * A server that supports resources and nothing else: it declares only the
+ * `resources` capability and answers every other method — `tools/list`
+ * included — with the wire's MethodNotFound.
+ */
+function resourcesOnlyServer(): McpTransport {
+  const transport: McpTransport = {
+    async start(): Promise<void> {},
+    async send(message: JSONRPCMessage): Promise<void> {
+      if (!("id" in message) || typeof message.id !== "number" || !("method" in message)) return;
+      const id = message.id;
+      if (message.method === "initialize") {
+        transport.onmessage?.({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion: "2024-11-05",
+            capabilities: { resources: {} },
+            serverInfo: { name: "docs", version: "1.0.0" },
+          },
+        });
+        return;
+      }
+      if (message.method === "resources/list") {
+        transport.onmessage?.({
+          jsonrpc: "2.0",
+          id,
+          result: { resources: [{ uri: "file:///readme", name: "readme" }] },
+        });
+        return;
+      }
+      if (message.method === "resources/templates/list") {
+        transport.onmessage?.({ jsonrpc: "2.0", id, result: { resourceTemplates: [] } });
+        return;
+      }
+      transport.onmessage?.({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32601, message: `method not found: ${message.method}` },
+      });
+    },
+    async close(): Promise<void> {
+      transport.onclose?.();
+    },
+  };
+  return transport;
+}
+
+/**
+ * A server that handshakes cleanly, declares tools, and then fails `tools/list`
+ * — the post-handshake window, where the SDK does NOT close itself. Records
+ * whether its transport was ever closed.
+ */
+function failsAfterHandshake(): { spawn: () => McpTransport; closed: () => boolean } {
+  let closed = false;
+  const transport: McpTransport = {
+    async start(): Promise<void> {},
+    async send(message: JSONRPCMessage): Promise<void> {
+      if (!("id" in message) || typeof message.id !== "number" || !("method" in message)) return;
+      const id = message.id;
+      transport.onmessage?.(
+        message.method === "initialize"
+          ? {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                protocolVersion: "2024-11-05",
+                capabilities: { tools: {} },
+                serverInfo: { name: "flaky", version: "1.0.0" },
+              },
+            }
+          : { jsonrpc: "2.0", id, error: { code: -32000, message: "tools are on fire" } },
+      );
+    },
+    async close(): Promise<void> {
+      closed = true;
+      transport.onclose?.();
+    },
+  };
+  return { spawn: (): McpTransport => transport, closed: (): boolean => closed };
+}
+
 describe("sypi-mcp McpClient", () => {
   it("handshakes, lists tools, and routes a call through the fake transport", async () => {
     const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
@@ -284,6 +366,36 @@ describe("sypi-mcp McpClient", () => {
     await expect(client.listResourceTemplates()).resolves.toEqual([]);
     // The tolerance is scoped to those three: tools/list has no such excuse.
     await expect(client.listTools()).rejects.toThrow("method not found");
+  });
+
+  it("reports each capability from what the server actually declared", async () => {
+    const client = new McpClient(resourcesOnlyServer(), { timeoutMs: 1000 });
+    await client.initialize();
+    expect(client.supportsTools).toBe(false);
+    expect(client.supportsPrompts).toBe(false);
+    expect(client.supportsResources).toBe(true);
+    client.close();
+  });
+
+  it("fires onDisconnect when the transport closes on its own, not on close()", async () => {
+    const disconnects: string[] = [];
+    const transport = makeFakeServer();
+    const client = new McpClient(transport, {
+      timeoutMs: 1000,
+      onDisconnect: () => disconnects.push("dropped"),
+    });
+    await client.initialize();
+    expect(disconnects).toEqual([]);
+
+    // The server exits: the SDK reports the close through the transport.
+    transport.onclose?.();
+    expect(disconnects).toEqual(["dropped"]);
+
+    // A spent client refuses further work rather than hanging on a gone peer,
+    // and an owner's own close() is never a second disconnect.
+    await expect(client.listTools()).rejects.toThrow("MCP client closed");
+    client.close();
+    expect(disconnects).toEqual(["dropped"]);
   });
 
   it("times out a silent server at the configured timeout, not the SDK's default", async () => {
@@ -621,6 +733,62 @@ describe("sypi-mcp extension", () => {
     expect(warning?.message).toContain("broken");
     const list = await h.callTool("mcp", { op: "list" });
     expect(list.content[0]?.text).toContain("broken: unavailable — spawn nope ENOENT");
+  });
+
+  it("connects a resources-only server and registers what it does support", async () => {
+    h.scopedSettings.set("mcp", { docs: { command: "node", args: [] } });
+    activate(h.pi, { spawn: resourcesOnlyServer, timeoutMs: 1000 });
+    await startSession(h);
+
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain("docs (0 tool(s)):");
+    expect(list.content[0]?.text).not.toContain("unavailable");
+    const resources = await h.callTool("mcp", { op: "resources", server: "docs" });
+    expect(resources.content[0]?.text).toContain("file:///readme");
+  });
+
+  it("closes the client when a server fails after its handshake succeeded", async () => {
+    h.scopedSettings.set("mcp", { flaky: { command: "node", args: [] } });
+    const server = failsAfterHandshake();
+    activate(h.pi, { spawn: server.spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    // The stdio child would otherwise outlive the failure for the whole session.
+    expect(server.closed()).toBe(true);
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain(
+      "flaky: unavailable — MCP error -32000: tools are on fire",
+    );
+  });
+
+  it("retires a connection when its server exits mid-session", async () => {
+    h.scopedSettings.set("mcp", { stub: { command: "node", args: [] } });
+    const transports: McpTransport[] = [];
+    activate(h.pi, {
+      spawn: (): McpTransport => {
+        const transport = makeFakeServer();
+        transports.push(transport);
+        return transport;
+      },
+      timeoutMs: 1000,
+    });
+    await startSession(h);
+    expect((await h.callTool("mcp", { op: "list" })).content[0]?.text).toContain(
+      "stub (1 tool(s))",
+    );
+
+    transports[0]?.onclose?.();
+
+    // No user action in between: the model's view and the board both move.
+    const warning = h.notifications.at(-1);
+    expect(warning?.level).toBe("warning");
+    expect(warning?.message).toContain('mcp: server "stub" unavailable — server disconnected');
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain("stub: unavailable — server disconnected");
+    expect(list.content[0]?.text).not.toContain("echo");
+    h.mode = "cli";
+    await h.runCommand("mcp");
+    expect(h.notifications.at(-1)?.message ?? "").toContain("stub: server disconnected");
   });
 
   it("shows a how-to-add hint when no servers are configured", async () => {

@@ -191,11 +191,13 @@ export class McpClient {
   client;
   transport;
   requestOptions;
+  onDisconnect;
   serverCapabilities = {};
   closed = false;
   constructor(transport, options) {
     this.transport = transport;
     this.requestOptions = { timeout: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS };
+    this.onDisconnect = options?.onDisconnect;
     this.client = new Client(
       {
         name: options?.clientName ?? "sypi-mcp",
@@ -209,12 +211,26 @@ export class McpClient {
     // them surface; a genuinely dead server still rejects through onclose.
     // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Protocol exposes onerror as a plain property, not an EventTarget
     this.client.onerror = () => {};
+    // A transport that closes with no `close()` behind it is a server that
+    // died. Mark the client spent so later calls fail fast instead of hanging
+    // on a gone peer, and tell the owner, which is still holding a connection
+    // whose tools can never run again. The SDK fires this before it rejects
+    // the in-flight requests, so a caller awaiting one still sees its error.
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the SDK's Protocol exposes onclose as a plain property, not an EventTarget
+    this.client.onclose = () => {
+      if (this.closed) return;
+      this.closed = true;
+      this.onDisconnect?.();
+    };
   }
   /** Connect the transport and run the `initialize` handshake. */
   async initialize() {
     await this.client.connect(this.transport, this.requestOptions);
     const capabilities = this.client.getServerCapabilities();
     this.serverCapabilities = isRecord(capabilities) ? capabilities : {};
+  }
+  get supportsTools() {
+    return isRecord(this.serverCapabilities["tools"]);
   }
   get supportsPrompts() {
     return isRecord(this.serverCapabilities["prompts"]);
