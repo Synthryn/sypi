@@ -11,6 +11,9 @@
     "packages/coding-agent/src/core/export-html/vendor",
     // Generated model data: bytes must match the generator output (hash-checked)
     "packages/ai/src/providers/data",
+    // Generated profile schema: bytes must match `npm run gen:schema` output
+    // (drift-gated by test/profile-schema-freshness.test.ts)
+    "profile.schema.json",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus",
     // Recorded benchmark results are artifacts of a run, not source; their

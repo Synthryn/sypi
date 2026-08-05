@@ -7,9 +7,9 @@
  * ship the compiled files. Nothing else rebuilds them — build-packages.mjs
  * deliberately omits the extension workspaces — so an edited `.ts` without
  * the manual rebuild would ship stale runtime green. This step reruns every
- * extension build and fails when any tracked `.js` comes out different from
- * the tree as it stood (not from HEAD, so uncommitted-but-consistent local
- * work still passes).
+ * extension build and fails when any tracked runtime file (`.js`, plus
+ * build-copied `.json` data) comes out different from the tree as it stood
+ * (not from HEAD, so uncommitted-but-consistent local work still passes).
  *
  * Rebuilt files whose bytes did not change get their mtimes restored: the
  * extension tiers are cache inputs to the coding-agent package build, and a
@@ -85,9 +85,14 @@ function trackedFiles(dir, patterns) {
   return listed.split("\0").filter((path) => path !== "");
 }
 
-/** Tracked `.js` under one package: the committed runtime this gate protects. */
+/**
+ * Tracked runtime under one package: the compiled `.js` plus any tracked
+ * `.json` a build regenerates (sypi-slop copies `src/rules` into
+ * `runtime/rules`, which ships in the committed runtime like the `.js`
+ * does). Tracked files a build never rewrites compare hash-equal and pass.
+ */
 function trackedRuntimeFiles(dir) {
-  return trackedFiles(dir, ["*.js"]);
+  return trackedFiles(dir, ["*.js", "*.json"]);
 }
 
 /**
