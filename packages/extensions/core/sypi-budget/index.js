@@ -409,7 +409,7 @@ export function registerBudget(pi, deps = {}) {
     description: "Prefix budget, cumulative conversation window, and prompt-cache state",
     handler: async (_args, ctx) => {
       const live = snapshot();
-      if (ctx.mode !== "tui" || !ctx.hasUI) {
+      if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
         ctx.ui.notify(reportText(live), "info");
         return;
       }

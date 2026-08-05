@@ -9,15 +9,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
+import type {
+  CredentialStore,
+  ExtensionAPI,
+  ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import {
+  CredentialStoreUnavailableError,
   getSelectListTheme,
+  keyringStore,
   mountBoard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Component } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import * as credentialStore from "./credential-store.ts";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {
@@ -117,7 +122,7 @@ const UNLOCK_TTL_MS = 30 * 60 * 1000;
 
 /** Injection points, so tests never open a socket or touch the real keyring. */
 export type Deps = {
-  readonly store?: credentialStore.CredentialStore | undefined;
+  readonly store?: CredentialStore | undefined;
   readonly runner?: Runner | undefined;
   readonly now?: (() => number) | undefined;
 };
@@ -471,7 +476,7 @@ async function prodTablesFlow(c: CommandCtx, config: Config): Promise<void> {
 }
 
 export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
-  const store = deps.store ?? credentialStore.keyringStore();
+  const store = deps.store ?? keyringStore();
   const runner = deps.runner ?? dispatchingRunner;
   const now = deps.now ?? ((): number => Date.now());
   const grants = new Grants(now);
@@ -539,8 +544,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     try {
       password = await store.get(SERVICE, name);
     } catch (error) {
-      if (error instanceof credentialStore.CredentialStoreUnavailableError)
-        return { error: error.message };
+      if (error instanceof CredentialStoreUnavailableError) return { error: error.message };
       throw error;
     }
     if (password === undefined) {

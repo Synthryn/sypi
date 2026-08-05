@@ -18,18 +18,18 @@ var __rewriteRelativeImportExtension =
     return path;
   };
 /**
- * sypi-memory/natives — package-owned native capability probing.
+ * sypi-memory/natives — package-owned native capability selection.
  *
- * The host does not expose its sqlite/openSqlite/selectNative seams through the
- * extension API, so this package owns the same probe-once, declare-the-fallback
- * behavior itself. Import success is not evidence: the extension is only as
- * good as the runtime actually doing the work, so each entry probes the real
- * dependency. `selectNative` remembers the settled answer per process so every
- * caller chooses the same way, and `resetNativeSelections` forgets it for
- * tests that re-probe under changed conditions.
+ * The probes themselves come from the extension API (`probeSqliteVec`,
+ * `probeOnnxRuntime`); the sqlite driver seam and the probe-once selection stay
+ * package-owned because the host does not expose openSqlite/selectNative.
+ * `selectNative` remembers the settled answer per process so every caller
+ * chooses the same way, and `resetNativeSelections` forgets it for tests that
+ * re-probe under changed conditions.
  */
 import { existsSync } from "node:fs";
 import { platform } from "node:os";
+import { probeOnnxRuntime, probeSqliteVec } from "@synthryn/sypi-coding-agent/extension-api";
 function message(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -113,78 +113,6 @@ export async function sqliteVecLibrary() {
     return existsSync(path) ? path : undefined;
   } catch {
     return undefined;
-  }
-}
-function blob(values) {
-  return new Uint8Array(Float32Array.from(values).buffer);
-}
-/** Two orthogonal vectors, then a nearest-neighbour query that must rank the
- * matching one first — the extension is doing the distance work, not JavaScript. */
-async function probeSqliteVec() {
-  const id = "sqlite-vec";
-  const exercised = "loaded vec0, indexed two vectors and ranked a nearest-neighbour query";
-  try {
-    const handle = await openSqlite(":memory:");
-    try {
-      if (!handle.extensions) {
-        return {
-          id,
-          status: "degraded",
-          exercised,
-          detail: `${handle.runtime} on ${platform()} cannot load extensions`,
-        };
-      }
-      const library = await sqliteVecLibrary();
-      if (library === undefined) {
-        return { id, status: "degraded", exercised, detail: "vec0 is not on this machine" };
-      }
-      handle.db.loadExtension(library);
-      handle.db.exec(
-        "create virtual table probe using vec0(embedding float[4] distance_metric=cosine)",
-      );
-      const insert = handle.db.prepare("insert into probe(rowid, embedding) values (?, ?)");
-      insert.run(1n, blob([1, 0, 0, 0]));
-      insert.run(2n, blob([0, 1, 0, 0]));
-      const hits = handle.db
-        .prepare("select rowid from probe where embedding match ? and k = ? order by distance")
-        .all(blob([1, 0, 0, 0]), 2);
-      const first = hits[0]?.["rowid"];
-      const ok = hits.length === 2 && Number(first) === 1;
-      return ok
-        ? { id, status: "ok", exercised, detail: handle.runtime }
-        : { id, status: "failed", exercised, detail: `ranked ${JSON.stringify(hits)}` };
-    } finally {
-      handle.db.close();
-    }
-  } catch (error) {
-    return { id, status: "failed", exercised, detail: message(error) };
-  }
-}
-/**
- * Push a deliberately invalid model through the session loader. The value is
- * the shape of the answer: the native runtime must reject it back into
- * JavaScript, because the failure this guards against is a native layer that
- * aborts the process instead. A real inference needs a model download and is
- * therefore not exercised here.
- */
-async function probeOnnxRuntime() {
-  const id = "onnxruntime";
-  const exercised = "called the native session loader and required it to reject a bad model in JS";
-  try {
-    const mod = await import("onnxruntime-node");
-    const runtime = mod.default ?? mod;
-    const create = runtime.InferenceSession?.create;
-    if (typeof create !== "function") {
-      return { id, status: "failed", exercised, detail: "no InferenceSession.create" };
-    }
-    try {
-      await create(new Uint8Array([0, 1, 2, 3]));
-      return { id, status: "failed", exercised, detail: "a malformed model was accepted" };
-    } catch (error) {
-      return { id, status: "ok", exercised, detail: message(error).slice(0, 160) };
-    }
-  } catch (error) {
-    return { id, status: "failed", exercised, detail: message(error).slice(0, 400) };
   }
 }
 /** The declared fallbacks, keyed by the same ids the probes answer for. */

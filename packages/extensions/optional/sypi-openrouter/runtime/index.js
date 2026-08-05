@@ -229,6 +229,14 @@ const REFRESH_PROVIDERS = "\u0000refresh";
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
 const PICKER_HINT = "type filter · ↑↓ move · enter pick · q/esc close";
 async function pick(ctx, items, activeIndex, title) {
+  const dialog = async () => {
+    const label = await ctx.ui.select(
+      title,
+      items.map((item) => item.label),
+    );
+    return items.find((item) => item.label === label)?.value;
+  };
+  if (typeof ctx.ui.runBoard !== "function") return dialog();
   const result = await ctx.ui.runBoard({
     factory: (tui, _theme, _keybindings, done) =>
       createPicker(
@@ -244,13 +252,7 @@ async function pick(ctx, items, activeIndex, title) {
       legend: () => [PICKER_HINT],
       cancelValue: () => undefined,
     },
-    dialog: async () => {
-      const label = await ctx.ui.select(
-        title,
-        items.map((item) => item.label),
-      );
-      return items.find((item) => item.label === label)?.value;
-    },
+    dialog,
     headless: () => undefined,
   });
   return result.value;

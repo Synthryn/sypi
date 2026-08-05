@@ -15,6 +15,15 @@ export function createHashlineToolDefinition(): ReturnType<
   return createCoreHashlineToolDefinition();
 }
 
+// ── native dependency probes ──
+
+/** What a native-dependency probe observed; `ok` means the dependency did the work. */
+export type { NativeProbe, ProbeStatus } from "../core/natives.ts";
+/** Prove sqlite-vec's vec0 can index and rank vectors on this runtime. */
+export { probeSqliteVec } from "../core/natives.ts";
+/** Prove the ONNX session loader rejects a bad model in JS instead of aborting. */
+export { probeOnnxRuntime } from "../core/natives.ts";
+
 // ── roster inspection and package identity ──
 
 /** Directory containing the host-owned bundled roster for read-only consumers. */

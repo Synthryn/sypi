@@ -212,7 +212,7 @@ function sameFlags(a: MdSpan, b: MdSpan): boolean {
   );
 }
 
-export function parseInline(text: string): MdSpan[] {
+function parseInline(text: string): MdSpan[] {
   const raw: MdSpan[] = [];
   scanInline(text, { bold: false, italic: false, href: undefined }, raw);
   const merged: MdSpan[] = [];
@@ -229,7 +229,7 @@ export function plainText(spans: readonly MdSpan[]): string {
 }
 
 /** Append a ` (url)` suffix span after each link run whose label isn't the URL itself. */
-export function withLinkUrls(spans: readonly MdSpan[]): MdSpan[] {
+function withLinkUrls(spans: readonly MdSpan[]): MdSpan[] {
   const out: MdSpan[] = [];
   let i = 0;
   while (i < spans.length) {
@@ -382,7 +382,7 @@ function parseTable(
 }
 
 /** Parse markdown into blocks. Scoped to the common blocks; never reads disk. */
-export function parseMarkdown(source: string): MdBlock[] {
+function parseMarkdown(source: string): MdBlock[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: MdBlock[] = [];
   let i = 0;
@@ -558,7 +558,7 @@ function paintSpan(span: MdSpan, style: MdStyle, base: MdColor): string {
   return out;
 }
 
-export function paintSpans(spans: readonly MdSpan[], style: MdStyle, base: MdColor): string {
+function paintSpans(spans: readonly MdSpan[], style: MdStyle, base: MdColor): string {
   return spans.map((span) => paintSpan(span, style, base)).join("");
 }
 
@@ -689,7 +689,7 @@ function renderBlock(block: MdBlock, style: MdStyle, width: number, base: MdColo
 }
 
 /** Render parsed blocks to painted terminal lines (one blank line between blocks). */
-export function renderBlocks(
+function renderBlocks(
   blocks: readonly MdBlock[],
   style: MdStyle,
   width: number,

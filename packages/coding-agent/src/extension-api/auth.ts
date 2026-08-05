@@ -98,6 +98,15 @@ export type { AuthCodeRefreshConfig } from "../core/oauth-code.ts";
 /** Refresh an authorization-code grant's tokens. */
 export { refreshAuthCodeTokens } from "../core/oauth-code.ts";
 
+// ── OS keyring ──
+
+/** Storage for one secret in the OS credential store, keyed by (service, account). */
+export type { CredentialStore } from "../core/credentials.ts";
+/** Raised when the OS credential store itself is unreachable, not when a secret is absent. */
+export { CredentialStoreUnavailableError } from "../core/credentials.ts";
+/** One code path across macOS Keychain, Windows Credential Manager, and Secret Service. */
+export { keyringStore } from "../core/credentials.ts";
+
 // ── host capability contracts ──
 
 /** Provider-auth method: "oauth" | "api-key" | "enterprise". */

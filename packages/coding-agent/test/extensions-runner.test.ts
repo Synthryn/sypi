@@ -1635,7 +1635,9 @@ describe("ExtensionRunner", () => {
       );
       runner.bindCore(extensionActions, extensionContextActions);
 
-      const board = await runner.getUIContext().runBoard({
+      const runBoard = runner.getUIContext().runBoard;
+      if (runBoard === undefined) throw new Error("host does not expose runBoard");
+      const board = await runBoard({
         factory: () => ({ render: () => [], invalidate: () => {} }),
         frame: { title: "status", cancelValue: () => "cancelled" },
         dialog: async () => "dialog",

@@ -9,6 +9,8 @@
 export { SafeHttpError } from "../core/safe-http.ts";
 /** Bounded public HTTP request and response contracts. */
 export type { SafeHttpRequest, SafeHttpResponse } from "../core/safe-http.ts";
+/** Why an IP literal must be refused (loopback/private/link-local/...), or undefined if public. */
+export { safeHttpAddressBlockReason } from "../core/safe-http.ts";
 
 // ── write intent and project write authority ──
 

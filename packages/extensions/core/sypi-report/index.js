@@ -144,7 +144,7 @@ async function captureStructured(ctx, deps) {
 }
 /** Read-only report viewer; closes back to the reports board (never the chat). */
 async function viewReport(ctx, text) {
-  if (ctx.mode !== "tui" || !ctx.hasUI) {
+  if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
     ctx.ui.notify(text, "info");
     return;
   }

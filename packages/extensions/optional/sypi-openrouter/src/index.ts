@@ -313,6 +313,14 @@ async function pick(
   activeIndex: number,
   title: string,
 ): Promise<string | undefined> {
+  const dialog = async (): Promise<string | undefined> => {
+    const label = await ctx.ui.select(
+      title,
+      items.map((item) => item.label),
+    );
+    return items.find((item) => item.label === label)?.value;
+  };
+  if (typeof ctx.ui.runBoard !== "function") return dialog();
   const result = await ctx.ui.runBoard<string | undefined>({
     factory: (tui, _theme, _keybindings, done) =>
       createPicker(
@@ -328,13 +336,7 @@ async function pick(
       legend: () => [PICKER_HINT],
       cancelValue: (): undefined => undefined,
     },
-    dialog: async (): Promise<string | undefined> => {
-      const label = await ctx.ui.select(
-        title,
-        items.map((item) => item.label),
-      );
-      return items.find((item) => item.label === label)?.value;
-    },
+    dialog,
     headless: (): undefined => undefined,
   });
   return result.value;

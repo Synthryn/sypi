@@ -55,6 +55,8 @@ export type {
 export { openBoardCount } from "../core/tui/overlay.ts";
 /** Visible list rows after centered-board chrome, capped for stable navigation. */
 export { rowBudget } from "../core/tui/overlay.ts";
+/** Rows a centered modal body may render before the overlay clips the card's bottom chrome. */
+export { modalBodyRows } from "../core/tui/overlay.ts";
 /** Route a board through framed TUI, dialog, or headless presentation. */
 export { runBoard } from "../core/tui/overlay.ts";
 /** Result of a routed board: which presentation ran and its value. */

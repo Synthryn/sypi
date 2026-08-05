@@ -17,6 +17,7 @@ import {
   clampLines,
   bindTheme,
   createSubagentAdapterRegistration,
+  createSubagentMonitor,
   createSubagentToolAdapter,
   createSubagentToolDefinition,
   createInteractiveToolRegistration,
@@ -933,7 +934,7 @@ export function registerSubagents(pi, wiring) {
         ultracode(sub.slice("ultra".length).trim(), ctx);
         return;
       }
-      if (ctx.mode !== "tui" || !ctx.hasUI) {
+      if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
         // The roster editor and the drilldown below are reachable only from a
         // command, so both load on first use rather than on every session start.
         const { rosterTableText } = await import("./ui.js");
@@ -1027,7 +1028,7 @@ export function registerSubagents(pi, wiring) {
   // Live details board for subagent instances (distinct from `/agents`, which
   // picks roster defs). The persistent strip names the alt+a drill-in inline.
   const openAgentMonitor = async (ctx) => {
-    if (ctx.mode !== "tui" || !ctx.hasUI) return;
+    if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") return;
     const manager = managerFor(ctx);
     const records = manager.activity().timeline;
     // Resolve each def's settings once on open rather than on every poll tick.
@@ -1036,10 +1037,9 @@ export function registerSubagents(pi, wiring) {
     for (const [name, def] of defs) {
       summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
     }
-    const { createDrilldown } = await import("./drilldown.js");
     await ctx.ui.runBoard({
       factory: (tui, _theme, _keybindings, done) =>
-        createDrilldown({
+        createSubagentMonitor({
           records,
           currentPersona: () => activeAgent,
           // Live record first, else the history-log snapshot.

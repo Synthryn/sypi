@@ -241,8 +241,12 @@ export interface ExtensionUIContext {
     },
   ): Promise<T>;
 
-  /** Route a framed board through package-owned TUI, dialog, or headless lifecycle. */
-  runBoard<T>(options: ExtensionBoardOptions<T>): Promise<BoardRun<T>>;
+  /**
+   * Route a framed board through package-owned TUI, dialog, or headless
+   * lifecycle. Optional: an older host may not provide it, so feature-detect
+   * (`typeof ctx.ui.runBoard === "function"`) and fall back to `custom`.
+   */
+  runBoard?<T>(options: ExtensionBoardOptions<T>): Promise<BoardRun<T>>;
 
   /** Read host-owned provider-usage state without exposing ledger storage or credentials. */
   readUsageSnapshot: UsageSnapshotReader;

@@ -8,8 +8,7 @@
  * named, routes through the host auth and headers, and silently skips when no
  * cheap model is reachable. Every `ctx` read happens before the first await,
  * since a mid-call session replacement invalidates it. The package reads
- * only; it creates no on-disk state. (The legacy `/history` board stays in
- * `extensions/sypi-sessions` until the kit drops it at 3.5.)
+ * only; it creates no on-disk state.
  */
 import {
   complete,

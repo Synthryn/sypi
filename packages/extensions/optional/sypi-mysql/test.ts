@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
 import { resetExtConfigWarnings } from "@synthryn/sypi-coding-agent/extension-api";
-import type { CredentialStore } from "./src/credential-store.ts";
+import type { CredentialStore } from "@synthryn/sypi-coding-agent/extension-api";
 import type { Config, Connection } from "./src/config.ts";
 import {
   policyFor,

@@ -188,7 +188,7 @@ function blob(values: readonly number[]): Uint8Array {
 
 /** Two orthogonal vectors, then a nearest-neighbour query that must rank the
  * matching one first — the extension is doing the distance work, not JavaScript. */
-async function probeSqliteVec(): Promise<NativeProbe> {
+export async function probeSqliteVec(): Promise<NativeProbe> {
   const id = "sqlite-vec";
   const exercised = "loaded vec0, indexed two vectors and ranked a nearest-neighbour query";
   try {
@@ -236,7 +236,7 @@ async function probeSqliteVec(): Promise<NativeProbe> {
  * aborts the process instead. A real inference needs a model download and is
  * therefore not exercised here.
  */
-async function probeOnnxRuntime(): Promise<NativeProbe> {
+export async function probeOnnxRuntime(): Promise<NativeProbe> {
   const id = "onnxruntime";
   const exercised = "called the native session loader and required it to reject a bad model in JS";
   try {

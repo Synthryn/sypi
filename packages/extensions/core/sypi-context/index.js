@@ -401,6 +401,10 @@ export function register(pi, getDeps) {
     // title on its top rule and the per-view legend on its bottom rule, fed the
     // live hint via the shared ref the board updates on each render.
     const hint = { text: BOARD_HINT };
+    if (typeof ctx.ui.runBoard !== "function") {
+      ctx.ui.notify(renderReportText(report), "info");
+      return;
+    }
     await ctx.ui.runBoard({
       factory: (_tui, _theme, _keybindings, done) =>
         createContextBoard(

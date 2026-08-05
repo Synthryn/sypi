@@ -387,7 +387,7 @@ function renderQuestionBody(questions, state, index, width, style) {
   return lines;
 }
 /** Context-sensitive key legend for the frame's bottom rule; blank on the review tab, whose card already carries its own submit footer. */
-export function askLegend(state, questionCount) {
+function askLegend(state, questionCount) {
   if (state.editing) return "enter save · q/esc discard";
   const onReview = questionCount > 1 && state.active === questionCount;
   if (onReview) return "";
@@ -429,7 +429,7 @@ export function renderAsk(questions, state, width, style, framed = false) {
  * centered frame's legend closure reads the same live state); `finish` fires
  * once on submit or cancel.
  */
-export function buildAskComponent(questions, state, style, finish) {
+function buildAskComponent(questions, state, style, finish) {
   return {
     render: (width) => clampLines(renderAsk(questions, state, width, style, true), width),
     handleInput: (data) => {

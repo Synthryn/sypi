@@ -184,7 +184,7 @@ async function captureStructured(ctx: ExtensionContext, deps: ReportDeps): Promi
 
 /** Read-only report viewer; closes back to the reports board (never the chat). */
 async function viewReport(ctx: ExtensionContext, text: string): Promise<void> {
-  if (ctx.mode !== "tui" || !ctx.hasUI) {
+  if (ctx.mode !== "tui" || !ctx.hasUI || typeof ctx.ui.runBoard !== "function") {
     ctx.ui.notify(text, "info");
     return;
   }

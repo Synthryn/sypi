@@ -10,12 +10,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 import {
+  CredentialStoreUnavailableError,
   getSelectListTheme,
+  keyringStore,
   mountBoard,
   toolCardRenderers,
 } from "@synthryn/sypi-coding-agent/extension-api";
 import { SelectList } from "@synthryn/sypi-tui";
-import * as credentialStore from "./credential-store.js";
 import { audit } from "./audit.js";
 import {
   ConfigError,
@@ -392,7 +393,7 @@ async function prodTablesFlow(c, config) {
   }
 }
 export default function sypiMysql(pi, deps = {}) {
-  const store = deps.store ?? credentialStore.keyringStore();
+  const store = deps.store ?? keyringStore();
   const runner = deps.runner ?? dispatchingRunner;
   const now = deps.now ?? (() => Date.now());
   const grants = new Grants(now);
@@ -435,8 +436,7 @@ export default function sypiMysql(pi, deps = {}) {
     try {
       password = await store.get(SERVICE, name);
     } catch (error) {
-      if (error instanceof credentialStore.CredentialStoreUnavailableError)
-        return { error: error.message };
+      if (error instanceof CredentialStoreUnavailableError) return { error: error.message };
       throw error;
     }
     if (password === undefined) {
