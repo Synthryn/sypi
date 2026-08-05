@@ -11,6 +11,9 @@ const testTheme = {
   noMatch: (text: string) => text,
 };
 
+const stripAnsi = (text: string): string =>
+  text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu"), "");
+
 const visibleIndexOf = (line: string, text: string): number => {
   const index = line.indexOf(text);
   assert.notEqual(index, -1);
@@ -115,5 +118,27 @@ void describe("SelectList", () => {
 
     assert.ok(rendered[0].includes("…"));
     assert.equal(visibleIndexOf(rendered[0], "first"), visibleIndexOf(rendered[1], "second"));
+  });
+
+  void it("marks default label and description truncation with an ellipsis", () => {
+    const items = [
+      {
+        value: "very-long-command-name-that-needs-truncation",
+        label: "very-long-command-name-that-needs-truncation",
+        description: "a description long enough that the remaining width clips it before the end",
+      },
+    ];
+
+    const wide = new SelectList(items, 5, testTheme, {
+      minPrimaryColumnWidth: 16,
+      maxPrimaryColumnWidth: 16,
+    });
+    const wideRow = stripAnsi(wide.render(60)[0]);
+    // both the clipped primary column and the clipped description carry the marker
+    assert.ok(wideRow.slice(0, 20).includes("…"));
+    assert.ok(wideRow.trimEnd().endsWith("…"));
+
+    const narrow = new SelectList(items, 5, testTheme);
+    assert.ok(stripAnsi(narrow.render(24)[0]).trimEnd().endsWith("…"));
   });
 });

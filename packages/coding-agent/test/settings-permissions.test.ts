@@ -1,5 +1,6 @@
 import { type RenderContext, type RenderedRegion } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
+import { stripAnsi } from "../src/utils/ansi.ts";
 import type { PermissionRule } from "../src/core/permission-rules.ts";
 import {
   SettingsSelectorComponent,
@@ -257,6 +258,77 @@ describe("Settings permissions surface", () => {
     selector.handleInput("\u001b");
     expect(permissions.rulesets.get("personal")).toHaveLength(2);
     expect(selector.render(80).join("\n")).toContain("2 rules");
+  });
+
+  it("delegates pane keys to an open submenu and blocks category switch while it is open", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/x/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    expect(selector.getSettingsList().isSubmenuOpen()).toBe(true);
+
+    // Tab and left-arrow reach the submenu (which ignores them) instead of
+    // flipping panes; the rendered surface must not change.
+    const withSubmenu = selector.render(80);
+    selector.handleInput("\t");
+    selector.handleInput("\u001b[D");
+    expect(selector.render(80)).toEqual(withSubmenu);
+
+    // Hovering another category cannot replace the pane under the submenu.
+    const hoverRegions: RenderedRegion[] = [];
+    selector.render(80, context(hoverRegions));
+    hoverRegions
+      .find((region) => region.id === "select-item-0")
+      ?.handlePointer({ kind: "hover", column: 0, row: 0 });
+    expect(selector.getSettingsList().isSubmenuOpen()).toBe(true);
+    expect(selector.render(80).join("\n")).toContain("Add path rule");
+
+    // Closing the submenu restores pane switching.
+    selector.handleInput("\u001b");
+    expect(selector.getSettingsList().isSubmenuOpen()).toBe(false);
+    const beforeTab = selector.render(80);
+    selector.handleInput("\t");
+    expect(selector.render(80)).not.toEqual(beforeTab);
+  });
+
+  it("keeps the cursor on the edited ruleset when the pane refreshes", () => {
+    const permissions = fakePermissions({ personal: [{ action: "allow", path: "**/a/**" }] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const regions: RenderedRegion[] = [];
+    selector.render(80, context(regions));
+    activate(selector, regions, "settings-item-permission-ruleset-personal");
+    const submenuRegions: RenderedRegion[] = [];
+    selector.render(80, context(submenuRegions));
+    activate(selector, submenuRegions, "settings-item-add-rule");
+    selector.handleInput("\r");
+    for (const character of "**/b/**") selector.handleInput(character);
+    selector.handleInput("\r");
+    // Closing the submenu refreshes the outer list; the cursor must survive.
+    selector.handleInput("\u001b");
+    expect(selector.getSettingsList().isSubmenuOpen()).toBe(false);
+    expect(selector.getSettingsList().selectedItemId()).toBe("permission-ruleset-personal");
+  });
+
+  it("hides the search row until a query exists and drops the duplicate group heading", () => {
+    const permissions = fakePermissions({ personal: [] });
+    const selector = new SettingsSelectorComponent(
+      { ...config(), permissions: permissions.seam, settingsDeepLink: "permissions" },
+      callbacks(),
+    );
+    const before = selector.render(50).map((line) => stripAnsi(line));
+    expect(before.some((line) => line.trimEnd() === "> ")).toBe(false);
+    expect(before.some((line) => line.trim() === "Permissions")).toBe(false);
+
+    selector.handleInput("t");
+    const after = selector.render(50).map((line) => stripAnsi(line));
+    expect(after.some((line) => line.startsWith("> t"))).toBe(true);
   });
 
   it("rejects a blank path glob with a notice and stays in the input", () => {

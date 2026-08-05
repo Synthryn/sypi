@@ -7,11 +7,25 @@ import {
   type Span,
 } from "../src/core/tui/statusline/hud-render.ts";
 import {
+  buildState,
   defaultStatuslineSettings,
   readStatuslineSettings,
   resetStatuslineSettingsWarnings,
+  type StatuslineCommandRunner,
 } from "../src/core/tui/statusline/statusline-state.ts";
+import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import { gateTps, MAX_PLAUSIBLE_TPS, sanitizeTps } from "../src/core/tui/statusline/tempo.ts";
+
+function statuslineContext(model: ExtensionContext["model"]): ExtensionContext {
+  return {
+    model,
+    cwd: "/tmp/statusline-test",
+    activeProfileName: "personal",
+    sessionManager: { getEntries: () => [], getHeader: () => undefined },
+    modelRegistry: { find: () => undefined, isUsingOAuth: () => false },
+    getContextUsage: () => undefined,
+  } as unknown as ExtensionContext;
+}
 
 function lineText(lines: Span[][], index: number): string {
   return lines[index]?.map((span) => span.text).join("") ?? "";
@@ -38,6 +52,44 @@ describe("package-owned statusline components", () => {
 
     expect(lines).not.toHaveLength(0);
     expect(lines.every((line) => visibleWidth(line) <= 20)).toBe(true);
+  });
+
+  it("hints '/model' instead of leaking the unknown-model sentinel", async () => {
+    const runner = {
+      exec: () => Promise.reject(new Error("probes must be deferred")),
+    } as unknown as StatuslineCommandRunner;
+    const live = {
+      now: Date.UTC(2026, 0, 1),
+      settings: defaultStatuslineSettings(),
+      effort: "off",
+      deferExpensive: true,
+    };
+
+    const sentinel = await buildState(
+      runner,
+      statuslineContext({
+        provider: "unknown",
+        id: "unknown",
+        api: "unknown",
+        name: "unknown",
+      } as never),
+      live,
+    );
+    expect(sentinel.modelName).toBe("no model · /model");
+    expect(sentinel.effort).toBeUndefined();
+
+    const real = await buildState(
+      runner,
+      statuslineContext({
+        provider: "anthropic",
+        id: "m-1",
+        api: "messages",
+        name: "M One",
+      } as never),
+      live,
+    );
+    expect(real.modelName).toBe("M One");
+    expect(real.effort).toBe("off");
   });
 
   it("keeps valid profile settings when one HUD key is malformed", () => {

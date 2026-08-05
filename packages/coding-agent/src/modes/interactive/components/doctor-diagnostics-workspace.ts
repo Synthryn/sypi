@@ -19,8 +19,8 @@ import {
 } from "../../../core/doctor-diagnostics.ts";
 import { getSelectListTheme } from "../theme/theme.ts";
 
-const BOARD_LEGEND = "up/down or wheel move  enter/click inspect  esc close";
-const DETAIL_LEGEND = "up/down, pgup/pgdn or wheel scroll  enter or esc back";
+const BOARD_LEGEND = "↑↓/wheel move  enter/click inspect  esc close";
+const DETAIL_LEGEND = "↑↓ pgup/pgdn or wheel scroll  enter or esc back";
 const RECHECK_ID = "recheck";
 const EMPTY_ITEM_ID = "empty";
 const MAX_VISIBLE = 8;
@@ -50,10 +50,13 @@ function groupSeverity(group: DiagnosticGroup): DoctorDiagnosticHealth {
   return "ok";
 }
 
+// The board row label already carries the severity word; the summary repeats
+// only the glyph so "warning" is mentioned once per row.
 function groupSummary(group: DiagnosticGroup): string {
   const affected = group.rows.filter((row) => row.severity !== "ok");
-  if (affected.length === 0) return `ok - ${group.rows.length} checks`;
-  return affected.map((row) => `${row.glyph} ${row.label}: ${row.summary}`).join("; ");
+  if (affected.length === 0)
+    return `${group.rows.length} check${group.rows.length === 1 ? "" : "s"}`;
+  return affected.map((row) => `${row.glyph} ${row.summary}`).join("; ");
 }
 
 function groupDetail(group: DiagnosticGroup): readonly string[] {
@@ -269,6 +272,10 @@ export async function openDiagnosticsWorkspace(
 ): Promise<void> {
   const readItems = (): DiagnosticsItem[] => diagnosticsItems(options.readWorkspace());
   let board: DiagnosticsBoard | undefined;
+  if (typeof ctx.ui.runBoard !== "function") {
+    await options.showReport();
+    return;
+  }
   await ctx.ui.runBoard<void>({
     factory: (tui, theme, _keybindings, done) => {
       const paintHealth = (health: DoctorDiagnosticHealth, text: string): string =>
@@ -284,7 +291,7 @@ export async function openDiagnosticsWorkspace(
       return board;
     },
     frame: {
-      title: "Health check",
+      title: "health check",
       legend: () => [board?.currentHint() ?? BOARD_LEGEND],
       cancelValue: () => undefined,
     },

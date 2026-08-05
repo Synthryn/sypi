@@ -82,6 +82,17 @@ export class SettingsList implements Component {
     this.maxVisible = Number.isFinite(rows) ? Math.max(1, Math.floor(rows)) : 1;
   }
 
+  /** True while an item's submenu owns the input (hosts delegate raw keys). */
+  isSubmenuOpen(): boolean {
+    return this.submenuComponent !== null;
+  }
+
+  /** Id of the currently selected item, so a rebuilt list can keep the cursor. */
+  selectedItemId(): string | undefined {
+    const displayItems = this.searchEnabled ? this.filteredItems : this.items;
+    return displayItems[this.selectedIndex]?.id;
+  }
+
   /** Update an item's currentValue */
   updateValue(id: string, newValue: string): void {
     const item = this.items.find((i) => i.id === id);
@@ -106,7 +117,9 @@ export class SettingsList implements Component {
   private renderMainList(width: number, context?: RenderContext): string[] {
     const lines: string[] = [];
 
-    if (this.searchEnabled && this.searchInput) {
+    // The search row only appears once a query exists; an always-on empty
+    // prompt reads as a stray "> " row above the list.
+    if (this.searchEnabled && this.searchInput && this.searchInput.getValue() !== "") {
       lines.push(...this.searchInput.render(width));
       lines.push("");
     }
@@ -166,7 +179,7 @@ export class SettingsList implements Component {
       const valueMaxWidth = width - usedWidth - 2;
 
       const valueText = this.theme.value(
-        truncateToWidth(item.currentValue, valueMaxWidth, ""),
+        truncateToWidth(item.currentValue, valueMaxWidth, "…"),
         isSelected,
       );
 
@@ -316,8 +329,8 @@ export class SettingsList implements Component {
       truncateToWidth(
         this.theme.hint(
           this.searchEnabled
-            ? "  Type to search · Enter/Space to change · Esc to cancel"
-            : "  Enter/Space to change · Esc to cancel",
+            ? "  type to search  enter/space change  esc cancel"
+            : "  enter/space change  esc cancel",
         ),
         width,
       ),

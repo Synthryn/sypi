@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   createDiagnosticsBoard,
+  diagnosticsItems,
   diagnosticsWorkspace,
   type DiagnosticsItem,
 } from "../src/extension-api.ts";
@@ -69,6 +70,32 @@ describe("package-owned doctor diagnostics", () => {
       label: "warning",
       nextAction: "next: authenticate a provider",
     });
+  });
+
+  it("mentions a group's status once — the label carries the word, the summary only the glyph", () => {
+    const warn = diagnosticsWorkspace({
+      overall: "warn",
+      generatedAt: 1,
+      probes: [
+        {
+          id: "auth",
+          title: "provider auth",
+          health: "warn",
+          summary: "sign-in needed",
+          detail: [],
+        },
+      ],
+    });
+    const warnItem = diagnosticsItems(warn)[0];
+    expect(warnItem?.description).not.toContain("warning");
+    expect(warnItem?.description).toContain("sign-in needed");
+
+    const ok = diagnosticsWorkspace({
+      overall: "ok",
+      generatedAt: 1,
+      probes: [{ id: "auth", title: "provider auth", health: "ok", summary: "ready", detail: [] }],
+    });
+    expect(diagnosticsItems(ok)[0]?.description).toBe("1 check");
   });
 
   it("paints health states and keeps the empty result usable at narrow widths", () => {

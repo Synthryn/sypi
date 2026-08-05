@@ -327,7 +327,7 @@ class SelectSubmenu extends Container {
 
     // Hint
     this.addChild(new Spacer(1));
-    this.addChild(new Text(theme.fg("dim", "  Enter to select · Esc to go back"), 0, 0));
+    this.addChild(new Text(theme.fg("dim", "  enter select  esc back"), 0, 0));
   }
 
   handleInput(data: string): void {
@@ -443,7 +443,7 @@ class PermissionRulesetSubmenu extends Container {
     this.addChild(this.current);
   }
 
-  private makeList(): Component {
+  private makeList(selectId?: string): Component {
     const rules = this.permissions.rules(this.name);
     const items: SettingItem[] = rules.map((rule, index) => ({
       id: `rule-${index}`,
@@ -468,6 +468,7 @@ class PermissionRulesetSubmenu extends Container {
         if (this.mutated) this.onChanged();
         this.done();
       },
+      selectId === undefined ? {} : { initialItemId: selectId },
     );
   }
 
@@ -495,7 +496,7 @@ class PermissionRulesetSubmenu extends Container {
       ),
     );
     this.permissions.onNotice(`permission: ${this.name} rule now ${value}`, "info");
-    this.showList();
+    this.showList(id);
   }
 
   private showConfirmRemove(index: number, rule: PermissionRule): void {
@@ -550,9 +551,9 @@ class PermissionRulesetSubmenu extends Container {
     );
   }
 
-  private showList(): void {
+  private showList(selectId?: string): void {
     this.scene = "list";
-    this.swap(this.makeList());
+    this.swap(this.makeList(selectId));
   }
 
   private swap(next: Component): void {
@@ -1464,17 +1465,21 @@ export class SettingsSelectorComponent extends Container {
   }
 
   handleInput(data: string): void {
-    if (data === "\t" || data === "\u001b[Z") {
-      this.focus = this.focus === "categories" ? "settings" : "categories";
-      return;
-    }
-    if (data === "\u001b[D") {
-      this.focus = "categories";
-      return;
-    }
-    if (data === "\u001b[C") {
-      this.focus = "settings";
-      return;
+    // Pane-switch keys are only ours while the pane shows a plain list; an
+    // open submenu (or the profile editor) needs tab/arrows for itself.
+    if (!this.contentCapturesInput()) {
+      if (data === "\t" || data === "\u001b[Z") {
+        this.focus = this.focus === "categories" ? "settings" : "categories";
+        return;
+      }
+      if (data === "\u001b[D") {
+        this.focus = "categories";
+        return;
+      }
+      if (data === "\u001b[C") {
+        this.focus = "settings";
+        return;
+      }
     }
     if (
       this.focus === "settings" &&
@@ -1485,6 +1490,14 @@ export class SettingsSelectorComponent extends Container {
       return;
     }
     (this.focus === "categories" ? this.categoryList : this.settingsList).handleInput(data);
+  }
+
+  private contentCapturesInput(): boolean {
+    if (this.focus !== "settings") return false;
+    if (this.activeCategory === "profiles" && this.profilesWorkspace !== undefined) {
+      return this.profilesWorkspace.isCapturingInput();
+    }
+    return this.settingsList.isSubmenuOpen();
   }
 
   private handleTuiInput(event: TuiInputEvent): void {
@@ -1513,8 +1526,13 @@ export class SettingsSelectorComponent extends Container {
   }
 
   private createSettingsList(initialItemId: string | undefined): SettingsList {
+    // The pane shows exactly one category, already named in the title and the
+    // pane label; the per-item group heading would repeat it a third time.
+    const items = this.itemsForCategory(this.activeCategory).map(
+      ({ group: _group, ...item }) => item,
+    );
     return new SettingsList(
-      this.itemsForCategory(this.activeCategory),
+      items,
       10,
       getSettingsListTheme(),
       this.changeSetting,
@@ -1527,16 +1545,23 @@ export class SettingsSelectorComponent extends Container {
 
   private selectCategory(category: SettingsCategory, open: boolean): void {
     if (category !== this.activeCategory) {
+      if (this.settingsList.isSubmenuOpen()) {
+        // An open submenu may hold unsaved edits (JSON editors, add-rule
+        // input); keep the pane and snap the category highlight back.
+        this.categoryList.setSelectedIndex(settingsCategories().indexOf(this.activeCategory));
+        return;
+      }
       this.activeCategory = category;
       this.settingsList = this.createSettingsList(undefined);
     }
     if (open) this.focus = "settings";
   }
 
-  /** Rebuild the current pane so dynamic rows (ruleset names, counts) refresh. */
+  /** Rebuild the current pane so dynamic rows (ruleset names, counts) refresh,
+   *  keeping the cursor on the item it was on before the rebuild. */
   private refreshSettingsList(): void {
     this.rebuildAllItems();
-    this.settingsList = this.createSettingsList(undefined);
+    this.settingsList = this.createSettingsList(this.settingsList.selectedItemId());
   }
 
   private itemsForCategory(category: SettingsCategory): SettingItem[] {
@@ -1600,8 +1625,8 @@ export class SettingsSelectorComponent extends Container {
       ? "settings · categories"
       : `settings · ${settingsCategoryLabel(this.activeCategory)}`;
     const hint = inCategories
-      ? "enter/right opens · esc closes"
-      : "tab/left returns to categories · type to search · esc closes";
+      ? "enter/→ open category  esc close"
+      : "tab/← categories  type to search  esc close";
     const content =
       !inCategories && this.activeCategory === "profiles" && this.profilesWorkspace !== undefined
         ? this.profilesWorkspace
@@ -1657,9 +1682,9 @@ export class SettingsSelectorComponent extends Container {
   /** Legend pinned to the bottom of the fullscreen surface, per focus. */
   private settingsFooterHint(): string {
     if (this.focus === "categories") {
-      return "enter or right opens a category · tab or left switches panes · esc closes";
+      return "enter/→ open category  tab switch pane  esc close";
     }
-    return "enter or click changes a value · type to search · tab or left returns to categories · esc closes";
+    return "enter/click change  type to search  tab/← categories  esc close";
   }
 }
 

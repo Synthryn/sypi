@@ -71,6 +71,22 @@ describe("ProfileWorkspaceComponent", () => {
     expect(strip(component.render(160).join("\n"))).toContain("new profile");
   });
 
+  it("confines the profile list to the sidebar so long descriptions cannot cross into the inspector", () => {
+    writeProfileDocument(agentDir, "work", {
+      description:
+        "a very long profile description that previously rendered at full width and pushed the pane separator into the inspector column",
+    });
+    const component = workspace();
+    const lines = component.render(100).map(strip);
+    const bodyLines = lines.filter((line) => line.includes("│"));
+    expect(bodyLines.length).toBeGreaterThan(0);
+    // sidebar width at 100 columns is 30; the separator sits right after it
+    // on every row — a drifting index means list text bled between panes.
+    for (const line of bodyLines) {
+      expect(line.indexOf("│")).toBe(31);
+    }
+  });
+
   it("shows only the selected profile's stored facts in the inspector", () => {
     writeProfileDocument(agentDir, "work", { model: "provider/work", permissions: "work" });
     const component = workspace();

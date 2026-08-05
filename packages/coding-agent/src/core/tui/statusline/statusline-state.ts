@@ -277,7 +277,18 @@ export async function buildState(
   ctx: ExtensionContext,
   live: LiveInputs,
 ): Promise<HudState> {
-  const modelName = typeof ctx.model?.name === "string" ? ctx.model.name : "model";
+  // The runtime's pre-selection placeholder model (interactive-mode's
+  // isUnknownModel) would paint "unknown off"; hint at /model instead.
+  const noModel =
+    ctx.model !== undefined &&
+    ctx.model.provider === "unknown" &&
+    ctx.model.id === "unknown" &&
+    ctx.model.api === "unknown";
+  const modelName = noModel
+    ? "no model · /model"
+    : typeof ctx.model?.name === "string"
+      ? ctx.model.name
+      : "model";
   const defer = live.deferExpensive === true;
 
   const surface = defer ? undefined : usageSurfaceFromSnapshot(await ctx.ui.readUsageSnapshot());
@@ -317,7 +328,8 @@ export async function buildState(
     dir: tildify(ctx.cwd),
     usage: [],
     ...(surface !== undefined ? usageFields(surface, live.settings) : {}),
-    ...(live.effort !== undefined ? { effort: live.effort } : {}),
+    // an effort level beside "no model" would read as a live setting
+    ...(live.effort !== undefined && !noModel ? { effort: live.effort } : {}),
     ...(live.liveTps !== undefined ? { tps: live.liveTps } : {}),
     ...(subagentTps !== undefined ? { subagentTps } : {}),
     ...(contextPercent !== undefined ? { contextPercent } : {}),

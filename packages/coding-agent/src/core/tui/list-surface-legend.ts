@@ -8,6 +8,16 @@
  * clicking works. Narrow terminals drop the pointer hints first, then the
  * verbs, then everything but dismiss — the last thing a user needs is the way
  * out.
+ *
+ * House legend convention (PR #11 cycle 2, T-1017) — every legend, hand-written
+ * or generated, follows one style so surfaces read as one product:
+ *   - cells separated by TWO SPACES (matches the composer legend:
+ *     "enter send  / palette  tab complete");
+ *   - arrow keys named with glyphs — "↑↓" (never "up/down" or "arrows"),
+ *     "←"/"→" for horizontal; key and pointer forms join with "/" ("↑↓/wheel");
+ *   - the selection cursor glyph is "→" (never ">" or "›").
+ * The settings, profiles, doctor, and footer surfaces follow it; this module's
+ * " · " separator and other surfaces' legends are the pending follow-up.
  */
 import type { Foreground } from "./span.ts";
 import { truncateToWidth, visibleWidth } from "./width.ts";

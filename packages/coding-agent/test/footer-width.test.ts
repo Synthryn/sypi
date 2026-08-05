@@ -260,11 +260,23 @@ describe("FooterComponent width handling", () => {
     expect(statusLine).toContain("memory ready");
   });
 
-  it("shows the host-resolved profile in wide and responsive layouts", () => {
+  it("keeps model and profile off the wide stats row; the HUD statusline owns them", () => {
     const session = createSession({ sessionName: "", activeProfile: "work" });
     const footer = new FooterComponent(session, createFooterData(1));
 
-    expect(stripAnsi(footer.render(120)[1] ?? "")).toContain("work • test-model");
+    const statsLine = stripAnsi(footer.render(120)[1] ?? "");
+    expect(statsLine).not.toContain("test-model");
+    expect(statsLine).not.toContain("work");
+    expect(statsLine).not.toContain("•");
     expect(stripAnsi(footer.render(80)[0] ?? "")).toContain("p:work");
+  });
+
+  it("joins the session name onto the pwd row with the shared separator", () => {
+    const session = createSession({ sessionName: "spike", activeProfile: "work" });
+    const footer = new FooterComponent(session, createFooterData(1));
+
+    const pwdLine = stripAnsi(footer.render(120)[0] ?? "");
+    expect(pwdLine).toContain(" · spike");
+    expect(pwdLine).not.toContain("•");
   });
 });

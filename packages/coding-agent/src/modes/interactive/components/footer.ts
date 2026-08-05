@@ -252,7 +252,7 @@ export class FooterComponent implements Component {
     // Add session name if set
     const sessionName = this.session.sessionManager.getSessionName();
     if (sessionName) {
-      pwd = `${pwd} • ${sessionName}`;
+      pwd = `${pwd}${FOOTER_SEPARATOR}${sessionName}`;
     }
 
     // Build stats line
@@ -294,77 +294,19 @@ export class FooterComponent implements Component {
     }
     statsParts.push(contextPercentStr);
     if (areExperimentalFeaturesEnabled()) {
-      statsParts.push(`${theme.fg("dim", "•")} ${theme.bold(theme.fg("warning", "xp"))}`);
+      statsParts.push(`${theme.fg("dim", "·")} ${theme.bold(theme.fg("warning", "xp"))}`);
     }
 
+    // Model, profile, and thinking level are the HUD statusline's rows;
+    // repeating them here doubled the facts with a second separator style, so
+    // the stats row carries only the usage numbers.
     let statsLeft = statsParts.join(" ");
-
-    // Add model name on the right side, plus thinking level if model supports it
-    const modelName = state.model?.id || "no-model";
-    const activeProfile = this.session.getActiveProfileName();
-
-    let statsLeftWidth = visibleWidth(statsLeft);
-
-    // If statsLeft is too wide, truncate it
-    if (statsLeftWidth > width) {
+    if (visibleWidth(statsLeft) > width) {
       statsLeft = truncateToWidth(statsLeft, width, "...");
-      statsLeftWidth = visibleWidth(statsLeft);
     }
-
-    // Calculate available space for padding (minimum 2 spaces between stats and model)
-    const minPadding = 2;
-
-    // Add thinking level indicator if model supports reasoning
-    let rightSideWithoutProvider = `${activeProfile} • ${modelName}`;
-    if (state.model?.reasoning) {
-      const thinkingLevel = state.thinkingLevel || "off";
-      rightSideWithoutProvider = `${rightSideWithoutProvider} • ${
-        thinkingLevel === "off" ? "thinking off" : thinkingLevel
-      }`;
-    }
-
-    // Prepend the provider in parentheses if there are multiple providers and there's enough room
-    let rightSide = rightSideWithoutProvider;
-    const model = state.model;
-    if (this.footerData.getAvailableProviderCount() > 1 && model) {
-      rightSide = `(${model.provider}) ${rightSideWithoutProvider}`;
-      if (statsLeftWidth + minPadding + visibleWidth(rightSide) > width) {
-        // Too wide, fall back
-        rightSide = rightSideWithoutProvider;
-      }
-    }
-
-    const rightSideWidth = visibleWidth(rightSide);
-    const totalNeeded = statsLeftWidth + minPadding + rightSideWidth;
-
-    let statsLine: string;
-    if (totalNeeded <= width) {
-      // Both fit - add padding to right-align model
-      const padding = " ".repeat(width - statsLeftWidth - rightSideWidth);
-      statsLine = statsLeft + padding + rightSide;
-    } else {
-      // Need to truncate right side
-      const availableForRight = width - statsLeftWidth - minPadding;
-      if (availableForRight > 0) {
-        const truncatedRight = truncateToWidth(rightSide, availableForRight, "");
-        const truncatedRightWidth = visibleWidth(truncatedRight);
-        const padding = " ".repeat(Math.max(0, width - statsLeftWidth - truncatedRightWidth));
-        statsLine = statsLeft + padding + truncatedRight;
-      } else {
-        // Not enough space for right side at all
-        statsLine = statsLeft;
-      }
-    }
-
-    // Apply dim to each part separately. statsLeft may contain color codes (for context %)
-    // that end with a reset, which would clear an outer dim wrapper. So we dim the parts
-    // before and after the colored section independently.
-    const dimStatsLeft = theme.fg("dim", statsLeft);
-    const remainder = statsLine.slice(statsLeft.length); // padding + rightSide
-    const dimRemainder = theme.fg("dim", remainder);
 
     const pwdLine = truncateToWidth(theme.fg("dim", pwd), width, theme.fg("dim", "..."));
-    const lines = [pwdLine, dimStatsLeft + dimRemainder];
+    const lines = [pwdLine, theme.fg("dim", statsLeft)];
 
     // Add core and extension statuses on a single line, sorted by key alphabetically
     const coreStatuses = this.footerData.getCoreStatuses?.() ?? new Map<string, string>();

@@ -108,9 +108,15 @@ export class ProfileWorkspaceComponent implements Component {
       }
       return this.editor.render(width, context);
     }
-    const listLines = this.list.render(width, context?.offset(header.length, 0));
-    if (width < INSPECTOR_COLUMNS || this.scene === "delete") return [...header, ...listLines];
-    return this.renderWithInspector(width, header, listLines);
+    if (width < INSPECTOR_COLUMNS || this.scene === "delete") {
+      return [...header, ...this.list.render(width, context?.offset(header.length, 0))];
+    }
+    return this.renderWithInspector(width, header, context);
+  }
+
+  /** True while a text scene (name input or JSON editor) owns the raw keys. */
+  isCapturingInput(): boolean {
+    return this.scene === "create" || this.scene === "edit";
   }
 
   handleInput(data: string): void {
@@ -153,16 +159,20 @@ export class ProfileWorkspaceComponent implements Component {
   }
 
   /** Keep profile selection stable at left while its source and policy remain visible. */
-  private renderWithInspector(width: number, header: string[], listLines: string[]): string[] {
+  private renderWithInspector(width: number, header: string[], context?: RenderContext): string[] {
     const sidebarWidth = Math.min(SIDEBAR_COLUMNS, Math.max(20, Math.floor(width * 0.32)));
     const inspectorWidth = Math.max(20, width - sidebarWidth - 3);
+    // The list is rendered AT the sidebar width (not full width) and each line
+    // is truncated again before the join, so a long profile description can
+    // never push the separator around or bleed into the inspector pane.
+    const listLines = this.list.render(sidebarWidth, context?.offset(header.length, 0));
     const selected = this.scene === "picker" ? this.selectedProfileName() : this.selected;
     const inspector = this.inspectorLines(selected, inspectorWidth);
     const rows = Math.max(listLines.length, inspector.length);
     const body: string[] = [];
     for (let index = 0; index < rows; index += 1) {
-      const sidebar = listLines[index] ?? "";
-      const detail = inspector[index] ?? "";
+      const sidebar = truncateToWidth(listLines[index] ?? "", sidebarWidth, "…");
+      const detail = truncateToWidth(inspector[index] ?? "", inspectorWidth, "…");
       body.push(`${padVisible(sidebar, sidebarWidth)} │ ${detail}`);
     }
     return [...header, ...body];
@@ -199,7 +209,7 @@ export class ProfileWorkspaceComponent implements Component {
       "",
       ...profileFields(entries, width),
       "",
-      theme.fg("muted", "arrows choose · enter/click opens actions"),
+      theme.fg("muted", "↑↓ choose  enter/click open actions"),
     ];
     return rows;
   }
