@@ -22,21 +22,19 @@
  * project trust before either reader runs; the extension never resolves
  * profiles itself.
  *
- * The rewrite helpers come from the barrel's rtk surface; the local bash
- * backend (`local-bash.ts`) is a node-only stand-in with the same contract —
- * the barrel's local shell backend differs in surface, so this package keeps
- * its own documented local.
+ * The rewrite helpers and the local shell backend both come from the barrel's
+ * rtk surface.
  */
 import { accessSync, constants } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import {
   BYPASS_PREFIX,
+  createLocalBashOperations,
   isBypass,
   logBypass,
   stripBypass,
   wrapBash,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { createLocalBashOperations } from "./local-bash.js";
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

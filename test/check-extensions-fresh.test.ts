@@ -4,6 +4,10 @@
  * build-packages cache reads mtimes), while a build whose output drifts from
  * the tracked bytes fails naming the stale file. The input-digest cache
  * skips rebuilds locally when nothing changed, and never in CI.
+ *
+ * The structural check covers packages WITHOUT a build script, where the
+ * rebuild comparison cannot run: a shipped `.js` importing a deleted module
+ * or a package.json `files` entry naming a missing file must fail the gate.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -57,6 +61,28 @@ function fixturePackage(committed: string, built: string): string {
   writeFileSync(join(dir, "index.js"), committed);
   utimesSync(join(dir, "index.js"), PINNED_MTIME, PINNED_MTIME);
   execFileSync("git", ["add", "package.json", "build.mjs", "index.js"], { cwd: dir });
+  return root;
+}
+
+/**
+ * A git-tracked package WITHOUT a build script: its committed runtime is
+ * hand-maintained, so only the structural check covers it. `sources` maps
+ * file names to contents; `files` is the manifest's shipped-file list.
+ */
+function structuralFixture(sources: Record<string, string>, files: string[]): string {
+  const root = mkdtempSync(join(tmpdir(), "sypi-ext-fresh-"));
+  dirs.push(root);
+  const dir = join(root, "pkg");
+  mkdirSync(dir);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "structural-fixture", private: true, files }),
+  );
+  for (const [name, content] of Object.entries(sources)) {
+    writeFileSync(join(dir, name), content);
+  }
+  execFileSync("git", ["add", "--all"], { cwd: dir });
   return root;
 }
 
@@ -150,5 +176,40 @@ describe("check-extensions-fresh", () => {
     const root = fixturePackage("export const answer = 42;\n", "export const answer = 43;\n");
     expect(runChecker(root).status).toBe(1);
     expect(existsSync(join(root, "cache-digest"))).toBe(false);
+  });
+
+  it("fails a hand-maintained runtime whose relative import names a deleted module", () => {
+    const root = structuralFixture(
+      { "index.js": 'import { gone } from "./local-bash.js";\nexport const x = gone;\n' },
+      ["index.js"],
+    );
+    const result = runChecker(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("dangling relative import");
+    expect(result.output).toContain("./local-bash.js");
+  });
+
+  it("fails a package.json files entry that names a missing file", () => {
+    const root = structuralFixture({ "index.js": "export const x = 1;\n" }, [
+      "index.js",
+      "local-bash.js",
+    ]);
+    const result = runChecker(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("files entry missing");
+    expect(result.output).toContain("local-bash.js");
+  });
+
+  it("passes a build-script-less package whose shipped tree is structurally sound", () => {
+    const root = structuralFixture(
+      {
+        "index.js": 'import { ok } from "./helper.js";\nexport const x = ok;\n',
+        "helper.js": "export const ok = 1;\n",
+      },
+      ["index.js", "helper.js"],
+    );
+    const result = runChecker(root);
+    expect(result.output).toContain("structurally sound");
+    expect(result.status).toBe(0);
   });
 });

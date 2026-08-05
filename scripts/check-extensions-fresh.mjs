@@ -20,9 +20,16 @@
  * toolchain — matches the digest recorded by the last fully green run. CI
  * (`CI` set) never trusts the cache; a failing run never writes it.
  *
+ * Packages WITHOUT a build script hand-maintain their committed runtime, so
+ * the rebuild comparison cannot cover them. For every package (buildable or
+ * not) a structural check runs first, uncached: each relative import in a
+ * tracked shipped `.js`/`.d.ts` must resolve to an existing file, and each
+ * concrete path in package.json `files` must exist. That catches a `.ts`
+ * edit that deletes a module the hand-maintained runtime still imports.
+ *
  * Usage: node scripts/check-extensions-fresh.mjs [<package-dir>...]
- * With no arguments every extension package with a build script is checked;
- * explicit directories (the test's red path) are checked as given.
+ * With no arguments every extension package is checked; explicit directories
+ * (the test's red path) are checked as given.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -57,7 +64,7 @@ function hasBuildScript(dir) {
   }
 }
 
-function buildablePackages(args) {
+function extensionPackages(args) {
   if (args.length > 0) return args.map((arg) => resolve(ROOT, arg));
   const dirs = [];
   for (const tier of ["core", "optional"]) {
@@ -66,16 +73,67 @@ function buildablePackages(args) {
       if (entry.isDirectory()) dirs.push(join(tierDir, entry.name));
     }
   }
-  return dirs.filter(hasBuildScript);
+  return dirs;
 }
 
-/** Tracked `.js` under one package: the committed runtime this gate protects. */
-function trackedRuntimeFiles(dir) {
-  const listed = execFileSync("git", ["ls-files", "-z", "--", "*.js"], {
+/** Tracked files under one package matching the given git pathspecs. */
+function trackedFiles(dir, patterns) {
+  const listed = execFileSync("git", ["ls-files", "-z", "--", ...patterns], {
     cwd: dir,
     encoding: "utf8",
   });
   return listed.split("\0").filter((path) => path !== "");
+}
+
+/** Tracked `.js` under one package: the committed runtime this gate protects. */
+function trackedRuntimeFiles(dir) {
+  return trackedFiles(dir, ["*.js"]);
+}
+
+/**
+ * Relative specifiers in static `import`/`export ... from` clauses (first
+ * branch) plus side-effect and dynamic `import(...)` forms (second branch).
+ * Shipped files are compiled output, so these shapes cover what tsc emits.
+ */
+const RELATIVE_IMPORT_RE =
+  /(?:^|[\s;])(?:import|export)\s[^"']*?from\s*["'](\.{1,2}\/[^"']+)["']|(?:^|[\s;])import\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
+
+/**
+ * Structural soundness of the shipped tree, independent of any build script:
+ * every relative import in a tracked `.js`/`.d.ts` must resolve to a file
+ * that exists, and every concrete (non-glob) package.json `files` entry must
+ * exist. This is the only guard for packages whose committed runtime is
+ * hand-maintained, where the rebuild comparison above cannot run.
+ */
+function structuralFailures(dir) {
+  const name = relative(ROOT, dir);
+  const failures = [];
+  for (const file of trackedFiles(dir, ["*.js", "*.d.ts"])) {
+    const source = readFileSync(join(dir, file), "utf8");
+    for (const match of source.matchAll(RELATIVE_IMPORT_RE)) {
+      const specifier = match[1] ?? match[2];
+      if (!existsSync(join(dir, dirname(file), specifier))) {
+        failures.push(`dangling relative import in ${name}/${file}: "${specifier}"`);
+      }
+    }
+  }
+  const manifestPath = join(dir, "package.json");
+  if (existsSync(manifestPath)) {
+    let manifest;
+    try {
+      manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    } catch {
+      manifest = undefined;
+    }
+    const entries = Array.isArray(manifest?.files) ? manifest.files : [];
+    for (const entry of entries) {
+      if (typeof entry !== "string" || /[*?[\]{}!]/.test(entry)) continue;
+      if (!existsSync(join(dir, entry))) {
+        failures.push(`package.json files entry missing in ${name}: ${entry}`);
+      }
+    }
+  }
+  return failures;
 }
 
 /** Every file and directory in the package tree, node_modules excluded. */
@@ -170,10 +228,40 @@ function elapsedSeconds(startedAt) {
 
 async function main() {
   const startedAt = performance.now();
-  const packages = buildablePackages(process.argv.slice(2));
-  if (packages.length === 0) {
-    console.error("extensions-fresh: no buildable extension packages found");
+  const args = process.argv.slice(2);
+  const targets = extensionPackages(args);
+  if (targets.length === 0) {
+    console.error("extensions-fresh: no extension packages found");
     process.exit(2);
+  }
+
+  // Structural check first, every run — it is the only coverage for
+  // build-script-less packages, so it never hides behind the digest cache.
+  let structural = 0;
+  for (const dir of targets) {
+    for (const failure of structuralFailures(dir)) {
+      console.error(`extensions-fresh: ${failure}`);
+      structural += 1;
+    }
+  }
+  if (structural > 0) {
+    console.error(
+      `extensions-fresh: ${structural} structural failure(s) in shipped extension files`,
+    );
+    process.exit(1);
+  }
+
+  const packages = targets.filter(hasBuildScript);
+  if (packages.length === 0) {
+    if (args.length === 0) {
+      console.error("extensions-fresh: no buildable extension packages found");
+      process.exit(2);
+    }
+    console.log(
+      `extensions-fresh: ${targets.length} package(s) structurally sound (nothing to rebuild) ` +
+        `in ${elapsedSeconds(startedAt)}`,
+    );
+    return;
   }
 
   const snapshots = new Map(packages.map((dir) => [dir, walk(dir)]));

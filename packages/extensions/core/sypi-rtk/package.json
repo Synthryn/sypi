@@ -6,9 +6,7 @@
   "files": [
     "README.md",
     "index.d.ts",
-    "index.js",
-    "local-bash.d.ts",
-    "local-bash.js"
+    "index.js"
   ],
   "type": "module",
   "main": "./index.js",

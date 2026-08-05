@@ -1,5 +1,8 @@
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
-import { type BashOperations } from "./local-bash.js";
+import type {
+  BashOperations,
+  ExtensionAPI,
+  ExtensionContext,
+} from "@synthryn/sypi-coding-agent/extension-api";
 /** The ctx surface the rtk transform reads: notify + host-resolved settings. */
 export type RtkContext = Pick<ExtensionContext, "ui" | "readScopedSettings">;
 /**
