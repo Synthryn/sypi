@@ -7,11 +7,72 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { type TSchema, Type } from "typebox";
+import { Check } from "typebox/value";
 import { getInstancesPath, getMachinePath, getServerDir } from "./config.ts";
-import type { InstanceRecord, MachineRecord } from "./types.ts";
+import { INSTANCE_STATUSES, type InstanceRecord, type MachineRecord } from "./types.ts";
 
 /** Machine and instance records describe this host; only its owner may read them. */
 const STATE_FILE_MODE = 0o600;
+
+const MACHINE_RECORD_SCHEMA = Type.Object({
+  id: Type.String(),
+  createdAt: Type.String(),
+  lastSeenAt: Type.Optional(Type.String()),
+  label: Type.Optional(Type.String()),
+});
+
+const INSTANCE_RECORDS_SCHEMA = Type.Array(
+  Type.Object({
+    id: Type.String(),
+    status: Type.Union(INSTANCE_STATUSES.map((status) => Type.Literal(status))),
+    cwd: Type.String(),
+    createdAt: Type.String(),
+    lastSeenAt: Type.Optional(Type.String()),
+    label: Type.Optional(Type.String()),
+    sessionId: Type.Optional(Type.String()),
+    sessionFile: Type.Optional(Type.String()),
+    radiusPiId: Type.Optional(Type.String()),
+  }),
+);
+
+/** Paths already reported, so a corrupt file every request logs only once. */
+const reportedCorrupt = new Set<string>();
+
+function reportCorrupt(path: string, reason: string): void {
+  if (reportedCorrupt.has(path)) return;
+  reportedCorrupt.add(path);
+  process.stderr.write(`state file ${path} ${reason} — continuing without it\n`);
+}
+
+/**
+ * A state file the server cannot interpret must not stop it from starting, or a
+ * single bad write becomes a boot loop. The file is reported and treated as
+ * absent, which re-registers the machine and rebuilds the instance list.
+ */
+function readState<T>(path: string, schema: TSchema, fallback: T): T {
+  if (!existsSync(path)) {
+    return fallback;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf-8"));
+  } catch (error) {
+    reportCorrupt(
+      path,
+      `is not valid JSON (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return fallback;
+  }
+
+  if (!Check(schema, parsed)) {
+    reportCorrupt(path, "has an unexpected shape");
+    return fallback;
+  }
+  reportedCorrupt.delete(path);
+  return parsed as T;
+}
 
 function ensureServerDir(): void {
   const serverDir = getServerDir();
@@ -30,13 +91,7 @@ function writeFileAtomic(path: string, data: string): void {
 }
 
 export function loadMachine(): MachineRecord | undefined {
-  const machinePath = getMachinePath();
-  if (!existsSync(machinePath)) {
-    return undefined;
-  }
-
-  const data = readFileSync(machinePath, "utf-8");
-  return JSON.parse(data) as MachineRecord;
+  return readState<MachineRecord | undefined>(getMachinePath(), MACHINE_RECORD_SCHEMA, undefined);
 }
 
 export function saveMachine(machine: MachineRecord): void {
@@ -53,13 +108,7 @@ export function deleteMachine(): void {
 }
 
 export function loadInstances(): InstanceRecord[] {
-  const instancesPath = getInstancesPath();
-  if (!existsSync(instancesPath)) {
-    return [];
-  }
-
-  const data = readFileSync(instancesPath, "utf-8");
-  return JSON.parse(data) as InstanceRecord[];
+  return readState<InstanceRecord[]>(getInstancesPath(), INSTANCE_RECORDS_SCHEMA, []);
 }
 
 export function saveInstances(instances: InstanceRecord[]): void {

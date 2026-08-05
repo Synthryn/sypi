@@ -51,16 +51,14 @@ export async function sendIpcRequest(request: ServerRequest): Promise<ServerResp
         return;
       }
 
-      try {
-        const parsed = parseResponseLine(line);
-        settled = true;
-        cleanup();
-        resolve(parsed);
-      } catch (error) {
-        settled = true;
-        reject(error);
-        cleanup();
+      const parsed = parseResponseLine(line);
+      if (!parsed.ok) {
+        fail(new Error(parsed.error));
+        return;
       }
+      settled = true;
+      cleanup();
+      resolve(parsed.response);
     });
 
     socket.on("error", fail);

@@ -1,4 +1,6 @@
-export type InstanceStatus = "starting" | "online" | "stopping" | "stopped" | "error";
+export const INSTANCE_STATUSES = ["starting", "online", "stopping", "stopped", "error"] as const;
+
+export type InstanceStatus = (typeof INSTANCE_STATUSES)[number];
 
 export interface MachineRecord {
   id: string;

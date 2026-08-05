@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -41,21 +41,24 @@ try {
 
 export const VERSION: string = pkg.version || "0.0.0";
 
-export function getServerDir(): string {
-  const envDir = process.env[ENV_SERVER_DIR];
-  if (envDir) {
-    mkdirSync(envDir, { recursive: true, mode: 0o700 });
-    return envDir;
-  }
-
-  const agentDir = process.env[ENV_AGENT_DIR] || join(homedir(), CONFIG_DIR_NAME);
-  const serverDir = join(agentDir, "server");
-  mkdirSync(serverDir, { recursive: true, mode: 0o700 });
-  return serverDir;
+/**
+ * The IPC socket carries no credential: reaching it is the authorization, so
+ * this directory's 0700 mode is what keeps other users out. `mkdirSync` only
+ * applies a mode when it creates the directory, so an already-present one (a
+ * reused `SYPI_SERVER_DIR`, or one predating this mode) is tightened here.
+ */
+function ensureOwnerOnlyDir(directory: string): string {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") chmodSync(directory, 0o700);
+  return directory;
 }
 
-export function getAuthPath(): string {
-  return join(getServerDir(), "auth.json");
+export function getServerDir(): string {
+  const envDir = process.env[ENV_SERVER_DIR];
+  if (envDir) return ensureOwnerOnlyDir(envDir);
+
+  const agentDir = process.env[ENV_AGENT_DIR] || join(homedir(), CONFIG_DIR_NAME);
+  return ensureOwnerOnlyDir(join(agentDir, "server"));
 }
 
 export function getMachinePath(): string {

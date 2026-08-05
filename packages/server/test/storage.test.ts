@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getInstancesPath, getMachinePath } from "../src/config.ts";
 import {
   deleteMachine,
@@ -29,7 +29,19 @@ afterEach(() => {
   if (previousServerDir === undefined) delete process.env.SYPI_SERVER_DIR;
   else process.env.SYPI_SERVER_DIR = previousServerDir;
   while (tempDirs.length > 0) rmSync(tempDirs.pop() ?? "", { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
+
+function writeStateFile(path: string, contents: string): string[] {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, contents);
+  const reported: string[] = [];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    reported.push(String(chunk));
+    return true;
+  });
+  return reported;
+}
 
 describe("server storage", () => {
   it("round-trips and deletes machine state in an isolated directory", () => {
@@ -69,6 +81,48 @@ describe("server storage", () => {
     removeInstance("instance-1");
     expect(getInstance("instance-1")).toBeUndefined();
     expect(loadInstances()).toEqual([second]);
+  });
+
+  it.each([
+    ["an object", "{}"],
+    ["null", "null"],
+    ["a record with the wrong field types", '[{"id":1,"status":"online"}]'],
+    ["an unknown status", '[{"id":"i","status":"melted","cwd":"/","createdAt":"t"}]'],
+    ["truncated JSON", '[{"id":"i",'],
+  ])("recovers from an instances file holding %s", (_label, contents) => {
+    useTempServerDir();
+    const reported = writeStateFile(getInstancesPath(), contents);
+
+    expect(loadInstances()).toEqual([]);
+    expect(getInstance("instance-1")).toBeUndefined();
+    expect(reported).toEqual([expect.stringContaining(getInstancesPath())]);
+  });
+
+  it.each([
+    ["null", "null"],
+    ["an array", "[]"],
+    ["a record missing its id", '{"createdAt":"2026-01-01T00:00:00.000Z"}'],
+    ["truncated JSON", '{"id":'],
+  ])("recovers from a machine file holding %s", (_label, contents) => {
+    useTempServerDir();
+    const reported = writeStateFile(getMachinePath(), contents);
+
+    expect(loadMachine()).toBeUndefined();
+    expect(reported).toEqual([expect.stringContaining(getMachinePath())]);
+  });
+
+  it("keeps serving a corrupt instances file after it is rewritten", () => {
+    useTempServerDir();
+    writeStateFile(getInstancesPath(), "{}");
+    const instance: InstanceRecord = {
+      id: "instance-1",
+      status: "online",
+      cwd: "/tmp/project",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    upsertInstance(instance);
+    expect(loadInstances()).toEqual([instance]);
   });
 
   it.skipIf(process.platform === "win32")("writes machine and instance state owner-only", () => {

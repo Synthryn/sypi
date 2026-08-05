@@ -7,6 +7,8 @@
 
 import type { AgentMessage, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { Api, ImageContent, Model } from "@synthryn/sypi-ai";
+import { type TProperties, type TSchema, Type } from "typebox";
+import { Check, Errors } from "typebox/value";
 import type { AgentSessionEvent, SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
@@ -353,3 +355,218 @@ export type RpcCompactionEvent = Extract<
 // ============================================================================
 
 export type RpcCommandType = RpcCommand["type"];
+
+// ============================================================================
+// Stdin frame validation
+// ============================================================================
+
+/**
+ * Anything may be written to stdin, so a frame is shape-checked against these
+ * schemas before it reaches session internals. Unknown properties stay allowed
+ * so a newer client can add fields without being rejected.
+ *
+ * `parseRpcCommand` returns the narrowed value instead of casting it, which
+ * makes the compiler prove each schema still matches its `RpcCommand` variant:
+ * a field added to (or retyped in) the union without a matching schema change
+ * fails the build rather than silently going unvalidated.
+ */
+
+const ImageContentSchema = Type.Object({
+  type: Type.Literal("image"),
+  data: Type.String(),
+  mimeType: Type.String(),
+});
+
+const ThinkingLevelSchema = Type.Union([
+  Type.Literal("off"),
+  Type.Literal("minimal"),
+  Type.Literal("low"),
+  Type.Literal("medium"),
+  Type.Literal("high"),
+  Type.Literal("xhigh"),
+  Type.Literal("max"),
+]);
+
+const QueueModeSchema = Type.Union([Type.Literal("all"), Type.Literal("one-at-a-time")]);
+
+const MessageProperties = {
+  message: Type.String(),
+  images: Type.Optional(Type.Array(ImageContentSchema)),
+};
+
+function commandSchema<const Kind extends RpcCommandType, Props extends TProperties>(
+  kind: Kind,
+  properties: Props,
+) {
+  return Type.Object({
+    id: Type.Optional(Type.String()),
+    type: Type.Literal(kind),
+    ...properties,
+  });
+}
+
+const RPC_COMMAND_SCHEMAS = {
+  prompt: commandSchema("prompt", {
+    ...MessageProperties,
+    streamingBehavior: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("followUp")])),
+  }),
+  steer: commandSchema("steer", MessageProperties),
+  follow_up: commandSchema("follow_up", MessageProperties),
+  abort: commandSchema("abort", {}),
+  new_session: commandSchema("new_session", { parentSession: Type.Optional(Type.String()) }),
+  get_state: commandSchema("get_state", {}),
+  set_model: commandSchema("set_model", { provider: Type.String(), modelId: Type.String() }),
+  cycle_model: commandSchema("cycle_model", {}),
+  get_available_models: commandSchema("get_available_models", {}),
+  set_thinking_level: commandSchema("set_thinking_level", { level: ThinkingLevelSchema }),
+  cycle_thinking_level: commandSchema("cycle_thinking_level", {}),
+  get_available_thinking_levels: commandSchema("get_available_thinking_levels", {}),
+  set_steering_mode: commandSchema("set_steering_mode", { mode: QueueModeSchema }),
+  set_follow_up_mode: commandSchema("set_follow_up_mode", { mode: QueueModeSchema }),
+  compact: commandSchema("compact", { customInstructions: Type.Optional(Type.String()) }),
+  set_auto_compaction: commandSchema("set_auto_compaction", { enabled: Type.Boolean() }),
+  set_auto_retry: commandSchema("set_auto_retry", { enabled: Type.Boolean() }),
+  abort_retry: commandSchema("abort_retry", {}),
+  bash: commandSchema("bash", {
+    command: Type.String(),
+    excludeFromContext: Type.Optional(Type.Boolean()),
+  }),
+  abort_bash: commandSchema("abort_bash", {}),
+  get_session_stats: commandSchema("get_session_stats", {}),
+  export_html: commandSchema("export_html", { outputPath: Type.Optional(Type.String()) }),
+  switch_session: commandSchema("switch_session", { sessionPath: Type.String() }),
+  fork: commandSchema("fork", { entryId: Type.String() }),
+  clone: commandSchema("clone", {}),
+  get_fork_messages: commandSchema("get_fork_messages", {}),
+  get_entries: commandSchema("get_entries", { since: Type.Optional(Type.String()) }),
+  get_tree: commandSchema("get_tree", {}),
+  get_last_assistant_text: commandSchema("get_last_assistant_text", {}),
+  set_session_name: commandSchema("set_session_name", { name: Type.String() }),
+  get_messages: commandSchema("get_messages", {}),
+  get_commands: commandSchema("get_commands", {}),
+} satisfies Record<RpcCommandType, TSchema>;
+
+const RPC_COMMAND_SCHEMA_BY_TYPE = new Map(Object.entries(RPC_COMMAND_SCHEMAS));
+
+const RpcExtensionUIResponseSchema = Type.Union([
+  Type.Object({
+    type: Type.Literal("extension_ui_response"),
+    id: Type.String(),
+    value: Type.String(),
+  }),
+  Type.Object({
+    type: Type.Literal("extension_ui_response"),
+    id: Type.String(),
+    confirmed: Type.Boolean(),
+  }),
+  Type.Object({
+    type: Type.Literal("extension_ui_response"),
+    id: Type.String(),
+    cancelled: Type.Literal(true),
+  }),
+]);
+
+/** Command name reported when a frame carries no usable `type`. */
+const UNKNOWN_COMMAND = "unknown";
+
+// A hostile frame can fail in unboundedly many places; report enough to fix the
+// first problem without letting one line grow without limit.
+const MAX_REPORTED_ERRORS = 5;
+
+function describeSchemaErrors(schema: TSchema, value: unknown): string {
+  const failures = Errors(schema, value);
+  if (failures.length === 0) return "does not match the expected shape";
+  return failures
+    .slice(0, MAX_REPORTED_ERRORS)
+    .map((failure) => {
+      const path = failure.instancePath.replace(/^\//, "").replaceAll("/", ".");
+      return path === "" ? failure.message : `${path} ${failure.message}`;
+    })
+    .join("; ");
+}
+
+function readStringProperty(value: object, property: string): string | undefined {
+  if (!(property in value)) return undefined;
+  const read: unknown = Reflect.get(value, property);
+  return typeof read === "string" ? read : undefined;
+}
+
+// A rejected type is echoed back to the sender, so bound it: a megabyte-long
+// `type` must not become a megabyte-long response.
+const MAX_ECHOED_TYPE_LENGTH = 60;
+
+function echoType(type: string): string {
+  return type.length <= MAX_ECHOED_TYPE_LENGTH
+    ? type
+    : `${type.slice(0, MAX_ECHOED_TYPE_LENGTH)}...`;
+}
+
+/** Anything a client may write to stdin. */
+export type RpcClientFrame = RpcCommand | RpcExtensionUIResponse;
+
+/** A rejected frame carries what the failure response needs to stay correlated. */
+export interface RpcFrameRejection {
+  ok: false;
+  id?: string;
+  command: string;
+  error: string;
+}
+
+export type RpcCommandParseResult = { ok: true; command: RpcCommand } | RpcFrameRejection;
+
+export type RpcFrameParseResult = { ok: true; frame: RpcClientFrame } | RpcFrameRejection;
+
+/** Validate one already-JSON-parsed command frame. Never throws. */
+export function parseRpcCommand(value: unknown): RpcCommandParseResult {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {
+      ok: false,
+      command: UNKNOWN_COMMAND,
+      error: 'command must be a JSON object with a "type"',
+    };
+  }
+
+  const id = readStringProperty(value, "id");
+  const type = readStringProperty(value, "type");
+  if (type === undefined) {
+    return { ok: false, id, command: UNKNOWN_COMMAND, error: 'command "type" must be a string' };
+  }
+
+  const schema = RPC_COMMAND_SCHEMA_BY_TYPE.get(type);
+  if (schema === undefined) {
+    return {
+      ok: false,
+      id,
+      command: echoType(type),
+      error: `unknown command type "${echoType(type)}"; expected one of ${[...RPC_COMMAND_SCHEMA_BY_TYPE.keys()].join(", ")}`,
+    };
+  }
+
+  if (Check(schema, value)) return { ok: true, command: value };
+  return {
+    ok: false,
+    id,
+    command: type,
+    error: `invalid "${type}" command: ${describeSchemaErrors(schema, value)}`,
+  };
+}
+
+/** Validate one already-JSON-parsed stdin frame: command or UI response. Never throws. */
+export function parseRpcFrame(value: unknown): RpcFrameParseResult {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    readStringProperty(value, "type") === "extension_ui_response"
+  ) {
+    if (Check(RpcExtensionUIResponseSchema, value)) return { ok: true, frame: value };
+    return {
+      ok: false,
+      id: readStringProperty(value, "id"),
+      command: "extension_ui_response",
+      error: `invalid extension_ui_response: ${describeSchemaErrors(RpcExtensionUIResponseSchema, value)}`,
+    };
+  }
+
+  const parsed = parseRpcCommand(value);
+  return parsed.ok ? { ok: true, frame: parsed.command } : parsed;
+}

@@ -12,6 +12,7 @@ import {
   type ListRequest,
   type ListResponse,
   parseRequestLine,
+  parseRpcStreamLine,
   type RpcBridgeResponse,
   type RpcReadyResponse,
   type RpcRequest,
@@ -76,7 +77,13 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
       }
 
       try {
-        const request = parseRequestLine(line);
+        const parsedRequest = parseRequestLine(line);
+        if (!parsedRequest.ok) {
+          socket.end(encodeMessage({ type: "error", ok: false, error: parsedRequest.error }));
+          return;
+        }
+
+        const request = parsedRequest.request;
         if (request.type === "rpc_stream") {
           const response = await handler(request);
           if (!response.ok || response.type !== "rpc_ready" || !response.instance) {
@@ -124,8 +131,15 @@ export async function startIpcServer(handler: IpcRequestHandler): Promise<Server
               }
               rpcRequestQueue = rpcRequestQueue
                 .then(async () => {
+                  const parsedFrame = parseRpcStreamLine(rpcLine);
+                  if (!parsedFrame.ok) {
+                    socket.write(
+                      encodeMessage({ type: "error", ok: false, error: parsedFrame.error }),
+                    );
+                    return undefined;
+                  }
                   try {
-                    await rpcStream.handleRequest(JSON.parse(rpcLine));
+                    await rpcStream.handleRequest(parsedFrame.message);
                   } catch (rpcError: unknown) {
                     socket.write(
                       encodeMessage({

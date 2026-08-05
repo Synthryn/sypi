@@ -28,7 +28,9 @@ interface LiveInstance {
   record: InstanceRecord;
   resources: LiveInstanceResources;
   subscribers: Set<AgentSessionEventListener>;
-  onUiRequest?: (request: RpcExtensionUIRequest) => void;
+  /** One handler per attached RPC stream — a second `openRpcStream` must not
+   *  silently stop the first from receiving `extension_ui_request` events. */
+  uiRequestHandlers: Set<(request: RpcExtensionUIRequest) => void>;
   unsubscribeEvents?: () => void;
   unsubscribeExit?: () => void;
 }
@@ -98,7 +100,7 @@ export class ServerSupervisor {
     live.unsubscribeExit?.();
     live.unsubscribeEvents = undefined;
     live.unsubscribeExit = undefined;
-    live.onUiRequest = undefined;
+    live.uiRequestHandlers.clear();
     live.resources.rpcProcess?.setUiRequestHandler(undefined);
   }
 
@@ -114,7 +116,9 @@ export class ServerSupervisor {
       void this.handleUnexpectedRpcExit(live, error);
     });
     rpcProcess.setUiRequestHandler((request) => {
-      live.onUiRequest?.(request);
+      for (const handler of live.uiRequestHandlers) {
+        handler(request);
+      }
     });
   }
 
@@ -222,7 +226,7 @@ export class ServerSupervisor {
       return undefined;
     }
     live.subscribers.add(onEvent);
-    live.onUiRequest = onUiRequest;
+    live.uiRequestHandlers.add(onUiRequest);
     return {
       handleRpc: async (command) => {
         const response = await rpcProcess.send(command);
@@ -235,9 +239,7 @@ export class ServerSupervisor {
         rpcProcess.handleUiResponse(response);
       },
       close: () => {
-        if (live.onUiRequest === onUiRequest) {
-          live.onUiRequest = undefined;
-        }
+        live.uiRequestHandlers.delete(onUiRequest);
         live.subscribers.delete(onEvent);
       },
     };
@@ -294,6 +296,7 @@ export class ServerSupervisor {
       },
       resources: {},
       subscribers: new Set(),
+      uiRequestHandlers: new Set(),
     };
     this.liveInstances.set(live.record.id, live);
     upsertInstance(live.record);

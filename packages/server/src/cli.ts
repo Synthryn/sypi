@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { cwd } from "node:process";
-import type { RpcCommand, RpcExtensionUIResponse } from "@synthryn/sypi-coding-agent";
+import { parseRpcCommand } from "@synthryn/sypi-coding-agent";
 import { getSocketPath } from "./config.ts";
 import { sendIpcRequest } from "./ipc/client.ts";
-import { encodeMessage } from "./ipc/protocol.ts";
+import { encodeMessage, parseRpcStreamLine } from "./ipc/protocol.ts";
 import { serve } from "./serve.ts";
 
 const packageJson = JSON.parse(
@@ -71,17 +71,12 @@ async function rpcStream(instanceId: string): Promise<void> {
       if (!line) {
         continue;
       }
-      let parsed: RpcCommand | RpcExtensionUIResponse;
-      try {
-        parsed = JSON.parse(line) as RpcCommand | RpcExtensionUIResponse;
-      } catch (error) {
-        if (error instanceof SyntaxError) {
-          process.stderr.write(`Skipping malformed RPC input line: ${line}\n`);
-          continue;
-        }
-        throw error;
+      const parsed = parseRpcStreamLine(line);
+      if (!parsed.ok) {
+        process.stderr.write(`${parsed.error}; skipping line\n`);
+        continue;
       }
-      socket.write(encodeMessage(parsed));
+      socket.write(encodeMessage(parsed.message));
     }
   });
 }
@@ -143,13 +138,21 @@ async function main(): Promise<void> {
       process.stderr.write("Usage: server rpc <instance-id> <json-command>\n");
       process.exit(1);
     }
-    printResponse(
-      await sendIpcRequest({
-        type: "rpc",
-        instanceId,
-        command: JSON.parse(commandJson),
-      }),
-    );
+    let commandValue: unknown;
+    try {
+      commandValue = JSON.parse(commandJson);
+    } catch (error) {
+      process.stderr.write(
+        `rpc: command is not valid JSON: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      process.exit(1);
+    }
+    const command = parseRpcCommand(commandValue);
+    if (!command.ok) {
+      process.stderr.write(`rpc: ${command.error}\n`);
+      process.exit(1);
+    }
+    printResponse(await sendIpcRequest({ type: "rpc", instanceId, command: command.command }));
     return;
   }
 

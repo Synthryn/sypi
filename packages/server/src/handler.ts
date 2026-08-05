@@ -135,6 +135,10 @@ export async function handleIpcRequest(request: ServerRequest): Promise<ServerRe
       };
     }
   }
+
+  // Unreachable for a validated request; a switch that fell through used to
+  // return undefined and put the literal "undefined" on the socket.
+  return { type: "error", ok: false, error: "ipc: unhandled request" };
 }
 
 export function openRpcStream(

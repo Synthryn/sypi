@@ -31,13 +31,14 @@ import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { createRuntimeUsageSnapshotReader } from "../../core/usage-runtime.ts";
 import { type Theme, theme } from "../interactive/theme/theme.ts";
 import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
-import type {
-  RpcCommand,
-  RpcExtensionUIRequest,
-  RpcExtensionUIResponse,
-  RpcResponse,
-  RpcSessionState,
-  RpcSlashCommand,
+import {
+  parseRpcFrame,
+  type RpcCommand,
+  type RpcExtensionUIRequest,
+  type RpcExtensionUIResponse,
+  type RpcResponse,
+  type RpcSessionState,
+  type RpcSlashCommand,
 } from "./rpc-types.ts";
 
 // Re-export types for consumers
@@ -356,7 +357,21 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
     await rebindSession();
   });
 
-  const rebindSession = async (): Promise<void> => {
+  // new_session/switch_session/fork run concurrently (handleInputLine is dispatched
+  // with `void`), each calling rebindSession() after replacing runtimeHost.session.
+  // Chaining onto rebindQueue keeps their bindExtensions/unsubscribe/subscribe
+  // sequences from interleaving, so a rebind can never tear down a subscription a
+  // later-queued rebind already installed. rebindQueue itself must never reject —
+  // a failed rebind would otherwise permanently stall every rebind queued behind it.
+  let rebindQueue: Promise<void> = Promise.resolve();
+
+  const rebindSession = (): Promise<void> => {
+    const run = rebindQueue.then(() => performRebind());
+    rebindQueue = run.catch(() => {});
+    return run;
+  };
+
+  const performRebind = async (): Promise<void> => {
     session = runtimeHost.session;
     await session.bindExtensions({
       uiContext: createExtensionUIContext(),
@@ -832,14 +847,16 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
       return;
     }
 
+    const frame = parseRpcFrame(parsed);
+    if (!frame.ok) {
+      output(error(frame.id, frame.command, frame.error));
+      await waitForRawStdoutBackpressure();
+      return;
+    }
+
     // Handle extension UI responses
-    if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "type" in parsed &&
-      parsed.type === "extension_ui_response"
-    ) {
-      const response = parsed as RpcExtensionUIResponse;
+    if (frame.frame.type === "extension_ui_response") {
+      const response = frame.frame;
       const pending = pendingExtensionRequests.get(response.id);
       if (pending) {
         pendingExtensionRequests.delete(response.id);
@@ -848,7 +865,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
       return;
     }
 
-    const command = parsed as RpcCommand;
+    const command = frame.frame;
     try {
       const response = await handleCommand(command);
       if (response) {
