@@ -34,14 +34,7 @@ import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages", "coding-agent", "dist");
-const REPORT_EXTENSION = join(
-  ROOT,
-  "packages",
-  "extensions",
-  "core",
-  "sypi-report",
-  "index.js",
-);
+const REPORT_EXTENSION = join(ROOT, "packages", "extensions", "core", "sypi-report", "index.js");
 const ESC = String.fromCharCode(27);
 const PACKAGE_VERSION = (
   JSON.parse(readFileSync(join(ROOT, "packages", "coding-agent", "package.json"), "utf8")) as {
