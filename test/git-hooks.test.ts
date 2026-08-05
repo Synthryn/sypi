@@ -141,7 +141,9 @@ describe("green gate", () => {
     // The gate stays one fail-fast chain; the leaf stages it used to name
     // inline now run under the check:static / check:tests parallel groups.
     expect(check.split(" && ")).toEqual(
-      ["build:packages", "check:static", "check:tests"].map((step) => `npm run ${step}`),
+      ["build:packages", "check:extensions", "check:static", "check:tests"].map(
+        (step) => `npm run ${step}`,
+      ),
     );
     const covered = new Set<string>(GREEN_GATE_STAGES);
     covered.delete("build:packages");

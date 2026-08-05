@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import { workspaceSourceAliases, workspaceSourcePaths } from "./vitest.base.ts";
+import { gateWorkerBudget, workspaceSourceAliases, workspaceSourcePaths } from "./vitest.base.ts";
 
 export default defineConfig({
   resolve: {
@@ -37,9 +37,10 @@ export default defineConfig({
     // prompt no test runner can answer, against the developer's real
     // credentials. Every run stays on the file backend.
     env: { SYPI_OFFLINE: "1", SYPI_CREDENTIAL_STORE: "file" },
-    // Several suites spawn real child processes (pi children, git); on an
-    // 8-core machine an unbounded fork pool oversubscribes the scheduler and
-    // starves those children into timeouts. Cap workers for deterministic runs.
-    maxWorkers: 3,
+    // Several suites spawn real child processes (pi children, git); an
+    // unbounded fork pool oversubscribes the scheduler and starves those
+    // children into timeouts. The cap is this suite's equal share of the
+    // gate's machine-wide budget rather than a constant tuned to one machine.
+    maxWorkers: gateWorkerBudget(),
   },
 });

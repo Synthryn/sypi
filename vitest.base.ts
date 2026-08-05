@@ -4,8 +4,21 @@
  * workspace sources rather than to built dist/ output, and so the suites
  * share one set of runner defaults.
  */
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+
+/**
+ * One machine-wide worker budget for the gate's overlapped vitest suites.
+ * check:tests runs up to three suites at once (the package-lane pair inside
+ * test:packages plus the root suite), so each capped suite takes an equal
+ * share of the cores instead of a constant tuned to one developer machine.
+ * The floor keeps a small machine moving; vitest still shrinks the pool to
+ * the suite's file count.
+ */
+export function gateWorkerBudget(): number {
+  return Math.max(2, Math.floor(availableParallelism() / 3));
+}
 
 export const workspaceSourcePaths = {
   aiIndex: fileURLToPath(new URL("./packages/ai/src/index.ts", import.meta.url)),
