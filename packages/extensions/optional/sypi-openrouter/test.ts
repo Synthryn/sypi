@@ -22,11 +22,11 @@ import extension, {
   refreshProviders,
   resetPinWarnings,
   setPin,
-} from "./index.ts";
+} from "./src/index.ts";
 import {
   providerRoutingRoute as buildProviderRoutingRoute,
   nextPin as applyProviderChoice,
-} from "./settings.ts";
+} from "./src/settings.ts";
 
 let home = "";
 const initialStateRoot = process.env["SYPI_CODING_AGENT_DIR"];

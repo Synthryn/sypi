@@ -27,7 +27,7 @@ import { sliceByColumn, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui
 
 const SQ = FRAME_GLYPHS.square;
 
-export { type AskDetails } from "@synthryn/sypi-coding-agent/extension-api";
+export type { AskDetails } from "@synthryn/sypi-coding-agent/extension-api";
 export type AskQuestion = CoreAskQuestion;
 export type AskOutcome = CoreAskOutcome;
 export const validateAsk = validateCoreAsk;

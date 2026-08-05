@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { rankHybrid } from "./score.ts";
-import type { SearchHit } from "./store.ts";
+import { rankHybrid } from "./src/score.ts";
+import type { SearchHit } from "./src/store.ts";
 
 describe("sypi-memory hybrid ranking contract", () => {
   it("orders equal-value recalls by stable id rather than caller order", () => {

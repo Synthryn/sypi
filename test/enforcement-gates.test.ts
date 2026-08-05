@@ -17,7 +17,6 @@ import {
   DECLARED_NON_GATES,
   ENFORCEMENT_GATES,
   UNCLASSIFIED_PENDING_REMOVAL,
-  gateClassOf,
   gatesInSource,
   type EnforcementShape,
 } from "../tooling/enforcement-gates.ts";
@@ -38,8 +37,6 @@ const SHAPES: Readonly<Record<EnforcementShape, RegExp>> = {
 
 /** Trees that ship behaviour. The vendored package is scanned only where the authority lives. */
 const SCANNED_ROOTS: readonly string[] = [
-  "extensions",
-  "core",
   "packages/coding-agent/src/core",
   "packages/extensions",
 ];
@@ -256,22 +253,28 @@ describe("the permissions decider", () => {
   const gates = ENFORCEMENT_GATES.filter((gate) => gate.domain === "sypi-permissions");
 
   it("refuses as security everywhere a decision was actually made", () => {
-    const decisions = gates.filter((gate) => gate.id !== "permissions.unanswerable");
-    expect(decisions.length).toBeGreaterThan(0);
-    for (const gate of decisions) {
+    expect(gates.length).toBeGreaterThan(0);
+    for (const gate of gates) {
       expect(gate.gateClass, gate.id).toBe("security");
     }
   });
 
-  it("keeps the one refusal that is nobody's decision out of the security class", () => {
+  it("keeps the nobody-to-ask refusal out of the security class in the ported source", () => {
     // Nobody said no - there was nobody to ask. Calling that security would
     // replay it for the session and bury the remedy that names where it can be
-    // answered.
-    expect(gateClassOf("permissions.unanswerable")).toBe("correctness");
+    // answered. The ported decider keeps that path correctness-classed.
+    const text = readFileSync(
+      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      "utf8",
+    );
+    expect(text).toContain('gate: "correctness"');
   });
 
   it("never uses a class its source does not actually return", () => {
-    const text = readFileSync(join(ROOT, "extensions/sypi-permissions/index.ts"), "utf8");
+    const text = readFileSync(
+      join(ROOT, "packages/extensions/core/sypi-permissions/index.ts"),
+      "utf8",
+    );
     const returned = new Set([...text.matchAll(/\bgate:\s*"(\w+)"/g)].map((match) => match[1]));
     expect(returned.size).toBeGreaterThan(0);
     for (const gate of gates) {

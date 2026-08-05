@@ -5,21 +5,14 @@
   "license": "MIT",
   "files": [
     "README.md",
-    "audit.ts",
-    "config.ts",
-    "credential-store.ts",
-    "db.ts",
-    "dialect.ts",
-    "explain.ts",
-    "gate.ts",
-    "import.ts",
-    "index.ts",
-    "pg.d.ts",
-    "render.ts",
-    "tunnel.ts"
+    "runtime"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
   "dependencies": {
     "@napi-rs/keyring": "1.3.0",
     "mysql2": "3.23.0",
@@ -36,7 +29,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "runtime/index.js"
     ]
   }
 }

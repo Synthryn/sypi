@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
+import { afterEach, describe, expect, it } from "vitest";
 
 interface PackReport {
   readonly files: readonly { readonly path: string }[];
@@ -11,18 +20,23 @@ interface PackReport {
 
 interface ExtensionManifest {
   readonly files?: unknown;
+  readonly main?: unknown;
   readonly peerDependencies?: unknown;
   readonly sypi?: { readonly extensions?: unknown };
 }
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
-const PACKAGE_RUNTIME_FILES = ["board.ts", "config.ts", "index.ts"];
+const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const PACKAGE_RUNTIME_MODULES = ["board", "config", "index"] as const;
+const PACKED_FILES = [
+  "README.md",
+  "package.json",
+  ...PACKAGE_RUNTIME_MODULES.flatMap((module) => [`${module}.ts`, `${module}.js`]),
+].toSorted();
+const MANIFEST_FILES = PACKED_FILES.filter((file) => file !== "package.json");
+const ENTRYPOINT_IMPORTS = ["@synthryn/sypi-coding-agent/extension-api"] as const;
 const IMPORT_SPECIFIER = /\bfrom\s*["']([^"']+)["']/gu;
-const REVIEW_ENTRYPOINT_IMPORTS = [
-  "@synthryn/sypi-coding-agent/extension-api",
-  "@synthryn/sypi-tui",
-  "typebox",
-] as const;
+const temporaryRoots: string[] = [];
 
 function manifestAt(path: URL): ExtensionManifest {
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -59,15 +73,38 @@ function packedRuntimeFiles(): readonly string[] {
   }
 }
 
+function linkDependency(root: string, name: string): void {
+  const target = join(ROOT, "node_modules", ...name.split("/"));
+  const destination = join(root, "node_modules", ...name.split("/"));
+  mkdirSync(dirname(destination), { recursive: true });
+  symlinkSync(target, destination, process.platform === "win32" ? "junction" : "dir");
+}
+
+function stubApi(): { api: ExtensionAPI; commands: string[]; tools: string[] } {
+  const commands: string[] = [];
+  const tools: string[] = [];
+  const api = {
+    registerCommand: (name: string): void => {
+      commands.push(name);
+    },
+    registerTool: (definition: { name: string }): void => {
+      tools.push(definition.name);
+    },
+    appendEntry: (): void => undefined,
+    exec: (): undefined => undefined,
+    getActiveTools: (): [] => [],
+    sendMessage: (): void => undefined,
+  } as unknown as ExtensionAPI;
+  return { api, commands, tools };
+}
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 describe("sypi-checkpoint package artifact", () => {
-  it("packs the complete runtime surface without a root absorption shim", () => {
-    expect(packedRuntimeFiles()).toEqual([
-      "README.md",
-      "board.ts",
-      "config.ts",
-      "index.ts",
-      "package.json",
-    ]);
+  it("packs source plus adjacent compiled outputs without a root absorption shim", () => {
+    expect(packedRuntimeFiles()).toEqual(PACKED_FILES);
   });
 
   it("ships a self-contained optional entrypoint rather than a root compatibility path", () => {
@@ -76,31 +113,34 @@ describe("sypi-checkpoint package artifact", () => {
       new URL("../../../../extensions/package.json", import.meta.url),
     );
 
-    expect(packageManifest.files).toEqual(["README.md", ...PACKAGE_RUNTIME_FILES]);
-    expect(packageManifest.sypi?.extensions).toEqual(["index.ts"]);
+    expect(packageManifest.files).toEqual(MANIFEST_FILES);
+    expect(packageManifest.main).toBe("./index.js");
+    expect(packageManifest.sypi?.extensions).toEqual(["index.js"]);
     expect(rootManifest.sypi?.extensions).not.toContain("sypi-checkpoint/index.ts");
     expect(existsSync(new URL("../../../../core/checkpoint.ts", import.meta.url))).toBe(false);
     expect(existsSync(new URL("../../../../core/review.ts", import.meta.url))).toBe(false);
 
-    for (const file of PACKAGE_RUNTIME_FILES) {
+    for (const module of PACKAGE_RUNTIME_MODULES) {
       const imports = [
-        ...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(IMPORT_SPECIFIER),
+        ...readFileSync(new URL(`${module}.ts`, import.meta.url), "utf8").matchAll(
+          IMPORT_SPECIFIER,
+        ),
       ].map((match) => match[1]);
       expect(
         imports.some((specifier) => specifier?.startsWith("../") === true),
-        file,
+        module,
       ).toBe(false);
     }
   });
 
   it("keeps the packed review entrypoint on declared public package seams", () => {
     const packageManifest = manifestAt(new URL("package.json", import.meta.url));
-    const entrypoint = readFileSync(new URL("index.ts", import.meta.url), "utf8");
+    const entrypoint = readFileSync(new URL("index.js", import.meta.url), "utf8");
     const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
 
     expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
     expect(imports.filter((specifier) => specifier?.startsWith("@synthryn/") === true)).toEqual(
-      REVIEW_ENTRYPOINT_IMPORTS.filter((specifier) => specifier.startsWith("@synthryn/")),
+      ENTRYPOINT_IMPORTS,
     );
     expect(imports.some((specifier) => specifier?.startsWith("../") === true)).toBe(false);
     expect(packageManifest.peerDependencies).toMatchObject({
@@ -108,5 +148,22 @@ describe("sypi-checkpoint package artifact", () => {
       "@synthryn/sypi-tui": "0.4.0",
       typebox: "^1",
     });
+  });
+
+  it("loads the compiled entry from a copied package", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-checkpoint-copy-"));
+    temporaryRoots.push(root);
+    const copy = join(root, "checkpoint");
+    cpSync(PACKAGE_DIR, copy, {
+      recursive: true,
+      filter: (source) => !source.endsWith("test.ts") && !source.endsWith("package.test.ts"),
+    });
+    for (const dependency of ["@synthryn/sypi-coding-agent", "@synthryn/sypi-tui", "typebox"])
+      linkDependency(root, dependency);
+    const loaded = await import(`${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`);
+    const { api, commands, tools } = stubApi();
+    (loaded.default as (host: ExtensionAPI) => void)(api);
+    expect(commands).toEqual(expect.arrayContaining(["review", "undo"]));
+    expect(tools).toContain("checkpoint");
   });
 });

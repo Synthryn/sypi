@@ -22,17 +22,22 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
 import type { ToolResultLike } from "../../../../test/harness.ts";
-import type { BoardItem, SlopBoardResult } from "./board.ts";
-import { createSlopBoard, renderSlopDetail, SLOP_BOARD_HINT, SLOP_DETAIL_HINT } from "./board.ts";
-import { detectRepoFrontend, frontendGateOpen, isFrontendFile } from "./frontend.ts";
-import type { Rule } from "./rules.ts";
+import type { BoardItem, SlopBoardResult } from "./src/board.ts";
+import {
+  createSlopBoard,
+  renderSlopDetail,
+  SLOP_BOARD_HINT,
+  SLOP_DETAIL_HINT,
+} from "./src/board.ts";
+import { detectRepoFrontend, frontendGateOpen, isFrontendFile } from "./src/frontend.ts";
+import type { Rule } from "./src/rules.ts";
 import {
   bundledRulesDir,
   loadRules,
   loadRulesFromDirs,
   userRulesDir,
   validateRule,
-} from "./rules.ts";
+} from "./src/rules.ts";
 import {
   buildLineStarts,
   compileRuleRegex,
@@ -40,10 +45,10 @@ import {
   scan,
   scanFile,
   shouldSkipPath,
-} from "./scan.ts";
-import type { ScanReport, SlopDeps } from "./index.ts";
-import sypiSlop, { buildFixTask, buildSlop, renderReportText, runScan } from "./index.ts";
-import { DEFAULT_SLOP_CONFIG, resetSlopConfigWarnings } from "./config.ts";
+} from "./src/scan.ts";
+import type { ScanReport, SlopDeps } from "./src/index.ts";
+import sypiSlop, { buildFixTask, buildSlop, renderReportText, runScan } from "./src/index.ts";
+import { DEFAULT_SLOP_CONFIG, resetSlopConfigWarnings } from "./src/config.ts";
 
 /** The canonical seeded ruleset (bundled scope only). */
 const BUNDLED = loadRulesFromDirs([bundledRulesDir()]).rules;

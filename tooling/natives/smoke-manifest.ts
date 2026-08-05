@@ -1,4 +1,4 @@
-import type { NativeProbe } from "../../core/natives.ts";
+import type { NativeProbe } from "../../packages/coding-agent/src/core/natives.ts";
 
 export interface NativeSmokeManifestEntry {
   readonly id: string;

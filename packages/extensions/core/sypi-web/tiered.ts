@@ -71,7 +71,10 @@ function loadSpaDomains(): Set<string> {
 }
 
 function saveSpaDomains(domains: Set<string>): void {
-  writeFileSync(spaStorePath(), JSON.stringify([...domains].toSorted()));
+  writeFileSync(
+    spaStorePath(),
+    JSON.stringify([...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))),
+  );
 }
 
 export function domainOf(rawUrl: string): string | undefined {

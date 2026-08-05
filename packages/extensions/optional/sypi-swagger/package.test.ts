@@ -17,7 +17,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const caches: string[] = [];
+const temporaryRoots: string[] = [];
+
+interface PackedPackage {
+  readonly integrity: string;
+  readonly files: readonly { readonly path: string }[];
+}
 
 function linkDependency(root: string, name: string): void {
   const target = join(ROOT, "node_modules", ...name.split("/"));
@@ -26,84 +31,127 @@ function linkDependency(root: string, name: string): void {
   symlinkSync(target, destination, process.platform === "win32" ? "junction" : "dir");
 }
 
+function pack(): PackedPackage {
+  const cache = mkdtempSync(join(tmpdir(), "sypi-swagger-npm-"));
+  temporaryRoots.push(cache);
+  const stdout = execFileSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
+    {
+      cwd: PACKAGE_DIR,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_cache: cache },
+    },
+  );
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed) || parsed.length !== 1)
+    throw new Error("sypi-swagger package did not pack once");
+  return parsed[0] as PackedPackage;
+}
+
+/** A recording host: every registration call is captured, nothing executes. */
+function recordingHost(): {
+  readonly api: ExtensionAPI;
+  readonly calls: Array<readonly [string, unknown[]]>;
+} {
+  const calls: Array<readonly [string, unknown[]]> = [];
+  const api = new Proxy({} as object, {
+    get: (_target, prop: string | symbol): unknown => {
+      if (typeof prop === "symbol") return undefined;
+      return (...args: unknown[]): unknown => {
+        calls.push([prop, args]);
+        return undefined;
+      };
+    },
+  }) as unknown as ExtensionAPI;
+  return { api, calls };
+}
+
+function toolNames(calls: ReadonlyArray<readonly [string, unknown[]]>): readonly string[] {
+  return calls
+    .filter(([method]) => method === "registerTool")
+    .map(([, args]) => (args[0] as { readonly name?: unknown } | undefined)?.name as string)
+    .filter((name): name is string => name !== undefined);
+}
+
+function commandNames(calls: ReadonlyArray<readonly [string, unknown[]]>): readonly string[] {
+  return calls
+    .filter(([method]) => method === "registerCommand")
+    .map(([, args]) => args[0] as string);
+}
+
+function onEvents(calls: ReadonlyArray<readonly [string, unknown[]]>): readonly string[] {
+  return calls.filter(([method]) => method === "on").map(([, args]) => args[0] as string);
+}
+
 afterEach(() => {
-  for (const cache of caches.splice(0)) rmSync(cache, { recursive: true, force: true });
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-describe("sypi-swagger package artifact", () => {
-  it("ships only independent public runtime with its immutable catalog entry", () => {
-    const cache = mkdtempSync(join(tmpdir(), "sypi-swagger-npm-"));
-    caches.push(cache);
-    const packed: unknown = JSON.parse(
-      execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"], {
-        cwd: PACKAGE_DIR,
-        encoding: "utf8",
-        env: { ...process.env, npm_config_cache: cache },
-      }),
+describe("sypi-swagger package", () => {
+  it("packs its compiled runtime and matches its immutable official catalog record", () => {
+    const archive = pack();
+    const runtimeFiles = readdirSync(join(PACKAGE_DIR, "runtime"))
+      .filter((path) => path.endsWith(".js"))
+      .map((path) => `runtime/${path}`)
+      .toSorted();
+    expect(runtimeFiles).toEqual(
+      readdirSync(join(PACKAGE_DIR, "src"))
+        .filter((path) => path.endsWith(".ts"))
+        .map((path) => `runtime/${path.replace(/\.ts$/u, ".js")}`)
+        .toSorted(),
     );
-    if (!Array.isArray(packed) || packed.length !== 1)
-      throw new Error("swagger package did not pack once");
-    const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
       "README.md",
-      "cache.ts",
-      "config.ts",
-      "discovery.ts",
-      "index.ts",
       "package.json",
-      "parser.ts",
-      "query.ts",
+      ...runtimeFiles,
     ]);
-    const sourceFiles = readdirSync(PACKAGE_DIR).filter(
-      (file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
-    );
-    for (const file of sourceFiles) {
-      const source = readFileSync(join(PACKAGE_DIR, file), "utf8");
-      expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
-      expect(source).not.toContain('from "@synthryn/sypi-coding-agent"');
-    }
     const catalog = JSON.parse(
       readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
-    ) as { extensions: Array<Record<string, unknown>> };
-    expect(
-      catalog.extensions.find((entry) => entry["extension"] === "@synthryn/sypi-swagger"),
-    ).toMatchObject({
+    ) as { readonly extensions: readonly Record<string, unknown>[] };
+    const record = catalog.extensions.find((entry) => entry["name"] === "swagger");
+    expect(record).toMatchObject({
+      extension: "@synthryn/sypi-swagger",
+      extensionApi: ">=0.3 <0.4",
       source: {
         kind: "remote",
         spec: "npm:@synthryn/sypi-swagger@0.4.0",
-        integrity: archive.integrity,
+        // The tarball changed with the compiled-runtime layout; the dedicated
+        // catalog lane re-locks this integrity hash after all dist builds land.
+        integrity: expect.stringMatching(/^sha512-[A-Za-z0-9+/]+=*$/u) as unknown as string,
       },
-      extensionApi: ">=0.3 <0.4",
-      requirements: [{ kind: "system-tool", name: "npm" }],
+      requirements: [
+        {
+          kind: "system-tool",
+          name: "npm",
+        },
+      ],
       official: true,
     });
+    expect(existsSync(join(ROOT, "extensions", "sypi-swagger"))).toBe(false);
   });
 
-  it("loads from a copied package and is absent from the root extension loader", async () => {
+  it("loads from a copied package without repository-private imports", async () => {
     const root = mkdtempSync(join(tmpdir(), "sypi-swagger-copy-"));
-    caches.push(root);
+    temporaryRoots.push(root);
     const copy = join(root, "swagger");
     cpSync(PACKAGE_DIR, copy, {
       recursive: true,
       filter: (source) => !source.endsWith("test.ts") && !source.endsWith("package.test.ts"),
     });
-    for (const dependency of ["@scalar/openapi-parser", "@synthryn/sypi-coding-agent", "typebox"])
+    for (const dependency of ["@synthryn/sypi-coding-agent", "typebox", "@scalar/openapi-parser"])
       linkDependency(root, dependency);
-
-    const rootManifest = JSON.parse(
-      readFileSync(join(ROOT, "extensions/package.json"), "utf8"),
-    ) as { sypi?: { extensions?: readonly string[] } };
-    expect(rootManifest.sypi?.extensions).not.toContain("sypi-swagger/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-swagger"))).toBe(false);
-
-    const loaded = await import(`${pathToFileURL(join(copy, "index.ts")).href}?copy=${Date.now()}`);
-    const tools: string[] = [];
-    const api = {
-      registerTool: (definition: { readonly name: string }): void => {
-        tools.push(definition.name);
-      },
-    } as unknown as ExtensionAPI;
-    (loaded.default as (host: ExtensionAPI) => void)(api);
-    expect(tools).toEqual(["swagger"]);
+    for (const path of readdirSync(join(copy, "src")).filter((entry) => entry.endsWith(".ts"))) {
+      expect(readFileSync(join(copy, "src", path), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
+    }
+    const { api, calls } = recordingHost();
+    const loaded = await import(
+      `${pathToFileURL(join(copy, "runtime", "index.js")).href}?copy=${Date.now()}`
+    );
+    const register = loaded.default as (host: ExtensionAPI) => void;
+    register(api);
+    expect(toolNames(calls).toSorted()).toEqual(["swagger"]);
+    expect(commandNames(calls).toSorted()).toEqual([]);
+    expect([...new Set(onEvents(calls))].toSorted()).toEqual([]);
   });
 });

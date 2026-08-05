@@ -6,21 +6,21 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent/extension-api";
 import { extensionStateDir, projectStateKey } from "@synthryn/sypi-coding-agent/extension-api";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { resetNativeSelections } from "./natives.ts";
+import { resetNativeSelections } from "./src/natives.ts";
 import { cleanupActiveHarnesses, createHarness, type Harness } from "../../../../test/harness.ts";
 import {
   BOARD_HINT,
   buildMemoryBoardRows,
   createMemoryBoard,
   type MemoryBoardAction,
-} from "./board.ts";
+} from "./src/board.ts";
 import {
   captureSession,
   type CheapQueryFn,
   DEDUP_THRESHOLD,
   MAX_FACTS,
   parseExtractedFacts,
-} from "./capture.ts";
+} from "./src/capture.ts";
 import {
   acquireDreamLock,
   dreamConsolidate,
@@ -30,7 +30,7 @@ import {
   readDreamState,
   releaseDreamLock,
   writeDreamState,
-} from "./dream.ts";
+} from "./src/dream.ts";
 import {
   commandKey,
   type FailureEvent,
@@ -39,7 +39,7 @@ import {
   formatFailureHint,
   hashCommand,
   pairFailures,
-} from "./failures.ts";
+} from "./src/failures.ts";
 import {
   BGE_SMALL_DIM,
   type Embedder,
@@ -52,10 +52,15 @@ import {
   resolveEmbedderChecked,
   tryCreateLocalEmbedder,
   unavailableEmbedder,
-} from "./embed.ts";
-import { BLOCKED_LOG_FILE, sanitizeForInjection, scanMemoryText, THREAT_PATTERNS } from "./scan.ts";
-import { rankHybrid } from "./score.ts";
-import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
+} from "./src/embed.ts";
+import {
+  BLOCKED_LOG_FILE,
+  sanitizeForInjection,
+  scanMemoryText,
+  THREAT_PATTERNS,
+} from "./src/scan.ts";
+import { rankHybrid } from "./src/score.ts";
+import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./src/store.ts";
 import extension, {
   DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
   FAILURE_HINT_TYPE,
@@ -77,16 +82,16 @@ import extension, {
   RETRIEVE_K,
   resolveMemoryRuntimeSettings,
   retrieve,
-} from "./index.ts";
+} from "./src/index.ts";
 
 it("uses the public package tool-card helpers", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./src/index.ts", import.meta.url), "utf8");
   expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
   expect(source).not.toContain("core/toolcard.ts");
 });
 
 it("reads memory settings through the host scoped-settings seam, not a root profile reader", () => {
-  const source = readFileSync(new URL("./config.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./src/config.ts", import.meta.url), "utf8");
   expect(source).toContain("readScopedSettings");
   expect(source).not.toContain("core/profile.ts");
 });

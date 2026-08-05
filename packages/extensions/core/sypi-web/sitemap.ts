@@ -32,7 +32,7 @@ async function fetchText(
       url,
       headers: baseHeaders(),
       maxBytes: MAX_FETCH_BYTES,
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
     if (response.status >= 400) return undefined;
     return new TextDecoder().decode(response.body);

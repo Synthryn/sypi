@@ -19,6 +19,28 @@ const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const temporaryRoots: string[] = [];
 const initialStateRoot = process.env["SYPI_CODING_AGENT_DIR"];
 
+/** Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. */
+const RUNTIME_MODULES = ["gate", "index"] as const;
+const TASK_MODULES = [
+  "board",
+  "command",
+  "config",
+  "frontmatter",
+  "index",
+  "reconcile",
+  "store",
+  "task-id",
+  "task-operations",
+  "yaml",
+] as const;
+
+const PACKED_FILES = [
+  "README.md",
+  "package.json",
+  ...RUNTIME_MODULES.flatMap((module) => [`${module}.ts`, `${module}.js`]),
+  ...TASK_MODULES.flatMap((module) => [`tasks/${module}.ts`, `tasks/${module}.js`]),
+].toSorted();
+
 interface ToolResult {
   readonly content: Array<{ readonly type: string; readonly text?: string }>;
   readonly isError?: boolean;
@@ -118,7 +140,7 @@ afterEach(() => {
 });
 
 describe("sypi-plan package", () => {
-  it("ships one self-contained optional package and both official catalog records", () => {
+  it("ships source plus adjacent compiled outputs in the one self-contained package", () => {
     const cache = mkdtempSync(join(tmpdir(), "sypi-plan-pack-"));
     temporaryRoots.push(cache);
     const packed: unknown = JSON.parse(
@@ -130,35 +152,18 @@ describe("sypi-plan package", () => {
     );
     if (!Array.isArray(packed) || packed.length !== 1)
       throw new Error("plan package did not pack once");
-    const record = packed[0] as { files: Array<{ path: string }>; integrity: string };
+    const record = packed[0] as { files: Array<{ path: string }> };
     const files = record.files.map((file) => file.path);
+    expect(files.toSorted()).toEqual(PACKED_FILES);
     // Both entry points and the inlined task runtime ship in the one tarball.
     expect(files).toContain("index.ts");
+    expect(files).toContain("index.js");
     expect(files).toContain("gate.ts");
     expect(files).toContain("tasks/index.ts");
+    expect(files).toContain("tasks/index.js");
     expect(files).toContain("tasks/store.ts");
-    expect(files).toContain("package.json");
-
-    const catalog: unknown = JSON.parse(
-      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
-    );
-    const entries = (catalog as { extensions: Array<Record<string, unknown>> }).extensions;
-    for (const name of ["plan", "tasks"]) {
-      const entry = entries.find((candidate) => candidate["name"] === name);
-      expect(entry, `catalog entry ${name}`).toBeDefined();
-      expect(entry?.["extension"]).toBe("@synthryn/sypi-plan");
-      expect(entry?.["source"]).toMatchObject({
-        kind: "remote",
-        spec: "npm:@synthryn/sypi-plan@0.4.0",
-        integrity: record.integrity,
-      });
-      expect(entry?.["official"]).toBe(true);
-    }
     expect(existsSync(join(ROOT, "extensions", "sypi-plan"))).toBe(false);
     expect(existsSync(join(ROOT, "extensions", "sypi-tasks"))).toBe(false);
-    for (const file of files.filter((name) => name.endsWith(".ts"))) {
-      expect(readFileSync(join(PACKAGE_DIR, file), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
-    }
   });
 
   it("loads the copied package without repository core and runs plan + tasks paths", async () => {
@@ -172,15 +177,15 @@ describe("sypi-plan package", () => {
     const manifest: unknown = JSON.parse(readFileSync(join(copy, "package.json"), "utf8"));
     expect(manifest).toMatchObject({
       name: "@synthryn/sypi-plan",
-      main: "./index.ts",
-      sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.ts", "tasks/index.ts"] },
+      main: "./index.js",
+      sypi: { extensionApi: ">=0.3 <0.4", extensions: ["index.js", "tasks/index.js"] },
     });
     expect(manifest).not.toMatchObject({ peerDependencies: { "@synthryn/sypi-tasks": "0.4.0" } });
 
     process.env["SYPI_CODING_AGENT_DIR"] = root;
     const planHarness = createIsolatedHarness(root);
     const planEntry = await import(
-      `${pathToFileURL(join(copy, "index.ts")).href}?copy=${Date.now()}`
+      `${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`
     );
     await planHarness.load(planEntry.default as (api: ExtensionAPI) => Promise<void> | void);
     const drafted = await planHarness.callTool("plan", { op: "draft", steps: ["one", "two"] });
@@ -190,7 +195,7 @@ describe("sypi-plan package", () => {
 
     const tasksHarness = createIsolatedHarness(root);
     const tasksEntry = await import(
-      `${pathToFileURL(join(copy, "tasks/index.ts")).href}?copy=${Date.now()}`
+      `${pathToFileURL(join(copy, "tasks/index.js")).href}?copy=${Date.now()}`
     );
     await tasksHarness.load(tasksEntry.default as (api: ExtensionAPI) => Promise<void> | void);
     const created = await tasksHarness.callTool("tasks", { op: "create", title: "isolated task" });

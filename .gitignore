@@ -14,6 +14,10 @@ site/site/
 
 # Local tool files. Backstop only; do not create these in repository work.
 tasks/
+# sypi-plan's task-board runtime is a shipped package dir named tasks/; its
+# compiled outputs must stay trackable (the pattern above is the local-dir
+# backstop, this negation is the one real exception).
+!packages/extensions/core/sypi-plan/tasks/
 # Local planning ledger; kept task-local rather than shipped documentation.
 tasks/core-absorption-ledger.md
 .ordna/

@@ -6,11 +6,18 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildLibrary } from "../extensions/sypi-theme/recipes.ts";
-import { themeGalleryCatalog } from "../extensions/sypi-theme/library.ts";
-import { themeSchema } from "../extensions/sypi-theme/schema.ts";
+import { buildLibrary } from "../packages/extensions/core/sypi-theme/recipes.ts";
+import { themeGalleryCatalog } from "../packages/extensions/core/sypi-theme/library.ts";
+import { themeSchema } from "../packages/extensions/core/sypi-theme/schema.ts";
 
-const DOMAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "sypi-theme");
+const DOMAIN = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "packages",
+  "extensions",
+  "core",
+  "sypi-theme",
+);
 const THEMES_DIR = join(DOMAIN, "themes");
 const CORE_THEMES_DIR = join(
   dirname(fileURLToPath(import.meta.url)),

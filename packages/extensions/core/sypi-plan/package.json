@@ -5,21 +5,37 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "gate.js",
     "gate.ts",
+    "index.js",
     "index.ts",
+    "tasks/board.js",
     "tasks/board.ts",
+    "tasks/command.js",
     "tasks/command.ts",
+    "tasks/config.js",
     "tasks/config.ts",
+    "tasks/frontmatter.js",
     "tasks/frontmatter.ts",
+    "tasks/index.js",
     "tasks/index.ts",
+    "tasks/reconcile.js",
     "tasks/reconcile.ts",
+    "tasks/store.js",
     "tasks/store.ts",
+    "tasks/task-id.js",
     "tasks/task-id.ts",
+    "tasks/task-operations.js",
     "tasks/task-operations.ts",
+    "tasks/yaml.js",
     "tasks/yaml.ts"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt --write . tasks",
+    "prepublishOnly": "npm run build"
+  },
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "0.4.0",
     "@synthryn/sypi-tui": "0.4.0",
@@ -28,8 +44,8 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts",
-      "tasks/index.ts"
+      "index.js",
+      "tasks/index.js"
     ]
   }
 }

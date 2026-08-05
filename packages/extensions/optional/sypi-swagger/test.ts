@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ExtensionContext, SafeHttpRequest } from "@synthryn/sypi-coding-agent/extension-api";
-import { readSwaggerConfig } from "./config.ts";
-import { fetchSpec } from "./discovery.ts";
-import { discoverSpecUrl } from "./discovery.ts";
-import { ingest } from "./parser.ts";
-import { endpoint, listEndpoints, listSchemas } from "./query.ts";
+import { readSwaggerConfig } from "./src/config.ts";
+import { fetchSpec } from "./src/discovery.ts";
+import { discoverSpecUrl } from "./src/discovery.ts";
+import { ingest } from "./src/parser.ts";
+import { endpoint, listEndpoints, listSchemas } from "./src/query.ts";
 
 type SafeHttpContext = Pick<ExtensionContext, "safeHttpGet">;
 

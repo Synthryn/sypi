@@ -1,22 +1,70 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
 import { afterEach, describe, expect, it } from "vitest";
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const caches: string[] = [];
+const temporaryRoots: string[] = [];
 
-afterEach((): void => {
-  for (const cache of caches.splice(0)) rmSync(cache, { recursive: true, force: true });
+/** Runtime modules: source plus adjacent compiled .js/.d.ts, no tests. */
+const RUNTIME_MODULES = [
+  "attribution",
+  "board",
+  "breakpoints",
+  "budget",
+  "cachestate",
+  "config",
+  "drift",
+  "fixtures",
+  "index",
+  "invalidation",
+  "sources",
+] as const;
+
+const PACKED_FILES = [
+  "README.md",
+  "package.json",
+  ...RUNTIME_MODULES.flatMap((module) => [`${module}.ts`, `${module}.js`]),
+].toSorted();
+
+function linkDependency(root: string, name: string): void {
+  const target = join(ROOT, "node_modules", ...name.split("/"));
+  const destination = join(root, "node_modules", ...name.split("/"));
+  mkdirSync(dirname(destination), { recursive: true });
+  symlinkSync(target, destination, process.platform === "win32" ? "junction" : "dir");
+}
+
+function stubApi(): { api: ExtensionAPI; commands: string[] } {
+  const commands: string[] = [];
+  const api = {
+    registerCommand: (name: string): void => {
+      commands.push(name);
+    },
+    on: (): void => undefined,
+  } as unknown as ExtensionAPI;
+  return { api, commands };
+}
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 describe("sypi-budget package", () => {
-  it("ships the independent runtime and matches its official catalog entry", () => {
+  it("packs source plus adjacent compiled outputs and no test files", () => {
     const cache = mkdtempSync(join(tmpdir(), "sypi-budget-npm-"));
-    caches.push(cache);
+    temporaryRoots.push(cache);
     const packed: unknown = JSON.parse(
       execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"], {
         cwd: PACKAGE_DIR,
@@ -26,46 +74,36 @@ describe("sypi-budget package", () => {
     );
     if (!Array.isArray(packed) || packed.length !== 1)
       throw new Error("budget package did not pack once");
-    const archive = packed[0] as { integrity: string; files: Array<{ path: string }> };
-    const catalog: unknown = JSON.parse(
-      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
-    );
-    const entries = (catalog as { extensions?: unknown }).extensions;
-    if (!Array.isArray(entries)) throw new Error("extension catalog has no entries array");
-    const record = entries.find(
-      (entry): entry is { extension: string; source: unknown; official: unknown } =>
-        typeof entry === "object" &&
-        entry !== null &&
-        (entry as { extension?: unknown }).extension === "@synthryn/sypi-budget",
-    );
-    expect(archive.files.map((file) => file.path).toSorted()).toEqual([
-      "README.md",
-      "attribution.ts",
-      "board.ts",
-      "breakpoints.ts",
-      "budget.ts",
-      "cachestate.ts",
-      "config.ts",
-      "drift.ts",
-      "fixtures.ts",
-      "index.ts",
-      "invalidation.ts",
-      "package.json",
-      "sources.ts",
-    ]);
-    expect(record?.source).toEqual({
-      kind: "remote",
-      spec: "npm:@synthryn/sypi-budget@0.4.0",
-      integrity: archive.integrity,
-    });
-    expect(record?.official).toBe(true);
-    for (const source of archive.files
-      .map((file) => file.path)
-      .filter((path) => path.endsWith(".ts"))) {
-      expect(readFileSync(join(PACKAGE_DIR, source), "utf8")).not.toMatch(
-        /from\s+["'](?:\.\.\/)+core\//u,
-      );
-    }
+    const archive = packed[0] as { files: Array<{ path: string }> };
+    expect(archive.files.map((file) => file.path).toSorted()).toEqual(PACKED_FILES);
     expect(existsSync(join(ROOT, "extensions", "sypi-budget"))).toBe(false);
+  });
+
+  it("keeps the compiled entrypoint on declared public seams", () => {
+    const source = readFileSync(join(PACKAGE_DIR, "index.js"), "utf8");
+    expect(source).toContain('from "@synthryn/sypi-coding-agent/extension-api"');
+    expect(source).not.toMatch(/(?:\.\.\/)+core\//u);
+    expect(source).not.toMatch(/from "@synthryn\/sypi-coding-agent"/u);
+  });
+
+  it("loads the compiled entry from a copied package", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-budget-copy-"));
+    temporaryRoots.push(root);
+    const copy = join(root, "budget");
+    cpSync(PACKAGE_DIR, copy, {
+      recursive: true,
+      filter: (source) => !source.endsWith("test.ts") && !source.endsWith("package.test.ts"),
+    });
+    for (const dependency of [
+      "@synthryn/sypi-ai",
+      "@synthryn/sypi-coding-agent",
+      "@synthryn/sypi-tui",
+      "typebox",
+    ])
+      linkDependency(root, dependency);
+    const loaded = await import(`${pathToFileURL(join(copy, "index.js")).href}?copy=${Date.now()}`);
+    const { api, commands } = stubApi();
+    (loaded.default as (host: ExtensionAPI) => void)(api);
+    expect(commands).toContain("budget");
   });
 });

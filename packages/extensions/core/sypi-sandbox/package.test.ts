@@ -16,7 +16,7 @@ interface ExtensionManifest {
 }
 
 const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
-const PACKAGE_RUNTIME_FILES = ["index.ts"];
+const PACKAGE_RUNTIME_FILES = ["index.ts", "index.js"];
 const IMPORT_SPECIFIER = /\bfrom\s*["']([^"']+)["']/gu;
 const REVIEW_ENTRYPOINT_IMPORTS = [
   "@synthryn/sypi-coding-agent/extension-api",
@@ -61,7 +61,7 @@ function packedRuntimeFiles(): readonly string[] {
 
 describe("sypi-sandbox package artifact", () => {
   it("packs the complete runtime surface without a root absorption shim", () => {
-    expect(packedRuntimeFiles()).toEqual(["README.md", "index.ts", "package.json"]);
+    expect(packedRuntimeFiles()).toEqual(["README.md", "index.js", "index.ts", "package.json"]);
   });
 
   it("ships a self-contained optional entrypoint on declared public package seams", () => {
@@ -70,7 +70,7 @@ describe("sypi-sandbox package artifact", () => {
     const imports = [...entrypoint.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
 
     expect(packageManifest.files).toEqual(["README.md", ...PACKAGE_RUNTIME_FILES]);
-    expect(packageManifest.sypi?.extensions).toEqual(["index.ts"]);
+    expect(packageManifest.sypi?.extensions).toEqual(["index.js"]);
     expect(imports).toContain("@synthryn/sypi-coding-agent/extension-api");
     for (const specifier of imports.filter((value) => value?.startsWith("@synthryn/") === true)) {
       expect(REVIEW_ENTRYPOINT_IMPORTS, specifier).toContain(specifier);

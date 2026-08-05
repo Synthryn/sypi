@@ -94,7 +94,7 @@ export async function fetchPage(
     url,
     headers: baseHeaders(),
     maxBytes: MAX_FETCH_BYTES,
-    signal,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (response.status >= 400) {
     throw new Error(`HTTP ${response.status} fetching ${response.url}`);

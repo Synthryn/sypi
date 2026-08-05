@@ -5,15 +5,14 @@
   "license": "MIT",
   "files": [
     "README.md",
-    "cache.ts",
-    "config.ts",
-    "discovery.ts",
-    "index.ts",
-    "parser.ts",
-    "query.ts"
+    "runtime"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
   "dependencies": {
     "@scalar/openapi-parser": "0.28.10"
   },
@@ -24,7 +23,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "runtime/index.js"
     ]
   }
 }

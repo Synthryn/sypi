@@ -6,14 +6,23 @@
   "files": [
     "README.md",
     "audience.ts",
+    "audience.js",
     "board.ts",
+    "board.js",
     "client.ts",
+    "client.js",
     "index.ts",
+    "index.js",
     "rpc.ts",
-    "validate.ts"
+    "rpc.js",
+    "validate.ts",
+    "validate.js"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
   "peerDependencies": {
     "@synthryn/sypi-ai": "0.4.0",
     "@synthryn/sypi-coding-agent": "0.4.0",
@@ -23,7 +32,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "index.js"
     ]
   }
 }

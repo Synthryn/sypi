@@ -11,7 +11,7 @@ import {
   resetNativeSelections,
   selectNative,
   type NativeProbe,
-} from "../core/natives.ts";
+} from "../packages/coding-agent/src/core/natives.ts";
 import { nativeSelectionStatuses } from "../packages/coding-agent/src/core/native-selection-status.ts";
 import type * as SqliteModule from "../packages/coding-agent/src/core/sqlite.ts";
 

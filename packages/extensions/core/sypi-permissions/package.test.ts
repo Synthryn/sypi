@@ -30,9 +30,13 @@ describe("sypi-permissions package", () => {
     const archive = packed[0] as { files: Array<{ path: string }> };
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
       "README.md",
+      "channel.js",
       "channel.ts",
+      "config.js",
       "config.ts",
+      "guard.js",
       "guard.ts",
+      "index.js",
       "index.ts",
       "package.json",
     ]);

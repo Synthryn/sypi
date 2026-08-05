@@ -448,8 +448,8 @@ describe("an optional extension installed by path", () => {
   );
 });
 
-const EXPECTED_COMMAND_COUNT = 8;
-const EXPECTED_TOOL_COUNT = 3;
+const EXPECTED_COMMAND_COUNT = 16;
+const EXPECTED_TOOL_COUNT = 11;
 
 describe("absorbed core ownership", () => {
   it("keeps context-fill policy only in package core", () => {
@@ -631,28 +631,29 @@ describe("absorbed core ownership", () => {
   it("refuses retired board compatibility facades", () => {
     expect(existsSync(join(ROOT, "core/board.ts"))).toBe(false);
     expect(existsSync(join(ROOT, "core/picker.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "core/tui/board.ts"))).toBe(true);
+    expect(existsSync(join(ROOT, "core/tui/board.ts"))).toBe(false);
+    expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/overlay.ts"))).toBe(true);
   });
 });
 
-describe("the compatibility extension manifest", () => {
-  const compatibilityManifest = readSypi(join(ROOT, "extensions/package.json"));
+describe("the bundled core tier", () => {
+  const coreTierDir = join(ROOT, "packages/extensions/core");
   const registry = loadRegistry(ROOT);
+  const kitNames = readdirSync(coreTierDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .toSorted();
 
   it.each([
-    ["sypi-budget/index.ts", "sypi-budget", "core"],
-    ["sypi-plumber/index.ts", "sypi-plumber", "optional"],
-    ["sypi-survey/index.ts", "sypi-survey", "optional"],
-  ] as const)("routes %s only through its package owner", (entry, domain, tier) => {
-    if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensions).not.toContain(entry);
+    ["sypi-budget", "core"],
+    ["sypi-plumber", "optional"],
+    ["sypi-survey", "optional"],
+  ] as const)("routes %s only through its package owner", (domain, tier) => {
     expect(existsSync(join(ROOT, "extensions", domain))).toBe(false);
     expect(existsSync(join(ROOT, "packages/extensions", tier, domain))).toBe(true);
   });
 
   it("refuses the retired built-in card override carrier", () => {
-    if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensions).not.toContain("sypi-tools/index.ts");
     expect(existsSync(join(ROOT, "extensions/sypi-tools"))).toBe(false);
     expect(existsSync(join(ROOT, "packages/coding-agent/src/core/tui/built-in-tool-card.ts"))).toBe(
       true,
@@ -660,31 +661,12 @@ describe("the compatibility extension manifest", () => {
   });
 
   it("loads the declared feature surface with its live command and tool totals", async () => {
-    expect(isOptionalManifest(compatibilityManifest)).toBe(true);
-    if (!isOptionalManifest(compatibilityManifest)) return;
-    expect(compatibilityManifest.extensionApi).toBe(BUNDLED_EXTENSION_API_RANGE);
-    expect(Array.isArray(compatibilityManifest.extensions)).toBe(true);
-    expect(compatibilityManifest.extensions).toHaveLength(14);
-    const entries = compatibilityManifest.extensions as string[];
-    expect(entries).toEqual(entries.toSorted());
-    expect(entries).not.toContain("sypi-tool-pair-guard/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-tool-pair-guard"))).toBe(false);
-    expect(entries).not.toContain("sypi-applypatch/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-applypatch"))).toBe(false);
-    expect(entries).not.toContain("sypi-loopguard/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-loopguard"))).toBe(false);
-    expect(entries).not.toContain("sypi-checkpoint/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-checkpoint"))).toBe(false);
-    expect(entries).not.toContain("sypi-statusline/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-statusline"))).toBe(false);
-    expect(entries).not.toContain("sypi-profile/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-profile"))).toBe(false);
-    expect(entries).not.toContain("sypi-osc/index.ts");
-    expect(existsSync(join(ROOT, "extensions/sypi-osc/index.ts"))).toBe(false);
-    expect(existsSync(join(ROOT, "packages/extensions/core/sypi-osc/index.js"))).toBe(true);
-    const result = await discoverAndLoadExtensions([join(ROOT, "extensions")], ROOT, tempDir());
+    const result = await discoverAndLoadExtensions(
+      kitNames.map((name) => join(coreTierDir, name)),
+      ROOT,
+      tempDir(),
+    );
     expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(14);
     const commandTotal = result.extensions.reduce((sum, ext) => sum + ext.commands.size, 0);
     const toolTotal = result.extensions.reduce((sum, ext) => sum + ext.tools.size, 0);
     expect(toolTotal).toBe(EXPECTED_TOOL_COUNT);
@@ -692,27 +674,22 @@ describe("the compatibility extension manifest", () => {
     const registeredCommands = result.extensions
       .flatMap((extension) => [...extension.commands.keys()])
       .toSorted();
-    // The legacy kit's own names, derived from its manifest: the core-tier
-    // registry commands a legacy kit load must cover are exactly those whose
-    // package the kit also stages (the tier is the set; the kit still stages
-    // the legacy subset).
-    const legacyKitNames = isOptionalManifest(compatibilityManifest)
-      ? (compatibilityManifest.extensions as string[]).map((entry) => entry.split("/")[0] ?? "")
-      : [];
+    // The core tier IS the set: every registry command whose package the tier
+    // stages must be covered by loading the tier (the legacy kit was the
+    // subset; the tier now is the whole bundled set).
     const declaredCommands = [
       ...registry.commands
         .filter(
           (command) =>
-            (command.surface.startsWith("extensions/") ||
-              (command.surface.startsWith("packages/extensions/core/") &&
-                legacyKitNames.includes(command.surface.split("/").at(-1) ?? ""))) &&
-            command.optional !== true &&
+            command.surface.startsWith("packages/extensions/core/") &&
+            kitNames.includes(command.surface.split("/").at(-1) ?? "") &&
             command.kind !== "rejected",
         )
         .map((command) => command.name),
-      // The legacy bundled kit still ships a duplicate /effort registration;
-      // the registry now attributes the command to the core builtin it folded into.
-      "effort",
+      // The tier ships sypi-checkpoint, whose /review overrides the builtin
+      // fallback; the registry attributes the command to the builtin it folds
+      // into, so the loaded surface carries it instead.
+      "review",
     ].toSorted();
     expect(registeredCommands).toEqual(declaredCommands);
   }, 120_000);

@@ -5,7 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PROFILE_DOC_SCHEMA } from "../core/profile.ts";
+import { PROFILE_DOC_SCHEMA } from "../packages/coding-agent/src/core/profile-schema.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "profile.schema.json");

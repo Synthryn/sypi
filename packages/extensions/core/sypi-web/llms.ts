@@ -50,7 +50,7 @@ export async function fetchLlmsTxt(
       url: target,
       headers: baseHeaders(),
       maxBytes: MAX_FETCH_BYTES,
-      signal,
+      ...(signal === undefined ? {} : { signal }),
     });
     if (response.status >= 400) return undefined;
     const contentType = (response.headers.get("content-type") ?? "").toLowerCase();

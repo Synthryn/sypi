@@ -32,6 +32,10 @@ groups, each owning one part of the host surface:
 | `settings`     | the host `SettingsManager` for global settings toggles                                                                                                                        |
 | `misc`         | the remaining surface: hashline tooling, roster inspection, checkpoint, review, report, doctor, usage, session ledger, theme, and context capture                             |
 
+The complete machine-generated export reference is
+[docs/extension-api.md](https://github.com/jardo5/sypi/blob/master/docs/extension-api.md);
+the table above is a curated overview of the same groups.
+
 The most-used pieces are the `ExtensionAPI` registration object, the event
 hook payloads, and the `ctx` context objects passed to handlers. Everything
 else is opt-in; a package imports only the groups it needs.

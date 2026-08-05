@@ -73,7 +73,7 @@ export interface ReplyChannel {
 }
 
 const defaultScheduleDeadline = (cb: () => void, ms: number): (() => void) => {
-  const timer = setTimeout(cb, ms);
+  const timer = setTimeout(() => cb(), ms);
   timer.unref?.();
   return () => {
     clearTimeout(timer);
@@ -81,7 +81,7 @@ const defaultScheduleDeadline = (cb: () => void, ms: number): (() => void) => {
 };
 
 const defaultSchedulePoll = (cb: () => void, ms: number): (() => void) => {
-  const timer = setInterval(cb, ms);
+  const timer = setInterval(() => cb(), ms);
   timer.unref?.();
   return () => {
     clearInterval(timer);

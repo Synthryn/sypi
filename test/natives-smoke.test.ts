@@ -24,7 +24,7 @@ import {
   NATIVE_DEPENDENCIES,
   probeNative,
   type NativeProbe,
-} from "../core/natives.ts";
+} from "../packages/coding-agent/src/core/natives.ts";
 import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");

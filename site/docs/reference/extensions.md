@@ -70,15 +70,19 @@ running build.
 
 ### Developer tools
 
-| Extension    | Summary                                                               | Requirements                                                                                              | Core | Install                          |
-| ------------ | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| `ast-edit`   | structural search and project-authorized rewrites with ast-grep       | npm; pinned ast-grep optional binary (explicit consent; PATH remains supported)                           |      | `/extensions install ast-edit`   |
-| `code-intel` | lsp intelligence as one tool - rename, diagnostics, defs, refs, hover | npm; typescript-language-server on PATH for TS/JS; configured language server on PATH for other languages |      | `/extensions install code-intel` |
-| `codegraph`  | local TypeScript and JavaScript structural code graph                 | npm                                                                                                       |      | `/extensions install codegraph`  |
-| `hashline`   | content-hash anchored edits with host-owned project trust             | npm                                                                                                       | core | `/extensions install hashline`   |
-| `scope`      | guard unread edits, oversized batches, and declared change scope      | npm                                                                                                       |      | `/extensions install scope`      |
-| `slop`       | scan a repo or diff for ai-slop tells against editable rules          | npm; git on PATH                                                                                          |      | `/extensions install slop`       |
-| `verify`     | verification receipts and trusted configured gates                    | npm                                                                                                       |      | `/extensions install verify`     |
+| Extension     | Summary                                                               | Requirements                                                                                              | Core | Install                           |
+| ------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---- | --------------------------------- |
+| `ast-edit`    | structural search and project-authorized rewrites with ast-grep       | npm; pinned ast-grep optional binary (explicit consent; PATH remains supported)                           |      | `/extensions install ast-edit`    |
+| `code-intel`  | lsp intelligence as one tool - rename, diagnostics, defs, refs, hover | npm; typescript-language-server on PATH for TS/JS; configured language server on PATH for other languages |      | `/extensions install code-intel`  |
+| `codegraph`   | local TypeScript and JavaScript structural code graph                 | npm                                                                                                       |      | `/extensions install codegraph`   |
+| `doctor`      | read-only health aggregator surfacing silent failure classes          | npm                                                                                                       |      | `/extensions install doctor`      |
+| `hashline`    | content-hash anchored edits with host-owned project trust             | npm                                                                                                       | core | `/extensions install hashline`    |
+| `permissions` | approval policy source driving the tool-call authority                | npm                                                                                                       |      | `/extensions install permissions` |
+| `rtk`         | forced rtk token-killer proxy over every bash command                 | npm                                                                                                       |      | `/extensions install rtk`         |
+| `sandbox`     | filesystem-sandbox hook half: wraps bash in seatbelt                  | npm                                                                                                       |      | `/extensions install sandbox`     |
+| `scope`       | guard unread edits, oversized batches, and declared change scope      | npm                                                                                                       |      | `/extensions install scope`       |
+| `slop`        | scan a repo or diff for ai-slop tells against editable rules          | npm; git on PATH                                                                                          |      | `/extensions install slop`        |
+| `verify`      | verification receipts and trusted configured gates                    | npm                                                                                                       |      | `/extensions install verify`      |
 
 ### Workflow
 
@@ -90,6 +94,9 @@ running build.
 | `goal`       | one active persistent goal with bounded continuation backstops           | npm              | core | `/extensions install goal`       |
 | `plan`       | reviewed plans that seed the task board                                  | npm              | core | `/extensions install plan`       |
 | `playbook`   | deterministic task guidance injected once on matching tool input         | npm              |      | `/extensions install playbook`   |
+| `report`     | on-the-fly bug reports with session context captured                     | npm              |      | `/extensions install report`     |
+| `skills`     | pins host skills machinery to the two sypi roots                         | npm              | core | `/extensions install skills`     |
+| `subagents`  | background child sessions through one agent tool                         | npm              |      | `/extensions install subagents`  |
 | `survey`     | deterministic repository maps injected once at session start             | npm; git on PATH |      | `/extensions install survey`     |
 | `tasks`      | local markdown task boards and task tooling (ships with sypi-plan)       | npm              |      | `/extensions install tasks`      |
 
@@ -97,14 +104,18 @@ running build.
 
 | Extension    | Summary                                                                  | Requirements                               | Core | Install                          |
 | ------------ | ------------------------------------------------------------------------ | ------------------------------------------ | ---- | -------------------------------- |
+| `ask`        | interactive 1-4 question prompt with validated options                   | npm                                        |      | `/extensions install ask`        |
 | `budget`     | preflight token budgeting and prefix-cache accounting                    | npm                                        | core | `/extensions install budget`     |
 | `compaction` | model-requested conversation compaction at a natural task boundary       | npm                                        | core | `/extensions install compaction` |
 | `context`    | context composition, spend, routing, and cache-savings reports           | npm                                        | core | `/extensions install context`    |
+| `editor`     | boxed prompt input that subclasses the host custom editor                | npm                                        |      | `/extensions install editor`     |
 | `loopguard`  | block repeated non-read tool calls and configured session API-spend caps | npm                                        | core | `/extensions install loopguard`  |
+| `memory`     | local vector memory with semantic search and auto-capture                | npm                                        |      | `/extensions install memory`     |
 | `osc`        | terminal hyperlinks, shell marks, and taskbar progress when enabled      | npm                                        | core | `/extensions install osc`        |
 | `redact`     | mask secret values before model-visible tool results                     | npm                                        | core | `/extensions install redact`     |
 | `scheduler`  | persistent cron, interval, and one-time prompts                          | npm                                        |      | `/extensions install scheduler`  |
 | `scratch`    | a per-session throwaway workspace outside any repo                       | npm                                        | core | `/extensions install scratch`    |
+| `sessions`   | automatic session naming after the first turn                            | npm                                        |      | `/extensions install sessions`   |
 | `slashguard` | prevent unknown leading slash-command typos from reaching a model        | npm                                        | core | `/extensions install slashguard` |
 | `stdin`      | deliver bounded piped input as the first interactive user turn           | npm                                        | core | `/extensions install stdin`      |
 | `telemetry`  | durable local metrics about sessions, tools and spend                    | npm; Node.js >=22.5.0 for SQLite recording |      | `/extensions install telemetry`  |
@@ -112,12 +123,13 @@ running build.
 
 ### Integrations
 
-| Extension    | Summary                                                       | Requirements                                                                  | Core | Install                          |
-| ------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---- | -------------------------------- |
-| `atlassian`  | host-owned Jira and Confluence access through Atlassian OAuth | npm; Atlassian account                                                        |      | `/extensions install atlassian`  |
-| `netpeek`    | browser network capture with credential redaction             | npm                                                                           |      | `/extensions install netpeek`    |
-| `openrouter` | per-model upstream routing controls for OpenRouter            | npm; OpenRouter account for authenticated routing                             |      | `/extensions install openrouter` |
-| `tracker`    | GitHub issue tracker behind one profile-scoped tool           | npm; GitHub CLI (gh) on PATH; GitHub account authenticated with gh auth login |      | `/extensions install tracker`    |
+| Extension    | Summary                                                        | Requirements                                                                  | Core | Install                          |
+| ------------ | -------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---- | -------------------------------- |
+| `atlassian`  | host-owned Jira and Confluence access through Atlassian OAuth  | npm; Atlassian account                                                        |      | `/extensions install atlassian`  |
+| `mcp`        | one generic MCP client surfacing every server through one tool | npm                                                                           | core | `/extensions install mcp`        |
+| `netpeek`    | browser network capture with credential redaction              | npm                                                                           |      | `/extensions install netpeek`    |
+| `openrouter` | per-model upstream routing controls for OpenRouter             | npm; OpenRouter account for authenticated routing                             |      | `/extensions install openrouter` |
+| `tracker`    | GitHub issue tracker behind one profile-scoped tool            | npm; GitHub CLI (gh) on PATH; GitHub account authenticated with gh auth login |      | `/extensions install tracker`    |
 
 ### Auth
 
@@ -133,6 +145,7 @@ running build.
 | --------- | ------------------------------------------------------------- | ------------ | ---- | ----------------------------- |
 | `plumber` | bounded JSON and CSV SQL queries                              | npm          |      | `/extensions install plumber` |
 | `swagger` | bounded OpenAPI document loading and compact endpoint queries | npm          |      | `/extensions install swagger` |
+| `web`     | key-free web fetch and ranked search as one tool              | npm          | core | `/extensions install web`     |
 
 ### Notifications
 
@@ -142,9 +155,10 @@ running build.
 
 ### Theme
 
-| Extension | Summary                            | Requirements | Core | Install                     |
-| --------- | ---------------------------------- | ------------ | ---- | --------------------------- |
-| `ember`   | optional Ember terminal theme pack | npm          |      | `/extensions install ember` |
+| Extension | Summary                                             | Requirements | Core | Install                     |
+| --------- | --------------------------------------------------- | ------------ | ---- | --------------------------- |
+| `ember`   | optional Ember terminal theme pack                  | npm          |      | `/extensions install ember` |
+| `theme`   | shipped theme library, install location, and picker | npm          |      | `/extensions install theme` |
 
 ## See also
 

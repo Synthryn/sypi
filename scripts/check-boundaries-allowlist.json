@@ -2,7 +2,7 @@
   "_doc": "Exceptions to the single boundary rule: extension packages import only the public API surface (@synthryn/sypi-coding-agent/extension-api, extension-ui, extension-report, @synthryn/sypi-tui, @synthryn/sypi-ai compat subpaths, typebox, node builtins, own-package relatives). RATCHET: an entry documents a current, pre-existing gap with its reason; remove it when the gap closes. Adding a NEW product-internal/keyring site to a non-listed package must FAIL — never add an entry to silence new code.",
   "_documentedImportsDoc": "Documented runtime imports from outside the public extension surface. Keys are <repo-relative package path>::<specifier>; values are the reason the import stays. Stale entries (site no longer imports the specifier) fail the gate. The sypi-permissions main-barrel sites ship the host authority surface (approval config, guard store, quarantine/learned-deny) that the extension-api barrel lacks; sypi-mysql's OS-keyring access is a byte-identical relocation of the product credential-store code awaiting an opaque host capability.",
   "documentedImports": {
-    "packages/extensions/optional/sypi-mysql/credential-store.ts::@napi-rs/keyring": "byte-identical relocation of product credential-store code; a host capability will replace it",
+    "packages/extensions/optional/sypi-mysql/src/credential-store.ts::@napi-rs/keyring": "byte-identical relocation of product credential-store code; a host capability will replace it",
     "packages/extensions/core/sypi-permissions/channel.ts::@synthryn/sypi-coding-agent": "the wire PermissionQuery type ships on the product root API, not the extension-api barrel",
     "packages/extensions/core/sypi-permissions/config.ts::@synthryn/sypi-coding-agent": "approval config readers ship on the product root API; the extension-api barrel lacks them",
     "packages/extensions/core/sypi-permissions/guard.ts::@synthryn/sypi-coding-agent": "the guard store and root-API re-export are host authority surfaces; the extension-api barrel lacks them",
@@ -17,7 +17,7 @@
     "packages/extensions/core/sypi-permissions/index.ts": 974,
     "packages/extensions/core/sypi-skills/index.ts": 749,
     "packages/extensions/core/sypi-subagents/index.ts": 1230,
-    "packages/extensions/optional/sypi-mysql/index.ts": 1446,
+    "packages/extensions/optional/sypi-mysql/src/index.ts": 1446,
     "packages/extensions/optional/sypi-verify/src/index.ts": 776
   }
 }

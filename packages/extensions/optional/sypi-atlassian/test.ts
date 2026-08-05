@@ -26,7 +26,7 @@ import extension, {
   setup,
   WRITE_OPS,
   type AtlassianDeps,
-} from "./index.ts";
+} from "./src/index.ts";
 import {
   AUTH_TIMEOUT_MS,
   boundResult,
@@ -46,9 +46,9 @@ import {
   writeAuth,
   type McpToolSchema,
   type StoredAuth,
-} from "./api.ts";
-import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
-import { atlassianSpec, describeCall, opOf, resultText } from "./render.ts";
+} from "./src/api.ts";
+import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./src/auth.ts";
+import { atlassianSpec, describeCall, opOf, resultText } from "./src/render.ts";
 
 /** Identity colouring: strip theme escapes so assertions see plain text. */
 const cardTheme: BoundTheme = {
@@ -63,7 +63,7 @@ import {
   createAtlassianBoard,
   describeAuthStatus,
   type AtlassianBoardDeps,
-} from "./board.ts";
+} from "./src/board.ts";
 
 const SITE = "https://acme.atlassian.net";
 

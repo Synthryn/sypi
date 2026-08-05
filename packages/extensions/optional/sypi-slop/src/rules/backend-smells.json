@@ -1,0 +1,60 @@
+[
+  {
+    "id": "comment-restates-code",
+    "name": "Comment narrating the next line",
+    "category": "comments",
+    "engine": "regex",
+    "scope": "any",
+    "detect": "A line comment that restates what the adjacent code plainly does — narrating verbs like 'increment i', 'set the name', 'return the result', 'loop over the items', 'create a new instance'. Adds tokens, not understanding.",
+    "regex": "(?://|#)\\s*(?:increment|decrement|set (?:the )?\\w+|get (?:the )?\\w+|return (?:the )?\\w+|loop (?:over|through)|iterate over|create (?:a )?new|instantiate|initialize (?:the )?\\w+|assign (?:the )?\\w+|declare (?:the )?\\w+|call (?:the )?(?:function|method)|add \\d+ to)\\b",
+    "example": "i++; // increment i by one",
+    "fix": "Delete comments that restate the code. Keep only comments that explain a non-obvious why (a workaround, an invariant, a subtle edge case).",
+    "source": "Authored for sypi-slop (backend gap #1); adjacent to tropes over-commenting-the-obvious"
+  },
+  {
+    "id": "empty-catch-rethrow",
+    "name": "catch that only rethrows",
+    "category": "defensive",
+    "engine": "regex",
+    "scope": "any",
+    "detect": "A try/catch whose catch block does nothing but rethrow the same error — defensive scaffolding that adds a stack frame and zero behaviour. The catch earns its place only when it adds context, cleanup, or a decision.",
+    "regex": "catch\\s*\\([^)]*\\)\\s*\\{\\s*throw\\s+\\w+;?\\s*\\}",
+    "example": "try { doWork(); } catch (err) { throw err; }",
+    "fix": "Remove the try/catch entirely — an unmodified rethrow is a no-op. Keep a catch only when it adds context (wrap the error), performs cleanup, or converts to a domain error.",
+    "source": "Authored for sypi-slop (backend gap #1: defensive noise)"
+  },
+  {
+    "id": "redundant-boolean-literal-compare",
+    "name": "Comparing a boolean to true/false",
+    "category": "defensive",
+    "engine": "regex",
+    "scope": "any",
+    "detect": "Explicitly comparing an already-boolean value to a boolean literal ('=== true', '== false'). The comparison is noise — the value is already the condition.",
+    "regex": "(?:===|==|!==|!=)\\s*(?:true|false)\\b",
+    "example": "if (isReady === true) { start(); }",
+    "fix": "Use the value directly: 'if (isReady)' / 'if (!isReady)'. Reserve explicit boolean comparison for values that are genuinely tri-state (true | false | undefined) and even then narrow deliberately.",
+    "source": "Authored for sypi-slop (backend gap #1: defensive noise)"
+  },
+  {
+    "id": "redundant-null-guard",
+    "name": "Null-guard on a value that cannot be null",
+    "category": "defensive",
+    "engine": "agent",
+    "detect": "A defensive '=== null' / '?? fallback' / optional-chain guard on a value the surrounding types or control flow already prove is present (a required constructor arg, a value just assigned a literal, a non-optional field). Judgment: it reads as caution but the branch is dead.",
+    "scope": "any",
+    "example": "function greet(name: string) { if (name == null) return; return `hi ${name}`; }",
+    "fix": "Delete guards whose false branch is unreachable given the types. Let the type system carry the guarantee; guard only genuinely nullable inputs (external/tool data), and validate those once at the boundary.",
+    "source": "Authored for sypi-slop (backend gap #1: defensive noise — model judgment)"
+  },
+  {
+    "id": "needless-abstraction",
+    "name": "Abstraction with a single caller",
+    "category": "abstraction",
+    "engine": "agent",
+    "detect": "Structure invented for one use: a wrapper function that only forwards its args, a one-field interface, a factory whose whole body is 'return new X()', a base class with a single subclass. Judgment: the indirection buys no flexibility that was actually asked for.",
+    "scope": "any",
+    "example": "function createUser(name: string): User { return new User(name); }  // only ever calls new User",
+    "fix": "Inline the single-use wrapper/factory and call the concrete thing directly. Introduce the abstraction when (and only when) a real second caller or variation appears — not speculatively.",
+    "source": "Authored for sypi-slop (backend gap #1: needless abstraction — model judgment)"
+  }
+]

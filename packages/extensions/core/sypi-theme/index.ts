@@ -14,7 +14,7 @@ export function themePickerNames(available: readonly string[]): readonly string[
   const builtins = new Set(libraryThemes().map((spec) => spec.name));
   const identities = builtinThemeIdentities().filter((identity) => available.includes(identity));
   const custom = available.filter((name) => !builtins.has(name));
-  return [...identities, ...custom].toSorted();
+  return [...identities, ...custom].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /**

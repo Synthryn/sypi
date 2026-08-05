@@ -1,0 +1,218 @@
+/**
+ * sypi-memory/dream — consolidation, the CURATION pass.
+ *
+ * Capture makes the store GROW; left alone it accretes near-duplicate,
+ * scattered facts and search quality decays. Dream is the counterweight: a
+ * gated background pass that clusters near-duplicate facts, merges each cluster
+ * into one consolidated fact (with an optional topic heading), re-embeds the
+ * merged text, and prunes the originals: curate, not grow.
+ *
+ * Two gates keep it cheap and rare: at least `minHours` of wall-clock AND at
+ * least `minSessions` sessions must have elapsed since the last run. A lock file
+ * (with a stale-takeover TTL, so a crashed run self-heals) means two passes can
+ * never overlap. The ONE LLM call is the host's bounded query seam on the
+ * cheapest authed provider; its output is UNTRUSTED: fence-stripped,
+ * JSON-parsed, Typebox-validated, and hard-bounded (cluster count, members,
+ * merged length, in-range indices) before anything touches the store.
+ *
+ * NO DATA LOSS is the invariant: a merged fact is WRITTEN FORWARD before its
+ * originals are forgotten, and a "cluster" of fewer than two known facts is
+ * dropped, so a fact is never deleted without its content surviving in a
+ * replacement. Every failure path (no auth, timeout, malformed output, too few
+ * facts) is a safe no-op: dream must never break a shutdown.
+ */
+import { randomUUID } from "node:crypto";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { FACT_MAX_CHARS, FACT_MIN_CHARS } from "./capture.js";
+import { sanitizeForInjection } from "./scan.js";
+/** Default: min wall-clock hours since the last dream run before another may fire. */
+export const DREAM_MIN_HOURS = 4;
+/** Default: min sessions since the last dream run before another may fire. */
+export const DREAM_MIN_SESSIONS = 3;
+/** Default stale-lock TTL: a lock older than this belongs to a crashed run and is reclaimed. */
+export const DREAM_STALE_LOCK_MS = 30 * 60 * 1000;
+/** Fewer facts than this in scope isn't worth a consolidation pass. */
+export const DREAM_MIN_FACTS = 4;
+/** Hard cap on facts handed to the model in one pass (bounds prompt size). */
+export const MAX_DREAM_FACTS = 80;
+/** Hard cap on clusters accepted from one pass (bounds the untrusted output). */
+export const MAX_DREAM_CLUSTERS = 24;
+/** Hard cap on member facts per cluster. */
+export const MAX_CLUSTER_MEMBERS = 12;
+const SYSTEM_PROMPT =
+  "You curate a list of durable, numbered memory facts from a coding agent. Find " +
+  "groups of facts that are NEAR-DUPLICATES or cover the SAME narrow topic, and " +
+  "merge each group into ONE consolidated fact that preserves every distinct " +
+  "detail from its members — losing information is not allowed. Only group facts " +
+  "that genuinely say the same thing; leave unrelated facts alone (do not group " +
+  "them). Return STRICT JSON only, no prose, no code fences: " +
+  '{"clusters":[{"members":[<fact numbers>],"topic":"<short heading>","text":"<merged fact>"}]}. ' +
+  "Each cluster MUST list at least two fact numbers, and a fact number may appear " +
+  'in at most one cluster. If nothing should be merged, return {"clusters":[]}.';
+const DREAM_STATE_SCHEMA = Type.Object({
+  lastRunAt: Type.Number(),
+  sessionsSinceRun: Type.Number(),
+});
+/** Both gates must open: enough wall-clock hours AND enough sessions since last run. */
+export function dreamGateOpen(state, now, cfg) {
+  const hoursSince = (now - state.lastRunAt) / 3_600_000;
+  return hoursSince >= cfg.minHours && state.sessionsSinceRun >= cfg.minSessions;
+}
+/** Read dream state; a missing or corrupt file yields fresh state (never throws). */
+export function readDreamState(path) {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    if (Check(DREAM_STATE_SCHEMA, parsed)) return parsed;
+  } catch {
+    // Missing (first run) or corrupt: start fresh rather than crash a shutdown.
+  }
+  return { lastRunAt: 0, sessionsSinceRun: 0 };
+}
+/** Write dream state atomically (temp file + rename), matching state.json conventions. */
+export function writeDreamState(path, state) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(state)}\n`);
+  renameSync(tmp, path);
+}
+const DREAM_LOCK_SCHEMA = Type.Object({
+  pid: Type.Number(),
+  startedAt: Type.Number(),
+});
+function readDreamLock(path) {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    if (Check(DREAM_LOCK_SCHEMA, parsed)) return parsed;
+  } catch {
+    // Missing or corrupt lock: treat as no lock held.
+  }
+  return undefined;
+}
+/**
+ * Take the dream lock, or refuse. A lock younger than `ttlMs` is a live pass and
+ * blocks (returns false); a missing or stale lock (a crashed run's leftover) is
+ * (re)claimed and the lock is written with this run's pid + start time.
+ */
+export function acquireDreamLock(path, now, ttlMs) {
+  const existing = readDreamLock(path);
+  if (existing !== undefined && now - existing.startedAt < ttlMs) return false;
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, startedAt: now })}\n`);
+  renameSync(tmp, path);
+  return true;
+}
+/** Release the dream lock (best-effort; a missing lock is fine). */
+export function releaseDreamLock(path) {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // Best-effort: a lock we can't remove is reclaimed later via the stale TTL.
+  }
+}
+const DREAM_SCHEMA = Type.Object({
+  clusters: Type.Array(
+    Type.Object({
+      members: Type.Array(Type.Number()),
+      text: Type.String(),
+      topic: Type.Optional(Type.String()),
+    }),
+  ),
+});
+function stripFences(raw) {
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = (fenced?.[1] ?? raw).trim();
+  const first = body.indexOf("{");
+  const last = body.lastIndexOf("}");
+  if (first === -1 || last === -1 || last < first) return body;
+  return body.slice(first, last + 1);
+}
+/**
+ * Untrusted input: malformed or off-schema output collapses to `[]`. A
+ * cluster with fewer than two surviving members is dropped, the guard that
+ * no lone fact is ever deleted.
+ */
+export function parseDreamClusters(raw, factCount) {
+  let parsed;
+  try {
+    parsed = JSON.parse(stripFences(raw));
+  } catch {
+    return [];
+  }
+  if (!Check(DREAM_SCHEMA, parsed)) return [];
+  const out = [];
+  const used = new Set();
+  for (const cluster of parsed.clusters) {
+    if (out.length >= MAX_DREAM_CLUSTERS) break;
+    const members = [];
+    const seen = new Set();
+    for (const value of cluster.members) {
+      if (!Number.isFinite(value)) continue;
+      const idx = Math.trunc(value);
+      if (idx < 0 || idx >= factCount) continue;
+      if (seen.has(idx) || used.has(idx)) continue;
+      seen.add(idx);
+      members.push(idx);
+      if (members.length >= MAX_CLUSTER_MEMBERS) break;
+    }
+    if (members.length < 2) continue;
+    const topic = cluster.topic?.trim() ?? "";
+    let text = cluster.text.trim();
+    if (topic !== "" && !text.toLowerCase().startsWith(topic.toLowerCase())) {
+      text = `${topic}: ${text}`;
+    }
+    text = text.slice(0, FACT_MAX_CHARS).trim();
+    if (text.length < FACT_MIN_CHARS) continue;
+    for (const idx of members) used.add(idx);
+    out.push({ members, text });
+  }
+  return out;
+}
+/**
+ * Writes the merged fact before forgetting its originals, so a crash mid-merge
+ * leaves a harmless duplicate, never a hole.
+ */
+export async function dreamConsolidate(deps, cheapQuery, namespaces, opts = {}) {
+  const empty = { merged: 0, removed: 0, added: 0 };
+  const now = opts.now ?? Date.now;
+  const minFacts = opts.minFacts ?? DREAM_MIN_FACTS;
+  const facts = namespaces.flatMap((ns) => deps.store.list(ns)).slice(0, MAX_DREAM_FACTS);
+  if (facts.length < minFacts) return empty;
+  // Scan before the text reaches the cheap-LLM child: a poisoned fact could
+  // hijack the clustering call (prompt injection) just as it could a recall
+  // injection. Reuses the recall-path scanner; a hit shows the LLM the
+  // [BLOCKED] placeholder instead. Index alignment holds: sanitize preserves
+  // order and length, so cluster member indices still map to `facts`.
+  const listing = sanitizeForInjection(facts)
+    .map((fact, i) => `${i}: ${fact.text}`)
+    .join("\n");
+  const raw = await cheapQuery(`Facts:\n\n${listing}`, {
+    system: SYSTEM_PROMPT,
+    maxChars: 4000,
+  });
+  if (raw === undefined) return empty;
+  const clusters = parseDreamClusters(raw, facts.length);
+  if (clusters.length === 0) return empty;
+  let merged = 0;
+  let removed = 0;
+  let added = 0;
+  for (const cluster of clusters) {
+    const members = cluster.members.map((i) => facts[i]).filter((fact) => fact !== undefined);
+    if (members.length < 2) continue;
+    const first = members[0];
+    if (first === undefined) continue;
+    const namespace = first.namespace;
+    // Never fold a project fact and a global fact together.
+    if (!members.every((m) => m.namespace === namespace)) continue;
+    const [vector] = await deps.embedder.embedDocuments([cluster.text]);
+    if (vector === undefined) continue;
+    // Write-forward FIRST, prune AFTER: content is never lost, even on a crash.
+    deps.store.add({ id: randomUUID(), namespace, text: cluster.text, createdAt: now() }, vector);
+    added += 1;
+    for (const member of members) {
+      if (deps.store.forget(member.id)) removed += 1;
+    }
+    merged += 1;
+  }
+  return { merged, removed, added };
+}

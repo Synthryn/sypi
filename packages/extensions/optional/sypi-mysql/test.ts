@@ -14,10 +14,15 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanupActiveHarnesses, createHarness } from "../../../../test/harness.ts";
 import { resetExtConfigWarnings } from "@synthryn/sypi-coding-agent/extension-api";
-import type { CredentialStore } from "./credential-store.ts";
-import type { Config, Connection } from "./config.ts";
-import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
-import type { QueryResult, Runner } from "./db.ts";
+import type { CredentialStore } from "./src/credential-store.ts";
+import type { Config, Connection } from "./src/config.ts";
+import {
+  policyFor,
+  readConfig,
+  readMysqlSettings,
+  resetMysqlProfileWarnings,
+} from "./src/config.ts";
+import type { QueryResult, Runner } from "./src/db.ts";
 import {
   clampRowLimit,
   clampTimeout,
@@ -26,9 +31,9 @@ import {
   isSecureTransportError,
   runnerFor,
   sslConfigFor,
-} from "./db.ts";
-import { dialectFor, MYSQL, supportedEngines, type SqlDialect } from "./dialect.ts";
-import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
+} from "./src/db.ts";
+import { dialectFor, MYSQL, supportedEngines, type SqlDialect } from "./src/dialect.ts";
+import type { GateContext, ParseFn, ParsedStatement, Policy } from "./src/gate.ts";
 import {
   checkParsed,
   checkRaw,
@@ -38,14 +43,14 @@ import {
   hostLooksProd,
   isAllowed,
   parseTableRef,
-} from "./gate.ts";
+} from "./src/gate.ts";
 import {
   costBudgetMessage,
   explainRowCeiling,
   extractPlanText,
   parseExplainTree,
   renderCostTree,
-} from "./explain.ts";
+} from "./src/explain.ts";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import sypiMysql, {
   ADD,
@@ -77,22 +82,22 @@ import sypiMysql, {
   TABLES,
   TEST,
   UNLOCK,
-} from "./index.ts";
-import type { ImportedConnection } from "./import.ts";
-import { describeCall, describeTarget, opOf, resultText, summarize } from "./render.ts";
-import type { TunnelAuth } from "./tunnel.ts";
-import { hostKeyStatus, splitSshHost } from "./tunnel.ts";
+} from "./src/index.ts";
+import type { ImportedConnection } from "./src/import.ts";
+import { describeCall, describeTarget, opOf, resultText, summarize } from "./src/render.ts";
+import type { TunnelAuth } from "./src/tunnel.ts";
+import { hostKeyStatus, splitSshHost } from "./src/tunnel.ts";
 import {
   mergeImport,
   parseJdbcText,
   parseJdbcUrl,
   parseWorkbenchXml,
   resolveKeyFile,
-} from "./import.ts";
+} from "./src/import.ts";
 
 it("defines and registers its card through the public package helpers", () => {
-  for (const sourceFile of ["./index.ts", "./render.ts"]) {
-    const source = readFileSync(new URL(sourceFile, import.meta.url), "utf8");
+  for (const sourceFile of ["index.ts", "render.ts"]) {
+    const source = readFileSync(new URL(`./src/${sourceFile}`, import.meta.url), "utf8");
     expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
     expect(source).not.toContain("core/toolcard.ts");
   }

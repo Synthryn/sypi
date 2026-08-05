@@ -20,7 +20,7 @@ import {
   readKimiCliSession,
   registerKimiProvider,
   resolveKimiHome,
-} from "./index.ts";
+} from "./src/index.ts";
 
 function emptyKimiHome(): string {
   return mkdtempSync(join(tmpdir(), "sypi-kimi-test-"));

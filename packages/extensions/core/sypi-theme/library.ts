@@ -77,7 +77,7 @@ export function builtinThemeIdentities(): readonly string[] {
   const identities = libraryThemes()
     .filter((spec) => spec.depth === "truecolor" && spec.name !== "parchment")
     .map((spec) => identityName(spec.name));
-  return [...new Set(identities)].toSorted();
+  return [...new Set(identities)].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export type ThemeAppearance = "system" | "dark" | "light";

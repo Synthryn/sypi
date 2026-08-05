@@ -10,10 +10,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../../../test/harness.ts";
 import type { Harness, ToolResultLike } from "../../../../test/harness.ts";
-import plumber from "./index.ts";
+import plumber from "./src/index.ts";
 
 it("uses package tool-card helpers instead of root toolcard", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./src/index.ts", import.meta.url), "utf8");
   expect(source).not.toContain("core/toolcard.ts");
 });
 

@@ -5,20 +5,35 @@
   "license": "MIT",
   "files": [
     "README.md",
+    "attribution.js",
     "attribution.ts",
+    "board.js",
     "board.ts",
+    "breakpoints.js",
     "breakpoints.ts",
+    "budget.js",
     "budget.ts",
+    "cachestate.js",
     "cachestate.ts",
+    "config.js",
     "config.ts",
+    "drift.js",
     "drift.ts",
+    "fixtures.js",
     "fixtures.ts",
+    "index.js",
     "index.ts",
+    "invalidation.js",
     "invalidation.ts",
+    "sources.js",
     "sources.ts"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt --write .",
+    "prepublishOnly": "npm run build"
+  },
   "peerDependencies": {
     "@synthryn/sypi-ai": "0.4.0",
     "@synthryn/sypi-coding-agent": "0.4.0",
@@ -28,7 +43,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "index.js"
     ]
   }
 }

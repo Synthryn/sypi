@@ -1,0 +1,413 @@
+/**
+ * sypi-slop — scan a repo/diff for AI-"slop" tells and report them.
+ *
+ * Tool `slop` (op:scan) returns flagged items (file:line + ruleId) plus fix
+ * guidance, including `engine:'agent'` model-judgment rules; report-only, the
+ * agent fixes via its normal tools. Command `/slop` boards the flagged items,
+ * or prints a text readout without a UI. The ruleset is seeded, hand-editable
+ * JSON under `~/.sypi/slop/` — tuning a trope is a file edit,
+ * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
+ */
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { Type } from "typebox";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent/extension-api";
+import { createSlopBoard, renderSlopText } from "./board.js";
+import { detectRepoFrontend, frontendGateOpen } from "./frontend.js";
+import { bundledRulesDir, loadRules, userRulesDir } from "./rules.js";
+import { scan, shouldSkipPath } from "./scan.js";
+import { DEFAULT_SLOP_CONFIG, readSlopConfig } from "./config.js";
+const parameters = Type.Object({
+  op: Type.Union(
+    [
+      Type.Literal("scan", {
+        description: "scan files/repo for AI-slop tropes; report flagged items + fix guidance",
+      }),
+    ],
+    { description: "which slop operation to run" },
+  ),
+  paths: Type.Optional(
+    Type.Array(Type.String(), {
+      description:
+        "specific files or directories to scan (cwd-relative or absolute); a directory " +
+        "expands to its tracked files; default: whole repo",
+    }),
+  ),
+  diff: Type.Optional(
+    Type.Boolean({ description: "scan only files changed vs HEAD (git diff), not the whole repo" }),
+  ),
+});
+const DESCRIPTION =
+  "Scan the repo (or changed files with diff:true, or an explicit paths list) for " +
+  "recognizable AI-'slop' tells — hollow marketing prose, placeholder/stub comments, " +
+  "boilerplate CSS, over-commenting, defensive noise, formulaic commit messages. " +
+  "op:scan returns the flagged items (file:line + ruleId) AND the applicable rules with " +
+  "fix guidance, including model-judgment rules to apply by inspection. Report-only — " +
+  "you apply the fixes with your normal edit tools.";
+/**
+ * Expand a directory `paths` entry to the tracked files under it (`listDir`),
+ * capped against an absurd tree (`slop.maxDirExpansionFiles`). A path outside
+ * the git tree (or no git repo) expands to nothing, matching the existing
+ * whole-repo-scan convention.
+ */
+async function expandDirectory(deps, cwd, dir, config) {
+  const files = await deps.listDir(cwd, dir, config);
+  return files.slice(0, config.maxDirExpansionFiles);
+}
+/** Resolve the target file list: explicit paths (cwd-relative → absolute,
+ * directories expanded to their files) or git. */
+async function resolveFiles(deps, cwd, params, config) {
+  if (params.paths !== undefined && params.paths.length > 0) {
+    const files = [];
+    for (const path of params.paths) {
+      const absolute = isAbsolute(path) ? path : join(cwd, path);
+      if (deps.isDirectory(absolute)) {
+        files.push(...(await expandDirectory(deps, cwd, absolute, config)));
+      } else {
+        files.push(absolute);
+      }
+    }
+    return files;
+  }
+  return deps.listFiles(cwd, params.diff === true, config);
+}
+/** Core scan orchestration (host layer: fs + git via deps; scan.ts stays pure). */
+export async function runScan(
+  deps,
+  cwd,
+  params,
+  projectTrusted = false,
+  config = DEFAULT_SLOP_CONFIG,
+) {
+  const loaded = loadRules(cwd, projectTrusted);
+  const active = loaded.rules.filter((rule) => rule.enabled !== false);
+  const byId = new Map(active.map((rule) => [rule.id, rule]));
+  const repoFrontend = detectRepoFrontend(cwd);
+  const files = await resolveFiles(deps, cwd, params, config);
+  const flagged = [];
+  let scanned = 0;
+  for (const file of files) {
+    if (shouldSkipPath(file)) continue;
+    const text = deps.readFile(file);
+    if (text === undefined) continue;
+    scanned++;
+    const gateOpen = frontendGateOpen(file, repoFrontend);
+    const applicable = active.filter((rule) => rule.scope === "any" || gateOpen);
+    for (const hit of scan(text, applicable)) {
+      const rule = byId.get(hit.ruleId);
+      flagged.push({
+        file,
+        line: hit.line,
+        col: hit.col,
+        ruleId: hit.ruleId,
+        ruleName: rule?.name ?? hit.ruleId,
+        snippet: hit.snippet,
+      });
+    }
+  }
+  const flaggedRuleIds = new Set(flagged.map((item) => item.ruleId));
+  const rules = [...flaggedRuleIds].map((id) => {
+    const rule = byId.get(id);
+    return { id, name: rule?.name ?? id, fix: rule?.fix ?? "" };
+  });
+  const agentGuidance = active
+    .filter((rule) => rule.engine === "agent" && (rule.scope === "any" || repoFrontend))
+    .map((rule) => ({ id: rule.id, name: rule.name, detect: rule.detect, fix: rule.fix }));
+  return { scanned, flagged, rules, agentGuidance, diagnostics: loaded.diagnostics };
+}
+function reportDetails(report) {
+  return {
+    op: "scan",
+    scanned: report.scanned,
+    flagged: report.flagged,
+    rules: report.rules,
+    agentGuidance: report.agentGuidance,
+    diagnostics: report.diagnostics,
+  };
+}
+/** Human-readable summary of a scan for the agent's transcript. */
+export function renderReportText(report) {
+  const lines = [];
+  if (report.flagged.length === 0) {
+    lines.push(`No machine-detectable slop across ${report.scanned} file(s).`);
+  } else {
+    lines.push(`${report.flagged.length} slop hit(s) across ${report.scanned} file(s):`);
+    for (const item of report.flagged) {
+      lines.push(`  ${item.file}:${item.line} [${item.ruleId}] ${item.snippet}`);
+    }
+    lines.push("");
+    lines.push("Fix guidance:");
+    for (const rule of report.rules) {
+      lines.push(`  ${rule.id} — ${rule.fix}`);
+    }
+  }
+  if (report.agentGuidance.length > 0) {
+    lines.push("");
+    lines.push("Model-judgment rules to review by inspection (not machine-matched):");
+    for (const rule of report.agentGuidance) {
+      lines.push(`  ${rule.id}: ${rule.detect}`);
+      lines.push(`    fix: ${rule.fix}`);
+    }
+  }
+  return lines.join("\n");
+}
+/** Parse `/slop [--diff] [paths…]` into scan params. */
+function parseCommandArgs(args) {
+  const parts = args
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part !== "");
+  const paths = parts.filter((part) => !part.startsWith("--"));
+  const params = { op: "scan" };
+  if (parts.includes("--diff")) params.diff = true;
+  if (paths.length > 0) params.paths = paths;
+  return params;
+}
+/** The board's fix hint for a flagged rule (from the report's rule list). */
+function fixFor(report, ruleId) {
+  return report.rules.find((rule) => rule.id === ruleId)?.fix ?? "";
+}
+/**
+ * Copy each bundled `rules/*.json` into the user dir only when absent —
+ * idempotent, never overwriting a hand-edited file. Returns
+ * any per-file seed failure as a warning notice.
+ */
+function seedRules() {
+  const notices = [];
+  const source = bundledRulesDir();
+  const dest = userRulesDir();
+  let entries;
+  try {
+    entries = readdirSync(source);
+  } catch {
+    return notices;
+  }
+  for (const entry of entries) {
+    if (!entry.endsWith(".json")) continue;
+    const target = join(dest, entry);
+    if (existsSync(target)) continue;
+    try {
+      copyFileSync(join(source, entry), target);
+    } catch (error) {
+      notices.push(
+        `slop: could not seed ${entry} — ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return notices;
+}
+/** Wire the `slop` tool + `/slop` command against injected deps. */
+export function buildSlop(deps) {
+  return function registerSlop(pi) {
+    pi.on("session_start", (_event, ctx) => {
+      for (const notice of seedRules()) ctx.ui.notify(notice, "warning");
+      for (const diagnostic of loadRules(ctx.cwd, ctx.isProjectTrusted()).diagnostics) {
+        ctx.ui.notify(
+          `slop: skipped malformed rule file ${diagnostic.file} — ${diagnostic.reason}`,
+          "warning",
+        );
+      }
+    });
+    pi.registerTool({
+      name: "slop",
+      label: "Slop",
+      description: DESCRIPTION,
+      parameters,
+      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+        try {
+          const report = await runScan(
+            deps,
+            ctx.cwd,
+            params,
+            ctx.isProjectTrusted(),
+            readSlopConfig(ctx),
+          );
+          return {
+            content: [{ type: "text", text: renderReportText(report) }],
+            details: reportDetails(report),
+          };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            content: [{ type: "text", text: `slop: ${message}` }],
+            details: { op: "scan" },
+            isError: true,
+          };
+        }
+      },
+    });
+    pi.registerCommand("slop", {
+      description: "Slop scan board: flagged AI-slop items (space select · enter fix/detail)",
+      handler: async (args, ctx) => {
+        let report;
+        try {
+          report = await runScan(
+            deps,
+            ctx.cwd,
+            parseCommandArgs(args),
+            ctx.isProjectTrusted(),
+            readSlopConfig(ctx),
+          );
+        } catch (error) {
+          ctx.ui.notify(`slop: ${error instanceof Error ? error.message : String(error)}`, "error");
+          return;
+        }
+        const items = report.flagged.map((item) => ({
+          file: item.file,
+          line: item.line,
+          ruleName: item.ruleName,
+          fix: fixFor(report, item.ruleId),
+          snippet: item.snippet,
+        }));
+        if (ctx.mode !== "tui" || !ctx.hasUI) {
+          ctx.ui.notify(renderSlopText(items), "info");
+          return;
+        }
+        if (items.length === 0) {
+          ctx.ui.notify(`slop: no items flagged (${report.scanned} files scanned)`, "info");
+          return;
+        }
+        // `board` is captured for the legend closure below: the frame can't
+        // see the board's live selection count on its own, so the legend
+        // reads it back off the mounted board.
+        let board;
+        const result = await mountSlopBoard(
+          ctx,
+          (done) => {
+            board = createSlopBoard(items, getSelectListTheme(), done, true);
+            return board;
+          },
+          {
+            title: "slop",
+            legend: () => [board?.currentHint() ?? ""],
+            cancelValue: () => undefined,
+          },
+        );
+        if (result !== undefined && result.items.length > 0) {
+          await dispatchFix(pi, ctx, result.items);
+        }
+      },
+    });
+  };
+}
+async function mountSlopBoard(ctx, build, options) {
+  if (typeof ctx.ui.runBoard === "function") {
+    const result = await ctx.ui.runBoard({
+      factory: (_tui, _theme, _keybindings, done) => build(done),
+      frame: options,
+      dialog: async () => options.cancelValue(),
+      headless: options.cancelValue,
+    });
+    return result.value;
+  }
+  return ctx.ui.custom((_tui, _theme, _keybindings, done) => build(done), { overlay: true });
+}
+/**
+ * Ask where to fix the selected findings — this session or a background
+ * subagent — then hand the agent an actionable task. The board never edits
+ * directly; fixing is always dispatched.
+ */
+async function dispatchFix(pi, ctx, items) {
+  const choice = await ctx.ui.select("slop: fix with", ["This session", "Background subagent"]);
+  if (choice === undefined) return;
+  const viaSubagent = choice === "Background subagent";
+  pi.sendUserMessage(buildFixTask(items, viaSubagent));
+  ctx.ui.notify(
+    `slop: dispatched ${items.length} finding(s) to ${viaSubagent ? "a background subagent" : "this session"}`,
+    "info",
+  );
+}
+/** Render the fix instruction the agent receives — findings + fix guidance. */
+export function buildFixTask(items, viaSubagent) {
+  const findings = items.map((item) => {
+    const parts = [`- ${item.file}:${item.line} — ${item.ruleName}`];
+    const snippet = item.snippet.split("\n", 1)[0]?.trim() ?? "";
+    if (snippet !== "") parts.push(`    flagged: ${snippet}`);
+    const fix = item.fix.split("\n", 1)[0]?.trim() ?? "";
+    if (fix !== "") parts.push(`    fix: ${fix}`);
+    return parts.join("\n");
+  });
+  const header = viaSubagent
+    ? `Spawn a background subagent (agent tool, op:spawn) to fix these ${items.length} AI-slop ` +
+      "finding(s) flagged by /slop, then report back. Remove or rewrite each per its fix guidance:"
+    : `Fix these ${items.length} AI-slop finding(s) flagged by /slop with your edit tools. ` +
+      "Remove or rewrite each per its fix guidance:";
+  return `${header}\n${findings.join("\n")}`;
+}
+/** Enumerate the git top-level directory for `cwd`, or undefined when not a repo. */
+async function gitTopLevel(pi, cwd, config) {
+  try {
+    const result = await pi.exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+      timeout: config.gitTimeoutMs,
+    });
+    if (result.code !== 0) return undefined;
+    const top = result.stdout.trim();
+    return top === "" ? undefined : top;
+  } catch {
+    return undefined;
+  }
+}
+/** Default file enumerator: tracked repo files, or changed files vs HEAD. */
+async function gitListFiles(pi, cwd, diff, config) {
+  const root = await gitTopLevel(pi, cwd, config);
+  if (root === undefined) return [];
+  const args = diff
+    ? ["-C", cwd, "diff", "--name-only", "--diff-filter=ACMR", "HEAD"]
+    : ["-C", cwd, "ls-files", "--full-name"];
+  try {
+    const result = await pi.exec("git", args, {
+      timeout: config.gitTimeoutMs,
+    });
+    if (result.code !== 0) return [];
+    return result.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((rel) => join(root, rel));
+  } catch {
+    return [];
+  }
+}
+/** Tracked files (absolute paths) under `dir` — a directory `paths` entry
+ * scoped as a git pathspec, so gitignore/tracking is resolved by git itself
+ * rather than by string-matching against a separately-resolved root (`dir`
+ * may traverse a symlink `cwd` doesn't, e.g. macOS's `/tmp`). */
+async function gitListDir(pi, cwd, dir, config) {
+  const root = await gitTopLevel(pi, cwd, config);
+  if (root === undefined) return [];
+  try {
+    const result = await pi.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
+      timeout: config.gitTimeoutMs,
+    });
+    if (result.code !== 0) return [];
+    return result.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((rel) => join(root, rel));
+  } catch {
+    return [];
+  }
+}
+/** Default export: the real extension, wiring git + fs through the host. */
+export default function sypiSlop(pi) {
+  const deps = {
+    listFiles: (cwd, diff, config) => gitListFiles(pi, cwd, diff, config),
+    listDir: (cwd, dir, config) => gitListDir(pi, cwd, dir, config),
+    readFile: (path) => {
+      try {
+        return readFileSync(path, "utf8");
+      } catch {
+        return undefined;
+      }
+    },
+    isDirectory: (path) => {
+      try {
+        return statSync(path).isDirectory();
+      } catch {
+        return false;
+      }
+    },
+  };
+  buildSlop(deps)(pi);
+}

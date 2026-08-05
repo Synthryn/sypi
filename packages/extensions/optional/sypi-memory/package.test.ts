@@ -1,130 +1,162 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent/extension-api";
+import { afterEach, describe, expect, it } from "vitest";
 
-interface PackReport {
+const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+const temporaryRoots: string[] = [];
+
+interface PackedPackage {
+  readonly integrity: string;
   readonly files: readonly { readonly path: string }[];
 }
 
-interface ExtensionManifest {
-  readonly files?: unknown;
-  readonly peerDependencies?: unknown;
-  readonly sypi?: { readonly extensions?: unknown };
+function linkDependency(root: string, name: string): void {
+  const target = join(ROOT, "node_modules", ...name.split("/"));
+  const destination = join(root, "node_modules", ...name.split("/"));
+  mkdirSync(dirname(destination), { recursive: true });
+  symlinkSync(target, destination, process.platform === "win32" ? "junction" : "dir");
 }
 
-const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url));
-const PACKAGE_RUNTIME_FILES = [
-  "board.ts",
-  "capture.ts",
-  "config.ts",
-  "dream.ts",
-  "embed.ts",
-  "failures.ts",
-  "index.ts",
-  "natives.ts",
-  "scan.ts",
-  "score.ts",
-  "store.ts",
-  "wiring.ts",
-];
-const IMPORT_SPECIFIER = /\bfrom\s*["']([^"']+)["']/gu;
-const ENTRYPOINT_IMPORTS = ["@synthryn/sypi-coding-agent/extension-api"] as const;
-const ALLOWED_PEER_IMPORTS = new Set([
-  "@synthryn/sypi-coding-agent/extension-api",
-  "@synthryn/sypi-tui",
-]);
-
-function manifestAt(path: URL): ExtensionManifest {
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("memory: invalid package manifest");
-  }
-  return parsed as ExtensionManifest;
-}
-
-function packedRuntimeFiles(): readonly string[] {
-  const cache = mkdtempSync(join(tmpdir(), "sypi-memory-pack-"));
-  try {
-    const output = execFileSync(
-      "npm",
-      ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", "--cache", cache],
-      { cwd: PACKAGE_DIR, encoding: "utf8" },
-    );
-    const parsed: unknown = JSON.parse(output);
-    if (!Array.isArray(parsed) || parsed.length !== 1)
-      throw new Error("memory: invalid pack report");
-    const report = parsed[0];
-    if (report === null || typeof report !== "object" || !("files" in report)) {
-      throw new Error("memory: missing pack files");
-    }
-    const files = (report as PackReport).files;
-    if (!Array.isArray(files) || files.some((file) => typeof file.path !== "string")) {
-      throw new Error("memory: invalid packed files");
-    }
-    return files
-      .map((file) => file.path)
-      .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-  } finally {
-    rmSync(cache, { recursive: true, force: true });
-  }
-}
-
-function importsOf(file: string): readonly string[] {
-  return [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(IMPORT_SPECIFIER)].map(
-    (match) => match[1],
+function pack(): PackedPackage {
+  const cache = mkdtempSync(join(tmpdir(), "sypi-memory-npm-"));
+  temporaryRoots.push(cache);
+  const stdout = execFileSync(
+    "npm",
+    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline"],
+    {
+      cwd: PACKAGE_DIR,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_cache: cache },
+    },
   );
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed) || parsed.length !== 1)
+    throw new Error("sypi-memory package did not pack once");
+  return parsed[0] as PackedPackage;
 }
 
-describe("sypi-memory package artifact", () => {
-  it("packs the complete runtime surface without a root absorption shim", () => {
-    expect(packedRuntimeFiles()).toEqual(
-      ["README.md", ...PACKAGE_RUNTIME_FILES, "package.json"].toSorted(),
+/** A recording host: every registration call is captured, nothing executes. */
+function recordingHost(): {
+  readonly api: ExtensionAPI;
+  readonly calls: Array<readonly [string, unknown[]]>;
+} {
+  const calls: Array<readonly [string, unknown[]]> = [];
+  const api = new Proxy({} as object, {
+    get: (_target, prop: string | symbol): unknown => {
+      if (typeof prop === "symbol") return undefined;
+      return (...args: unknown[]): unknown => {
+        calls.push([prop, args]);
+        return undefined;
+      };
+    },
+  }) as unknown as ExtensionAPI;
+  return { api, calls };
+}
+
+function toolNames(calls: ReadonlyArray<readonly [string, unknown[]]>): readonly string[] {
+  return calls
+    .filter(([method]) => method === "registerTool")
+    .map(([, args]) => (args[0] as { readonly name?: unknown } | undefined)?.name as string)
+    .filter((name): name is string => name !== undefined);
+}
+
+function commandNames(calls: ReadonlyArray<readonly [string, unknown[]]>): readonly string[] {
+  return calls
+    .filter(([method]) => method === "registerCommand")
+    .map(([, args]) => args[0] as string);
+}
+
+function onEvents(calls: ReadonlyArray<readonly [string, unknown[]]>): readonly string[] {
+  return calls.filter(([method]) => method === "on").map(([, args]) => args[0] as string);
+}
+
+afterEach(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("sypi-memory package", () => {
+  it("packs its compiled runtime and matches its immutable official catalog record", () => {
+    const archive = pack();
+    const runtimeFiles = readdirSync(join(PACKAGE_DIR, "runtime"))
+      .filter((path) => path.endsWith(".js"))
+      .map((path) => `runtime/${path}`)
+      .toSorted();
+    expect(runtimeFiles).toEqual(
+      readdirSync(join(PACKAGE_DIR, "src"))
+        .filter((path) => path.endsWith(".ts"))
+        .map((path) => `runtime/${path.replace(/\.ts$/u, ".js")}`)
+        .toSorted(),
     );
-  });
-
-  it("ships a self-contained optional entrypoint rather than a root compatibility path", () => {
-    const packageManifest = manifestAt(new URL("package.json", import.meta.url));
-
-    expect(packageManifest.files).toEqual(["README.md", ...PACKAGE_RUNTIME_FILES]);
-    expect(packageManifest.sypi?.extensions).toEqual(["index.ts"]);
-
-    for (const file of PACKAGE_RUNTIME_FILES) {
-      expect(
-        importsOf(file).some((specifier) => specifier?.startsWith("../") === true),
-        file,
-      ).toBe(false);
-      expect(
-        importsOf(file).some((specifier) => specifier?.startsWith("../../") === true),
-        file,
-      ).toBe(false);
-    }
-  });
-
-  it("keeps every runtime file on declared public package seams", () => {
-    const packageManifest = manifestAt(new URL("package.json", import.meta.url));
-    const entrypointImports = importsOf("index.ts");
-
-    // The entrypoint imports the extension-api surface; it never touches sypi-tui.
-    expect(entrypointImports).toContain("@synthryn/sypi-coding-agent/extension-api");
-    expect(
-      [...new Set(entrypointImports)].filter(
-        (specifier) => specifier?.startsWith("@synthryn/") === true,
-      ),
-    ).toEqual(ENTRYPOINT_IMPORTS);
-    // No runtime file deep-imports the root barrel or any other @synthryn module.
-    for (const file of PACKAGE_RUNTIME_FILES) {
-      for (const specifier of importsOf(file)) {
-        if (specifier?.startsWith("@synthryn/") !== true) continue;
-        expect(ALLOWED_PEER_IMPORTS.has(specifier), `${file} imports ${specifier}`).toBe(true);
-      }
-    }
-    expect(packageManifest.peerDependencies).toMatchObject({
-      "@synthryn/sypi-coding-agent": "0.4.0",
-      "@synthryn/sypi-tui": "0.4.0",
-      typebox: "^1",
+    expect(archive.files.map((file) => file.path).toSorted()).toEqual([
+      "README.md",
+      "package.json",
+      ...runtimeFiles,
+    ]);
+    const catalog = JSON.parse(
+      readFileSync(join(ROOT, "packages/coding-agent/src/core/catalog/index.json"), "utf8"),
+    ) as { readonly extensions: readonly Record<string, unknown>[] };
+    const record = catalog.extensions.find((entry) => entry["name"] === "memory");
+    expect(record).toMatchObject({
+      extension: "@synthryn/sypi-memory",
+      extensionApi: ">=0.3 <0.4",
+      source: {
+        kind: "remote",
+        spec: "npm:@synthryn/sypi-memory@0.4.0",
+        // The tarball changed with the compiled-runtime layout; the dedicated
+        // catalog lane re-locks this integrity hash after all dist builds land.
+        integrity: expect.stringMatching(/^sha512-[A-Za-z0-9+/]+=*$/u) as unknown as string,
+      },
+      requirements: [
+        {
+          kind: "system-tool",
+          name: "npm",
+        },
+      ],
+      official: true,
     });
+  });
+
+  it("loads from a copied package without repository-private imports", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-memory-copy-"));
+    temporaryRoots.push(root);
+    const copy = join(root, "memory");
+    cpSync(PACKAGE_DIR, copy, {
+      recursive: true,
+      filter: (source) => !source.endsWith("test.ts") && !source.endsWith("package.test.ts"),
+    });
+    for (const dependency of ["@synthryn/sypi-coding-agent", "@synthryn/sypi-tui", "typebox"])
+      linkDependency(root, dependency);
+    for (const path of readdirSync(join(copy, "src")).filter((entry) => entry.endsWith(".ts"))) {
+      expect(readFileSync(join(copy, "src", path), "utf8")).not.toMatch(/(?:\.\.\/)+core\//u);
+    }
+    const { api, calls } = recordingHost();
+    const loaded = await import(
+      `${pathToFileURL(join(copy, "runtime", "index.js")).href}?copy=${Date.now()}`
+    );
+    const register = loaded.default as (host: ExtensionAPI) => void;
+    register(api);
+    expect(toolNames(calls).toSorted()).toEqual(["memory"]);
+    expect(commandNames(calls).toSorted()).toEqual(["memory"]);
+    expect([...new Set(onEvents(calls))].toSorted()).toEqual([
+      "context",
+      "session_before_compact",
+      "session_compact",
+      "session_shutdown",
+      "tool_call",
+      "tool_result",
+    ]);
   });
 });

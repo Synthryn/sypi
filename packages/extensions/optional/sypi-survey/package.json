@@ -5,13 +5,14 @@
   "license": "MIT",
   "files": [
     "README.md",
-    "index.ts",
-    "render.ts",
-    "store.ts",
-    "survey.ts"
+    "runtime"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
   "peerDependencies": {
     "@synthryn/sypi-ai": "0.4.0",
     "@synthryn/sypi-coding-agent": "0.4.0",
@@ -20,7 +21,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "runtime/index.js"
     ]
   }
 }

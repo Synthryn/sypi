@@ -6,19 +6,33 @@
   "files": [
     "README.md",
     "chain.ts",
+    "chain.js",
     "content.ts",
+    "content.js",
     "crawl4ai.ts",
+    "crawl4ai.js",
     "guard.ts",
+    "guard.js",
     "index.ts",
+    "index.js",
     "llms.ts",
+    "llms.js",
     "markdown.ts",
+    "markdown.js",
     "native.ts",
+    "native.js",
     "search.ts",
+    "search.js",
     "sitemap.ts",
-    "tiered.ts"
+    "sitemap.js",
+    "tiered.ts",
+    "tiered.js"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
   "dependencies": {
     "@extractus/article-extractor": "^8.1.0",
     "unpdf": "^1.6.2"
@@ -30,7 +44,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "index.js"
     ]
   }
 }

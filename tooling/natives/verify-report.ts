@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { NATIVE_DEPENDENCIES, type NativeProbe, type ProbeStatus } from "../../core/natives.ts";
+import { NATIVE_DEPENDENCIES, type NativeProbe, type ProbeStatus } from "../../packages/coding-agent/src/core/natives.ts";
 
 export interface NativeReport {
   readonly runtime: "bun" | "node";

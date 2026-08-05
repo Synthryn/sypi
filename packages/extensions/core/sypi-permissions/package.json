@@ -6,12 +6,19 @@
   "files": [
     "README.md",
     "channel.ts",
+    "channel.js",
     "config.ts",
+    "config.js",
     "guard.ts",
-    "index.ts"
+    "guard.js",
+    "index.ts",
+    "index.js"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./index.js",
+  "scripts": {
+    "build": "tsgo -p tsconfig.build.json && oxfmt --write *.js"
+  },
   "peerDependencies": {
     "@synthryn/sypi-coding-agent": "0.4.0",
     "typebox": "^1"
@@ -19,7 +26,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "index.js"
     ]
   }
 }

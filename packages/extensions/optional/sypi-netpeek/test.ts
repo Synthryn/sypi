@@ -7,16 +7,16 @@
  */
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness, type ToolResultLike } from "../../../../test/harness.ts";
-import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
-import type { NetworkEntry } from "./capture.ts";
-import { CdpClient } from "./cdp.ts";
-import type { CdpEvent, CdpTransport, ResponseBody } from "./cdp.ts";
-import { detectBrowsers, launchHelp } from "./browsers.ts";
-import type { DetectDeps } from "./browsers.ts";
-import { parseHar } from "./har.ts";
-import { REDACTED, redactEntry } from "./redact.ts";
-import { activate } from "./index.ts";
-import type { NetpeekDeps } from "./index.ts";
+import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./src/capture.ts";
+import type { NetworkEntry } from "./src/capture.ts";
+import { CdpClient } from "./src/cdp.ts";
+import type { CdpEvent, CdpTransport, ResponseBody } from "./src/cdp.ts";
+import { detectBrowsers, launchHelp } from "./src/browsers.ts";
+import type { DetectDeps } from "./src/browsers.ts";
+import { parseHar } from "./src/har.ts";
+import { REDACTED, redactEntry } from "./src/redact.ts";
+import { activate } from "./src/index.ts";
+import type { NetpeekDeps } from "./src/index.ts";
 
 // ── fake CDP transport ───────────────────────────────────────────────────────
 

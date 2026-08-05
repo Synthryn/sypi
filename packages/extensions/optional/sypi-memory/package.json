@@ -5,21 +5,14 @@
   "license": "MIT",
   "files": [
     "README.md",
-    "board.ts",
-    "capture.ts",
-    "config.ts",
-    "dream.ts",
-    "embed.ts",
-    "failures.ts",
-    "index.ts",
-    "natives.ts",
-    "scan.ts",
-    "score.ts",
-    "store.ts",
-    "wiring.ts"
+    "runtime"
   ],
   "type": "module",
-  "main": "./index.ts",
+  "main": "./runtime/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && oxfmt runtime",
+    "prepublishOnly": "npm run build"
+  },
   "dependencies": {
     "fastembed": "^2.1.0",
     "sqlite-vec": "^0.1.9"
@@ -32,7 +25,7 @@
   "sypi": {
     "extensionApi": ">=0.3 <0.4",
     "extensions": [
-      "index.ts"
+      "runtime/index.js"
     ]
   }
 }

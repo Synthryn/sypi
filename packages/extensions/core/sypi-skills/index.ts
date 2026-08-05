@@ -94,14 +94,14 @@ function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
 function setGateEntry(gate: ToggleGate | undefined, name: string, enabled: boolean): ToggleGate {
   if (gate?.enabled !== undefined) {
     const next = enabled
-      ? [...new Set([...gate.enabled, name])].toSorted()
+      ? [...new Set([...gate.enabled, name])].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       : gate.enabled.filter((entry) => entry !== name);
     return { ...gate, enabled: next };
   }
   const disabled = new Set(gate?.disabled ?? []);
   if (enabled) disabled.delete(name);
   else disabled.add(name);
-  return { ...gate, disabled: [...disabled].toSorted() };
+  return { ...gate, disabled: [...disabled].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
 }
 
 /** The trust-gated `.sypi` project dir, resolved by the host (barrel `projectOverrideDir`). */
@@ -138,7 +138,7 @@ function migratedTogglePath(): string {
  * untouched.
  */
 function migrateLegacyToggle(ctx: ExtensionContext): void {
-  const disabled = [...readDisabled()].toSorted();
+  const disabled = [...readDisabled()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   ctx.updateScopedSettings("skills", (current) => current ?? { disabled });
   try {
     renameSync(togglePath(), migratedTogglePath());
@@ -155,7 +155,7 @@ function skillGate(ctx: ExtensionContext): ToggleGate {
     migrateLegacyToggle(ctx);
     return parseToggleGate(ctx.readScopedSettings("skills")) ?? {};
   }
-  return { disabled: [...readDisabled()].toSorted() };
+  return { disabled: [...readDisabled()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
 }
 
 /** Global switch — host `enableSkillCommands`, read from GLOBAL
@@ -614,7 +614,7 @@ export default function (pi: ExtensionAPI): void {
     // skill's description is emitted in full at least once.
     const signature = skills
       .map((skill) => skill.name)
-      .toSorted()
+      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .join("\u0000");
     if (signature !== lastSkillsSignature) {
       emittedDescriptions.clear();

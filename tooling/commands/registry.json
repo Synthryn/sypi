@@ -539,20 +539,6 @@
       "why": "Standing scheduled prompts are state a person owns and must be able to review; the board is that review."
     },
     {
-      "name": "history",
-      "kind": "scheduled",
-      "surface": "packages/extensions/core/sypi-sessions",
-      "bar": {
-        "b1": true,
-        "b2": false,
-        "b3": true,
-        "b4": true
-      },
-      "why": "Two names for resuming an earlier session: the host's flat picker and this richer board. Ours should replace the built-in rather than sit beside it.",
-      "instead": "/resume, once this board replaces the built-in picker",
-      "expires": "core absorption of session lifecycle - an extension cannot replace a built-in command today"
-    },
-    {
       "name": "exit",
       "kind": "command",
       "surface": "builtin",
@@ -751,12 +737,6 @@
       "surface": "packages/extensions/core/sypi-context",
       "optional": true,
       "why": "The model reads its own context budget when deciding whether to compact. Registered generically, which is why it escaped this roster until the discovery shape was widened."
-    },
-    {
-      "name": "debug",
-      "domain": "debug",
-      "surface": "extensions/sypi-debug",
-      "why": "A whole debug-adapter session behind one op union; stepping is only useful at the model's speed."
     },
     {
       "name": "edit",

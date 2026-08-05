@@ -15,8 +15,8 @@ import {
   parseOnce,
   ScheduleParseError,
   validateSchedule,
-} from "./cron.ts";
-import extension, { fireDue, registerScheduler, runTick, TICK_MS } from "./index.ts";
+} from "./src/cron.ts";
+import extension, { fireDue, registerScheduler, runTick, TICK_MS } from "./src/index.ts";
 import {
   acquireRunnerLock,
   addSchedule,
@@ -25,10 +25,10 @@ import {
   releaseRunnerLock,
   type Schedule,
   schedulesPath,
-} from "./store.ts";
+} from "./src/store.ts";
 
 it("uses the public package tool-card helpers", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./src/index.ts", import.meta.url), "utf8");
   expect(source).toContain("@synthryn/sypi-coding-agent/extension-api");
   expect(source).not.toContain("core/toolcard.ts");
 });

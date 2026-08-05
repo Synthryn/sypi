@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createHarness } from "../../../../test/harness.ts";
-import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
+import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./src/rpc.ts";
 import {
   applyTextEdits,
   applyWorkspaceEdit,
@@ -11,8 +11,8 @@ import {
   pathToUri,
   uriToPath,
   type WorkspaceEdit,
-} from "./edits.ts";
-import { formatHover, formatInlayLabel, LspClient, type Transport } from "./client.ts";
+} from "./src/edits.ts";
+import { formatHover, formatInlayLabel, LspClient, type Transport } from "./src/client.ts";
 import extension, {
   type CodeIntelBackend,
   type LanguageServer,
@@ -21,7 +21,7 @@ import extension, {
   resolveCodeIntelConfig,
   serverFor,
   SpawnBackend,
-} from "./index.ts";
+} from "./src/index.ts";
 
 describe("code-intel rpc framing", () => {
   it("roundtrips a message", () => {

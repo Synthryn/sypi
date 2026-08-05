@@ -50,45 +50,9 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
     test: "packages/coding-agent/test/permission-authority-service.test.ts",
     title: "preserves explicit deny above every approval path",
   },
-  "permissions.ruleset-deny": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "allows allow-rules and blocks deny-rules",
-  },
-  "permissions.catastrophic-floor": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "keeps the catastrophic floor above that fallback",
-  },
-  "permissions.learned-deny": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "a learned deny can NEVER be re-approved by an autonomous posture",
-  },
-  "permissions.quarantine-egress": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "judges a rewrite into egress against the armed quarantine",
-  },
-  "permissions.owner-denied": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "still hard-blocks an explicit deny rule for a subagent",
-  },
-  "permissions.user-denied": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "'deny once' blocks without persisting",
-  },
-  "permissions.unanswerable": {
-    test: "extensions/sypi-permissions/test.ts",
-    title: "denies by default when headless (no UI)",
-  },
   "permissions.port-decider": {
     test: "packages/extensions/core/sypi-permissions/test.ts",
     title: "allows allow-rules and blocks deny-rules",
-  },
-  "sandbox.shadow-user-denied": {
-    test: "extensions/sypi-sandbox/test.ts",
-    title: "with approval on-request, a human block stops the command",
-  },
-  "sandbox.enforce-boundary": {
-    test: "extensions/sypi-sandbox/test.ts",
-    title: "blocks when the human declines the escalation",
   },
   "sandbox.port-boundary": {
     test: "packages/extensions/core/sypi-sandbox/test.ts",
@@ -107,10 +71,6 @@ const ENFORCEMENT_RED_PATHS: Readonly<Record<string, RedPathProof>> = {
   "plan.draft-mutation": {
     test: "packages/extensions/core/sypi-plan/test.ts",
     title: "blocks file-mutating tools while a draft awaits approval",
-  },
-  "skills.unavailable-invocation": {
-    test: "extensions/sypi-skills/test.ts",
-    title: "input hook declines unknown, disabled, and globally-off /skill: invocations",
   },
   "skills.port-invocation": {
     test: "packages/extensions/core/sypi-skills/test.ts",

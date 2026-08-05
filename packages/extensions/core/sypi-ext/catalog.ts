@@ -365,7 +365,7 @@ export function gatedOffInstalls(
   const profile = readProfileDocument(getAgentDir(), resolveActiveProfileName(cwd, projectTrusted));
   const gate = profile?.["extensions"];
   return {
-    names: [...names].toSorted(),
+    names: [...names].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     whitelist: typeof gate === "object" && gate !== null && "enabled" in gate,
   };
 }

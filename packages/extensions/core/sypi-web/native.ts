@@ -180,12 +180,14 @@ const GOOGLE: NativeSearchSpec = {
 
 /** The subset of the host context the native leg reads; both fields are absent in headless seams. */
 type NativeAccessCtx = {
-  model?: {
-    provider: unknown;
-    api: unknown;
-    id: unknown;
-    baseUrl: unknown;
-  };
+  model?:
+    | {
+        provider: unknown;
+        api: unknown;
+        id: unknown;
+        baseUrl: unknown;
+      }
+    | undefined;
   modelRegistry?: {
     isUsingOAuth(model: unknown): boolean;
     getApiKeyAndHeaders(

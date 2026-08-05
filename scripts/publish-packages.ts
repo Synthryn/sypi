@@ -14,13 +14,18 @@ const otp = process.argv.find((argument) => argument.startsWith("--otp="));
 for (const pkg of PUBLISHED_PACKAGES) {
   const manifest = JSON.parse(readFileSync(join(ROOT, pkg.path, "package.json"), "utf8")) as {
     version: string;
+    main?: string;
   };
   const version = manifest.version;
 
-  const dist = join(ROOT, pkg.path, "dist");
-  if (!existsSync(dist)) {
+  // The built entry a publish must ship: package.json main, resolved against
+  // the package root (dist/ for platform packages, adjacent .js or runtime/
+  // for extensions). A missing or unresolvable entry means the package was
+  // not built and must not be published.
+  const entry = manifest.main;
+  if (entry === undefined || !existsSync(join(ROOT, pkg.path, entry))) {
     throw new Error(
-      `publish: ${pkg.name}@${version} has no dist/ (${dist}) - run npm run build:packages first`,
+      `publish: ${pkg.name}@${version} has no built entry at main (${entry ?? "undefined"}) - run npm run build:packages first`,
     );
   }
 

@@ -8,7 +8,7 @@
  * non-zero exit for a machine that expects a fully capable environment.
  */
 import { arch, platform } from "node:os";
-import { probeNatives, type NativeProbe } from "../../core/natives.ts";
+import { probeNatives, type NativeProbe } from "../../packages/coding-agent/src/core/natives.ts";
 import { assertBunNativeSmokeManifest } from "./smoke-manifest.ts";
 
 export interface NativeSmokeReport {

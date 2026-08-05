@@ -7,7 +7,7 @@ import {
   runWithToolAuthority,
   ToolAuthority,
 } from "../packages/coding-agent/src/core/tool-authority.ts";
-import { registerPermissions } from "../extensions/sypi-permissions/index.ts";
+import { registerPermissions } from "../packages/extensions/core/sypi-permissions/index.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
 describe("permissions core quarantine adapter", () => {

@@ -11,10 +11,10 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetStateCache } from "../../../coding-agent/src/core/state.ts";
 import { createHarness, type Harness } from "../../../../test/harness.ts";
-import surveyExtension, { ensureSurvey, readSurveyConfig, surveyBlock } from "./index.ts";
-import { estimateTokens, renderSurvey, SURVEY_MARKER } from "./render.ts";
-import { readSurvey, surveyPath, writeSurvey } from "./store.ts";
-import { computeSurvey, gitHead, stampRepos, surveyKey } from "./survey.ts";
+import surveyExtension, { ensureSurvey, readSurveyConfig, surveyBlock } from "./src/index.ts";
+import { estimateTokens, renderSurvey, SURVEY_MARKER } from "./src/render.ts";
+import { readSurvey, surveyPath, writeSurvey } from "./src/store.ts";
+import { computeSurvey, gitHead, stampRepos, surveyKey } from "./src/survey.ts";
 
 function gitIn(repo: string, args: string[]): string {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();

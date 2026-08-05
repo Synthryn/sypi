@@ -74,7 +74,7 @@ const GIT_UPDATE_CONCURRENCY = 4;
 
 /**
  * The bundled core extension set. There is NO name list: the set IS the
- * `packages/extensions/core/` tier — the 28 self-contained, npm-shaped
+ * bundled core tier — the 28 self-contained, npm-shaped
  * packages staged by `scripts/bundle-extensions.ts` (the 11 legacy ports plus
  * web/mcp/skills and the 14 modern packages). The tier directory is the
  * taxonomy, so the shipped set and the tier cannot drift; the kit directory is

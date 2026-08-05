@@ -387,9 +387,11 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
         getSessionFile: () => string | undefined;
       }>;
       if (typeof manager.getSessionDir !== "function") return Promise.resolve([]);
-      return readSessionLedgerHistory(manager.getSessionDir(), {
-        excludeSessionFile: manager.getSessionFile?.(),
-      });
+      const excludeSessionFile = manager.getSessionFile?.();
+      return readSessionLedgerHistory(
+        manager.getSessionDir(),
+        excludeSessionFile === undefined ? {} : { excludeSessionFile },
+      );
     },
   };
 }

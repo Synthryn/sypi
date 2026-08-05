@@ -5,10 +5,10 @@
  * attacker.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { MYSQL, POSTGRES, dialectFor, supportedEngines } from "./dialect.ts";
-import { checkEntryStatements, checkRaw, checkSql, entryStatement } from "./gate.ts";
-import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
-import { drivenEngines, runnerFor } from "./db.ts";
+import { MYSQL, POSTGRES, dialectFor, supportedEngines } from "./src/dialect.ts";
+import { checkEntryStatements, checkRaw, checkSql, entryStatement } from "./src/gate.ts";
+import type { GateContext, ParseFn, ParsedStatement, Policy } from "./src/gate.ts";
+import { drivenEngines, runnerFor } from "./src/db.ts";
 
 /** The real parser, adapted exactly as index.ts adapts it, pinned to a dialect. */
 async function realParse(database: string): Promise<ParseFn> {

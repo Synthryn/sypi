@@ -9,7 +9,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-swagger@0.4.0",
-        "integrity": "sha512-rwDZjzdSTvTCsaZCwTW+QBHqMPFIsqjvCuESrSO57yHNdgIZedYXYG4ej6Ifg7S7PY5agWTJ/cmrIKhHcMRGaQ=="
+        "integrity": "sha512-xhL0R9bfmBitJEdG7sEqIg4pKrSzWWZAh7hz3Uy/oUYy1fmYfgcOwGet/UcSTL5d3v/u+qLQeU/H5nCWLf7Krw=="
       },
       "requirements": [
         {
@@ -90,7 +90,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-survey@0.4.0",
-        "integrity": "sha512-K3KkCgNfEXMOwbleq3OG7uCgzMlch9V4j1OUi/PokRL19KvFbTogKKyPQwwVGLS+fcBc469zQS5po5g36XIp8Q=="
+        "integrity": "sha512-nQNXiz+N1dIQGsjb7UZdftAC0gvTeXCuYOwc7JyIokGr4tCQ01Ncy1MkJtoICXzFicFHhKklYHTFE+ncs+aZbA=="
       },
       "requirements": [
         {
@@ -121,7 +121,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plumber@0.4.0",
-        "integrity": "sha512-WUaUC2lpBmf9yNWwzD36qVY5SfiThf8loCCVte7IJo5Tq3Xy06xjGLvY6hlzE2kzsXdnYbj9Lewdv0sPKGN/9g=="
+        "integrity": "sha512-ITnQQTl6AqstB8FBXI/BzbPNZopvXg0ZnbhWKtC+n9sthRj/b8frL8ZkOYzSPKQq2UMCplMfg1elvnr6jmnxaQ=="
       },
       "requirements": [
         {
@@ -187,7 +187,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-google-oauth@0.4.0",
-        "integrity": "sha512-4n5eGifyAglPgx1Q0eNvNMGT9j+z9SW1eHQM37m3u6jhA7YgbjQs0+IAdtRb6Y/9cEQJKxljGhGtr3JAzYBZ6w=="
+        "integrity": "sha512-CmkNU0z3+3pwOvs0EPMVBPlV0OX6OVBClFQosZQ5927P3zO+ccrPSxpHf9XTONwZ6rddzTwBUB/7DwmFakvnoA=="
       },
       "requirements": [
         {
@@ -218,7 +218,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-kimi-oauth@0.4.0",
-        "integrity": "sha512-RVGcTFECq5iLUF1TXvp3rMJFARCQufll4FpmqFKt18NS0PHIAhK/G2SVGy8v9TVfCGxwzZihUbK4MRlR9Lg5xw=="
+        "integrity": "sha512-+/VI5MYeFuJQUVPJWBtSYwiRbbDQ2l4E82KYl/kxCk0MYIS9wZfdKD+E63gjmdkKeCEUoFkngIEUd4syjhP2Lw=="
       },
       "requirements": [
         {
@@ -249,7 +249,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-atlassian@0.4.0",
-        "integrity": "sha512-QLG0kDzXD8fFDqBPd94MzyNMFWuXDMjJbov1dkuVGu+rGLtgWqyz2uNQ5tJ7ybjPJIQlJjYFFDDhh4VtamuY+g=="
+        "integrity": "sha512-b9lvnXTGZhRKiZFc59hiF6ntNvhzlMs4mi5SY+cFVqzfKnDbbZ+zhcToUPQjuh6dAE1eW2d6w+SBIeZAAXkVow=="
       },
       "requirements": [
         {
@@ -342,7 +342,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-checkpoint@0.4.0",
-        "integrity": "sha512-2qbqxjT72SL4UO/izaepIUcrknu662lPQsUSA7cNXErjqxupmou3IqATF0jlcWlJW2q2BkggUtdlSOBrmhVG+A=="
+        "integrity": "sha512-NzvmpUuT5IbFhMJW+eKyiecwj+TNcZtlZnlZvvcHBa7uoLl6hrkYVW05HYz+SEusZ8OGuEYQuSJBOj7bElXQkg=="
       },
       "requirements": [
         {
@@ -400,7 +400,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-code-intel@0.4.0",
-        "integrity": "sha512-KzL4FBvDWlSgHVQrtoknXGW6jb0qdhpCdLYUZagyZPUxjtQH12VleaIEGNSsPuhCw+5xEsYvafA8XBIALfyDdQ=="
+        "integrity": "sha512-pykk3C+QXSw65HWVxtXTAiLamUxCtcrLi//m+eWWWKIpMNe+mPfB8H4AJomhlmw13DMt2yshcP7TevMWhzCOqA=="
       },
       "requirements": [
         {
@@ -435,7 +435,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-context@0.4.0",
-        "integrity": "sha512-CMJr5OOfbiD+i6RUOpgOuxt/jDPtOiPtbKIcFCDox2d1M5y+F/bfnQesDXV6Y56sPMTEfxhkXXtWdDKBnVGKWg=="
+        "integrity": "sha512-BAzSKYWAEbNvhcpNyGlcN67/nLr3ePNQMyvgH0TNBSvIpsLgX/1A+1Vido0FWyaYtXzhm0vMZ1v4NNM1+pfBvw=="
       },
       "requirements": [
         {
@@ -462,7 +462,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-budget@0.4.0",
-        "integrity": "sha512-HbxtlQ4kX0Crj0rXiXVZkIHX0hUqbcEZjKHl8DeZo684OmrFI0FgKXdPzX1mFRvqJvFt5JIfPKuWHdAKwYKyfg=="
+        "integrity": "sha512-OAYyhjmOzRZETT/C827rXaS4hLkh4MI2JgovxtLs6Jek0e268Uw7EejeI+CIKPBhzLPkiDs+mfxZTEDRFUE1EA=="
       },
       "requirements": [
         {
@@ -759,7 +759,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-slop@0.4.0",
-        "integrity": "sha512-JszEy6bjTnWk8/1i7+VZBjtBr15hpaqkaOVsSMJ5GRhenW0tMNfv0WqUlJu/h+ewy6GyJIq+s8EeXNqphr68hA=="
+        "integrity": "sha512-dJqCaf+CSnpj/Zps/jPBwqOBeiIGytGGIU/4Tf7uopFZh/mgZMzyCE/+pYaQUO/PWpINg3mVJMRBg1eEe4ub5g=="
       },
       "requirements": [
         {
@@ -790,7 +790,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plan@0.4.0",
-        "integrity": "sha512-98QLrD3NypWyJmAmn5wrwNOOLlaXCuhn7JKYWWpbLPzSgOshY6mRng4QrNXsxdksuRLrqYgm+UtLBsRTtBhxNA=="
+        "integrity": "sha512-ltqxvlHsiwHvbwjIOV4g9lcHbqtuI6rYAmrrDrDXAMkFtTroPja1T1E9bfcpeMCYlLngSWkJyNqE0dYA9gznXQ=="
       },
       "requirements": [
         {
@@ -817,7 +817,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-plan@0.4.0",
-        "integrity": "sha512-98QLrD3NypWyJmAmn5wrwNOOLlaXCuhn7JKYWWpbLPzSgOshY6mRng4QrNXsxdksuRLrqYgm+UtLBsRTtBhxNA=="
+        "integrity": "sha512-ltqxvlHsiwHvbwjIOV4g9lcHbqtuI6rYAmrrDrDXAMkFtTroPja1T1E9bfcpeMCYlLngSWkJyNqE0dYA9gznXQ=="
       },
       "requirements": [
         {
@@ -995,7 +995,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-openrouter@0.4.0",
-        "integrity": "sha512-RYlDgSBdSEmBBhJZ8nuZxcw7QHNeLe3exe6VrqHWo9hCLs/6A/8leU6J9RjzsPZYhEWd5jDGa4igChHg5LV0wQ=="
+        "integrity": "sha512-3bPu4r+OsxdQgLB182t33UjTwPbZFRo0MUo033pe/lXFCqwHyY6vfSjdt+YMpZzw7Tz3f72Nl1rvhttMZlUdNQ=="
       },
       "requirements": [
         {
@@ -1026,7 +1026,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-netpeek@0.4.0",
-        "integrity": "sha512-A8sbfBpAdclpl5I7REL/H71VrPFg4QqDZdiL3sW5Fi8ScWy8XWJje4l+vqKQqaQgcteJtMoJXgsyMjEQRAkeFA=="
+        "integrity": "sha512-XyITB717GIWVPHd03BpbgCkleEdLcV0ZjpIun74fovYB82bDcIk9Ntjr5aOep7NrZdon7crQ2jhJ/UvIlKXB7g=="
       },
       "requirements": [
         {
@@ -1053,7 +1053,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-scheduler@0.4.0",
-        "integrity": "sha512-YsJJm0ZzL6knD7p6y6dV1OULnUkuUr+ljMgRZovMFoc2QlvKI39QiHvsCFTNTSg1kFLKaLtf/JiMzzmUTZQ47g=="
+        "integrity": "sha512-69PLF0ayN8EtAiXFo1MIvoORypaqHJSpfKSaqkViQE/GWs7eo7NSOK9LJTeagv4AkOqyORfI8nyI3FEQoMEN7Q=="
       },
       "requirements": [
         {
@@ -1080,7 +1080,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-view@0.4.0",
-        "integrity": "sha512-ghqQ5gFkGyP54oRiSqDiVj2se/7z2U8eN8FHpNO3qtj+ZAMHFhwgtqxYbjntzpwK/0dBklnCMdM45fs441npaw=="
+        "integrity": "sha512-1EWv/UXrQDWWM69TOYX+vwmdgV+VtRrLTtyZi8Brbwx4LRubn0xjh0/moIirwsc+2PSjEElUNQFYNVVPjdUjAg=="
       },
       "requirements": [
         {
@@ -1107,7 +1107,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ask@0.4.0",
-        "integrity": "sha512-+PhSCpFpc/vsvt0MRjEhcuELDeKavd1v0/fiymmM1Ap98O4m/LLhVSCYI7uL9Dqwzll8QI6pRzHtj+/0yX3pmw=="
+        "integrity": "sha512-2bCVyona9G/3XSBtyxC3nu1ypdXn7NjL+y5/kHpskrnnS/Py7C5XV9Tw3mzF2InGWQ8Mz5JSAQY4cAoJWP36Mw=="
       },
       "requirements": [
         {
@@ -1159,7 +1159,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-editor@0.4.0",
-        "integrity": "sha512-0Vqy5GiRKz6Q8fibnA65K7wSrbn7BYOlpALZM+YbUAVXiSEtsQ/5gnLUv0LG5sbyAVC8H8WI5YMxsof4VuNyhw=="
+        "integrity": "sha512-54laWXBk/aoaTr0ltZC3HLB/SSIcMIQVh3b6WvVrikVPGcBOXMS5Z+40LTV/kI9WKkM7ctR+QcTQF4N6uAxqdw=="
       },
       "requirements": [
         {
@@ -1185,7 +1185,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-ext@0.4.0",
-        "integrity": "sha512-hkRZBlAUMTj78sOPtPpxXf5+Qv1PjfQoyyNo0k1sY8zYlxiyLLCP+JKOxDFuZzJO1iyZbBtC9FrJ9h6zpZiadA=="
+        "integrity": "sha512-7Y7rbHFT7AN5pFuL0PfKeYJxNMRGP7BmZWYpbByw/vuOyU/ubzJbwdbMckBHkO6WrXciqWZx5/PrGpVxRzLMkg=="
       },
       "requirements": [
         {
@@ -1211,7 +1211,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-mcp@0.4.0",
-        "integrity": "sha512-4tecylV7mTQjYAkDdSc2ZtVk48fXHjEfDxIBQjOGwXhMtMjoqjrtUQhwiJ/OwOJCY77UAXUZwkA2fi3blLUsuA=="
+        "integrity": "sha512-1ZFGOeies5i6/G5lR0jySulPQDyNVUXiqck9hl8Ljrsmvo9xW973BynF4DsJkcIvTEuxQSA7Qopcsbm5Kr9adw=="
       },
       "requirements": [
         {
@@ -1237,7 +1237,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-memory@0.4.0",
-        "integrity": "sha512-YTkFBV4H5eXwHBHGHtCHijKDqy0qMbLXt19yewVURPi2jw2YQvz3tENLLS3jv41r/syoxLyA5gFu4jjuJerc6w=="
+        "integrity": "sha512-fQjFqI+6aTID6d64B95+h1+HxHAqoyThggXUJ8EykAOxochTiDPr1JnunnurTZMkfjXEVHaQTLfWXDkHC4xVZg=="
       },
       "requirements": [
         {
@@ -1263,7 +1263,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-mysql@0.4.0",
-        "integrity": "sha512-65HxeFE0Yys7i724YGU0ZjDdyzX9PlZEH2RXA5g0J1PHHSs0PAz7ywcrgkjP8H8tHjrjPvlXjUm8iOKJLl1OXA=="
+        "integrity": "sha512-9nQJot+plEY1Q5GE1Q89kZG2XdAlflhbrbT3kmJyH7cwLpR9DHYstI2m4WevLAj/G0ZC9K7RfaqdZd1W07eBRA=="
       },
       "requirements": [
         {
@@ -1289,7 +1289,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-permissions@0.4.0",
-        "integrity": "sha512-HLILtS7qx/T2b0DFUJUBu4TDfM1sRAAxMtRWE+5M8OyQ6QV1fUAhVU/KP5w7MnV+3gyJIdLX1Uz2B9fVKO5bKw=="
+        "integrity": "sha512-U/BO0Io1ZivILJSlP2JCYDuGd9lwqpoV1uHsDpS1IUpHwgX74LQlOncBjN+IIS4o7V7BEhmLJ80WF5IQZQor/g=="
       },
       "requirements": [
         {
@@ -1315,7 +1315,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-report@0.4.0",
-        "integrity": "sha512-76izY+Cxth7ZSs+bgjSiY86MBYHAjKcvO0Jlc3o/jxMaeqqCSBptQvFYH+nJqdgOLhwYNrUBOGwfmPEHWqeETg=="
+        "integrity": "sha512-oa7b269rrD4H++fva8/nJ9eLXA+aYnfXEwgjoNx5ZXhOn0hpcOhjNhP3bfjwzyHxVaBgI7igCtQZfsJvx+dmdQ=="
       },
       "requirements": [
         {
@@ -1367,7 +1367,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-sandbox@0.4.0",
-        "integrity": "sha512-dx8aX7A4kKEH8uwMKBPx8QHOEgBE3OwsrjLTOpsotbymBMJMsyVVdxMrdmBBo9hkOv7P+RHutmcubkHCwNslRA=="
+        "integrity": "sha512-2JfpfJ6Aiqmmy5/KnhJZI3FnjiLXyc1u8P+FvTi1sIMj6C2zutOam1wBNhb3hU15cpS8uyVTEpbCstCDoWXpMw=="
       },
       "requirements": [
         {
@@ -1393,7 +1393,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-sessions@0.4.0",
-        "integrity": "sha512-gnvkRxhoIcpIM/29BFqO8UMIkZm6pvoBbJa6hUUxuexXEFr96KjaMn+iSWTKt2Ox8xf3nqEXd2y4aMXMV2dGPQ=="
+        "integrity": "sha512-HgMii920vbqk3MVcq106XHDpq7s3H1ZbxxCXimlhfDFDvmHxdlHp+1lB9D9r7vfZPGFv24weYGl6lXXirsYEnw=="
       },
       "requirements": [
         {
@@ -1419,7 +1419,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-skills@0.4.0",
-        "integrity": "sha512-UPpsURhRn7Nw/zt2wgZNP8gzmjSBPX0KDXFBRqjuCeWlPuf0TE7zBO0aUne7jgPggE2RfoWueMvRW89CFgKQ0w=="
+        "integrity": "sha512-Ro/8I4Jvp3MpnRBtKmidOlzSr9wEpOhQ9eguZX2A23RVWgauRRy3UBZG6EW49C+vK6bqC9OlkJ3FfN6AIjshfg=="
       },
       "requirements": [
         {
@@ -1445,7 +1445,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-subagents@0.4.0",
-        "integrity": "sha512-AFR8Ki/bGjHXjUm/W7kd0+MdwbH9NTDUSF3GISS1WkXuOau7wIAw+B1+gdB0hz/lC3gbUmSFsHxMNsM9Id+4Zg=="
+        "integrity": "sha512-mCdh61xCuaIp7AYWanpwjtuse9ObKXWOvL+k7qk7sS+O8euzBC8dIw46mknLdK3SA5dBh4byaVKr2FiS11FWKw=="
       },
       "requirements": [
         {
@@ -1471,7 +1471,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-theme@0.4.0",
-        "integrity": "sha512-P+MCd6srhknt7b2PKk/i92F7dJ9Vb60tvbel2HV+MnldmliItc1DrhVM0wwPQJLpLAYx+ph3vX1TqMRNXrBDxw=="
+        "integrity": "sha512-yuZfCNKGy+A0XGrmzZOqk759RoQq25xGTg8gniM8S+fXJDk2f7G68yHLzlTfnanI2Bf58J7XuGT0c+o65l8tmw=="
       },
       "requirements": [
         {
@@ -1497,7 +1497,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-web@0.4.0",
-        "integrity": "sha512-L6W8ytQEpbaooIwaGjbvReGHgpag9y/oDEEcDALAZ+S2jTrwFfGdNyWS5D+E6J8IlRuT6ZA5iLCI4YvqLkjClg=="
+        "integrity": "sha512-DDaevHTx/MfVc371XH/vG44glFFN+tkXsCv32klCsk6DE8Troh19kWf0Kh++C4A3XqvfgcOvi6KKS6Goy4YOzg=="
       },
       "requirements": [
         {

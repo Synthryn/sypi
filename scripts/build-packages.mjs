@@ -8,6 +8,18 @@
  * accident. The dependency dist inputs make a rebuilt dependency cascade
  * into its dependents, mirroring what an unconditional full build does.
  *
+ * The check is mtime-only: no hash or marker files, so `clean` (which
+ * removes dist) always forces a rebuild and the decision stays transparent
+ * in `ls -l`. Directory inputs are walked recursively; nested `node_modules`
+ * are skipped because the bundled-extensions kit never ships them
+ * (bundle-extensions.ts SKIP_DIRS) and their mtimes churn on every install.
+ *
+ * The coding-agent inputs carry the whole copied-assets surface: the core
+ * and optional extension tiers (the bundled kit's source), the bundle and
+ * binary staging scripts, the root notice, and the unpdf package staged
+ * into the kit's own node_modules. A stale kit can never be skipped as
+ * fresh, because any of those inputs newer than the staged kit rebuilds it.
+ *
  * The build order below is load-bearing: coding-agent resolves
  * @synthryn/sypi-* types from sibling dist trees (tsconfig.build.json
  * paths), and the copied-asset steps (ai providers/data, storage
@@ -27,6 +39,7 @@ function newestMtime(path) {
   if (stat.isDirectory()) {
     let newest = stat.mtimeMs;
     for (const entry of readdirSync(path)) {
+      if (entry === "node_modules") continue;
       newest = Math.max(newest, newestMtime(join(path, entry)));
     }
     return newest;
@@ -107,8 +120,10 @@ const PACKAGES = [
       "packages/coding-agent/tsconfig.build.json",
       "packages/coding-agent/tsconfig.examples.json",
       "scripts/bundle-extensions.ts",
-      "extensions",
-      "core",
+      "scripts/build-binaries.ts",
+      "packages/extensions/core",
+      "packages/extensions/optional",
+      "node_modules/unpdf",
       "THIRD-PARTY-NOTICES",
       "packages/tui/dist",
       "packages/ai/dist",
@@ -154,10 +169,10 @@ for (const pkg of PACKAGES) {
     continue;
   }
   if (isFresh(absolute)) {
-    console.log(`build-packages: skip ${pkg.dir} (fresh)`);
+    console.log(`build-packages: cached: ${pkg.dir}`);
     continue;
   }
-  console.log(`build-packages: build ${pkg.dir}`);
+  console.log(`build-packages: built: ${pkg.dir}`);
   const result = spawnSync("npm", ["--prefix", pkg.dir, "run", pkg.script ?? "build"], {
     stdio: "inherit",
     cwd: ROOT,

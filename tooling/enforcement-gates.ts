@@ -83,9 +83,10 @@ export type EnforcementGate =
  * `policy` rejects once and then lets an insistent caller through. It fits a
  * convention that should slow work down without being able to deadlock it.
  */
-export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
-  // --- core: the authority's own two refusals ------------------------------
-  {
+export const ENFORCEMENT_GATES: readonly EnforcementGate[
+
+] = [
+{
     id: "authority.subagent-ceiling",
     domain: "core",
     source: "packages/coding-agent/src/core/tool-authority.ts",
@@ -95,7 +96,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "authority a parent never granted cannot be granted by asking again, and no decider is consulted so no prompt can widen it",
   },
-  {
+{
     id: "authority.decider-failure",
     domain: "core",
     source: "packages/coding-agent/src/core/tool-authority.ts",
@@ -106,7 +107,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "a policy source that threw has not said yes, and the remedy is to fix the source rather than to re-ask it",
     remedy: ["repair or remove this policy source, then retry the call"],
   },
-  {
+{
     id: "authority-loopguard.budget-cap",
     domain: "core",
     source: "packages/coding-agent/src/core/loop-guard.ts",
@@ -117,7 +118,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "a budget cap is reached from current session state, so the caller must be able to change that state or ask the user to change it",
     remedy: ["tell the user; they can raise or clear loopguard.budgetUsd in the active profile"],
   },
-  {
+{
     id: "authority-loopguard.repeat-cycle",
     domain: "core",
     source: "packages/coding-agent/src/core/loop-guard.ts",
@@ -128,7 +129,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "the repeated call is unfounded rather than forbidden, and changing the call or asking the user removes the reason to reject it",
     remedy: ["reuse the earlier result, change the arguments or tool, or ask the user"],
   },
-  {
+{
     id: "project-write.authorization",
     domain: "core",
     source: "packages/coding-agent/src/core/project-write-authority.ts",
@@ -138,7 +139,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "a project write authority's denial is a consent boundary, so retrying the operation must not turn that decision into an advisory warning",
   },
-  {
+{
     id: "hashline.project-trust",
     domain: "core",
     source: "packages/coding-agent/src/core/tools/hashline.ts",
@@ -148,7 +149,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "project trust is a user-controlled write boundary, so repeating an edit cannot convert an untrusted project into an authorized target",
   },
-  {
+{
     id: "permission-authority.policy-failure",
     domain: "core",
     source: "packages/coding-agent/src/core/permission-authority-service.ts",
@@ -159,7 +160,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "an unavailable or malformed policy cannot yield permission, and retry is valid only after the caller repairs or removes that policy",
     remedy: ["fix or remove the malformed permission policy, then retry"],
   },
-  {
+{
     id: "permission-authority.security-boundaries",
     domain: "core",
     source: "packages/coding-agent/src/core/permission-authority-service.ts",
@@ -170,80 +171,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "quarantine, learned denial, explicit deny rules, safety floors, and human refusal are consent boundaries that repetition cannot weaken",
     remedy: ["ask the user to approve it when prompted, or add an allow rule"],
   },
-
-  // --- sypi-permissions: the approval policy source ------------------------
-  // Every refusal here is security. The posture depends on it: an approval
-  // decision that could be re-litigated by retrying, or that went advisory
-  // after one rejection, would be a fail-open bypass rather than a gate.
-  {
-    id: "permissions.ruleset-deny",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale: "a deny rule is a decision the user wrote down; retrying must not re-open it",
-  },
-  {
-    id: "permissions.catastrophic-floor",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "the floor exists precisely so no ruleset can wave a proven catastrophe through, which a degrading class would undo",
-  },
-  {
-    id: "permissions.learned-deny",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale: "a compiled-in repeated human denial is a standing decision, not a suggestion",
-  },
-  {
-    id: "permissions.quarantine-egress",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "the caller asking again may be the injected instruction asking again, so this is the one refusal that must never soften on repetition",
-  },
-  {
-    id: "permissions.owner-denied",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale: "the owning session answered no on the child's behalf; the child cannot appeal it",
-  },
-  {
-    id: "permissions.user-denied",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "security",
-    rationale:
-      "a human said no at the prompt, and a dismissal is recorded as no decision rather than as consent",
-  },
-  {
-    id: "permissions.unanswerable",
-    domain: "sypi-permissions",
-    source: "extensions/sypi-permissions/index.ts",
-    seam: "authority",
-    shape: "reject",
-    gateClass: "correctness",
-    rationale:
-      "nobody refused this - there was nobody to ask, so the remedy is to move the run somewhere a human can answer",
-    remedy: ["re-run interactively, or have the user add an explicit allow rule"],
-  },
-  {
+{
     id: "permissions.port-decider",
     domain: "sypi-permissions",
     source: "packages/extensions/core/sypi-permissions/index.ts",
@@ -253,28 +181,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "the ported decider keeps the same refusal surface as the legacy source: a deny, a floor hit, or a human no is a consent boundary repetition cannot weaken",
   },
-
-  // --- sypi-sandbox: the filesystem boundary -------------------------------
-  {
-    id: "sandbox.shadow-user-denied",
-    domain: "sypi-sandbox",
-    source: "extensions/sypi-sandbox/index.ts",
-    seam: "tool_call",
-    shape: "block",
-    gateClass: "security",
-    rationale: "same shape as a prompt denial: the human chose block, and a retry is not an appeal",
-  },
-  {
-    id: "sandbox.enforce-boundary",
-    domain: "sypi-sandbox",
-    source: "extensions/sypi-sandbox/index.ts",
-    seam: "tool_call",
-    shape: "block",
-    gateClass: "security",
-    rationale:
-      "a declared workspace boundary the user declined to step outside of is a boundary, not a preference",
-  },
-  {
+{
     id: "sandbox.port-boundary",
     domain: "sypi-sandbox",
     source: "packages/extensions/core/sypi-sandbox/index.ts",
@@ -284,9 +191,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "the ported hook wraps the same seatbelt decisions as the legacy source, so its blocks stay consent boundaries",
   },
-
-  // --- sypi-scope: read-before-edit and blast radius -----------------------
-  {
+{
     id: "scope.read-before-edit",
     domain: "sypi-scope",
     source: "packages/extensions/optional/sypi-scope/index.js",
@@ -297,7 +202,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "the edit is not forbidden, it is unfounded, and reading the file is a remedy that must not be answered by a memo of the old refusal",
     remedy: ["use the read tool first, then edit."],
   },
-  {
+{
     id: "scope.blast-radius",
     domain: "sypi-scope",
     source: "packages/extensions/optional/sypi-scope/index.js",
@@ -311,9 +216,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "split it into smaller verifiable edits or repeat exactly to proceed deliberately",
     ],
   },
-
-  // --- sypi-plan: mutation while a plan awaits review ----------------------
-  {
+{
     id: "plan.draft-mutation",
     domain: "sypi-plan",
     source: "packages/extensions/core/sypi-plan/gate.ts",
@@ -324,23 +227,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "the edit is not forbidden, it is premature: approving the plan makes it legal, and a replayed memo would still refuse after the approval that lifted the reason",
     remedy: ["is blocked while the plan is a draft.", "read-only commands are fine."],
   },
-
-  {
-    id: "skills.unavailable-invocation",
-    domain: "sypi-skills",
-    source: "extensions/sypi-skills/index.ts",
-    seam: "input",
-    shape: "handled",
-    gateClass: "correctness",
-    rationale:
-      "the skill is off, absent or unreadable; each refusal names the command that changes that, and none is a policy the user is arguing with",
-    remedy: [
-      "globally off — run /skills on",
-      "is not an enabled sypi skill — see /skills",
-      "check the file exists and is readable, then run /skills",
-    ],
-  },
-  {
+{
     id: "skills.port-invocation",
     domain: "sypi-skills",
     source: "packages/extensions/core/sypi-skills/index.ts",
@@ -355,9 +242,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "check the file exists and is readable, then run /skills",
     ],
   },
-
-  // --- sypi-verify: refusing a done-claim ----------------------------------
-  {
+{
     id: "verify.done-gate",
     domain: "sypi-verify",
     source: "packages/extensions/optional/sypi-verify/src/index.ts",
@@ -368,7 +253,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
       "the claim is wrong rather than forbidden, and its remedy is the gate output that comes with it",
     remedy: ["Fix before claiming done."],
   },
-  {
+{
     id: "verify.green-lie-tripwire",
     domain: "sypi-verify",
     source: "packages/extensions/optional/sypi-verify/src/index.ts",
@@ -378,7 +263,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     rationale:
       "re-running the named command green is the remedy, and it is only reachable because this is not replayed",
     remedy: ["Re-run it and fix the failure before claiming done"],
-  },
+  }
 ];
 
 export interface NonGate {

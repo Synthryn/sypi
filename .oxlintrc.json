@@ -49,6 +49,9 @@
   "ignorePatterns": [
     "node_modules",
     "dist",
+    // Compiled extension runtimes are tsc output, not handwritten source; the
+    // dist rule above cannot cover them because their output dir is `runtime/`.
+    "packages/extensions/optional/*/runtime",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus"
   ]

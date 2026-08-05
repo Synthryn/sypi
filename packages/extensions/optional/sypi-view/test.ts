@@ -8,7 +8,7 @@ import view, {
   findMarkdownFiles,
   MAX_MARKDOWN_CHARS,
   MAX_MARKDOWN_LINES,
-} from "./index.ts";
+} from "./src/index.ts";
 
 interface ToolResult {
   readonly content: Array<{ readonly type: string; readonly text: string }>;

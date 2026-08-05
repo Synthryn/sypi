@@ -198,7 +198,7 @@ async function fetchSerp(
     url: target,
     headers: baseHeaders(),
     maxBytes: MAX_FETCH_BYTES,
-    signal,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (response.status >= 400) {
     throw new Error(

@@ -33,7 +33,9 @@ describe("sypi-sessions package", () => {
     };
     expect(archive.files.map((file) => file.path).toSorted()).toEqual([
       "README.md",
+      "config.js",
       "config.ts",
+      "index.js",
       "index.ts",
       "package.json",
     ]);
