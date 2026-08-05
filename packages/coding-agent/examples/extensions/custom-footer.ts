@@ -62,8 +62,9 @@ export default function (pi: ExtensionAPI) {
         });
         ctx.ui.notify("Custom footer enabled", "info");
       } else {
+        // One footer row: clearing hands it back to the built-in statusline.
         ctx.ui.setFooter(undefined);
-        ctx.ui.notify("Custom footer cleared", "info");
+        ctx.ui.notify("Custom footer cleared, statusline restored", "info");
       }
     },
   });

@@ -63,6 +63,9 @@ function formatThinking(level: string): string {
   return level === "off" ? "off" : level;
 }
 
+/** Blanks the one footer row for the whole session: this extension draws the
+ *  same information in the editor border instead, so it takes the row from the
+ *  built-in statusline on purpose. `ctx.ui.setFooter(undefined)` gives it back. */
 class EmptyFooter implements Component {
   render(): string[] {
     return [];

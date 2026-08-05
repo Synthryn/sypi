@@ -830,7 +830,7 @@ ctx.ui.setWidget("my-widget", undefined);
 
 ### Pattern 6: Custom Footer
 
-Replace the footer. `footerData` exposes data not otherwise accessible to extensions.
+Replace the footer. There is one footer row and the built-in statusline claims it at session start, so a custom footer takes the statusline's place for as long as it is installed. `footerData` exposes data not otherwise accessible to extensions.
 
 ```typescript
 ctx.ui.setFooter((tui, theme, footerData) => ({
@@ -843,7 +843,7 @@ ctx.ui.setFooter((tui, theme, footerData) => ({
   dispose: footerData.onBranchChange(() => tui.requestRender()), // reactive
 }));
 
-ctx.ui.setFooter(undefined); // restore default
+ctx.ui.setFooter(undefined); // hand the row back to the statusline
 ```
 
 Token stats available via `ctx.sessionManager.getBranch()` and `ctx.model`.
