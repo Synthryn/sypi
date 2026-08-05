@@ -6,9 +6,15 @@ import {
   type RenderContext,
   visibleWidth,
 } from "@synthryn/sypi-tui";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TranscriptComponent } from "../../../src/modes/interactive/components/transcript.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
+import { stripAnsi } from "../../../src/utils/ansi.ts";
+
+vi.mock("../../../src/utils/ansi.ts", async (importOriginal) => {
+  const actual = (await importOriginal()) as { stripAnsi: (value: string) => string };
+  return { ...actual, stripAnsi: vi.fn<(value: string) => string>(actual.stripAnsi) };
+});
 
 function text(value: string): Text {
   return new Text(value, 0, 0);
@@ -229,6 +235,39 @@ describe("responsive transcript", () => {
     surface.handlePointer({ kind: "activate", column: 0, row: 0 });
     surface.handlePointer({ kind: "drag", phase: "end", column: 0, row: 0 });
     expect(opened).toEqual([0]);
+  });
+
+  it("derives the plain-text selection index lazily instead of per frame", () => {
+    const stripAnsiMock = vi.mocked(stripAnsi);
+    const regions: Array<{
+      readonly id: string;
+      readonly handlePointer: (intent: PointerIntent) => void;
+    }> = [];
+    const context: RenderContext = {
+      publish: (region) => regions.push(region),
+      offset: () => context,
+    };
+    const transcript = new TranscriptComponent({
+      copy: async () => {},
+    });
+    for (let index = 0; index < 12; index += 1) {
+      transcript.appendSettled(new MessageRow(`selectable content line ${index}`));
+    }
+
+    stripAnsiMock.mockClear();
+    // Rendering — twice per frame via the viewport's measure and publish
+    // passes — must not strip every session line.
+    transcript.render(40, context);
+    transcript.render(40, context);
+    expect(stripAnsiMock).not.toHaveBeenCalled();
+
+    const surface = regions[0];
+    if (surface === undefined) throw new Error("select surface must publish");
+    surface.handlePointer({ kind: "activate", column: 0, row: 0 });
+    surface.handlePointer({ kind: "drag", phase: "move", column: 4, row: 1 });
+    surface.handlePointer({ kind: "drag", phase: "end", column: 4, row: 1 });
+    // Copying strips only the lines the selection touches.
+    expect(stripAnsiMock).toHaveBeenCalledTimes(2);
   });
 
   it("scrolls the transcript from the select surface without reopening rows", () => {

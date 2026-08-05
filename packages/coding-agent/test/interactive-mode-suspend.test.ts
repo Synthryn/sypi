@@ -209,6 +209,7 @@ describe("InteractiveMode.handleCtrlZ", () => {
     clearTimeout(keepAliveHandle);
     const suspendError = new Error("suspend failed");
 
+    let sigcontHandler: ProcessSignalHandler | undefined;
     const setIntervalSpy = vi.spyOn(globalThis, "setInterval").mockReturnValue(keepAliveHandle);
     const clearIntervalSpy = vi
       .spyOn(globalThis, "clearInterval")
@@ -221,9 +222,15 @@ describe("InteractiveMode.handleCtrlZ", () => {
       .mockImplementation(
         ((_event: string, _listener: () => void) => process) as typeof process.removeListener,
       );
-    vi.spyOn(process, "once").mockImplementation(
-      ((_event: string, _listener: () => void) => process) as typeof process.once,
-    );
+    vi.spyOn(process, "once").mockImplementation(((
+      event: string,
+      listener: ProcessSignalHandler,
+    ) => {
+      if (event === "SIGCONT") {
+        sigcontHandler = listener;
+      }
+      return process;
+    }) as typeof process.once);
     vi.spyOn(process, "kill").mockImplementation(() => {
       throw suspendError;
     });
@@ -233,6 +240,10 @@ describe("InteractiveMode.handleCtrlZ", () => {
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
     expect(clearIntervalSpy).toHaveBeenCalledWith(keepAliveHandle);
     expect(removeListenerSpy).toHaveBeenCalledWith("SIGINT", expect.any(Function));
+    // The never-fired once(SIGCONT) handler must not survive a failed suspend,
+    // or a later resume double-starts the UI.
+    expect(sigcontHandler).toBeDefined();
+    expect(removeListenerSpy).toHaveBeenCalledWith("SIGCONT", sigcontHandler);
     expect(ui.start).not.toHaveBeenCalled();
     expect(ui.requestRender).not.toHaveBeenCalled();
   });

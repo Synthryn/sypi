@@ -63,13 +63,6 @@ interface TranscriptSelection {
   readonly activeCol: number;
 }
 
-interface RenderedTranscriptLine {
-  /** Plain (ANSI-stripped) text of one rendered content line. */
-  readonly text: string;
-  /** Index of the transcript row this line belongs to. */
-  readonly row: number;
-}
-
 function columnsFor(value: number): number {
   return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
 }
@@ -197,8 +190,15 @@ export class TranscriptComponent extends Container {
   private readonly copy: (text: string) => Promise<void>;
   /** Rows scrolled up from the live tail; 0 follows the newest content. */
   private scroll = 0;
-  /** Plain text of the last rendered content, indexed by content line. */
-  private renderedLines: RenderedTranscriptLine[] = [];
+  /** ANSI-styled lines of the last rendered content, indexed by content line. */
+  private renderedRawLines: readonly string[] = [];
+  /** Transcript row index owning each rendered content line. */
+  private renderedLineRows: number[] = [];
+  /** Per-frame memo of ANSI-stripped line text. Stripping every line eagerly
+   *  cost O(session lines) per render — twice per frame via ViewportLayout's
+   *  measure and publish passes — so plain text is derived only for the lines
+   *  a selection actually touches. */
+  private plainLineCache: Array<string | undefined> = [];
   private selection: TranscriptSelection | null = null;
   private pressAnchor: { readonly line: number; readonly col: number } | null = null;
   private pressDismissesSelection = false;
@@ -387,18 +387,16 @@ export class TranscriptComponent extends Container {
       );
     }
     const lines: string[] = [];
-    const renderedLines: RenderedTranscriptLine[] = [];
+    const lineRows: number[] = [];
     for (const [index, row] of this.rows.entries()) {
       const childContext = context?.offset(lines.length);
       const rendered = clampLines(row.component.render(columns, childContext), columns);
       for (const line of rendered) {
-        // Image payloads (kitty APC) are not selectable text.
-        const text = line.includes("\x1b_") ? "" : stripAnsi(line);
-        renderedLines.push({ text, row: index });
+        lines.push(line);
+        lineRows.push(index);
       }
-      lines.push(...rendered);
     }
-    if (renderedLines.length > 0) {
+    if (lines.length > 0) {
       // One drag-to-select surface over the whole content. The viewport
       // clips it to the visible window and hands back content coordinates,
       // so clicks, wheel, and drags all land here regardless of scroll.
@@ -407,13 +405,27 @@ export class TranscriptComponent extends Container {
         column: 0,
         row: 0,
         width: columns,
-        height: renderedLines.length,
+        height: lines.length,
         supportsDrag: true,
         handlePointer: (intent) => this.handleSurfacePointer(intent),
       });
     }
-    this.renderedLines = renderedLines;
+    this.renderedRawLines = lines;
+    this.renderedLineRows = lineRows;
+    this.plainLineCache = [];
     return lines;
+  }
+
+  /** Plain text of one rendered line, derived on demand and memoized per frame. */
+  private plainLineAt(index: number): string | undefined {
+    const raw = this.renderedRawLines[index];
+    if (raw === undefined) return undefined;
+    const cached = this.plainLineCache[index];
+    if (cached !== undefined) return cached;
+    // Image payloads (kitty APC) are not selectable text.
+    const text = raw.includes("\x1b_") ? "" : stripAnsi(raw);
+    this.plainLineCache[index] = text;
+    return text;
   }
 
   private paint(lines: readonly string[], columns: number): string[] {
@@ -509,11 +521,11 @@ export class TranscriptComponent extends Container {
   private openRowAtLine(line: number): void {
     const index = Math.max(
       0,
-      Math.min(Math.floor(line), Math.max(0, this.renderedLines.length - 1)),
+      Math.min(Math.floor(line), Math.max(0, this.renderedLineRows.length - 1)),
     );
-    const entry = this.renderedLines[index];
-    if (entry === undefined) return;
-    this.openRow(entry.row);
+    const row = this.renderedLineRows[index];
+    if (row === undefined) return;
+    this.openRow(row);
   }
 
   private copySelection(): void {
@@ -535,10 +547,10 @@ export class TranscriptComponent extends Container {
     const bottomCol = anchorIsTop ? selection.activeCol : selection.anchorCol;
     const parts: string[] = [];
     for (let lineIndex = topLine; lineIndex <= bottomLine; lineIndex += 1) {
-      const entry = this.renderedLines[lineIndex];
-      if (entry === undefined) continue;
+      const text = this.plainLineAt(lineIndex);
+      if (text === undefined) continue;
       let start = 0;
-      let end = entry.text.length;
+      let end = text.length;
       if (lineIndex === topLine && lineIndex === bottomLine) {
         start = Math.min(topCol, bottomCol);
         end = Math.max(topCol, bottomCol);
@@ -547,7 +559,7 @@ export class TranscriptComponent extends Container {
       } else if (lineIndex === bottomLine) {
         end = bottomCol;
       }
-      parts.push(sliceColumns(entry.text, start, end));
+      parts.push(sliceColumns(text, start, end));
     }
     return parts.join("\n");
   }
