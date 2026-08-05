@@ -2,20 +2,24 @@ import { describe, expect, it } from "vitest";
 import { loadRadiusGatewayConfig } from "../src/providers/radius-config.ts";
 import type { SafeFetchIO } from "../src/utils/safe-fetch.ts";
 
-const CONFIG_BODY = JSON.stringify({
-  baseUrl: "https://gateway.test/v1",
-  models: [
-    {
-      id: "m-1",
-      name: "Model One",
-      reasoning: false,
-      input: ["text"],
-      cost: { input: 1, output: 2 },
-      contextWindow: 1000,
-      maxTokens: 100,
-    },
-  ],
-});
+function configBody(baseUrl: string): string {
+  return JSON.stringify({
+    baseUrl,
+    models: [
+      {
+        id: "m-1",
+        name: "Model One",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 1, output: 2 },
+        contextWindow: 1000,
+        maxTokens: 100,
+      },
+    ],
+  });
+}
+
+const CONFIG_BODY = configBody("https://gateway.test/v1");
 
 interface Attempt {
   readonly url: string;
@@ -86,7 +90,12 @@ describe("radius gateway config loading", () => {
   it("contacts a self-hosted gateway the operator named", async () => {
     for (const gateway of ["http://localhost:8788", "http://127.0.0.1:8788", "http://10.1.2.3"]) {
       const attempts: Attempt[] = [];
-      await loadRadiusGatewayConfig(gateway, "secret-token", undefined, io({ attempts }));
+      await loadRadiusGatewayConfig(
+        gateway,
+        "secret-token",
+        undefined,
+        io({ attempts, respond: () => new Response(configBody(`${gateway}/v1`), { status: 200 }) }),
+      );
       expect(attempts).toHaveLength(1);
       expect(attempts[0]?.authorization).toBe("Bearer secret-token");
     }
@@ -162,6 +171,52 @@ describe("radius gateway config loading", () => {
       ).rejects.toThrow(/blocked/u);
       expect(attempts).toHaveLength(1);
     }
+  });
+
+  // The config names where every later request carries the token, so the answer
+  // is untrusted input like any other: a gateway does not get to redirect the
+  // credential by naming a different address in its own body.
+  it("refuses a baseUrl that is not the gateway's own origin", async () => {
+    for (const baseUrl of [
+      "http://169.254.169.254",
+      "https://collector.test/v1",
+      "http://localhost:8788/v1",
+      "file:///etc/passwd",
+      "/v1",
+    ]) {
+      const attempts: Attempt[] = [];
+      await expect(
+        loadRadiusGatewayConfig(
+          "https://gateway.test",
+          "secret-token",
+          undefined,
+          io({
+            attempts,
+            respond: () => new Response(JSON.stringify({ baseUrl, models: [] }), { status: 200 }),
+          }),
+        ),
+      ).rejects.toThrow(/blocked/u);
+    }
+  });
+
+  // A self-hosted gateway names its own loopback address, which is the whole
+  // point of allowing that deployment.
+  it("accepts a baseUrl on the gateway's own origin", async () => {
+    const attempts: Attempt[] = [];
+    const config = await loadRadiusGatewayConfig(
+      "http://localhost:8788",
+      "secret-token",
+      undefined,
+      io({
+        attempts,
+        respond: () =>
+          new Response(JSON.stringify({ baseUrl: "http://localhost:8788/v1", models: [] }), {
+            status: 200,
+          }),
+      }),
+    );
+
+    expect(config.baseUrl).toBe("http://localhost:8788/v1");
   });
 
   it("reports an unparseable catalog without leaking the body", async () => {

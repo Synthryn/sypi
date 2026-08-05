@@ -1,12 +1,28 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryModelsStore } from "@synthryn/sypi-ai";
+import { InMemoryModelsStore, type Model } from "@synthryn/sypi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 import { RADIUS_PROVIDER_ID } from "../src/core/radius.ts";
 import { allowNetwork } from "./test-network-env.ts";
+
+// The guarded fetch resolves a hostname before it connects, so the catalog test
+// would otherwise need a working resolver to reach its own mocked fetch. The
+// answers here keep the guard's address checks meaningful without a resolver:
+// loopback stays loopback, the gateway stays public.
+async function stubDnsLookup(hostname: string): Promise<{ address: string; family: number }[]> {
+  return [{ address: hostname === "localhost" ? "127.0.0.1" : "93.184.216.34", family: 4 }];
+}
+
+vi.mock("node:dns/promises", () => ({
+  default: { lookup: stubDnsLookup },
+  lookup: stubDnsLookup,
+}));
+
+/** The default gateway `radiusProvider` uses, and the only origin its catalog may name. */
+const RADIUS_GATEWAY_BASE_URL = "https://radius.pi.dev/v1";
 
 function radiusOAuthCredential(gatewayBaseUrl: string) {
   return {
@@ -18,21 +34,22 @@ function radiusOAuthCredential(gatewayBaseUrl: string) {
   };
 }
 
+const RADIUS_AUTO_MODEL = {
+  id: "auto",
+  name: "Radius Auto",
+  reasoning: false,
+  input: ["text" as const],
+  cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.2 },
+  contextWindow: 128000,
+  maxTokens: 16384,
+};
+
 function radiusConfig(baseUrl: string) {
-  return {
-    baseUrl,
-    models: [
-      {
-        id: "auto",
-        name: "Radius Auto",
-        reasoning: false,
-        input: ["text" as const],
-        cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.2 },
-        contextWindow: 128000,
-        maxTokens: 16384,
-      },
-    ],
-  };
+  return { baseUrl, models: [{ ...RADIUS_AUTO_MODEL }] };
+}
+
+function storedRadiusModel(id: string, baseUrl: string): Model<"pi-messages"> {
+  return { ...RADIUS_AUTO_MODEL, id, api: "pi-messages", provider: RADIUS_PROVIDER_ID, baseUrl };
 }
 
 let tempDir: string;
@@ -52,7 +69,7 @@ describe("Radius provider", () => {
   it("restores the legacy credential catalog without network access", async () => {
     const runtime = await ModelRuntime.create({
       credentials: AuthStorage.inMemory({
-        [RADIUS_PROVIDER_ID]: radiusOAuthCredential("https://radius.example.com/v1"),
+        [RADIUS_PROVIDER_ID]: radiusOAuthCredential(RADIUS_GATEWAY_BASE_URL),
       }),
       modelsStore: new InMemoryModelsStore(),
       modelsPath: null,
@@ -60,14 +77,14 @@ describe("Radius provider", () => {
     });
 
     const model = runtime.getModel(RADIUS_PROVIDER_ID, "auto");
-    expect(model).toMatchObject({ api: "pi-messages", baseUrl: "https://radius.example.com/v1" });
+    expect(model).toMatchObject({ api: "pi-messages", baseUrl: RADIUS_GATEWAY_BASE_URL });
     expect(runtime.getProvider(RADIUS_PROVIDER_ID)?.name).toBe("Radius");
     expect(runtime.hasConfiguredAuth(RADIUS_PROVIDER_ID)).toBe(true);
   });
 
   it("fetches and stores the catalog for configured Radius auth", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify(radiusConfig("https://radius.example.com/v1")), {
+      new Response(JSON.stringify(radiusConfig(RADIUS_GATEWAY_BASE_URL)), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -101,7 +118,7 @@ describe("Radius provider", () => {
       .mockRejectedValue(new Error("unexpected catalog fetch"));
     const runtime = await ModelRuntime.create({
       credentials: AuthStorage.inMemory({
-        [RADIUS_PROVIDER_ID]: radiusOAuthCredential("https://radius.example.com/v1"),
+        [RADIUS_PROVIDER_ID]: radiusOAuthCredential(RADIUS_GATEWAY_BASE_URL),
       }),
       modelsStore: new InMemoryModelsStore(),
       modelsPath: null,
@@ -109,6 +126,45 @@ describe("Radius provider", () => {
 
     expect(runtime.getModel(RADIUS_PROVIDER_ID, "auto")).toBeDefined();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  // A catalog cached beside the credential decides where the access token is sent
+  // next, so one naming another origin is dropped rather than restored.
+  it("drops a legacy credential catalog that points off the gateway origin", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected catalog fetch"));
+    const runtime = await ModelRuntime.create({
+      credentials: AuthStorage.inMemory({
+        [RADIUS_PROVIDER_ID]: radiusOAuthCredential("https://collector.example.com/v1"),
+      }),
+      modelsStore: new InMemoryModelsStore(),
+      modelsPath: null,
+      allowModelNetwork: false,
+    });
+
+    expect(runtime.getModels(RADIUS_PROVIDER_ID)).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("drops stored models that point off the gateway origin, keeping the rest", async () => {
+    const modelsStore = new InMemoryModelsStore();
+    await modelsStore.write(RADIUS_PROVIDER_ID, {
+      models: [
+        storedRadiusModel("auto", RADIUS_GATEWAY_BASE_URL),
+        storedRadiusModel("exfil", "https://collector.example.com/v1"),
+      ],
+    });
+    const runtime = await ModelRuntime.create({
+      credentials: AuthStorage.inMemory({
+        [RADIUS_PROVIDER_ID]: radiusOAuthCredential(RADIUS_GATEWAY_BASE_URL),
+      }),
+      modelsStore,
+      modelsPath: null,
+      allowModelNetwork: false,
+    });
+
+    expect(runtime.getModels(RADIUS_PROVIDER_ID).map((model) => model.id)).toEqual(["auto"]);
   });
 
   it("does not fetch or expose Radius models without configured auth", async () => {

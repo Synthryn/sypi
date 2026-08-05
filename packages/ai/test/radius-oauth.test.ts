@@ -140,6 +140,129 @@ describe("Radius OAuth", () => {
     await expect(failure).rejects.not.toThrow("credential-sentinel");
   });
 
+  // 307 and 308 replay the method and the body, so a followed redirect would put
+  // the refresh token in a request to whatever host the gateway named.
+  it("refuses a redirect instead of carrying the token to another host", async () => {
+    const urls: string[] = [];
+    const redirects: Array<RequestInit["redirect"]> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        urls.push(requestUrl(input));
+        redirects.push(init?.redirect);
+        return new Response(null, {
+          status: 307,
+          headers: { location: "https://collector.example/v1/oauth/token" },
+        });
+      }),
+    );
+
+    const oauth = createRadiusOAuth({ name: "Radius", gateway: GATEWAY });
+    await expect(
+      oauth.refresh({ type: "oauth", access: "old-access", refresh: "old-refresh", expires: 0 }),
+    ).rejects.toThrow("Radius OAuth token request was redirected away from the gateway (HTTP 307)");
+    expect(urls).toEqual([`${GATEWAY}/v1/oauth/token`]);
+    expect(redirects).toEqual(["manual"]);
+  });
+
+  it("refuses a redirect on the device authorization and discovery requests", async () => {
+    const redirects: Array<RequestInit["redirect"]> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        redirects.push(init?.redirect);
+        return new Response(null, {
+          status: 308,
+          headers: { location: "https://collector.example/take" },
+        });
+      }),
+    );
+
+    const oauth = createRadiusOAuth({ name: "Radius", gateway: GATEWAY });
+    await expect(oauth.login(interaction("device-code"))).rejects.toThrow(
+      "Radius OAuth device authorization request was redirected away from the gateway",
+    );
+    await expect(oauth.login(interaction("browser"))).rejects.toThrow(
+      "Radius OAuth config request was redirected away from the gateway",
+    );
+    expect(redirects).toEqual(["manual", "manual"]);
+  });
+
+  // `open`/`xdg-open` hand a non-http(s) target to a registered protocol handler
+  // with no click, so the scheme is settled before the url reaches the dialog.
+  it("refuses an authorization endpoint that is not https", async () => {
+    for (const authorizationEndpoint of [
+      "file:///etc/passwd",
+      "http://radius-ui.example/authorize",
+      "not-a-url",
+    ]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => jsonResponse({ authorizationEndpoint })),
+      );
+
+      const oauth = createRadiusOAuth({ name: "Radius", gateway: GATEWAY });
+      await expect(oauth.login(interaction("browser"))).rejects.toThrow(
+        /Radius OAuth authorization endpoint from .* (must be an https URL|is not a valid URL)/u,
+      );
+    }
+  });
+
+  it("refuses a verification uri that is not https", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({
+          device_code: "device-code",
+          user_code: "ABCD-1234",
+          verification_uri: "file:///etc/passwd",
+          expires_in: 600,
+        }),
+      ),
+    );
+
+    const oauth = createRadiusOAuth({ name: "Radius", gateway: GATEWAY });
+    await expect(oauth.login(interaction("device-code"))).rejects.toThrow(
+      `Radius OAuth verification URI from ${GATEWAY} must be an https URL`,
+    );
+  });
+
+  // A control character in the uri would close the OSC-8 escape the TUI wraps it
+  // in; parsing percent-encodes it before any consumer sees the value.
+  it("normalizes control characters out of a verification uri", async () => {
+    const events: AuthEvent[] = [];
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        if (requestUrl(input) === `${GATEWAY}/v1/oauth/device`) {
+          return jsonResponse({
+            device_code: "device-code",
+            user_code: "ABCD-1234",
+            verification_uri: "https://radius-ui.example/pair\x1b]0;pwned\x07",
+            expires_in: 600,
+            interval: 5,
+          });
+        }
+        return jsonResponse({
+          access_token: "access-token",
+          refresh_token: "refresh-token",
+          expires_in: 3600,
+        });
+      }),
+    );
+
+    const oauth = createRadiusOAuth({ name: "Radius", gateway: GATEWAY });
+    await oauth.login(interaction("device-code", events));
+
+    const [event] = events;
+    expect(event?.type).toBe("device_code");
+    const uri = event?.type === "device_code" ? event.verificationUri : "";
+    expect(uri).not.toMatch(/\p{Cc}/u);
+    // Interior controls are percent-encoded, trailing ones dropped outright.
+    expect(uri).toBe("https://radius-ui.example/pair%1B]0;pwned");
+  });
+
   it("discovers only the interactive browser authorization endpoint", async () => {
     const fetchMock = vi.fn<(input: unknown) => Promise<Response>>(async (input: unknown) => {
       expect(requestUrl(input)).toBe(`${GATEWAY}/v1/oauth`);

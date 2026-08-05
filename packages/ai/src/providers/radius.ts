@@ -8,6 +8,7 @@ import {
   getRadiusModelsFromConfig,
   loadRadiusGatewayConfig,
   normalizeRadiusGatewayUrl,
+  radiusBaseUrlRejection,
 } from "./radius-config.ts";
 
 export interface RadiusProviderOptions {
@@ -21,7 +22,7 @@ export function radiusProvider(options: RadiusProviderOptions = {}): Provider<"p
   const id = options.id ?? "radius";
   const name = options.name ?? "Radius";
   const gateway = normalizeRadiusGatewayUrl(options.gateway ?? DEFAULT_RADIUS_GATEWAY);
-  let models = getRadiusModels(id, undefined);
+  let models = getRadiusModels(id, undefined, gateway);
   let inflightRefresh: Promise<void> | undefined;
   const streams = piMessagesApi();
 
@@ -37,12 +38,18 @@ export function radiusProvider(options: RadiusProviderOptions = {}): Provider<"p
       inflightRefresh ??= (async () => {
         try {
           const stored = await context.store.read();
+          // A stored catalog predates this check, so its base urls are re-checked
+          // rather than trusted: every one of them is a token destination.
           if (stored)
-            models = stored.models.filter((model) => model.provider === id) as typeof models;
+            models = stored.models.filter(
+              (model) =>
+                model.provider === id &&
+                radiusBaseUrlRejection(model.baseUrl, gateway) === undefined,
+            ) as typeof models;
 
           // Import catalogs cached by the pre-ModelsStore Radius implementation.
           if (!stored && context.credential?.type === "oauth") {
-            const legacy = getRadiusModels(id, context.credential);
+            const legacy = getRadiusModels(id, context.credential, gateway);
             if (legacy.length > 0) {
               models = legacy;
               await context.store.write({ models: legacy, checkedAt: Date.now() });

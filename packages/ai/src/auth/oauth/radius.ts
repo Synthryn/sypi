@@ -52,10 +52,47 @@ type DeviceAuthorizationResponse = {
   interval?: number;
 };
 
+/**
+ * Refuse a redirect rather than follow it. 307 and 308 replay the method and the
+ * body, so a gateway answering a token request with one would hand the refresh
+ * token in that body to whatever host it names - and the runtime would follow
+ * without telling anyone. `redirect: "manual"` on every request below keeps that
+ * decision here: a credential does not leave the origin that issued it.
+ */
+async function assertNotRedirect(response: Response, what: string): Promise<void> {
+  if (response.status < 300 || response.status >= 400) return;
+  await response.body?.cancel();
+  throw oauthError(`${what} was redirected away from the gateway`, response.status);
+}
+
+/**
+ * A url the gateway named that is about to be launched or printed. The gateway's
+ * answer is untrusted input: `open`/`xdg-open` hand anything that is not http(s)
+ * to a registered protocol handler - `file://` included - with no click, so the
+ * scheme is checked here at the parse site where every consumer inherits it.
+ * Parsing also normalizes the value, which percent-encodes any control character
+ * that would otherwise reach a terminal.
+ */
+function httpsUrlFromGateway(value: string, what: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${what} is not a valid URL`);
+  }
+  if (url.protocol !== "https:") {
+    throw new Error(`${what} must be an https URL`);
+  }
+  return url.toString();
+}
+
 async function loadRadiusOAuthDiscovery(gateway: string): Promise<RadiusOAuthDiscovery> {
   const response = await fetch(new URL("/v1/oauth", gateway), {
     headers: { accept: "application/json" },
+    redirect: "manual",
   });
+
+  await assertNotRedirect(response, "Radius OAuth config request");
 
   if (!response.ok) {
     await response.body?.cancel();
@@ -66,7 +103,12 @@ async function loadRadiusOAuthDiscovery(gateway: string): Promise<RadiusOAuthDis
   if (typeof discovery.authorizationEndpoint !== "string") {
     throw new Error(`Invalid Radius OAuth config from ${gateway}`);
   }
-  return { authorizationEndpoint: discovery.authorizationEndpoint };
+  return {
+    authorizationEndpoint: httpsUrlFromGateway(
+      discovery.authorizationEndpoint,
+      `Radius OAuth authorization endpoint from ${gateway}`,
+    ),
+  };
 }
 
 class OAuthResponseError extends OAuthError {
@@ -108,6 +150,7 @@ async function requestOAuthToken(
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
       body,
+      redirect: "manual",
       signal,
     });
   } catch {
@@ -116,6 +159,8 @@ async function requestOAuthToken(
     }
     throw oauthError("Radius OAuth token request failed");
   }
+
+  await assertNotRedirect(response, "Radius OAuth token request");
 
   if (!response.ok) {
     throw await readOAuthResponseError(response, "Radius OAuth token request failed");
@@ -300,6 +345,7 @@ async function requestDeviceAuthorization(
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, scope: OAUTH_SCOPE }),
+      redirect: "manual",
       signal,
     });
   } catch {
@@ -308,6 +354,8 @@ async function requestDeviceAuthorization(
     }
     throw oauthError("Radius OAuth device authorization request failed");
   }
+
+  await assertNotRedirect(response, "Radius OAuth device authorization request");
 
   if (!response.ok) {
     throw await readOAuthResponseError(response, "Radius OAuth device authorization failed");
@@ -321,7 +369,10 @@ async function requestDeviceAuthorization(
   return {
     device_code: data.device_code,
     user_code: data.user_code,
-    verification_uri: data.verification_uri,
+    verification_uri: httpsUrlFromGateway(
+      data.verification_uri,
+      `Radius OAuth verification URI from ${gateway}`,
+    ),
     expires_in: data.expires_in,
     interval: data.interval,
   };
