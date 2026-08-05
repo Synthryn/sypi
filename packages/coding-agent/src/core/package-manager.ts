@@ -1,36 +1,15 @@
-import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
 import type { ProviderAuthPackageMode } from "@synthryn/sypi-ai";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-
-function getEnv(): NodeJS.ProcessEnv {
-  if (process.platform !== "linux" || Object.keys(process.env).length > 0) {
-    return process.env;
-  }
-  try {
-    const data = readFileSync("/proc/self/environ", "utf-8");
-    const env: NodeJS.ProcessEnv = {};
-    for (const entry of data.split("\0")) {
-      const idx = entry.indexOf("=");
-      if (idx > 0) {
-        env[entry.slice(0, idx)] = entry.slice(idx + 1);
-      }
-    }
-    return env;
-  } catch {
-    return process.env;
-  }
-}
-
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { globSync } from "glob";
 import { valid, validRange } from "semver";
 import { CONFIG_DIR_NAME } from "../config.ts";
 import { isValidExtensionApiRange } from "../extension-api.ts";
-import { spawnProcess } from "../utils/child-process.ts";
+import { getEnv, spawnProcess } from "../utils/child-process.ts";
 import { type GitSource, parseGitUrl } from "../utils/git.ts";
 import { canonicalizePath, isLocalPath, resolvePath } from "../utils/paths.ts";
-import { isStdoutTakenOver } from "./output-guard.ts";
 import { extensionApiRefusal } from "./extension-api-gate.ts";
 import {
   parseSypiPackageManifest,
@@ -62,6 +41,7 @@ import {
   removeGit,
   updateGit,
 } from "./package-install-git.ts";
+import { runManagedCommand } from "./package-install-command.ts";
 import {
   ensureNpmProject,
   getInstalledNpmVersion,
@@ -1989,15 +1969,6 @@ export class DefaultPackageManager implements PackageManager {
     };
   }
 
-  private spawnCommand(command: string, args: string[], options?: { cwd?: string }): ChildProcess {
-    const env = getEnv();
-    return spawnProcess(command, args, {
-      cwd: options?.cwd,
-      stdio: isStdoutTakenOver() ? ["ignore", 2, 2] : "inherit",
-      env,
-    });
-  }
-
   private spawnCaptureCommand(
     command: string,
     args: string[],
@@ -2069,16 +2040,6 @@ export class DefaultPackageManager implements PackageManager {
   }
 
   private runCommand(command: string, args: string[], options?: { cwd?: string }): Promise<void> {
-    return new Promise((resolvePromise, reject) => {
-      const child = this.spawnCommand(command, args, options);
-      child.on("error", reject);
-      child.on("exit", (code) => {
-        if (code === 0) {
-          resolvePromise();
-        } else {
-          reject(new Error(`${command} ${args.join(" ")} failed with code ${code}`));
-        }
-      });
-    });
+    return runManagedCommand(command, args, options);
   }
 }

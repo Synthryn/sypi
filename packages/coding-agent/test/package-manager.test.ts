@@ -1230,6 +1230,50 @@ Content`,
     });
   });
 
+  describe("npm install failure reporting", () => {
+    it("surfaces the failing command's own stderr text instead of only its exit code", async () => {
+      // A hermetic stand-in for npm: no real npm/registry involved, just a
+      // Node one-liner that fails the way a 404 from the registry would.
+      const failingNpm = [
+        process.execPath,
+        "-e",
+        "process.stderr.write(" +
+          "'npm error 404 Not Found - GET https://registry.npmjs.org/left-pad\\n'" +
+          "); process.exit(1);",
+      ];
+      settingsManager = SettingsManager.inMemory({ npmCommand: failingNpm });
+      packageManager = new DefaultPackageManager({ cwd: tempDir, agentDir, settingsManager });
+
+      await expect(packageManager.install("npm:left-pad")).rejects.toThrow(
+        /npm error 404 Not Found/,
+      );
+    });
+
+    it("redacts an npm registry auth token out of the surfaced failure reason", async () => {
+      const failingNpm = [
+        process.execPath,
+        "-e",
+        "process.stderr.write(" +
+          "'npm error while resolving: //registry.npmjs.org/:_authToken=super-secret-token-value\\n'" +
+          "); process.exit(1);",
+      ];
+      settingsManager = SettingsManager.inMemory({ npmCommand: failingNpm });
+      packageManager = new DefaultPackageManager({ cwd: tempDir, agentDir, settingsManager });
+
+      let caught: unknown;
+      try {
+        await packageManager.install("npm:left-pad");
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      const message = (caught as Error).message;
+      expect(message).toContain("_authToken=[redacted]");
+      expect(message).not.toContain("super-secret-token-value");
+    });
+  });
+
   describe("npmCommand", () => {
     it("should use npmCommand argv and write a SyPi-owned manifest for npm installs", async () => {
       settingsManager = SettingsManager.inMemory({

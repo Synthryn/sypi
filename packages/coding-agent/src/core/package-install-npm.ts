@@ -51,7 +51,7 @@ export function getNpmCommand(host: PackageInstallHost): { command: string; args
   return { command, args };
 }
 
-export function getPackageManagerName(host: PackageInstallHost): string {
+function getPackageManagerName(host: PackageInstallHost): string {
   const npmCommand = getNpmCommand(host);
   const commandParts = [npmCommand.command, ...npmCommand.args];
   const separatorIndex = commandParts.lastIndexOf("--");
@@ -138,7 +138,7 @@ export function getNpmInstallRoot(
  * a tree outside the root, which the install reads from and a failed integrity
  * check removes.
  */
-export function resolveNpmPackagePath(installRoot: string, name: string): string {
+function resolveNpmPackagePath(installRoot: string, name: string): string {
   return resolveManagedPath(join(installRoot, "node_modules"), name);
 }
 
@@ -158,7 +158,7 @@ export function getNpmInstallPath(
   return getManagedNpmInstallPath(host, source, scope);
 }
 
-export function assertManagedNpmDependencyPaths(installRoot: string): void {
+function assertManagedNpmDependencyPaths(installRoot: string): void {
   assertManagedPath(installRoot, join(installRoot, "package.json"));
   assertManagedPath(installRoot, join(installRoot, "node_modules"));
 }
@@ -185,10 +185,7 @@ export function ensureNpmProject(installRoot: string): void {
  * be checked and the install would always fail after the package manager
  * already ran — refuse before any command runs instead.
  */
-export function assertVerifiableNpmIntegritySource(
-  host: PackageInstallHost,
-  source: NpmSource,
-): void {
+function assertVerifiableNpmIntegritySource(host: PackageInstallHost, source: NpmSource): void {
   const entry = catalogEntryForSpec(host, `npm:${source.spec}`);
   if (entry === undefined || entry.source.kind !== "remote") return;
   if (entry.source.integrity === undefined) return;
@@ -239,7 +236,7 @@ export async function installNpm(
  * registry metadata). Both lockfile v1 `dependencies` and v2/v3 `packages`
  * shapes are read; anything else returns undefined.
  */
-export function readNpmLockfileIntegrity(installRoot: string, name: string): string | undefined {
+function readNpmLockfileIntegrity(installRoot: string, name: string): string | undefined {
   try {
     const lock = JSON.parse(readFileSync(join(installRoot, "package-lock.json"), "utf-8")) as {
       packages?: Record<string, { integrity?: unknown }>;
@@ -342,7 +339,7 @@ async function readInstalledTarballTarSha512(
  * reads only the local lockfile and npm's own cache, so it runs in
  * offline mode too.
  */
-export async function verifyInstalledNpmIntegrity(
+async function verifyInstalledNpmIntegrity(
   host: PackageInstallHost,
   source: NpmSource,
   installRoot: string,

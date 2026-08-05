@@ -30,7 +30,7 @@ import { getGitDependencyInstallArgs, runNpmCommand } from "./package-install-np
 import { assertManagedPath } from "./package-resources.ts";
 
 /** The catalog spec a git source is recorded under. */
-export function gitCatalogSpec(source: GitSource): string {
+function gitCatalogSpec(source: GitSource): string {
   const ref = source.ref === undefined ? "" : `@${source.ref}`;
   return `git:${source.host}/${source.path}${ref}`;
 }
@@ -74,10 +74,7 @@ export async function verifyInstalledGitIntegrity(
   );
 }
 
-export function getGitInstallRoot(
-  host: PackageInstallHost,
-  scope: SourceScope,
-): string | undefined {
+function getGitInstallRoot(host: PackageInstallHost, scope: SourceScope): string | undefined {
   if (scope === "temporary") {
     return undefined;
   }
