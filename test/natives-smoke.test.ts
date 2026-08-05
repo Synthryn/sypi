@@ -38,16 +38,22 @@ ensurePtyHelperExecutable();
  * a fixed one is forced back through this list rather than quietly passing. Key
  * is the probe id; the pattern must match the failure's own detail, so a
  * dependency failing for a *different* reason still fails the suite.
+ *
+ * Both are limits of `bun build --compile` rather than of one platform, and
+ * both were measured with the same shapes on darwin-arm64, linux-arm64 and
+ * linux-x64, so they are recorded for every POSIX target. Windows records
+ * nothing: node-pty degrades there by design rather than failing, and no
+ * compiled leg has ever run on it to say what onnxruntime does.
  */
 const COMPILED_BINARY_GAPS: Readonly<Record<string, RegExp>> =
-  TARGET === "darwin-arm64"
-    ? {
+  platform() === "win32"
+    ? {}
+    : {
         // Bun embeds the addon but not the shared library it links against.
         onnxruntime: /libonnxruntime|dlopen|dynamic library|cannot open shared object/iu,
         // The loader computes the addon path, so the bundler cannot see it.
         "node-pty": /failed to load native module|cannot find module/iu,
-      }
-    : {};
+      };
 
 const BUN_SOURCE_GAPS: Readonly<Record<string, RegExp>> = {
   "node-pty": /^read ""$/u,
