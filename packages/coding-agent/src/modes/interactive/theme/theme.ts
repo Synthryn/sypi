@@ -968,13 +968,6 @@ export function themeIdentityName(themeName: string): string {
   return CULLED_THEME_ALIASES[baseIdentity(themeName)] ?? baseIdentity(themeName);
 }
 
-/** User-visible identities. Depth variants remain loadable but never become picker entries. */
-export function visibleThemeIdentities(themeNames: readonly string[]): string[] {
-  return [
-    ...new Set(themeNames.filter((name) => !/-(?:16|256)$/u.test(name)).map(themeIdentityName)),
-  ].toSorted((first, second) => first.localeCompare(second));
-}
-
 /** Resolve one identity to its light/dark file; color depth is quantized later by Theme. */
 export function resolveThemeAppearance(
   identity: string,

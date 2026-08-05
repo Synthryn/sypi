@@ -11,6 +11,12 @@
 export type { AuthMap } from "../core/cheap-query-readers.ts";
 /** Read the product's auth.json (never throws; {} on missing/corrupt). */
 export { readAuthMap } from "../core/cheap-query-readers.ts";
+/** Whether auth.json is absent, readable, or present but unreadable. */
+export type { AuthStoreHealth } from "../core/cheap-query-readers.ts";
+/** One read of auth.json: the store's health plus the credentials it yielded. */
+export type { AuthStore } from "../core/cheap-query-readers.ts";
+/** Read auth.json keeping "no credentials yet" distinct from "unreadable". */
+export { readAuthStore } from "../core/cheap-query-readers.ts";
 /** Is one stored credential currently usable? */
 export { credentialValid } from "../core/cheap-query-readers.ts";
 /** One candidate provider in the cheapest-first resolution catalog. */

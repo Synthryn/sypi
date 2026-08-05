@@ -6,7 +6,7 @@
  * a seed write outside the roster directory. The seeding policy itself lives
  * in `subagent-roster-seed.ts`; this module only owns the mechanics.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -16,18 +16,12 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  rmdirSync,
   type Stats,
-  unlinkSync,
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import { LOCK_WAIT_MS, type StampedLockResult, withStampedLock } from "./stamped-lock.ts";
 
-const LOCK_WAIT_MS = 2_000;
-const LOCK_RETRY_MS = 15;
-/** Name of the identity stamp written inside a held lock directory. */
-const LOCK_STAMP_FILE = "owner";
-const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 const platformNoFollow = (constants as Partial<Record<"O_NOFOLLOW", number>>).O_NOFOLLOW;
 export const PLATFORM_NOFOLLOW =
   platformNoFollow === undefined || platformNoFollow === 0 ? undefined : platformNoFollow;
@@ -65,41 +59,6 @@ export function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-function sleepSync(ms: number): void {
-  Atomics.wait(sleepBuffer, 0, 0, ms);
-}
-
-/**
- * Stamp a freshly created lock with this holder's identity. A stat of the lock
- * directory cannot tell it from a replacement made after external recovery
- * removed it — a filesystem that recycles inode numbers (ext4) hands the
- * replacement the same dev/ino, and both operations can land in one timestamp
- * granule — so the identity has to live inside the lock.
- */
-function stampLock(stamp: string, token: string): boolean {
-  let fd: number | undefined;
-  try {
-    fd = openSync(stamp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-    writeOpenFile(fd, token);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
-
-function stampedBy(stamp: string, token: string): boolean {
-  try {
-    const stat = lstatSync(stamp);
-    // A replacement is free to put anything at this name; only read a plain file.
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) return false;
-    return readFileSync(stamp, "utf8") === token;
-  } catch {
-    return false;
-  }
-}
-
 export function ensureDirectory(path: string): boolean {
   try {
     const stat = lstatSync(path);
@@ -130,50 +89,21 @@ export function sameDirectory(directory: BoundDirectory): boolean {
   return current !== undefined && sameFile(directory.stat, current.stat);
 }
 
+/**
+ * Seed under the shared stamped `mkdir` lock. Losing it is not fatal here —
+ * another process is already seeding — so the helper's `{ held: false }` is
+ * returned to the caller as-is rather than escalated.
+ */
 export function withRosterLock<T>(
   parent: BoundDirectory,
   body: () => T,
   waitMs = LOCK_WAIT_MS,
-): { readonly held: true; readonly value: T } | { readonly held: false } {
-  const lock = join(parent.path, ".roster-seed.lock");
-  const stamp = join(lock, LOCK_STAMP_FILE);
-  const token = `${process.pid}.${randomUUID()}`;
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    if (!sameDirectory(parent)) return { held: false };
-    try {
-      mkdirSync(lock, { mode: 0o700 });
-      break;
-    } catch (error) {
-      if (!isErrorCode(error, "EEXIST")) return { held: false };
-      try {
-        const stat = lstatSync(lock);
-        if (!stat.isDirectory() || stat.isSymbolicLink()) return { held: false };
-      } catch (statError) {
-        if (isErrorCode(statError, "ENOENT")) continue;
-        return { held: false };
-      }
-      if (Date.now() >= deadline) return { held: false };
-      sleepSync(LOCK_RETRY_MS);
-    }
-  }
-  const stamped = stampLock(stamp, token);
-  try {
-    return stamped ? { held: true, value: body() } : { held: false };
-  } finally {
-    try {
-      // Remove only a lock still carrying this holder's stamp, so a replacement
-      // left by external recovery survives. An unstamped lock is the one just
-      // created here, whose stamp write failed, so nothing else can own it.
-      if (!stamped) rmdirSync(lock);
-      else if (stampedBy(stamp, token)) {
-        unlinkSync(stamp);
-        rmdirSync(lock);
-      }
-    } catch {
-      // An external cleanup may have removed a crashed process's lock.
-    }
-  }
+): StampedLockResult<T> {
+  return withStampedLock(join(parent.path, ".roster-seed.lock"), body, {
+    waitMs,
+    // The parent may be swapped out from under a wait; re-bind before each try.
+    guard: () => sameDirectory(parent),
+  });
 }
 
 export function readBoundFile(path: string, policy: FilePolicy): BoundRead {

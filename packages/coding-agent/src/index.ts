@@ -64,12 +64,6 @@ export {
   sypiHome,
 } from "./core/paths.ts";
 export {
-  readJsonState,
-  type ReadJsonStateOptions,
-  updateJsonState,
-  writeJsonState,
-} from "./core/state.ts";
-export {
   SETUP_SURFACE_PRESENTATION_MATRIX,
   SetupSurface,
   renderSetupSurface,

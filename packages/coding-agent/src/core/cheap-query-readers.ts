@@ -11,17 +11,54 @@ import { authPath } from "./paths.ts";
 /** Raw auth.json contents keyed by provider ({} when missing/corrupt). */
 export type AuthMap = Record<string, unknown>;
 
-/** Read SyPi's auth.json (never throws; {} on missing/corrupt). */
-export function readAuthMap(path: string = authPath()): AuthMap {
+/**
+ * State of the auth store on disk: `absent` is a box nobody has signed in on,
+ * `corrupt` is one whose credentials exist but cannot be read. Conflating them
+ * tells a user to sign in again when the file only needs repairing.
+ */
+export type AuthStoreHealth = "absent" | "ok" | "corrupt";
+
+/** One read of auth.json: what state the file was in, and what it yielded. */
+export interface AuthStore {
+  readonly health: AuthStoreHealth;
+  /** Parsed credentials; `{}` unless `health` is `ok`. */
+  readonly auth: AuthMap;
+}
+
+/**
+ * Read SyPi's auth.json, naming the difference between "no credentials yet" and
+ * "credentials are there but unreadable" (never throws). `AuthStorage.reload`
+ * reports the same distinction on the write path, so both readers of this file
+ * agree on what a failed read means.
+ */
+export function readAuthStore(path: string = authPath()): AuthStore {
+  let raw: string;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as AuthMap;
-    }
-  } catch {
-    // missing or corrupt auth store — treat as no credentials
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    // Absent is a first run; anything else (EACCES, EISDIR) is a store that
+    // exists in some form and cannot be read, which is a fault worth naming.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { health: "absent", auth: {} };
+    return { health: "corrupt", auth: {} };
   }
-  return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { health: "corrupt", auth: {} };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { health: "corrupt", auth: {} };
+  }
+  return { health: "ok", auth: parsed as AuthMap };
+}
+
+/**
+ * Read SyPi's auth.json (never throws; {} on missing/corrupt). Callers that
+ * must tell those two apart — `/doctor` above all — read {@link readAuthStore}.
+ */
+export function readAuthMap(path: string = authPath()): AuthMap {
+  return readAuthStore(path).auth;
 }
 
 /**

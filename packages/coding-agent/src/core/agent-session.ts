@@ -56,6 +56,7 @@ import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
+import { readCatalog } from "./catalog/index.ts";
 import { createCheapQueryHost } from "./cheap-query.ts";
 import { createLiveSideRequestPrefix, type LiveSideRequestPrefix } from "./side-request.ts";
 import type { PromptCacheAuditSummary } from "./prompt-cache-audit.ts";
@@ -154,6 +155,7 @@ import {
 import type { SettingsManager } from "./settings-manager.ts";
 import { findUnknownSlashCommand, type SlashCommandInfo } from "./slash-commands.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
+import type { StatuslineLiveHooks } from "./statusline-live-hooks.ts";
 import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import {
@@ -346,6 +348,13 @@ export interface ExtensionBindings {
   abortHandler?: () => void;
   shutdownHandler?: ShutdownHandler;
   onError?: ExtensionErrorListener;
+  /**
+   * The host's built-in statusline, bound like an extension but owned by the
+   * package. Held on the session rather than the runner so a reload's
+   * replacement runner inherits it before it emits `session_start` — the event
+   * the statusline claims the footer row on.
+   */
+  coreStatuslineLiveHooks?: StatuslineLiveHooks;
 }
 
 /** Options for AgentSession.prompt() */
@@ -468,6 +477,7 @@ export class AgentSession {
   private extensionShutdownHandler?: ShutdownHandler;
   private extensionErrorListener?: ExtensionErrorListener;
   private extensionErrorUnsubscriber?: (() => void) | undefined;
+  private coreStatuslineLiveHooks?: StatuslineLiveHooks;
   /** Provider ids registered through the extension binding, so reload can
    *  unregister the ones a removed/disabled extension leaves behind. */
   private readonly extensionProviderIds = new Set<string>();
@@ -1701,10 +1711,13 @@ export class AgentSession {
         ];
         const unknownCommand = findUnknownSlashCommand(text, registeredCommandNames);
         if (unknownCommand !== undefined) {
+          // A catalog match beats the generic hint: naming the extension and
+          // why it is not live is more actionable than a spelling guess.
           const hint =
-            unknownCommand.suggestion === undefined
+            this.describeUnavailableCommand(unknownCommand.name) ??
+            (unknownCommand.suggestion === undefined
               ? " - check the name, or drop the leading / to send it as a message"
-              : ` - did you mean /${unknownCommand.suggestion}?`;
+              : ` - did you mean /${unknownCommand.suggestion}?`);
           this.extensionRunnerValue
             .createContext()
             .ui.notify(`unknown command /${unknownCommand.name}${hint}`, "warning");
@@ -1886,6 +1899,42 @@ export class AgentSession {
 
     preflightResult?.(true);
     await this.runAgentPrompt(messages);
+  }
+
+  /**
+   * A trailing clause for the unknown-command warning when the typed name
+   * matches a catalog entry: the product knows an extension for it, so a
+   * bare "unknown command" reads as a bug rather than a missing add-on.
+   * Checked in this order because a load failure is the most specific fact
+   * available, then an explicit disable, then (for a non-core entry) the
+   * package simply never having been installed. Undefined when the name
+   * matches nothing in the catalog, so the caller falls back to the generic
+   * spelling hint.
+   */
+  private describeUnavailableCommand(name: string): string | undefined {
+    const catalog = readCatalog(this.cwd, this.settingsManager.isProjectTrusted());
+    const entry = catalog.extensions.find((candidate) => candidate.name === name);
+    if (entry === undefined) return undefined;
+    // Package directory names mirror the unscoped npm name throughout this
+    // tree (@synthryn/sypi-plan -> sypi-plan), so a path segment match is
+    // reliable without needing a second lookup table.
+    const packageDirName = entry.extension.split("/").at(-1) ?? entry.extension;
+    const matchesPackage = (path: string): boolean =>
+      path.includes(`/${packageDirName}/`) || path.endsWith(`/${packageDirName}`);
+    const failed = this.resourceLoaderValue
+      .getExtensions()
+      .errors.find(({ path }) => matchesPackage(path));
+    if (failed !== undefined) {
+      return ` - the "${entry.name}" extension (${entry.extension}) failed to load: ${failed.error}`;
+    }
+    const disabled = this.resourceLoaderValue.getDisabledExtensionPaths?.().some(matchesPackage);
+    if (disabled === true) {
+      return ` - the "${entry.name}" extension (${entry.extension}) is installed but not enabled`;
+    }
+    if (entry.core !== true) {
+      return ` - the "${entry.name}" extension (${entry.extension}) is not installed`;
+    }
+    return ` - the "${entry.name}" extension (${entry.extension}) is bundled but is not currently registering this command`;
   }
 
   /** Own the direct profile switch before optional commands can register it. */
@@ -2497,6 +2546,9 @@ export class AgentSession {
     if (bindings.onError !== undefined) {
       this.extensionErrorListener = bindings.onError;
     }
+    if (bindings.coreStatuslineLiveHooks !== undefined) {
+      this.coreStatuslineLiveHooks = bindings.coreStatuslineLiveHooks;
+    }
 
     this.applyExtensionBindings(this.extensionRunnerValue);
     this.compactionController.initializeCompactionRules();
@@ -2609,6 +2661,7 @@ export class AgentSession {
   private applyExtensionBindings(runner: ExtensionRunner): void {
     runner.setUIContext(this.extensionUIContext, this.extensionMode);
     runner.bindCommandContext(this.extensionCommandContextActions);
+    runner.setCoreStatuslineLiveHooks(this.coreStatuslineLiveHooks);
 
     this.extensionErrorUnsubscriber?.();
     this.extensionErrorUnsubscriber = this.extensionErrorListener

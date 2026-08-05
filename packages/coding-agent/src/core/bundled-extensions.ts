@@ -264,7 +264,7 @@ export async function resolveBundledCoreDir(agentDir: string): Promise<string | 
  *   disrupt the core streamed-transcript surface, so it stays an opt-in until
  *   that interaction is resolved.
  */
-const BUNDLED_OPT_IN_EXCLUDED = new Set(["sypi-editor", "sypi-budget"]);
+export const BUNDLED_OPT_IN_EXCLUDED = new Set(["sypi-editor", "sypi-budget"]);
 
 /**
  * A package source selecting the bundled core extensions staged in the
@@ -285,33 +285,31 @@ export function bundledCorePackageSource(bundledDir: string): PackageSource | un
 
 /**
  * The declared extension entries of every package in a bundled extensions
- * directory: one entry
- * per package directory, taken from the package's own manifest so compiled
- * (index.js) and nested (runtime/index.js) entries resolve. Sorted for
- * deterministic selection.
+ * directory: every entry a package's own manifest declares, not just its
+ * first — a package that ships more than one runtime entry point (e.g. a
+ * compiled `index.js` alongside a nested `tasks/index.js`) needs all of them
+ * loaded, or the commands the later entries register never reach the
+ * runtime. Sorted for deterministic selection.
  */
 export function bundledCoreEntries(bundledDir: string): string[] {
   return readdirSync(bundledDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !BUNDLED_OPT_IN_EXCLUDED.has(entry.name))
-    .map((entry) => {
+    .flatMap((entry) => {
       const name = entry.name;
       try {
         const manifest = JSON.parse(
           readFileSync(join(bundledDir, name, "package.json"), "utf8"),
         ) as { sypi?: { extensions?: unknown } };
         const extensions = manifest.sypi?.extensions;
-        if (!Array.isArray(extensions)) return undefined;
-        const declared = extensions.find(
-          (candidate): candidate is string => typeof candidate === "string",
-        );
-        if (declared === undefined) return undefined;
-        const entryPath = `${name}/${declared}`;
-        return existsSync(join(bundledDir, entryPath)) ? entryPath : undefined;
+        if (!Array.isArray(extensions)) return [];
+        return extensions
+          .filter((candidate): candidate is string => typeof candidate === "string")
+          .map((declared) => `${name}/${declared}`)
+          .filter((entryPath) => existsSync(join(bundledDir, entryPath)));
       } catch {
-        return undefined;
+        return [];
       }
     })
-    .filter((entry): entry is string => entry !== undefined)
     .toSorted();
 }
 
