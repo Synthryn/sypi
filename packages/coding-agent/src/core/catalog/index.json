@@ -63,7 +63,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-verify@0.4.0",
-        "integrity": "sha512-2TFV+bltwfRNuO1z9RNDb7MB2DmhW8aLCWQxlcOXIMYokrX+VdOhA6XFyWhr12IMJFF0zlCbWZS+RzLyDRuk/A=="
+        "integrity": "sha512-2NwdwDCM6wXiOMwIIVLWUgTkNoWvH+XAun6SsAOh1qZgZo1BfdT+mJMS3ApG7N07FguZlhnbSXKHQvHk8YgPfg=="
       },
       "requirements": [
         {
@@ -759,7 +759,7 @@
       "source": {
         "kind": "remote",
         "spec": "npm:@synthryn/sypi-slop@0.4.0",
-        "integrity": "sha512-dJqCaf+CSnpj/Zps/jPBwqOBeiIGytGGIU/4Tf7uopFZh/mgZMzyCE/+pYaQUO/PWpINg3mVJMRBg1eEe4ub5g=="
+        "integrity": "sha512-GUBsc+jRUCx8AHHf/3MUkMPl2V4KMxtcHZgycfTCKCFJ3S3u88SkZeTosGvjS1lJNXT5ztXR4ifW7RNWMUNxGQ=="
       },
       "requirements": [
         {

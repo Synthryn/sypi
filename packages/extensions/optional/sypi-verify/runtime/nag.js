@@ -16,8 +16,8 @@ export function isNight(now, window) {
  * distinct key (e.g. a new failure fingerprint) is independent.
  */
 export class RateLimiter {
-  windowMs;
   last = new Map();
+  windowMs;
   constructor(windowMs) {
     this.windowMs = windowMs;
   }
