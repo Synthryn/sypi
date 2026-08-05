@@ -157,6 +157,9 @@ export function buildSessionContext(
 export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
   private storage: SessionStorage<TMetadata>;
   private contextBuildOptions: SessionContextBuildOptions;
+  /** Tail of the serialized mutation chain. Never rejects, so one failed
+   *  mutation cannot stall or reject the mutations queued behind it. */
+  private mutations: Promise<unknown> = Promise.resolve();
 
   constructor(
     storage: SessionStorage<TMetadata>,
@@ -164,6 +167,18 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
   ) {
     this.storage = storage;
     this.contextBuildOptions = contextBuildOptions;
+  }
+
+  /** Run a session-tree mutation with no other mutation in flight. Reading the
+   *  leaf and appending must be one step: concurrent appends that observed the
+   *  same leaf would parent themselves at it and orphan each other's entries. */
+  private runExclusive<TResult>(mutation: () => Promise<TResult>): Promise<TResult> {
+    const result = this.mutations.then(mutation, mutation);
+    this.mutations = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   getMetadata(): Promise<TMetadata> {
@@ -226,50 +241,67 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
     return this.storage.getSessionName();
   }
 
-  private async appendTypedEntry(entry: SessionTreeEntry): Promise<string> {
-    await this.storage.appendEntry(entry);
-    return entry.id;
+  private appendTypedEntry(
+    buildEntry: (id: string, parentId: string | null) => SessionTreeEntry,
+  ): Promise<string> {
+    return this.runExclusive(async () => {
+      const entry = buildEntry(await this.storage.createEntryId(), await this.storage.getLeafId());
+      await this.storage.appendEntry(entry);
+      return entry.id;
+    });
   }
 
   async appendMessage(message: AgentMessage): Promise<string> {
-    return this.appendTypedEntry({
-      type: "message",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      message,
-    } satisfies MessageEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "message",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          message,
+        }) satisfies MessageEntry,
+    );
   }
 
   async appendThinkingLevelChange(thinkingLevel: string): Promise<string> {
-    return this.appendTypedEntry({
-      type: "thinking_level_change",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      thinkingLevel,
-    } satisfies ThinkingLevelChangeEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "thinking_level_change",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          thinkingLevel,
+        }) satisfies ThinkingLevelChangeEntry,
+    );
   }
 
   async appendModelChange(provider: string, modelId: string): Promise<string> {
-    return this.appendTypedEntry({
-      type: "model_change",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      provider,
-      modelId,
-    } satisfies ModelChangeEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "model_change",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          provider,
+          modelId,
+        }) satisfies ModelChangeEntry,
+    );
   }
 
   async appendActiveToolsChange(activeToolNames: string[]): Promise<string> {
-    return this.appendTypedEntry({
-      type: "active_tools_change",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      activeToolNames: [...activeToolNames],
-    } satisfies ActiveToolsChangeEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "active_tools_change",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          activeToolNames: [...activeToolNames],
+        }) satisfies ActiveToolsChangeEntry,
+    );
   }
 
   async appendCompaction(
@@ -281,30 +313,36 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
     usage?: Usage,
     retainedTail?: AgentMessage[],
   ): Promise<string> {
-    return this.appendTypedEntry({
-      type: "compaction",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      summary,
-      firstKeptEntryId,
-      tokensBefore,
-      retainedTail,
-      details,
-      usage,
-      fromHook,
-    } satisfies CompactionEntry<unknown>);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "compaction",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          summary,
+          firstKeptEntryId,
+          tokensBefore,
+          retainedTail,
+          details,
+          usage,
+          fromHook,
+        }) satisfies CompactionEntry<unknown>,
+    );
   }
 
   async appendCustomEntry(customType: string, data?: unknown): Promise<string> {
-    return this.appendTypedEntry({
-      type: "custom",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      customType,
-      data,
-    } satisfies CustomEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "custom",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          customType,
+          data,
+        }) satisfies CustomEntry,
+    );
   }
 
   async appendCustomMessageEntry(
@@ -313,41 +351,50 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
     display: boolean,
     details?: unknown,
   ): Promise<string> {
-    return this.appendTypedEntry({
-      type: "custom_message",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      customType,
-      content,
-      display,
-      details,
-    } satisfies CustomMessageEntry<unknown>);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "custom_message",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          customType,
+          content,
+          display,
+          details,
+        }) satisfies CustomMessageEntry<unknown>,
+    );
   }
 
   async appendLabel(targetId: string, label: string | undefined): Promise<string> {
     if (!(await this.storage.getEntry(targetId))) {
       throw new SessionError("not_found", `Entry ${targetId} not found`);
     }
-    return this.appendTypedEntry({
-      type: "label",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      targetId,
-      label,
-    } satisfies LabelEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "label",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          targetId,
+          label,
+        }) satisfies LabelEntry,
+    );
   }
 
   async appendSessionName(name: string): Promise<string> {
     const sanitizedName = name.replace(/[\r\n]+/g, " ").trim();
-    return this.appendTypedEntry({
-      type: "session_info",
-      id: await this.storage.createEntryId(),
-      parentId: await this.storage.getLeafId(),
-      timestamp: new Date().toISOString(),
-      name: sanitizedName,
-    } satisfies SessionInfoEntry);
+    return this.appendTypedEntry(
+      (id, parentId) =>
+        ({
+          type: "session_info",
+          id,
+          parentId,
+          timestamp: new Date().toISOString(),
+          name: sanitizedName,
+        }) satisfies SessionInfoEntry,
+    );
   }
 
   async moveTo(
@@ -357,18 +404,24 @@ export class Session<TMetadata extends SessionMetadata = SessionMetadata> {
     if (entryId !== null && !(await this.storage.getEntry(entryId))) {
       throw new SessionError("not_found", `Entry ${entryId} not found`);
     }
-    await this.storage.setLeafId(entryId);
-    if (!summary) return undefined;
-    return this.appendTypedEntry({
-      type: "branch_summary",
-      id: await this.storage.createEntryId(),
-      parentId: entryId,
-      timestamp: new Date().toISOString(),
-      fromId: entryId ?? "root",
-      summary: summary.summary,
-      details: summary.details,
-      usage: summary.usage,
-      fromHook: summary.fromHook,
-    } satisfies BranchSummaryEntry);
+    // The leaf move and its summary entry are one mutation: an append that
+    // interleaved between them would be parented at the pre-move leaf.
+    return this.runExclusive(async () => {
+      await this.storage.setLeafId(entryId);
+      if (!summary) return undefined;
+      const entry = {
+        type: "branch_summary",
+        id: await this.storage.createEntryId(),
+        parentId: entryId,
+        timestamp: new Date().toISOString(),
+        fromId: entryId ?? "root",
+        summary: summary.summary,
+        details: summary.details,
+        usage: summary.usage,
+        fromHook: summary.fromHook,
+      } satisfies BranchSummaryEntry;
+      await this.storage.appendEntry(entry);
+      return entry.id;
+    });
   }
 }

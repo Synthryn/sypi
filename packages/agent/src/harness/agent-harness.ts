@@ -9,7 +9,7 @@ import {
   type RetryPolicy,
   type UserMessage,
 } from "@synthryn/sypi-ai";
-import { runAgentLoop } from "../agent-loop.ts";
+import { createAgentFailureMessage, runAgentLoop } from "../agent-loop.ts";
 import type {
   AgentContext,
   AgentEvent,
@@ -69,31 +69,6 @@ function createUserMessage(text: string, images?: ImageContent[]): UserMessage {
   const content: Array<{ type: "text"; text: string } | ImageContent> = [{ type: "text", text }];
   if (images) content.push(...images);
   return { role: "user", content, timestamp: Date.now() };
-}
-
-function createFailureMessage(
-  model: Model<Api>,
-  error: unknown,
-  aborted: boolean,
-): AssistantMessage {
-  return {
-    role: "assistant",
-    content: [{ type: "text", text: "" }],
-    api: model.api,
-    provider: model.provider,
-    model: model.id,
-    stopReason: aborted ? "aborted" : "error",
-    errorMessage: error instanceof Error ? error.message : String(error),
-    timestamp: Date.now(),
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
-  };
 }
 
 function cloneStreamOptions(streamOptions?: AgentHarnessStreamOptions): AgentHarnessStreamOptions {
@@ -641,7 +616,7 @@ export class AgentHarness<
     aborted: boolean,
     signal: AbortSignal,
   ): Promise<AgentMessage[]> {
-    const failureMessage = createFailureMessage(model, error, aborted);
+    const failureMessage = createAgentFailureMessage(model, error, aborted);
     await this.handleAgentEvent({ type: "message_start", message: failureMessage }, signal);
     await this.handleAgentEvent({ type: "message_end", message: failureMessage }, signal);
     await this.handleAgentEvent(

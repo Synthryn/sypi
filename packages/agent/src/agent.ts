@@ -8,7 +8,7 @@ import type {
   ThinkingBudgets,
   Transport,
 } from "@synthryn/sypi-ai";
-import { runAgentLoop, runAgentLoopContinue } from "./agent-loop.ts";
+import { createAgentFailureMessage, runAgentLoop, runAgentLoopContinue } from "./agent-loop.ts";
 import { getDefaultStreamFn } from "./stream-fn.ts";
 import type {
   AfterToolCallContext,
@@ -41,15 +41,6 @@ function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
 
 /** Placeholder deferred resolve, replaced synchronously by the Promise executor before any use. */
 function noopResolve(): void {}
-
-const EMPTY_USAGE = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 0,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
 
 const DEFAULT_MODEL = {
   id: "unknown",
@@ -191,6 +182,8 @@ type ActiveRun = {
   promise: Promise<void>;
   resolve: () => void;
   abortController: AbortController;
+  /** Set once `agent_end` has been dispatched, making the run terminal. */
+  ended: boolean;
 };
 
 /**
@@ -537,7 +530,13 @@ export class Agent {
     const promise = new Promise<void>((resolve) => {
       resolvePromise = resolve;
     });
-    this.activeRun = { promise, resolve: resolvePromise, abortController };
+    const activeRun: ActiveRun = {
+      promise,
+      resolve: resolvePromise,
+      abortController,
+      ended: false,
+    };
+    this.activeRun = activeRun;
 
     this.mutableState.isStreaming = true;
     this.mutableState.streamingMessage = undefined;
@@ -546,6 +545,10 @@ export class Agent {
     try {
       await executor(abortController.signal);
     } catch (error) {
+      // A failure raised after `agent_end` cannot be reported as a turn: the
+      // run is already terminal, so a second failure sequence would append a
+      // phantom message and re-deliver the terminal event. Report it instead.
+      if (activeRun.ended) throw error;
       await this.handleRunFailure(error, abortController.signal.aborted);
     } finally {
       this.finishRun();
@@ -553,17 +556,7 @@ export class Agent {
   }
 
   private async handleRunFailure(error: unknown, aborted: boolean): Promise<void> {
-    const failureMessage = {
-      role: "assistant",
-      content: [{ type: "text", text: "" }],
-      api: this.mutableState.model.api,
-      provider: this.mutableState.model.provider,
-      model: this.mutableState.model.id,
-      usage: EMPTY_USAGE,
-      stopReason: aborted ? "aborted" : "error",
-      errorMessage: error instanceof Error ? error.message : String(error),
-      timestamp: Date.now(),
-    } satisfies AgentMessage;
+    const failureMessage = createAgentFailureMessage(this.mutableState.model, error, aborted);
     await this.processEvents({ type: "message_start", message: failureMessage });
     await this.processEvents({ type: "message_end", message: failureMessage });
     await this.processEvents({ type: "turn_end", message: failureMessage, toolResults: [] });
@@ -622,6 +615,7 @@ export class Agent {
 
       case "agent_end":
         this.mutableState.streamingMessage = undefined;
+        if (this.activeRun) this.activeRun.ended = true;
         break;
     }
 

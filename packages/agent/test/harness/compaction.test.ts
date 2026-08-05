@@ -26,8 +26,12 @@ import {
   serializeConversation,
   shouldCompact,
 } from "../../src/harness/compaction/compaction.ts";
-import { generateBranchSummary } from "../../src/harness/compaction/branch-summarization.ts";
-import { buildSessionContext } from "../../src/harness/session/session.ts";
+import {
+  collectEntriesForBranchSummary,
+  generateBranchSummary,
+} from "../../src/harness/compaction/branch-summarization.ts";
+import { InMemorySessionStorage } from "../../src/harness/session/memory-storage.ts";
+import { buildSessionContext, Session } from "../../src/harness/session/session.ts";
 import type {
   BranchSummaryEntry,
   CompactionEntry,
@@ -866,3 +870,39 @@ describe("harness compaction", () => {
 function convertMessages(messages: Message[]): Message[] {
   return messages;
 }
+
+describe("branch summarization", () => {
+  it("rejects a parent cycle above a compaction boundary", async () => {
+    const timestamp = "2026-01-01T00:00:00.000Z";
+    const cycleA: MessageEntry = {
+      type: "message",
+      id: "cycle-a",
+      parentId: "cycle-b",
+      timestamp,
+      message: createUserMessage("a"),
+    };
+    const cycleB: MessageEntry = { ...cycleA, id: "cycle-b", parentId: "cycle-a" };
+    // The compaction retains a tail, so the branch walk stops here and never
+    // sees the cycle: only the summarization walk reaches it.
+    const compaction: CompactionEntry = {
+      type: "compaction",
+      id: "compacted",
+      parentId: "cycle-a",
+      timestamp,
+      summary: "summary",
+      tokensBefore: 10,
+      retainedTail: [createUserMessage("kept")],
+    };
+    const target: MessageEntry = { ...cycleA, id: "target", parentId: null };
+    const session = new Session(
+      new InMemorySessionStorage({ entries: [cycleA, cycleB, compaction, target] }),
+    );
+
+    await expect(
+      collectEntriesForBranchSummary(session, "compacted", "target"),
+    ).rejects.toMatchObject({
+      code: "invalid_session",
+      message: expect.stringContaining("parent cycle"),
+    });
+  });
+});

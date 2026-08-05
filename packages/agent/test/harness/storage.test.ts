@@ -46,6 +46,22 @@ describe("InMemorySessionStorage", () => {
     await expect(storage.setLeafId("missing")).rejects.toThrow("Entry missing not found");
   });
 
+  it("rejects a parent cycle instead of walking it forever", async () => {
+    const first: MessageEntry = {
+      type: "message",
+      id: "entry-1",
+      parentId: "entry-2",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      message: createUserMessage("one"),
+    };
+    const second: MessageEntry = { ...first, id: "entry-2", parentId: "entry-1" };
+    const storage = new InMemorySessionStorage({ entries: [first, second] });
+    await expect(storage.getPathToRootOrCompaction("entry-2")).rejects.toMatchObject({
+      code: "invalid_session",
+      message: expect.stringContaining("parent cycle"),
+    });
+  });
+
   it("finds entries by type", async () => {
     const entry: MessageEntry = {
       type: "message",
@@ -302,6 +318,37 @@ describe("JsonlSessionStorage", () => {
     await expect(JsonlSessionStorage.open(env, filePath)).rejects.toMatchObject({
       code: "invalid_entry",
       message: expect.stringContaining("invalid message payload"),
+    });
+  });
+
+  it("rejects a parent cycle instead of walking it forever", async () => {
+    const dir = createTempDir();
+    const env = new NodeExecutionEnv({ cwd: dir });
+    const filePath = join(dir, "session.jsonl");
+    const header = {
+      type: "session",
+      version: 3,
+      id: "session-1",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      cwd: dir,
+    };
+    const first: MessageEntry = {
+      type: "message",
+      id: "entry-1",
+      parentId: "entry-2",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      message: createUserMessage("one"),
+    };
+    const second: MessageEntry = { ...first, id: "entry-2", parentId: "entry-1" };
+    writeFileSync(
+      filePath,
+      `${JSON.stringify(header)}\n${JSON.stringify(first)}\n${JSON.stringify(second)}\n`,
+    );
+
+    const storage = await JsonlSessionStorage.open(env, filePath);
+    await expect(storage.getPathToRootOrCompaction("entry-2")).rejects.toMatchObject({
+      code: "invalid_session",
+      message: expect.stringContaining("parent cycle"),
     });
   });
 

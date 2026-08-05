@@ -36,6 +36,28 @@ function encodeCwd(cwd: string): string {
   return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }
 
+/** A session id is interpolated into the session filename, so it must address
+ *  that one path segment and nothing else. Ids that are not provably safe are
+ *  rejected rather than rewritten, since a rewrite would silently retarget the
+ *  caller's session at a different file. */
+const SAFE_SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$/;
+
+function assertSafeSessionId(id: string): void {
+  if (!SAFE_SESSION_ID.test(id) || id.includes("..")) {
+    throw new SessionError("invalid_session", `Invalid session id: ${JSON.stringify(id)}`);
+  }
+}
+
+/** Both separators are accepted because path syntax belongs to the FileSystem
+ *  port, which may address a Windows namespace. */
+function isPathWithin(root: string, candidate: string): boolean {
+  if (!candidate.startsWith(root)) return false;
+  const rest = candidate.slice(root.length);
+  if (rest.length === 0) return false;
+  if (root.endsWith("/") || root.endsWith("\\")) return true;
+  return rest.startsWith("/") || rest.startsWith("\\");
+}
+
 /** Best-effort placeholder for a session file whose header can't be parsed.
  *  `id` is recovered from the `<timestamp>_<id>.jsonl` filename convention
  *  (the timestamp segment never contains `_`); `createdAt` falls back to the
@@ -98,8 +120,27 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
     );
   }
 
+  /** Resolve a caller-supplied session path and confine it to the sessions
+   *  root. The path is normalized syntactically only: symlinks below the root
+   *  are followed by the filesystem and are not covered by this check. */
+  private async resolveContainedSessionPath(path: string): Promise<string> {
+    const sessionsRoot = await this.getSessionsRoot();
+    const resolved = getFileSystemResultOrThrow(
+      await this.fs.absolutePath(path),
+      `Failed to resolve session path ${path}`,
+    );
+    if (!isPathWithin(sessionsRoot, resolved)) {
+      throw new SessionError(
+        "invalid_session",
+        `Session path is outside the sessions root: ${path}`,
+      );
+    }
+    return resolved;
+  }
+
   async create(options: JsonlSessionCreateOptions): Promise<Session<JsonlSessionMetadata>> {
     const id = options.id ?? createSessionId();
+    assertSafeSessionId(id);
     const createdAt = createTimestamp();
     const sessionDir = await this.getSessionDir(options.cwd);
     getFileSystemResultOrThrow(
@@ -117,15 +158,13 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
   }
 
   async open(metadata: JsonlSessionMetadata): Promise<Session<JsonlSessionMetadata>> {
+    const path = await this.resolveContainedSessionPath(metadata.path);
     if (
-      !getFileSystemResultOrThrow(
-        await this.fs.exists(metadata.path),
-        `Failed to check session ${metadata.path}`,
-      )
+      !getFileSystemResultOrThrow(await this.fs.exists(path), `Failed to check session ${path}`)
     ) {
-      throw new SessionError("not_found", `Session not found: ${metadata.path}`);
+      throw new SessionError("not_found", `Session not found: ${path}`);
     }
-    const storage = await JsonlSessionStorage.open(this.fs, metadata.path);
+    const storage = await JsonlSessionStorage.open(this.fs, path);
     return toSession(storage);
   }
 
@@ -165,9 +204,10 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
   }
 
   async delete(metadata: JsonlSessionMetadata): Promise<void> {
+    const path = await this.resolveContainedSessionPath(metadata.path);
     getFileSystemResultOrThrow(
-      await this.fs.remove(metadata.path, { force: true }),
-      `Failed to delete session ${metadata.path}`,
+      await this.fs.remove(path, { force: true }),
+      `Failed to delete session ${path}`,
     );
   }
 
@@ -179,9 +219,10 @@ export class JsonlSessionRepo implements JsonlSessionRepoApi {
       id?: string;
     },
   ): Promise<Session<JsonlSessionMetadata>> {
+    const id = options.id ?? createSessionId();
+    assertSafeSessionId(id);
     const source = await this.open(sourceMetadata);
     const forkedEntries = await getEntriesToFork(source.getStorage(), options);
-    const id = options.id ?? createSessionId();
     const createdAt = createTimestamp();
     const sessionDir = await this.getSessionDir(options.cwd);
     getFileSystemResultOrThrow(

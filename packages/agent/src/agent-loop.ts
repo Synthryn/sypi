@@ -4,9 +4,11 @@
  */
 
 import {
+  type Api,
   type AssistantMessage,
   type Context,
   EventStream,
+  type Model,
   type ToolResultMessage,
   validateToolArguments,
 } from "@synthryn/sypi-ai";
@@ -23,6 +25,54 @@ import type {
 } from "./types.ts";
 
 export type AgentEventSink = (event: AgentEvent) => Promise<void> | void;
+
+/**
+ * Assistant message that stands in for a turn the loop could not produce.
+ * Runtimes report a failed run as this message so consumers see one message
+ * shape whether the turn ended normally, was aborted, or threw.
+ */
+export function createAgentFailureMessage(
+  model: Model<Api>,
+  error: unknown,
+  aborted: boolean,
+): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [{ type: "text", text: "" }],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: aborted ? "aborted" : "error",
+    errorMessage: error instanceof Error ? error.message : String(error),
+    timestamp: Date.now(),
+  };
+}
+
+/**
+ * Terminate a stream whose loop threw. Without this the stream never ends and
+ * consumers iterating it wait forever, and the rejection is never handled.
+ */
+function endStreamWithFailure(
+  stream: EventStream<AgentEvent, AgentMessage[]>,
+  model: Model<Api>,
+  signal: AbortSignal | undefined,
+  error: unknown,
+): void {
+  const failureMessage = createAgentFailureMessage(model, error, signal?.aborted === true);
+  stream.push({ type: "message_start", message: failureMessage });
+  stream.push({ type: "message_end", message: failureMessage });
+  stream.push({ type: "turn_end", message: failureMessage, toolResults: [] });
+  stream.push({ type: "agent_end", messages: [failureMessage] });
+  stream.end([failureMessage]);
+}
 
 /**
  * Start an agent loop with a new prompt message.
@@ -46,7 +96,10 @@ export function agentLoop(
     },
     signal,
     streamFn,
-  ).then((messages) => stream.end(messages));
+  ).then(
+    (messages) => stream.end(messages),
+    (error: unknown) => endStreamWithFailure(stream, config.model, signal, error),
+  );
 
   return stream;
 }
@@ -83,7 +136,10 @@ export function agentLoopContinue(
     },
     signal,
     streamFn,
-  ).then((messages) => stream.end(messages));
+  ).then(
+    (messages) => stream.end(messages),
+    (error: unknown) => endStreamWithFailure(stream, config.model, signal, error),
+  );
 
   return stream;
 }

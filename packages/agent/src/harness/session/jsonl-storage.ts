@@ -396,7 +396,14 @@ export class JsonlSessionStorage implements SessionStorage<JsonlSessionMetadata>
     let stopAtEntryId: string | null = null;
     let current = this.byId.get(leafId);
     if (!current) throw new SessionError("not_found", `Entry ${leafId} not found`);
+    // Parent links come from the file and are never proven acyclic on load, so
+    // the walk has to detect a cycle instead of following it forever.
+    const visited = new Set<string>();
     while (current) {
+      if (visited.has(current.id)) {
+        throw new SessionError("invalid_session", `Entry ${current.id} is part of a parent cycle`);
+      }
+      visited.add(current.id);
       path.unshift(current);
       if (stopAtEntryId !== null && current.id === stopAtEntryId) break;
       if (current.type === "compaction") {

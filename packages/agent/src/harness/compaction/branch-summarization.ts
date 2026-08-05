@@ -98,8 +98,15 @@ export async function collectEntriesForBranchSummary(
   }
   const entries: SessionTreeEntry[] = [];
   let current: string | null = oldLeafId;
+  // Parent links are stored data and are never proven acyclic, so the walk has
+  // to detect a cycle instead of following it forever.
+  const visited = new Set<string>();
 
   while (current && current !== commonAncestorId) {
+    if (visited.has(current)) {
+      throw new SessionError("invalid_session", `Entry ${current} is part of a parent cycle`);
+    }
+    visited.add(current);
     const entry = await session.getEntry(current);
     if (!entry) throw new SessionError("invalid_session", `Entry ${current} not found`);
     entries.push(entry as SessionTreeEntry);

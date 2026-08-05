@@ -196,6 +196,32 @@ describe("Agent", () => {
     expect(agent.state.errorMessage).toBe("provider exploded");
   });
 
+  it("does not re-emit a terminal agent_end when a subscriber throws", async () => {
+    const agent = new Agent({
+      streamFn: () => {
+        const stream = new MockAssistantStream();
+        queueMicrotask(() => {
+          stream.push({ type: "done", reason: "stop", message: createAssistantMessage("ok") });
+        });
+        return stream;
+      },
+    });
+    const events: string[] = [];
+    agent.subscribe((event) => {
+      events.push(event.type);
+      if (event.type === "agent_end") throw new Error("subscriber exploded");
+    });
+
+    await expect(agent.prompt("hello")).rejects.toThrow("subscriber exploded");
+
+    expect(events.filter((type) => type === "agent_end")).toEqual(["agent_end"]);
+    expect(agent.state.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+    const lastMessage = agent.state.messages[agent.state.messages.length - 1];
+    if (lastMessage?.role !== "assistant") throw new Error("Expected assistant message");
+    expect(lastMessage.errorMessage).toBeUndefined();
+    expect(agent.state.isStreaming).toBe(false);
+  });
+
   it("should await async subscribers before prompt resolves", async () => {
     const barrier = createDeferred();
     const agent = new Agent({

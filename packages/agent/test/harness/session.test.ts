@@ -226,6 +226,18 @@ function runSessionSuite(
       );
     });
 
+    it("keeps concurrent appends on a single branch", async () => {
+      const session = new Session(await createStorage());
+      const ids = await Promise.all([
+        session.appendMessage(createUserMessage("one")),
+        session.appendMessage(createAssistantMessage("two")),
+        session.appendMessage(createUserMessage("three")),
+      ]);
+      const branch = await session.getBranch();
+      expect(branch.map((entry) => entry.id)).toEqual(ids);
+      expect(await session.getLeafId()).toBe(ids[ids.length - 1]);
+    });
+
     it("persists leaf changes and appended entries via storage", async () => {
       const storage = await createStorage();
       const session = new Session(storage);

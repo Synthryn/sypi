@@ -1,8 +1,9 @@
-import { existsSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NodeExecutionEnv } from "../../src/harness/env/nodejs.ts";
 import { JsonlSessionRepo } from "../../src/harness/session/jsonl-repo.ts";
+import type { JsonlSessionMetadata } from "../../src/harness/types.ts";
 import { InMemorySessionRepo } from "../../src/harness/session/memory-repo.ts";
 import { createAssistantMessage, createTempDir, createUserMessage } from "./session-test-utils.ts";
 
@@ -127,5 +128,70 @@ describe("JsonlSessionRepo", () => {
     const damaged = listed.find((entry) => entry.id === "truncated-session");
     expect(damaged?.damaged).toBeDefined();
     expect(damaged?.path).toBe(truncatedPath);
+  });
+
+  it("rejects session ids that would address a file outside the sessions root", async () => {
+    const root = createTempDir();
+    // Nested so that an id escaping the sessions root still lands inside the
+    // temp dir: a regression pollutes the fixture, never the wider filesystem.
+    const sessionsRoot = join(root, "nested", "sessions");
+    const env = new NodeExecutionEnv({ cwd: root });
+    const repo = new JsonlSessionRepo({ fs: env, sessionsRoot });
+    const cwd = "/tmp/traversal-project";
+    const source = await repo.create({ cwd, id: "source-session" });
+    const sourceMetadata = await source.getMetadata();
+    const sessionDir = dirname(sourceMetadata.path);
+
+    for (const id of [
+      "../../../../escaped",
+      "../../../../../escaped-higher",
+      "..",
+      "sub/escaped",
+      "/etc/passwd",
+      "",
+      " spaced",
+      "trailing-dot.",
+    ]) {
+      await expect(repo.create({ cwd, id })).rejects.toThrow("Invalid session id");
+      await expect(repo.fork(sourceMetadata, { cwd, id })).rejects.toThrow("Invalid session id");
+    }
+
+    expect(readdirSync(root, { recursive: true }).map(String).toSorted()).toEqual(
+      [
+        "nested",
+        join("nested", "sessions"),
+        relative(root, sessionDir),
+        relative(root, sourceMetadata.path),
+      ].toSorted(),
+    );
+  });
+
+  it("refuses to open or delete session files outside the sessions root", async () => {
+    const root = createTempDir();
+    const sessionsRoot = join(root, "nested", "sessions");
+    const env = new NodeExecutionEnv({ cwd: root });
+    const repo = new JsonlSessionRepo({ fs: env, sessionsRoot });
+    const outsidePath = join(root, "outside.jsonl");
+    const header = {
+      type: "session",
+      version: 3,
+      id: "outside-session",
+      timestamp: "2024-01-01T00:00:00.000Z",
+      cwd: "/tmp/outside-project",
+    };
+    writeFileSync(outsidePath, `${JSON.stringify(header)}\n`);
+
+    for (const path of [outsidePath, `${sessionsRoot}/../outside.jsonl`]) {
+      const metadata: JsonlSessionMetadata = {
+        id: "outside-session",
+        createdAt: header.timestamp,
+        cwd: header.cwd,
+        path,
+      };
+      await expect(repo.open(metadata)).rejects.toThrow("outside the sessions root");
+      await expect(repo.delete(metadata)).rejects.toThrow("outside the sessions root");
+    }
+
+    expect(existsSync(outsidePath)).toBe(true);
   });
 });

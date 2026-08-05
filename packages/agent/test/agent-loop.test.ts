@@ -1886,3 +1886,101 @@ describe("agentLoopContinue with AgentMessage", () => {
     expect(messages[0].role).toBe("assistant");
   });
 });
+
+describe("agent loop failure handling", () => {
+  it("ends the stream with a failure sequence when the loop throws", async () => {
+    const context: AgentContext = { systemPrompt: "", messages: [], tools: [] };
+    const config: AgentLoopConfig = {
+      model: createModel(),
+      convertToLlm: () => {
+        throw new Error("conversion exploded");
+      },
+    };
+
+    const stream = agentLoop([createUserMessage("Hello")], context, config, undefined, () => {
+      throw new Error("Unexpected stream call");
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const event of stream) {
+      events.push(event);
+    }
+
+    expect(events.slice(-4).map((event) => event.type)).toEqual([
+      "message_start",
+      "message_end",
+      "turn_end",
+      "agent_end",
+    ]);
+
+    const messages = await stream.result();
+    expect(messages.length).toBe(1);
+    const failure = messages[0];
+    if (failure?.role !== "assistant") throw new Error("Expected an assistant failure message");
+    expect(failure.stopReason).toBe("error");
+    expect(failure.errorMessage).toBe("conversion exploded");
+  });
+
+  it("ends a continued stream with a failure sequence when the loop throws", async () => {
+    const context: AgentContext = {
+      systemPrompt: "",
+      messages: [createUserMessage("Hello")],
+      tools: [],
+    };
+    const config: AgentLoopConfig = {
+      model: createModel(),
+      convertToLlm: () => {
+        throw new Error("continue exploded");
+      },
+    };
+
+    const stream = agentLoopContinue(context, config, undefined, () => {
+      throw new Error("Unexpected stream call");
+    });
+
+    const events: AgentEvent[] = [];
+    for await (const event of stream) {
+      events.push(event);
+    }
+
+    expect(events[events.length - 1]?.type).toBe("agent_end");
+
+    const messages = await stream.result();
+    expect(messages.length).toBe(1);
+    const failure = messages[0];
+    if (failure?.role !== "assistant") throw new Error("Expected an assistant failure message");
+    expect(failure.stopReason).toBe("error");
+    expect(failure.errorMessage).toBe("continue exploded");
+  });
+
+  it("reports an aborted run as an aborted failure message", async () => {
+    const abortController = new AbortController();
+    const context: AgentContext = { systemPrompt: "", messages: [], tools: [] };
+    const config: AgentLoopConfig = {
+      model: createModel(),
+      convertToLlm: () => {
+        abortController.abort();
+        throw new Error("aborted mid-conversion");
+      },
+    };
+
+    const stream = agentLoop(
+      [createUserMessage("Hello")],
+      context,
+      config,
+      abortController.signal,
+      () => {
+        throw new Error("Unexpected stream call");
+      },
+    );
+
+    for await (const _ of stream) {
+      // consume
+    }
+
+    const messages = await stream.result();
+    const failure = messages[0];
+    if (failure?.role !== "assistant") throw new Error("Expected an assistant failure message");
+    expect(failure.stopReason).toBe("aborted");
+  });
+});
