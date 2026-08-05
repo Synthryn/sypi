@@ -2,12 +2,11 @@
  * sypi-ext/picker-support — the picker's pure helpers.
  *
  * Token-fact measurement over the live tool registry, the requirement
- * disclosure text, the list hit-testing and layout constants the board
- * renders with, and the small TUI helpers the picker draws with. These live
- * apart from the component so no module exceeds the package boundary's
- * 600-line oversize gate; `padTo`, `spinnerFrame`, and the square frame
- * glyphs come from the extension API, while `keyValue` stays local because
- * the picker uses plain-text rows (the barrel's keyValue renders styled spans).
+ * disclosure text, the layout constants the board renders with, and the
+ * small TUI helpers the picker draws with. These live apart from the
+ * component so no module exceeds the package boundary's 600-line oversize
+ * gate; `keyValue`, `padTo`, `spinnerFrame`, and the square frame glyphs
+ * come from the extension API.
  */
 import { estimateTokens } from "@synthryn/sypi-ai/compat";
 import {
@@ -18,7 +17,7 @@ import {
   type ThemeColor,
   type ToolInfo,
 } from "@synthryn/sypi-coding-agent/extension-api";
-import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import type { RenderContext } from "@synthryn/sypi-tui";
 import { resolve } from "node:path";
 import type { ExtensionRequirement, IndexEntry } from "./catalog.ts";
 import { isRemoteSource } from "./catalog.ts";
@@ -34,30 +33,21 @@ export const HEADER_ROWS = 2;
 export const TOOL_NAMES_SHOWN = 6;
 export const INSTALL_TICK_MS = 120;
 
-/** Row → visible list index (board.ts selectListHitTest, inlined to stay SDK-only). */
-export function selectListHitTest(
-  row: number,
-  selectedIndex: number,
-  count: number,
-  maxVisible: number,
-): number | undefined {
-  if (count <= 0 || row < 0) return undefined;
-  const startIndex = Math.max(
-    0,
-    Math.min(selectedIndex - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
-  );
-  const visibleCount = Math.min(maxVisible, count);
-  if (row >= visibleCount) return undefined;
-  const index = startIndex + row;
-  return index < count ? index : undefined;
-}
+/** Compact legend glyph per key id; unlisted ids (ctrl+o, alt+x) show verbatim. */
+const KEY_GLYPHS: Readonly<Record<string, string>> = {
+  up: "↑",
+  down: "↓",
+  left: "←",
+  right: "→",
+  escape: "esc",
+  pageUp: "pgup",
+  pageDown: "pgdn",
+};
 
-/** Hit-testable region interface (core/tui/mouse.ts, inlined to stay SDK-only). */
-export interface MouseRegionTarget {
-  hitTest(row: number): number | undefined;
-  scrollBy(delta: -1 | 1): void;
-  hover(index: number): void;
-  activate(index: number): void;
+/** Legend hint for a binding's keys: the first bound key, or the fallback when unbound. */
+export function keyHint(keys: readonly string[], fallback: string): string {
+  const first = keys[0];
+  return first === undefined ? fallback : (KEY_GLYPHS[first] ?? first);
 }
 
 /** Colouring function handed to the board (theme-bound or an identity test double). */
@@ -181,71 +171,31 @@ export function measureTokenFacts(
   return facts;
 }
 
-/**
- * The keyValue helper the product core/tui owns; mirrored here (label/value
- * rows with a wrapped value column) because the picker uses plain-text rows —
- * the barrel's keyValue renders styled spans. The barrel's `padTo` and
- * `spinnerFrame` are re-exported so the picker can import them from here.
- */
-export interface KeyValueRow {
-  readonly label: string;
-  readonly value: string;
+/** The requirements field of the info pane; the confirm step has the full disclosure. */
+export function requirementsText(
+  requirements: readonly ExtensionRequirement[] | undefined,
+): string {
+  if (requirements === undefined) return "unknown - disclosed at install";
+  if (requirements.length === 0) return "none declared";
+  return requirements.map(({ kind, name }) => `${kind}: ${name}`).join(", ");
 }
 
-export { padTo, spinnerFrame };
-
-function wrap(text: string, width: number): string[] {
-  const words = text
-    .trim()
-    .split(/\s+/u)
-    .filter((word) => word !== "");
-  if (words.length === 0) return [""];
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    if (line !== "" && visibleWidth(`${line} ${word}`) > width) {
-      lines.push(line);
-      line = word;
-    } else line = line === "" ? word : `${line} ${word}`;
-  }
-  if (line !== "") lines.push(line);
-  return lines.flatMap((wrappedLine) => {
-    if (visibleWidth(wrappedLine) <= width) return [wrappedLine];
-    const pieces: string[] = [];
-    let remaining = wrappedLine;
-    while (remaining !== "") {
-      const piece = truncateToWidth(remaining, width, "");
-      pieces.push(piece);
-      remaining = remaining.slice(piece.length);
-    }
-    return pieces;
-  });
+export function viewportRows(): number {
+  const rows = process.stdout.rows;
+  if (typeof rows === "number" && Number.isFinite(rows) && rows > 0)
+    return Math.max(8, Math.floor(rows));
+  return 40;
 }
 
-export function keyValue(
-  rows: readonly KeyValueRow[],
-  fg: Fg,
-  options: { readonly gap?: number } = {},
-): (width: number) => string[] {
-  const gap = options.gap ?? 2;
-  return (width: number): string[] => {
-    if (rows.length === 0) return [fg("dim", "no fields")];
-    const labelColumn = Math.max(1, ...rows.map((row) => visibleWidth(row.label)));
-    const valueColumn = width - labelColumn - gap;
-    if (valueColumn < 8) {
-      return rows.flatMap((row) => [
-        fg("dim", truncateToWidth(row.label, width, "…")),
-        ...wrap(row.value, Math.max(1, width - 2)).map((line) => `  ${line}`),
-      ]);
-    }
-    const hanging = " ".repeat(labelColumn + gap);
-    return rows.flatMap((row) => {
-      const label = padTo(row.label, labelColumn);
-      return wrap(row.value, valueColumn).map((line, index) =>
-        index === 0
-          ? fg("dim", `${label}${" ".repeat(gap)}${line}`)
-          : fg("dim", `${hanging}${line}`),
-      );
-    });
+/** Pass regions through only for rows below `limit` (context-local rows). */
+export function clipRows(context: RenderContext, limit: number): RenderContext {
+  return {
+    publish: (region): void => {
+      if (region.row + region.height <= limit) context.publish(region);
+    },
+    offset: (rows, columns) => clipRows(context.offset(rows, columns), limit - rows),
   };
 }
+
+/** The barrel's `padTo` and `spinnerFrame`, re-exported for the picker. */
+export { padTo, spinnerFrame };

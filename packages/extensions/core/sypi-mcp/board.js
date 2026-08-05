@@ -8,8 +8,8 @@
  * `sypi-subagents/drilldown.ts`'s shape (SelectList + detail panel below),
  * but scoped locally — no cross-extension import.
  */
-import { clampLines, rule } from "@synthryn/sypi-coding-agent/extension-api";
-import { SelectList, truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
+import { clampLines, keyValue, rule, span } from "@synthryn/sypi-coding-agent/extension-api";
+import { SelectList } from "@synthryn/sypi-tui";
 /** nf-fa check / circle-o / times — active / inactive / failed. No emoji. */
 const STATUS_GLYPH = {
   active: "", // nf-fa-check
@@ -54,65 +54,6 @@ export function rowSummary(row) {
     ? statusLabel(row.status)
     : `${row.transport} · ${statusLabel(row.status)}`;
 }
-/** Word-wrap `text` to `width` columns, hard-splitting any over-long token. */
-function wrapValue(text, width) {
-  const words = text
-    .trim()
-    .split(/\s+/u)
-    .filter((word) => word !== "");
-  if (words.length === 0) return [""];
-  const wrapped = [];
-  let line = "";
-  for (const word of words) {
-    if (line !== "" && visibleWidth(`${line} ${word}`) > width) {
-      wrapped.push(line);
-      line = word;
-    } else {
-      line = line === "" ? word : `${line} ${word}`;
-    }
-  }
-  if (line !== "") wrapped.push(line);
-  return wrapped.flatMap((wrappedLine) => {
-    if (visibleWidth(wrappedLine) <= width) return [wrappedLine];
-    const pieces = [];
-    let remaining = wrappedLine;
-    while (remaining !== "") {
-      const piece = truncateToWidth(remaining, width, "");
-      if (piece === "") break;
-      pieces.push(piece);
-      remaining = remaining.slice(piece.length);
-    }
-    return pieces;
-  });
-}
-/**
- * Aligned label/value rows for the hovered-row panel: a fixed label column
- * (widest label wins) with the value wrapped in the remaining width, exactly
- * the `keyValue` shape the panel needs — scoped locally, no core import.
- */
-function renderDetailRows(rows, fg, gap, width) {
-  const labelColumn = Math.max(1, ...rows.map((row) => row.label.length));
-  const valueColumn = width - labelColumn - gap;
-  const lines = [];
-  for (const row of rows) {
-    const label = fg("dim", row.label);
-    const wrapped = wrapValue(row.value, Math.max(1, valueColumn));
-    if (valueColumn < 8) {
-      lines.push(label);
-      for (const line of wrapped) lines.push(`  ${fg(row.valueColor, line)}`);
-      continue;
-    }
-    const hanging = " ".repeat(labelColumn + gap);
-    wrapped.forEach((line, index) => {
-      lines.push(
-        index === 0
-          ? `${label}${" ".repeat(labelColumn - row.label.length + gap)}${fg(row.valueColor, line)}`
-          : `${hanging}${fg(row.valueColor, line)}`,
-      );
-    });
-  }
-  return lines;
-}
 /**
  * The hovered row's detail panel: a coloured name head, then a label/value
  * pane (status · transport · detail) that uses the frame's width — the wide
@@ -122,17 +63,16 @@ export function renderRowDetail(row, fg, width) {
   const color = statusColor(row.status);
   const rows = [
     {
-      label: "status",
-      value: `${statusGlyph(row.status)} ${statusLabel(row.status)}`,
-      valueColor: color,
+      label: span("dim", "status"),
+      value: span(color, `${statusGlyph(row.status)} ${statusLabel(row.status)}`),
     },
   ];
   if (row.transport !== undefined) {
-    rows.push({ label: "transport", value: row.transport, valueColor: "dim" });
+    rows.push({ label: span("dim", "transport"), value: span("dim", row.transport) });
   }
-  rows.push({ label: "detail", value: row.detail, valueColor: "dim" });
+  rows.push({ label: span("dim", "detail"), value: span("dim", row.detail) });
   const head = fg(color, `${statusGlyph(row.status)} ${row.name}`);
-  return [head, ...renderDetailRows(rows, fg, 2, width)];
+  return [head, ...keyValue(rows, fg, { gap: 2 })(width)];
 }
 /** Plain (uncoloured) `SelectItem`s from board rows — colour lives only in the detail panel. */
 export function rowsToItems(rows) {

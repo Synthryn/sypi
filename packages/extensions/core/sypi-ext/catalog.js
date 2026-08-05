@@ -16,7 +16,7 @@ import {
   isValidExtensionApiRange,
   parseSypiPackageManifest,
   satisfiesExtensionApi,
-  readCatalogFile,
+  readSeedCatalog,
   migrateIndex,
   searchIndex,
   readCatalog as readIndex,
@@ -43,20 +43,12 @@ function installableIndex(index) {
   return { ...index, extensions: index.extensions.filter((entry) => !isUnavailableEntry(entry)) };
 }
 /**
- * The product catalog seed, resolved repo-relatively; the package build
- * rewrites this specifier to the bundled kit's core mirror.
- */
-const PRODUCT_SEED = "packages/coding-agent/src/core/catalog/index.json";
-const defaultIndexPath = join(import.meta.dirname, "..", "..", "..", "..", PRODUCT_SEED);
-/**
- * Seed the global copy of the index from the bundle when absent. Write-only-
- * when-absent, so a user's edits survive a restart. A version 1 copy seeded
- * earlier is migrated to v2 in place.
+ * Seed the global copy of the index from the product seed when absent.
+ * Write-only-when-absent, so a user's edits survive a restart. A version 1
+ * copy seeded earlier is migrated to v2 in place.
  */
 export function seedIndex() {
   const target = join(stateDir(DOMAIN), INDEX_FILE);
-  const defaults = readCatalogFile(defaultIndexPath);
-  if (defaults === undefined) return;
   if (existsSync(target)) {
     const onDisk = readLegacyIndexFile(target);
     if (onDisk !== undefined) {
@@ -67,6 +59,10 @@ export function seedIndex() {
     }
     return;
   }
+  // An empty read means the seed is absent or malformed in this layout;
+  // seeding an empty copy would shadow a later good seed in the layered read.
+  const defaults = readSeedCatalog();
+  if (defaults.extensions.length === 0) return;
   writeFileSync(target, `${JSON.stringify(installableIndex(defaults), null, 2)}\n`);
 }
 function readLegacyIndexFile(path) {

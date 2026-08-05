@@ -165,7 +165,7 @@ async function runBoard(ctx, notify, getAllTools) {
         performInstall: (row, onStage) => installRow(ctx, row, onStage),
         performRemove: (row) => removeRow(ctx, row),
       }),
-    { height: "centered", title: "extensions", tapSelect: true },
+    { height: "centered", title: "extensions" },
   );
   if (chosen === undefined) return;
   notify(chosen.message, chosen.ok ? "info" : "warning");
@@ -253,6 +253,13 @@ async function runArgument(ctx, notify, args) {
         `ext ${resolved.indexed.name} needs extension api ${resolved.indexed.extensionApi} but this build is ${EXTENSION_API_VERSION} - update the index or use a compatible build`,
         "warning",
       );
+      return;
+    }
+    // Record the indexed extension-api contract before the fetch, exactly like
+    // the picker path, so the host's index-agreement check applies to argument
+    // installs too. The package layer leaves the recorded entry as is.
+    if (editInstallList(resolved.source, true, resolved.indexed?.extensionApi) === undefined) {
+      notify(UNREADABLE_LIST, "warning");
       return;
     }
     await installRemote(ctx, resolved.source, resolved.indexed?.requirements);

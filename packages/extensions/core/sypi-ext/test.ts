@@ -6,6 +6,14 @@ import type {
   ToolInfo,
 } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
+import { mountBoard, readSeedCatalog } from "@synthryn/sypi-coding-agent/extension-api";
+import type { Component, RenderContext, RenderedRegion } from "@synthryn/sypi-tui";
+import {
+  getKeybindings,
+  KeybindingsManager,
+  setKeybindings,
+  TUI_KEYBINDINGS,
+} from "@synthryn/sypi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   createHarness,
@@ -30,6 +38,7 @@ import {
   type IndexEntry,
 } from "./catalog.ts";
 import { registerExt, requirementDisclosure } from "./index.ts";
+import { HEADER_ROWS } from "./picker-support.ts";
 import {
   ExtensionPicker,
   measureTokenFacts,
@@ -356,6 +365,20 @@ describe("sypi-ext index", () => {
     writeFileSync(target, JSON.stringify({ version: 1, extensions: [] }));
     seedIndex();
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ version: 2, extensions: [] });
+  });
+
+  // The seed is read through the extension API's readSeedCatalog, which
+  // resolves next to the product catalog module in every layout (source
+  // checkout, bundled kit, dist) — never against a repo checkout path.
+  it("seeds exactly the product seed the extension api serves, minus unshipped entries", () => {
+    createHarness();
+    seedIndex();
+    const seeded: unknown = JSON.parse(readFileSync(testStatePath("ext", "index.json"), "utf8"));
+    const seed = readSeedCatalog();
+    expect(seeded).toEqual({
+      version: 2,
+      extensions: seed.extensions.filter((entry) => entry.name !== "mysql"),
+    });
   });
 
   it("lets the global copy win over the bundle", () => {
@@ -744,7 +767,11 @@ describe("sypi-ext command", () => {
       string,
       unknown
     >;
-    expect(settings["packages"]).toEqual(["npm:sypi-extra@0.2.0"]);
+    // The argument path records the indexed extension-api contract with the
+    // source, exactly like a picker install.
+    expect(settings["packages"]).toEqual([
+      { source: "npm:sypi-extra@0.2.0", extensionApi: ">=0.3 <0.4" },
+    ]);
     expect(h.notifications.at(-1)?.level).toBe("info");
   });
 
@@ -1139,6 +1166,20 @@ function makePicker(options: {
   };
 }
 
+/** Identity colouring for the mounted-board theme stub. */
+const identity = (_color: unknown, text: string): string => text;
+
+/** A capturing RenderContext: appends published regions, absolute offsets resolved. */
+function regionsAt(regions: RenderedRegion[], rows: number, columns = 0): RenderContext {
+  return {
+    publish: (region): void => {
+      regions.push({ ...region, row: region.row + rows, column: region.column + columns });
+    },
+    offset: (moreRows, moreColumns = 0): RenderContext =>
+      regionsAt(regions, rows + moreRows, columns + moreColumns),
+  };
+}
+
 function toolInfo(name: string, path: string): ToolInfo {
   return {
     name,
@@ -1280,6 +1321,96 @@ describe("sypi-ext picker", () => {
     text = render().join("\n");
     expect(text).toContain("search: w");
     expect(text).toContain("available  other");
+  });
+
+  it("shows a picker-owned empty state when a search matches nothing", () => {
+    const { picker, render } = makePicker({ rows: [availableRow()] });
+    picker.handleInput("z");
+    picker.handleInput("z");
+    const text = render().join("\n");
+    expect(text).toContain("no extensions match zz");
+    expect(text).toContain("esc clears");
+    expect(text).not.toContain("No matching commands");
+    picker.handleInput("\u001b");
+    expect(render().join("\n")).toContain("available  sample");
+  });
+
+  it("derives the footer legend from the binding table and advertises q", () => {
+    const { render } = makePicker({ rows: [availableRow()] });
+    expect(render().at(-1)).toContain("q/esc close");
+    const original = getKeybindings();
+    try {
+      setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.confirm": "ctrl+o" }));
+      expect(render().at(-1)).toContain("ctrl+o installs or removes");
+    } finally {
+      setKeybindings(original);
+    }
+  });
+
+  it("publishes pointer regions for list rows while browsing, and none once confirming", () => {
+    const { picker } = makePicker({
+      rows: [availableRow(), availableRow(pickerEntry({ name: "other" }))],
+    });
+    const browsing: RenderedRegion[] = [];
+    picker.render(80, regionsAt(browsing, 0));
+    expect(browsing.map((region) => region.id)).toEqual(["select-item-0", "select-item-1"]);
+    expect(browsing.map((region) => region.row)).toEqual([HEADER_ROWS, HEADER_ROWS + 1]);
+
+    // A click on the second row selects and activates it: the confirm step
+    // opens for that row, and the regions stop publishing.
+    browsing[1]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+    expect(picker.render(80).join("\n")).toContain("install other");
+    const confirming: RenderedRegion[] = [];
+    picker.render(80, regionsAt(confirming, 0));
+    expect(confirming).toEqual([]);
+  });
+
+  it("publishes clickable row regions through the mounted centered board", async () => {
+    const regions: RenderedRegion[] = [];
+    const custom = (
+      factory: (
+        tui: { requestRender(): void },
+        theme: { fg: typeof identity; bg: typeof identity; bold(text: string): string },
+        keybindings: KeybindingsManager,
+        done: (result: PickerResult | undefined) => void,
+      ) => Component,
+    ): Promise<PickerResult | undefined> =>
+      new Promise((resolve) => {
+        const component = factory(
+          { requestRender: (): void => {} },
+          { fg: identity, bg: identity, bold: (text) => text },
+          new KeybindingsManager(TUI_KEYBINDINGS),
+          resolve,
+        );
+        component.render(80, regionsAt(regions, 0));
+        // A click on the second row opens its confirm step through the frame.
+        regions[1]?.handlePointer({ kind: "activate", row: 0, column: 0 });
+        expect(component.render(80).join("\n")).toContain("install other");
+        component.handleInput?.("\u001b");
+        component.handleInput?.("\u001b");
+      });
+    const ctx = { ui: { custom } } as unknown as Pick<ExtensionContext, "ui">;
+    const chosen = await mountBoard<PickerResult | undefined>(
+      ctx,
+      (done, host) =>
+        new ExtensionPicker({
+          rows: [availableRow(), availableRow(pickerEntry({ name: "other" }))],
+          tokenFacts: new Map(),
+          fg: host.fg,
+          requestRender: host.requestRender,
+          done,
+          performInstall: async (row) => ({ message: `ext added ${row.source}`, ok: true }),
+          performRemove: (row) => ({ message: `ext removed ${row.source}`, ok: true }),
+        }),
+      { height: "centered", title: "extensions" },
+    );
+    expect(chosen).toBeUndefined();
+    // Frame chrome shifts rows by 1 (title border) and columns by 2 (`│ `);
+    // the picker's header shifts its list rows by HEADER_ROWS below that.
+    expect(regions.map((region) => [region.id, region.row, region.column])).toEqual([
+      ["select-item-0", 1 + HEADER_ROWS, 2],
+      ["select-item-1", 1 + HEADER_ROWS + 1, 2],
+    ]);
   });
 
   it("esc clears the search before dismissing the board", () => {
