@@ -59,6 +59,7 @@
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "check": "npm run build:packages && npm run check:extensions && npm run check:static && npm run check:tests",
+    "ci:local": "act push -W .github/workflows/ci.yml -j check",
     "check:extensions": "node scripts/check-extensions-fresh.mjs",
     "check:static": "node scripts/run-parallel.mjs typecheck typecheck:packages lint format:check boundaries commands spec:check profile:readers",
     "check:tests": "node scripts/run-parallel.mjs --limit 2 test:packages test test:optional-packages"

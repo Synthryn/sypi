@@ -1,0 +1,24 @@
+# Flags for local CI runs through act (https://nektosact.com), read from the
+# repo root by `npm run ci:local`. See "Local CI" in CONTRIBUTING.md.
+
+# act's default images are minimal; this community image tracks what
+# GitHub's ubuntu-latest runner ships (sudo, apt, git) and is published
+# for both amd64 and arm64.
+-P ubuntu-latest=ghcr.io/catthehacker/ubuntu:act-latest
+
+# Reuse already-fetched actions instead of hitting GitHub on every run.
+--action-offline-mode
+
+# Do not bind-mount the host's Docker socket into the job container: no CI
+# step needs Docker, and with a colima daemon the mount fails outright (the
+# VM cannot materialize the Mac-side socket path).
+--container-daemon-socket -
+
+# No --container-architecture on purpose: act then runs the container on the
+# host's native architecture. On Apple Silicon that is linux/arm64 — much
+# faster than emulating GitHub's amd64 runners, and it still catches the
+# Linux-vs-macOS differences that have actually broken this repo's CI
+# (act prints an M-series warning about this; it is expected). For exact
+# runner parity pass `--container-architecture linux/amd64`, which needs
+# emulation support in your Docker VM (e.g. colima with Rosetta) and is
+# several times slower.
