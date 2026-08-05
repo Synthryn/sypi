@@ -289,6 +289,12 @@ export const DECLARED_NON_GATES: readonly NonGate[] = [
     reason:
       "the host's declaration of what an input handler may return - the shape's definition, not a use of it",
   },
+  {
+    source: "packages/coding-agent/src/core/tool-authority-contract.ts",
+    shapes: ["reject"],
+    reason:
+      "the host's declaration of what a verdict may say - the shape's definition; the gates that write one live in tool-authority.ts",
+  },
 ];
 
 /**

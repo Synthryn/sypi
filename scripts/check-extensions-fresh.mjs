@@ -109,12 +109,26 @@ const RELATIVE_IMPORT_RE =
  * that exists, and every concrete (non-glob) package.json `files` entry must
  * exist. This is the only guard for packages whose committed runtime is
  * hand-maintained, where the rebuild comparison above cannot run.
+ *
+ * A file can be git-tracked (so `trackedFiles` lists it) yet absent from the
+ * working tree — deleted without `git rm`, or mid-edit by a concurrent
+ * agent — or unreadable (permissions). Either turns into a failure line here
+ * instead of an uncaught exception: this check exists to report exactly
+ * this kind of drift, so it must not crash on the condition it detects.
  */
 function structuralFailures(dir) {
   const name = relative(ROOT, dir);
   const failures = [];
   for (const file of trackedFiles(dir, ["*.js", "*.d.ts"])) {
-    const source = readFileSync(join(dir, file), "utf8");
+    let source;
+    try {
+      source = readFileSync(join(dir, file), "utf8");
+    } catch (error) {
+      const reason =
+        error.code === "ENOENT" ? "missing" : `unreadable (${error.code ?? error.message})`;
+      failures.push(`tracked runtime file ${reason} in ${name}: ${file}`);
+      continue;
+    }
     for (const match of source.matchAll(RELATIVE_IMPORT_RE)) {
       const specifier = match[1] ?? match[2];
       if (!existsSync(join(dir, dirname(file), specifier))) {
@@ -244,7 +258,17 @@ async function main() {
   // build-script-less packages, so it never hides behind the digest cache.
   let structural = 0;
   for (const dir of targets) {
-    for (const failure of structuralFailures(dir)) {
+    // A concurrent agent can remove the whole package tree between
+    // `extensionPackages` listing it and the check running; treat that (or
+    // any other failure this function did not anticipate) as a finding for
+    // this package rather than aborting every other package's check.
+    let failures;
+    try {
+      failures = structuralFailures(dir);
+    } catch (error) {
+      failures = [`structural check failed in ${relative(ROOT, dir)}: ${error.message}`];
+    }
+    for (const failure of failures) {
       console.error(`extensions-fresh: ${failure}`);
       structural += 1;
     }

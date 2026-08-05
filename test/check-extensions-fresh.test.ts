@@ -200,6 +200,23 @@ describe("check-extensions-fresh", () => {
     expect(result.output).toContain("local-bash.js");
   });
 
+  it("reports, rather than crashes on, a tracked runtime file deleted from disk", () => {
+    // Mirrors an agent deleting a compiled `.js` without `git rm`: git still
+    // tracks it (so the structural check's `git ls-files` lists it), but
+    // reading it off disk throws ENOENT. That must become a failure line,
+    // not an uncaught exception that kills the whole gate.
+    const root = structuralFixture(
+      { "index.js": "export const x = 1;\n", "rpc.js": "export const y = 2;\n" },
+      ["index.js", "rpc.js"],
+    );
+    rmSync(join(root, "pkg", "rpc.js"));
+    const result = runChecker(root);
+    expect(result.status).toBe(1);
+    expect(result.output).not.toContain("ENOENT");
+    expect(result.output).not.toContain("at readFileSync");
+    expect(result.output).toContain("rpc.js");
+  });
+
   it("passes a build-script-less package whose shipped tree is structurally sound", () => {
     const root = structuralFixture(
       {
