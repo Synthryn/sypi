@@ -183,6 +183,8 @@ export interface ProviderAuthTransport {
   random?: (size: number) => Buffer;
   /** Overrides `spec.identity`, so a suite pins headers instead of reading the machine. */
   identity?: ProviderIdentity;
+  /** Token-refresh request timeout; defaults to the flow helpers' 30s bound. */
+  refreshTimeoutMs?: number;
   deviceLogin?: typeof deviceLogin;
   refreshTokens?: typeof refreshTokens;
   authCodeLogin?: typeof authCodeLogin;
@@ -358,6 +360,9 @@ export function buildProviderOAuth(
                 : {}),
               fetchImpl,
               now,
+              ...(transport.refreshTimeoutMs !== undefined
+                ? { timeoutMs: transport.refreshTimeoutMs }
+                : {}),
             }),
           ),
         );
@@ -370,6 +375,9 @@ export function buildProviderOAuth(
             refreshToken: credentials.refresh,
             fetchImpl,
             now,
+            ...(transport.refreshTimeoutMs !== undefined
+              ? { timeoutMs: transport.refreshTimeoutMs }
+              : {}),
           }),
         ),
       );

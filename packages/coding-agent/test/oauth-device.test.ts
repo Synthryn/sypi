@@ -103,6 +103,25 @@ describe("core/oauth-device", () => {
     ).rejects.toMatchObject({ code: "expired_token" });
   });
 
+  it("times out a stalled refresh instead of hanging on the token endpoint", async () => {
+    let signal: AbortSignal | undefined;
+    const stalledFetch: typeof fetch = (_input, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {}); // hung connection: never settles
+    };
+    await expect(
+      refreshTokens({
+        tokenUrl: "https://x.ai/token",
+        clientId: "grok-cli",
+        refreshToken: "old-ref",
+        fetchImpl: stalledFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("refreshes tokens, keeping the old refresh token when omitted", async () => {
     const fetchImpl = scriptedFetch(
       [{ status: 200, body: { access_token: "acc2", expires_in: 60 } }],

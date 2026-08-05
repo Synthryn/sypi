@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   authCodeLogin,
   pastedCallbackWaiter,
+  refreshAuthCodeTokens,
   type AuthCodeCallbackResult,
 } from "../src/core/oauth-code.ts";
 
@@ -96,5 +97,24 @@ describe("core/oauth-code paste fallback", () => {
     });
     expect(tokens).toEqual({ access: "acc", expires: 60_000 });
     expect(sent[0]).toContain("code=pasted-code");
+  });
+
+  it("times out a stalled refresh instead of hanging on the token endpoint", async () => {
+    let signal: AbortSignal | undefined;
+    const stalledFetch: typeof fetch = (_input, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {}); // hung connection: never settles
+    };
+    await expect(
+      refreshAuthCodeTokens({
+        tokenUrl: "https://provider.example/token",
+        clientId: "first-party-client",
+        refreshToken: "old-ref",
+        fetchImpl: stalledFetch,
+        now: () => 0,
+        timeoutMs: 25,
+      }),
+    ).rejects.toMatchObject({ name: "OAuthError", code: "timeout" });
+    expect(signal?.aborted).toBe(true);
   });
 });

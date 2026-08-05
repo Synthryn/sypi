@@ -89,16 +89,39 @@ export interface AuthCodeLoginConfig {
   timeoutMs?: number;
 }
 
+/** Bound on every token-endpoint request, matching the extension-oauth-host
+ *  precedent. A refresh runs under the per-provider credential modify lock, so
+ *  an unbounded stall here would freeze every request for that provider. */
+const TOKEN_REQUEST_TIMEOUT_MS = 30_000;
+
 async function postForm(
   fetchImpl: typeof fetch,
   url: string,
   form: Record<string, string>,
+  timeoutMs: number,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(form).toString(),
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new OAuthError("timeout", `token request timed out after ${timeoutMs / 1000}s`));
+    }, timeoutMs);
   });
+  let response: Response;
+  try {
+    response = await Promise.race([
+      fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(form).toString(),
+        signal: controller.signal,
+      }),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   const body: unknown = await response.json().catch(() => ({}));
   return {
     status: response.status,
@@ -299,15 +322,20 @@ export async function authCodeLogin(config: AuthCodeLoginConfig): Promise<OAuthT
     throw new OAuthError("state_mismatch", "OAuth state mismatch — aborting login");
   }
 
-  const exchange = await postForm(fetchImpl, config.tokenUrl, {
-    grant_type: "authorization_code",
-    client_id: config.clientId,
-    code: callback.code,
-    redirect_uri: config.redirectUri,
-    code_verifier: verifier,
-    ...(config.clientSecret !== undefined ? { client_secret: config.clientSecret } : {}),
-    ...config.extraTokenParams,
-  });
+  const exchange = await postForm(
+    fetchImpl,
+    config.tokenUrl,
+    {
+      grant_type: "authorization_code",
+      client_id: config.clientId,
+      code: callback.code,
+      redirect_uri: config.redirectUri,
+      code_verifier: verifier,
+      ...(config.clientSecret !== undefined ? { client_secret: config.clientSecret } : {}),
+      ...config.extraTokenParams,
+    },
+    TOKEN_REQUEST_TIMEOUT_MS,
+  );
   if (exchange.status !== 200) {
     throw new OAuthError(
       str(exchange.body, "error") ?? "token_exchange_failed",
@@ -327,19 +355,26 @@ export interface AuthCodeRefreshConfig {
   extraTokenParams?: Record<string, string>;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Request timeout so a stalled token endpoint fails the refresh (default 30s). */
+  timeoutMs?: number;
 }
 
 /** Exchange a refresh token for fresh tokens (rotating refresh supported). */
 export async function refreshAuthCodeTokens(config: AuthCodeRefreshConfig): Promise<OAuthTokens> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
-  const response = await postForm(fetchImpl, config.tokenUrl, {
-    grant_type: "refresh_token",
-    refresh_token: config.refreshToken,
-    client_id: config.clientId,
-    ...(config.clientSecret !== undefined ? { client_secret: config.clientSecret } : {}),
-    ...config.extraTokenParams,
-  });
+  const response = await postForm(
+    fetchImpl,
+    config.tokenUrl,
+    {
+      grant_type: "refresh_token",
+      refresh_token: config.refreshToken,
+      client_id: config.clientId,
+      ...(config.clientSecret !== undefined ? { client_secret: config.clientSecret } : {}),
+      ...config.extraTokenParams,
+    },
+    config.timeoutMs ?? TOKEN_REQUEST_TIMEOUT_MS,
+  );
   if (response.status !== 200) {
     throw new OAuthError(
       str(response.body, "error") ?? "refresh_failed",

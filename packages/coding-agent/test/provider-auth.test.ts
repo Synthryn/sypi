@@ -71,6 +71,8 @@ const DEVICE_START: ScriptedResponse = {
 
 const transport = { sleep: async (): Promise<void> => {}, now: (): number => 1_000_000 };
 
+const stalledFetch: typeof fetch = () => new Promise<Response>(() => {}); // never settles
+
 describe("core/provider-auth", () => {
   afterEach(() => {
     resetProviderAuthRegistry();
@@ -303,6 +305,33 @@ describe("core/provider-auth", () => {
 
     const credentials: ProviderCredentials = { access: "only" };
     await expect(oauth.refreshToken(credentials)).resolves.toEqual(credentials);
+  });
+
+  it("fails a refresh against a stalled token endpoint within the bound instead of freezing", async () => {
+    const bounded = { ...transport, fetchImpl: stalledFetch, refreshTimeoutMs: 25 };
+
+    const device = buildProviderOAuth(DEVICE_SPEC, bounded);
+    await expect(device.refreshToken({ access: "old", refresh: "ref" })).rejects.toMatchObject({
+      name: "OAuthError",
+      code: "timeout",
+    });
+
+    const authCodeSpec: ProviderAuthSpec = {
+      provider: "browser-example",
+      name: "Browser Example",
+      clientId: "client-xyz",
+      tokenUrl: "https://auth.example.test/token",
+      grant: {
+        kind: "auth-code",
+        authorizeUrl: "https://auth.example.test/authorize",
+        redirectUri: "http://localhost:8976/callback",
+      },
+    };
+    const authCode = buildProviderOAuth(authCodeSpec, bounded);
+    await expect(authCode.refreshToken({ access: "old", refresh: "ref" })).rejects.toMatchObject({
+      name: "OAuthError",
+      code: "timeout",
+    });
   });
 
   it("never overwrites a header the flow already set", async () => {

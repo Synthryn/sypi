@@ -52,16 +52,39 @@ function defaultSleep(ms: number): Promise<void> {
   });
 }
 
+/** Bound on every token-endpoint request, matching the extension-oauth-host
+ *  precedent. A refresh runs under the per-provider credential modify lock, so
+ *  an unbounded stall here would freeze every request for that provider. */
+const TOKEN_REQUEST_TIMEOUT_MS = 30_000;
+
 async function postForm(
   fetchImpl: typeof fetch,
   url: string,
   form: Record<string, string>,
+  timeoutMs: number,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(form).toString(),
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new OAuthError("timeout", `token request timed out after ${timeoutMs / 1000}s`));
+    }, timeoutMs);
   });
+  let response: Response;
+  try {
+    response = await Promise.race([
+      fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(form).toString(),
+        signal: controller.signal,
+      }),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   const body: unknown = await response.json().catch(() => ({}));
   return {
     status: response.status,
@@ -96,12 +119,17 @@ export async function deviceLogin(config: DeviceLoginConfig): Promise<OAuthToken
   const sleep = config.sleep ?? defaultSleep;
   const now = config.now ?? Date.now;
 
-  const start = await postForm(fetchImpl, config.deviceAuthUrl, {
-    client_id: config.clientId,
-    ...(config.scopes !== undefined && config.scopes.length > 0
-      ? { scope: config.scopes.join(" ") }
-      : {}),
-  });
+  const start = await postForm(
+    fetchImpl,
+    config.deviceAuthUrl,
+    {
+      client_id: config.clientId,
+      ...(config.scopes !== undefined && config.scopes.length > 0
+        ? { scope: config.scopes.join(" ") }
+        : {}),
+    },
+    TOKEN_REQUEST_TIMEOUT_MS,
+  );
   if (start.status !== 200) {
     throw new OAuthError(
       str(start.body, "error") ?? "device_auth_failed",
@@ -127,11 +155,16 @@ export async function deviceLogin(config: DeviceLoginConfig): Promise<OAuthToken
   while (now() < deadline) {
     await sleep(intervalSeconds * 1000);
     if (now() >= deadline) break;
-    const poll = await postForm(fetchImpl, config.tokenUrl, {
-      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-      device_code: deviceCode,
-      client_id: config.clientId,
-    });
+    const poll = await postForm(
+      fetchImpl,
+      config.tokenUrl,
+      {
+        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+        device_code: deviceCode,
+        client_id: config.clientId,
+      },
+      TOKEN_REQUEST_TIMEOUT_MS,
+    );
     if (poll.status === 200) {
       return toTokens(poll.body, { fetchImpl, tokenUrl: config.tokenUrl, now });
     }
@@ -155,16 +188,23 @@ export interface RefreshConfig {
   refreshToken: string;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Request timeout so a stalled token endpoint fails the refresh (default 30s). */
+  timeoutMs?: number;
 }
 
 export async function refreshTokens(config: RefreshConfig): Promise<OAuthTokens> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;
-  const response = await postForm(fetchImpl, config.tokenUrl, {
-    grant_type: "refresh_token",
-    refresh_token: config.refreshToken,
-    client_id: config.clientId,
-  });
+  const response = await postForm(
+    fetchImpl,
+    config.tokenUrl,
+    {
+      grant_type: "refresh_token",
+      refresh_token: config.refreshToken,
+      client_id: config.clientId,
+    },
+    config.timeoutMs ?? TOKEN_REQUEST_TIMEOUT_MS,
+  );
   if (response.status !== 200) {
     throw new OAuthError(
       str(response.body, "error") ?? "refresh_failed",
