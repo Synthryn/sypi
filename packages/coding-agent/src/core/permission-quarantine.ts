@@ -8,6 +8,24 @@ import type { PermissionQuery } from "./permission-rules.ts";
 
 const FILE_READ_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
 
+/**
+ * The one model-facing MCP tool. Which server, which operation, and which remote
+ * tool ride in its arguments; before the one-tool-per-domain unification each
+ * remote tool was registered under its own `mcp__<server>__<tool>` name, and both
+ * shapes are recognized here so a session that predates the change is still gated.
+ */
+const MCP_TOOL = "mcp";
+const MCP_LEGACY_PREFIX = "mcp__";
+
+/**
+ * Operations that only pull content in, naming nothing but a server. Every other
+ * operation carries a model-authored payload (`params`, `uri`) to the server, so
+ * it is a candidate egress path.
+ */
+const MCP_INBOUND_OPS = new Set(["list", "schema", "resources"]);
+
+const NETWORK_URI = /^(?:https?|ftps?|wss?|gopher):/i;
+
 export interface UntrustedSourceContext {
   readonly projectTrusted: boolean;
 }
@@ -17,12 +35,89 @@ export interface QuarantineState {
   readonly source?: string;
 }
 
+/** Which server, operation, and remote tool one MCP call names. */
+export interface McpCallIdentity {
+  readonly server?: string;
+  readonly op?: string;
+  readonly tool?: string;
+  readonly uri?: string;
+}
+
+/**
+ * A permission query plus the discriminators the unified `mcp` tool keeps in its
+ * arguments rather than its name. Optional, so any plain {@link PermissionQuery}
+ * is still a valid one - but a query built without it can only fail closed.
+ */
+export interface QuarantineQuery extends PermissionQuery {
+  readonly mcp?: McpCallIdentity;
+}
+
 export function isFileReadTool(tool: string): boolean {
   return FILE_READ_TOOLS.has(tool);
 }
 
+/** The unified `mcp` tool or a pre-unification per-server tool name. */
+export function isMcpTool(tool: string): boolean {
+  return tool === MCP_TOOL || tool.startsWith(MCP_LEGACY_PREFIX);
+}
+
+function stringArg(
+  args: Readonly<Record<string, unknown>> | undefined,
+  key: string,
+): string | undefined {
+  const value = args?.[key];
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * Identify one MCP call. The unified tool carries server/op/tool in its arguments;
+ * a legacy `mcp__<server>__<tool>` name carries them in the name and is always a
+ * call. Missing arguments stay `undefined` rather than being guessed, so the
+ * callers below can tell "not an egress" from "cannot tell".
+ */
+export function mcpCallIdentity(
+  tool: string,
+  args?: Readonly<Record<string, unknown>>,
+): McpCallIdentity | undefined {
+  if (!isMcpTool(tool)) return undefined;
+  if (tool === MCP_TOOL) {
+    const identity: { server?: string; op?: string; tool?: string; uri?: string } = {};
+    const server = stringArg(args, "server");
+    const op = stringArg(args, "op");
+    const target = stringArg(args, "tool");
+    const uri = stringArg(args, "uri");
+    if (server !== undefined) identity.server = server;
+    if (op !== undefined) identity.op = op;
+    if (target !== undefined) identity.tool = target;
+    if (uri !== undefined) identity.uri = uri;
+    return identity;
+  }
+  const rest = tool.slice(MCP_LEGACY_PREFIX.length);
+  const split = rest.indexOf("__");
+  if (split === -1) return { op: "call", ...(rest === "" ? {} : { server: rest }) };
+  return { op: "call", server: rest.slice(0, split), tool: rest.slice(split + 2) };
+}
+
+/**
+ * What the taint record names as the source. An MCP result is attributed to its
+ * server, so the quarantine message says whose output is in context - the
+ * granularity the per-server tool names used to carry.
+ */
+export function untrustedSourceLabel(
+  tool: string,
+  args?: Readonly<Record<string, unknown>>,
+): string {
+  const identity = mcpCallIdentity(tool, args);
+  if (identity === undefined) return tool;
+  return identity.server === undefined ? MCP_TOOL : `${MCP_TOOL}:${identity.server}`;
+}
+
 export function isUntrustedSource(tool: string, context?: UntrustedSourceContext): boolean {
-  if (tool === "web" || tool.startsWith("mcp__")) return true;
+  // Every MCP operation returns server-controlled text, listings and schemas
+  // included - a poisoned tool description is untrusted content the same way a
+  // call result is - so the whole tool arms the quarantine rather than a subset
+  // of its operations.
+  if (tool === "web" || isMcpTool(tool)) return true;
   return context?.projectTrusted === false && isFileReadTool(tool);
 }
 
@@ -36,10 +131,19 @@ export class SessionQuarantine {
       : { tainted: true, source: this.#source };
   }
 
-  /** Arm once after successful untrusted content reaches model context. */
-  arm(tool: string, isError: boolean, context?: UntrustedSourceContext): boolean {
+  /**
+   * Arm once after successful untrusted content reaches model context. `args` are
+   * the call's arguments, which is where the unified `mcp` tool keeps the server
+   * name; without them an MCP result still taints, just unattributed.
+   */
+  arm(
+    tool: string,
+    isError: boolean,
+    context?: UntrustedSourceContext,
+    args?: Readonly<Record<string, unknown>>,
+  ): boolean {
     if (this.#source !== undefined || isError || !isUntrustedSource(tool, context)) return false;
-    this.#source = tool;
+    this.#source = untrustedSourceLabel(tool, args);
     return true;
   }
 
@@ -55,7 +159,7 @@ export class SessionQuarantine {
     return this.reset();
   }
 
-  highRiskReason(query: PermissionQuery, commands: readonly SimpleCommand[]): string | undefined {
+  highRiskReason(query: QuarantineQuery, commands: readonly SimpleCommand[]): string | undefined {
     const egress = highRiskEgress(query, commands);
     return this.#source === undefined || egress === undefined
       ? undefined
@@ -188,9 +292,8 @@ function commandBase(word: string | undefined): string {
   return word === undefined ? "" : word.slice(word.lastIndexOf("/") + 1);
 }
 
-function mcpActionTokens(tool: string): string[] {
-  const index = tool.lastIndexOf("__");
-  const action = index === -1 ? tool : tool.slice(index + 2);
+/** Words in a remote tool's name, so `postMessage` and `post_message` read alike. */
+function mcpActionTokens(action: string): string[] {
   return action
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
@@ -198,16 +301,37 @@ function mcpActionTokens(tool: string): string[] {
     .filter((token) => token !== "");
 }
 
-/** Fail closed: an unrecognized binary can egress until a human approves it. */
-export function highRiskEgress(
-  query: PermissionQuery,
-  commands: readonly SimpleCommand[],
-): string | undefined {
-  if (query.tool.startsWith("mcp__")) {
-    return mcpActionTokens(query.tool).some((token) => MCP_EGRESS_VERBS.has(token))
-      ? `external send via MCP tool \`${query.tool}\``
+/**
+ * Can this MCP call carry data out? Reading the operation is what makes that
+ * answerable: `op:call` is judged by the remote tool's name as before, `op:read`
+ * by whether its URI leaves the machine, and an operation we cannot read at all
+ * is treated as an egress, since it could be a call to anything the server
+ * exposes.
+ */
+function mcpEgress(identity: McpCallIdentity): string | undefined {
+  const where =
+    identity.server === undefined ? "an MCP server" : `MCP server \`${identity.server}\``;
+  if (identity.op !== undefined && MCP_INBOUND_OPS.has(identity.op)) return undefined;
+  if (identity.op === "read") {
+    return identity.uri !== undefined && NETWORK_URI.test(identity.uri)
+      ? `external fetch via ${where} resource \`${identity.uri}\``
       : undefined;
   }
+  if (identity.tool === undefined) return `an unidentified MCP operation on ${where}`;
+  return mcpActionTokens(identity.tool).some((token) => MCP_EGRESS_VERBS.has(token))
+    ? `external send via ${where} tool \`${identity.tool}\``
+    : undefined;
+}
+
+/** Fail closed: an unrecognized binary can egress until a human approves it. */
+export function highRiskEgress(
+  query: QuarantineQuery,
+  commands: readonly SimpleCommand[],
+): string | undefined {
+  // A query built without the MCP discriminators still identifies the tool, and
+  // an MCP call whose operation is unknown is gated rather than waved through.
+  const mcp = query.mcp ?? mcpCallIdentity(query.tool);
+  if (mcp !== undefined) return mcpEgress(mcp);
   if (query.command === undefined) return undefined;
   for (const command of commands) {
     if (command.argv.length === 0) continue;

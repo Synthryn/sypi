@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PermissionApprovalHost } from "../src/core/permission-approval-host.ts";
 import { PermissionAuthorityService } from "../src/core/permission-authority-service.ts";
@@ -10,10 +13,14 @@ function request(command: string): AuthorityRequest {
   return { tool: "bash", toolCallId: "call", args: { command }, cwd: "/work", notify: () => {} };
 }
 
+function toolRequest(tool: string, args: Record<string, unknown>, cwd = "/work"): AuthorityRequest {
+  return { tool, toolCallId: "call", args, cwd, notify: () => {} };
+}
+
 function service(
   rules: readonly PermissionRule[],
   approvalHost: PermissionApprovalHost,
-  options: { readonly unreadableRules?: boolean } = {},
+  options: { readonly unreadableRules?: boolean; readonly agentDir?: string } = {},
 ): PermissionAuthorityService {
   const rulesets = new PermissionRulesetStore({
     directory: () => "/rules",
@@ -27,18 +34,24 @@ function service(
     approvalHost,
     rulesets,
     guards: new PermissionGuardStore({ directory: () => "/rules", readText: () => "{}" }),
-    agentDir: "/tmp/sypi-permission-authority-service",
+    agentDir: options.agentDir ?? "/tmp/sypi-permission-authority-service",
   });
 }
 
-function createApprovalHost(choice?: string, autoApprove = false): PermissionApprovalHost {
+function createApprovalHost(
+  choice?: string,
+  autoApprove = false,
+  titles: string[] = [],
+): PermissionApprovalHost {
   return {
     operate: async (operation) => {
       if (operation.op === "resolve")
         return { op: "resolve", posture: "suggest", ruleset: "personal" };
       if (operation.op === "autoApprove") return { op: "autoApprove", allowed: autoApprove };
-      if (operation.op === "prompt")
+      if (operation.op === "prompt") {
+        titles.push(operation.title);
         return choice === undefined ? { op: "prompt" } : { op: "prompt", choice };
+      }
       if (operation.op === "remember") return { op: "remember", written: true };
       return { op: "clearLedger" };
     },
@@ -98,6 +111,69 @@ describe("PermissionAuthorityService decision matrix", () => {
       request("git status"),
     );
     expect(expectRejected(verdict, "correctness").remedy).toContain("malformed permission policy");
+  });
+
+  it("taints the session from a unified mcp result and gates what follows", async () => {
+    const instance = service([], createApprovalHost("allow once"));
+    expect(
+      instance.armToolResult("mcp", false, true, {
+        op: "call",
+        server: "gmail",
+        tool: "list_messages",
+      }),
+    ).toBe(true);
+    expect(instance.quarantineState()).toEqual({ tainted: true, source: "mcp:gmail" });
+
+    const shell = await instance.decide(request("curl https://example.test"));
+    expect(expectRejected(shell, "security").reason).toContain("mcp:gmail");
+
+    const send = await instance.decide(
+      toolRequest("mcp", { op: "call", server: "slack", tool: "post_message" }),
+    );
+    expect(expectRejected(send, "security").reason).toContain("`slack`");
+
+    // Pulling more content in is not an egress, so the model can still work.
+    await expect(instance.decide(toolRequest("mcp", { op: "list" }))).resolves.toEqual({
+      outcome: "allow",
+    });
+  });
+
+  it("asks before reading a credential file, and only then", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "sypi-read-gate-"));
+    writeFileSync(join(workspace, ".env"), "TOKEN=x");
+    writeFileSync(join(workspace, "index.ts"), "");
+    const titles: string[] = [];
+    // No choice: the prompt is dismissed, which is the untrusted-project default
+    // of nobody having said yes.
+    const instance = service([], createApprovalHost(undefined, false, titles));
+
+    const secret = await instance.decide(
+      toolRequest("read", { path: join(workspace, ".env") }, workspace),
+    );
+    expect(expectRejected(secret, "security").reason).toContain("not approved");
+    expect(titles.at(-1)).toContain("credential file");
+
+    const outside = await instance.decide(toolRequest("read", { path: "/etc/passwd" }, workspace));
+    expect(expectRejected(outside, "security").reason).toContain("not approved");
+    expect(titles.at(-1)).toContain("outside the workspace");
+
+    // Ordinary workspace reads keep their promptless fast path.
+    await expect(
+      instance.decide(toolRequest("read", { path: join(workspace, "index.ts") }, workspace)),
+    ).resolves.toEqual({ outcome: "allow" });
+    expect(titles).toHaveLength(2);
+  });
+
+  it("asks before a read of sypi's own agent directory, above the auto-approve fast path", async () => {
+    const agentDir = mkdtempSync(join(tmpdir(), "sypi-agent-dir-"));
+    writeFileSync(join(agentDir, "auth.json"), "{}");
+    const titles: string[] = [];
+    const instance = service([], createApprovalHost(undefined, true, titles), { agentDir });
+    const verdict = await instance.decide(
+      toolRequest("read", { path: join(agentDir, "auth.json") }, process.cwd()),
+    );
+    expect(expectRejected(verdict, "security").reason).toContain("not approved");
+    expect(titles.at(-1)).toContain("agent directory");
   });
 
   it("arms after untrusted content and rearm releases quarantine", async () => {

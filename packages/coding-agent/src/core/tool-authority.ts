@@ -39,7 +39,11 @@ export interface GateClassContract {
   readonly retryStable: boolean;
   /** A rejection must name what the caller can do about it. Enforced in the verdict type. */
   readonly requiresRemedy: boolean;
-  /** A second identical call after a rejection proceeds, recorded as an override. */
+  /**
+   * A rejection can be lifted for one call, but only by a person answering a fresh prompt. Never
+   * by the caller repeating itself: repetition is not consent, and a model steered by injected text
+   * repeats for free.
+   */
   readonly advisoryAfterRejection: boolean;
 }
 
@@ -51,8 +55,9 @@ export interface GateClassContract {
  * is deliberately not replayed. It is a statement about the context ("nobody can answer this here"),
  * and its remedy is usually to change that context; memoizing it would make the remedy a lie.
  *
- * `policy` rejects once with its remedy and then lets an insistent caller through, so a convention
- * cannot deadlock the loop.
+ * `policy` rejects once with its remedy, and a caller that insists gets the question put to the
+ * user rather than an automatic pass - so a convention cannot deadlock the loop, and cannot be
+ * talked past either. With nobody to ask, the rejection stands.
  */
 export const GATE_CLASS_CONTRACT: Readonly<Record<GateClass, GateClassContract>> = {
   security: { retryStable: true, requiresRemedy: false, advisoryAfterRejection: false },
@@ -168,6 +173,12 @@ export interface AuthorityDecision {
 
 interface LedgerEntry {
   readonly gate: GateClass;
+  /**
+   * The user was asked to lift this rejection and said no. Recorded so an advisory class stops
+   * asking: a caller that repeats after a refusal is answered from here, and cannot wear the user
+   * down by making the same request until one prompt is misread.
+   */
+  readonly escalationRefused?: boolean;
   readonly decider: string;
   readonly reason: string;
 }
@@ -535,6 +546,30 @@ function ceilingRejection(
   };
 }
 
+const KEEP_REJECTION = "keep the rejection";
+const RUN_ANYWAY = "run it anyway";
+
+/**
+ * Put an advisory rejection back to the user, once, for one call. Insisting is what gets the
+ * question asked; only the answer gets the call through. No prompt means no one to ask, which is a
+ * no - the same rule a decider follows - and a prompt that fails is read the same way.
+ */
+async function userLiftsRejection(
+  request: AuthorityRequest,
+  recorded: LedgerEntry,
+): Promise<boolean> {
+  if (request.prompt === undefined) return false;
+  try {
+    const choice = await request.prompt(`${recorded.reason} - run this anyway?`, [
+      KEEP_REJECTION,
+      RUN_ANYWAY,
+    ]);
+    return choice === RUN_ANYWAY;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Authorize one tool call. Called by the agent loop after the `tool_call` chain, on the arguments
  * that will execute.
@@ -597,7 +632,7 @@ async function authorizeWith(
   const key = ledgerKey(request);
   const recorded = state.ledger.get(key);
   if (recorded !== undefined) {
-    if (GATE_CLASS_CONTRACT[recorded.gate].retryStable) {
+    if (GATE_CLASS_CONTRACT[recorded.gate].retryStable || recorded.escalationRefused === true) {
       auditGateDecision({
         tool: request.tool,
         call: request.toolCallId,
@@ -610,17 +645,33 @@ async function authorizeWith(
       return { authorized: false, reason: recorded.reason };
     }
     if (GATE_CLASS_CONTRACT[recorded.gate].advisoryAfterRejection) {
-      state.ledger.delete(key);
+      // A yes is spent on this one call - the entry goes, so the next identical call is
+      // decided from scratch instead of inheriting this answer. A no is recorded and
+      // replayed from here on, so refusing once ends the question for the session.
+      if (await userLiftsRejection(request, recorded)) {
+        state.ledger.delete(key);
+        auditGateDecision({
+          tool: request.tool,
+          call: request.toolCallId,
+          verdict: "override",
+          gate: recorded.gate,
+          decider: recorded.decider,
+          detail,
+          reason: recorded.reason,
+        });
+        return { authorized: true };
+      }
+      state.ledger.set(key, { ...recorded, escalationRefused: true });
       auditGateDecision({
         tool: request.tool,
         call: request.toolCallId,
-        verdict: "override",
+        verdict: "replay",
         gate: recorded.gate,
         decider: recorded.decider,
         detail,
         reason: recorded.reason,
       });
-      return { authorized: true };
+      return { authorized: false, reason: recorded.reason };
     }
   }
 

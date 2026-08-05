@@ -232,19 +232,59 @@ describe("tool-call authority", () => {
     expect(state.calls).toBe(2);
   });
 
-  it("lets a policy rejection through on the second attempt, recorded as an override", async () => {
-    const state = counting("convention", {
-      outcome: "reject",
-      gate: "policy",
-      reason: "prefer the project script",
-      remedy: "run `npm test` instead",
-    });
+  const convention: AuthorityVerdict = {
+    outcome: "reject",
+    gate: "policy",
+    reason: "prefer the project script",
+    remedy: "run `npm test` instead",
+  };
+
+  it("does not let repetition alone lift a policy rejection - it asks the user instead", async () => {
+    const state = counting("convention", convention);
     const first = await authorizeToolCall(request("bash", { command: "vitest" }));
     expect(first.authorized).toBe(false);
     expect(first.reason).toContain("run `npm test` instead");
-    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(true);
+    // The stock prompt dismisses, which is not a yes.
+    const second = await authorizeToolCall(request("bash", { command: "vitest" }));
+    expect(second.authorized).toBe(false);
+    expect(second.reason).toBe(first.reason);
+    expect(prompted.at(-1)).toContain("run this anyway?");
     expect(state.calls).toBe(1);
+    expect(gateRecords().map((r) => r.verdict)).toEqual(["reject", "replay"]);
+
+    // Refusing once settles it: repeating gets the recorded answer, not another prompt.
+    const asked = prompted.length;
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect(prompted).toHaveLength(asked);
+  });
+
+  it("lifts a policy rejection once the user says so, and only for that call", async () => {
+    const state = counting("convention", convention);
+    const insist = (): AuthorityRequest => ({
+      ...request("bash", { command: "vitest" }),
+      prompt: async () => "run it anyway",
+    });
+    expect((await authorizeToolCall(insist())).authorized).toBe(false);
+    expect((await authorizeToolCall(insist())).authorized).toBe(true);
     expect(gateRecords().map((r) => r.verdict)).toEqual(["reject", "override"]);
+    // The override was spent on that call: the next one is decided again.
+    expect((await authorizeToolCall(request("bash", { command: "vitest" }))).authorized).toBe(
+      false,
+    );
+    expect(state.calls).toBe(2);
+  });
+
+  it("keeps a policy rejection standing when there is nobody to ask", async () => {
+    counting("convention", convention);
+    expect(
+      (await authorizeToolCall(request("bash", { command: "vitest" }, false))).authorized,
+    ).toBe(false);
+    expect(
+      (await authorizeToolCall(request("bash", { command: "vitest" }, false))).authorized,
+    ).toBe(false);
+    expect(gateRecords().map((r) => r.verdict)).toEqual(["reject", "replay"]);
   });
 
   it("re-decides a correctness rejection, because its remedy is to change the context", async () => {

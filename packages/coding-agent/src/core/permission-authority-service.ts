@@ -1,9 +1,12 @@
 /** Session-owned quarantine lifecycle, separate until full policy migration. */
+import { isAbsolute, resolve } from "node:path";
+import { permissionPathWithinCwd } from "./permission-auto-approval.ts";
 import { normalize, type GuardConfig } from "./permission-command-guard.ts";
 import { classifyPermission } from "./permission-classification.ts";
 import { loadLearnedDenies, recordDenial } from "./permission-learned.ts";
-import { SessionQuarantine } from "./permission-quarantine.ts";
-import type { QuarantineState } from "./permission-quarantine.ts";
+import { mcpCallIdentity, SessionQuarantine } from "./permission-quarantine.ts";
+import type { QuarantineQuery, QuarantineState } from "./permission-quarantine.ts";
+import { isPermissionSecretFile } from "./permission-state.ts";
 import type { PermissionQuery, PermissionRule } from "./permission-rules.ts";
 import type { PermissionApprovalHost } from "./permission-approval-host.ts";
 import type { PermissionGuardStore } from "./permission-guard-store.ts";
@@ -17,21 +20,53 @@ export interface PermissionAuthorityServiceOptions {
   readonly agentDir: string;
 }
 
-function queryFromRequest(request: AuthorityRequest): PermissionQuery {
+function queryFromRequest(request: AuthorityRequest): QuarantineQuery {
   const query: PermissionQuery = { tool: request.tool };
   const command = request.args["command"];
   if (typeof command === "string") query.command = command;
   const path = request.args["path"] ?? request.args["file"] ?? request.args["filePath"];
   if (typeof path === "string") query.path = path;
-  return query;
+  // One tool serves every MCP server, so which server and operation a call names
+  // lives in its arguments. Carry it, or the quarantine sees only "mcp".
+  const mcp = mcpCallIdentity(request.tool, request.args);
+  return mcp === undefined ? query : { ...query, mcp };
 }
 
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
 
-function describeQuery(query: PermissionQuery): string {
+function describeMcpCall(mcp: NonNullable<QuarantineQuery["mcp"]>): string {
+  const target = [mcp.server, mcp.tool].filter((part) => part !== undefined).join("/");
+  const detail = [mcp.op, target === "" ? mcp.uri : target].filter((part) => part !== undefined);
+  return detail.length === 0 ? "the `mcp` tool call" : `\`mcp ${detail.join(" ")}\``;
+}
+
+function describeQuery(query: QuarantineQuery): string {
+  if (query.mcp !== undefined) return describeMcpCall(query.mcp);
   if (query.command !== undefined) return `\`${query.command}\``;
   if (query.path !== undefined) return `\`${query.path}\``;
   return `the \`${query.tool}\` tool call`;
+}
+
+/**
+ * Why a read may not skip the prompt. Read tools are exempted from approval
+ * because reading a source file is the job - but "just read this one file" is
+ * also the cheapest thing injected text can ask for, and the answer lands in the
+ * model's context either way. Credential-shaped files, sypi's own agent directory
+ * (`auth.json` and the very policy this decision is made from), and anything
+ * outside the workspace are the targets worth a person's attention, so those keep
+ * asking. Everything else in the workspace stays promptless.
+ */
+function sensitiveReadReason(
+  query: PermissionQuery,
+  cwd: string,
+  agentDir: string,
+): string | undefined {
+  if (!READ_ONLY_TOOLS.has(query.tool) || query.path === undefined) return undefined;
+  const path = isAbsolute(query.path) ? query.path : resolve(cwd, query.path);
+  if (isPermissionSecretFile(path)) return "reads a credential file";
+  if (permissionPathWithinCwd(path, agentDir)) return "reads sypi's own agent directory";
+  if (path === resolve(cwd) || permissionPathWithinCwd(path, cwd)) return undefined;
+  return "reads outside the workspace";
 }
 
 function ruleFor(query: PermissionQuery, action: PermissionRule["action"]): PermissionRule {
@@ -133,6 +168,7 @@ export class PermissionAuthorityService {
     }
 
     const hits = classification.guardHits;
+    const sensitiveRead = sensitiveReadReason(query, request.cwd, this.#options.agentDir);
     try {
       const auto = await approvalHost.operate({
         op: "autoApprove",
@@ -140,17 +176,29 @@ export class PermissionAuthorityService {
         query,
         commands,
       });
-      if (auto.op === "autoApprove" && auto.allowed && hits.length === 0)
+      if (
+        auto.op === "autoApprove" &&
+        auto.allowed &&
+        hits.length === 0 &&
+        sensitiveRead === undefined
+      ) {
         return { outcome: "allow" };
+      }
     } catch (error) {
       return policyFailure(error);
     }
 
-    if (hits.length === 0 && READ_ONLY_TOOLS.has(query.tool)) return { outcome: "allow" };
+    if (hits.length === 0 && sensitiveRead === undefined && READ_ONLY_TOOLS.has(query.tool)) {
+      return { outcome: "allow" };
+    }
+    const dangers = [
+      ...hits.map((hit) => hit.reason),
+      ...(sensitiveRead === undefined ? [] : [sensitiveRead]),
+    ];
     const title =
-      hits.length === 0
+      dangers.length === 0
         ? `Allow ${describeQuery(query)}?`
-        : `DANGEROUS - ${hits.map((hit) => hit.reason).join("; ")}. Allow ${describeQuery(query)}?`;
+        : `DANGEROUS - ${dangers.join("; ")}. Allow ${describeQuery(query)}?`;
     try {
       const prompted = await approvalHost.operate({
         op: "prompt",
@@ -208,8 +256,13 @@ export class PermissionAuthorityService {
     }
   }
 
-  armToolResult(tool: string, isError: boolean, projectTrusted: boolean): boolean {
-    return this.#quarantine.arm(tool, isError, { projectTrusted });
+  armToolResult(
+    tool: string,
+    isError: boolean,
+    projectTrusted: boolean,
+    args?: Readonly<Record<string, unknown>>,
+  ): boolean {
+    return this.#quarantine.arm(tool, isError, { projectTrusted }, args);
   }
 
   rearm(): boolean {
