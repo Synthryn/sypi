@@ -1159,7 +1159,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         frame: {
           title: `background task for ${action.name}`,
           size: "normal",
-          legend: () => ["type the task · enter spawn · esc cancel"],
+          legend: () => ["type the task · enter spawn · q/esc close"],
           cancelValue: () => undefined,
         },
         dialog: async (): Promise<string | undefined> => undefined,

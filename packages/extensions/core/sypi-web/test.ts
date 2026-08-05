@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHarness } from "../../../../test/harness.ts";
 import {
   Crawl4aiManager,
@@ -1699,6 +1702,122 @@ describe("sypi-web tiered fetch", () => {
     expect(procs).toHaveLength(0);
     crawler.shutdown();
   });
+});
+
+// ---------------------------------------------------------------------------
+// SPA-domain memory: concurrent writers (T-1086)
+// ---------------------------------------------------------------------------
+
+interface DomainWriter {
+  readonly ready: Promise<void>;
+  readonly done: Promise<void>;
+}
+
+/** Placeholder ready-resolver, replaced synchronously by the Promise executor before any use. */
+function noopReady(): void {}
+
+/**
+ * Spawns a real child process that waits for `gate` to exist, then calls the
+ * actual `rememberSpaDomain` (imported by path, unmodified) once. Two of
+ * these released together is the only way to get genuine overlapping
+ * execution of a synchronous, single-process-atomic critical section —
+ * op:research's `Promise.all` of concurrent SPA discoveries is really
+ * concurrent *processes* under load, not overlapping callbacks within one.
+ */
+function spawnDomainWriter(agentDir: string, gate: string, domain: string): DomainWriter {
+  const tieredModule = fileURLToPath(new URL("./tiered.ts", import.meta.url));
+  // crawl4ai.ts <-> search.ts <-> tiered.ts form an import cycle that only
+  // resolves cleanly starting from the package's real entry (index.ts, which
+  // always links crawl4ai.ts before tiered.ts needs it); importing tiered.ts
+  // cold hits a TDZ on CHALLENGE_MARKERS, so warm the cycle first.
+  const crawl4aiModule = fileURLToPath(new URL("./crawl4ai.ts", import.meta.url));
+  const source = `
+      import ${JSON.stringify(crawl4aiModule)};
+      import { existsSync } from "node:fs";
+      import { rememberSpaDomain } from ${JSON.stringify(tieredModule)};
+      process.stdout.write("ready\\n");
+      const wait = new Int32Array(new SharedArrayBuffer(4));
+      while (!existsSync(${JSON.stringify(gate)})) Atomics.wait(wait, 0, 0, 1);
+      // rememberSpaDomain's own lock-acquisition budget is short (tuned for
+      // real contention, not a loaded test host); retrying the whole call
+      // absorbs scheduler jitter from this shared box without weakening what
+      // gets exercised — it's still the real atomic read-modify-write.
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          rememberSpaDomain(${JSON.stringify(domain)});
+          break;
+        } catch (error) {
+          if (attempt >= 19) throw error;
+        }
+      }
+    `;
+  let markReady = noopReady;
+  const ready = new Promise<void>((resolve) => {
+    markReady = resolve;
+  });
+  const done = new Promise<void>((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "--input-type=module", "--eval", source],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, SYPI_CODING_AGENT_DIR: agentDir },
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (stdout.includes("ready\n")) markReady();
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`domain-writer child exited ${String(code)}: ${stderr}`));
+    });
+  });
+  return { ready, done };
+}
+
+describe("sypi-web SPA-domain memory concurrency", () => {
+  it("two processes remembering different SPA domains at once both survive", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-web-spa-race-"));
+    try {
+      const agentDir = join(root, "agent");
+      const webDir = join(agentDir, "web");
+      const stateFile = join(webDir, "spa-domains.json");
+      const gate = join(root, "go");
+      mkdirSync(webDir, { recursive: true, mode: 0o700 });
+
+      // A large existing state widens the read-parse-modify-stringify-write
+      // window enough for two independently-scheduled OS processes to
+      // genuinely land inside it together, instead of racing on a
+      // near-instant write too fast to ever collide.
+      const filler = Array.from({ length: 50_000 }, (_, i) => `filler-${i}.example`);
+      writeFileSync(stateFile, JSON.stringify({ domains: filler }));
+
+      const writers = [
+        spawnDomainWriter(agentDir, gate, "a.example"),
+        spawnDomainWriter(agentDir, gate, "b.example"),
+      ];
+      await Promise.all(writers.map((w) => w.ready));
+      writeFileSync(gate, "go");
+      await Promise.all(writers.map((w) => w.done));
+
+      const persisted = JSON.parse(readFileSync(stateFile, "utf8")) as { domains: string[] };
+      const finalDomains = new Set(persisted.domains);
+      expect(finalDomains.has("a.example")).toBe(true);
+      expect(finalDomains.has("b.example")).toBe(true);
+      expect(finalDomains.size).toBe(filler.length + 2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 // ---------------------------------------------------------------------------

@@ -737,11 +737,13 @@ describe("sypi-ext declaration", () => {
 });
 
 describe("sypi-ext command", () => {
-  it("registers /extensions as the primary name and keeps /ext as an alias", async () => {
+  it("registers /extensions as the primary name and keeps /ext as a hidden alias", async () => {
     const h = createHarness();
     writeFileSync(testStatePath("settings.json"), JSON.stringify({}));
     await h.load(registerExt);
     expect([...h.commands.keys()].toSorted()).toEqual(["ext", "extensions"]);
+    expect(h.commands.get("ext")?.hidden).toBe(true);
+    expect(h.commands.get("extensions")?.hidden).toBeUndefined();
     await h.runCommand("ext", "frobnicate");
     expect(h.notifications.at(-1)?.message).toContain("does not know");
     await h.runCommand("extensions", "frobnicate");

@@ -1011,7 +1011,7 @@ export function registerSubagents(pi, wiring) {
         frame: {
           title: `background task for ${action.name}`,
           size: "normal",
-          legend: () => ["type the task · enter spawn · esc cancel"],
+          legend: () => ["type the task · enter spawn · q/esc close"],
           cancelValue: () => undefined,
         },
         dialog: async () => undefined,

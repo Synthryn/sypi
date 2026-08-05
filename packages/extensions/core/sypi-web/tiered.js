@@ -6,9 +6,12 @@
  * global state so the next fetch escalates directly. Reimplemented from its
  * description; no AGPL source was copied.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  extensionStateDir,
+  readAtomicStateObject,
+  updateAtomicStateObject,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { fetchPage } from "./content.js";
 import { crawl4aiFetchPage } from "./crawl4ai.js";
 /** Lowercased substrings that mark a JS-gated or challenge/anti-bot page. */
@@ -46,27 +49,10 @@ export function looksLikeSpaOrChallenge(page) {
 function spaStorePath() {
   return join(extensionStateDir("web"), "spa-domains.json");
 }
-function loadSpaDomains() {
-  let raw;
-  try {
-    raw = readFileSync(spaStorePath(), "utf8");
-  } catch {
-    return new Set();
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return new Set();
-  }
-  if (!Array.isArray(parsed)) return new Set();
-  return new Set(parsed.filter((entry) => typeof entry === "string"));
-}
-function saveSpaDomains(domains) {
-  writeFileSync(
-    spaStorePath(),
-    JSON.stringify([...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))),
-  );
+function parseSpaDomains(state) {
+  const domains = state?.["domains"];
+  if (!Array.isArray(domains)) return new Set();
+  return new Set(domains.filter((entry) => typeof entry === "string"));
 }
 export function domainOf(rawUrl) {
   try {
@@ -76,13 +62,25 @@ export function domainOf(rawUrl) {
   }
 }
 export function isKnownSpaDomain(domain) {
-  return loadSpaDomains().has(domain);
+  let state;
+  try {
+    state = readAtomicStateObject(spaStorePath());
+  } catch {
+    return false;
+  }
+  return parseSpaDomains(state).has(domain);
 }
+/**
+ * Read-modify-write under the shared state lock, so two concurrent SPA
+ * discoveries (op:research fetches top-k pages via Promise.all) both persist
+ * instead of one clobbering the other's write.
+ */
 export function rememberSpaDomain(domain) {
-  const domains = loadSpaDomains();
-  if (domains.has(domain)) return;
-  domains.add(domain);
-  saveSpaDomains(domains);
+  updateAtomicStateObject(spaStorePath(), (current) => {
+    const domains = parseSpaDomains(current);
+    domains.add(domain);
+    return { domains: [...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+  });
 }
 const NO_BROWSER_NOTE =
   "\n\n[note: this page looks JS-rendered or challenge-gated; the built-in " +

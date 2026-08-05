@@ -9,3 +9,14 @@ The ruleset is **seeded, hand-editable JSON** under `~/.sypi/slop/` (bundled `ru
 - SyPi extension API `>=0.3 <0.4`
 - `git` on `PATH`
 - npm for catalog installation
+
+## Build
+
+`npm run build` compiles `src/*.ts` into `runtime/` and also copies
+`src/rules/*.json` into `runtime/rules/` (`bundledRulesDir()` resolves
+`rules/` relative to its own compiled file, so the shipped rules must live
+beside `runtime/index.js`, not only under `src/`). The copy is committed like
+the compiled `.js` is - this repo commits generated extension runtime rather
+than requiring a build step to run one from a checkout - and
+`scripts/check-extensions-fresh.mjs` rebuilds and diffs it on every run to
+catch drift.

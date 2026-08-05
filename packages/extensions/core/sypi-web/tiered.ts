@@ -6,9 +6,13 @@
  * global state so the next fetch escalates directly. Reimplemented from its
  * description; no AGPL source was copied.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extensionStateDir } from "@synthryn/sypi-coding-agent/extension-api";
+import {
+  extensionStateDir,
+  type JsonObject,
+  readAtomicStateObject,
+  updateAtomicStateObject,
+} from "@synthryn/sypi-coding-agent/extension-api";
 import { fetchPage, type PageResult } from "./content.ts";
 import { crawl4aiFetchPage, type Crawl4aiManager } from "./crawl4ai.ts";
 import type { WebIo } from "./guard.ts";
@@ -53,28 +57,10 @@ function spaStorePath(): string {
   return join(extensionStateDir("web"), "spa-domains.json");
 }
 
-function loadSpaDomains(): Set<string> {
-  let raw: string;
-  try {
-    raw = readFileSync(spaStorePath(), "utf8");
-  } catch {
-    return new Set();
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return new Set();
-  }
-  if (!Array.isArray(parsed)) return new Set();
-  return new Set(parsed.filter((entry): entry is string => typeof entry === "string"));
-}
-
-function saveSpaDomains(domains: Set<string>): void {
-  writeFileSync(
-    spaStorePath(),
-    JSON.stringify([...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))),
-  );
+function parseSpaDomains(state: JsonObject | undefined): Set<string> {
+  const domains = state?.["domains"];
+  if (!Array.isArray(domains)) return new Set();
+  return new Set(domains.filter((entry): entry is string => typeof entry === "string"));
 }
 
 export function domainOf(rawUrl: string): string | undefined {
@@ -86,14 +72,26 @@ export function domainOf(rawUrl: string): string | undefined {
 }
 
 export function isKnownSpaDomain(domain: string): boolean {
-  return loadSpaDomains().has(domain);
+  let state: JsonObject | undefined;
+  try {
+    state = readAtomicStateObject(spaStorePath());
+  } catch {
+    return false;
+  }
+  return parseSpaDomains(state).has(domain);
 }
 
+/**
+ * Read-modify-write under the shared state lock, so two concurrent SPA
+ * discoveries (op:research fetches top-k pages via Promise.all) both persist
+ * instead of one clobbering the other's write.
+ */
 export function rememberSpaDomain(domain: string): void {
-  const domains = loadSpaDomains();
-  if (domains.has(domain)) return;
-  domains.add(domain);
-  saveSpaDomains(domains);
+  updateAtomicStateObject(spaStorePath(), (current) => {
+    const domains = parseSpaDomains(current);
+    domains.add(domain);
+    return { domains: [...domains].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+  });
 }
 
 // ---------------------------------------------------------------------------

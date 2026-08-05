@@ -9,7 +9,6 @@ import {
   mkdtempSync,
   readFileSync,
   renameSync,
-  rmdirSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -2240,18 +2239,24 @@ describe("subagents seed reconcile", () => {
     sidecar["reviewer.md"] = seedHash(old);
     writeSidecar(sidecar);
     const lock = join(sypiHome(), "subagents", ".roster-seed.lock");
+    const stamp = join(lock, "owner");
     let replaced = false;
 
+    // External recovery removes this holder's lock and a second holder takes
+    // its own. Inode numbers and timestamps cannot tell the replacement apart
+    // (ext4 recycles both), so cleanup must go by the stamp inside the lock.
     seedRoster({
       beforeRosterUpdate: () => {
         if (replaced) return;
         replaced = true;
-        rmdirSync(lock);
+        rmSync(lock, { recursive: true });
         mkdirSync(lock);
+        writeFileSync(stamp, "another-holder");
       },
     });
 
     expect(existsSync(lock)).toBe(true);
+    expect(readFileSync(stamp, "utf8")).toBe("another-holder");
   });
 
   it("serializes concurrent seed-hash edits without losing either update", async () => {
@@ -6399,8 +6404,28 @@ describe("subagents batch collision preview", () => {
 
   it("renders the empty-board sentinel when nothing is in scope", () => {
     expect(
-      renderCollisionReport({ scopes: [], pairs: [], parallel: [], serialize: [], unknown: [] }),
+      renderCollisionReport({
+        scopes: [],
+        pairs: [],
+        parallel: [],
+        serialize: [],
+        unknown: [],
+        errors: [],
+      }),
     ).toBe("no tasks found to analyze");
+  });
+
+  it("renders board read errors instead of the empty-board sentinel", () => {
+    expect(
+      renderCollisionReport({
+        scopes: [],
+        pairs: [],
+        parallel: [],
+        serialize: [],
+        unknown: [],
+        errors: ["tasks: EACCES: permission denied"],
+      }),
+    ).toBe("tasks: EACCES: permission denied");
   });
 
   it("is reachable as the agent op:collisions tool op", async () => {

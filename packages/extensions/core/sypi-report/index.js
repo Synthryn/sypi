@@ -119,6 +119,8 @@ function workspaceTheme(fg) {
 async function captureStructured(ctx, deps) {
   const git = await deps.git(ctx.cwd);
   const source = safeContextSource(ctx, git);
+  // Centered + cancelValue so the host routes this through its framed modal
+  // lifecycle (and the centered card when it has no runBoard), never inline.
   const draft = await mountBoard(
     ctx,
     (done, host) =>
@@ -128,8 +130,10 @@ async function captureStructured(ctx, deps) {
         onDone: done,
       }),
     {
-      height: "full",
-      legend: () => ["tab fields  arrows choose  ctrl-s save  esc cancel"],
+      height: "centered",
+      title: "new report",
+      legend: () => ["tab fields  arrows choose  ctrl-s save  q/esc close"],
+      cancelValue: () => undefined,
     },
   );
   if (draft === undefined) return;
@@ -165,7 +169,7 @@ async function viewReport(ctx, text) {
     frame: {
       title: "report",
       size: "large",
-      legend: () => ["esc close"],
+      legend: () => ["q/esc close"],
       cancelValue: () => undefined,
     },
     dialog: async () => undefined,

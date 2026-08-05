@@ -423,7 +423,7 @@ export function registerBudget(pi, deps = {}) {
           ).component,
         frame: {
           title: "budget",
-          legend: () => ["up/down select · enter expand · esc close"],
+          legend: () => ["up/down select · enter expand · q/esc close"],
           cancelValue: () => undefined,
         },
         dialog: async () => undefined,

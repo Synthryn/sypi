@@ -64,6 +64,33 @@ describe("report workspace", () => {
     }
   });
 
+  it("fits the modal body on a short viewport and keeps its pointer rows aligned", () => {
+    const rows = Object.getOwnPropertyDescriptor(process.stdout, "rows");
+    Object.defineProperty(process.stdout, "rows", { value: 12, configurable: true });
+    try {
+      const component = new ReportWorkspaceComponent({
+        context: { platform: "darwin" },
+        theme,
+        onDone: () => {},
+      });
+      ready(component);
+      const regions: RenderedRegion[] = [];
+      // 160 columns would take the wide layout on a tall terminal; 12 rows
+      // leaves a 7-row modal body, so the drill-down has to win on height.
+      const lines = component.render(160, pointerContext(regions));
+      expect(lines[0]).toContain("report / steps");
+      expect(lines.length).toBeLessThanOrEqual(7);
+      const field = regions.find((region) => region.id === "report-field:steps");
+      expect(field).toBeDefined();
+      expect(lines[field?.row ?? -1]).toContain("steps:");
+      const cancel = regions.find((region) => region.id === "report-action:cancel");
+      expect(lines[cancel?.row ?? -1]).toContain("cancel (esc)");
+    } finally {
+      if (rows === undefined) delete (process.stdout as { rows?: number }).rows;
+      else Object.defineProperty(process.stdout, "rows", rows);
+    }
+  });
+
   it("routes pointer and keyboard context choices through one draft state", () => {
     const keyboardResults: unknown[] = [];
     const keyboard = new ReportWorkspaceComponent({

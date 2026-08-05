@@ -1,11 +1,7 @@
 {
-  "extends": "../../../../tsconfig.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "allowImportingTsExtensions": true,
-    "declaration": false,
-    "noEmit": false,
     "outDir": "runtime",
-    "rewriteRelativeImportExtensions": true,
     "rootDir": "src"
   },
   "include": ["src"]

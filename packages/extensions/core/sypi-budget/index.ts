@@ -520,7 +520,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
           ).component,
         frame: {
           title: "budget",
-          legend: (): string[] => ["up/down select · enter expand · esc close"],
+          legend: (): string[] => ["up/down select · enter expand · q/esc close"],
           cancelValue: (): undefined => undefined,
         },
         dialog: async (): Promise<undefined> => undefined,

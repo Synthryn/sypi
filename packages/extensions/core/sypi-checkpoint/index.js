@@ -110,7 +110,7 @@ async function mountReviewWorkspace(ctx, run, cwd, branches, overview, ticketAva
       frame: {
         title: "Review branches",
         size: "fullscreen",
-        legend: () => ["tab focus · type filter · enter review · esc cancel"],
+        legend: () => ["tab focus · type filter · enter review · q/esc close"],
         cancelValue: () => undefined,
       },
       dialog: async () => undefined,

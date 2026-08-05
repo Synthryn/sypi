@@ -120,6 +120,17 @@ describe("sypi-report bare command", () => {
     expect(isStructuredReportRecord(record)).toBe(true);
     expect(h.notifications.at(-1)?.message).toContain("report saved");
   });
+
+  it("mounts the report workspace as a titled modal with a key legend", async () => {
+    const h = createHarness();
+    registerReport(h.pi, fakeDeps().deps);
+    queueStructuredDraft(h);
+    await h.runCommand("report");
+    // A framed board request at all is the proof it is no longer inline.
+    expect(h.boardFrames).toHaveLength(1);
+    expect(h.boardFrames[0]?.title).toBe("new report");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("q/esc close");
+  });
 });
 
 describe("sypi-report board actions", () => {

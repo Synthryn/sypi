@@ -420,11 +420,11 @@ export function registerExt(pi: ExtensionAPI): void {
       else await runArgument(ctx, notify, args);
     },
   };
-  // `extensions` is the canonical name; `ext` stays registered as the legacy
-  // alias so the muscle memory keeps working. The extension API has no hidden
-  // alias, so both names are live commands.
+  // `extensions` is the canonical, advertised name. `ext` stays registered so
+  // the old muscle memory still dispatches, but hidden so it does not spend a
+  // second palette row on the same surface.
   pi.registerCommand("extensions", command);
-  pi.registerCommand("ext", command);
+  pi.registerCommand("ext", { ...command, hidden: true });
 }
 
 export default function (pi: ExtensionAPI): void {

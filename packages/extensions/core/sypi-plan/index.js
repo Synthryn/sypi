@@ -276,6 +276,18 @@ export default function (pi) {
   });
   const review = async (ctx) => {
     const listTheme = getSelectListTheme();
+    // A concurrent `plan op:draft` replaces the module-level `plan` while this
+    // loop is awaiting user input on `current`. Re-checking identity at every
+    // commit point (rather than trusting the stale `current` reference) means
+    // a superseded edit is reported, not silently dropped on the floor.
+    const supersededBy = (current) => {
+      if (plan === current) return false;
+      ctx.ui.notify(
+        "plan changed while you were reviewing it — your changes were not applied",
+        "warning",
+      );
+      return true;
+    };
     for (;;) {
       const current = plan;
       if (current === null) return;
@@ -284,6 +296,7 @@ export default function (pi) {
         legend: () => [REVIEW_LEGEND],
         cancelValue: () => undefined,
       });
+      if (supersededBy(current)) continue;
       if (action === undefined) {
         ctx.ui.notify("plan not approved — nothing written", "info");
         return;
@@ -306,6 +319,7 @@ export default function (pi) {
         if (idx === undefined) continue;
         const text = await promptText(ctx, `new text for step ${idx + 1}`);
         if (text === undefined) continue;
+        if (supersededBy(current)) continue;
         current.steps[idx] = text;
         persist();
         render(ctx);
@@ -314,6 +328,7 @@ export default function (pi) {
       if (action === "add") {
         const text = await promptText(ctx, "new step text");
         if (text === undefined) continue;
+        if (supersededBy(current)) continue;
         current.steps.push(text);
         persist();
         render(ctx);
@@ -322,6 +337,7 @@ export default function (pi) {
       // delete
       const idx = await promptIndex(ctx, "step number to delete", current.steps.length);
       if (idx === undefined) continue;
+      if (supersededBy(current)) continue;
       current.steps.splice(idx, 1);
       persist();
       render(ctx);

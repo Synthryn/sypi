@@ -29,6 +29,9 @@ function readTaskFile(cwd: string, name: string): string {
   return readFileSync(join(openStore(cwd).tasksDir, name), "utf8");
 }
 
+/** Placeholder review-choice resolver, replaced synchronously before any use. */
+function noopReviewChoice(_action: string | undefined): void {}
+
 describe("sypi-plan", () => {
   let h: Harness;
 
@@ -217,6 +220,40 @@ describe("sypi-plan", () => {
     await h.runCommand("plan");
     expect(taskFiles(h.cwd)).toEqual([]);
     expect(h.notifications.at(-1)?.message).toBe("plan not approved — nothing written");
+  });
+
+  it("reports (not silently discards) a review action chosen against a plan a concurrent draft replaced", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
+
+    // Held open until we choose to resolve it — controls exactly when the
+    // pending review board "answers" relative to the concurrent draft below.
+    let resolveReviewChoice: (action: string | undefined) => void = noopReviewChoice;
+    const reviewChoice = new Promise<string | undefined>((resolve) => {
+      resolveReviewChoice = resolve;
+    });
+    h.queueCustom(reviewChoice); // review board action — the user hasn't picked yet
+    h.queueCustom(undefined); // the next loop iteration's board, dismissed
+
+    // `runCommand`/`review` run synchronously up to `const current = plan`
+    // and the `await` on the still-open board, so `current` is guaranteed to
+    // have captured the OLD plan before this call returns.
+    const reviewCall = h.runCommand("plan");
+
+    // A concurrent draft replaces the module-level plan while the board above
+    // is still showing the old one to the user.
+    await h.callTool("plan", { op: "draft", steps: ["x", "y", "z"] });
+
+    // The user's stale board now resolves with a choice made against the
+    // plan they were actually looking at, which is no longer the live one.
+    resolveReviewChoice("edit");
+    await reviewCall;
+
+    expect(
+      h.notifications.some((n) => n.message.includes("plan changed while you were reviewing it")),
+    ).toBe(true);
+    // The stale choice never lands on the new draft.
+    expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("1. x\n2. y\n3. z");
+    expect(taskFiles(h.cwd)).toEqual([]);
   });
 
   it("/plan approve is the only approval path, and it still materializes the steps", async () => {

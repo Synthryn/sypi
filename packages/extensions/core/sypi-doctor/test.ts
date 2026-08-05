@@ -777,7 +777,12 @@ describe("Settings Diagnostics facts", () => {
     const h = createHarness();
     await h.load((pi) => registerDoctor(pi, () => makeSeams()));
     await h.runCommand("doctor");
-    expect(h.boardFrames).toEqual([{ size: undefined }]);
+    // No size = the host's centered frame; the title and legend prove the
+    // frame is described by the package rather than opened bare.
+    expect(h.boardFrames).toHaveLength(1);
+    expect(h.boardFrames[0]?.size).toBeUndefined();
+    expect(h.boardFrames[0]?.title).toBe("health check");
+    expect(h.boardFrames[0]?.legend?.[0]).toContain("esc close");
   });
 
   it("keeps centered board inspection and recheck reachable by keyboard and pointer", () => {
