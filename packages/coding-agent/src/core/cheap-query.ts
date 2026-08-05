@@ -77,11 +77,16 @@ function validateAnswer(request: CheapQueryRequest, text: string): string | unde
 export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQueryHost {
   let backgroundCost = 0;
   let sideRequestSequence = 0;
+  // Serializes capped requests: the budget check reads backgroundCost before the
+  // provider await and the add lands after it, so overlapping requests would
+  // each pass a cap that admits only one.
+  let budgetTurn: Promise<unknown> = Promise.resolve();
   const clock = options.now ?? Date.now;
-  return async (request): Promise<CheapQueryResult> => {
-    if (!options.enabled()) return { status: "unavailable", reason: "disabled" };
-    if (!validRequest(request)) return { status: "unavailable", reason: "failed" };
-    const signal = options.getSignal();
+
+  const run = async (
+    request: CheapQueryRequest,
+    signal: AbortSignal | undefined,
+  ): Promise<CheapQueryResult> => {
     if (signalAborted(signal)) return { status: "unavailable", reason: "cancelled" };
 
     const cap = positiveBudget(options.readBudgetUsd());
@@ -136,5 +141,19 @@ export function createCheapQueryHost(options: CheapQueryHostOptions): CheapQuery
       recordCheapQueryFailure(prefix?.model.provider ?? "unknown", "error", clock());
       return { status: "unavailable", reason: "failed" };
     }
+  };
+
+  return async (request): Promise<CheapQueryResult> => {
+    if (!options.enabled()) return { status: "unavailable", reason: "disabled" };
+    if (!validRequest(request)) return { status: "unavailable", reason: "failed" };
+    const signal = options.getSignal();
+    if (signalAborted(signal)) return { status: "unavailable", reason: "cancelled" };
+    if (positiveBudget(options.readBudgetUsd()) === undefined) return run(request, signal);
+    const result = budgetTurn.then(() => run(request, signal));
+    budgetTurn = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   };
 }

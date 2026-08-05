@@ -244,6 +244,57 @@ describe("AgentHarness", () => {
     expect(secondRequestText).toEqual(["first", "next", "second"]);
   });
 
+  it("abort cancels a run started while the previous run's agent_end hooks settle", async () => {
+    const registration = newFaux();
+    let secondSignal: AbortSignal | undefined;
+    const firstAgentEndReached = deferred();
+    const holdFirstAgentEnd = deferred();
+    const secondStreaming = deferred();
+    registration.setResponses([
+      () => fauxAssistantMessage("first"),
+      async (_context, options) => {
+        secondSignal = options?.signal;
+        secondStreaming.resolve();
+        await new Promise<void>((resolve) => {
+          if (options?.signal?.aborted) {
+            resolve();
+            return;
+          }
+          options?.signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return fauxAssistantMessage("second");
+      },
+    ]);
+    const harness = new AgentHarness({
+      models,
+      session: new Session(new InMemorySessionStorage()),
+      model: registration.getModel(),
+    });
+    let sawFirstAgentEnd = false;
+    harness.subscribe(async (event) => {
+      if (event.type === "agent_end" && !sawFirstAgentEnd) {
+        sawFirstAgentEnd = true;
+        firstAgentEndReached.resolve();
+        await holdFirstAgentEnd.promise;
+      }
+    });
+
+    const firstPrompt = harness.prompt("first");
+    await firstAgentEndReached.promise;
+    // phase is back to "idle" here while the first run's cleanup is still
+    // pending, so a second prompt may legally start.
+    const secondPrompt = harness.prompt("second");
+    await secondStreaming.promise;
+    holdFirstAgentEnd.resolve();
+    await firstPrompt;
+
+    // The first run's cleanup ran after the second installed its controller;
+    // abort must still cancel the live (second) run and wait for it.
+    await harness.abort();
+    expect(secondSignal?.aborted).toBe(true);
+    await expect(secondPrompt).resolves.toMatchObject({ role: "assistant" });
+  });
+
   it("drains follow-up messages one at a time after the agent would otherwise stop", async () => {
     const registration = newFaux();
     const userCounts: number[] = [];

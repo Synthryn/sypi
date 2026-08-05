@@ -205,6 +205,7 @@ export class AgentHarness<
   private session: Session;
   readonly models: Models;
   private phase: AgentHarnessPhase = "idle";
+  private runGeneration = 0;
   private runAbortController?: AbortController;
   private runPromise?: Promise<void>;
   private pendingSessionWrites: PendingSessionWrite[] = [];
@@ -375,11 +376,14 @@ export class AgentHarness<
 
   private startRunPromise(): () => void {
     let finish = noopResolve;
-    this.runPromise = new Promise<void>((resolve) => {
+    const promise = new Promise<void>((resolve) => {
       finish = resolve;
     });
+    this.runPromise = promise;
     return () => {
-      this.runPromise = undefined;
+      // phase returns to "idle" during agent_end handling, before this cleanup
+      // runs; a run started in that window owns runPromise now — leave it.
+      if (this.runPromise === promise) this.runPromise = undefined;
       finish();
     };
   }
@@ -726,7 +730,9 @@ export class AgentHarness<
       try {
         await this.flushPendingSessionWrites();
       } finally {
-        this.runAbortController = undefined;
+        // Same window as startRunPromise: a run started while agent_end hooks
+        // ran owns runAbortController now — abort() must keep targeting it.
+        if (this.runAbortController === abortController) this.runAbortController = undefined;
       }
     }
   }
@@ -734,12 +740,13 @@ export class AgentHarness<
   async prompt(text: string, options?: { images?: ImageContent[] }): Promise<AssistantMessage> {
     if (this.phase !== "idle") throw new AgentHarnessError("busy", "AgentHarness is busy");
     this.phase = "turn";
+    const generation = ++this.runGeneration;
     const finishRunPromise = this.startRunPromise();
     try {
       const turnState = await this.createTurnState();
       return await this.executeTurn(turnState, text, options);
     } catch (error) {
-      this.phase = "idle";
+      if (this.runGeneration === generation) this.phase = "idle";
       throw normalizeHarnessError(error, "unknown");
     } finally {
       finishRunPromise();
@@ -749,6 +756,7 @@ export class AgentHarness<
   async skill(name: string, additionalInstructions?: string): Promise<AssistantMessage> {
     if (this.phase !== "idle") throw new AgentHarnessError("busy", "AgentHarness is busy");
     this.phase = "turn";
+    const generation = ++this.runGeneration;
     const finishRunPromise = this.startRunPromise();
     try {
       const turnState = await this.createTurnState();
@@ -759,7 +767,7 @@ export class AgentHarness<
         formatSkillInvocation(skill, additionalInstructions),
       );
     } catch (error) {
-      this.phase = "idle";
+      if (this.runGeneration === generation) this.phase = "idle";
       throw normalizeHarnessError(error, "unknown");
     } finally {
       finishRunPromise();
@@ -769,6 +777,7 @@ export class AgentHarness<
   async promptFromTemplate(name: string, args: string[] = []): Promise<AssistantMessage> {
     if (this.phase !== "idle") throw new AgentHarnessError("busy", "AgentHarness is busy");
     this.phase = "turn";
+    const generation = ++this.runGeneration;
     const finishRunPromise = this.startRunPromise();
     try {
       const turnState = await this.createTurnState();
@@ -779,7 +788,7 @@ export class AgentHarness<
         throw new AgentHarnessError("invalid_argument", `Unknown prompt template: ${name}`);
       return await this.executeTurn(turnState, formatPromptTemplateInvocation(template, args));
     } catch (error) {
-      this.phase = "idle";
+      if (this.runGeneration === generation) this.phase = "idle";
       throw normalizeHarnessError(error, "unknown");
     } finally {
       finishRunPromise();

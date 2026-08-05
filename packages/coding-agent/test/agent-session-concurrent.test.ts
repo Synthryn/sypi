@@ -38,6 +38,17 @@ class MockAssistantStream extends EventStream<AssistantMessageEvent, AssistantMe
   }
 }
 
+/** Placeholder deferred resolve, replaced synchronously by the Promise executor before any use. */
+function noopResolve(): void {}
+
+function deferredVoid(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = noopResolve;
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 function createAssistantMessage(text: string): AssistantMessage {
   return {
     role: "assistant",
@@ -382,6 +393,152 @@ describe("AgentSession concurrent prompt guard", () => {
 
     // Second prompt should work
     await expect(session.prompt("Second message")).resolves.not.toThrow();
+  });
+
+  // Session whose first prompt() blocks inside preflight (at before_agent_start),
+  // exposing the window between the isStreaming gate and the agent run start.
+  async function createPreflightGatedSession() {
+    const model = getModel("anthropic", "claude-sonnet-4-5");
+    if (!model) {
+      throw new Error("expected anthropic model");
+    }
+    const agent = new Agent({
+      getApiKey: () => "test-key",
+      initialState: {
+        model,
+        systemPrompt: "Test",
+        tools: [],
+      },
+      streamFn: () => {
+        const stream = new MockAssistantStream();
+        queueMicrotask(() => {
+          stream.push({ type: "start", partial: createAssistantMessage("") });
+          stream.push({ type: "done", reason: "stop", message: createAssistantMessage("Done") });
+        });
+        return stream;
+      },
+    });
+
+    const sessionManager = SessionManager.inMemory();
+    const settingsManager = SettingsManager.create(tempDir, tempDir);
+    const authStorage = AuthStorage.create(join(tempDir, "auth.json"));
+    const modelRegistry = await createModelRegistry(authStorage, tempDir);
+    await authStorage.modify("anthropic", async () => ({ type: "api_key", key: "test-key" }));
+
+    session = new AgentSession({
+      agent,
+      sessionManager,
+      settingsManager,
+      cwd: tempDir,
+      modelRuntime: getModelRuntime(modelRegistry),
+      resourceLoader: createTestResourceLoader(),
+    });
+
+    const enteredPreflight = deferredVoid();
+    const releasePreflight = deferredVoid();
+    let beforeAgentStartCalls = 0;
+    const sessionWithRunner = session as unknown as {
+      extensionRunnerValue?: {
+        hasHandlers: (eventType: string) => boolean;
+        emit: (event: { type: string }) => Promise<void>;
+        emitMessageEnd: (event: { type: string }) => Promise<undefined>;
+        emitInput: (
+          text: string,
+          images: unknown,
+          source: "interactive" | "rpc" | "extension",
+          streamingBehavior?: "steer" | "followUp",
+        ) => Promise<{ action: "continue" }>;
+        emitBeforeAgentStart: (
+          prompt: string,
+          images: unknown,
+          systemPrompt: string,
+          systemPromptOptions: BuildSystemPromptOptions,
+        ) => Promise<undefined>;
+        invalidate: (message?: string) => void;
+      };
+    };
+    sessionWithRunner["extensionRunnerValue"] = {
+      hasHandlers: () => false,
+      emit: async () => {},
+      emitMessageEnd: async () => undefined,
+      emitInput: async () => ({ action: "continue" }),
+      emitBeforeAgentStart: async () => {
+        beforeAgentStartCalls += 1;
+        if (beforeAgentStartCalls === 1) {
+          enteredPreflight.resolve();
+          await releasePreflight.promise;
+        }
+        return undefined;
+      },
+      invalidate: () => {},
+    };
+
+    let agentStartCount = 0;
+    session.subscribe((event) => {
+      if (event.type === "agent_start") {
+        agentStartCount += 1;
+      }
+    });
+
+    return { enteredPreflight, releasePreflight, agentStarts: () => agentStartCount };
+  }
+
+  it("queues sendCustomMessage(triggerTurn) that lands during prompt preflight", async () => {
+    const fixture = await createPreflightGatedSession();
+
+    const firstPrompt = session.prompt("First message");
+    await fixture.enteredPreflight.promise;
+
+    // Lands in the preflight window; must not start a second overlapping run.
+    await session.sendCustomMessage(
+      { customType: "test-event", content: [{ type: "text", text: "triggered" }], display: false },
+      { triggerTurn: true },
+    );
+
+    fixture.releasePreflight.resolve();
+    await firstPrompt;
+    await session.waitForIdle();
+
+    expect(fixture.agentStarts()).toBe(1);
+    expect(session.agent.state.messages.some((message) => message.role === "custom")).toBe(true);
+  });
+
+  it("refuses a second prompt() that lands during prompt preflight", async () => {
+    const fixture = await createPreflightGatedSession();
+
+    const firstPrompt = session.prompt("First message");
+    await fixture.enteredPreflight.promise;
+
+    await expect(session.prompt("Second message")).rejects.toThrow(
+      "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.",
+    );
+
+    fixture.releasePreflight.resolve();
+    await expect(firstPrompt).resolves.toBeUndefined();
+    await session.waitForIdle();
+    expect(fixture.agentStarts()).toBe(1);
+  });
+
+  it("queues a second prompt() with streamingBehavior during prompt preflight", async () => {
+    const fixture = await createPreflightGatedSession();
+
+    const firstPrompt = session.prompt("First message");
+    await fixture.enteredPreflight.promise;
+
+    await session.prompt("Queued follow-up", { streamingBehavior: "followUp" });
+
+    fixture.releasePreflight.resolve();
+    await firstPrompt;
+    await session.waitForIdle();
+
+    const userTexts = session.agent.state.messages
+      .filter((message) => message.role === "user")
+      .flatMap((message) =>
+        Array.isArray(message.content)
+          ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+          : [message.content],
+      );
+    expect(userTexts).toContain("Queued follow-up");
   });
 
   it("should wait for queued agent events before emitting tool_call", async () => {

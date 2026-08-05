@@ -153,6 +153,29 @@ describe("host-owned cheap query", () => {
     expect(await query({ prompt: "second" })).toEqual({ status: "unavailable", reason: "budget" });
   });
 
+  it("holds the cap when overlapping requests race the budget check", async () => {
+    const selected = model("paid", "cheap", 0.1);
+    let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const complete = vi.fn<CheapQueryHostOptions["complete"]>(async () => {
+      await firstGate;
+      return answer(selected, "done", 0.5);
+    });
+    const query = createCheapQueryHost(options({ readBudgetUsd: () => 0.5, complete }));
+
+    // Both issued before the first completes: without serialization both pass
+    // the budget check and both spend against a cap that admits one.
+    const first = query({ prompt: "first" });
+    const second = query({ prompt: "second" });
+    releaseFirst?.();
+
+    expect(await first).toMatchObject({ status: "ok" });
+    expect(await second).toEqual({ status: "unavailable", reason: "budget" });
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
   it("binds host cancellation and never starts an aborted request", async () => {
     const controller = new AbortController();
     controller.abort();

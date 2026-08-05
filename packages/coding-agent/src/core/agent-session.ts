@@ -1668,6 +1668,7 @@ export class AgentSession {
     const expandPromptTemplates = options?.expandPromptTemplates ?? true;
     const preflightResult = options?.preflightResult;
     let messages: AgentMessage[] | undefined;
+    let claimedRunSlot = false;
 
     try {
       // Handle extension commands first (execute immediately, even during streaming)
@@ -1758,6 +1759,13 @@ export class AgentSession {
         preflightResult?.(true);
         return;
       }
+
+      // Claim the run slot before the awaits below (auth check, compaction
+      // check, before_agent_start): isAgentRunActive is otherwise only set in
+      // runAgentPrompt, so a concurrent prompt()/sendCustomMessage(triggerTurn)
+      // arriving during preflight would pass the gate and start a second run.
+      this.isAgentRunActive = true;
+      claimedRunSlot = true;
 
       // Flush any pending bash messages before the new prompt
       this.flushPendingBashMessages();
@@ -1853,11 +1861,19 @@ export class AgentSession {
         this.agent.state.systemPrompt,
       );
     } catch (error) {
+      if (claimedRunSlot) {
+        this.isAgentRunActive = false;
+        this.resolveIdleWaitIfIdle();
+      }
       preflightResult?.(false);
       throw error;
     }
 
     if (!messages) {
+      if (claimedRunSlot) {
+        this.isAgentRunActive = false;
+        this.resolveIdleWaitIfIdle();
+      }
       return;
     }
 
