@@ -36,13 +36,15 @@ Notes:
   the full job runs in ~9 minutes on an M-series host (native arm64 beats
   GitHub's ~25). At 4 GB the parallel typecheck phase gets OOM-killed
   (exit 137), which looks like a test failure but is not one.
-- The first run downloads the runner image (~1.5 GB) and every npm
+- The first run downloads the base runner image (~1.5 GB) and every npm
   dependency inside the container; later runs reuse the image.
-- The container runs as root, unlike GitHub's unprivileged `runner` user, so
-  the few tests that assert permission-bit behavior (for example that a
-  read-only file cannot be rewritten) fail locally while green on GitHub.
-  Treat a local red in a chmod-shaped test as this limitation until GitHub
-  confirms it.
+- The job runs as the image's unprivileged `ubuntu` user (uid 1000) with
+  passwordless sudo — the same shape as GitHub's non-root `runner` user.
+  `npm run ci:local` builds this as a thin local image
+  ([scripts/local-ci-runner.Dockerfile](scripts/local-ci-runner.Dockerfile))
+  because act's stock images only offer root, which bypasses permission
+  bits and turns the tests that provoke permission errors (unreadable
+  files, read-only files) into false failures.
 
 Keep credentials, personal configuration, generated state, and benchmark
 results out of commits. Add deterministic tests for changed behavior.
