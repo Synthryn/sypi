@@ -142,9 +142,15 @@ sypi-codegraph, sypi-scope, sypi-playbook, sypi-slop, sypi-telemetry,
 sypi-digest, sypi-drift, sypi-tracker, sypi-openrouter, sypi-netpeek,
 sypi-scheduler, sypi-view, sypi-memory, sypi-mysql (de-published test source,
 filtered from the installable view). The catalog additionally indexes the
-sypi-theme-pack-ember theme pack (which lives in `packages/theme-pack-ember`)
-and a `tasks` alias entry that resolves to `@synthryn/sypi-plan` - the task
-tooling ships inside the bundled sypi-plan package.
+sypi-theme-pack-ember theme pack (which lives in `packages/theme-pack-ember`,
+outside the extensions tiers, so it installs without pulling in the rest of
+sypi-theme's bundled library; it also doubles as the reference package for the
+"remote npm, no monorepo path" catalog shape and the no-`core/`-imports
+boundary rule, both asserted directly against it by
+`packages/coding-agent/test/theme-pack.test.ts` and
+`test/extension-boundary.test.ts`) and a `tasks` alias entry that resolves to
+`@synthryn/sypi-plan` - the task tooling ships inside the bundled sypi-plan
+package.
 
 ## Loader and install chain
 
